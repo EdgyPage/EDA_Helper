@@ -29,7 +29,7 @@ seasonal, with staffing assumptions the data doesn't show. The words are in `CON
 them, and add a new one there in the same change.
 
 **The work computer.** Segregated: code arrives by copy and paste only, with no network at all.
-It is a managed Linux workspace with about 2 GB of RAM at a time, Python 3.12 to 3.13, and
+It is a managed Linux workspace that works in about 1 GB of RAM, 2 GB at peak (Q80), Python 3.12 to 3.13, and
 Jupyter, and the standard data science libraries at versions not known (ticket 01): the
 Toolbox may import numpy, pandas, scipy, statsmodels and scikit-learn, supports a stated
 minimum of each and the newest, and treats pyarrow and matplotlib as optional.
@@ -37,7 +37,10 @@ minimum of each and the newest, and treats pyarrow and matplotlib as optional.
 **Standing preferences (the user, charting).**
 - Memory efficiency is the first design principle, and the user never configures it: the
   Toolbox picks chunk sizes, dtypes and samples itself, and the Report says what it did. Weigh
-  each new import against the memory it costs.
+  each new import against the memory it costs. Plan for about 1 GB in use, 2 GB at peak (Q80).
+- **Checkpoints** (the user, round 3): a long run, or a Workflow left half done, never loses
+  its work: each step saves what it made, and a run interrupted or picked up later resumes at
+  the first step without a saved checkpoint (ticket 14).
 - Honesty, then control. The Toolbox makes Proposals with their evidence, and nothing changes
   the data until the user's Decision accepts it. Preparation loops on Raw data until the user
   exports a Clean dataset, and Analysis loops the same way. A "take every Proposal" shortcut
@@ -138,15 +141,24 @@ Copilot files, a README, `CHANGES.md`, a license and `requirements.txt`. SQL-Com
 - [What the work computer has installed](issues/01-what-the-work-computer-has.md): assumed the standard stack (numpy, pandas, scipy, statsmodels, scikit-learn; pyarrow and matplotlib optional); versions unknown, so a stated floor plus the newest, both in CI.
 - [Finding segments where models fail, honestly](issues/24-finding-segments-where-models-fail.md): Time-ordered three-way split (fit, find segments, confirm); per-segment median and 90th-percentile errors and bias, never mean-ranked; naive and tree-on-errors segments, clusters only as description; BH across segments with Unit-resampled intervals; a Lead only when every model shares the gap, no column predicts the residual, it persists, and data checks are clean.
 - [Port the standing docs and the reviewers](issues/02-port-standing-docs-and-reviewers.md): CLAUDE.md, standards, instruction rules, four agents, protect_main and the drift gate ported and running; tools, ruff, tests and CI wait for tickets 03 to 05.
+- [The Workflows, their Objectives, and the Study](issues/23-workflows-objectives-and-the-study.md): four Workflows' step lists with their Decisions; prepare proposes Target-blind transforms; an Objective lives in its Run file; every Study item carries its version in its name and is never rewritten; results a later run reads become their own versioned set.
+- [The honesty standard every Report keeps](issues/13-the-honesty-standard.md): a three-part split before any analysis, never plain random (by time, grouped by Unit, stratified by Segment); what each claim carries and every Report shows; a test ledger; a banned-wording list a test reads; failed assumptions shown, never hidden.
+- [Types inferred from strings](issues/15-types-from-strings.md): nine types plus a constant flag; a type proposed at 99% parsing with every failure listed; per-column missing markers; ordinal order from the values or the user, never alphabetical; identifiers become Unit keys.
+- [The HTML control dashboard and the Causal graph editor](issues/19-the-causal-graph-helper.md): the Run file is JSON; the Dashboard downloads an edit the notebook applies with a hash check; it edits everything but code, answers to Proposals included; one page for every Workflow.
+- [Periods for the staffing story](issues/20-periods.md): weekly grain; found Target-blind from the Predictors; recurring Periods only with two years that repeat and hold out; a Period becomes a Derived set column; Report opens on a timeline strip.
+- [A Target tracked across Nodes](issues/21-a-target-tracked-across-nodes.md): an effects run takes a list of explicitly versioned graphs, compared side by side, never composed; events become count, happened, last value and duration Proposals; only what precedes the outcome counts; keyless Nodes join by day; "reached the end" becomes a second Target.
+- [Segments, and the leads they raise for qualitative research](issues/25-segments-and-leads.md): naive, tree-on-errors and descriptive clusters; models ranked on the Validation part, by median and 90th-percentile error; gaps drawn as dots with Unit-resampled intervals; a fixed Lead wording; only named Segments reach periods and effects.
+- [Informative, Segment-aware splits](issues/26-informative-segment-aware-splits.md): How the parts are cut sets what the held-out score means; default auto: forward by whole years with 3+ years, whole weeks held out within each month otherwise, Units shuffled within Segments with no date; never reads the Target; floors of 100 rows and 5 Units per Segment plus weights; representative-subset methods too slow and no more honest.
+- [The v1 suite of tests, transforms and models](issues/17-the-v1-suite.md): four model tiers (always, proposed, named, out) within 1 GB; the test grid on every pair ranked by effect size; distribution fits judged by Q–Q, AIC and Anderson–Darling size; models compared on the Validation part, confirmed once; VIF pruning; user-named combinations; control charts with no defect wording; the suite only adds.
+- [Inferring graph structure from the data](issues/27-inferring-graph-structure-from-data.md): A tiered PC-stable skeleton search over one cross-product table fits 1 GB (30 columns: 14 s, peak under 750 MiB); effect-size thresholds with binned adjustment, not p-values; found edges mean 'may affect, or a shared hidden cause'; search on Training, re-check on Validation; every drawn graph checked against its implied independences; ~380 lines, no new import.
+- [The loop: Proposals, Decisions and the Run file](issues/14-the-preparation-loop.md): with two years at most, the Split holds out whole weeks within each month (forward by years only with three); weeks never cut; floors, weights and a pre-written redraw rule; Proposals with stable ids and Decisions that go stale; every step checkpointed by an input fingerprint so runs resume; the Clean dataset exported as one .npy per column with its Lineage.
+- [The seams: inputs, steps, outputs, and adding to the suite](issues/16-the-seams.md): nine public names a notebook calls; steps are plain functions that return Proposals, Artifacts and Lineage while one runner writes everything; the suite is plain tables (ADR 0001); a new column without a change record is refused; one Report per run, a section per Target.
+- [What the Report and Data packet look like](issues/18-report-and-data-packet.md): the Article: one long page by topic with a contents rail, claims first with badges, n and Citation chips that preview their Artifact on hover and open its packet file on click; Lineage and method details collapsed.
+- [The Copilot files and their simulation](issues/28-the-copilot-files.md): eight files from a start-here index; Copilot gets columns and the Types form, not data; it writes only Run file edits, Cleaning scripts and public-name cells, and never a number of its own; a lean copilot-proxy eval (arms C, R, A0) required before an export that changes what it teaches.
+- [The Statistics guide](issues/29-the-statistics-guide.md): each Report carries the entries it uses in a Methods appendix; one offline HTML guide from Markdown sources; a seven-part entry with a level badge; Methods and Ideas, held by a test; no entry ships with an unchecked source.
 
 ## Not yet specified
 
-- **The Copilot files and their simulation.** What Copilot needs to drive a Run file, and the
-  copilot-proxy eval ported to measure it. This waits on the Run file's shape (tickets 14, 16).
-- **The Statistics guide.** Its format, how entries link with the Report both ways, and the
-  test that every method the code can run has an entry.
-- **Many Targets at once.** Multiple-comparison control across Targets × Predictors × tests,
-  and how a looped run's Reports relate (one Report, or one per Target with an index).
 - **Dates as Predictors.** Calendar parts, elapsed time, and the link to Periods.
 - **Forecasting models.** Whether seasonal forecasting earns a place once Periods are designed.
 - **Run time on millions of rows.** A budget, and what the Report says when a step samples.
@@ -157,6 +169,8 @@ Copilot files, a README, `CHANGES.md`, a license and `requirements.txt`. SQL-Com
 
 ## Out of scope
 
+- Graph search beyond the tiered PC-stable search: FCI, which allows for hidden causes, GES,
+  LiNGAM and the rest, past v1 (research 27, Q110).
 - Deep learning: more compute than the work computer has (charting, Q18).
 - Designed experiments, and capability analysis or anything else needing spec limits: the
   user has neither (Q18, Q21).

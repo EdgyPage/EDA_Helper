@@ -1,7 +1,7 @@
 # The v1 suite of tests, transforms and models
 
 Type: grilling
-Status: open
+Status: resolved
 Blocked by: 06, 09, 10, 13, 24
 
 ## Question
@@ -45,3 +45,49 @@ Models:
 - Classifiers get calibration curves.
 - A failed diagnostic gives a warning and a proposed alternative, never a silent switch.
 - Missing values: complete cases with counts shown; "was missing" indicators proposed.
+
+2026-12-03, the user (Q80): "2 GB at peak, assume operating near 1 GB." All else
+as proposed (Q79-Q87); Q79 is recorded on ticket 21.
+
+## Answer
+
+Settled with the user, 2026-12-03 (Q80-Q87), with the defaults accepted earlier. Every method
+fits in about 1 GB in use, 2 GB at peak.
+
+- **Model roster** (Q80), four tiers:
+  - always run per Target: the baseline; the explanatory GLM-family model (OLS, Logit,
+    MNLogit, ordered, Poisson or negative binomial by Target type); HistGradientBoosting; a
+    shallow readable tree; for a numeric Target, quantile regression at the median and the
+    90th percentile;
+  - proposed when the data calls for it: Gamma GLM or log-OLS (skewed positive Target),
+    negative binomial (overdispersed counts), robust regression (outliers), elastic net (many
+    Predictors), a size-capped random forest;
+  - available when the Run file names it: naive Bayes, LDA and QDA, kNN or linear SVM on a
+    stated sample;
+  - out: kernel SVM, uncapped forests, hierarchical clustering on raw rows, deep learning.
+  Adding a model is one function, one row in the suite's table and one Statistics guide
+  entry (the seam is ticket 16's).
+- **Tests** (Q81): the ticket-06 grid runs on every Target × Predictor pair, every test in
+  the ledger; the Report ranks each Target's Predictors by effect size in business units,
+  each expanding to its test, assumptions and CI; Benjamini–Hochberg across them.
+- **Distributions** (Q82): normal, lognormal, gamma, Weibull, exponential (positive), beta
+  (0 to 1), Poisson and negative binomial (counts), judged by Q–Q plot, AIC rank and the
+  Anderson–Darling statistic as a size, on a stated seeded sample of at most 200,000 rows,
+  before and after each transform. Box plots per level of each categorical Target or
+  Segment column, with Brown–Forsythe for equal variances.
+- **Comparing models** (Q83): every model scored on the Validation part with the Segment
+  measures (median and 90th-percentile error, or AUC and calibration) and skill against the
+  baseline; full and pruned both shown, never picked by p-value; the chosen models (best
+  overall, best per Segment) scored once on the Confirmation part.
+- **Pruning** (Q84): per collinear group, drop the highest-VIF Predictor in turn until every
+  VIF is under 10 (5 flagged); the Decision may keep another member; never pooled into a
+  principal component.
+- **Combination Predictors** (Q85): written by the user in the Run file (ratio, product,
+  difference, sum) and made in prepare with their Lineage; explore proposes none itself but
+  reports the pairs the shallow tree splits on together as candidates.
+- **Control charts** (Q86): I-MR, X̄-R and X̄-S over subgroups at the Period grain, p and np,
+  c and u; built for every Target with a date, for a Predictor when named; in explore and
+  periods; limits from the data in hand, rule 1 always; a point beyond its limits is
+  "unusual against this process's own spread", never a defect.
+- **Picking from the suite** (Q87): the Run file's `suite` section only adds by name; no
+  default is ever skipped.

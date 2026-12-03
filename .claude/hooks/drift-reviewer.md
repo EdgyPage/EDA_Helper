@@ -19,7 +19,7 @@ The Toolbox is one folder, `eda_helper/`: every function a user calls, the Workf
 the code that writes Reports. Its version is written in one place,
 `eda_helper/version.txt`. `CHANGES.md` is at the repo's top. The words are in `CONTEXT.md`.
 
-## The six kinds
+## The seven kinds
 
 Each finding is one of these. The kind is the word in backticks.
 
@@ -39,6 +39,8 @@ Each finding is one of these. The kind is the word in backticks.
 6. `statistics-guide`: a method's Statistics guide entry no longer says what the code does (its
    assumptions, its effect size, when the Toolbox proposes it), or a method the code can now
    run has no entry.
+7. `copilot`: a Copilot file in `copilot/` tells Copilot something the diff has made untrue: a
+   public name, a Run file field, a refusal message, or what a Report says.
 
 Leave out anything a test already fails on, matters of taste, anything that was untrue
 before these commits and that they didn't touch, and anything a later commit you are named

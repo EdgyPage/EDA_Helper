@@ -1,8 +1,9 @@
 # What the Report and Data packet look like
 
 Type: prototype
-Status: open
+Status: resolved
 Blocked by: 11, 13
+Prototype: branch `prototype/18-report` (a2d1eb5), file `.scratch/eda-helper-v1/prototypes/18-report/make_prototype.py`
 
 ## Question
 
@@ -21,3 +22,32 @@ HTML:
 - Raw and transformed views only for transformed Predictors.
 - A standalone SVG of each graph in the Data packet.
 - SQL-Composer's `html_page.py` and its "HTML pages" rules ported.
+
+2026-12-03, the user, after flipping through three layouts: "A (Article)".
+
+## Answer
+
+Settled with the user, 2026-12-03, from a prototype of three layouts of one Report on
+synthetic data (branch `prototype/18-report`): **the Article**.
+
+- **Layout:** one long page by topic (Summary, Data, Split and Lineage, each Predictor,
+  Associations, Model, Test ledger), with a sticky contents rail; one column below about
+  900 px wide.
+- **Claims** open the page, each with its primary or exploratory badge, its n, its Citation
+  chips and its Statistics guide links; each claim is repeated in the section whose evidence
+  it rests on.
+- **Claim to Artifact:** a Citation chip previews its Artifact on hover or keyboard focus
+  (title, graph, caption) and opens the Data packet file on click; without scripts it is a
+  plain link.
+- **Show and hide:** "How this was computed" and each Predictor's Lineage sit in collapsed
+  sections; nothing a claim needs is hidden.
+- **Figures** carry their id, n, bin or interval method, and their Data packet files (a
+  standalone SVG and its CSV or JSON) in the caption; native tooltips on bars and dots.
+- **The Proposal** shows inline in its Predictor's section with its evidence side by side
+  and its Decision.
+
+Left for the build, not decided: the coefficient chart set terms with different units on one
+axis (effects in business units may suit it better), and the association grid shaded by
+size with the sign only in its text, since it mixes three measures. Both meet ticket 13's
+rules either way; the reviewer judges them when the page module is written.
+

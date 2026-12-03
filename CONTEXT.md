@@ -18,6 +18,11 @@ The question one run of a Workflow answers, with its Targets and any hypotheses 
 the results are seen.
 _Avoid_: goal, aim, purpose
 
+**Declared hypothesis**:
+A claim about a Target written into an Objective before the run sees its results. Only
+declared hypotheses can be primary findings.
+_Avoid_: prediction, guess, assumption
+
 **Study**:
 The folder for one business problem: its Clean datasets, Causal graph, Objectives, and every
 run's Run file, Report and Data packet.
@@ -27,6 +32,11 @@ _Avoid_: project, analysis, workspace
 The one file that holds everything about one run of a Workflow: its Objective, inputs,
 settings and Decisions. Both its Workflow notebook and the Dashboard edit it.
 _Avoid_: config, settings file, parameters
+
+**Checkpoint**:
+What a step of a run saves of its work, so a run that stops or crashes resumes after the last
+step it finished.
+_Avoid_: backup, snapshot, cache
 
 **Workflow notebook**:
 The Jupyter notebook a person runs a Workflow from, one per Workflow. It reads and edits a Run
@@ -72,6 +82,17 @@ _Avoid_: cleaning, preprocessing, ETL
 The typed, cleaned data Preparation exports, together with the record of every Decision that
 made it. The only data Analysis reads.
 _Avoid_: processed data, prepared data, final data
+
+**Split**:
+The three parts a Clean dataset is divided into before any Analysis: the **Training part**
+models are fitted on, the **Validation part** models and Segments are judged on, and the
+**Confirmation part**, opened only to confirm. Never made at plain random.
+_Avoid_: test set, holdout, train/test (a "test" is a statistical test)
+
+**Derived set**:
+A versioned set of columns one run made from a Clean dataset, row for row, such as a Period
+column, that later runs read beside it.
+_Avoid_: added columns, features
 
 **Cleaning script**:
 A one-off Python file the person writes, from the Toolbox's template, to fix what Proposals
@@ -149,6 +170,10 @@ A claim's link, in the Report, to the Artifact that backs it. Never a reference 
 book.
 _Avoid_: reference, source
 
+**Test ledger**:
+The appendix of a Report listing every test the run made, whether its result is shown or not.
+_Avoid_: log, audit trail
+
 ### What ships
 
 **Toolbox**:
@@ -165,6 +190,11 @@ _Avoid_: glossary (that word means this file)
 The instruction files shipped in `copilot/`, which a person loads into Microsoft Copilot on
 the work computer so it can help them run the Toolbox.
 _Avoid_: prompts, agent files
+
+**Types form**:
+A short table Preparation writes, one row per column with its proposed type and a few example
+values, made to be pasted into Copilot instead of data rows.
+_Avoid_: schema, data dictionary
 
 ## Relationships
 
@@ -194,6 +224,11 @@ _Avoid_: prompts, agent files
   doesn't, such as an upstream system, still affects it.
 - A **Causal graph**'s edges run in time order. Where a dataset's times say otherwise, the
   **Report** warns.
+- A **Clean dataset**, a **Causal graph**, and every set of columns a run writes for later
+  runs carries its version in its name and is never changed: a change writes the next version.
+  A **Run file** names the exact versions it reads.
+- An effects run reads a list of **Causal graphs**, each named by its version, and compares
+  them; it never merges them.
 
 ## Flagged ambiguities
 

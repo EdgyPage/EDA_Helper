@@ -1,7 +1,7 @@
 # The honesty standard every Report keeps
 
 Type: grilling
-Status: open
+Status: resolved
 Blocked by: 08
 
 ## Question
@@ -25,3 +25,47 @@ Honesty:
 - 95% CIs, analytic by default, bootstrap when skewed or groups are small.
 - Bars and areas can't zoom off zero; a graph whose drawn proportions misstate the data's
   (lie factor outside 0.95–1.05) fails a test.
+
+2026-12-03, the user (Q48): "sounds like a good training, validate, test split. Add in ways
+to pick the most informative data besides just random splits unless it is explicitly random
+among segments. don't split randomly without segmenting. I feel like my data is not
+homogenized among segments." Accept all else (Q49-Q52).
+
+2026-12-03, the user (Q61, Q62): the Split's parts are the **Training part**, the
+**Validation part** and the **Confirmation part** ("test" already means a statistical test);
+a versioned set of columns one run writes for later runs is a **Derived set**.
+
+## Answer
+
+Settled with the user, 2026-12-03 (Q48-Q52). These become a "Reports are honest" section of
+`docs/agents/standards.md` when the Toolbox is built, and tests where marked.
+
+- **The Split** (Q48). prepare proposes one three-part split per Clean dataset before any
+  analysis: a part models are fitted on, a part Segments and model choices are judged on,
+  and a last part opened only by a run's final confirm step (60/20/20 by default). **Never a
+  plain random split**: by time where a date column exists, grouped so a Unit sits in one
+  part, and stratified by Segment (the Run file's cluster columns, Q38, and Target-blind
+  clusters); the user may pick partitions from a column (Q33). Ways to pick the most
+  informative rows are researched in ticket 26. The Report counts each opening of the
+  confirm part and warns past one. The parts' names are settled in round 2.
+- **Every claim carries** (Q49): its Citations; n after every filter; the estimate with its
+  95% CI; the effect in business units first; primary (answers a declared hypothesis or the
+  Objective) or exploratory; each assumption checked and whether it held.
+- **Every Report shows** (Q49): rows dropped at each step and why; every Decision; every
+  sample with its size and seed; the raw view beside the transformed one; each Predictor's
+  Lineage; the confirm-open count; software versions; a test ledger appendix of every test
+  run, shown or not.
+- **Multiplicity** (accepted B): Holm over declared hypotheses, Benjamini–Hochberg over the
+  rest; a family is one Objective's findings.
+- **Banned wording** (Q50), one list a test reads: "significant"; "proves"; "accept the
+  null"; "no effect" or "no difference" from p > α (write "not detected" with the CI);
+  "normal" from a normality p-value; "average" of a skewed measure; causal verbs ("causes",
+  "drives", "impacts", "the effect of") outside effects, and there only inside "if the drawn
+  graph is right". The reviewer judges subtler overclaiming.
+- **A failed assumption** (Q51) is shown: which failed and which test ran instead (for
+  example "variances differ, Levene p = …, so Welch's t"). Where no test's assumptions hold,
+  the claim is shown greyed with the reason, never dropped.
+- **A test holds** (Q52), on the Report's HTML: every Citation resolves to a Data packet
+  file; every number carries n; banned wording; bars and areas from zero; lie factor within
+  0.95–1.05; every method links its Statistics guide entry; every Predictor links its
+  Lineage. **The reviewer judges** plainness, overclaiming and honest captions.

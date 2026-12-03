@@ -31,9 +31,10 @@ never a bare `python` (the hooks, which Claude Code runs, are the exception).
 `requirements.txt` is what a user installs: the same pins, which a test holds to
 `requirements-dev.txt` and to the libraries `tools/toolbox_registry.py` lets the Toolbox import.
 
-The work computer is a managed Linux workspace with about 2 GB of RAM, Python 3.12 to 3.13 and
-the standard data science libraries, at versions not known: the Toolbox supports a stated
-minimum of each and the newest, and CI runs both. Export only a commit whose CI jobs passed.
+The work computer is a managed Linux workspace that works in about 1 GB of RAM (2 GB at peak),
+Python 3.12 to 3.13 and the standard data science libraries, at versions not known: the
+Toolbox supports a stated minimum of each and the newest, and CI runs both. Export only a
+commit whose CI jobs passed.
 
 What no test can hold is in `docs/agents/standards.md`, which the code reviewer reads; docs a
 person or Copilot follows are written to `docs/agents/instruction-rules.md`.
