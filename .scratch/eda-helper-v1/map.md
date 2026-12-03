@@ -156,16 +156,11 @@ Copilot files, a README, `CHANGES.md`, a license and `requirements.txt`. SQL-Com
 - [What the Report and Data packet look like](issues/18-report-and-data-packet.md): the Article: one long page by topic with a contents rail, claims first with badges, n and Citation chips that preview their Artifact on hover and open its packet file on click; Lineage and method details collapsed.
 - [The Copilot files and their simulation](issues/28-the-copilot-files.md): eight files from a start-here index; Copilot gets columns and the Types form, not data; it writes only Run file edits, Cleaning scripts and public-name cells, and never a number of its own; a lean copilot-proxy eval (arms C, R, A0) required before an export that changes what it teaches.
 - [The Statistics guide](issues/29-the-statistics-guide.md): each Report carries the entries it uses in a Methods appendix; one offline HTML guide from Markdown sources; a seven-part entry with a level badge; Methods and Ideas, held by a test; no entry ships with an unchecked source.
+- [Clearing the last fog](issues/30-clearing-the-last-fog.md): dates give day of week and days since the first date; no run-time budget, each step's time and memory reported; the README is a tutorial over `eh.example_study()`; forecasting and tracking gaps over runs ruled out of v1.
 
 ## Not yet specified
 
-- **Dates as Predictors.** Calendar parts, elapsed time, and the link to Periods.
-- **Forecasting models.** Whether seasonal forecasting earns a place once Periods are designed.
-- **Run time on millions of rows.** A budget, and what the Report says when a step samples.
-- **The README on main**, as a tutorial over a synthetic example from Raw data to Report.
-- **Closing the gaps over time.** How a Study tracks, run after run, which leads for
-  qualitative research turned into new Predictors and whether the gaps between segments
-  shrank.
+Nothing: every patch was decided or ruled out of scope (ticket 30).
 
 ## Out of scope
 
@@ -176,3 +171,7 @@ Copilot files, a README, `CHANGES.md`, a license and `requirements.txt`. SQL-Com
   user has neither (Q18, Q21).
 - Survival analysis: needs an event and a censoring definition (Q21).
 - Recomputing in the browser: the Report shows numbers Python computed (Q16).
+- Forecasting models: two years of history give too few cycles for an honest seasonal
+  forecast (ticket 30, Q122).
+- Tracking, run after run, whether Leads became Predictors and the gaps between Segments
+  shrank: a v2 question (ticket 30, Q125).
