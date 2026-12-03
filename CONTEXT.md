@@ -25,8 +25,18 @@ _Avoid_: project, analysis, workspace
 
 **Run file**:
 The one file that holds everything about one run of a Workflow: its Objective, inputs,
-settings and Decisions. Both the Workflow's notebook and the HTML dashboard edit it.
+settings and Decisions. Both its Workflow notebook and the Dashboard edit it.
 _Avoid_: config, settings file, parameters
+
+**Workflow notebook**:
+The Jupyter notebook a person runs a Workflow from, one per Workflow. It reads and edits a Run
+file, and runs the Workflow on it.
+_Avoid_: script, template notebook
+
+**Dashboard**:
+The offline HTML page a person edits a Run file from, and draws a Causal graph in. It exports
+an edit the Workflow notebook reads; it runs nothing itself.
+_Avoid_: control panel, editor, UI (and never the Report)
 
 **Lineage**:
 The record of every step that made a final Predictor from its Raw data columns (a cast, a
@@ -62,6 +72,12 @@ _Avoid_: cleaning, preprocessing, ETL
 The typed, cleaned data Preparation exports, together with the record of every Decision that
 made it. The only data Analysis reads.
 _Avoid_: processed data, prepared data, final data
+
+**Cleaning script**:
+A one-off Python file the person writes, from the Toolbox's template, to fix what Proposals
+can't in one Raw data source, such as its own null markers. Preparation runs it and records it
+in the Clean dataset's Lineage.
+_Avoid_: preprocessing script, fixer
 
 **Analysis**:
 The stage that reads a Clean dataset and studies each Target: collinearity, effect sizes,
@@ -120,7 +136,7 @@ _Avoid_: output, result file
 
 **Report**:
 The interactive HTML file a run writes, in which every claim cites an Artifact.
-_Avoid_: dashboard, notebook output
+_Avoid_: notebook output, dashboard (that word means the Dashboard)
 
 **Data packet**:
 The folder that travels with a Report, holding every Artifact it cites and the data behind
@@ -144,6 +160,11 @@ The document shipped beside the Toolbox that explains each test, transform and m
 can use, written for a reader at Six Sigma Green Belt level, explaining more the further an
 idea lies past it.
 _Avoid_: glossary (that word means this file)
+
+**Copilot files**:
+The instruction files shipped in `copilot/`, which a person loads into Microsoft Copilot on
+the work computer so it can help them run the Toolbox.
+_Avoid_: prompts, agent files
 
 ## Relationships
 
@@ -180,3 +201,5 @@ _Avoid_: glossary (that word means this file)
   **Statistics guide**. Resolved: two documents; "glossary" means this file.
 - "clean" meant SQL-Composer's Clean branch and the data Preparation exports. Resolved: the
   branch is just `main`; "clean" belongs to the **Clean dataset**.
+- "dashboard" meant both the interactive Report and the page that edits a Run file. Resolved:
+  the **Report** shows a run's results; the **Dashboard** edits a **Run file**.

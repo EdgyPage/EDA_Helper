@@ -1,0 +1,161 @@
+# Standards
+
+What the code reviewer judges on `dev`: what no test can check. A rule a test can hold lives
+in `pytest` instead; the last paragraph of "Simple over short" lists those rules only so the
+reviewer knows what to skip. The `code-review` skill reads this file as the repo's coding
+standards. Ported from SQL-Composer's standards and rewritten for EDA Helper.
+
+## Simple over short
+
+Write the version a reader follows in one pass, even when it takes more lines. Share a function
+only when the same job recurs and the function's name says the whole job; otherwise repeat the
+plain code. Where fewer lines and plainer code pull apart, plainer wins: the aim is less code to
+review that the reviewer understands, not less code.
+
+Which code follows what:
+
+- **Code a user reads and copies** (the Workflow notebooks, the Cleaning script template, the
+  examples and the Copilot files' code) keeps "No abstraction to study first" below,
+  repetition and all.
+- **The Toolbox's insides and `tools/`** follow "One function per recurring task" too: a task
+  done in two places is done by one function.
+
+ruff (as `pyproject.toml` selects) and `tests/repo/test_standard.py` hold every rule of this
+file that a test can: a function body of at most 50 lines, its docstring left out; no
+conditional expression inside another; no `next(...)` with a default; a comprehension with one
+`for`, at most one `if` and no comprehension inside it; no walrus; a lambda only as a `key=`.
+What follows here is what only a reader can judge.
+
+## One function per recurring task
+
+Each recurring task of the Toolbox has one function, and every place that does the task calls
+it. The table is empty until the Toolbox's first code lands:
+
+| Task | The one function |
+|---|---|
+
+A new recurring task gets a row here and its function in the Toolbox, in the same change.
+Before writing a helper, look here: "use the table's function" is a finding.
+
+## Names
+
+- A function that only returns a value is named for what it returns: `skew_of`,
+  `proposal_text`, `quantiles_of`. One that acts (writes a file, refuses, changes what it
+  is given) starts with a verb: `write_report`, `refuse`, `add_proposal`.
+- A name says what its value is, with no word left to guess: not `_held`, `_said`, `_plain`,
+  `_kept` or `_ran`, but what is held, said or kept.
+- A prefix means one thing everywhere: `read_` reads a file; `check_` returns nothing and
+  refuses on a failure; `is_` and `has_` return a bool.
+- Public names keep theirs; renaming one is a ticket's decision ("No new public name without a
+  ticket").
+
+## Plain expressions
+
+- `or` and `and` join bools. For a default where a value may be None or empty, write an `if`,
+  not `value or default`. No test can tell a bool from a value, so this one is the reader's.
+- A conditional expression a reader must stop to unpick is an `if`, even one the test passes.
+
+## Reader readability
+
+The Toolbox's user knows Python and pandas well, and statistics at Six Sigma Green Belt level.
+Read every change as they would, on first contact: a docstring, a Proposal's wording, a refusal
+message, a sentence a Report writes, a Workflow notebook's text. A change passes when they could
+follow it without stopping to study it. An idea past Green Belt (VIF, Box–Cox λ, an adjustment
+set) is named in plain words where it appears and explained in its Statistics guide entry,
+which the text links.
+
+A doc a person or Copilot follows step by step (a Copilot file, the README template, a
+Workflow notebook's text cell, the Cleaning script template) is written to
+`docs/agents/instruction-rules.md`: steps with a goal, an action and a transition, explicit
+if/then decision rules, an output contract, more than one example, and a final self-check.
+
+## Glossary words
+
+Code, docstrings, refusal messages and Report sentences use the words in `CONTEXT.md`, and none
+of the words it says to avoid. A new domain word is added to the glossary in the same change, or
+not used.
+
+## No abstraction to study first
+
+No class hierarchy, decorator, metaclass, registry or other machinery the user has to learn
+before they can run a Workflow. A plain function with plain arguments wins over a cleverer
+shape, and in code a user copies, even at the cost of some repetition ("Simple over short" says
+where the Toolbox's insides share a function instead). Inside the Toolbox, machinery is allowed
+only where an ADR in `docs/adr/` records why; a user never has to study it.
+
+## Type hints
+
+Every function hints each argument (but `self` and `cls`) and its return, `-> None` included:
+in the Toolbox first, and in its tools, hooks and tests, and in the code a user reads and
+copies. The hints are there to explain the code, so each one is true and as precise as the
+code allows. No test or type checker holds them: the reviewer does.
+
+- Modern built-ins: `list[str]`, `dict[str, int]`, `X | None`, never `Optional`, `List` or
+  `Union`. A container names what it holds: `list[Predictor]`, not `list`.
+- Plain types only: no TypeVar, Protocol, overload, Generic, ParamSpec or type alias, which are
+  machinery to study first. `Callable`, `Iterator` and their like come from `collections.abc`.
+- `*args` and `**kwargs` hint the type of one item: `*columns: str`.
+- A function that never returns, such as a refusal, is `-> NoReturn`.
+- `object` only where any value is fine, or for a value the user passed that a private helper
+  then checks; after the check, the code hints the checked type.
+- A public function hints what the user should pass, by its public name where it has one:
+  `help()` shows the signature to the user.
+- Code a user copies names only public names, imported from `eda_helper` itself, and has no
+  `from __future__ import annotations`.
+- An import used only by a hint goes under `if TYPE_CHECKING:` only to break an import cycle,
+  with a comment saying so. Each Toolbox file imports only what `tools/toolbox_registry.py`
+  allows it.
+
+## Everything a Workflow takes in is a list
+
+Everything a Workflow takes in is a list, even of one: Targets, Predictors, Nodes, datasets,
+Segments. Code is written for the general case; one Target, one Node or one dataset is the
+list-of-one case of it, never a branch of its own.
+
+## Lineage
+
+No step changes a Predictor without adding to its Lineage: the step, its reason, the Artifact
+that is its evidence, and the Decision that accepted it. Leaving a Predictor as it was, where a
+Proposal offered a change, is recorded too. A change that alters a Predictor and leaves its
+Lineage short is a finding, however small the change.
+
+## HTML pages
+
+A Report, the Dashboard and every other page the Toolbox writes are written to the same
+care as its Python.
+
+- **One page module.** Each page is built by one page module in the Toolbox, from its colour
+  tokens, its base CSS and each kind's CSS. A page adds its own CSS and script as pieces after
+  the module's; a piece two pages need moves into the module, never copied into a second page.
+- **Colours only through named tokens.** A colour is written once, in the module's colour
+  table; CSS names it as `var(--name)`. A palette change is an edit to that table alone.
+- **No inline `style=`.** A look is a class and a CSS rule. A script may set a size it works
+  out, through `element.style`, but never a colour.
+- **Offline.** A page loads nothing from outside its own file: no font, script, stylesheet or
+  image fetched. Data a page shows is embedded in it.
+- **Text escaped.** Every text a page shows from the user's data or Run file goes through
+  `html.escape`, or a JSON escape inside a `<script>`; a script escapes what it writes into
+  markup.
+- **No build step.** A script is plain JavaScript a browser runs as written: no library, no
+  bundler, no framework, nothing to install. "Names" and "One function per recurring task"
+  hold for it.
+- **Plain words.** What a page says is as plain as the Python's messages, in the glossary's
+  words.
+
+## Every method has a Statistics guide entry
+
+Each test, transform, model and measure the Toolbox can run has an entry in the Statistics
+guide, and a Report section that uses it links to that entry. A change that adds a method adds
+its entry in the same change; a change to what a method does (its assumptions, its effect size,
+when it is proposed) changes its entry in the same change.
+
+## No new public name without a ticket
+
+The Toolbox's public names are decided in the tracker. A change that adds, removes or renames
+one points at the ticket that decided it.
+
+## Nothing reaches the network
+
+A new entry in `ALLOWED`, in `tools/offline_policy.py`, gives its reason and has the user's OK,
+asked for in the session or the ticket. A change that adds an entry without both fails review,
+however local the site looks.

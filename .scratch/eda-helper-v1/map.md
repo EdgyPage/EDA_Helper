@@ -11,10 +11,10 @@ and, most of all, HONESTY in reports and data visualization is most important."
 ## Destination
 
 A v1 spec for EDA Helper, ready to build ticket by ticket: its Workflows (prepare, explore,
-effects, periods) and the Study that holds them, each Run file with its notebook and
-HTML dashboard, the Report and Data packet, the model and test suite and its expansion point,
-segments and the leads they raise, and the Causal graph. It is written in a repo that already runs SQL-Composer's rules, adapted
-to this one.
+effects, periods) and the Study that holds them, each Run file with its Workflow notebook and
+the Dashboard, the Report and Data packet, the model and test suite and its expansion point,
+Segments and the Leads they raise, and the Causal graph. It is written in a repo that already
+runs SQL-Composer's rules, adapted to this one.
 
 ## Notes
 
@@ -30,8 +30,9 @@ them, and add a new one there in the same change.
 
 **The work computer.** Segregated: code arrives by copy and paste only, with no network at all.
 It is a managed Linux workspace with about 2 GB of RAM at a time, Python 3.12 to 3.13, and
-Jupyter. numpy, pandas, statsmodels and scikit-learn are installed, which brings scipy too.
-Ticket 01 records the exact versions, which are the only libraries the Toolbox may import.
+Jupyter, and the standard data science libraries at versions not known (ticket 01): the
+Toolbox may import numpy, pandas, scipy, statsmodels and scikit-learn, supports a stated
+minimum of each and the newest, and treats pyarrow and matplotlib as optional.
 
 **Standing preferences (the user, charting).**
 - Memory efficiency is the first design principle, and the user never configures it: the
@@ -136,6 +137,7 @@ Copilot files, a README, `CHANGES.md`, a license and `requirements.txt`. SQL-Com
 - [Estimating each Node's effect on a final Target](issues/22-node-effects-on-a-final-target.md): One total-effect model per Node with its adjustment set read from the graph (backdoor, O-set, ~70 lines of pure Python), never one regression read as every effect; no direct/indirect split in v1; Units that never reach the end handled by cohort, an end-reached outcome, weighting or bounds; keyless upstream Nodes joined by time with SEs clustered on the bucket; every effect worded "if the drawn graph is right" with an E-value or robustness value.
 - [What the work computer has installed](issues/01-what-the-work-computer-has.md): assumed the standard stack (numpy, pandas, scipy, statsmodels, scikit-learn; pyarrow and matplotlib optional); versions unknown, so a stated floor plus the newest, both in CI.
 - [Finding segments where models fail, honestly](issues/24-finding-segments-where-models-fail.md): Time-ordered three-way split (fit, find segments, confirm); per-segment median and 90th-percentile errors and bias, never mean-ranked; naive and tree-on-errors segments, clusters only as description; BH across segments with Unit-resampled intervals; a Lead only when every model shares the gap, no column predicts the residual, it persists, and data checks are clean.
+- [Port the standing docs and the reviewers](issues/02-port-standing-docs-and-reviewers.md): CLAUDE.md, standards, instruction rules, four agents, protect_main and the drift gate ported and running; tools, ruff, tests and CI wait for tickets 03 to 05.
 
 ## Not yet specified
 

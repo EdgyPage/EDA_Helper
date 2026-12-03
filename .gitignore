@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Claude Code: agents' worktrees and each machine's own settings stay local
+.claude/worktrees/
+.claude/settings.local.json
