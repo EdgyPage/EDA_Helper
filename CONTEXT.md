@@ -1,0 +1,182 @@
+# EDA Helper
+
+A workflow that takes a table of data in, runs the routine exploratory analysis and the
+classic statistical models on it, and writes one Report whose every claim cites the Artifact
+behind it.
+
+## Language
+
+### Workflows
+
+**Workflow**:
+An ordered list of steps that takes its start materials to one end goal: prepare, explore,
+effects or periods.
+_Avoid_: pipeline, process, job
+
+**Objective**:
+The question one run of a Workflow answers, with its Targets and any hypotheses stated before
+the results are seen.
+_Avoid_: goal, aim, purpose
+
+**Study**:
+The folder for one business problem: its Clean datasets, Causal graph, Objectives, and every
+run's Run file, Report and Data packet.
+_Avoid_: project, analysis, workspace
+
+**Run file**:
+The one file that holds everything about one run of a Workflow: its Objective, inputs,
+settings and Decisions. Both the Workflow's notebook and the HTML dashboard edit it.
+_Avoid_: config, settings file, parameters
+
+**Lineage**:
+The record of every step that made a final Predictor from its Raw data columns (a cast, a
+cleaning, a transform, a combination, a pruning, or leaving it as it was), each with its
+reason, the Artifact that is its evidence, and the Decision that accepted it. Part of honesty:
+a Report cites it for every Predictor it uses.
+_Avoid_: history, provenance, audit trail
+
+### Segments
+
+**Segment**:
+A group of Units the Toolbox analyses apart from the rest, made by a category × time
+grouping, a supervised split, or a cluster.
+_Avoid_: cluster, cohort, subgroup, slice
+
+**Lead**:
+A Segment where every model does measurably worse than elsewhere, reported as a pointer to
+something the data doesn't measure, never as a broken model.
+_Avoid_: blind spot, anomaly, problem area
+
+### The two stages
+
+**Raw data**:
+The data as it leaves the database: every value a string, in CSV files or zips of them.
+_Avoid_: source data, input data
+
+**Preparation**:
+The stage that reads Raw data, shows what it holds, and makes Proposals to cast, clean and
+transform it, until the person is satisfied and exports a Clean dataset.
+_Avoid_: cleaning, preprocessing, ETL
+
+**Clean dataset**:
+The typed, cleaned data Preparation exports, together with the record of every Decision that
+made it. The only data Analysis reads.
+_Avoid_: processed data, prepared data, final data
+
+**Analysis**:
+The stage that reads a Clean dataset and studies each Target: collinearity, effect sizes,
+tests, models and Periods.
+_Avoid_: modelling stage, EDA (for this stage alone)
+
+**Proposal**:
+A change the Toolbox suggests, with the evidence for it: a cast, a dropped column, a
+transform, a pruned Predictor, a model.
+_Avoid_: suggestion, recommendation
+
+**Decision**:
+The person's answer to a Proposal (accept, change or reject), written in the run file and
+kept in the record.
+_Avoid_: choice, override, setting
+
+### Time and cause
+
+**Period**:
+A span of time whose Predictors are distributed differently from the spans beside it, as a
+seasonal business with changing staffing would show.
+_Avoid_: season, regime, window, segment
+
+**Causal graph**:
+A drawing of which business quantities the person believes cause which, with Raw data and
+Clean datasets attached to the Nodes they measure.
+_Avoid_: DAG, causal diagram, model graph
+
+**Node**:
+One business quantity in a Causal graph.
+_Avoid_: vertex, variable
+
+**Unit**:
+One thing followed through the Nodes of a Causal graph, such as an order, a shipment or a
+person, whose outcome is a Target at the last Node.
+_Avoid_: entity, case, record, item
+
+**Unit key**:
+The identifier that names the same Unit in every dataset that tracks it.
+_Avoid_: ID, join key, primary key
+
+### A run and what it writes
+
+**Target**:
+A column a run explains or predicts. A run has at least one; each Target is analysed on its
+own, against the Predictors offered for it.
+_Avoid_: response, dependent variable, label, y
+
+**Predictor**:
+A column offered to explain a Target.
+_Avoid_: feature, independent variable, input, x
+
+**Artifact**:
+A file a run writes that holds one result: a table, a plot, or a test's output.
+_Avoid_: output, result file
+
+**Report**:
+The interactive HTML file a run writes, in which every claim cites an Artifact.
+_Avoid_: dashboard, notebook output
+
+**Data packet**:
+The folder that travels with a Report, holding every Artifact it cites and the data behind
+each graph, so anything the Report shows can be taken out and used elsewhere. The Report
+computes nothing the Data packet doesn't hold.
+_Avoid_: artifacts folder, output folder, bundle
+
+**Citation**:
+A claim's link, in the Report, to the Artifact that backs it. Never a reference to a paper or
+book.
+_Avoid_: reference, source
+
+### What ships
+
+**Toolbox**:
+The folder of Python a person pastes onto a work computer and runs, `eda_helper/`.
+_Avoid_: package, library, module (for the whole)
+
+**Statistics guide**:
+The document shipped beside the Toolbox that explains each test, transform and model a Report
+can use, written for a reader at Six Sigma Green Belt level, explaining more the further an
+idea lies past it.
+_Avoid_: glossary (that word means this file)
+
+## Relationships
+
+- A **Study** holds many **Objectives**; each run of a **Workflow** answers one **Objective**
+  and writes one **Report**. Findings that answer the **Objective** are primary; everything
+  else the run finds is exploratory.
+- A **Period** is found in the data, never imposed: by default a dataset is one **Period**.
+- A **Workflow** always runs its full list of steps; the **Objective** frames the results,
+  never skips a step.
+- A **Lead** is followed up outside the Toolbox, by qualitative research; what it finds may come
+  back as new **Predictors**.
+- Every **Workflow** but prepare reads a **Clean dataset**. "Preparation" is the prepare
+  **Workflow**; "Analysis" is any of the other three.
+
+- **Preparation** reads **Raw data** and exports a **Clean dataset**; **Analysis** reads only
+  a **Clean dataset**. Both stages make **Proposals**, and nothing changes until a
+  **Decision** accepts it.
+- A **Report** names the **Raw data** or **Clean dataset** it came from, and the
+  **Decisions** behind it.
+- A run writes one **Report** and many **Artifacts**.
+- Each claim in a **Report** carries one or more **Citations**, each to an **Artifact**.
+- A run analyses one or more **Targets**, each against the **Predictors** offered for it; a
+  **Target** is offered as a **Predictor** of another only when named.
+- Each method a **Report** uses has an entry in the **Statistics guide**, and links to it.
+- A **Unit** is tracked at some **Nodes** of a **Causal graph** and not others. A **Node**
+  whose dataset carries the **Unit key** measures the **Unit** there; a **Node** whose dataset
+  doesn't, such as an upstream system, still affects it.
+- A **Causal graph**'s edges run in time order. Where a dataset's times say otherwise, the
+  **Report** warns.
+
+## Flagged ambiguities
+
+- "glossary" meant two things: this file, the project's canonical words, and the
+  **Statistics guide**. Resolved: two documents; "glossary" means this file.
+- "clean" meant SQL-Composer's Clean branch and the data Preparation exports. Resolved: the
+  branch is just `main`; "clean" belongs to the **Clean dataset**.
