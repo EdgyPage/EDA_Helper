@@ -150,5 +150,11 @@ by the user unless it says so.
 - **Three fitting choices to confirm** (build 10): Gamma uses the log link, not statsmodels'
   default; GLM p-values use the normal distribution, but clustered ones use t with clusters
   minus 1; the negative binomial's standard errors treat alpha as known.
+- **Causal graph readings** (build 14, `54b0abc`): each Node lists its `exposures` in the graph
+  file (the Run file has no place for them); no edge may leave the last Node; a Calendar Node
+  is recognised by its name. Confirm. Adjustment sets were checked on 1,500 random graphs
+  against brute force.
+- **Research v1-22's test graph needs an A → T edge** (build 14) for its own table to hold; its
+  prose leaves the edge out. The research note is slightly wrong.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).
