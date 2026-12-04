@@ -1,0 +1,339 @@
+"""Types inferred from strings, `eda_helper/column_types.py`: the Toolbox's own string pass
+proposes each column's type from chunks of Raw data strings, holding only counts, a capped set
+of distinct values and examples. Every test makes its own synthetic chunks."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from eda_helper import column_types
+from eda_helper.column_types import ColumnProfile
+from eda_helper.records import Proposal
+
+
+def chunks_of(columns: dict[str, list[str | None]], size: int = 1000) -> list[pd.DataFrame]:
+    """The columns as Raw data arrives: chunks of `size` rows, every value a string."""
+    table = pd.DataFrame(columns, dtype=object)
+    return [table.iloc[start:start + size] for start in range(0, len(table), size)]
+
+
+def profile_of(values: list[str | None], column: str = "x", size: int = 1000) -> ColumnProfile:
+    """The one column's profile, read in chunks of `size` rows."""
+    [profile] = column_types.column_profiles(chunks_of({column: values}, size))
+    return profile
+
+
+def proposals_of(profile: ColumnProfile) -> dict[str, Proposal]:
+    """Every Proposal made for the one column, by id."""
+    proposals = (column_types.type_proposals([profile])
+                 + column_types.role_proposals([profile]))
+    return {proposal.id: proposal for proposal in proposals}
+
+
+def strings(numbers: np.ndarray, pattern: str) -> list[str]:
+    """Each number written by `pattern`, such as "{:.2f}"."""
+    return [pattern.format(number) for number in numbers]
+
+
+def dates(start: str, days: int, pattern: str) -> list[str]:
+    """`days` days from `start`, each written by the strftime `pattern`."""
+    return list(pd.date_range(start, periods=days, freq="D").strftime(pattern))
+
+
+RNG = np.random.default_rng(3)
+WORDS = ("customer", "called", "about", "late", "delivery", "wrong", "box", "refund", "asked",
+         "again", "driver", "door", "parcel", "missing", "item")
+
+
+def sentences(count: int) -> list[str]:
+    """Written notes, each a different sentence."""
+    return [" ".join(RNG.choice(WORDS, 6)) + f" on order {number}" for number in range(count)]
+
+
+# Strings that show each of the nine types, and the change each is proposed with.
+NINE_TYPES = [
+    (strings(RNG.integers(-50, 500, 3000), "{}"), {"type": "integer"}),
+    (strings(RNG.normal(100, 20, 3000), "{:.2f}"), {"type": "numeric"}),
+    (list(RNG.choice(["yes", "no", "Yes", "NO", "Y", "n"], 3000)), {"type": "boolean"}),
+    (dates("2024-01-01", 700, "%Y-%m-%d"), {"type": "date", "format": "%Y-%m-%d"}),
+    (dates("2024-01-01", 700, "%Y-%m-%d 10:%M:%S"),
+     {"type": "timestamp", "format": "ISO8601"}),
+    (list(RNG.choice(["north", "south", "east"], 3000)), {"type": "categorical"}),
+    (list(RNG.choice(["High", "Low", "Medium"], 3000)),
+     {"type": "ordinal", "order": ["Low", "Medium", "High"]}),
+    ([f"ORD-{number:06d}" for number in RNG.permutation(3000)], {"type": "identifier"}),
+    (sentences(3000), {"type": "free text"}),
+]
+
+
+@pytest.mark.parametrize(("values", "change"), NINE_TYPES,
+                         ids=[change["type"] for _, change in NINE_TYPES])
+def test_each_of_the_nine_types_is_proposed_from_strings_that_show_it(
+        values: list[str], change: dict[str, object]) -> None:
+    profile = profile_of(values)
+    assert profile.change == change
+    assert profile.proposed_type == change["type"]
+    assert profile.failed == 0
+    proposal = proposals_of(profile)["type:x"]
+    assert proposal.change == change
+    assert proposal.step == "type_proposals"
+    assert proposal.columns == ["x"]
+    assert proposal.warn == []
+
+
+@pytest.mark.parametrize(("values", "proposed_type"), [
+    (["7"] * 500, "integer"),
+    (["north"] * 500 + [None] * 20, "categorical"),
+    (["2024-03-01"] * 500, "date"),
+])
+def test_a_constant_column_is_flagged_whatever_its_type(values: list[str | None],
+                                                        proposed_type: str) -> None:
+    profile = profile_of(values)
+    assert profile.proposed_type == proposed_type
+    assert profile.is_constant
+    assert "Every value is the same" in proposals_of(profile)["type:x"].evidence
+    assert not profile_of(["7"] * 499 + ["8"]).is_constant
+
+
+def test_currency_and_percentages_are_read_as_numbers_once_stripped_when_every_value_fits(
+        ) -> None:
+    money = strings(RNG.normal(2000, 600, 3000), "${:,.2f}")
+    assert profile_of(money).change == {"type": "numeric", "strip": ["$", ","]}
+    shares = strings(RNG.uniform(0, 100, 3000), "{:.1f}%")
+    assert profile_of(shares).change == {"type": "numeric", "strip": ["%"]}
+    one_misfit = profile_of([*money[:-1], "about $5"])
+    assert one_misfit.proposed_type != "numeric"
+    assert one_misfit.closest_change == {"type": "numeric", "strip": ["$", ","]}
+
+
+@pytest.mark.parametrize(("values", "proposed_type", "marker"), [
+    (strings(RNG.integers(0, 40, 2000), "{}") + ["N/A"] * 300, "integer", "N/A"),
+    (dates("2024-01-01", 600, "%Y-%m-%d") + ["-"] * 30, "date", "-"),
+])
+def test_a_value_that_alone_keeps_a_column_from_parsing_is_proposed_as_its_missing_marker(
+        values: list[str], proposed_type: str, marker: str) -> None:
+    profile = profile_of(values)
+    assert profile.proposed_type == proposed_type
+    assert profile.missing_markers == {marker: values.count(marker)}
+    assert profile.failed == 0
+    proposal = proposals_of(profile)["missing:x"]
+    assert proposal.change == {"missing": [marker]}
+    assert proposal.columns == ["x"]
+    assert f'"{marker}"' in proposal.evidence
+    # In a text column nothing keeps it from parsing, so no marker is proposed.
+    text = profile_of(list(RNG.choice(["north", "south"], 500)) + ["N/A"] * 50)
+    assert text.missing_markers == {}
+    assert "missing:x" not in proposals_of(text)
+
+
+def test_a_type_is_proposed_at_99_percent_with_every_failure_listed() -> None:
+    numbers = strings(RNG.integers(0, 100, 990), "{}.5")
+    junk = [f"{number}kg" for number in range(15)]
+    at_99 = profile_of([*numbers, *junk[:10]])
+    assert at_99.proposed_type == "numeric"
+    assert at_99.parsed == 990
+    assert at_99.failed == 10
+    assert at_99.failures == dict.fromkeys(junk[:10], 1)
+    evidence = proposals_of(at_99)["type:x"].evidence
+    assert "99.0% of its 1,000 values" in evidence
+    assert '"0kg" (1)' in evidence
+    more_numbers = strings(RNG.integers(0, 100, 2000), "{}.5")
+    over_ten = profile_of([*more_numbers, *junk, *junk[:2]])
+    assert over_ten.failed == 17
+    assert len(over_ten.failures) == 10
+    assert over_ten.failures["0kg"] == 2
+
+
+def test_a_column_that_parses_at_98_9_percent_gets_no_proposal_of_that_type() -> None:
+    values = strings(RNG.integers(0, 100, 989), "{}.5") + [f"{n}kg" for n in range(11)]
+    profile = profile_of(values)
+    assert profile.proposed_type != "numeric"
+    assert profile.closest_change == {"type": "numeric"}
+    assert profile.closest_parsed == 989
+    proposal = proposals_of(profile)["type:x"]
+    assert proposal.change["type"] != "numeric"
+    [warning] = proposal.warn
+    # 98.9%, never rounded up to the 99% it falls short of.
+    assert "98.9%" in warning
+    assert "99%" in warning
+    assert '"0kg" (1)' in warning
+    assert len(profile.closest_failures) == 10
+    assert not profile.is_identifier
+    assert not profile.is_grouping_candidate
+
+
+def test_a_column_whose_type_changes_across_chunks_is_read_whole() -> None:
+    values = strings(RNG.integers(0, 100, 1000), "{}") + strings(RNG.normal(size=1000),
+                                                                  "{:.3f}")
+    assert profile_of(values, size=1000).change == {"type": "numeric"}
+    # Day first shows only in the second chunk: the first alone reads both ways.
+    days = dates("2024-01-01", 12, "%d/%m/%Y") * 50 + dates("2024-01-13", 600, "%d/%m/%Y")
+    assert profile_of(days, size=600).change == {"type": "date", "format": "%d/%m/%Y"}
+
+
+def test_each_date_format_found_is_listed_with_its_count() -> None:
+    values = dates("2024-01-01", 995, "%Y-%m-%d") + dates("2026-01-01", 5, "%Y/%m/%d")
+    profile = profile_of(values)
+    assert profile.change == {"type": "date", "format": "%Y-%m-%d"}
+    assert profile.formats == {"%Y-%m-%d": 995, "%Y/%m/%d": 5}
+    assert profile.failed == 5
+    assert "2026/01/01" in profile.failures
+    assert "%Y/%m/%d (5)" in proposals_of(profile)["type:x"].evidence
+
+
+def test_a_day_or_month_ambiguity_is_always_left_to_the_users_decision() -> None:
+    ambiguous = dates("2024-01-01", 12, "%d/%m/%Y") * 100
+    profile = profile_of(ambiguous)
+    assert profile.is_day_or_month_ambiguous
+    assert profile.change == {"type": "date", "format_choices": ["%d/%m/%Y", "%m/%d/%Y"]}
+    [warning] = proposals_of(profile)["type:x"].warn
+    assert "day first" in warning
+    assert "month first" in warning
+    # The example shown reads as two different dates; 01/01/2024 wouldn't show the problem.
+    assert '"02/01/2024"' in warning
+    month_first = profile_of(dates("2024-01-01", 400, "%m/%d/%Y"))
+    assert not month_first.is_day_or_month_ambiguous
+    assert month_first.change == {"type": "date", "format": "%m/%d/%Y"}
+
+
+def test_timestamps_are_kept_as_written_unless_their_time_zones_are_mixed() -> None:
+    one_zone = dates("2024-01-01", 500, "%Y-%m-%dT08:30:00Z")
+    kept = profile_of(one_zone)
+    assert kept.change == {"type": "timestamp", "format": "ISO8601"}
+    assert kept.time_zones == {"Z": 500}
+    assert proposals_of(kept)["type:x"].warn == []
+    mixed = profile_of(one_zone + dates("2024-06-01", 300, "%Y-%m-%d 08:30:00+05:00"))
+    assert mixed.proposed_type == "timestamp"
+    assert mixed.time_zones == {"Z": 500, "+05:00": 300}
+    [warning] = proposals_of(mixed)["type:x"].warn
+    assert "time zones" in warning
+    assert "+05:00 (300)" in warning
+
+
+@pytest.mark.parametrize(("levels", "order"), [
+    (["3 - High", "1 - Low", "2 - Medium"], ["1 - Low", "2 - Medium", "3 - High"]),
+    (["High", "Low", "Medium"], ["Low", "Medium", "High"]),
+    (["L", "XL", "S", "M"], ["S", "M", "L", "XL"]),
+    (["Agree", "Strongly disagree", "Neutral", "Disagree", "Strongly agree"],
+     ["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"]),
+])
+def test_an_ordinal_order_is_proposed_from_the_values_where_they_show_it(
+        levels: list[str], order: list[str]) -> None:
+    profile = profile_of(list(np.tile(levels, 200)))
+    assert profile.change == {"type": "ordinal", "order": order}
+
+
+def test_an_order_the_values_dont_show_is_left_for_the_user_never_alphabetical() -> None:
+    profile = profile_of(list(np.tile(["red", "green", "blue"], 200)))
+    assert profile.change == {"type": "categorical"}
+    assert "order" not in proposals_of(profile)["type:x"].change
+
+
+def test_a_categorical_column_over_50_levels_is_a_grouping_column_candidate() -> None:
+    sites = [f"site {letter}{number}" for letter in "ab" for number in range(30)]
+    weights = np.linspace(3, 1, len(sites))
+    values = list(RNG.choice(sites, 6000, p=weights / weights.sum()))
+    profile = profile_of(values)
+    assert profile.proposed_type == "categorical"
+    assert profile.is_grouping_candidate
+    proposals = proposals_of(profile)
+    assert proposals["grouping:x"].change == {"grouping_column_candidate": True}
+    assert proposals["grouping:x"].step == "column_proposals"
+    top = proposals["top_levels:x"].change
+    assert top["other"] == "other"
+    assert top["top_levels"] == list(profile.top_levels)[:20]
+    assert len(top["top_levels"]) == 20
+    assert '"other" would hold most of the values' in proposals["top_levels:x"].evidence
+    fifty = profile_of(list(RNG.choice(sites[:50], 6000)))
+    assert not fifty.is_grouping_candidate
+    assert "grouping:x" not in proposals_of(fifty)
+
+
+@pytest.mark.parametrize(("column", "values"), [
+    ("unit_id", [f"U{number:04d}" for number in RNG.integers(0, 200, 3000)]),
+    ("OrderId", strings(RNG.integers(0, 90, 3000), "{}")),
+    ("order_number", strings(RNG.permutation(3000) + 100000, "{}")),
+    ("code", [f"K{number:05d}X" for number in RNG.permutation(3000)]),
+])
+def test_an_identifier_is_kept_out_of_the_predictors_and_offered_as_a_unit_key(
+        column: str, values: list[str]) -> None:
+    profile = profile_of(values, column=column)
+    assert profile.proposed_type == "identifier"
+    assert profile.is_identifier
+    proposals = proposals_of(profile)
+    assert proposals[f"type:{column}"].change == {"type": "identifier"}
+    assert proposals[f"unit_key:{column}"].change == {"unit_key": column}
+    assert "Predictors" in proposals[f"unit_key:{column}"].evidence
+
+
+@pytest.mark.parametrize("column", ["paid", "valid", "PAID", "idea"])
+def test_a_name_that_only_contains_id_doesnt_make_an_identifier(column: str) -> None:
+    assert not column_types.is_identifier(column, distinct_share=0.1, values=3000)
+    assert column_types.is_identifier("customer_id", distinct_share=0.1, values=3000)
+    assert column_types.is_identifier("x", distinct_share=0.99, values=3000)
+
+
+def test_a_number_written_with_a_leading_zero_is_a_code_not_a_number() -> None:
+    codes = [f"{number:05d}" for number in RNG.integers(0, 40, 2000)]
+    assert profile_of(codes).proposed_type == "categorical"
+
+
+def test_nothing_is_dropped_silently() -> None:
+    values = (strings(RNG.integers(0, 100, 2000), "{}.25") + ["N/A"] * 10 + ["NULL"] * 7
+              + ["", "  "] * 5 + [None] * 3 + ["12,5kg"] * 4)
+    profile = profile_of(values, size=700)
+    assert profile.rows == len(values)
+    assert profile.missing == 7 + 10 + 3
+    assert profile.missing_markers == {}
+    accounted = (profile.missing + sum(profile.missing_markers.values()) + profile.parsed
+                 + profile.failed)
+    assert accounted == profile.rows
+    assert profile.proposed_type == "numeric"
+    assert profile.failures == {"N/A": 10, "12,5kg": 4}
+
+
+def test_a_column_with_every_value_missing_says_so_and_proposes_no_marker() -> None:
+    profile = profile_of(["NULL", "", None] * 100)
+    assert profile.missing == 300
+    assert profile.values == 0
+    assert profile.is_constant
+    proposals = proposals_of(profile)
+    assert list(proposals) == ["type:x"]
+    assert proposals["type:x"].evidence.startswith("Every value is missing (300 of 300 rows")
+
+
+def test_proposal_ids_are_stable_from_run_to_run() -> None:
+    columns = {"amount": strings(RNG.integers(0, 50, 1200), "{}") + ["N/A"] * 50,
+               "site": list(RNG.choice(["north", "south"], 1250))}
+    ids = []
+    for _ in range(2):
+        profiles = column_types.column_profiles(chunks_of(columns, 400))
+        ids.append([proposal.id for proposal in column_types.type_proposals(profiles)])
+    assert ids[0] == ids[1] == ["type:amount", "missing:amount", "type:site"]
+
+
+def test_the_profile_doesnt_grow_with_the_row_count_past_its_caps() -> None:
+    sizes = []
+    for rows in (20_000, 200_000):
+        columns = {"note": [f"N{number:07d}" for number in range(rows)],
+                   "amount": [f"{number}.5kg" for number in range(rows)]}
+        profiles = column_types.column_profiles(chunks_of(columns, 10_000))
+        sizes.append(len(json.dumps([asdict(profile) for profile in profiles])))
+        assert len(profiles[0].top_levels) <= 20
+        assert len(profiles[1].failures) <= 10
+    assert sizes[1] < sizes[0] * 1.05
+
+
+def test_the_profile_is_data_prepares_column_cards_and_the_types_form_read() -> None:
+    profile = profile_of(strings(RNG.integers(0, 9, 600), "{}") + ["NULL"] * 4)
+    record = json.loads(json.dumps(asdict(profile)))
+    assert record["column"] == "x"
+    assert record["distinct"] == 9
+    assert record["distinct_is_exact"]
+    assert len(record["examples"]) == 5
+    assert sum(record["top_levels"].values()) == 600

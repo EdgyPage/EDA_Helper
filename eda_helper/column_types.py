@@ -2,5 +2,906 @@
 (nine types and a constant flag), its missing markers, ordinal orders and Unit keys,
 holding only counts, a capped set of distinct values and examples, never the column.
 
-Written by build ticket 03 (types from strings); until then a stub.
+`column_profiles` reads Raw data chunk by chunk, every value a string, and returns one
+`ColumnProfile` per column: what the pass counted, and the type it proposes. pandas isn't
+asked to guess types, since it guesses each chunk apart and its answer changes from version
+to version. `type_proposals` and `role_proposals` turn the profiles into Proposals, each with
+its evidence in plain words.
+
+The nine types: numeric (float64), integer, boolean, date, timestamp, categorical, ordinal,
+identifier and free text. A type is proposed when at least 99% of the values present read as
+it, and every value that doesn't is counted, with up to 10 examples. Dates and timestamps are
+read in the common formats below; anything stranger, like a number with a unit after it, is a
+Cleaning script's job.
 """
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+from .cache import BOOLEAN_CODES
+from .records import Proposal
+
+# The most distinct values a column's profile counts one by one. Past it, values already
+# counted keep counting, new ones only add to the total.
+DISTINCT_CAP = 1000
+# How many values that don't read as a type are listed, each with its count.
+FAILURE_EXAMPLES = 10
+# How many example values the profile keeps, for the column cards and the Types form.
+EXAMPLE_COUNT = 5
+# How many of the most common levels the profile keeps, and models keep before "other".
+TOP_LEVEL_COUNT = 20
+# Over this many levels a categorical column is a Grouping column candidate.
+MANY_LEVELS = 50
+# The most levels whose order the values can show.
+MOST_ORDINAL_LEVELS = 50
+# Over this many values, a column nearly unique per row is an identifier.
+FEWEST_VALUES_TO_BE_UNIQUE = 50
+# The share of the values present that must read as a type for it to be proposed, in percent.
+PARSE_PERCENT = 99
+# A type that reads at least this share, but short of PARSE_PERCENT, is named in a warning.
+NEAR_PERCENT = 90
+# A column with at least this share of its values different from each other is nearly unique.
+NEARLY_UNIQUE_SHARE = 0.95
+# Free text: values this many characters long on average, most of them holding a space.
+FREE_TEXT_LENGTH = 25
+# The most values proposed as one column's missing markers.
+MOST_MISSING_MARKERS = 3
+# The fewest levels whose order the values can show.
+FEWEST_ORDINAL_LEVELS = 3
+# The characters stripped from currency and percentages, in the order a change lists them.
+STRIPPED_CHARACTERS = ("$", ",", "%")
+# How a boolean is written in Raw data, read without regard to case: the words the column cache
+# reads as one, so what this pass proposes as boolean the cache reads.
+BOOLEAN_WORDS = frozenset(BOOLEAN_CODES)
+# Words that mean a value is missing, read without regard to case; a value with no letter or
+# digit at all, such as "-" or "?", means it too. NULL, empty and whitespace-only are always
+# missing, so they aren't proposed.
+MISSING_WORDS = frozenset({"n/a", "na", "#n/a", "n.a.", "none", "nan", "nil", "missing",
+                           "unknown", "not available", "not applicable"})
+# Scales whose words show their order, lowest first, read without regard to case.
+ORDER_SCALES = (
+    ("very low", "low", "medium", "high", "very high"),
+    ("xxs", "xs", "s", "m", "l", "xl", "xxl", "xxxl"),
+    ("extra small", "small", "medium", "large", "extra large"),
+    ("strongly disagree", "disagree", "somewhat disagree", "neutral",
+     "neither agree nor disagree", "somewhat agree", "agree", "strongly agree"),
+    ("very dissatisfied", "dissatisfied", "neutral", "satisfied", "very satisfied"),
+    ("never", "rarely", "sometimes", "often", "always"),
+    ("very poor", "poor", "fair", "good", "very good", "excellent"),
+)
+# A level that starts with its rank, such as "1 - Low" or "2. Medium".
+RANKED_LEVEL = re.compile(r"\s*(\d+)\s*[-.):]?\s*[A-Za-z].*")
+# Whole numbers, and any number written with a leading zero, such as "02134", which is a code.
+WHOLE_NUMBER = r"[+-]?\d+"
+LEADING_ZERO = r"[+-]?0\d"
+# A date's shapes, each with the formats that may read it: two for a shape that could be day
+# first or month first.
+DATE_SHAPES = (
+    (r"\d{4}-\d{1,2}-\d{1,2}", ("%Y-%m-%d",)),
+    (r"\d{4}/\d{1,2}/\d{1,2}", ("%Y/%m/%d",)),
+    (r"\d{1,2}/\d{1,2}/\d{4}", ("%d/%m/%Y", "%m/%d/%Y")),
+    (r"\d{1,2}-\d{1,2}-\d{4}", ("%d-%m-%Y", "%m-%d-%Y")),
+    (r"\d{1,2}\.\d{1,2}\.\d{4}", ("%d.%m.%Y", "%m.%d.%Y")),
+    (r"\d{1,2} [A-Za-z]{3} \d{4}", ("%d %b %Y",)),
+    (r"\d{1,2}-[A-Za-z]{3}-\d{4}", ("%d-%b-%Y",)),
+    (r"[A-Za-z]{3} \d{1,2}, \d{4}", ("%b %d, %Y",)),
+)
+# The times that may follow a date, after a space.
+TIME_SHAPES = ((r"\d{1,2}:\d{2}", "%H:%M"), (r"\d{1,2}:\d{2}:\d{2}", "%H:%M:%S"))
+# An ISO 8601 timestamp, read by pandas' "ISO8601" format: its time zone, if written, is the
+# `zone` group.
+ISO_TIMESTAMP = (r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?"
+                 r"(?P<zone>Z|[+-]\d{2}(?::?\d{2})?)?")
+ISO_FORMAT = "ISO8601"
+# The start a value needs before the date shapes are tried, so most values skip them.
+DATE_START = r"\d{1,4}[-/. ]|[A-Za-z]{3} \d"
+# How the profile names a time zone not written.
+NO_ZONE = "no zone"
+# The type a column whose values read as nothing stricter is, before its order, length and
+# distinct share say more.
+DEFAULT_TEXT_TYPE = "categorical"
+# How a Proposal names each type that reads values, as it reads them.
+TYPE_WORDS = {"numeric": "numbers (numeric)", "integer": "whole numbers (integer)",
+              "boolean": "yes or no values (boolean: yes, true, y, t and 1 read as true)",
+              "date": "dates (date)", "timestamp": "dates with times (timestamp)"}
+
+
+@dataclass(kw_only=True)
+class ColumnProfile:
+    """What the string pass read of one column, and the type it proposes: data for prepare's
+    column cards, the Types form and `profile.json`, every field a JSON value.
+
+    Counting: `rows` is every row read; `missing` counts the values NULL, empty or
+    whitespace-only (always missing); `missing_markers` counts each other value proposed as
+    missing, such as {"N/A": 30}; `values` is the rest. Of `values`, `parsed` read as the
+    proposed type and `failed` didn't; `failures` lists up to 10 of those, each with its
+    count. So `rows` is always `missing` + the markers + `parsed` + `failed`.
+
+    Distinct values: `distinct` is how many were counted one by one, all of them when
+    `distinct_is_exact`, else the first DISTINCT_CAP. `distinct_share` is `distinct` over
+    `values` when exact; past the cap, it is the distinct values found in each chunk, added up
+    over the chunks, over `values`, so a value repeated in two chunks counts twice and the
+    share is an upper bound. `top_levels` holds the 20 most common values with their counts,
+    and `examples` the first five values seen. `mean_length` is the average length of every
+    value, in characters.
+
+    The proposal: `change` is the type Proposal's change, as the column cache reads it, such
+    as {"type": "date", "format": "%d/%m/%Y"}, with "strip" for currency and percentages,
+    "order" for an ordinal, and "format_choices" in place of "format" when
+    `is_day_or_month_ambiguous`. `formats` counts the values written in each date or
+    timestamp format found, with up to three examples of each in `format_examples`; values
+    that read in a day-first and a month-first format alike are counted once, under the two
+    joined by " or ". `time_zones` counts the zones an ISO 8601 timestamp is written in.
+    `closest_change` and `closest_parsed` name a type that read at least 90% of `values` but
+    short of 99%, when none reached it, and `closest_failures` lists up to 10 of the values
+    it didn't read, each with its count.
+    """
+
+    column: str
+    rows: int
+    missing: int
+    missing_markers: dict[str, int]
+    values: int
+    parsed: int
+    failed: int
+    failures: dict[str, int]
+    distinct: int
+    distinct_is_exact: bool
+    distinct_share: float
+    top_levels: dict[str, int]
+    examples: list[str]
+    mean_length: float
+    proposed_type: str
+    change: dict[str, object]
+    formats: dict[str, int]
+    format_examples: dict[str, list[str]]
+    time_zones: dict[str, int]
+    closest_change: dict[str, object] | None
+    closest_parsed: int | None
+    closest_failures: dict[str, int]
+    is_constant: bool
+    is_identifier: bool
+    is_grouping_candidate: bool
+    is_day_or_month_ambiguous: bool
+
+
+@dataclass(kw_only=True)
+class _Counts:
+    """Values counted across chunks: `total` counts every one, `by_value` at most `most`
+    values one by one. `is_whole` is False once a value went uncounted one by one."""
+
+    most: int
+    by_value: dict[str, int] = field(default_factory=dict)
+    total: int = 0
+    is_whole: bool = True
+
+
+def _distinct_counts() -> _Counts:
+    """Empty counts of a column's distinct values."""
+    return _Counts(most=DISTINCT_CAP)
+
+
+def _example_counts() -> _Counts:
+    """Empty counts that keep up to FAILURE_EXAMPLES values one by one."""
+    return _Counts(most=FAILURE_EXAMPLES)
+
+
+def _number_failures() -> dict[str, _Counts]:
+    """Empty counts of the values that don't read as each number reading."""
+    return {name: _example_counts() for name in ("boolean", "integer", "numeric", "stripped")}
+
+
+@dataclass(kw_only=True)
+class _Tally:
+    """One column's counts so far, as the pass goes. `failures` holds the values that don't
+    read as each of "boolean", "integer", "numeric" and "stripped" (numeric once $ , % are
+    removed); `formats` the values each date or timestamp format reads; `undated` the values
+    no format reads."""
+
+    rows: int = 0
+    missing: int = 0
+    distinct: _Counts = field(default_factory=_distinct_counts)
+    chunk_distinct: int = 0
+    length: int = 0
+    spaced: int = 0
+    failures: dict[str, _Counts] = field(default_factory=_number_failures)
+    strip_characters: set[str] = field(default_factory=set)
+    formats: dict[str, _Counts] = field(default_factory=dict)
+    undated: _Counts = field(default_factory=_example_counts)
+    zones: _Counts = field(default_factory=_example_counts)
+
+
+@dataclass(kw_only=True)
+class _Candidate:
+    """A type the values may read as: its change, the values that don't read as it, whether
+    every value must read, and, for a format that could be day first or month first, the
+    other one."""
+
+    change: dict[str, object]
+    failures: _Counts
+    needs_every_value: bool = False
+    twin_format: str | None = None
+
+
+def column_profiles(chunks: Iterable[pd.DataFrame]) -> list[ColumnProfile]:
+    """Each column's profile, in the order the columns first appear, read from chunks of Raw
+    data strings one chunk at a time. Only counts, capped sets of values and examples are
+    held, never a column, so the profile's size doesn't grow with the rows."""
+    tallies: dict[str, _Tally] = {}
+    for chunk in chunks:
+        for column in chunk.columns:
+            if column not in tallies:
+                tallies[column] = _Tally()
+            _add_strings(tallies[column], chunk[column])
+    return [_profile_of(column, tally) for column, tally in tallies.items()]
+
+
+def type_proposals(profiles: list[ColumnProfile]) -> list[Proposal]:
+    """The type Proposal of each column, `type:<column>`, followed by its missing-marker
+    Proposal, `missing:<column>`, where a marker is proposed. A type left to the person (a
+    date that reads day first and month first, mixed time zones, a type short of 99%) carries
+    a warning, so its Decision needs a reason."""
+    proposals = []
+    for profile in profiles:
+        proposals.append(Proposal(id=f"type:{profile.column}", step="type_proposals",
+                                  columns=[profile.column], change=dict(profile.change),
+                                  evidence=_type_evidence(profile),
+                                  warn=_type_warnings(profile)))
+        if len(profile.missing_markers) > 0:
+            proposals.append(Proposal(id=f"missing:{profile.column}", step="type_proposals",
+                                      columns=[profile.column],
+                                      change={"missing": list(profile.missing_markers)},
+                                      evidence=_marker_evidence(profile)))
+    return proposals
+
+
+def role_proposals(profiles: list[ColumnProfile]) -> list[Proposal]:
+    """The Proposals of each column's role: an identifier offered as the Unit key,
+    `unit_key:<column>`; a categorical column over 50 levels offered as a Grouping column,
+    `grouping:<column>`, and its top levels plus "other" for models, `top_levels:<column>`."""
+    proposals = []
+    for profile in profiles:
+        column = profile.column
+        if profile.is_identifier:
+            proposals.append(Proposal(id=f"unit_key:{column}", step="column_proposals",
+                                      columns=[column], change={"unit_key": column},
+                                      evidence=_unit_key_evidence(profile)))
+        if profile.is_grouping_candidate:
+            proposals.append(Proposal(id=f"grouping:{column}", step="column_proposals",
+                                      columns=[column],
+                                      change={"grouping_column_candidate": True},
+                                      evidence=_grouping_evidence(profile)))
+            proposals.append(Proposal(id=f"top_levels:{column}", step="column_proposals",
+                                      columns=[column],
+                                      change={"top_levels": list(profile.top_levels),
+                                              "other": "other"},
+                                      evidence=_top_levels_evidence(profile)))
+    return proposals
+
+
+def is_identifier(column: str, distinct_share: float, values: int) -> bool:
+    """Whether a column read as whole numbers or text is an identifier: named as one ("id",
+    "order_id", "Order ID", "orderId"), or nearly unique per row (at least 95% of its values
+    different, over 50 values or more). A name like "paid", which only contains "id",
+    isn't one."""
+    if _has_identifier_name(column):
+        return True
+    return _is_nearly_unique(distinct_share, values)
+
+
+def _is_nearly_unique(distinct_share: float, values: int) -> bool:
+    """Whether a column's values nearly all differ from each other, over enough values to
+    say so."""
+    return values > FEWEST_VALUES_TO_BE_UNIQUE and distinct_share >= NEARLY_UNIQUE_SHARE
+
+
+def _has_identifier_name(column: str) -> bool:
+    """Whether a column's name ends in "id" as a word of its own: "id", "order_id",
+    "Order ID", "orderId", "OrderID"."""
+    ends_in_id = re.search(r"(^|[_ .-])id$", column, flags=re.IGNORECASE) is not None
+    return ends_in_id or re.search(r"[a-z](Id|ID)$", column) is not None
+
+
+# The pass over the chunks
+
+
+def _add_strings(tally: _Tally, strings: pd.Series) -> None:
+    """Count one chunk of one column's strings into its tally."""
+    tally.rows += len(strings)
+    present = strings[strings.notna()].astype(str)
+    trimmed = present.str.strip()
+    always_missing = ((trimmed == "") | (trimmed.str.upper() == "NULL")).to_numpy()
+    tally.missing += len(strings) - len(present) + int(always_missing.sum())
+    counts = present[~always_missing].value_counts(sort=False)
+    if len(counts) == 0:
+        return
+    # Each distinct value as Python's own str: one made by numpy, a numpy.str_, isn't one.
+    values = pd.Series([str(value) for value in counts.index], dtype=object)
+    counts = pd.Series(counts.to_numpy(), index=values.to_numpy())
+    _add_counts(tally.distinct, counts)
+    tally.chunk_distinct += len(counts)
+    tally.length += int((values.str.len().to_numpy() * counts.to_numpy()).sum())
+    tally.spaced += int(counts[values.str.contains(r"\s").to_numpy()].sum())
+    _add_number_readings(tally, values, counts)
+    _add_date_readings(tally, values, counts)
+
+
+def _add_counts(found: _Counts, counts: pd.Series) -> None:
+    """Add `counts` (each value's count, indexed by value) to `found`, counting new values one
+    by one only while there is room."""
+    found.total += int(counts.sum())
+    is_known = counts.index.isin(list(found.by_value))
+    for value, count in counts[is_known].items():
+        found.by_value[value] += int(count)
+    new = counts[~is_known]
+    room = found.most - len(found.by_value)
+    for value, count in new.iloc[:max(room, 0)].items():
+        found.by_value[value] = int(count)
+    if len(new) > room:
+        found.is_whole = False
+
+
+def _add_number_readings(tally: _Tally, values: pd.Series, counts: pd.Series) -> None:
+    """Count the values that don't read as a boolean, a whole number, a number, or a number
+    once $ , % are removed, and which of those characters the last reading removed."""
+    is_code = values.str.match(LEADING_ZERO).to_numpy()
+    numbers = pd.to_numeric(values, errors="coerce").to_numpy(dtype=np.float64)
+    without = values.str.replace(r"[$,%]", "", regex=True)
+    stripped = pd.to_numeric(without, errors="coerce").to_numpy(dtype=np.float64)
+    readings = {
+        "boolean": values.str.strip().str.lower().isin(BOOLEAN_WORDS).to_numpy(),
+        "integer": values.str.fullmatch(WHOLE_NUMBER).to_numpy() & ~is_code,
+        "numeric": np.isfinite(numbers) & ~is_code,
+        "stripped": np.isfinite(stripped) & ~without.str.match(LEADING_ZERO).to_numpy(),
+    }
+    for name, reads in readings.items():
+        _add_counts(tally.failures[name], counts[~reads])
+    for character in STRIPPED_CHARACTERS:
+        if values[readings["stripped"]].str.contains(character, regex=False).any():
+            tally.strip_characters.add(character)
+
+
+def _add_date_readings(tally: _Tally, values: pd.Series, counts: pd.Series) -> None:
+    """Count the values each date or timestamp format reads, the values none reads, and the
+    time zone each ISO 8601 timestamp is written in."""
+    keys = pd.Series(None, index=values.index, dtype=object)
+    is_date_start = values.str.match(DATE_START).to_numpy()
+    if is_date_start.any():
+        keys[is_date_start] = _format_keys(values[is_date_start])
+    is_dated = keys.notna().to_numpy()
+    _add_counts(tally.undated, counts[~is_dated])
+    for key in keys[is_dated].unique():
+        if key not in tally.formats:
+            tally.formats[key] = _example_counts()
+        _add_counts(tally.formats[key], counts[(keys == key).to_numpy()])
+    is_iso = (keys == ISO_FORMAT).to_numpy()
+    if is_iso.any():
+        zones = values[is_iso].str.extract(ISO_TIMESTAMP)["zone"].fillna(NO_ZONE)
+        by_zone = pd.Series(counts.to_numpy()[is_iso], index=zones.to_numpy())
+        _add_counts(tally.zones, by_zone.groupby(level=0).sum())
+
+
+def _format_keys(values: pd.Series) -> np.ndarray:
+    """Each value's date or timestamp format, the two joined by " or " where a day-first and
+    a month-first format both read it, or None where no format does. Each shape is tried
+    only on the values no shape before it matched."""
+    keys = np.full(len(values), None, dtype=object)
+    is_iso = values.str.fullmatch(ISO_TIMESTAMP).to_numpy()
+    if is_iso.any():
+        keys[is_iso] = np.where(_reads_as(values[is_iso], ISO_FORMAT), ISO_FORMAT, None)
+    is_open = ~is_iso
+    for shape, formats in _date_and_time_shapes():
+        if not is_open.any():
+            break
+        is_shaped = is_open.copy()
+        is_shaped[is_open] = values[is_open].str.fullmatch(shape).to_numpy()
+        if not is_shaped.any():
+            continue
+        shaped = values[is_shaped]
+        reads = [_reads_as(shaped, date_format) for date_format in formats]
+        keys[is_shaped] = _keys_of_readings(formats, reads)
+        is_open &= ~is_shaped
+    return keys
+
+
+def _date_and_time_shapes() -> list[tuple[str, tuple[str, ...]]]:
+    """Every date shape, alone and followed by each time shape, with the formats that may
+    read it."""
+    shapes = []
+    for date_shape, date_formats in DATE_SHAPES:
+        shapes.append((date_shape, date_formats))
+        for time_shape, time_format in TIME_SHAPES:
+            formats = tuple(f"{date_format} {time_format}" for date_format in date_formats)
+            shapes.append((f"{date_shape} {time_shape}", formats))
+    return shapes
+
+
+def _reads_as(values: pd.Series, date_format: str) -> np.ndarray:
+    """Which values `date_format` reads as a real date: 2024-13-01 has its shape but isn't."""
+    stamps = pd.to_datetime(values, format=date_format, errors="coerce", utc=True)
+    return stamps.notna().to_numpy()
+
+
+def _keys_of_readings(formats: tuple[str, ...], reads: list[np.ndarray]) -> np.ndarray:
+    """Each value's format key from which of `formats` read it: one format, the two joined
+    by " or " where both do, or None."""
+    keys = np.full(len(reads[0]), None, dtype=object)
+    for date_format, read in zip(formats, reads, strict=True):
+        keys[read] = date_format
+    if len(formats) == 2:
+        keys[reads[0] & reads[1]] = " or ".join(formats)
+    return keys
+
+
+# What the counts propose
+
+
+def _profile_of(column: str, tally: _Tally) -> ColumnProfile:
+    """The column's profile, from its tally once every chunk is read."""
+    present = tally.distinct.total
+    candidates = _typed_candidates(tally)
+    chosen = _chosen_candidate(candidates, present)
+    closest = None
+    if chosen is None:
+        closest = _closest_candidate(candidates, present)
+    share = _distinct_share(tally)
+    change = _change_of(column, tally, chosen, closest, share)
+    failures = _example_counts()
+    markers: dict[str, int] = {}
+    if chosen is not None and change["type"] == chosen.change["type"]:
+        failures = chosen.failures
+        markers = _markers_of(failures)
+    values = present - sum(markers.values())
+    failed = failures.total - sum(markers.values())
+    levels = {value: count for value, count in tally.distinct.by_value.items()
+              if value not in markers}
+    return ColumnProfile(
+        column=column, rows=tally.rows, missing=tally.missing, missing_markers=markers,
+        values=values, parsed=values - failed, failed=failed,
+        failures=_most_common(failures.by_value, markers, FAILURE_EXAMPLES),
+        distinct=len(levels), distinct_is_exact=tally.distinct.is_whole,
+        distinct_share=share, top_levels=_most_common(levels, {}, TOP_LEVEL_COUNT),
+        examples=list(levels)[:EXAMPLE_COUNT], mean_length=tally.length / max(present, 1),
+        proposed_type=str(change["type"]), change=change,
+        formats={key: counts.total for key, counts in tally.formats.items()},
+        format_examples={key: list(counts.by_value)[:3]
+                         for key, counts in tally.formats.items()},
+        time_zones=dict(tally.zones.by_value),
+        closest_change=_change_or_none(closest),
+        closest_parsed=_parsed_or_none(closest, present),
+        closest_failures=_closest_failures(closest),
+        is_constant=len(levels) <= 1 and tally.distinct.is_whole,
+        is_identifier=change["type"] == "identifier",
+        is_grouping_candidate=(change["type"] == DEFAULT_TEXT_TYPE and len(levels) > MANY_LEVELS
+                               and closest is None),
+        is_day_or_month_ambiguous="format_choices" in change)
+
+
+def _typed_candidates(tally: _Tally) -> list[_Candidate]:
+    """Every type stricter than text the values may read as, in the order a tie is settled:
+    boolean, integer, numeric, numeric once stripped, then each date and timestamp format."""
+    candidates = [_Candidate(change={"type": "boolean"}, failures=tally.failures["boolean"]),
+                  _Candidate(change={"type": "integer"}, failures=tally.failures["integer"]),
+                  _Candidate(change={"type": "numeric"}, failures=tally.failures["numeric"])]
+    if len(tally.strip_characters) > 0:
+        removed = [character for character in STRIPPED_CHARACTERS
+                   if character in tally.strip_characters]
+        candidates.append(_Candidate(change={"type": "numeric", "strip": removed},
+                                     failures=tally.failures["stripped"],
+                                     needs_every_value=True))
+    return candidates + _date_candidates(tally)
+
+
+def _date_candidates(tally: _Tally) -> list[_Candidate]:
+    """One candidate per date or timestamp format found, whose failures are the values no
+    format reads and the values only other formats read."""
+    formats = []
+    for key in tally.formats:
+        formats += [date_format for date_format in key.split(" or ")
+                    if date_format not in formats]
+    candidates = []
+    for date_format in formats:
+        failures = _example_counts()
+        _merge_counts(failures, tally.undated)
+        twin = None
+        for key, counts in tally.formats.items():
+            read_by = key.split(" or ")
+            if date_format not in read_by:
+                _merge_counts(failures, counts)
+            elif len(read_by) == 2:
+                twin = read_by[1 - read_by.index(date_format)]
+        kind = "date"
+        if date_format == ISO_FORMAT or "%H" in date_format:
+            kind = "timestamp"
+        candidates.append(_Candidate(change={"type": kind, "format": date_format},
+                                     failures=failures, twin_format=twin))
+    return candidates
+
+
+def _merge_counts(found: _Counts, more: _Counts) -> None:
+    """Add the counts of `more` to `found`, keeping every value counted one by one."""
+    found.total += more.total
+    found.is_whole = found.is_whole and more.is_whole
+    for value, count in more.by_value.items():
+        found.by_value[value] = found.by_value.get(value, 0) + count
+
+
+def _failed_and_markers_of(candidate: _Candidate) -> tuple[int, int]:
+    """How many values don't read as `candidate`, and how many are its missing markers."""
+    markers = sum(_markers_of(candidate.failures).values())
+    return candidate.failures.total - markers, markers
+
+
+def _is_eligible(candidate: _Candidate, present: int) -> bool:
+    """Whether at least 99% of the values present, its markers aside, read as `candidate`
+    (every one, for a number once stripped)."""
+    failed, markers = _failed_and_markers_of(candidate)
+    values = present - markers
+    if values <= 0:
+        return False
+    if candidate.needs_every_value and failed > 0:
+        return False
+    return (values - failed) * 100 >= PARSE_PERCENT * values
+
+
+def _chosen_candidate(candidates: list[_Candidate], present: int) -> _Candidate | None:
+    """The type proposed: of those 99% of the values read as, the one the fewest values fail,
+    the first on a tie; None if none reaches 99%."""
+    eligible = [candidate for candidate in candidates if _is_eligible(candidate, present)]
+    if len(eligible) == 0:
+        return None
+    chosen = min(eligible, key=lambda candidate: _failed_and_markers_of(candidate)[0])
+    if chosen.twin_format is None:
+        return chosen
+    fewest = _failed_and_markers_of(chosen)[0]
+    for candidate in eligible:
+        is_twin = candidate.change.get("format") == chosen.twin_format
+        if is_twin and _failed_and_markers_of(candidate)[0] == fewest:
+            choices = [chosen.change["format"], chosen.twin_format]
+            return _Candidate(change={"type": chosen.change["type"], "format_choices": choices},
+                              failures=chosen.failures)
+    return chosen
+
+
+def _closest_candidate(candidates: list[_Candidate], present: int) -> _Candidate | None:
+    """The type the most values read as, where that is at least 90% of them; else None."""
+    if present == 0:
+        return None
+    closest = min(candidates, key=lambda candidate: candidate.failures.total)
+    if (present - closest.failures.total) * 100 < NEAR_PERCENT * present:
+        return None
+    return closest
+
+
+def _change_or_none(candidate: _Candidate | None) -> dict[str, object] | None:
+    """A candidate's change, or None for no candidate."""
+    if candidate is None:
+        return None
+    return dict(candidate.change)
+
+
+def _parsed_or_none(candidate: _Candidate | None, present: int) -> int | None:
+    """How many of the values present read as a candidate, or None for no candidate."""
+    if candidate is None:
+        return None
+    return present - candidate.failures.total
+
+
+def _closest_failures(candidate: _Candidate | None) -> dict[str, int]:
+    """Up to FAILURE_EXAMPLES of the values a candidate doesn't read, with their counts;
+    none for no candidate."""
+    if candidate is None:
+        return {}
+    return _most_common(candidate.failures.by_value, {}, FAILURE_EXAMPLES)
+
+
+def _distinct_share(tally: _Tally) -> float:
+    """The share of the values that differ from each other: exact while every distinct value
+    is counted, else the distinct values found in each chunk, added up over the chunks."""
+    if tally.distinct.total == 0:
+        return 0.0
+    if tally.distinct.is_whole:
+        return len(tally.distinct.by_value) / tally.distinct.total
+    return tally.chunk_distinct / tally.distinct.total
+
+
+def _change_of(column: str, tally: _Tally, chosen: _Candidate | None,
+               closest: _Candidate | None, share: float) -> dict[str, object]:
+    """The type Proposal's change: an identifier by its name or its distinct share, else the
+    stricter type chosen, else a text type."""
+    present = tally.distinct.total
+    if _has_identifier_name(column):
+        return {"type": "identifier"}
+    if chosen is not None:
+        if chosen.change["type"] == "integer" and is_identifier(column, share, present):
+            return {"type": "identifier"}
+        return dict(chosen.change)
+    return _text_change(tally, closest, share)
+
+
+def _text_change(tally: _Tally, closest: _Candidate | None, share: float) -> dict[str, object]:
+    """The change of a column no stricter type reads: ordinal where its values show their
+    order, free text, an identifier where it is nearly unique, else categorical."""
+    order = _order_of(tally.distinct)
+    if order is not None:
+        return {"type": "ordinal", "order": order}
+    present = tally.distinct.total
+    has_many_levels = len(tally.distinct.by_value) > MANY_LEVELS
+    is_long = tally.length >= FREE_TEXT_LENGTH * present
+    if has_many_levels and is_long and tally.spaced * 2 >= present:
+        return {"type": "free text"}
+    if closest is None and _is_nearly_unique(share, present):
+        return {"type": "identifier"}
+    return {"type": DEFAULT_TEXT_TYPE}
+
+
+def _order_of(distinct: _Counts) -> list[str] | None:
+    """The levels in the order they show, by a rank they start with or a scale's words;
+    None where they show none. Never alphabetical."""
+    levels = list(distinct.by_value)
+    if not distinct.is_whole or not FEWEST_ORDINAL_LEVELS <= len(levels) <= MOST_ORDINAL_LEVELS:
+        return None
+    ranks = [RANKED_LEVEL.fullmatch(level) for level in levels]
+    if all(rank is not None for rank in ranks):
+        numbers = {level: int(rank.group(1)) for level, rank in zip(levels, ranks, strict=True)}
+        if len(set(numbers.values())) == len(levels):
+            return sorted(levels, key=lambda level: numbers[level])
+    for scale in ORDER_SCALES:
+        positions = {word: position for position, word in enumerate(scale)}
+        if all(level.strip().casefold() in positions for level in levels):
+            return sorted(levels, key=lambda level: positions[level.strip().casefold()])
+    return None
+
+
+def _is_marker(value: str) -> bool:
+    """Whether a value reads as a missing marker: a word for missing, or no letter or digit."""
+    if value.strip().casefold() in MISSING_WORDS:
+        return True
+    return re.search(r"[^\W_]", value) is None
+
+
+def _markers_of(failures: _Counts) -> dict[str, int]:
+    """The values proposed as missing markers: the values that don't read, where every one of
+    them, at most three, reads as a marker; else none."""
+    if not failures.is_whole or not 0 < len(failures.by_value) <= MOST_MISSING_MARKERS:
+        return {}
+    if not all(_is_marker(value) for value in failures.by_value):
+        return {}
+    return dict(failures.by_value)
+
+
+def _most_common(counts: dict[str, int], leave_out: dict[str, int],
+                 most: int) -> dict[str, int]:
+    """Up to `most` of `counts`, the most common first, leaving out the values in
+    `leave_out`."""
+    kept = [(value, count) for value, count in counts.items() if value not in leave_out]
+    kept.sort(key=lambda pair: -pair[1])
+    return dict(kept[:most])
+
+
+# The words a Proposal says
+
+
+def _percent(part: int, whole: int) -> str:
+    """`part` of `whole` as a percentage to one place, rounded down, so 98.95% reads 98.9%,
+    never the 99% it falls short of."""
+    return f"{part * 1000 // whole / 10:.1f}%"
+
+
+def _quoted(counts: dict[str, int]) -> str:
+    """Values with their counts, as "N/A" (30), "-" (2)."""
+    return ", ".join(f'"{value}" ({count:,})' for value, count in counts.items())
+
+
+def _reading_words(change: dict[str, object]) -> str:
+    """How a type change reads values, as a Proposal says it."""
+    words = TYPE_WORDS[str(change["type"])]
+    if "strip" in change:
+        removed = " and ".join(f'"{character}"' for character in change["strip"])
+        words += f" once {removed} are removed"
+    if "format" in change:
+        words += f", written as {change['format']}"
+    return words
+
+
+def _type_evidence(profile: ColumnProfile) -> str:
+    """Why the type is proposed, in plain sentences: what reads as it, what doesn't, and what
+    else the column shows."""
+    sentences = [_reading_sentence(profile)]
+    if profile.failed > 0:
+        sentences.append(f"{profile.failed:,} don't, such as {_quoted(profile.failures)}. "
+                         "Accepting turns them into missing values, and the Lineage records "
+                         "how many; or a Cleaning script can fix them first.")
+    if len(profile.missing_markers) > 0:
+        sentences.append(f"Rejecting missing:{profile.column} leaves {_marker_words(profile)} "
+                         "as values that don't read as this type.")
+    if len(profile.formats) > 1:
+        found = ", ".join(f"{key} ({count:,})" for key, count in profile.formats.items())
+        sentences.append(f"Date formats found: {found}.")
+    if profile.is_constant and profile.values > 0:
+        sentences.append("Every value is the same, so it can tell no rows apart.")
+    if profile.is_identifier:
+        sentences.append("Accepting keeps it out of the Predictors; it is offered as the Unit "
+                         f"key in unit_key:{profile.column}.")
+    if profile.is_grouping_candidate:
+        sentences.append(f"With over {MANY_LEVELS} levels, it is offered as a Grouping column "
+                         f"(grouping:{profile.column}), and its top levels for models "
+                         f"(top_levels:{profile.column}).")
+    return " ".join(sentences)
+
+
+def _reading_sentence(profile: ColumnProfile) -> str:
+    """The first sentence of the type's evidence: what its values read as."""
+    kind = profile.proposed_type
+    if profile.values == 0:
+        return f"Every value is missing ({_missing_words(profile)}), so nothing shows its type."
+    if kind in TYPE_WORDS:
+        return _typed_reading_sentence(profile)
+    if profile.closest_change is not None:
+        return (f"Proposed as {kind} only because no stricter type reads {PARSE_PERCENT}% of "
+                "its values; the warning says which type nearly does.")
+    return _text_reading_sentence(profile)
+
+
+def _text_reading_sentence(profile: ColumnProfile) -> str:
+    """What the values of a column read as text show: an order, written text, an identifier,
+    or levels."""
+    kind = profile.proposed_type
+    if kind == "ordinal":
+        order = ", ".join(profile.change["order"])
+        return f"Its {profile.distinct} levels show their order: {order}."
+    if kind == "free text":
+        return (f"Its values are written text, {profile.mean_length:.0f} characters long on "
+                "average, most of them holding a space.")
+    if kind == "identifier":
+        return _identifier_sentence(profile)
+    return f"Its values are text, with {_distinct_words(profile)}."
+
+
+def _missing_words(profile: ColumnProfile) -> str:
+    """How many values are NULL or empty, as a Proposal says it."""
+    return f"{profile.missing:,} of {profile.rows:,} rows NULL or empty"
+
+
+def _typed_reading_sentence(profile: ColumnProfile) -> str:
+    """What share of the values read as the type proposed, and how."""
+    share = f"{_percent(profile.parsed, profile.values)} of its {profile.values:,} values"
+    if profile.missing > 0:
+        share += f" ({_missing_words(profile)} aside)"
+    if profile.is_day_or_month_ambiguous:
+        return f"{share} read as dates both day first and month first."
+    sentence = f"{share} read as {_reading_words(profile.change)}"
+    if len(profile.missing_markers) > 0:
+        sentence += (f", once {_marker_words(profile)} read as missing "
+                     f"(missing:{profile.column})")
+    return sentence + "."
+
+
+def _distinct_words(profile: ColumnProfile) -> str:
+    """How many distinct values the column has, as a Proposal says it."""
+    if profile.distinct_is_exact:
+        return f"{profile.distinct:,} distinct values in {profile.values:,}"
+    return f"more than {DISTINCT_CAP:,} distinct values"
+
+
+def _identifier_sentence(profile: ColumnProfile) -> str:
+    """Why the column reads as an identifier: its name, or its values nearly all differ."""
+    if profile.distinct_share < NEARLY_UNIQUE_SHARE:
+        return (f'Its name, "{profile.column}", ends in id, as an identifier\'s name does; it '
+                f"has {_distinct_words(profile)}.")
+    if profile.distinct_is_exact:
+        return f"Nearly every value is different: {_distinct_words(profile)}."
+    return (f"Nearly every value is different: {_distinct_words(profile)}, and at least "
+            f"{NEARLY_UNIQUE_SHARE:.0%} different within each batch of rows read at once.")
+
+
+def _type_warnings(profile: ColumnProfile) -> list[str]:
+    """What the person must decide about the type before it is used: each a sentence that
+    says how."""
+    warnings = []
+    if profile.is_day_or_month_ambiguous:
+        warnings.append(_day_or_month_warning(profile))
+    if profile.proposed_type == "timestamp" and len(profile.time_zones) > 1:
+        zones = ", ".join(f"{zone} ({count:,})" for zone, count in profile.time_zones.items())
+        warning = (f"Its timestamps are written in {len(profile.time_zones)} time zones: "
+                   f"{zones}, where Z means UTC. Accepting reads each as the moment it names, "
+                   "in UTC.")
+        if NO_ZONE in profile.time_zones:
+            warning += (" A timestamp written with no zone is read as UTC: if that's wrong, "
+                        "fix those with a Cleaning script first.")
+        warnings.append(warning)
+    if profile.closest_change is not None and profile.closest_parsed is not None:
+        warnings.append(_closest_warning(profile, profile.closest_change,
+                                         profile.closest_parsed))
+    return warnings
+
+
+def _day_or_month_warning(profile: ColumnProfile) -> str:
+    """The warning for dates that read both day first and month first."""
+    day_first, month_first = profile.change["format_choices"]
+    examples = []
+    for written in profile.format_examples.values():
+        examples += written
+    shown = examples[0]
+    for example in examples:
+        day, month = re.findall(r"\d+", example)[:2]
+        if int(day) != int(month):
+            shown = example
+            break
+    return (f'Every date reads both day first and month first, such as "{shown}", so the '
+            "values can't say which. Change this Proposal to the right one: "
+            f'{{"type": "date", "format": "{day_first}"}} for day first, or '
+            f'{{"type": "date", "format": "{month_first}"}} for month first.')
+
+
+def _closest_warning(profile: ColumnProfile, change: dict[str, object], parsed: int) -> str:
+    """The warning for a column the type of `change` nearly reads: how near, which values it
+    doesn't read, and how to choose it."""
+    not_read = profile.values - parsed
+    return (f"{_percent(parsed, profile.values)} of its values read as "
+            f"{_reading_words(change)}, short of the {PARSE_PERCENT}% a type needs, so it is "
+            f"proposed as {profile.proposed_type} and offered in no other role. The "
+            f"{not_read:,} that don't read include {_quoted(profile.closest_failures)}. To "
+            f"read it as {change['type']} anyway, change this Proposal to "
+            f"{json.dumps(change)}: those values become missing. Or fix them with a Cleaning "
+            "script.")
+
+
+def _marker_words(profile: ColumnProfile) -> str:
+    """The missing markers, quoted and joined, as "N/A" or "N/A" and "-"."""
+    return " and ".join(f'"{value}"' for value in profile.missing_markers)
+
+
+def _marker_evidence(profile: ColumnProfile) -> str:
+    """Why the missing markers are proposed."""
+    if len(profile.missing_markers) == 1:
+        which = "is the only value that keeps"
+        looks = "it looks like a mark for missing"
+        proposed = "it is proposed as a missing marker"
+    else:
+        which = "are the only values that keep"
+        looks = "each looks like a mark for missing"
+        proposed = "each is proposed as a missing marker"
+    return (f"{_quoted(profile.missing_markers)} {which} {profile.column} from reading as "
+            f"{TYPE_WORDS[profile.proposed_type]}, and {looks} (a word such as N/A or none, or "
+            f"no letter or digit at all), so {proposed}: read as missing, like NULL and empty.")
+
+
+def _unit_key_evidence(profile: ColumnProfile) -> str:
+    """Why the identifier is offered as the Unit key."""
+    return (f"{_identifier_sentence(profile)} An identifier is kept out of the Predictors once "
+            f"type:{profile.column} is accepted. It is offered as the Unit key: the identifier "
+            "that names the same Unit, such as an order or a person, in every dataset that "
+            "tracks it.")
+
+
+def _grouping_evidence(profile: ColumnProfile) -> str:
+    """Why the categorical column is offered as a Grouping column."""
+    rows_each = profile.values / max(profile.distinct, 1)
+    return (f"It has {_distinct_words(profile)}, over {MANY_LEVELS} levels, about "
+            f"{rows_each:,.0f} values each. As a Grouping column each level makes one Segment, "
+            "analysed apart from the rest. This is a Decision of its own: "
+            f"top_levels:{profile.column} decides how models use the column.")
+
+
+def _top_levels_evidence(profile: ColumnProfile) -> str:
+    """Why the top levels are kept for models and the rest grouped, and what it costs."""
+    held = sum(profile.top_levels.values())
+    counted = "of its values"
+    if not profile.distinct_is_exact:
+        counted = f"of its values, counting the first {DISTINCT_CAP:,} levels seen"
+    evidence = (f"For models, its {len(profile.top_levels)} most common levels, which hold "
+                f"{_percent(held, profile.values)} {counted}, are kept, and every other level "
+                'is grouped as "other", holding the rest. This is a Decision of its own, '
+                f"apart from grouping:{profile.column}.")
+    if held * 2 < profile.values:
+        evidence += (' Here "other" would hold most of the values: reject this to keep every '
+                     "level, or change it to the levels you want kept.")
+    return evidence
