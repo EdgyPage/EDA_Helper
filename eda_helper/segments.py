@@ -1,19 +1,786 @@
 """Segments: naive Segments by Grouping column and time, supervised Segments on the
 Validation part's errors, clusters as description only, each Segment's error measures,
-and the best model per Segment.
+and the best model per Segment (v1-24, v1-25).
 
-Written by build ticket 28 (Segments); until then a stub.
+Everything here reads the Validation part's rows only, and each model's predictions for them;
+the Confirmation part is scored once, elsewhere. The work runs in this order:
+
+1. `large_misses_of` marks each row a model misses by more than its 90th-percentile miss.
+2. The Segments: `naive_segments_of` (each Grouping column, and each by span of time),
+   `scan_segments_of` and `tree_segments_of` (the supervised Segments, always built, where
+   the large misses gather), and `cluster_segments_of` (rows alike in their Predictors,
+   found by k-means clustering, as description only).
+3. `segment_table_of` gives one model's measures in every Segment, by
+   `error_measures_of` (the one function for a Segment's error measures), each with an
+   interval resampling whole Units. It ranks only Segments with at least 100 Validation
+   rows and 5 Units, never a cluster, adjusts their p-values by Benjamini-Hochberg, and marks
+   the worst-looking one, which `winners_curse_sentence` cautions about.
+4. `best_models_of` chooses the best model overall and in each ranked Segment from every
+   model's table; a Segment that isn't ranked uses the overall best.
+
+The misses are summed up by medians and percentiles, never by a mean alone (v1-24,
+Gneiting 2011). Memory holds a few copies of one column per row (about 100 bytes a row),
+and each interval draws one resample at a time.
 """
 
 from __future__ import annotations
 
+import itertools
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+
 import numpy as np
+import pandas as pd
+from scipy import stats
+from sklearn.cluster import MiniBatchKMeans
+from sklearn.tree import DecisionTreeRegressor
+
+from .cache import exact_quantiles, stated_sample
+from .intervals import benjamini_hochberg_adjusted, unit_resampled_interval
+from .records import Sample
+from .refusals import refuse
+
+# The share of the overall misses a large miss lies beyond: the 90th percentile.
+LARGE_MISS_QUANTILE = 0.9
+# The floors a Segment must meet in the Validation part to be ranked, and to have a model of
+# its own (v1-25 Q75, v1-26): below either, it uses the model chosen best overall.
+FLOOR_ROWS = 100
+FLOOR_UNITS = 5
+# The tree on the errors: how deep it grows, and the smallest share of the rows a leaf holds
+# (SliceLine's n/100, Sagadeeva and Boehm 2021), never under FLOOR_ROWS.
+TREE_DEPTH = 3
+TREE_LEAF_SHARE = 0.01
+# The scan: how many equal-count bins a number column is cut into, and how many of the
+# Segments it finds it keeps, those with the largest score first.
+SCAN_BINS = 5
+SCAN_TOP = 10
+# Clusters on the Predictors: how many, and the most rows of the stated sample they are
+# found on before every row is placed in one.
+CLUSTERS = 5
+CLUSTER_SAMPLE_ROWS = 100_000
+# What a cluster's row says, in place of a rank.
+CLUSTER_NOTE = ("A cluster describes Validation rows alike in their Predictors: it shows how "
+                "the models miss for rows like these, isn't ranked or used to find where they "
+                "miss, and uses the model chosen best overall.")
+# What a ranked Segment the tree or the scan found says beside its p-value.
+FOUND_NOTE = ("Found by searching these same Validation rows for large misses, so its p-value "
+              "counts only the Segments kept, not every group searched, and is smaller than "
+              "a fresh one would be. Scoring it on the Confirmation part gives a fair one.")
+# The level a missing value of a Grouping column or a scanned column is shown as.
+MISSING_LEVEL = "missing"
+
+
+@dataclass(kw_only=True)
+class Segment:
+    """A group of Validation rows analysed apart from the rest. `name` says which rows, in
+    plain words, such as "site = harbour" or "site in {harbour} and staff > 7.5"; `kind` is
+    "naive" (a Grouping column, or one by time), "tree" (a leaf of the tree on the errors),
+    "scan" (one column's value, or two columns' values together) or "cluster" (rows alike in
+    their Predictors, as description only); `columns` are the columns it is made from; and
+    `rows` are its row positions among the Validation rows."""
+
+    name: str
+    kind: str
+    columns: list[str]
+    rows: np.ndarray
 
 
 def error_measures_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
-                      seed: int) -> dict[str, tuple[float, float, float]]:
-    """A Segment's error measures (median absolute error, 90th-percentile error, the share
-    missed by more than the overall 90th percentile, bias, skill; AUC and calibration for
-    a yes/no Target), each by name as its estimate and 95% interval, resampling whole
-    Units. The one function for a Segment's error measures."""
-    raise NotImplementedError("build ticket 28 writes error_measures_of")
+                      seed: int, *, overall_p90: float | None = None,
+                      yes_no: bool = False) -> dict[str, tuple[float, float, float]]:
+    """A Segment's error measures, each by name as its estimate and its 95% interval
+    resampling whole Units (`intervals.unit_resampled_interval`, seeded by `seed`): the one
+    function for a Segment's error measures. `actual` and `predicted` are the Segment's
+    Validation rows, and `units` each row's Unit.
+
+    For a number Target: `median_error`, the median of how far each prediction misses;
+    `p90_error`, the 90th percentile of those misses; `large_miss_share`, the share of rows
+    missed by more than `overall_p90`, the 90th-percentile miss over every Validation row
+    (the rows' own when not given); `bias`, the median of actual less predicted, above 0
+    where the model predicts too low; and `skill`, 1 less the summed misses over the summed
+    distances from the Segment's own median, so 0 says the model does no better here than
+    that median would. For a yes/no Target (`yes_no`, `actual` 0 or 1 and `predicted` each
+    row's chance of a yes): `auc`, the share of yes-and-no pairs the chances put in the
+    right order; `calibration`, the share of yes less the mean chance; and
+    `large_miss_share`. Every quantile is `cache.exact_quantiles`'s.
+
+    Rows of one Unit give each estimate with no interval, `(estimate, nan, nan)`."""
+    _check_rows(actual, predicted, units, yes_no)
+    if overall_p90 is None:
+        overall_p90 = _p90_miss_of(actual, predicted)
+    statistics = _statistics_of(overall_p90, yes_no)
+    rows = np.column_stack([actual, predicted])
+    many_units = len(np.unique(units)) >= 2
+    measures = {}
+    for name, statistic in statistics.items():
+        estimate = statistic(rows)
+        low, high = (math.nan, math.nan)
+        if many_units:
+            low, high = unit_resampled_interval(rows, units, statistic, seed)
+        measures[name] = (estimate, low, high)
+    return measures
+
+
+def _check_rows(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
+                yes_no: bool) -> None:
+    """Refuse rows `error_measures_of` can't measure: no rows, lengths that differ, a
+    missing value, or, for a yes/no Target, an actual value other than 0 or 1 or a chance
+    outside 0 to 1."""
+    if not len(actual) == len(predicted) == len(units):
+        refuse(f"A Segment's error measures need one predicted value and one Unit for each "
+               f"actual value, and these rows hold {len(actual)} actual, {len(predicted)} "
+               f"predicted and {len(units)} Units.")
+    if len(actual) == 0:
+        refuse("A Segment's error measures need at least one Validation row, and this "
+               "Segment has none.")
+    if not (np.isfinite(actual).all() and np.isfinite(predicted).all()):
+        refuse("A Segment's error measures are measured on complete rows, and some actual or "
+               "predicted values here are missing. Leave out the rows with a missing value, "
+               "and count them.")
+    if yes_no and not np.isin(actual, [0, 1]).all():
+        refuse("A yes/no Target's actual values must be 0 (no) or 1 (yes), and some here "
+               "aren't.")
+    if yes_no and not ((predicted >= 0) & (predicted <= 1)).all():
+        refuse("A yes/no Target's predictions must be each row's chance of a yes, from 0 to "
+               "1, and some here aren't.")
+
+
+def _statistics_of(overall_p90: float,
+                   yes_no: bool) -> dict[str, Callable[[np.ndarray], float]]:
+    """Each error measure's statistic, by name, over rows of [actual, predicted]."""
+
+    def large_miss_share(rows: np.ndarray) -> float:
+        return float(np.mean(np.abs(rows[:, 0] - rows[:, 1]) > overall_p90))
+
+    if yes_no:
+        return {"auc": _auc_of, "calibration": _calibration_of,
+                "large_miss_share": large_miss_share}
+    return {"median_error": _median_error_of, "p90_error": _p90_error_of,
+            "large_miss_share": large_miss_share, "bias": _bias_of, "skill": _skill_of}
+
+
+def _median_error_of(rows: np.ndarray) -> float:
+    """The median of how far each prediction misses, over rows of [actual, predicted]."""
+    return exact_quantiles(np.abs(rows[:, 0] - rows[:, 1]), [0.5])[0]
+
+
+def _p90_error_of(rows: np.ndarray) -> float:
+    """The 90th percentile of how far each prediction misses, over rows of [actual,
+    predicted]."""
+    return _p90_miss_of(rows[:, 0], rows[:, 1])
+
+
+def _p90_miss_of(actual: np.ndarray, predicted: np.ndarray) -> float:
+    """The 90th percentile of how far each prediction misses."""
+    return exact_quantiles(np.abs(actual - predicted), [LARGE_MISS_QUANTILE])[0]
+
+
+def _bias_of(rows: np.ndarray) -> float:
+    """The median of actual less predicted: above 0 where the model predicts too low."""
+    return exact_quantiles(rows[:, 0] - rows[:, 1], [0.5])[0]
+
+
+def _skill_of(rows: np.ndarray) -> float:
+    """1 less the summed misses over the summed distances of the actual values from their own
+    median (scikit-learn's D² of the absolute error); NaN where every actual value is the
+    same."""
+    actual = rows[:, 0]
+    spread = np.abs(actual - exact_quantiles(actual, [0.5])[0]).sum()
+    if spread == 0:
+        return math.nan
+    return float(1 - np.abs(actual - rows[:, 1]).sum() / spread)
+
+
+def _auc_of(rows: np.ndarray) -> float:
+    """The share of yes-and-no pairs whose chances put the yes above the no, ties counting
+    half, from the chances' ranks (the Mann-Whitney U over the pairs); NaN without both a yes
+    and a no."""
+    is_yes = rows[:, 0] == 1
+    yes_count = int(is_yes.sum())
+    no_count = len(rows) - yes_count
+    if yes_count == 0 or no_count == 0:
+        return math.nan
+    ranks = stats.rankdata(rows[:, 1])
+    pairs_in_order = ranks[is_yes].sum() - yes_count * (yes_count + 1) / 2
+    return float(pairs_in_order / (yes_count * no_count))
+
+
+def _calibration_of(rows: np.ndarray) -> float:
+    """The share of yes less the mean chance of a yes: above 0 where the model gives too low
+    a chance."""
+    return float(rows[:, 0].mean() - rows[:, 1].mean())
+
+
+def naive_segments_of(table: pd.DataFrame, grouping_columns: list[str],
+                      time_column: str | None) -> list[Segment]:
+    """The naive Segments of the Validation rows in `table`: one for each value of each
+    Grouping column, such as "site = harbour", and, with a `time_column`, one for each value
+    by each span of time, such as "site = harbour and order_date in 2025-03". A date column's
+    span is its calendar month; any other column's values are its spans, such as a Period
+    column's Periods. A missing value is its own value, "missing". Every group is a Segment,
+    however small: `segment_table_of` shows each with its rows, Units and periods, and ranks
+    only those meeting the floors."""
+    found = []
+    time_codes, time_names = None, []
+    if time_column is not None:
+        time_codes, time_labels = _codes_and_labels_of(table[time_column].to_numpy())
+        time_names = [_time_name(time_column, table[time_column], label)
+                      for label in time_labels]
+    for column in grouping_columns:
+        codes, labels = _codes_and_labels_of(table[column].to_numpy())
+        names = [f"{column} = {label}" for label in labels]
+        found += _segments_by_codes(codes, names, [column], "naive")
+        if time_codes is not None:
+            crossed_names = []
+            for name in names:
+                crossed_names += [f"{name} and {time_name}" for time_name in time_names]
+            crossed_codes = codes * len(time_names) + time_codes
+            found += _segments_by_codes(crossed_codes, crossed_names, [column, time_column],
+                                        "naive")
+    return found
+
+
+def _time_name(column: str, values: pd.Series, label: str) -> str:
+    """How a Segment's name gives one span of `column`: "order_date in 2025-03" for a date's
+    month, "period = P2" for any other value, "order_date = missing" for a missing one."""
+    if pd.api.types.is_datetime64_any_dtype(values) and label != MISSING_LEVEL:
+        return f"{column} in {label}"
+    return f"{column} = {label}"
+
+
+def _codes_and_labels_of(values: np.ndarray) -> tuple[np.ndarray, list[str]]:
+    """Each row's code among the sorted values of `values` and each code's label: a date's
+    calendar month, such as "2025-03", or the value as text. A missing value has the last
+    code, labelled "missing"."""
+    if np.issubdtype(values.dtype, np.datetime64):
+        months = values.astype("datetime64[M]")
+        is_missing = np.isnat(months)
+        months_found = np.unique(months[~is_missing])
+        codes = np.searchsorted(months_found, months)
+        codes[is_missing] = -1
+        labels = [str(month) for month in months_found]
+    else:
+        codes, values_found = pd.factorize(values, sort=True)
+        labels = [str(value) for value in values_found]
+    if (codes == -1).any():
+        codes[codes == -1] = len(labels)
+        labels.append(MISSING_LEVEL)
+    return codes, labels
+
+
+def _segments_by_codes(codes: np.ndarray, names: list[str], columns: list[str],
+                       kind: str) -> list[Segment]:
+    """One Segment for each code found in `codes`, named by `names[code]`, holding the rows
+    with that code."""
+    order = np.argsort(codes, kind="stable")
+    counts = np.bincount(codes, minlength=len(names))
+    starts = np.cumsum(counts) - counts
+    return [Segment(name=names[code], kind=kind, columns=list(columns),
+                    rows=np.sort(order[starts[code]:starts[code] + counts[code]]))
+            for code in np.flatnonzero(counts)]
+
+
+def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.ndarray,
+                     units: np.ndarray, periods: np.ndarray | None, *, yes_no: bool,
+                     seed: int) -> pd.DataFrame:
+    """One row per Segment, after one for every Validation row ("overall"), for one model:
+    its rows, Units and periods (the spans of `periods` it covers, a date's calendar months),
+    each of `error_measures_of`'s measures with its interval resampling whole Units, and
+    whether it is ranked.
+
+    A Segment is ranked only with at least `FLOOR_ROWS` Validation rows and `FLOOR_UNITS`
+    Units, and never a cluster, which describes rows alike and doesn't find where models
+    miss; `note` says why one isn't, and for one the tree or the scan found, that its p-value
+    is smaller than a fresh one would be. A Segment named as an earlier one is (the scan's
+    "site = harbour" is the naive one's) is left out, so names are unique.
+
+    `gap` is how much worse the model does here than overall: the 90th-percentile error less
+    the overall one, or for a yes/no Target the overall AUC less this one. `p_value` is
+    one-sided, for a share of large misses above the overall share, with a standard error
+    that treats each Unit's rows as moving together; across the ranked Segments with one it
+    is adjusted by Benjamini-Hochberg (`bh_adjusted_p_value`). The gap orders the Segments,
+    and the p-value asks whether the big misses gather here more than chance would put them.
+    `worst_looking` marks the ranked Segment with the largest gap, which
+    `winners_curse_sentence` cautions about. The overall row comes first, then the ranked
+    Segments by `gap`, largest first, then those under the floors, then the clusters."""
+    overall_p90 = _p90_miss_of(actual, predicted)
+    period_codes = None
+    if periods is not None:
+        period_codes = _codes_and_labels_of(periods)[0]
+    segments = _first_of_each_name(segments)
+    everything = Segment(name="overall", kind="overall", columns=[],
+                         rows=np.arange(len(actual)))
+    rows = [_table_row(segment, actual, predicted, units, period_codes, overall_p90, yes_no,
+                       seed) for segment in [everything, *segments]]
+    table = pd.DataFrame(rows)
+    table["periods"] = table["periods"].astype("Int64")
+    _add_gaps_and_ranks(table, units, actual, predicted, segments, yes_no)
+    # The overall row (0), the ranked Segments (1), those under the floors (2), the clusters
+    # (3): no unranked row sits among the ranked ones.
+    table["order"] = 1 + (~table["ranked"]).astype(int) + (table["kind"] == "cluster")
+    table.loc[0, "order"] = 0
+    table = table.sort_values(["order", "gap"], ascending=[True, False], na_position="last",
+                              kind="stable")
+    return table.drop(columns="order").reset_index(drop=True)
+
+
+def _first_of_each_name(segments: list[Segment]) -> list[Segment]:
+    """`segments` without a Segment whose name an earlier one has: the scan's "site =
+    harbour" is the naive Segment of the same name, with the same rows."""
+    names_seen = set()
+    kept = []
+    for segment in segments:
+        if segment.name not in names_seen:
+            names_seen.add(segment.name)
+            kept.append(segment)
+    return kept
+
+
+def _table_row(segment: Segment, actual: np.ndarray, predicted: np.ndarray,
+               units: np.ndarray, period_codes: np.ndarray | None, overall_p90: float,
+               yes_no: bool, seed: int) -> dict[str, object]:
+    """One Segment's row of the Segment table, before its gap and ranks."""
+    units_here = units[segment.rows]
+    unit_count = len(np.unique(units_here))
+    periods = None
+    if period_codes is not None:
+        periods = len(np.unique(period_codes[segment.rows]))
+    row = {"segment": segment.name, "kind": segment.kind,
+           "columns": ", ".join(segment.columns), "rows": len(segment.rows),
+           "units": unit_count, "periods": periods,
+           "ranked": _is_rankable(segment, unit_count),
+           "note": _note_of(segment, unit_count)}
+    measures = error_measures_of(actual[segment.rows], predicted[segment.rows], units_here,
+                                 seed, overall_p90=overall_p90, yes_no=yes_no)
+    for name, (estimate, low, high) in measures.items():
+        row[name] = estimate
+        row[f"{name}_low"] = low
+        row[f"{name}_high"] = high
+    return row
+
+
+def _is_rankable(segment: Segment, unit_count: int) -> bool:
+    """Whether `segment` is ranked: not the overall row nor a cluster, and at the floors."""
+    if segment.kind in ("overall", "cluster"):
+        return False
+    return len(segment.rows) >= FLOOR_ROWS and unit_count >= FLOOR_UNITS
+
+
+def _note_of(segment: Segment, unit_count: int) -> str:
+    """Why a Segment isn't ranked, or what a found one's p-value means, in a plain sentence;
+    empty for the overall row and a ranked naive Segment."""
+    if segment.kind == "cluster":
+        return CLUSTER_NOTE
+    if segment.kind == "overall":
+        return ""
+    if not _is_rankable(segment, unit_count):
+        return under_floors_sentence(len(segment.rows), unit_count)
+    if segment.kind in ("tree", "scan"):
+        return FOUND_NOTE
+    return ""
+
+
+def under_floors_sentence(rows: int, units: int) -> str:
+    """Why a Segment under the floors isn't ranked: its Validation rows and Units, each floor
+    it falls under, and that it uses the model chosen best overall."""
+    under = []
+    if rows < FLOOR_ROWS:
+        under.append(f"{FLOOR_ROWS} rows")
+    if units < FLOOR_UNITS:
+        under.append(f"{FLOOR_UNITS} Units")
+    floors = f"the floor of {under[0]}"
+    if len(under) == 2:
+        floors = f"the floors of {under[0]} and {under[1]}"
+    return (f"Not ranked: {rows:,} Validation rows from {units:,} "
+            f"{_plural('Unit', units)}, under {floors}, so it uses the model chosen best "
+            f"overall.")
+
+
+def _plural(word: str, count: int) -> str:
+    """`word`, with an "s" unless `count` is 1."""
+    if count == 1:
+        return word
+    return f"{word}s"
+
+
+def _add_gaps_and_ranks(table: pd.DataFrame, units: np.ndarray, actual: np.ndarray,
+                        predicted: np.ndarray, segments: list[Segment], yes_no: bool) -> None:
+    """Add each row's `gap`, `p_value`, `bh_adjusted_p_value` and `worst_looking` to the
+    unsorted `table`, whose first row is the overall one and whose others are `segments` in
+    order."""
+    if yes_no:
+        table["gap"] = table["auc"].iloc[0] - table["auc"]
+    else:
+        table["gap"] = table["p90_error"] - table["p90_error"].iloc[0]
+    is_large_miss = large_misses_of(actual, predicted)
+    overall_share = float(is_large_miss.mean())
+    table["p_value"] = math.nan
+    for position, segment in enumerate(segments, start=1):
+        if table.at[position, "ranked"]:
+            table.at[position, "p_value"] = _large_miss_p_value(
+                is_large_miss[segment.rows], units[segment.rows], overall_share)
+    ranked = table["ranked"].to_numpy()
+    tested = ranked & table["p_value"].notna().to_numpy()
+    table["bh_adjusted_p_value"] = math.nan
+    table.loc[tested, "bh_adjusted_p_value"] = benjamini_hochberg_adjusted(
+        table.loc[tested, "p_value"].tolist())
+    table["worst_looking"] = False
+    ranked_gaps = table.loc[ranked, "gap"].dropna()
+    if not ranked_gaps.empty:
+        table.at[ranked_gaps.idxmax(), "worst_looking"] = True
+
+
+def _large_miss_p_value(is_large_miss: np.ndarray, units: np.ndarray,
+                        overall_share: float) -> float:
+    """The one-sided p-value for a Segment's share of large misses above `overall_share`, from
+    a z statistic whose standard error treats each Unit's rows as moving together (the
+    cluster-robust variance of a share, Cameron and Miller 2015). Where every Unit's share is
+    the same there is no spread to test against: 1 at or below the overall share, else NaN."""
+    unit_codes = _unit_codes_of(units)
+    misses_by_unit = np.bincount(unit_codes, weights=is_large_miss)
+    rows_by_unit = np.bincount(unit_codes)
+    share = float(is_large_miss.mean())
+    unit_count = len(rows_by_unit)
+    variance = (unit_count / (unit_count - 1)
+                * np.sum((misses_by_unit - share * rows_by_unit) ** 2)
+                / len(is_large_miss) ** 2)
+    if variance == 0 and share <= overall_share:
+        return 1.0
+    if variance == 0:
+        # Every Unit misses alike, above the overall share: no spread for the test to read.
+        return math.nan
+    return float(stats.norm.sf((share - overall_share) / math.sqrt(variance)))
+
+
+def winners_curse_sentence(table: pd.DataFrame) -> str:
+    """The caution beside the worst-looking ranked Segment of a Segment table (Efron 2011):
+    the worst of many is partly worst by chance. Empty with fewer than 2 ranked Segments."""
+    worst = table.loc[table["worst_looking"], "segment"]
+    ranked = int(table["ranked"].sum())
+    if worst.empty or ranked < 2:
+        return ""
+    return (f"{worst.iloc[0]} looks the worst of {ranked} ranked Segments, and the worst of "
+            f"many is partly worst by chance (the winner's curse): expect its gap to look "
+            f"smaller on new data. Its gap scored on the Confirmation part, which no search "
+            f"saw, is the fairer size.")
+
+
+def _unit_codes_of(units: np.ndarray) -> np.ndarray:
+    """Each row's Unit as a whole number from 0, one per Unit."""
+    return np.unique(units, return_inverse=True)[1]
+
+
+def large_misses_of(actual: np.ndarray, predicted: np.ndarray) -> np.ndarray:
+    """Whether each Validation row is a large miss: missed by more than the 90th percentile of
+    every row's miss. The scan and the tree look for where large misses gather."""
+    return np.abs(actual - predicted) > _p90_miss_of(actual, predicted)
+
+
+def scan_segments_of(table: pd.DataFrame, columns: list[str], is_large_miss: np.ndarray,
+                     units: np.ndarray) -> list[Segment]:
+    """The supervised Segments the scan finds: every value of each of `columns`, and every
+    pair of values of two of them, scored on the Validation rows in `table` (Atzmueller 2015;
+    Chung et al. 2019). A number column is cut into `SCAN_BINS` bins of about equal rows; a
+    missing value is its own value. A group is kept only at the floors (`FLOOR_ROWS`
+    Validation rows and `FLOOR_UNITS` Units) with a share of large misses above the overall
+    one; a pair only when its share is above each of its two values' own. The `SCAN_TOP`
+    groups with the largest score, the square root of their rows times how far their share
+    lies above the overall one, are returned, the largest first."""
+    unit_codes = _unit_codes_of(units)
+    coded = {column: _scan_codes_and_names(column, table[column]) for column in columns}
+    overall_share = float(is_large_miss.mean())
+    candidates = []
+    shares_of = {}
+    for column in columns:
+        codes, names = coded[column]
+        cells = _cells_of(codes, len(names), is_large_miss, unit_codes)
+        shares_of[column] = cells["share"].to_numpy()
+        candidates += _candidates_of(cells, [column], overall_share)
+    for first, second in itertools.combinations(columns, 2):
+        # A pair of values as one code, first * (the second's count) + second, counted only
+        # for the pairs present, so two columns of many values never make a cell for every
+        # pair; divmod by the second's count gives the two values back.
+        second_count = len(coded[second][1])
+        pair_codes = coded[first][0].astype(np.int64) * second_count + coded[second][0]
+        pairs_present, codes = np.unique(pair_codes, return_inverse=True)
+        cells = _cells_of(codes, len(pairs_present), is_large_miss, unit_codes)
+        cells.index = pairs_present
+        first_values, second_values = np.divmod(pairs_present, second_count)
+        above_both = ((cells["share"].to_numpy() > shares_of[first][first_values])
+                      & (cells["share"].to_numpy() > shares_of[second][second_values]))
+        candidates += _candidates_of(cells[above_both], [first, second], overall_share)
+    candidates.sort(key=lambda candidate: candidate[0], reverse=True)
+    return [_scan_segment_of(coded, scan_columns, cell)
+            for _, scan_columns, cell in candidates[:SCAN_TOP]]
+
+
+def _scan_codes_and_names(column: str, values: pd.Series) -> tuple[np.ndarray, list[str]]:
+    """Each row's code for the scan and each code's name: a number column's bin, such as
+    "4 ≤ staff < 7", or any other column's value, such as "site = harbour"; missing values
+    last, as "staff = missing"."""
+    if not _is_number_column(values):
+        codes, labels = _codes_and_labels_of(values.to_numpy())
+        return codes, [f"{column} = {label}" for label in labels]
+    numbers = values.to_numpy(dtype=float)
+    edges = np.unique(exact_quantiles(numbers, np.linspace(0, 1, SCAN_BINS + 1).tolist()))
+    codes = np.searchsorted(edges[1:-1], numbers, side="right")
+    names = [f"{_number_text(low)} ≤ {column} < {_number_text(high)}"
+             for low, high in zip(edges[:-2], edges[1:-1], strict=True)]
+    names.append(f"{_number_text(edges[-2])} ≤ {column} ≤ {_number_text(edges[-1])}")
+    is_missing = np.isnan(numbers)
+    if is_missing.any():
+        codes[is_missing] = len(names)
+        names.append(f"{column} = {MISSING_LEVEL}")
+    return codes, names
+
+
+def _cells_of(codes: np.ndarray, cell_count: int, is_large_miss: np.ndarray,
+              unit_codes: np.ndarray) -> pd.DataFrame:
+    """For each code from 0 to `cell_count` - 1: its rows, its Units and its share of large
+    misses (NaN with no rows)."""
+    rows = np.bincount(codes, minlength=cell_count)
+    misses = np.bincount(codes, weights=is_large_miss, minlength=cell_count)
+    unit_count = int(unit_codes.max()) + 1
+    pairs = np.unique(codes.astype(np.int64) * unit_count + unit_codes)
+    units = np.bincount(pairs // unit_count, minlength=cell_count)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        share = misses / rows
+    return pd.DataFrame({"rows": rows, "units": units, "share": share})
+
+
+def _candidates_of(cells: pd.DataFrame, columns: list[str],
+                   overall_share: float) -> list[tuple[float, list[str], int]]:
+    """Each cell at the floors with a share of large misses above `overall_share`, as its
+    score, its columns and its code."""
+    kept = cells[(cells["rows"] >= FLOOR_ROWS) & (cells["units"] >= FLOOR_UNITS)
+                 & (cells["share"] > overall_share)]
+    scores = np.sqrt(kept["rows"]) * (kept["share"] - overall_share)
+    return [(float(score), columns, int(cell)) for cell, score in scores.items()]
+
+
+def _scan_segment_of(coded: dict[str, tuple[np.ndarray, list[str]]], columns: list[str],
+                  cell: int) -> Segment:
+    """The scan's Segment for `cell`, the code of one value of `columns`, or of a pair."""
+    if len(columns) == 1:
+        codes, names = coded[columns[0]]
+        return Segment(name=names[cell], kind="scan", columns=list(columns),
+                       rows=np.flatnonzero(codes == cell))
+    first_codes, first_names = coded[columns[0]]
+    second_codes, second_names = coded[columns[1]]
+    first, second = divmod(cell, len(second_names))
+    return Segment(name=f"{first_names[first]} and {second_names[second]}", kind="scan",
+                   columns=list(columns),
+                   rows=np.flatnonzero((first_codes == first) & (second_codes == second)))
+
+
+def tree_segments_of(table: pd.DataFrame, columns: list[str], is_large_miss: np.ndarray,
+                     seed: int) -> list[Segment]:
+    """The supervised Segments a shallow tree on the Validation rows' errors finds: one per
+    leaf of a regression tree, at most `TREE_DEPTH` deep, grown on `columns` of `table` to
+    predict whether each row is a large miss, each leaf holding at least `TREE_LEAF_SHARE` of
+    the rows and never under `FLOOR_ROWS` (Nushi et al. 2018; Chung et al. 2019). Each
+    Segment's name is its leaf's rule, such as "site in {harbour} and staff > 7.5". A
+    category column's values are put in order of their share of large misses, so one split
+    can gather any values that share it (Breiman et al. 1984); a missing value is its own
+    value, and a number column's missing values go where the tree sends them, which the rule
+    says ("or missing"). The leaves cover every row once."""
+    design, levels_by_rank = _tree_design_of(table, columns, is_large_miss)
+    smallest_leaf = max(FLOOR_ROWS, math.ceil(TREE_LEAF_SHARE * len(table)))
+    tree = DecisionTreeRegressor(max_depth=TREE_DEPTH, min_samples_leaf=smallest_leaf,
+                                 random_state=seed)
+    tree.fit(design, is_large_miss.astype(float))
+    leaf_of_row = tree.apply(design)
+    has_missing = {column: bool(table[column].isna().any()) for column in columns}
+    rules = _leaf_rules_of(tree, columns, levels_by_rank, has_missing)
+    return [Segment(name=rule, kind="tree", columns=list(columns),
+                    rows=np.flatnonzero(leaf_of_row == leaf)) for leaf, rule in rules.items()]
+
+
+def _tree_design_of(table: pd.DataFrame, columns: list[str],
+                    is_large_miss: np.ndarray) -> tuple[np.ndarray, dict[str, list[str]]]:
+    """The tree's inputs, one float32 column per column of `columns`, and each category
+    column's values in the order the tree sees them: a number column as it is, missing
+    values kept; a category column as each value's rank by its share of large misses."""
+    design = np.empty((len(table), len(columns)), dtype=np.float32)
+    levels_by_rank = {}
+    for position, column in enumerate(columns):
+        values = table[column]
+        if not _is_number_column(values):
+            codes, labels = _codes_and_labels_of(values.to_numpy())
+            misses = np.bincount(codes, weights=is_large_miss, minlength=len(labels))
+            shares = misses / np.bincount(codes, minlength=len(labels))
+            order = np.argsort(shares, kind="stable")
+            rank_of_code = np.empty(len(labels), dtype=np.float32)
+            rank_of_code[order] = np.arange(len(labels))
+            design[:, position] = rank_of_code[codes]
+            levels_by_rank[column] = [labels[code] for code in order]
+        else:
+            design[:, position] = values.to_numpy(dtype=np.float32)
+    return design, levels_by_rank
+
+
+def _leaf_rules_of(tree: DecisionTreeRegressor, columns: list[str],
+                   levels_by_rank: dict[str, list[str]],
+                   has_missing: dict[str, bool]) -> dict[int, str]:
+    """Each leaf of `tree`, by its node number, with its rule: the conditions on the way to
+    it, joined by "and", a category column's conditions merged into the values it keeps; a
+    tree that never split has one leaf, "every row".
+
+    The walk starts at the root, node 0, with a list of nodes still to visit, each carrying
+    the conditions on the way to it: the number conditions as text, and for each category
+    column the values still kept. A split passes its condition on to each of its children."""
+    nodes = tree.tree_
+    rules = {}
+    waiting = [(0, [], {})]
+    while waiting:
+        node, number_conditions, kept_levels = waiting.pop()
+        if nodes.children_left[node] == -1:
+            category_conditions = [f"{column} in {{{', '.join(levels)}}}"
+                                   for column, levels in kept_levels.items()]
+            rules[node] = " and ".join(category_conditions + number_conditions)
+            if not rules[node]:
+                rules[node] = "every row"
+            continue
+        column = columns[nodes.feature[node]]
+        threshold = float(nodes.threshold[node])
+        for child, goes_left in ((nodes.children_left[node], True),
+                                 (nodes.children_right[node], False)):
+            if column in levels_by_rank:
+                # The values this side keeps, of those an earlier split on the column kept.
+                levels = _levels_on_side(levels_by_rank[column], threshold, goes_left)
+                kept_before = kept_levels.get(column, levels)
+                kept_here = dict(kept_levels)
+                kept_here[column] = [level for level in kept_before if level in levels]
+                waiting.append((child, number_conditions, kept_here))
+            else:
+                missing_here = has_missing[column] and (
+                    bool(nodes.missing_go_to_left[node]) == goes_left)
+                condition = _number_condition(column, threshold, goes_left, missing_here)
+                waiting.append((child, [*number_conditions, condition], kept_levels))
+    return rules
+
+
+def _levels_on_side(levels_by_rank: list[str], threshold: float, goes_left: bool) -> list[str]:
+    """The category values whose rank falls on the left of `threshold`, or on its right."""
+    if goes_left:
+        return [level for rank, level in enumerate(levels_by_rank) if rank <= threshold]
+    return [level for rank, level in enumerate(levels_by_rank) if rank > threshold]
+
+
+def _number_condition(column: str, threshold: float, goes_left: bool,
+                      missing_here: bool) -> str:
+    """One number split's condition, such as "staff ≤ 7.5" or "(staff > 7.5 or missing)"."""
+    condition = f"{column} > {_number_text(threshold)}"
+    if goes_left:
+        condition = f"{column} ≤ {_number_text(threshold)}"
+    if missing_here:
+        return f"({condition} or missing)"
+    return condition
+
+
+def cluster_segments_of(table: pd.DataFrame, predictors: list[str],
+                        seed: int) -> tuple[list[Segment], Sample]:
+    """`CLUSTERS` clusters of the Validation rows in `table`, alike in their number
+    `predictors`, as description only: "rows like these" (Gao, Bien and Witten 2022 show
+    why a cluster's Predictors can't be tested against the others'). `segment_table_of` gives
+    each its measures and never ranks one. Each name gives its Predictors' medians, such as
+    "cluster 2 (staff about 9, distance about 80)".
+
+    Each Predictor is centred on its median and scaled by its interquartile range, so a
+    skewed one's tail doesn't decide the clusters. k-means (scikit-learn's MiniBatchKMeans,
+    seeded by `seed`) finds them on a stated sample of at most `CLUSTER_SAMPLE_ROWS` rows,
+    returned with them for the Report, then places every row. A row missing any of
+    `predictors` is left out of every cluster, so the sample's population is the complete
+    rows. Refused for a Predictor that isn't a number."""
+    for column in predictors:
+        values = table[column]
+        if not _is_number_column(values):
+            refuse(f"Clusters are found on number Predictors, and {column} isn't one. Leave "
+                   f"it out of the Predictors clustered; a category column makes naive "
+                   f"Segments when the Run file names it a Grouping column.")
+    numbers = table[predictors].to_numpy(dtype=np.float32)
+    complete = np.flatnonzero(~np.isnan(numbers).any(axis=1))
+    numbers = numbers[complete]
+    sample = stated_sample(len(complete), CLUSTER_SAMPLE_ROWS, seed)
+    if len(complete) < CLUSTERS:
+        return [], sample
+    scaled = _robustly_scaled(numbers)
+    finder = MiniBatchKMeans(n_clusters=CLUSTERS, random_state=seed, n_init=3,
+                             batch_size=4096)
+    finder.fit(scaled[sample.rows])
+    cluster_of_row = finder.predict(scaled)
+    found = []
+    for cluster in np.unique(cluster_of_row):
+        here = cluster_of_row == cluster
+        medians = [exact_quantiles(numbers[here, position], [0.5])[0]
+                   for position in range(len(predictors))]
+        described = ", ".join(f"{column} about {_number_text(median)}"
+                              for column, median in zip(predictors, medians, strict=True))
+        found.append(Segment(name=f"cluster {cluster + 1} ({described})", kind="cluster",
+                             columns=list(predictors), rows=complete[here]))
+    return found, sample
+
+
+def _number_text(value: float) -> str:
+    """`value` as a Segment's name writes it: whole with thousands separators from 1,000 up,
+    such as 45,700, and to 3 significant figures below, such as 7.5 or 0.25."""
+    if abs(value) >= 1000:
+        return f"{value:,.0f}"
+    return f"{value:.3g}"
+
+
+def _is_number_column(values: pd.Series) -> bool:
+    """Whether `values` are numbers, not true or false nor a category's values."""
+    return pd.api.types.is_numeric_dtype(values) and not pd.api.types.is_bool_dtype(values)
+
+
+def _robustly_scaled(numbers: np.ndarray) -> np.ndarray:
+    """Each column of `numbers` less its median, over its interquartile range (or 1 where
+    that is 0)."""
+    scaled = np.empty_like(numbers)
+    for position in range(numbers.shape[1]):
+        lower, median, upper = exact_quantiles(numbers[:, position], [0.25, 0.5, 0.75])
+        spread = upper - lower
+        if spread == 0:
+            spread = 1.0
+        scaled[:, position] = (numbers[:, position] - median) / spread
+    return scaled
+
+
+def best_models_of(tables: dict[str, pd.DataFrame], *, yes_no: bool) -> pd.DataFrame:
+    """The best model overall and for each ranked Segment, chosen on the Validation part from
+    `tables`, each model's `segment_table_of` over the same Segments (v1-25 Q75). For a number
+    Target, the smallest median error, then the smallest 90th-percentile error; for a yes/no
+    Target, the largest AUC, then the calibration nearest 0; a tie goes to the model named
+    first. A Segment that isn't ranked uses the overall best model, and its `note` says why.
+    One row per Segment, in the tables' order."""
+    by_segment = {model: table.set_index("segment") for model, table in tables.items()}
+    first = next(iter(by_segment.values()))
+    overall_best = _best_model_in("overall", by_segment, yes_no)
+    rows = []
+    for segment in first.index:
+        ranked = bool(first.at[segment, "ranked"])
+        if ranked or segment == "overall":
+            best, note = _best_model_in(segment, by_segment, yes_no), ""
+        else:
+            best, note = overall_best, first.at[segment, "note"]
+        rows.append({"segment": segment, "ranked": ranked, "best_model": best, "note": note})
+    return pd.DataFrame(rows)
+
+
+def _best_model_in(segment: str, by_segment: dict[str, pd.DataFrame], yes_no: bool) -> str:
+    """The model whose measures in `segment` come first by `best_models_of`'s order."""
+    return min(by_segment, key=lambda model: _ranking_key_of(by_segment[model].loc[segment],
+                                                             yes_no))
+
+
+def _ranking_key_of(row: pd.Series, yes_no: bool) -> tuple[float, float]:
+    """How one model's row of a Segment table sorts when choosing the best: the smaller,
+    the better."""
+    if not yes_no:
+        return (row["median_error"], row["p90_error"])
+    auc = row["auc"]
+    if math.isnan(auc):
+        auc = -math.inf
+    return (-auc, abs(row["calibration"]))

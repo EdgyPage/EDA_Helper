@@ -1,0 +1,134 @@
+# How far the models miss in each Segment
+
+Level: Black Belt
+Kind: Method
+Runs as: `segments.error_measures_of`, `segments.segment_table_of`, `segments.best_models_of`
+Source checked: no
+
+## What it is
+
+A model that does well overall can still miss badly for one site, one month or one kind of
+Unit. These measures say how far a model misses inside one Segment, on the Validation part
+(rows no model was fitted on), so Segments can be set side by side. A row's miss is how far
+the prediction lies from what happened. For a number Target there are five measures:
+
+- **median error**: the median of the rows' misses, in the Target's units. Half the rows are
+  missed by less, half by more.
+- **90th-percentile error**: the miss that 9 rows in 10 stay under. It shows the tail, the big
+  misses, which the median hides.
+- **share of large misses**: the share of the Segment's rows missed by more than the
+  90th-percentile miss over every Validation row. A model that misses alike everywhere gives
+  each Segment about 10%; 30% means this Segment holds three times its share of the big
+  misses.
+- **bias**: the median of actual less predicted. Above 0, the model predicts too low here;
+  below 0, too high.
+- **skill**: how much better the model does here than the Segment's own median would, with no
+  Predictors at all: 1 less the model's summed misses over the summed distances of the actual
+  values from that median. 0 says the Predictors add nothing here beyond knowing the Segment;
+  below 0, the model does worse than that median.
+
+For a yes/no Target the model gives each row a chance of a yes, and a row's miss is how far
+that chance lies from what happened: 1 less the chance for a yes, the chance itself for a no.
+There are three measures: **AUC**, the share of pairs of one yes and one no where the yes was
+given the higher chance (0.5 is a coin toss, 1 is every pair in order); **calibration**, the
+share of yes less the mean chance the model gave, so above 0 the model gives too low a chance
+here; and the share of large misses, as above.
+
+Each comes with a 95% interval that resamples whole Units (see the guide's entry on the
+interval that resamples whole Units), since rows of one Unit, such as one customer's orders,
+move together.
+
+## When the Toolbox runs or proposes it
+
+explore always runs it, in its Segments step, for every model and every Segment: the naive
+Segments of each Grouping column (and of each by month or by Period), the Segments the tree and
+the scan find where the large misses gather, and the clusters. One row per Segment, drawn as
+dots with intervals, never as bars. The ranked Segments come first, sorted by their gap: how
+much larger their 90th-percentile error is than the overall one (for a yes/no Target, how much
+lower their AUC is).
+
+A Segment is ranked only with at least 100 Validation rows from at least 5 Units. A smaller one
+is still shown, after the ranked ones, with its rows and Units, and the Report names the floor
+it falls under and says it uses the model chosen best overall. A cluster is never ranked: it
+describes rows alike in their Predictors, isn't used to find where models miss, and also uses
+the model chosen best overall.
+
+The best model is chosen on the Validation part, overall and in each ranked Segment: for a
+number Target the smallest median error, then the smallest 90th-percentile error; for a yes/no
+Target the largest AUC, then the calibration nearest 0. The chosen models are scored once on
+the Confirmation part.
+
+## What it assumes, and how the Toolbox checks
+
+That the Validation part is like the data the model will meet; the Split's own checks compare
+the parts. That Units are independent of each other, though rows within one aren't; the
+interval needs at least 2 Units, and with 1 the Report gives the estimate with no interval.
+The rows must be complete: the Toolbox refuses a missing actual or predicted value, and for a
+yes/no Target an actual value other than 0 or 1, or a chance outside 0 to 1.
+
+Ranking many Segments is screening many findings. The gap orders the Segments; beside it, each
+ranked Segment gets a one-sided p-value for a simpler question, whether the big misses gather
+here more than chance would put them (a share of large misses above the overall share). The
+p-values are adjusted by Benjamini-Hochberg across the ranked Segments (see its entry). For a
+Segment the tree or the scan found, that adjustment counts only the Segments kept, not every
+group searched, so its p-value is smaller than a fresh one would be, and its row says so.
+
+## Its effect size, and how to read it
+
+The gap between a Segment and every row, in the Target's units: "At harbour, the
+90th-percentile error is 41 minutes against 14 overall (95% interval 36 to 47, resampling whole
+Units: 600 rows from 30 Units)." Then the share of large misses, a separate check: "31% of its
+rows are large misses, against 10% overall (p = 0.0004 after Benjamini-Hochberg over the 6
+ranked site Segments)." A median error of 4 minutes with a bias of +3 says the model predicts
+too low here, by about 3 minutes on a typical row. A skill of 0.05 says the Predictors barely
+help inside this Segment.
+
+## What it can't tell you
+
+Why the model misses here. A large gap may mean the model is wrong for this Segment, or that
+something acts here that no column measures; the Leads step checks which before it calls a
+Segment a Lead. The worst-looking Segment of many is partly worst by chance (the winner's
+curse): expect its gap to look smaller on new data; its gap scored on the Confirmation part,
+which no search saw, is the fairer size. And a gap says nothing about how a site or its people
+performed.
+
+## Going further
+
+The median error, the 90th-percentile error and the bias are chosen so a few huge misses can't
+decide them. The mean squared error follows the mean, so one Unit's enormous miss can move a
+Segment's rank; the median and the 90th percentile of the misses barely move with it (Gneiting
+2011). Skill sums the misses and calibration compares means, so a few rows can move those two;
+they are read beside the others, never alone. Skill is scikit-learn's D² of the absolute error,
+worked out inside the Segment, so its baseline is the Segment's own median, not the overall
+one.
+
+The p-value treats each Unit's rows as moving together. The share of large misses is the
+Segment's large misses over its rows, and its standard error is the cluster-robust one
+("cluster" there meaning a Unit) (Cameron and Miller 2015): for each Unit, take its large
+misses less its rows times the share, and square it; sum those over the Units, divide by the
+square of the Segment's rows, and scale by the number of Units over one fewer; the square root
+of that is the standard error. The statistic is the share less the overall share over that
+standard error, read against the normal distribution. Where every Unit has the same share
+there is no spread to read: the p-value is 1 at or below the overall share, and none above it.
+
+## Sources
+
+- scikit-learn's user guide, "Metrics and scoring: quantifying the quality of predictions"
+  (scikit-learn.org/stable/modules/model_evaluation.html): the median absolute error, the D²
+  of the absolute error with its median baseline, and which measure follows which summary of
+  the data.
+- Gneiting, T. (2011). Making and evaluating point forecasts, the free version at
+  arxiv.org/abs/0912.0902: why a measure of misses must match the summary it judges, and why
+  the mean squared error follows the mean.
+- Wikipedia, "Receiver operating characteristic"
+  (en.wikipedia.org/wiki/Receiver_operating_characteristic): the AUC as the chance that a yes
+  is given a higher score than a no.
+- scikit-learn's user guide, "Probability calibration"
+  (scikit-learn.org/stable/modules/calibration.html): what it means for a model's chances to be
+  calibrated.
+- Cameron, A. C., and Miller, D. L. (2015). A practitioner's guide to cluster-robust inference,
+  the authors' free version at
+  cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015_February.pdf: why rows of one Unit
+  need a standard error and an interval that treat them together.
+- Wikipedia, "Regression toward the mean" (en.wikipedia.org/wiki/Regression_toward_the_mean):
+  why the most extreme of many groups tends to look less extreme the next time.

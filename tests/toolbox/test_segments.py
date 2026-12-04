@@ -1,0 +1,508 @@
+"""Segments, `eda_helper/segments.py`: a Segment's error measures held to hand-worked values and
+to scikit-learn's own, and the Segments found on synthetic Validation rows with a planted
+poorly-predicted site, `harbour`, which the naive Segments, the scan and the tree each find;
+a Segment under the floors is never ranked, and clusters never rank failures."""
+
+from __future__ import annotations
+
+import math
+import tracemalloc
+from functools import cache
+
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.metrics import d2_absolute_error_score, roc_auc_score
+
+from eda_helper import segments
+from eda_helper.refusals import Refused
+from eda_helper.wording import banned_phrases_in
+
+# Ten rows whose misses are hand-worked below: actual less predicted is
+# -4, -2, -1, 0, 1, 2, 3, 5, 8, 12.
+ACTUAL = np.array([6.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 15.0, 18.0, 22.0])
+PREDICTED = np.array([10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0])
+TEN_UNITS = np.arange(10)
+
+
+def test_a_segment_s_median_and_90th_percentile_error_match_the_hand_worked_values() -> None:
+    measures = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1)
+    # Misses, sorted: 0, 1, 1, 2, 2, 3, 4, 5, 8, 12. The median is (2 + 3) / 2; the 90th
+    # percentile sits 0.1 of the way from 8 to 12 (numpy's straight line between values).
+    assert measures["median_error"][0] == pytest.approx(2.5)
+    assert measures["p90_error"][0] == pytest.approx(8.4)
+
+
+def test_bias_is_the_median_of_actual_less_predicted() -> None:
+    measures = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1)
+    # Signed: -4, -2, -1, 0, 1, 2, 3, 5, 8, 12; the median is (1 + 2) / 2, so the model
+    # predicts too low here.
+    assert measures["bias"][0] == pytest.approx(1.5)
+
+
+def test_skill_against_the_segment_s_own_median_matches_scikit_learn_s_d2() -> None:
+    measures = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1)
+    # By hand: the misses sum to 38; the actual values' median is 11.5, and their distances
+    # from it sum to 5.5+3.5+2.5+1.5+0.5+0.5+1.5+3.5+6.5+10.5 = 36, so 1 - 38/36.
+    assert measures["skill"][0] == pytest.approx(1 - 38 / 36)
+    assert measures["skill"][0] == pytest.approx(d2_absolute_error_score(ACTUAL, PREDICTED))
+
+
+def test_the_large_miss_share_counts_misses_beyond_the_overall_90th_percentile() -> None:
+    given = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, overall_p90=4.5)
+    # Misses beyond 4.5: 5, 8 and 12, three of ten.
+    assert given["large_miss_share"][0] == pytest.approx(0.3)
+    own = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1)
+    # With no overall 90th percentile given, the rows' own (8.4): only 12 is beyond it.
+    assert own["large_miss_share"][0] == pytest.approx(0.1)
+
+
+def test_each_measure_has_an_interval_resampling_whole_units_around_its_estimate() -> None:
+    rng = np.random.default_rng(3)
+    actual = rng.lognormal(3, 0.5, 400)
+    predicted = actual * rng.normal(1, 0.2, 400)
+    units = np.repeat(np.arange(40), 10)
+    measures = segments.error_measures_of(actual, predicted, units, seed=4)
+    assert set(measures) == {"median_error", "p90_error", "large_miss_share", "bias", "skill"}
+    for estimate, low, high in measures.values():
+        assert low <= estimate <= high
+        assert low < high
+
+
+def test_the_same_seed_gives_the_same_intervals() -> None:
+    first = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=7)
+    second = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=7)
+    assert first == second
+
+
+def test_rows_of_one_unit_give_an_estimate_with_no_interval() -> None:
+    measures = segments.error_measures_of(ACTUAL, PREDICTED, np.zeros(10), seed=1)
+    estimate, low, high = measures["median_error"]
+    assert estimate == pytest.approx(2.5)
+    assert math.isnan(low)
+    assert math.isnan(high)
+
+
+def test_a_yes_no_target_gets_auc_and_calibration_as_scikit_learn_and_hand_give_them() -> None:
+    actual = np.array([0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0])
+    chance = np.array([0.1, 0.3, 0.35, 0.4, 0.8, 0.7, 0.2, 0.9])
+    measures = segments.error_measures_of(actual, chance, np.arange(8), seed=2, yes_no=True)
+    assert set(measures) == {"auc", "calibration", "large_miss_share"}
+    assert measures["auc"][0] == pytest.approx(roc_auc_score(actual, chance))
+    # By hand: four yes in eight is 0.5; the chances sum to 3.75, 0.46875 each; 0.5 less that.
+    assert measures["calibration"][0] == pytest.approx(0.03125)
+    # By hand, 15 of the 16 yes-and-no pairs are ordered right (0.4 sits above 0.35).
+    assert measures["auc"][0] == pytest.approx(15 / 16)
+
+
+@pytest.mark.parametrize(("actual", "predicted", "yes_no"), [
+    (np.array([1.0, 2.0]), np.array([1.0]), False),
+    (np.array([], dtype=float), np.array([], dtype=float), False),
+    (np.array([1.0, np.nan]), np.array([1.0, 2.0]), False),
+    (np.array([0.0, 2.0]), np.array([0.5, 0.5]), True),
+    (np.array([0.0, 1.0]), np.array([0.5, 1.5]), True),
+])
+def test_rows_that_can_t_be_measured_are_refused(actual: np.ndarray, predicted: np.ndarray,
+                                                 yes_no: bool) -> None:
+    with pytest.raises(Refused):
+        segments.error_measures_of(actual, predicted, np.arange(len(actual)), seed=1,
+                                   yes_no=yes_no)
+
+
+# The planted Validation rows: five sites of 600 rows from 30 Units each, over 2025, where a
+# delivery's minutes are 50 plus 10 a staff member, missed by about 5 minutes; at harbour the
+# miss is five times wider, which no column measures. Two small sites sit under the floors:
+# `tiny` with 40 rows, and `few` with 300 rows from only 3 Units.
+SITES = ("north", "south", "east", "west", "harbour")
+
+
+def planted_rows(seed: int = 0, rows_per_site: int = 600) -> pd.DataFrame:
+    """The planted Validation rows, with `actual` and the plain model's `predicted`."""
+    rng = np.random.default_rng(seed)
+    sizes = dict.fromkeys(SITES, rows_per_site) | {"tiny": 40, "few": 300}
+    site = np.repeat(list(sizes), list(sizes.values()))
+    units_per_site = dict.fromkeys(SITES, 30) | {"tiny": 5, "few": 3}
+    unit = np.array([f"{name}-{rng.integers(units_per_site[name])}" for name in site])
+    staff = rng.integers(2, 12, len(site)).astype(float)
+    spread = np.where(site == "harbour", 25.0, 5.0)
+    predicted = 50 + 10 * staff
+    days = rng.integers(0, 365, len(site))
+    return pd.DataFrame({
+        "site": site,
+        "unit": unit,
+        "staff": staff,
+        "weekday": np.array(["Mon", "Tue", "Wed", "Thu", "Fri"])[rng.integers(0, 5, len(site))],
+        "order_date": np.datetime64("2025-01-01") + days.astype("timedelta64[D]"),
+        "actual": predicted + rng.normal(0, 1, len(site)) * spread,
+        "predicted": predicted,
+    })
+
+
+def table_of(rows: pd.DataFrame, found: list[segments.Segment],
+             model: str = "predicted") -> pd.DataFrame:
+    """The Segment table of `found` for the model whose predictions are column `model`."""
+    return segments.segment_table_of(found, rows["actual"].to_numpy(),
+                                     rows[model].to_numpy(), rows["unit"].to_numpy(),
+                                     rows["order_date"].to_numpy(), yes_no=False, seed=5)
+
+
+@cache
+def planted_site_table() -> pd.DataFrame:
+    """The plain model's Segment table of the planted rows' sites, made once for the tests
+    that only read it."""
+    rows = planted_rows()
+    return table_of(rows, segments.naive_segments_of(rows, ["site"], None))
+
+
+def test_naive_segments_show_every_group_of_each_grouping_column_and_by_month() -> None:
+    rows = planted_rows()
+    found = segments.naive_segments_of(rows, ["site", "weekday"], "order_date")
+    names = [segment.name for segment in found]
+    assert "site = harbour" in names
+    assert "weekday = Fri" in names
+    assert "site = harbour and order_date in 2025-03" in names
+    alone = [segment for segment in found if segment.columns == ["site"]]
+    assert sum(len(segment.rows) for segment in alone) == len(rows)
+    by_month = [segment for segment in found if segment.columns == ["site", "order_date"]]
+    assert sum(len(segment.rows) for segment in by_month) == len(rows)
+    assert {segment.kind for segment in found} == {"naive"}
+
+
+def test_a_period_label_column_is_time_as_it_is() -> None:
+    rows = planted_rows()
+    rows["period"] = np.where(rows["order_date"] < np.datetime64("2025-07-01"), "P1", "P2")
+    found = segments.naive_segments_of(rows, ["site"], "period")
+    assert "site = north and period = P2" in [segment.name for segment in found]
+
+
+def test_the_segment_table_shows_rows_units_and_months_and_ranks_the_planted_site() -> None:
+    rows = planted_rows()
+    table = planted_site_table().set_index("segment")
+    harbour = table.loc["site = harbour"]
+    assert harbour["rows"] == (rows["site"] == "harbour").sum()
+    assert harbour["units"] == rows.loc[rows["site"] == "harbour", "unit"].nunique()
+    assert harbour["periods"] == 12
+    assert table.loc["overall", "rows"] == len(rows)
+    assert harbour["ranked"]
+    assert harbour["worst_looking"]
+    assert table["worst_looking"].sum() == 1
+    assert harbour["p90_error_low"] > table.loc["overall", "p90_error"]
+    ranked = table[table["ranked"]]
+    assert ranked["bh_adjusted_p_value"].idxmin() == "site = harbour"
+    assert harbour["bh_adjusted_p_value"] < 0.001
+    assert (ranked.loc[ranked.index != "site = harbour", "bh_adjusted_p_value"] > 0.01).all()
+
+
+def test_ranked_segments_are_sorted_by_the_90th_percentile_gap_after_the_overall_row() -> None:
+    table = planted_site_table()
+    assert table["segment"].iloc[0] == "overall"
+    assert table["segment"].iloc[1] == "site = harbour"
+    gaps = table.loc[table["ranked"], "gap"].to_numpy()
+    assert (np.diff(gaps) <= 0).all()
+
+
+def test_a_segment_under_the_floors_is_not_ranked_and_uses_the_overall_model() -> None:
+    table = planted_site_table().set_index("segment")
+    for name, rows_here, units_here in [("site = tiny", 40, 5), ("site = few", 300, 3)]:
+        segment = table.loc[name]
+        assert not segment["ranked"]
+        assert not segment["worst_looking"]
+        assert math.isnan(segment["bh_adjusted_p_value"])
+        assert "model chosen best overall" in segment["note"]
+        assert f"{rows_here:,} Validation rows" in segment["note"]
+        assert f"{units_here} Units" in segment["note"]
+
+
+def test_the_worst_looking_segment_carries_a_winner_s_curse_caution() -> None:
+    table = planted_site_table()
+    sentence = segments.winners_curse_sentence(table)
+    assert "site = harbour" in sentence
+    assert "Confirmation part" in sentence
+
+
+def large_misses(rows: pd.DataFrame) -> np.ndarray:
+    """Whether each planted row is a large miss for the plain model."""
+    return segments.large_misses_of(rows["actual"].to_numpy(), rows["predicted"].to_numpy())
+
+
+def test_a_large_miss_is_one_beyond_the_overall_90th_percentile_miss() -> None:
+    # The misses' 90th percentile is 8.4 (above); only the miss of 12 lies beyond it.
+    assert segments.large_misses_of(ACTUAL, PREDICTED).tolist() == [False] * 9 + [True]
+
+
+def test_the_scan_finds_the_planted_site_first() -> None:
+    rows = planted_rows()
+    found = segments.scan_segments_of(rows, ["site", "weekday", "staff"], large_misses(rows),
+                                      rows["unit"].to_numpy())
+    assert found[0].name == "site = harbour"
+    assert found[0].kind == "scan"
+    assert len(found) <= segments.SCAN_TOP
+    for segment in found:
+        assert len(segment.rows) >= segments.FLOOR_ROWS
+        assert rows["unit"].iloc[segment.rows].nunique() >= segments.FLOOR_UNITS
+
+
+def test_the_scan_bins_a_number_column_and_crosses_pairs() -> None:
+    rng = np.random.default_rng(8)
+    rows = planted_rows()
+    # A planted pair: large misses only where staff is high on Fridays, at any site.
+    is_large_miss = ((rows["staff"] >= 9) & (rows["weekday"] == "Fri")).to_numpy()
+    is_large_miss |= rng.random(len(rows)) < 0.03
+    found = segments.scan_segments_of(rows, ["site", "weekday", "staff"], is_large_miss,
+                                      rows["unit"].to_numpy())
+    assert found[0].columns == ["weekday", "staff"]
+    assert found[0].name.startswith("weekday = Fri and ")
+    assert "≤ staff" in found[0].name
+
+
+def test_the_tree_on_the_errors_finds_the_planted_site() -> None:
+    rows = planted_rows()
+    is_large_miss = large_misses(rows)
+    found = segments.tree_segments_of(rows, ["site", "weekday", "staff"], is_large_miss,
+                                      seed=3)
+    assert {segment.kind for segment in found} == {"tree"}
+    assert sum(len(segment.rows) for segment in found) == len(rows)
+    worst = max(found, key=lambda segment: is_large_miss[segment.rows].mean())
+    assert "harbour" in worst.name
+    assert (rows["site"].iloc[worst.rows] == "harbour").mean() > 0.8
+
+
+def test_a_tree_rule_names_a_number_split_and_where_missing_values_go() -> None:
+    rows = planted_rows()
+    rows.loc[rows.index[::50], "staff"] = np.nan
+    is_large_miss = (rows["staff"] > 8).to_numpy()
+    found = segments.tree_segments_of(rows, ["staff"], is_large_miss, seed=3)
+    names = [segment.name for segment in found]
+    assert any("staff > 8.5" in name for name in names)
+    assert sum("or missing" in name for name in names) >= 1
+
+
+def test_found_segments_are_scored_like_any_other_with_the_planted_site_worst() -> None:
+    rows = planted_rows()
+    is_large_miss = large_misses(rows)
+    found = (segments.tree_segments_of(rows, ["site", "staff"], is_large_miss, seed=3)
+             + segments.scan_segments_of(rows, ["site", "staff"], is_large_miss,
+                                         rows["unit"].to_numpy()))
+    table = table_of(rows, found)
+    worst = table.loc[table["worst_looking"], "segment"].iloc[0]
+    assert "harbour" in worst
+
+
+def test_clusters_describe_rows_alike_and_never_rank_where_models_miss() -> None:
+    rows = planted_rows()
+    rng = np.random.default_rng(9)
+    # Harbour lies far out: a cluster of its own, which gathers the planted misses.
+    rows["distance"] = np.where(rows["site"] == "harbour", 80.0, 10.0) + rng.normal(
+        0, 2, len(rows))
+    found, sample = segments.cluster_segments_of(rows, ["staff", "distance"], seed=4)
+    assert {segment.kind for segment in found} == {"cluster"}
+    assert sample.population == len(rows)
+    assert sample.seed == 4
+    far = max(found, key=lambda segment: rows["distance"].iloc[segment.rows].median())
+    assert (rows["site"].iloc[far.rows] == "harbour").all()
+    assert "distance about" in far.name
+    table = table_of(rows, found + segments.naive_segments_of(rows, ["site"], None))
+    clusters = table[table["kind"] == "cluster"]
+    assert not clusters["ranked"].any()
+    assert not clusters["worst_looking"].any()
+    assert clusters["bh_adjusted_p_value"].isna().all()
+    assert (clusters["note"] == segments.CLUSTER_NOTE).all()
+    assert table.loc[table["worst_looking"], "segment"].iloc[0] == "site = harbour"
+
+
+def test_rows_missing_a_predictor_are_left_out_of_the_clusters() -> None:
+    rows = planted_rows()
+    rows.loc[rows.index[:10], "staff"] = np.nan
+    found, sample = segments.cluster_segments_of(rows, ["staff"], seed=4)
+    assert sample.population == len(rows) - 10
+    clustered = np.concatenate([segment.rows for segment in found])
+    assert len(clustered) == len(rows) - 10
+    assert not np.isin(np.arange(10), clustered).any()
+
+
+def test_clusters_are_found_on_number_predictors_only() -> None:
+    with pytest.raises(Refused):
+        segments.cluster_segments_of(planted_rows(), ["staff", "site"], seed=4)
+
+
+def with_a_site_aware_model(rows: pd.DataFrame) -> pd.DataFrame:
+    """The planted rows with a second model's predictions: nearer the truth at harbour, which
+    it knows of, and a little wider of it everywhere else."""
+    rng = np.random.default_rng(11)
+    at_harbour = (rows["site"] == "harbour").to_numpy()
+    rows["site_aware"] = np.where(
+        at_harbour, rows["predicted"] + 0.8 * (rows["actual"] - rows["predicted"]),
+        rows["predicted"] + rng.normal(0, 4, len(rows)))
+    return rows
+
+
+def test_the_best_model_is_chosen_per_ranked_segment_and_overall() -> None:
+    rows = with_a_site_aware_model(planted_rows())
+    found = segments.naive_segments_of(rows, ["site"], None)
+    tables = {model: table_of(rows, found, model) for model in ["predicted", "site_aware"]}
+    best = segments.best_models_of(tables, yes_no=False).set_index("segment")
+    assert best.loc["overall", "best_model"] == "predicted"
+    assert best.loc["site = harbour", "best_model"] == "site_aware"
+    assert best.loc["site = north", "best_model"] == "predicted"
+    for name in ["site = tiny", "site = few"]:
+        assert not best.loc[name, "ranked"]
+        assert best.loc[name, "best_model"] == "predicted"
+        assert "model chosen best overall" in best.loc[name, "note"]
+
+
+def test_a_yes_no_target_s_best_model_has_the_highest_auc() -> None:
+    rng = np.random.default_rng(12)
+    rows = planted_rows()
+    rows["actual"] = (rng.random(len(rows)) < 0.3).astype(float)
+    rows["sharp"] = np.clip(0.3 + 0.4 * (rows["actual"] - 0.3) + rng.normal(0, 0.15,
+                                                                           len(rows)), 0, 1)
+    rows["blunt"] = np.clip(0.3 + rng.normal(0, 0.15, len(rows)), 0, 1)
+    found = segments.naive_segments_of(rows, ["site"], None)
+    tables = {model: segments.segment_table_of(found, rows["actual"].to_numpy(),
+                                               rows[model].to_numpy(),
+                                               rows["unit"].to_numpy(), None, yes_no=True,
+                                               seed=5)
+              for model in ["blunt", "sharp"]}
+    best = segments.best_models_of(tables, yes_no=True).set_index("segment")
+    assert best.loc["overall", "best_model"] == "sharp"
+    assert best.loc["site = harbour", "best_model"] == "sharp"
+    sharp = tables["sharp"].set_index("segment")
+    assert sharp.loc["overall", "auc"] > 0.8
+    assert sharp["periods"].isna().all()
+
+
+@pytest.mark.parametrize("rows_per_site", [2_000, 20_000])
+def test_finding_segments_holds_memory_flat_as_rows_grow(rows_per_site: int) -> None:
+    rows = planted_rows(rows_per_site=rows_per_site)
+    actual, predicted = rows["actual"].to_numpy(), rows["predicted"].to_numpy()
+    tracemalloc.start()
+    is_large_miss = segments.large_misses_of(actual, predicted)
+    segments.naive_segments_of(rows, ["site", "weekday"], "order_date")
+    segments.scan_segments_of(rows, ["site", "weekday", "staff"], is_large_miss,
+                              rows["unit"].to_numpy())
+    segments.tree_segments_of(rows, ["site", "weekday", "staff"], is_large_miss, seed=1)
+    segments.cluster_segments_of(rows, ["staff"], seed=1)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    # Measured at about 110 bytes a row on 10,340 rows and 80 on 100,340: the same few
+    # columns' copies however many rows, never a table that grows faster than the rows.
+    assert peak / len(rows) < 200
+
+
+def every_sentence_a_user_reads() -> list[str]:
+    """Every sentence and note segments.py writes for a Report, and each of its refusals."""
+    rows = planted_rows()
+    table = planted_site_table()
+    sentences = [segments.under_floors_sentence(40, 1), segments.under_floors_sentence(300, 3),
+                 segments.under_floors_sentence(40, 7), segments.CLUSTER_NOTE,
+                 segments.FOUND_NOTE, segments.winners_curse_sentence(table)]
+    refusals = [
+        (np.array([1.0, 2.0]), np.array([1.0]), False),
+        (np.array([], dtype=float), np.array([], dtype=float), False),
+        (np.array([1.0, np.nan]), np.array([1.0, 2.0]), False),
+        (np.array([0.0, 2.0]), np.array([0.5, 0.5]), True),
+        (np.array([0.0, 1.0]), np.array([0.5, 1.5]), True),
+    ]
+    for actual, predicted, yes_no in refusals:
+        with pytest.raises(Refused) as refused:
+            segments.error_measures_of(actual, predicted, np.arange(len(actual)), seed=1,
+                                       yes_no=yes_no)
+        sentences.append(str(refused.value))
+    with pytest.raises(Refused) as refused:
+        segments.cluster_segments_of(rows, ["site"], seed=1)
+    return [*sentences, str(refused.value)]
+
+
+def test_every_sentence_a_user_reads_passes_the_banned_wording_check() -> None:
+    for sentence in every_sentence_a_user_reads():
+        assert sentence
+        assert banned_phrases_in(sentence, is_effects=False, inside_conditional=False) == [], (
+            sentence)
+
+
+def test_one_unit_is_written_without_a_plural() -> None:
+    assert "from 1 Unit," in segments.under_floors_sentence(40, 1)
+
+
+def test_a_scan_segment_naming_a_naive_one_is_scored_once_and_best_models_read_it() -> None:
+    rows = with_a_site_aware_model(planted_rows())
+    is_large_miss = large_misses(rows)
+    found = (segments.naive_segments_of(rows, ["site"], None)
+             + segments.scan_segments_of(rows, ["site"], is_large_miss,
+                                         rows["unit"].to_numpy()))
+    tables = {model: table_of(rows, found, model) for model in ["predicted", "site_aware"]}
+    table = tables["predicted"]
+    assert table["segment"].is_unique
+    assert table.set_index("segment").loc["site = harbour", "kind"] == "naive"
+    best = segments.best_models_of(tables, yes_no=False).set_index("segment")
+    assert best.loc["site = harbour", "best_model"] == "site_aware"
+
+
+def test_unranked_segments_follow_every_ranked_one_and_clusters_come_last() -> None:
+    rows = planted_rows()
+    found, _ = segments.cluster_segments_of(rows, ["staff"], seed=4)
+    table = table_of(rows, segments.naive_segments_of(rows, ["site"], None) + found)
+    kinds_in_order = [(row.kind == "cluster", not row.ranked)
+                      for row in table.iloc[1:].itertuples()]
+    assert kinds_in_order == sorted(kinds_in_order, key=lambda pair: (pair[0], pair[1]))
+
+
+def test_a_found_segment_s_note_says_its_p_value_counts_only_the_segments_kept() -> None:
+    rows = planted_rows()
+    is_large_miss = large_misses(rows)
+    found = segments.scan_segments_of(rows, ["site"], is_large_miss, rows["unit"].to_numpy())
+    table = table_of(rows, found)
+    assert (table.loc[table["ranked"], "note"] == segments.FOUND_NOTE).all()
+
+
+def test_the_scan_crosses_columns_of_many_values_without_a_cell_for_every_pair() -> None:
+    rng = np.random.default_rng(13)
+    rows = 20_000
+    table = pd.DataFrame({"first": rng.integers(0, 20_000, rows).astype(str),
+                          "second": rng.integers(0, 20_000, rows).astype(str)})
+    tracemalloc.start()
+    segments.scan_segments_of(table, ["first", "second"], rng.random(rows) < 0.1,
+                              np.arange(rows))
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    # A cell for every pair of values would be 400 million cells, gigabytes.
+    assert peak < 50_000_000
+
+
+def test_a_segment_whose_units_all_miss_alike_gets_no_p_value() -> None:
+    actual = np.r_[np.zeros(900), np.full(100, 10.0)]
+    units = np.r_[np.arange(900) % 50, 1000 + np.arange(100) % 5]
+    alike = segments.Segment(name="alike", kind="naive", columns=["x"],
+                             rows=np.arange(900, 1000))
+    table = segments.segment_table_of([alike], actual, np.zeros(1000), units, None,
+                                      yes_no=False, seed=1).set_index("segment")
+    assert math.isnan(table.loc["alike", "p_value"])
+    assert table.loc["alike", "ranked"]
+
+
+def test_names_a_user_reads_are_plain_for_large_numbers_and_missing_months() -> None:
+    rows = planted_rows()
+    rows["revenue"] = 1_234_567.0 + np.arange(len(rows))
+    rows.loc[rows.index[:5], "order_date"] = pd.NaT
+    names = [segment.name for segment in segments.naive_segments_of(rows, ["site"],
+                                                                    "order_date")]
+    assert "site = north and order_date = missing" in names
+    found = segments.scan_segments_of(rows, ["revenue"], np.ones(len(rows), dtype=bool),
+                                      rows["unit"].to_numpy())
+    assert "e+" not in " ".join(segment.name for segment in found)
+    nothing_to_split = segments.tree_segments_of(rows, ["staff"], np.zeros(len(rows), bool),
+                                                 seed=1)
+    assert [segment.name for segment in nothing_to_split] == ["every row"]
+
+
+def test_the_under_floors_sentence_names_each_floor_it_falls_under() -> None:
+    assert "under the floor of 5 Units," in segments.under_floors_sentence(300, 3)
+    assert "under the floor of 100 rows," in segments.under_floors_sentence(40, 7)
+    assert "under the floors of 100 rows and 5 Units," in segments.under_floors_sentence(40, 3)
+
+
+def test_one_ranked_segment_gets_no_winner_s_curse_caution() -> None:
+    rows = planted_rows()
+    harbour = [segment for segment in segments.naive_segments_of(rows, ["site"], None)
+               if segment.name == "site = harbour"]
+    assert segments.winners_curse_sentence(table_of(rows, harbour)) == ""
