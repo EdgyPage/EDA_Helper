@@ -1,0 +1,630 @@
+"""The Report's shell, `eda_helper/report.py`, and the honesty checks every Report's HTML
+passes, `tests/toolbox/report_checks.py`.
+
+A Report is built here from synthetic step results and their Artifacts, written into a run
+folder's Data packet as the runner writes them. Every check of `report_checks.py` passes on
+it, and each fails on its own planted breach: an unresolved Citation, a number with no n, a
+banned word, a bar off zero, a stretched bar, a missing guide link and a Predictor with no
+Lineage link. The rest holds what the shell shows (v1-18, v1-13 Q49 and Q51, v1-14 Q99, v1-29
+Q117, v1-30 Q123).
+"""
+
+from __future__ import annotations
+
+import html
+import re
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import offline_policy
+import report_checks
+from eda_helper import charts_distributions as charts
+from eda_helper import page, report, run, steps_prepare, wording
+from eda_helper.artifacts import write_artifact
+from eda_helper.guide import entries_of
+from eda_helper.records import (ArtifactData, Claim, CleaningScriptRecord, LedgerEntry,
+                                LineageEntry, Proposal, Sample, StepInputs, StepResult)
+from eda_helper.run_plan import CHECK_METHOD
+
+HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
+# A column whose name holds a banned word: the user's data, never the Report's own wording.
+AVERAGE_WAIT = "Average wait"
+PREDICTORS = ["distance_km", "log_distance_km", AVERAGE_WAIT, "site"]
+METHOD_ENTRIES = {"Welch's t-test": "mean-difference", "Spearman's rho": "spearman-rho"}
+
+
+# --- The example Report -------------------------------------------------------------------
+
+
+def _charts() -> list[charts.Chart]:
+    """A histogram (bars upward) and a category's level counts (bars sideways)."""
+    rng = np.random.default_rng(3)
+    minutes = charts.histogram_chart(rng.gamma(2.0, 3.0, 1_200), "minutes", "graph:minutes")
+    codes = rng.integers(0, 3, 1_200)
+    sites = charts.level_counts_chart(codes, ["north", "south", "east"], "site", "graph:site")
+    return [minutes, sites]
+
+
+def _artifacts() -> list[ArtifactData]:
+    """A table and a test result, beside the graphs."""
+    table = ArtifactData(id="table:minutes-by-site", kind="table",
+                         title="Minutes by site", caption="The median minutes at each site.",
+                         n=1_200, data=pd.DataFrame({"site": ["north", "south", "east"],
+                                                     "median minutes": [5.2, 6.9, 5.0],
+                                                     "rows": [400, 420, 380]}))
+    test = ArtifactData(id="test:welch-minutes-site", kind="test result",
+                        title="Welch's t-test of minutes, south against north",
+                        caption="The difference in mean minutes, south less north.", n=820,
+                        data={"difference": 1.8, "low": 0.9, "high": 2.7, "p_value": 0.0004})
+    return [table, test]
+
+
+def _claims() -> list[Claim]:
+    """A primary claim, an exploratory one about a column named with a banned word, and one
+    shown greyed."""
+    return [
+        Claim(text="Deliveries at the south site take longer than at the north site.",
+              n=820, primary=True, citations=["test:welch-minutes-site", "graph:minutes"],
+              target="minutes", estimate=1.8, interval=(0.9, 2.7), effect_in_units=1.8,
+              units="minutes", effect_standardized=0.24, standardized_measure="Hedges' g",
+              guide_entries=["guide-mean-difference", "guide-hedges-g"],
+              assumptions={"each group has 30 rows or more": True,
+                           "the two groups vary alike": False}),
+        Claim(text=f"{AVERAGE_WAIT} rises with distance_km.", n=1_200, primary=False,
+              citations=["table:minutes-by-site"], target="minutes", estimate=0.31,
+              interval=(0.26, 0.36), standardized_measure="Spearman's rho",
+              effect_standardized=0.31, guide_entries=["guide-spearman-rho"]),
+        Claim(text="Minutes differ by site in their spread.", n=1_200, primary=False,
+              citations=["graph:site"], target="minutes",
+              guide_entries=["guide-rank-biserial"],
+              assumptions={"the groups overlap": False},
+              greyed_reason="the groups don't overlap enough for the rank test to be read"),
+    ]
+
+
+def _proposals() -> list[Proposal]:
+    """An accepted transform, a rejected one, one accepted in bulk and one still open."""
+    return [
+        Proposal(id="transform:distance_km", step="transform_proposals",
+                 columns=["distance_km"], change={"transform": "log"},
+                 evidence="distance_km is skewed (skew 2.1); its log has skew 0.1.",
+                 artifact_ids=["graph:minutes"]),
+        Proposal(id="transform:Average_wait", step="transform_proposals",
+                 columns=[AVERAGE_WAIT], change={"transform": "log"},
+                 evidence=f"{AVERAGE_WAIT} is a little skewed (skew 0.6).",
+                 artifact_ids=["table:minutes-by-site"]),
+        Proposal(id="type:site", step="type_proposals", columns=["site"],
+                 change={"type": "category"}, evidence="site holds 3 levels.",
+                 artifact_ids=["table:minutes-by-site"]),
+        Proposal(id="drop:site_code", step="column_proposals", columns=["site_code"],
+                 change={"drop": True}, evidence="site_code repeats site.",
+                 artifact_ids=["table:minutes-by-site"], warn=["site_code repeats site."]),
+    ]
+
+
+def _decisions() -> dict[str, dict[str, object]]:
+    """The Run file's Decisions, keyed by Proposal id, as the Run file writes them."""
+    return {
+        "transform:distance_km": {"answer": "accept", "reason": "", "date": "2026-12-01",
+                                  "new_value": None, "made_in_bulk": False, "stale": False},
+        "transform:Average_wait": {"answer": "reject",
+                                   "reason": "the team reads the raw minutes",
+                                   "date": "2026-12-01", "new_value": None,
+                                   "made_in_bulk": False, "stale": False},
+        "type:site": {"answer": "accept", "reason": "", "date": "2026-12-02",
+                      "new_value": None, "made_in_bulk": True, "stale": False},
+    }
+
+
+def _lineage() -> list[LineageEntry]:
+    """distance_km cast, then log-transformed into log_distance_km; Average wait left as it
+    was; site never changed."""
+    return [
+        LineageEntry(column="distance_km", step="type_proposals",
+                     reason="cast from text to a number", raw_columns=["distance_km"],
+                     artifact_id="table:minutes-by-site", decision_id="type:distance_km"),
+        LineageEntry(column="log_distance_km", step="transform_proposals",
+                     reason="distance_km is skewed; its log is close to symmetric",
+                     raw_columns=["distance_km"], artifact_id="graph:minutes",
+                     decision_id="transform:distance_km"),
+        LineageEntry(column=AVERAGE_WAIT, step="transform_proposals",
+                     reason="the team reads the raw minutes",
+                     raw_columns=[AVERAGE_WAIT], artifact_id="table:minutes-by-site",
+                     decision_id="transform:Average_wait", left_as_it_was=True),
+    ]
+
+
+def _ledger() -> list[LedgerEntry]:
+    """A declared test, an exploratory one not shown, and a Run plan check with its Warn."""
+    return [
+        LedgerEntry(method="Welch's t-test", family="declared", shown=True, target="minutes",
+                    columns=["site"], n=820, estimate=1.8, interval=(0.9, 2.7),
+                    p_value=0.0004, adjusted_p_value=0.0008,
+                    artifact_id="test:welch-minutes-site"),
+        LedgerEntry(method="Spearman's rho", family="exploratory", shown=False,
+                    target="minutes", columns=[AVERAGE_WAIT], n=1_200, estimate=0.31,
+                    interval=(0.26, 0.36), p_value=0.002, adjusted_p_value=0.004),
+        LedgerEntry(method=CHECK_METHOD, family="exploratory", shown=False,
+                    columns=["site"], note="site has 3 levels with under 100 rows. Decision: "
+                                           "accept, because the levels are real sites"),
+    ]
+
+
+def _run_record() -> StepResult:
+    """The runner's record: each step's run time and memory peak, and two openings of the
+    Confirmation part (one past the one it is meant for)."""
+    times = pd.DataFrame({"step": ["distributions", "models"],
+                          "title": ["Distributions", "Models"],
+                          "piece": ["minutes", "minutes"], "seconds": [1.25, 12.5],
+                          "memory_peak_mib": [40.5, 310.0]})
+    openings = pd.DataFrame({"step": ["confirmation", "confirmation"],
+                             "piece": ["minutes", "minutes"],
+                             "date": ["2026-12-01", "2026-12-02"]})
+    return StepResult(artifacts=[
+        ArtifactData(id=report.STEP_TIMES_ID, kind="table",
+                     title="Each step's run time and memory peak", caption="Seconds and MiB.",
+                     n=2, data=times),
+        ArtifactData(id=report.OPENINGS_ID, kind="table",
+                     title="Each opening of the Confirmation part", caption="By Target.",
+                     n=2, data=openings)])
+
+
+def _inputs(run_folder: Path) -> StepInputs:
+    """The inputs a Report function is given, its Artifacts written into the run folder's Data
+    packet as the runner writes them."""
+    chart_list = _charts()
+    graphs = [chart.artifact for chart in chart_list]
+    record = _run_record()
+    packet = run_folder / report.PACKET_FOLDER
+    for chart in chart_list:
+        write_artifact(chart.artifact, packet, graph_css=chart.css)
+    for artifact in [*_artifacts(), *record.artifacts]:
+        write_artifact(artifact, packet)
+    script = CleaningScriptRecord(file_name="orders-1.py", script_hash="abc",
+                                  raw_source="orders", rows_in=1_250, rows_out=1_200,
+                                  columns_changed=["distance_km"])
+    sample = Sample(rows=np.arange(5), population=50_000, size=2_000,
+                    method="simple random sample of rows, without replacement", seed=7)
+    results = {
+        "distributions": StepResult(artifacts=[*graphs, *_artifacts()], samples=[sample],
+                                    proposals=_proposals(), cleaning_scripts=[script]),
+        "models": StepResult(claims=_claims(), ledger_entries=_ledger()),
+        report.RUN_RECORD: record,
+    }
+    run_file = {
+        "objective": {"question": "Which sites take longer to deliver?",
+                      "targets": [{"target": "minutes", "predictors": PREDICTORS,
+                                   "notes": ""}],
+                      "hypotheses": [], "notes": ""},
+        "inputs": {"clean_datasets": ["clean-orders-3"], "raw_data_sources": [],
+                   "split_folders": [], "derived_sets": [], "causal_graphs": [],
+                   "notes": ""},
+        "decisions": _decisions(),
+    }
+    return StepInputs(run_file=run_file, earlier=results, study_folder=run_folder.parent)
+
+
+def _report_text(run_folder: Path, *, title: str = "explore: delivery minutes",
+                 extra_body: str = "", opening: str = "") -> str:
+    """The example Report's HTML, built in the shell as a Workflow's Report function builds
+    it."""
+    inputs = _inputs(run_folder)
+    links = report.links_of(inputs, PREDICTORS)
+    claims = report.claims_of(inputs)
+    minutes_chart, sites_chart = _charts()
+    target_body = (
+        "".join(report.claim_html(claim, links) for claim in claims)
+        + report.figure_html(minutes_chart) + report.figure_html(sites_chart)
+        + report.artifact_table_html(links.artifacts["table:minutes-by-site"])
+        + report.model_predictors_html(["log_distance_km", AVERAGE_WAIT, "site"], _lineage(),
+                                       links)
+        + "".join(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
+                                       links) for proposal in _proposals())
+        + report.how_computed("<p>Welch's t-test on the Training part.</p>")
+        + "<p>" + page.escaped_text(report.calendar_effect_sentence(
+            "the weeks of 23 and 30 December 2024",
+            "minutes ran 40% above the rest of the year")) + "</p>"
+        + extra_body)
+    sections = report.target_sections([("minutes", target_body)])
+    return report.report_page(
+        title=title, inputs=inputs, links=links, sections=sections, lineage=_lineage(),
+        method_entries=METHOD_ENTRIES,
+        rows_dropped=[("Split buffers", 1_200, 1_100, "days beside a held-out week")],
+        data_names=["north", "south", "east"], css=charts.CSS, opening=opening)
+
+
+def _written_report(tmp_path: Path, text: str) -> Path:
+    """`text` written as the run folder's report.html; the folder holds its Data packet."""
+    report_file = tmp_path / "study" / "explore-1" / run.REPORT_FILE
+    report_file.write_text(text, encoding="utf-8", newline="\n")
+    return report_file
+
+
+@pytest.fixture
+def run_folder(tmp_path: Path) -> Path:
+    folder = tmp_path / "study" / "explore-1"
+    folder.mkdir(parents=True)
+    return folder
+
+
+@pytest.fixture
+def report_text(run_folder: Path) -> str:
+    return _report_text(run_folder)
+
+
+def _section_of(text: str, anchor: str) -> str:
+    """The HTML of the article's section at `anchor`."""
+    found = re.search(rf'<section id="{re.escape(anchor)}">.*?</section>\n', text, re.DOTALL)
+    assert found is not None, anchor
+    return found.group()
+
+
+# --- Every check passes on a Report the shell builds -------------------------------------
+
+
+def test_every_check_passes_on_a_report_the_shell_builds(tmp_path: Path,
+                                                         report_text: str) -> None:
+    report_file = _written_report(tmp_path, report_text)
+    assert report_checks.problems_in_report(report_file, is_effects=False) == []
+
+
+def test_the_page_keeps_the_page_rules_and_loads_nothing(report_text: str) -> None:
+    assert page.problems_in_page(report_text) == []
+    assert offline_policy.external_references(report_text) == []
+
+
+# --- Each check fails on its planted breach --------------------------------------------------
+
+
+def test_an_unresolved_citation_is_found(tmp_path: Path, report_text: str) -> None:
+    report_file = _written_report(tmp_path, report_text)
+    (report_file.parent / "packet" / "table" / "minutes-by-site.csv").unlink()
+    found = report_checks.unresolved_citations_in(report_text, report_file.parent)
+    assert found and all("minutes-by-site" in problem for problem in found)
+
+
+def test_a_citation_with_no_artifact_in_the_results_is_found(run_folder: Path) -> None:
+    links = report.links_of(_inputs(run_folder), PREDICTORS)
+    chips = report.citation_chips(["table:not-made"], links)
+    assert "table:not-made" in chips
+    assert report_checks.unresolved_citations_in(chips, run_folder) != []
+
+
+def test_a_number_with_no_n_is_found(report_text: str) -> None:
+    planted = report_text.replace('<span class="n">n = 820</span>', "", 1)
+    assert planted != report_text
+    assert report_checks.numbers_without_n_in(report_text) == []
+    assert report_checks.numbers_without_n_in(planted) != []
+
+
+def test_a_banned_word_is_found_but_a_data_name_holding_one_is_not(report_text: str) -> None:
+    assert AVERAGE_WAIT in report_text
+    assert report_checks.banned_wording_in(report_text, is_effects=False) == []
+    planted = report_text.replace("Deliveries at the south site take longer",
+                                  "Deliveries at the south site take significantly longer")
+    # Found twice: the claim opens the page and is repeated in its Target's section.
+    assert report_checks.banned_wording_in(planted, is_effects=False) == ["significantly"] * 2
+
+
+def test_causal_words_are_found_outside_the_conditional_only_in_effects() -> None:
+    sentence = "Staffing drives delivery time."
+    text = page.page("t", f"<p>{sentence}</p><p>If the drawn graph is right and complete, "
+                          "staffing drives delivery time.</p>", [], [])
+    assert report_checks.banned_wording_in(text, is_effects=True) == ["drives"]
+
+
+def test_a_bar_off_zero_is_found(report_text: str) -> None:
+    bar = re.search(r'<rect class="bar" x="([\d.]+)" y="([\d.]+)"', report_text)
+    planted = report_text.replace(bar.group(), bar.group().replace(
+        f'y="{bar.group(2)}"', f'y="{float(bar.group(2)) - 10:g}"'), 1)
+    assert report_checks.bars_off_zero_in(report_text) == []
+    assert report_checks.bars_off_zero_in(planted) != []
+
+
+def test_a_stretched_bar_is_found(report_text: str) -> None:
+    """The bar keeps its foot on the zero line but is drawn 10% taller than its count."""
+    bar = re.search(r'<rect class="bar" x="[\d.]+" y="([\d.]+)" width="[\d.]+" '
+                    r'height="([\d.]+)"', report_text)
+    y, height = float(bar.group(1)), float(bar.group(2))
+    stretched = bar.group().replace(f'y="{bar.group(1)}"', f'y="{y - height * 0.1:g}"').replace(
+        f'height="{bar.group(2)}"', f'height="{height * 1.1:g}"')
+    planted = report_text.replace(bar.group(), stretched, 1)
+    assert report_checks.stretched_bars_in(report_text) == []
+    assert report_checks.bars_off_zero_in(planted) == []
+    assert report_checks.stretched_bars_in(planted) != []
+
+
+def test_a_sideways_bar_off_zero_is_found(report_text: str) -> None:
+    bar = re.search(r'<rect class="bar" x="([\d.]+)" y="[\d.]+" width="[\d.]+" '
+                    r'height="14"', report_text)
+    planted = report_text.replace(bar.group(), bar.group().replace(
+        f'x="{bar.group(1)}"', f'x="{float(bar.group(1)) + 5:g}"'), 1)
+    assert report_checks.bars_off_zero_in(planted) != []
+
+
+def test_an_area_off_zero_is_found() -> None:
+    svg = ('<svg class="chart"><line class="baseline" x1="0" y1="100" x2="200" y2="100"/>'
+           '<path class="area" d="M0 100 L100 40 L200 100 Z"/></svg>')
+    lifted = svg.replace('d="M0 100 L100 40 L200 100 Z"', 'd="M0 90 L100 40 L200 90 Z"')
+    assert report_checks.bars_off_zero_in(svg) == []
+    assert report_checks.bars_off_zero_in(lifted) != []
+
+
+def test_a_missing_guide_link_is_found(report_text: str) -> None:
+    assert report_checks.methods_without_guide_links_in(report_text) == []
+    unlinked = report_text.replace('<td class="method"><a href="#guide-spearman-rho">',
+                                   '<td class="method"><a href="#guide-no-such-entry">', 1)
+    assert unlinked != report_text
+    assert report_checks.methods_without_guide_links_in(unlinked) != []
+
+
+def test_a_method_the_guide_lacks_shows_unlinked_and_is_found(run_folder: Path) -> None:
+    claim = Claim(text="A claim.", n=10, primary=False, citations=[], guide_entries=[])
+    shown = report.claim_html(claim, report.links_of(_inputs(run_folder), PREDICTORS))
+    assert report_checks.methods_without_guide_links_in(shown) != []
+
+
+def test_a_predictor_with_no_lineage_link_is_found(report_text: str) -> None:
+    assert report_checks.predictors_without_lineage_links_in(report_text) == []
+    anchor = report.lineage_anchor_of("site")
+    planted = report_text.replace(f'id="{anchor}"', 'id="somewhere-else"')
+    assert planted != report_text
+    assert report_checks.predictors_without_lineage_links_in(planted) != []
+
+
+def test_problems_in_report_runs_every_check(tmp_path: Path, report_text: str) -> None:
+    planted = report_text.replace("Deliveries at the south site take longer",
+                                  "Deliveries at the south site take significantly longer")
+    report_file = _written_report(tmp_path, planted)
+    assert report_checks.problems_in_report(report_file, is_effects=False) != []
+
+
+# --- What the shell shows ---------------------------------------------------------------
+
+
+def test_the_claims_open_the_page_each_with_its_badge_n_chips_and_guide_links(
+        report_text: str) -> None:
+    sections = re.findall(r'<section id="([^"]+)"><h2>', report_text)
+    assert sections[0] == "summary"
+    summary = _section_of(report_text, "summary")
+    assert summary.count('class="claim ') == 3
+    assert "Primary" in summary and "Exploratory" in summary
+    assert '<span class="n">n = 820</span>' in summary
+    assert 'class="cite"' in summary and 'href="#guide-hedges-g"' in summary
+    assert "Which sites take longer to deliver?" in summary
+
+
+def test_a_claim_gives_its_effect_in_units_first_then_standardized(run_folder: Path) -> None:
+    links = report.links_of(_inputs(run_folder), PREDICTORS)
+    shown = report.claim_html(_claims()[0], links)
+    plain = html.unescape(re.sub(r"<[^>]+>", "", shown))
+    assert plain.index("1.8 minutes") < plain.index("Hedges' g 0.24")
+    assert "95% CI 0.9 to 2.7" in plain
+    assert "the two groups vary alike (did not hold)" in plain
+    assert "each group has 30 rows or more (held)" in plain
+
+
+def test_a_claim_whose_assumptions_failed_is_shown_greyed_with_its_reason(
+        report_text: str) -> None:
+    summary = _section_of(report_text, "summary")
+    greyed = re.search(r'<div class="claim greyed[^"]*".*?</div>', summary, re.DOTALL)
+    assert greyed is not None
+    assert "don&#x27;t overlap enough for the rank test to be read" in greyed.group()
+
+
+def test_each_claim_is_repeated_in_its_targets_section(report_text: str) -> None:
+    target = _section_of(report_text, report.target_anchor_of("minutes"))
+    assert target.count('class="claim ') == 3
+
+
+def test_the_targets_have_an_index(run_folder: Path) -> None:
+    sections = report.target_sections([("minutes", "<p>a</p>"), ("cost", "<p>b</p>")])
+    anchors = [anchor for anchor, _, _ in sections]
+    assert anchors == ["targets", report.target_anchor_of("minutes"),
+                       report.target_anchor_of("cost")]
+    index_body = sections[0][2]
+    assert f'href="#{report.target_anchor_of("cost")}"' in index_body
+
+
+def test_how_this_was_computed_and_each_lineage_are_collapsed(report_text: str) -> None:
+    assert '<details class="collapsed"><summary>How this was computed</summary>' in report_text
+    lineage = _section_of(report_text, "lineage")
+    for predictor in PREDICTORS:
+        anchor = report.lineage_anchor_of(predictor)
+        assert re.search(rf'<details class="collapsed"><summary>[^<]*</summary>'
+                         rf'<div id="{re.escape(anchor)}">', lineage)
+    assert "No step is recorded as changing it" in lineage
+
+
+def test_a_model_on_a_mix_says_which_predictors_are_transformed_and_why(
+        report_text: str) -> None:
+    mix = re.search(r'<div class="model-predictors">.*?</div>', report_text, re.DOTALL).group()
+    assert "transformed" in mix and "left as it was" in mix
+    assert "its log is close to symmetric" in mix
+    assert "the team reads the raw minutes" in mix
+    assert mix.count('class="predictor"') == 3
+
+
+def test_a_transform_step_is_the_prepare_workflows_own() -> None:
+    assert report.TRANSFORM_STEP == steps_prepare.transform_proposals.__name__
+
+
+def test_each_proposal_shows_inline_with_its_id_evidence_and_decision(report_text: str
+                                                                     ) -> None:
+    accepted = re.search(_proposal_pattern("transform:distance_km"), report_text,
+                         re.DOTALL).group()
+    assert "distance_km is skewed" in accepted and "Accepted" in accepted
+    assert 'class="cite"' in accepted
+    rejected = re.search(_proposal_pattern("transform:Average_wait"), report_text,
+                         re.DOTALL).group()
+    assert "Rejected" in rejected and "the team reads the raw minutes" in rejected
+    bulk = re.search(_proposal_pattern("type:site"), report_text, re.DOTALL).group()
+    assert "in bulk, by run.accept_all()" in bulk
+
+
+def _proposal_pattern(proposal_id: str, kind: str = "proposal") -> str:
+    """The pattern of the Proposal `proposal_id`'s block, of class `kind`."""
+    anchor = re.escape(report.proposal_anchor_of(proposal_id))
+    return rf'<div class="{kind}" id="{anchor}">.*?</div>'
+
+
+def test_an_open_proposal_is_flagged_and_read_only(report_text: str) -> None:
+    open_one = re.search(_proposal_pattern("drop:site_code", "proposal open"), report_text,
+                         re.DOTALL).group()
+    assert "Open" in open_one
+    assert page.escaped_text('run.decide("drop:site_code"') in open_one
+    assert "<input" not in report_text and "<button" not in report_text
+    assert "site_code repeats site." in open_one
+
+
+def test_the_summary_counts_the_open_proposals(report_text: str) -> None:
+    summary = _section_of(report_text, "summary")
+    assert wording.count_of(1, "Proposal") + " still open" in summary
+    assert f'href="#{report.proposal_anchor_of("drop:site_code")}"' in summary
+
+
+def test_the_summary_flags_a_confirmation_part_opened_more_than_once(report_text: str
+                                                                     ) -> None:
+    summary = _section_of(report_text, "summary")
+    assert "opened more than once" in summary and 'href="#what-it-read"' in summary
+
+
+def test_the_opening_shows_atop_the_summary_before_its_claims(run_folder: Path) -> None:
+    text = _report_text(run_folder, opening='<p id="a-timeline">The timeline.</p>')
+    summary = _section_of(text, "summary")
+    assert summary.index('id="a-timeline"') < summary.index('class="claim ')
+
+
+def test_always_shown_rows_dropped_decisions_samples_openings_and_versions(
+        report_text: str) -> None:
+    shown = _section_of(report_text, "what-it-read")
+    assert "clean-orders-3" in shown
+    assert "orders-1.py" in shown and "1,250" in shown and "1,200" in shown
+    assert "Split buffers" in shown and "days beside a held-out week" in shown
+    for proposal_id in _decisions():
+        assert proposal_id in shown
+    assert "1 Decision was accepted in bulk" in shown
+    assert wording.sample_size_text(_inputs_sample()) in shown
+    assert "opened 2 times" in shown and 'class="notice"' in shown
+    versions = _section_of(report_text, "run-times-and-versions")
+    for library in ("Python", "numpy", "pandas", "scipy", "statsmodels", "scikit-learn"):
+        assert library in versions
+    assert report.toolbox_version() in versions
+    assert "12.5" in versions and "310" in versions
+
+
+def _inputs_sample() -> Sample:
+    return Sample(rows=np.arange(5), population=50_000, size=2_000,
+                  method="simple random sample of rows, without replacement", seed=7)
+
+
+def test_the_test_ledger_lists_every_test_shown_or_not_with_warn_reasons(
+        report_text: str) -> None:
+    ledger = _section_of(report_text, "test-ledger")
+    assert ledger.count('class="ledger-row') == 3
+    assert "the levels are real sites" in ledger
+    assert 'href="#guide-holm"' in ledger and 'href="#guide-benjamini-hochberg"' in ledger
+    assert "Not shown" in ledger and "not left out for its p-value" in ledger
+
+
+def test_a_quoted_mention_in_a_guide_entry_passes_the_banned_check(tmp_path: Path,
+                                                                    run_folder: Path) -> None:
+    """The entry that says why "no significant difference" isn't written quotes it; the
+    quote is a mention, not the Report's own wording."""
+    entries = {**METHOD_ENTRIES, "Welch's t-test": "why-no-significant"}
+    inputs = _inputs(run_folder)
+    links = report.links_of(inputs, PREDICTORS)
+    text = report.report_page(title="t", inputs=inputs, links=links, sections=[],
+                              lineage=_lineage(), method_entries=entries, rows_dropped=[],
+                              data_names=[], css=charts.CSS)
+    assert entries_of(["why-no-significant"])[0] in text
+    assert report_checks.banned_wording_in(text, is_effects=False) == []
+
+
+def test_a_raw_beside_transformed_figure_passes_every_check(run_folder: Path) -> None:
+    rng = np.random.default_rng(5)
+    raw = rng.gamma(2.0, 3.0, 600)
+    chart = charts.raw_and_transformed_chart(raw, np.log(raw), "minutes", "log_minutes",
+                                             "the log", "graph:minutes-raw-and-log")
+    shown = report.figure_html(chart)
+    assert shown.count('class="baseline"') == 2
+    assert report_checks.bars_off_zero_in(shown) == []
+    assert report_checks.stretched_bars_in(shown) == []
+    assert report_checks.numbers_without_n_in(shown) == []
+
+
+def test_a_numpy_number_in_a_table_is_written_as_a_number() -> None:
+    table = report.table_html(pd.DataFrame({"rows": np.array([1_204], dtype=np.int64),
+                                            "share": np.array([0.25], dtype=np.float32)}))
+    assert '<td class="num">1,204</td>' in table and '<td class="num">0.25</td>' in table
+
+
+def test_the_methods_appendix_is_collapsed_and_holds_each_entry_used(report_text: str
+                                                                   ) -> None:
+    methods = report_text[report_text.index('<section id="methods">'):
+                          report_text.index("</article>")]
+    assert '<details class="collapsed">' in methods
+    used = set(re.findall(r'href="#guide-([a-z0-9-]+)"', report_text))
+    held = set(re.findall(r'<section id="guide-([a-z0-9-]+)">', methods))
+    assert used == held
+    assert entries_of(["holm"])[0] in methods
+
+
+def test_a_calendar_effect_is_named_plainly() -> None:
+    sentence = report.calendar_effect_sentence("the weeks of 23 and 30 December 2024",
+                                               "minutes ran 40% above the rest of the year")
+    assert sentence.startswith("Not explained by the data: the weeks of 23 and 30 December")
+    assert "is yours to judge" in sentence
+    assert wording.banned_phrases_in(sentence, is_effects=False,
+                                     inside_conditional=False) == []
+
+
+def test_the_header_names_what_the_run_read(report_text: str) -> None:
+    header = re.search(r"<header>.*?</header>", report_text, re.DOTALL).group()
+    assert "clean-orders-3" in header
+
+
+def test_each_css_piece_is_written_once(run_folder: Path) -> None:
+    inputs = _inputs(run_folder)
+    text = report.report_page(title="t", inputs=inputs,
+                              links=report.links_of(inputs, PREDICTORS), sections=[],
+                              lineage=_lineage(), method_entries=METHOD_ENTRIES,
+                              rows_dropped=[], data_names=[],
+                              css=[*charts.CSS, *charts.CSS, page.CAUSAL_GRAPH_CSS])
+    for piece in [*charts.CSS, page.CAUSAL_GRAPH_CSS]:
+        assert text.count(piece) == 1
+
+
+def test_a_report_over_the_size_budget_warns_in_its_header(run_folder: Path,
+                                                           monkeypatch: pytest.MonkeyPatch
+                                                           ) -> None:
+    assert "size-warning" not in _report_text(run_folder)
+    monkeypatch.setattr(report, "WARN_BYTES", 1_000)
+    header = re.search(r"<header>.*?</header>", _report_text(run_folder), re.DOTALL).group()
+    assert 'class="notice size-warning"' in header
+
+
+def test_hostile_text_is_escaped_everywhere(run_folder: Path) -> None:
+    text = _report_text(run_folder, title=HOSTILE,
+                        extra_body=page.escaped_text(HOSTILE))
+    assert HOSTILE not in text
+    assert page.escaped_text(HOSTILE) in text
+    assert len(re.findall(r"<script\b", text)) == 2
+    assert page.problems_in_page(text) == []
+
+
+def test_a_name_with_any_characters_gets_an_anchor_of_its_own() -> None:
+    anchors = {report.lineage_anchor_of(name) for name in
+               ["a b", "a_b", "a-b", "a.b", "a/b", 'a"b', "A b"]}
+    assert len(anchors) == 7
+    assert all(re.fullmatch(r"lineage-[A-Za-z0-9_-]+", anchor) for anchor in anchors)
+
+
+def test_the_constants_shared_with_the_runner_match_it() -> None:
+    assert report.PACKET_FOLDER == run.PACKET_FOLDER
+    assert report.RUN_RECORD == run.RUN_RECORD
+    assert report.STEP_TIMES_ID == run.STEP_TIMES_ID
+    assert report.OPENINGS_ID == run.OPENINGS_ID

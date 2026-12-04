@@ -57,6 +57,7 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | Holm's adjustment | `intervals.holm_adjusted` (11) |
 | The Benjamini–Hochberg adjustment | `intervals.benjamini_hochberg_adjusted` (11) |
 | Finding banned wording | `wording.banned_phrases_in` (21) |
+| Writing a count with its noun ("1 Proposal", "3 Proposals") | `wording.count_of` (38) |
 | A run's Run plan, the first step of explore, effects and periods | `run_plan.run_plan_result` (31) |
 | A Decision on the Run plan | `run_plan.check_run_plan_decision` (31) |
 | The next version name in a Study | `study.next_version_name` (32) |
@@ -171,6 +172,36 @@ care as its Python.
   hold for it.
 - **Plain words.** What a page says is as plain as the Python's messages, in the glossary's
   words.
+
+## Reports are honest
+
+Every Report is built in the Report's shell, `eda_helper/report.py`, from its steps' results and
+Artifacts, and computes nothing more than it shows (v1-13, v1-18). What a test can hold,
+`tests/toolbox/report_checks.py` holds on each Workflow's Report: every Citation opens a Data
+packet file; every claim, figure, Artifact table and Test ledger row says its n; no banned
+wording (`wording.banned_phrases_in`), the user's data names left out; bars and areas start on
+their zero line; bars keep their values' proportions (a lie factor within 0.95 to 1.05); every
+method links its Statistics guide entry; every Predictor the Report uses has its Lineage on the
+page and is linked to it wherever the Report lists it. A Report a writer builds outside the
+shell's parts escapes those checks, which is a finding.
+
+What only a reader can judge, the reviewer judges, reading a rendered Report as the Green Belt
+reader would:
+
+- **Plainness.** Each sentence says one thing in the glossary's words; an idea past Green Belt
+  links its guide entry. A claim's text says what was found, in business units, before any
+  standardized measure.
+- **Overclaiming.** No claim says more than its estimate and interval do: no "clear",
+  "strong" or "confirms" the numbers don't carry, no exploratory finding worded as a primary
+  one, no model praised on the data it was chosen on, no causal reading outside effects'
+  "If the drawn graph is right". A failed assumption is said where the claim is, and a claim
+  where none hold is shown greyed with its reason, never dropped.
+- **Honest captions.** A caption says what is drawn, how it was binned or sampled (n of N,
+  the seed), and what was left out and why; a graph's title never states a finding its marks
+  don't show.
+- **Nothing hidden.** What every Report shows (rows dropped, every Decision, every sample,
+  the Confirmation part's openings, run times, versions, the Test ledger) is never trimmed
+  for length; a long part is collapsed, not cut.
 
 ## Every method has a Statistics guide entry
 

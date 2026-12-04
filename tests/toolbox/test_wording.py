@@ -296,11 +296,24 @@ def test_every_fixed_sentence_passes_the_banned_check_outside_effects() -> None:
         assert _found(sentence) == [], sentence
 
 
+# --- Counts ---------------------------------------------------------------------------------
+
+def test_a_count_of_one_takes_the_noun_alone() -> None:
+    assert wording.count_of(1, "Proposal") == "1 Proposal"
+
+
+@pytest.mark.parametrize(("count", "expected"), [(0, "0 Proposals"), (2, "2 Proposals"),
+                                                  (12345, "12,345 Proposals")])
+def test_any_other_count_takes_the_plural_with_thousands_separators(count: int,
+                                                                   expected: str) -> None:
+    assert wording.count_of(count, "Proposal") == expected
+
+
 # --- The messages the Toolbox's modules write ---------------------------------------------
 
 # The modules whose user-facing strings (messages, evidence, refusals, warnings, step
 # descriptions) were reworded to pass the banned check.
-REWORDED_MODULES = ["column_types", "graph", "graph_data", "units", "workflows"]
+REWORDED_MODULES = ["column_types", "graph", "graph_data", "units", "workflows", "report"]
 
 
 def _message_strings(module: str) -> list[tuple[int, str]]:

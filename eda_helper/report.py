@@ -1,5 +1,964 @@
-"""The Report's shell, shared by every Workflow's Report: the Article's contents rail, claim
-badges and Citation chips, the Methods appendix, the Test ledger, and the honesty checks.
+"""The Report's shell: the article layout every Workflow's Report is built in (v1-18), from
+the steps' results and their Artifacts only. It computes nothing beyond counting what the
+results hold; the one script is the Citation chips' preview.
 
-Written by build ticket 38 (the Report's shell and its honesty checks); until then a stub.
+A Workflow's Report function (`report_prepare.py` and the other three) builds its own
+sections from these parts and hands them to `report_page`, which writes the whole page:
+
+- **The header** names the Raw data or Clean datasets the run read, and warns when the page
+  is over 10 MB (gap G9).
+- **Summary**, first: the Objective's question and every claim, each with its primary or
+  exploratory badge, its n, its effect in business units then standardized, each assumption
+  checked and whether it held, its Citation chips and its Statistics guide links
+  (`claim_html`). A claim where no test's assumptions hold is shown greyed with its reason,
+  never dropped. Open Proposals are counted.
+- **The Workflow's own sections**, in its order: one per topic, and one per Target with an
+  index (`target_sections`). Each claim is repeated in the section whose evidence it rests
+  on; each Proposal shows inline, read-only, with its evidence, id and Decision, an open one
+  flagged (`proposal_html`); "How this was computed" is collapsed (`how_computed`); a graph is
+  a figure (`figure_html`) and a table an Artifact table (`artifact_table_html`); a model on
+  a mix of transformed and untransformed Predictors says which is which and why
+  (`model_predictors_html`); a calendar effect the data can't explain is named plainly
+  (`calendar_effect_sentence`).
+- **Each Predictor's Lineage**, collapsed, which every Predictor link opens.
+- **What the run read, dropped and decided**, always shown: the inputs, rows dropped at each
+  step and why, every Decision (and how many were accepted in bulk), every sample with its
+  size and seed, and how many times the Confirmation part was opened.
+- **Run times, memory and software**: each step's run time and memory peak, and the
+  Toolbox's, Python's and each library's version.
+- **The appendices**: the Test ledger, every test the run made, shown or not, with each Run
+  plan warning's reason; and the Methods appendix, collapsed, the Statistics guide's entry
+  for every method and idea the page links, copied from the guide so it matches the version
+  that ran.
+
+Every text from the person's data or Run file is escaped (`page.escaped_text`). The page lists
+its data names and Predictors in a JSON block, `report-names`, for the honesty checks a test
+runs on it (`tests/toolbox/report_checks.py`), which this module's HTML is written for: see
+that module for the classes each check reads.
+
+Written by build ticket 38 (the Report's shell and its honesty checks).
 """
+
+from __future__ import annotations
+
+import importlib.metadata
+import json
+import platform
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import page
+from .artifacts import ARTIFACT_ID
+from .charts_distributions import Chart, number_text
+from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
+from .lineage import lineage_of
+from .records import ArtifactData, Claim, Decision, LedgerEntry, LineageEntry, Proposal
+from .records import StepInputs, StepResult
+from .run_plan import CHECK_METHOD
+from .wording import count_of, sample_size_text
+
+# What the runner names: its Data packet's folder beside the Report, its own record among the
+# results, and that record's two Artifacts (run.py, which imports this module through the
+# Workflows, so the names are written here too; a test holds them equal).
+PACKET_FOLDER = "packet"
+RUN_RECORD = "run_record"
+STEP_TIMES_ID = "table:step-run-times"
+OPENINGS_ID = "table:confirmation-openings"
+# The prepare Workflow's transform step, whose Lineage entries say a Predictor was
+# transformed, or left as it was.
+TRANSFORM_STEP = "transform_proposals"
+# A Report over this many bytes warns in its own header (gap G9).
+WARN_BYTES = 10 * 1024 * 1024
+MEBIBYTE = 1024 * 1024
+# The id of the JSON block listing the page's data names and Predictors.
+NAMES_ID = "report-names"
+# The Test ledger's methods that record a data Decision, not a test: no guide entry.
+DATA_CHECKS = (CHECK_METHOD,)
+# The guide entry of each family's adjustment of its p-values (v1-13).
+ADJUSTMENTS = {"declared": ("holm", "Holm"),
+               "exploratory": ("benjamini-hochberg", "Benjamini–Hochberg")}
+# The libraries whose versions a Report shows, by the names pip installs them by.
+LIBRARIES = ("numpy", "pandas", "scipy", "statsmodels", "scikit-learn")
+# Each kind of input a Run file names, and how the Report names it.
+INPUT_WORDS = {"clean_datasets": "Clean datasets", "raw_data_sources": "Raw data",
+               "split_folders": "Split folders", "derived_sets": "Derived sets",
+               "causal_graphs": "Causal graphs"}
+# Each section the shell writes, by its anchor and heading.
+SUMMARY = ("summary", "Summary")
+LINEAGE = ("lineage", "Each Predictor's Lineage")
+WHAT_IT_READ = ("what-it-read", "What the run read, dropped and decided")
+RUN_TIMES = ("run-times-and-versions", "Run times, memory and software")
+TEST_LEDGER = ("test-ledger", "Test ledger")
+METHODS = ("methods", "Methods: the Statistics guide's entries")
+HOW_COMPUTED = "How this was computed"
+# A guide entry's heading on the guide's page, after its anchor.
+GUIDE_HEADING = re.compile(rf'<section id="{ANCHOR_PREFIX}([^"]+)"><h2>(.*?)</h2>')
+GUIDE_LINK = re.compile(rf'href="#{ANCHOR_PREFIX}([^"]+)"')
+CITED = re.compile(r'data-artifact="([^"]+)"')
+# A character an anchor can't hold as it is: anything but a letter, a digit or "-".
+NOT_IN_AN_ANCHOR = re.compile(r"[^A-Za-z0-9-]")
+
+# The Report's own CSS, after the page module's: claims and their badges, Proposals, notices,
+# the Test ledger and the Methods appendix. The two sections whose closed parts other sections
+# link into are always laid out: a browser opens a closed part a link points into, but lands
+# short of it while the sections around it wait to be laid out.
+REPORT_CSS = """\
+.claim{margin:10px 0;padding:8px 12px;background:var(--surface);\
+border:1px solid var(--rule-faint);border-radius:8px}
+.claim p,.proposal p{margin:4px 0}
+.claim.greyed{background:var(--greyed-fill);color:var(--text-muted)}
+.badge{display:inline-block;margin-right:6px;padding:0 8px;font-size:12px;\
+border-radius:10px;color:var(--text)}
+.badge.primary{background:var(--primary-fill)}
+.badge.exploratory{background:var(--exploratory-fill)}
+.claim-numbers,.assumptions,.claim-links,.greyed-reason{font-size:13px}
+.proposal{margin:10px 0;padding:8px 12px;background:var(--surface);\
+border-left:4px solid var(--proposal-edge)}
+.proposal.open{border-left-color:var(--open-edge)}
+.open-flag{font-weight:600}
+.notice{margin:8px 0;padding:6px 10px;background:var(--surface);\
+border:1px solid var(--open-edge);border-radius:6px}
+.table-scroll{overflow-x:auto;margin:8px 0}
+.ledger td{vertical-align:top}
+ol.lineage{margin:6px 0;padding-left:22px}
+#methods section h2{font-size:16px;margin-top:20px}
+#lineage,#methods{content-visibility:visible}"""
+
+
+@dataclass(kw_only=True)
+class ReportLinks:
+    """What a Report's parts link to, gathered once from the run's results: each Artifact a
+    Citation chip may open, by its id; the Predictors, each with its Lineage on the page;
+    each step's title, by its function's name; and each Statistics guide entry's title, by
+    its name."""
+
+    artifacts: dict[str, ArtifactData]
+    predictors: list[str]
+    step_titles: dict[str, str]
+    guide_titles: dict[str, str]
+
+
+def links_of(inputs: StepInputs, predictors: list[str]) -> ReportLinks:
+    """What the Report's parts link to, from `inputs`, as a Report function is given them:
+    every Artifact of every result, the runner's record included; `predictors`, each of which
+    the page gives a Lineage; the step titles the runner's record holds; and the titles of
+    the Statistics guide's entries."""
+    artifacts = {}
+    for result in inputs.earlier.values():
+        for artifact in result.artifacts:
+            artifacts[artifact.id] = artifact
+    step_titles = {}
+    if STEP_TIMES_ID in artifacts:
+        times = artifacts[STEP_TIMES_ID].data
+        step_titles = dict(zip(times["step"], times["title"], strict=True))
+    shown = PAGE.read_text(encoding="utf-8")
+    guide_titles = dict(GUIDE_HEADING.findall(shown))
+    return ReportLinks(artifacts=artifacts, predictors=list(predictors),
+                       step_titles=step_titles, guide_titles=guide_titles)
+
+
+# --- What the results hold, in step order ----------------------------------------------------
+
+
+def _results_of(inputs: StepInputs) -> list[tuple[str, StepResult]]:
+    """Each step's result, by its step's name, in step order, the runner's record left out."""
+    return [(name, result) for name, result in inputs.earlier.items() if name != RUN_RECORD]
+
+
+def claims_of(inputs: StepInputs) -> list[Claim]:
+    """Every claim the run's steps made, in step order."""
+    claims = []
+    for _, result in _results_of(inputs):
+        claims += result.claims
+    return claims
+
+
+def ledger_entries_of(inputs: StepInputs) -> list[LedgerEntry]:
+    """Every Test ledger entry, the steps' in step order, then the runner's (each warning of
+    a decided Run plan)."""
+    entries = []
+    for result in inputs.earlier.values():
+        entries += result.ledger_entries
+    return entries
+
+
+def proposals_of(inputs: StepInputs) -> list[Proposal]:
+    """Every Proposal the run's steps made, in step order."""
+    proposals = []
+    for _, result in _results_of(inputs):
+        proposals += result.proposals
+    return proposals
+
+
+def decision_of(proposal_id: str, inputs: StepInputs) -> Decision | None:
+    """The Decision the Run file holds for the Proposal `proposal_id`, or None while it has
+    none."""
+    decisions = inputs.run_file.get("decisions", {})
+    if proposal_id not in decisions:
+        return None
+    return Decision(proposal_id=proposal_id, **decisions[proposal_id])
+
+
+# --- Anchors and links ------------------------------------------------------------------------
+
+
+def _anchor_text(name: str) -> str:
+    """`name` as part of an anchor: letters, digits and "-" kept, any other character written
+    as "_", its code in hex, and "_", so two names never share an anchor."""
+    return NOT_IN_AN_ANCHOR.sub(_escaped_character, name)
+
+
+def _escaped_character(match: re.Match[str]) -> str:
+    """The matched character as an anchor writes it: "_20_" for a space."""
+    return f"_{ord(match.group()):x}_"
+
+
+def lineage_anchor_of(column: str) -> str:
+    """The anchor of the Lineage of the Predictor `column`, such as "lineage-site"."""
+    return f"lineage-{_anchor_text(column)}"
+
+
+def target_anchor_of(target: str) -> str:
+    """The anchor of the section of the Target `target`, such as "target-minutes"."""
+    return f"target-{_anchor_text(target)}"
+
+
+def predictor_link(column: str) -> str:
+    """The Predictor `column`'s name, as a link to its Lineage on the page."""
+    return (f'<a class="predictor" href="#{lineage_anchor_of(column)}">'
+            f"{page.escaped_text(column)}</a>")
+
+
+def _column_html(column: str, links: ReportLinks) -> str:
+    """A column's name: a link to its Lineage where it is a Predictor, else its name."""
+    if column in links.predictors:
+        return predictor_link(column)
+    return f"<code>{page.escaped_text(column)}</code>"
+
+
+def _columns_html(columns: list[str], links: ReportLinks) -> str:
+    """Columns' names, each as `_column_html` writes it, joined by commas."""
+    return ", ".join(_column_html(column, links) for column in columns)
+
+
+def guide_link(entry: str, links: ReportLinks) -> str:
+    """A link to the Statistics guide's entry `entry`, by its name ("hedges-g") or its anchor
+    ("guide-hedges-g"), named by its title; the Methods appendix holds the entry."""
+    name = entry.removeprefix(ANCHOR_PREFIX)
+    title = page.escaped_text(name)
+    if name in links.guide_titles:
+        title = links.guide_titles[name]
+    return f'<a href="#{anchor_of(page.escaped_text(name))}">{title}</a>'
+
+
+def packet_files_of(artifact: ArtifactData) -> list[str]:
+    """The Artifact's files in the Data packet, as the page links them from its folder, as
+    `artifacts.write_artifact` writes them: a graph's SVG and then its data, a table's CSV, a
+    test result's JSON. An id that can't name a file is a ValueError."""
+    match = ARTIFACT_ID.fullmatch(artifact.id)
+    if match is None:
+        raise ValueError(f"The Artifact id {artifact.id!r} can't name a file in the Data "
+                         "packet.")
+    stem = f"{PACKET_FOLDER}/{match['prefix']}/{match['name']}"
+    data_file = f"{stem}.json"
+    if isinstance(artifact.data, pd.DataFrame):
+        data_file = f"{stem}.csv"
+    if artifact.kind == "graph":
+        return [f"{stem}.svg", data_file]
+    return [data_file]
+
+
+def citation_chips(citations: list[str], links: ReportLinks) -> str:
+    """A Citation chip for each of `citations`, Artifact ids, opening its Data packet file. A
+    Citation the run's results hold no Artifact for is shown as missing, which the honesty
+    checks find; so is a claim with no Citation."""
+    if not citations:
+        return '<span class="cite-missing">no Citation</span>'
+    chips = []
+    for citation in citations:
+        if citation in links.artifacts:
+            artifact = links.artifacts[citation]
+            chips.append(page.citation_chip(artifact, packet_files_of(artifact)[0]))
+        else:
+            chips.append(f'<span class="cite-missing">{page.escaped_text(citation)}: no '
+                         "Artifact of the run has this id</span>")
+    return " ".join(chips)
+
+
+# --- Claims -----------------------------------------------------------------------------------
+
+
+def claim_html(claim: Claim, links: ReportLinks) -> str:
+    """One claim, as the Summary and the section of its evidence both show it: its badge
+    and text; its effect in business units, then standardized, with its 95% interval and n;
+    each assumption checked and whether it held; why it is greyed, where no test's
+    assumptions hold; its methods' guide links and its Citation chips."""
+    badge = '<span class="badge exploratory">Exploratory</span>'
+    kind = "exploratory"
+    if claim.primary:
+        badge = '<span class="badge primary">Primary</span>'
+        kind = "primary"
+    classes = ["claim", kind, "numbers"]
+    greyed = ""
+    if claim.greyed_reason is not None:
+        classes.insert(1, "greyed")
+        greyed = (f'<p class="greyed-reason">Shown greyed: the assumptions of the tests that '
+                  f"could back this claim don't hold here, since "
+                  f"{page.escaped_text(claim.greyed_reason)}. It is kept so you can see it was "
+                  "looked at; don't rest a conclusion on it.</p>")
+    methods = "not linked to the Statistics guide"
+    if claim.guide_entries:
+        methods = ", ".join(guide_link(entry, links) for entry in claim.guide_entries)
+    return (f'<div class="{" ".join(classes)}">'
+            f'<p class="claim-text">{badge}{page.escaped_text(claim.text)}</p>'
+            f'<p class="claim-numbers">{_claim_numbers(claim)}</p>'
+            f"{_assumptions_html(claim.assumptions)}{greyed}"
+            f'<p class="claim-links"><span class="method">Method: {methods}</span>. '
+            f"Evidence: {citation_chips(claim.citations, links)}</p></div>")
+
+
+def _claim_numbers(claim: Claim) -> str:
+    """A claim's numbers: its effect in business units first, then standardized, its
+    estimate only where it is neither, its 95% interval beside whichever shows the estimate,
+    then its n."""
+    parts = []
+    estimate_part = None
+    if claim.effect_in_units is not None:
+        parts.append(f"{number_text(claim.effect_in_units)} {claim.units}".strip())
+        if claim.estimate == claim.effect_in_units:
+            estimate_part = 0
+    if claim.effect_standardized is not None:
+        parts.append(f"{claim.standardized_measure} "
+                     f"{number_text(claim.effect_standardized)}".strip())
+        if estimate_part is None and claim.estimate == claim.effect_standardized:
+            estimate_part = len(parts) - 1
+    if claim.estimate is not None and estimate_part is None:
+        parts.append(f"estimate {number_text(claim.estimate)}")
+        estimate_part = len(parts) - 1
+    if claim.interval is not None and estimate_part is not None:
+        low, high = claim.interval
+        parts[estimate_part] += f" (95% CI {number_text(low)} to {number_text(high)})"
+    shown = page.escaped_text("; ".join(parts))
+    n_text = f'<span class="n">n = {claim.n:,}</span>'
+    if not shown:
+        return f"{n_text}."
+    return f"Effect: {shown}; {n_text}."
+
+
+def _assumptions_html(assumptions: dict[str, bool]) -> str:
+    """Each assumption checked, and whether it held; nothing where none was checked."""
+    if not assumptions:
+        return ""
+    checked = []
+    for assumption, held in assumptions.items():
+        result = "did not hold"
+        if held:
+            result = "held"
+        checked.append(f"{page.escaped_text(assumption)} ({result})")
+    return f'<p class="assumptions">Assumptions checked: {"; ".join(checked)}.</p>'
+
+
+def claims_html(claims: list[Claim], links: ReportLinks) -> str:
+    """Each of `claims`, in order; a sentence saying so where there is none."""
+    if not claims:
+        return "<p>This run makes no claim.</p>"
+    return "\n".join(claim_html(claim, links) for claim in claims)
+
+
+# --- Proposals --------------------------------------------------------------------------------
+
+
+def proposal_html(proposal: Proposal, decision: Decision | None, links: ReportLinks) -> str:
+    """One Proposal, read-only, where its evidence shows: its id, its columns and the change
+    it offers, its evidence with its Citation chips, its checks, and its Decision; an open
+    one, with no Decision or a stale one, flagged with how to answer it."""
+    classes = "proposal"
+    if _is_open(decision):
+        classes = "proposal open"
+    checks = ""
+    for sentence in proposal.refuse:
+        checks += (f"<p><b>Refused as it stands:</b> {page.escaped_text(sentence)} It can be "
+                   "changed or rejected, not accepted.</p>")
+    for sentence in proposal.warn:
+        checks += f"<p><b>Warning:</b> {page.escaped_text(sentence)}</p>"
+    return (f'<div class="{classes}" id="{proposal_anchor_of(proposal.id)}">'
+            f"<p><b>Proposal</b> <code>{page.escaped_text(proposal.id)}</code>, for "
+            f"{_columns_html(proposal.columns, links)} (change: "
+            f"{page.escaped_text(_change_text(proposal.change))}).</p>"
+            f"<p>{page.escaped_text(proposal.evidence)} Evidence: "
+            f"{citation_chips(proposal.artifact_ids, links)}</p>{checks}"
+            f"{_decision_html(proposal, decision)}</div>")
+
+
+def proposal_anchor_of(proposal_id: str) -> str:
+    """The anchor of the Proposal `proposal_id` where it shows, such as
+    "proposal-type_3a_site"."""
+    return f"proposal-{_anchor_text(proposal_id)}"
+
+
+def _change_text(change: dict[str, object]) -> str:
+    """A Proposal's change as plain text: "transform = log; base = 10"."""
+    return "; ".join(f"{key} = {_value_text(value)}" for key, value in change.items())
+
+
+def _value_text(value: object) -> str:
+    """A Run file value as text: text as it is, anything else as JSON."""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _decision_html(proposal: Proposal, decision: Decision | None) -> str:
+    """The line saying a Proposal's Decision, or that it is open and how to answer it."""
+    how = _how_to_answer(proposal)
+    if decision is None:
+        return f'<p class="decision open-flag">Open: waiting for its Decision. {how}</p>'
+    date = page.escaped_text(decision.date)
+    if decision.stale:
+        return (f'<p class="decision open-flag">Open again: its evidence changed after the '
+                f"Decision of {date}, so it waits for a new one. {how}</p>")
+    answer = {"accept": "Accepted", "reject": "Rejected"}.get(decision.answer, "Changed")
+    if decision.answer == "change":
+        answer = f"Changed to {page.escaped_text(_value_text(decision.new_value))}"
+    if decision.made_in_bulk:
+        answer += " in bulk, by run.accept_all(),"
+    reason = ", with no reason given"
+    if decision.reason:
+        reason = f", because {page.escaped_text(decision.reason)}"
+    return f'<p class="decision"><b>{answer}</b> on {date}{reason}.</p>'
+
+
+def _how_to_answer(proposal: Proposal) -> str:
+    """How to answer an open Proposal: the call to write in the notebook, with a reason
+    where its warning needs one, and the answers it can take."""
+    if proposal.refuse:
+        call = f'run.decide("{proposal.id}", "reject")'
+        answers = 'The answer can also be the value to use instead of the one proposed.'
+    elif proposal.warn:
+        call = f'run.decide("{proposal.id}", "accept", reason="...")'
+        answers = ('Its warning needs your reason. The answer can also be "reject", or the '
+                   "value to use instead.")
+    else:
+        call = f'run.decide("{proposal.id}", "accept")'
+        answers = 'The answer can also be "reject", or the value to use instead.'
+    return (f"Answer it in the Dashboard, or in the notebook with "
+            f"<code>{page.escaped_text(call)}</code>. {answers}")
+
+
+# --- Figures, tables and the Workflow's own parts --------------------------------------------
+
+
+def figure_html(chart: Chart) -> str:
+    """A graph as a figure: the graph, its caption with its id, n, method and Data packet
+    files, and the data it draws in a closed section (`page.figure`)."""
+    return page.figure(chart.artifact, chart.method, packet_files_of(chart.artifact),
+                       chart.data_table)
+
+
+def artifact_table_html(artifact: ArtifactData) -> str:
+    """A table Artifact as the page shows it: its id, title, caption, n and Data packet file,
+    then every row of its table, text escaped and numbers right-aligned."""
+    data_file = packet_files_of(artifact)[0]
+    link = (f'<a href="{page.packet_link(data_file)}">'
+            f"{page.escaped_text(data_file.rsplit('/', 1)[-1])}</a>")
+    return (f'<div class="artifact-table numbers"><p><b>{page.escaped_text(artifact.id)}</b> '
+            f"{page.escaped_text(artifact.title)}. {page.escaped_text(artifact.caption)} "
+            f'<span class="n">n = {artifact.n:,}</span>. Data packet: {link}</p>'
+            f'<div class="table-scroll">{table_html(artifact.data)}</div></div>')
+
+
+def table_html(data: pd.DataFrame) -> str:
+    """The HTML table of `data`: its column names as headers, its text escaped, its numbers
+    right-aligned as `number_text` writes them, a missing value empty."""
+    head = "".join(f"<th>{page.escaped_text(str(name))}</th>" for name in data.columns)
+    rows = []
+    for values in data.itertuples(index=False):
+        rows.append("<tr>" + "".join(_cell_html(value) for value in values) + "</tr>")
+    return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+
+
+def _cell_html(value: object) -> str:
+    """One cell of a table: a number right-aligned, a missing value empty, text escaped.
+    It reads one value at a time, numpy's scalars included, where a chart's data table
+    (`charts_distributions`) reads whole columns; one table writer in `page` could serve
+    both."""
+    if value is None or pd.isna(value):
+        return "<td></td>"
+    if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
+            value, (bool, np.bool_)):
+        return f'<td class="num">{number_text(float(value))}</td>'
+    return f"<td>{page.escaped_text(str(value))}</td>"
+
+
+def how_computed(body: str) -> str:
+    """"How this was computed", collapsed: `body` is its HTML."""
+    return page.collapsed(HOW_COMPUTED, body)
+
+
+def model_predictors_html(predictors: list[str], lineage: list[LineageEntry],
+                          links: ReportLinks) -> str:
+    """A model's Predictors, each linking its Lineage, saying which were transformed and
+    which were left as they were, and why, from each Predictor's own Lineage entries at the
+    transform step; a model on a mix of the two says so first."""
+    items = []
+    kinds = set()
+    for predictor in predictors:
+        kind, reason = _transform_of(predictor, lineage)
+        kinds.add(kind)
+        items.append(f"<li>{predictor_link(predictor)} ({kind}): "
+                     f"{page.escaped_text(reason)}</li>")
+    opening = "This model's Predictors, and whether each was transformed:"
+    if "transformed" in kinds and len(kinds) > 1:
+        opening = ("Some of this model's Predictors were transformed (such as by a log) and "
+                   "some were not, so their coefficients are in different units and can't be "
+                   "compared by size. Which is which, and why:")
+    return f'<div class="model-predictors"><p>{opening}</p><ul>{"".join(items)}</ul></div>'
+
+
+def _transform_of(predictor: str, lineage: list[LineageEntry]) -> tuple[str, str]:
+    """Whether `predictor` was "transformed", "left as it was" when a transform was offered,
+    or never offered one, with the reason its Lineage gives."""
+    for entry in reversed(lineage):
+        if entry.column == predictor and entry.step == TRANSFORM_STEP:
+            if entry.left_as_it_was:
+                return "left as it was", entry.reason
+            return "transformed", entry.reason
+    return "used as it was read", "no transform was offered for it"
+
+
+def calendar_effect_sentence(span: str, seen: str) -> str:
+    """The plain sentence for a calendar effect the data can't explain (v1-13 Q34): `span`
+    names when (such as "the weeks of 23 and 30 December 2024") and `seen` what the data show
+    then (such as "minutes ran 40% above the rest of the year"). It is named, never modelled
+    away."""
+    return (f"Not explained by the data: {span}, when {seen}. No column in this run accounts "
+            f"for it; its rows stay in every result above. What it was, such as a holiday "
+            f"or a staffing change, is yours to judge.")
+
+
+def target_sections(bodies: list[tuple[str, str]]) -> list[tuple[str, str, str]]:
+    """One section per Target, each `(target, body)` with its body's HTML, after an index of
+    them all, as `page.article` takes sections."""
+    links = "".join(f'<li><a href="#{target_anchor_of(target)}">'
+                    f"{page.escaped_text(target)}</a></li>" for target, _ in bodies)
+    sections = [("targets", "Targets", f"<p>Each Target has its own section:</p><ol>{links}"
+                                       "</ol>")]
+    for target, body in bodies:
+        sections.append((target_anchor_of(target), f"Target: {target}", body))
+    return sections
+
+
+# --- The page -------------------------------------------------------------------------------
+
+
+def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
+                sections: list[tuple[str, str, str]], lineage: list[LineageEntry],
+                method_entries: dict[str, str], rows_dropped: list[tuple[str, int, int, str]],
+                data_names: list[str], css: list[str], opening: str = "") -> str:
+    """A Report's whole page, from the Workflow's `sections` (each its anchor, heading and
+    body's HTML, in order) and the run's `inputs`.
+
+    `lineage` holds the entries the Predictors' Lineage is read from; `method_entries` the
+    Statistics guide entry of each Test ledger method, by method name, where its name isn't
+    an entry's own; `rows_dropped` each drop the results don't record, as (step, rows in,
+    rows out, why), beside each Cleaning script's; `data_names` the names from the person's
+    data the page shows beyond its columns, such as levels, Segments and Nodes; `css` the
+    CSS pieces its graphs need, each written once however often given; `opening` HTML placed
+    at the top of the Summary, before its claims, such as a timeline or a Causal graph. A
+    page over WARN_BYTES warns in its header."""
+    body_sections = [(*SUMMARY, _summary_html(inputs, links, opening)), *sections,
+                     (*LINEAGE, _lineage_html(links, lineage)),
+                     (*WHAT_IT_READ, _what_it_read_html(inputs, links, rows_dropped)),
+                     (*RUN_TIMES, _run_times_html(links)),
+                     (*TEST_LEDGER, _ledger_html(ledger_entries_of(inputs), links,
+                                                 method_entries))]
+    linked = "".join(body for _, _, body in body_sections)
+    body_sections.append((*METHODS, _methods_html(linked, links)))
+    article = page.article(body_sections)
+    cited_ids = dict.fromkeys(CITED.findall(article))
+    cited = [links.artifacts[artifact_id] for artifact_id in cited_ids
+             if artifact_id in links.artifacts]
+    names = _names_json(inputs, links, lineage, data_names)
+    main = (f"<main>{article}</main>\n{page.artifact_previews(cited)}\n"
+            f'<script type="application/json" id="{NAMES_ID}">{names}</script>')
+    # Each piece once: the graphs' modules share some, such as their frame's.
+    css_pieces = list(dict.fromkeys([*css, page.CAUSAL_GRAPH_CSS, REPORT_CSS]))
+    text = page.page(title, _header_html(title, inputs, "") + main, css_pieces,
+                     [page.CITATION_SCRIPT])
+    size = len(text.encode("utf-8"))
+    if size <= WARN_BYTES:
+        return text
+    # The first build only measured the page: the second carries the warning in its header.
+    warning = (f'<p class="notice size-warning">This Report is {size / MEBIBYTE:.1f} MiB, '
+               f"so it may open slowly. Each graph and table it cites is also a file in its "
+               f"Data packet folder, {PACKET_FOLDER}/.</p>")
+    return page.page(title, _header_html(title, inputs, warning) + main, css_pieces,
+                     [page.CITATION_SCRIPT])
+
+
+def _header_html(title: str, inputs: StepInputs, warning: str) -> str:
+    """The page's header: its title, what the run read, and `warning`, if any."""
+    return (f"<header><h1>{page.escaped_text(title)}</h1>"
+            f'<p class="muted">{_read_text(inputs)} Every Decision it rests on is listed under '
+            f'<a href="#{WHAT_IT_READ[0]}">{WHAT_IT_READ[1]}</a>.</p>{warning}</header>\n')
+
+
+def _read_text(inputs: StepInputs) -> str:
+    """The sentence naming each input the run read, from its Run file, escaped."""
+    named = inputs.run_file.get("inputs", {})
+    parts = []
+    for key, words in INPUT_WORDS.items():
+        if named.get(key):
+            parts.append(f"{words}: {', '.join(named[key])}")
+    if not parts:
+        return "The Run file names no input."
+    return page.escaped_text(f"This run read {'; '.join(parts)}.")
+
+
+def _names_json(inputs: StepInputs, links: ReportLinks, lineage: list[LineageEntry],
+                data_names: list[str]) -> str:
+    """The JSON of the page's data names (every name from the person's data or Run file it
+    may show) and its Predictors, for the honesty checks."""
+    names = [*data_names, *links.predictors, *inputs.columns]
+    objective = inputs.run_file.get("objective", {})
+    for target in objective.get("targets", []):
+        names += [target["target"], *target["predictors"]]
+    for values in inputs.run_file.get("inputs", {}).values():
+        if isinstance(values, list):
+            names += values
+    for proposal in proposals_of(inputs):
+        names += proposal.columns
+    for entry in lineage:
+        names += [entry.column, *entry.raw_columns]
+    for ledger_entry in ledger_entries_of(inputs):
+        names += [*ledger_entry.columns, *_listed(ledger_entry.target)]
+    for claim in claims_of(inputs):
+        names += _listed(claim.target)
+    return page.json_in_script({"data_names": sorted(set(names)),
+                                "predictors": links.predictors})
+
+
+def _capitalised(text: str) -> str:
+    """`text` with its first letter upper case and the rest as it was."""
+    return text[:1].upper() + text[1:]
+
+
+def _listed(name: str | None) -> list[str]:
+    """`name` as a list of one, or an empty list for None."""
+    if name is None:
+        return []
+    return [name]
+
+
+def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str) -> str:
+    """The Summary: the Objective's question, what the badges mean, `opening`, which Proposals
+    are still open, whether the Confirmation part was opened more than once, and every
+    claim."""
+    question = inputs.run_file.get("objective", {}).get("question", "")
+    shown = ""
+    if question:
+        shown = f"<p><b>The Objective:</b> {page.escaped_text(question)}</p>"
+    shown += ('<p class="muted">A <span class="badge primary">Primary</span> claim answers the '
+              "Objective, or a hypothesis declared in it before the run saw its results. An "
+              '<span class="badge exploratory">Exploratory</span> claim is anything else the '
+              "run found: something to confirm on the Confirmation part or in a later run's "
+              "Objective. A greyed claim is one whose tests' assumptions don't hold here: it "
+              "is kept, and says why beside it.</p>")
+    return (shown + opening + _open_proposals_notice(inputs) + _reopened_notice(links)
+            + claims_html(claims_of(inputs), links))
+
+
+def _open_proposals_notice(inputs: StepInputs) -> str:
+    """A notice naming each Proposal still open, each linking where it shows; empty when
+    none is."""
+    open_ids = [proposal.id for proposal in proposals_of(inputs)
+                if _is_open(decision_of(proposal.id, inputs))]
+    if not open_ids:
+        return ""
+    named = ", ".join(f'<a href="#{proposal_anchor_of(proposal_id)}">'
+                      f"{page.escaped_text(proposal_id)}</a>" for proposal_id in open_ids)
+    return (f'<p class="notice">{count_of(len(open_ids), "Proposal")} still open, waiting '
+            f"for its Decision: {named}.</p>")
+
+
+def _reopened_notice(links: ReportLinks) -> str:
+    """A notice when the Confirmation part was opened more than once for any piece, pointing
+    to where that is told; empty otherwise."""
+    if OPENINGS_ID not in links.artifacts:
+        return ""
+    counts = links.artifacts[OPENINGS_ID].data["piece"].value_counts()
+    if not (counts > 1).any():
+        return ""
+    return ('<p class="notice">The Confirmation part was opened more than once, so a score '
+            f'read from it may not be a fair check: see <a href="#{WHAT_IT_READ[0]}">'
+            f"{WHAT_IT_READ[1]}</a>.</p>")
+
+
+def _is_open(decision: Decision | None) -> bool:
+    """Whether a Proposal with `decision` waits for one: it has none, or a stale one."""
+    return decision is None or decision.stale
+
+
+def _lineage_html(links: ReportLinks, lineage: list[LineageEntry]) -> str:
+    """Each Predictor's Lineage, collapsed, at the anchor its links open: each step that made
+    it from its Raw data columns, with its reason, evidence and Decision."""
+    shown = ["<p>Each Predictor's steps from its Raw data columns, with the reason for each, "
+             "its evidence and the Decision on it. Open one to read it.</p>"]
+    for predictor in links.predictors:
+        items = [_lineage_item(entry, links) for entry in lineage_of(lineage, predictor)]
+        steps = "<p>No step is recorded as changing it: it is used as it was read.</p>"
+        if items:
+            steps = f'<ol class="lineage">{"".join(items)}</ol>'
+        # The anchor sits inside the closed section, so a link to it opens the section.
+        shown.append(f'<details class="collapsed"><summary>Lineage of '
+                     f"{page.escaped_text(predictor)}</summary>"
+                     f'<div id="{lineage_anchor_of(predictor)}">{steps}</div></details>')
+    return "\n".join(shown)
+
+
+def _lineage_item(entry: LineageEntry, links: ReportLinks) -> str:
+    """One step of a Lineage: its title, the column it made, its reason, the columns it was
+    made from, its Decision and its evidence."""
+    title = links.step_titles.get(entry.step, entry.step.replace("_", " "))
+    left = ""
+    if entry.left_as_it_was:
+        left = " (left as it was)"
+    decision = ""
+    if entry.decision_id is not None:
+        decision = f" Decision: <code>{page.escaped_text(entry.decision_id)}</code>"
+        if entry.accepted_in_bulk:
+            decision += ", accepted in bulk"
+        decision += "."
+    evidence = ""
+    if entry.artifact_id in links.artifacts:
+        evidence = f" Evidence: {citation_chips([entry.artifact_id], links)}"
+    elif entry.artifact_id is not None:
+        evidence = (f" Evidence: <code>{page.escaped_text(entry.artifact_id)}</code>, in the "
+                    "Data packet of the run that made it.")
+    return (f"<li><b>{page.escaped_text(_capitalised(title))}</b>{left}, making "
+            f"<code>{page.escaped_text(entry.column)}</code>: "
+            f"{page.escaped_text(entry.reason.rstrip('.'))}. Made from "
+            f"{page.escaped_text(', '.join(entry.raw_columns))}.{decision}{evidence}</li>")
+
+
+def _what_it_read_html(inputs: StepInputs, links: ReportLinks,
+                       rows_dropped: list[tuple[str, int, int, str]]) -> str:
+    """What every Report shows (v1-13 Q49): what the run read, the rows dropped at each step
+    and why, every Decision, every sample with its size and seed, and how many times the
+    Confirmation part was opened."""
+    return (f"<p>{_read_text(inputs)}</p>"
+            f"<h3>Rows dropped</h3>{_rows_dropped_html(inputs, rows_dropped)}"
+            f"<h3>Every Decision</h3>{_decisions_html(inputs)}"
+            f"<h3>Samples</h3>{_samples_html(inputs, links)}"
+            f"<h3>The Confirmation part</h3>{_openings_html(links)}")
+
+
+def _rows_dropped_html(inputs: StepInputs, rows_dropped: list[tuple[str, int, int, str]]
+                       ) -> str:
+    """A table of each drop of rows: each Cleaning script's, then `rows_dropped`."""
+    drops = []
+    for _, result in _results_of(inputs):
+        for script in result.cleaning_scripts:
+            drops.append((f"Cleaning script {script.file_name}", script.rows_in,
+                          script.rows_out, f"dropped by the Cleaning script for "
+                          f"{script.raw_source}; its code says why"))
+    drops += rows_dropped
+    if not drops:
+        return "<p>No step of this run reported dropping a row.</p>"
+    table = pd.DataFrame(drops, columns=["step", "rows in", "rows out", "why"])
+    table.insert(3, "rows dropped", table["rows in"] - table["rows out"])
+    return f'<div class="table-scroll">{table_html(table)}</div>'
+
+
+def _decisions_html(inputs: StepInputs) -> str:
+    """A table of every Decision the Run file holds, and how many were accepted in bulk."""
+    decisions = [decision_of(proposal_id, inputs)
+                 for proposal_id in inputs.run_file.get("decisions", {})]
+    if not decisions:
+        return "<p>No Decision has been made in this run.</p>"
+    rows = []
+    for decision in decisions:
+        new_value = ""
+        if decision.answer == "change":
+            new_value = _value_text(decision.new_value)
+        how = "one by one"
+        if decision.made_in_bulk:
+            how = "in bulk, by run.accept_all()"
+        if decision.stale:
+            how += "; stale, asked again"
+        rows.append((decision.proposal_id, decision.answer, new_value, decision.reason,
+                     decision.date, how))
+    table = pd.DataFrame(rows, columns=["Proposal", "answer", "new value", "reason", "date",
+                                        "how"])
+    bulk = len([decision for decision in decisions if decision.made_in_bulk])
+    verb = "were"
+    if bulk == 1:
+        verb = "was"
+    return (f'<div class="table-scroll">{table_html(table)}</div>'
+            f"<p>{count_of(bulk, 'Decision')} {verb} accepted in bulk, by "
+            "<code>run.accept_all()</code>.</p>")
+
+
+def _samples_html(inputs: StepInputs, links: ReportLinks) -> str:
+    """Each sample a step drew, with its step, size, population, method and seed."""
+    items = []
+    for name, result in _results_of(inputs):
+        title = links.step_titles.get(name, name.replace("_", " "))
+        for sample in result.samples:
+            items.append(f"<li>{page.escaped_text(_capitalised(title))} step: "
+                         f"{page.escaped_text(sample_size_text(sample))}</li>")
+    if not items:
+        return "<p>No step drew a sample: each read every row it names.</p>"
+    return f"<ul>{''.join(items)}</ul>"
+
+
+def _openings_html(links: ReportLinks) -> str:
+    """How many times the Confirmation part was opened for each Target or Split folder, with
+    a notice where it was opened more than the once it is meant for."""
+    if OPENINGS_ID not in links.artifacts:
+        return "<p>The runner's record of the Confirmation part wasn't given.</p>"
+    openings = links.artifacts[OPENINGS_ID].data
+    if len(openings) == 0:
+        return "<p>The Confirmation part was not opened in this run.</p>"
+    shown = []
+    for piece, count in openings["piece"].value_counts(sort=False).items():
+        times = count_of(int(count), "time")
+        if count > 1:
+            shown.append(f'<p class="notice">For {page.escaped_text(str(piece))}, the '
+                         f"Confirmation part was opened {times}. It is meant to be opened "
+                         "once, to confirm: a score from a later opening may follow choices "
+                         "made after seeing the first, so it can't be read as a fair "
+                         "check.</p>")
+        else:
+            shown.append(f"<p>For {page.escaped_text(str(piece))}, the Confirmation part was "
+                         f"opened {times}.</p>")
+    return "".join(shown) + citation_chips([OPENINGS_ID], links)
+
+
+def _run_times_html(links: ReportLinks) -> str:
+    """Each step's run time and memory peak (v1-30 Q123), from the runner's record, and the
+    software that ran."""
+    times = "<p>The runner's record of step times wasn't given.</p>"
+    if STEP_TIMES_ID in links.artifacts:
+        times = artifact_table_html(links.artifacts[STEP_TIMES_ID])
+    versions = "".join(f"<li>{page.escaped_text(name)}: {page.escaped_text(version)}</li>"
+                       for name, version in software_versions())
+    return f"{times}<h3>Software</h3><ul>{versions}</ul>"
+
+
+def toolbox_version() -> str:
+    """The Toolbox's version, as `version.txt` writes it, such as "EDA Helper 0.1.0"."""
+    return Path(__file__).with_name("version.txt").read_text(encoding="utf-8").strip()
+
+
+def software_versions() -> list[tuple[str, str]]:
+    """The software that ran: the Toolbox, Python and each library, each with its version;
+    "not found" for a library whose version can't be read."""
+    versions = [("The Toolbox", toolbox_version()), ("Python", platform.python_version())]
+    for library in LIBRARIES:
+        try:
+            version = importlib.metadata.version(library)
+        except importlib.metadata.PackageNotFoundError:
+            version = "not found"
+        versions.append((library, version))
+    return versions
+
+
+def _ledger_html(entries: list[LedgerEntry], links: ReportLinks,
+                 method_entries: dict[str, str]) -> str:
+    """The Test ledger: every test the run made, whether the Report shows its result or not,
+    each with its method's guide link, its numbers and n, and each Run plan warning with the
+    reason its Decision gave."""
+    if not entries:
+        return "<p>The run made no test.</p>"
+    head = "".join(f"<th>{name}</th>" for name in (
+        "Target", "Method", "Columns", "n", "Estimate (95% CI)", "p", "p, adjusted",
+        "In the Report", "Note"))
+    rows = "".join(_ledger_row(entry, links, method_entries) for entry in entries)
+    return ("<p>Every test the run made, whether the Report shows its result or not, and each "
+            "Run plan warning with the reason its Decision gave. A test not shown is one no "
+            "claim rests on; it was not left out for its p-value. Each p-value is adjusted "
+            f"within its family: {ADJUSTMENTS['declared'][1]}'s adjustment over this "
+            "Objective's declared hypotheses, "
+            f"{ADJUSTMENTS['exploratory'][1]} over every other test in this run.</p>"
+            f'<div class="table-scroll"><table class="ledger"><thead><tr>{head}</tr></thead>'
+            f"<tbody>{rows}</tbody></table></div>")
+
+
+def _ledger_row(entry: LedgerEntry, links: ReportLinks, method_entries: dict[str, str]
+                ) -> str:
+    """One row of the Test ledger; a row with an estimate or a p-value shows numbers, and
+    says its n."""
+    classes = "ledger-row"
+    if entry.estimate is not None or entry.p_value is not None:
+        classes = "ledger-row numbers"
+    n_cell = "<td></td>"
+    if entry.n is not None:
+        n_cell = f'<td class="n">n = {entry.n:,}</td>'
+    estimate = ""
+    if entry.estimate is not None:
+        estimate = number_text(entry.estimate)
+    if entry.interval is not None:
+        low, high = entry.interval
+        estimate += f" ({number_text(low)} to {number_text(high)})"
+    target = ""
+    if entry.target is not None:
+        target = page.escaped_text(entry.target)
+    shown = "Not shown"
+    if entry.shown:
+        shown = "Shown"
+    return (f'<tr class="{classes}"><td>{target}</td>'
+            f"{_ledger_method_cell(entry.method, links, method_entries)}"
+            f"<td>{_columns_html(entry.columns, links)}</td>{n_cell}"
+            f"<td>{page.escaped_text(estimate)}</td><td>{_p_text(entry.p_value)}</td>"
+            f"<td>{_adjusted_p_html(entry)}</td><td>{shown}</td>"
+            f"<td>{page.escaped_text(entry.note)}</td></tr>")
+
+
+def _ledger_method_cell(method: str, links: ReportLinks, method_entries: dict[str, str]
+                        ) -> str:
+    """The ledger's method cell: the method linking its guide entry; a data check, which
+    records a Decision rather than a test, saying so; a method with no entry, unlinked."""
+    if method in DATA_CHECKS:
+        return f"<td>{page.escaped_text(method)}: a check on a column's role, not a test</td>"
+    entry = method_entries.get(method, method)
+    if entry not in links.guide_titles:
+        return f'<td class="method">{page.escaped_text(method)}</td>'
+    return (f'<td class="method"><a href="#{anchor_of(entry)}">'
+            f"{page.escaped_text(method)}</a></td>")
+
+
+def _p_text(p_value: float | None) -> str:
+    """A p-value as the ledger writes it, exactly; empty where there is none."""
+    if p_value is None:
+        return ""
+    return number_text(p_value)
+
+
+def _adjusted_p_html(entry: LedgerEntry) -> str:
+    """The adjusted p-value, linking the guide entry of its family's adjustment."""
+    if entry.adjusted_p_value is None:
+        return ""
+    shown = number_text(entry.adjusted_p_value)
+    if entry.family not in ADJUSTMENTS:
+        return shown
+    name, words = ADJUSTMENTS[entry.family]
+    return f'{shown} (<a href="#{anchor_of(name)}">{words}</a>)'
+
+
+def _methods_html(linked: str, links: ReportLinks) -> str:
+    """The Methods appendix, collapsed: the Statistics guide's entry for each one `linked`,
+    the page's HTML before it, links, in the order first linked, copied from the guide so it
+    matches the version that ran (v1-29 Q117)."""
+    names = [name for name in dict.fromkeys(GUIDE_LINK.findall(linked))
+             if name in links.guide_titles]
+    if not names:
+        return "<p>This Report links no Statistics guide entry.</p>"
+    entries = "\n".join(entries_of(names))
+    return ("<p>Each method and idea this Report links, copied from the Statistics guide when "
+            "the Report was written, so it matches the version of the Toolbox that ran.</p>"
+            + page.collapsed(f"Open the {count_of(len(names), 'explanation')}", entries))

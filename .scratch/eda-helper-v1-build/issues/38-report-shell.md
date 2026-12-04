@@ -1,7 +1,7 @@
 # The Report's shell and its honesty checks
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 06, 08, 11, 21, 23, 25
 
 ## What to build
@@ -65,3 +65,93 @@ appendix); v1-30 Q123; the v1 map ("The Report computes nothing it doesn't need 
   link them as `#` + `guide.anchor_of(name)`.
 
 - **From the build's lead:** "N Proposal(s)" plurals repeat in `run_plan.py`, `units.py` and `segments.py` (build 37). Add `wording.count_of(n, noun)` (or similar) and its recurring-task row here, since Report writers need it most; `wording.py` and that one row of `docs/agents/standards.md` join this ticket's Files for that. Ticket 25 made the guide hold the banned list itself, so the Methods appendix needs no exclusion from the Report's scan.
+
+- **From build 24 (findings graphs, `391f3ff`):**
+  take `charts_distributions.CSS` and this file's `CSS`
+  each piece once (`FRAME_CSS` is in both; `list(dict.fromkeys(a + b))`), and no second copy of
+  `page.CAUSAL_GRAPH_CSS`, which this `CSS` holds. Dots are `g.dot-row` holding `line.interval`
+  and `circle.dot` (hollow: `dot hollow`), with no `<rect>`: "never bars" can be checked from the
+  HTML.
+
+- **From build 24 (findings graphs, `391f3ff`):**
+  once it lands, `charts_findings`' counts of Units, cells and
+  weeks (`_units_text` and three f-strings) and 23's `_rows_text` can call it instead.
+
+- **From build 38, the review (Standards and Spec axes) and how each finding closed:**
+  - Fixed: `proposal_html` calls `_is_open`; the ledger names Benjamini–Hochberg from
+    `ADJUSTMENTS`; `_cell_html` takes numpy's scalars, with a comment on why it is not the
+    charts module's `_data_table_of` (one value at a time against whole columns); the double
+    build over 10 MiB says the first only measures; the size warning promises only what the
+    Citation check holds (each cited graph and table is a file in `packet/`); the quoted-mention allowance has a test
+    (`why-no-significant` in the appendix); the raw view beside the transformed one is
+    `charts_distributions.raw_and_transformed_chart` through `figure_html`, with a test that it
+    passes every check (two zero lines); a lead part for 46's timeline and 47's graph is
+    `report_page(opening=...)`, placed atop the Summary before its claims; CSS pieces are
+    written once (build 24's note); the standards section says a Predictor is linked wherever
+    the Report lists it.
+  - Answered, not changed here: `run_plan._counted`, `units._counted` and `segments._plural`
+    repeat `wording.count_of`, but those files are other tickets' (a hand-on below). Section
+    tuples, `_listed` and the second HTML tree reader in `report_checks.py` stay: each is read
+    in one place. A test that every Workflow's Report calls `report_page` belongs to 44-47.
+- **From build 38, the beginner reader (report from its run, kept in this session's notes):**
+  - Done: the open Proposal's call is pasteable, with `reason="..."` where its warning needs
+    one and "reject" only for a refused one; a warning reads "Warning: ..."; assumptions read
+    "name (held)" / "name (did not hold)"; the greyed sentence says what greyed means and not
+    to rest a conclusion on it; an estimate equal to the standardized effect shows once; the
+    Proposal line reads "for cols (change: k = v)"; a bulk Decision reads "Accepted in bulk,
+    by run.accept_all(), on ..."; the Primary/Exploratory legend says "declared in it" and
+    where to confirm; the open-Proposals notice links each open one; the Summary flags a
+    Confirmation part opened more than once; the mixed-Predictors sentence says the
+    coefficients can't be compared by size; the Lineage, rows-dropped, samples, header and
+    ledger sentences were reworded.
+  - Left, for the user: (1) the glossary says "Only declared hypotheses can be primary"
+    (CONTEXT.md, Declared hypothesis) but also "Findings that answer the Objective are
+    primary" (Relationships); the legend follows both, and which holds is the user's call.
+    (2) `Claim` has no field for the test that ran instead when an assumption failed (v1-13
+    Q51), nor for what a failed assumption affects. (3) The holm and benjamini-hochberg guide
+    entries say the Report shows the raw and adjusted p-value beside the effect; `Claim` has
+    no p-value, so they show only in the Test ledger: change the entries or add the field.
+    (4) Whether a Report's claims were computed with or without an open Proposal's change is
+    not said.
+
+## Answer
+
+Built `eda_helper/report.py`, the Report's shell, `tests/toolbox/report_checks.py`, the checks
+any Report's HTML passes (`problems_in_report(report_file, *, is_effects)` runs them all with
+`page.problems_in_page` and the offline policy), `wording.count_of` and its recurring-task row,
+and the "Reports are honest" section of `docs/agents/standards.md`.
+
+Shown by 41 tests in `tests/toolbox/test_report.py` (every check passes on a Report built
+from synthetic step results, each fails on its planted breach, and the rest hold what the
+shell shows) and 4 more in `test_wording.py`, and by a real-browser check of the rendered
+Report: the chip hover preview shows and hides, Predictor and guide links open their closed
+sections and land on them, an open Proposal's link lands, and a phone-width page has no
+sideways scroll.
+
+The interface 44-47 fill: `links = links_of(inputs, predictors)`; parts `claim_html`,
+`claims_html`, `figure_html(chart)`, `artifact_table_html`, `table_html`, `proposal_html(p,
+decision_of(p.id, inputs), links)`, `how_computed`, `model_predictors_html`,
+`calendar_effect_sentence`, `predictor_link`, `guide_link`, `citation_chips`; sections from
+`target_sections([(target, body)])` plus their own; then `report_page(title=, inputs=,
+links=, sections=, lineage=, method_entries=, rows_dropped=, data_names=, css=, opening=)`,
+which adds the Summary, Lineage, what the run read, run times, the Test ledger and the
+Methods appendix. Each Report's test calls `report_checks.problems_in_report`.
+
+## For other tickets
+
+- **37 / 31 / 28 (run_plan, units, segments) and 24/23 (charts):** `run_plan._counted`,
+  `units._counted`, `segments._plural`, `charts_findings._units_text` and 23's `_rows_text`
+  should call `wording.count_of`.
+- **page.py's owner:** one table writer in `page` should replace
+  `charts_distributions._data_table_of` and `report.table_html`; the guide entries' CSS
+  (`.facts`, `.level`) lives in `tools/build_guide.py`, so the Report's appendix shows them
+  unstyled: move it to `page.py`; `content-visibility:auto` on `article>section` in BASE_CSS
+  breaks links into closed `<details>` (the Report overrides it for #lineage and #methods).
+- **artifacts:** an `artifacts.packet_path_of` should replace `report.packet_files_of`'s copy
+  of the Data packet's naming rule.
+- **45-47:** build `method_entries` from the suite tables' `guide_entry`; a method missing
+  from it shows unlinked and fails the checks. 46's timeline and 47's graph go in `opening`.
+  Pass each graph module's `CSS` whole; the shell writes each piece once.
+- **44:** Lineage evidence from the prepare run's own packet shows as plain id text, since
+  only this run's Artifacts are linked.
+- **54:** holds G9's 5 MB budget for the example Study; the shell only warns over 10 MiB.

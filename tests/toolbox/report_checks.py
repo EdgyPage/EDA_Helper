@@ -1,0 +1,533 @@
+"""The checks a test holds on any Report's HTML (v1-13 Q52), for the Report shell's tests and
+each Workflow's Report (tickets 44 to 47) and the end-to-end runs (54).
+
+`problems_in_report(report_file, is_effects=...)` runs every check on a written Report, whose
+Data packet sits beside it, and lists each problem as a sentence; an empty list is a Report
+that passes. Each check is also a function of its own, so a test can plant one breach and see
+it found:
+
+- `unresolved_citations_in`: every Citation chip opens a file in the Data packet;
+- `numbers_without_n_in`: every claim, figure, Artifact table and Test ledger row that shows a
+  number carries "n = ...";
+- `banned_wording_in`: no banned wording (`wording.banned_phrases_in`), the user's data names
+  left out, as the Report lists them;
+- `bars_off_zero_in`: every bar and area starts on its zero line;
+- `stretched_bars_in`: bars on one zero line keep their counts' proportions, a lie factor
+  within 0.95 to 1.05 for every pair;
+- `methods_without_guide_links_in`: every method links its Statistics guide entry, and every
+  guide link opens an entry in the Report's Methods appendix;
+- `predictors_without_lineage_links_in`: every Predictor the Report uses links its Lineage.
+
+What a Report's HTML must hold for the checks to read it, as `eda_helper/report.py` writes it:
+
+- a Citation chip is `<a class="cite" href="packet/...">`; one with no Artifact is
+  `<span class="cite-missing">`;
+- a block that shows numbers has the class `numbers` (a claim, an Artifact table, a ledger
+  row) or is a figure (`<figure class="figure">`), and holds an element of class `n` or
+  `figure-n` reading "n = 1,234";
+- a bar is `<rect class="bar">` whose `<title>` ends with its value after a colon ("north:
+  412 rows"), and an area `<path class="area">` drawn with M and L commands; each starts on a
+  `<line class="baseline">` in its graph;
+- a method is an element of class `method` holding `<a href="#guide-...">`;
+- a Predictor is `<a class="predictor" href="#lineage-...">`;
+- the user's data names and the Predictors are listed in the JSON of
+  `<script type="application/json" id="report-names">`.
+
+The reviewer judges what no check can: plainness, overclaiming and honest captions
+(`docs/agents/standards.md`, "Reports are honest").
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from pathlib import Path
+
+import offline_policy
+from eda_helper import page
+from eda_helper.wording import banned_phrases_in
+
+# The id of the JSON block listing the Report's data names and Predictors.
+NAMES_ID = "report-names"
+# The id of the Methods appendix's section, whose guide entries may name a banned word in
+# double quotes as the word itself, such as "significant" in the entry on why a Report never
+# says it.
+METHODS_ID = "methods"
+# Elements that hold no content and have no end tag.
+VOID_TAGS = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+                       "meta", "source", "track", "wbr"})
+# Elements whose text is a block of its own, scanned apart from the text around it, so two
+# table cells never read as one sentence.
+BLOCK_TAGS = frozenset({
+    "html", "body", "header", "main", "nav", "article", "section", "div", "p", "ul", "ol",
+    "li", "table", "thead", "tbody", "tr", "td", "th", "caption", "h1", "h2", "h3", "h4",
+    "h5", "h6", "figure", "figcaption", "details", "summary", "template", "dl", "dt", "dd",
+    "svg", "g", "text", "title", "pre", "blockquote",
+})
+# Elements whose content is never text a reader sees.
+NOT_SHOWN_TAGS = frozenset({"script", "style"})
+N_TEXT = re.compile(r"\bn = \d[\d,]*")
+# A bar's value, the last number after a colon in its tooltip: "north: 412 rows".
+TOOLTIP_VALUE = re.compile(r":\s*([−-]?\d[\d,]*(?:\.\d+)?(?:e[−-]?\d+)?)")
+NUMBER = re.compile(r"-?\d*\.?\d+(?:e-?\d+)?")
+# A quoted mention, in the Methods appendix: a phrase of at most four words in double quotes.
+QUOTED_MENTION = re.compile(r"[\"“](?:[^\"”\s]+\s?){1,4}[\"”]")
+# How far, in px, a bar's end may sit from its zero line, for coordinates rounded in writing.
+ON_THE_LINE = 0.05
+# The lie factor's limits: drawn proportions against the data's (v1-08, v1-13 Q52).
+LIE_FACTOR_LOW = 0.95
+LIE_FACTOR_HIGH = 1.05
+
+
+def problems_in_report(report_file: Path, *, is_effects: bool) -> list[str]:
+    """Every problem in the Report at `report_file`, its Data packet beside it: each check
+    here, then the page rules (`page.problems_in_page`) and the offline rule
+    (`offline_policy.external_references`). `is_effects` says it is an effects run's Report,
+    where causal words are allowed inside "If the drawn graph is right"."""
+    text = report_file.read_text(encoding="utf-8")
+    return [*unresolved_citations_in(text, report_file.parent),
+            *numbers_without_n_in(text),
+            *banned_wording_in(text, is_effects=is_effects),
+            *bars_off_zero_in(text),
+            *stretched_bars_in(text),
+            *methods_without_guide_links_in(text),
+            *predictors_without_lineage_links_in(text),
+            *page.problems_in_page(text),
+            *[f"Loads from outside its file: {found}"
+              for found in offline_policy.external_references(text)]]
+
+
+# --- The page as a tree -----------------------------------------------------------------------
+
+
+@dataclass
+class Element:
+    """One element of a page: its tag, its attributes, and its children, text or elements."""
+
+    tag: str
+    attributes: dict[str, str]
+    children: list[Element | str] = field(default_factory=list)
+
+    def classes(self) -> list[str]:
+        """The element's classes."""
+        return self.attributes.get("class", "").split()
+
+
+class _TreeBuilder(HTMLParser):
+    """Builds a page's tree of elements from its HTML, character references read as text."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.root = Element("document", {})
+        self.open_elements = [self.root]
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        element = Element(tag, {name: value or "" for name, value in attrs})
+        self.open_elements[-1].children.append(element)
+        if tag not in VOID_TAGS:
+            self.open_elements.append(element)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        element = Element(tag, {name: value or "" for name, value in attrs})
+        self.open_elements[-1].children.append(element)
+
+    def handle_endtag(self, tag: str) -> None:
+        open_tags = [element.tag for element in self.open_elements]
+        if tag not in open_tags[1:]:
+            return
+        while self.open_elements[-1].tag != tag:
+            self.open_elements.pop()
+        self.open_elements.pop()
+
+    def handle_data(self, data: str) -> None:
+        self.open_elements[-1].children.append(data)
+
+
+def tree_of(text: str) -> Element:
+    """The page `text` as a tree of elements."""
+    builder = _TreeBuilder()
+    builder.feed(text)
+    builder.close()
+    return builder.root
+
+
+def elements_of(root: Element) -> list[Element]:
+    """Every element under `root`, `root` first, in the page's order."""
+    found = [root]
+    for child in root.children:
+        if isinstance(child, Element):
+            found += elements_of(child)
+    return found
+
+
+def text_of(element: Element) -> str:
+    """All the text under `element` a reader sees, scripts and styles left out."""
+    if element.tag in NOT_SHOWN_TAGS:
+        return ""
+    return "".join(child if isinstance(child, str) else text_of(child)
+                   for child in element.children)
+
+
+def ids_of(root: Element) -> set[str]:
+    """Every id under `root`."""
+    return {element.attributes["id"] for element in elements_of(root)
+            if "id" in element.attributes}
+
+
+# --- Citations ------------------------------------------------------------------------------
+
+
+def unresolved_citations_in(text: str, report_folder: Path) -> list[str]:
+    """Each Citation chip in the page `text` that opens no file: a chip whose Artifact the
+    run's results didn't hold, or whose link names no file under `report_folder`, where the
+    Report and its Data packet are written."""
+    problems = []
+    for element in elements_of(tree_of(text)):
+        if "cite-missing" in element.classes():
+            problems.append(f"A Citation names no Artifact the run made: {text_of(element)}")
+        elif element.tag == "a" and "cite" in element.classes():
+            link = element.attributes.get("href", "")
+            if not link or not (report_folder / link).is_file():
+                problems.append(f"A Citation opens no file in the Data packet: {link}")
+    return problems
+
+
+# --- n ----------------------------------------------------------------------------------------
+
+
+def numbers_without_n_in(text: str) -> list[str]:
+    """Each block of the page `text` that shows numbers (a claim, a figure, an Artifact table
+    or a Test ledger row) and doesn't say its n."""
+    problems = []
+    for element in elements_of(tree_of(text)):
+        shows_numbers = ("numbers" in element.classes()
+                         or (element.tag == "figure" and "figure" in element.classes()))
+        if shows_numbers and not _says_its_n(element):
+            problems.append(f"Numbers with no n: {_short(text_of(element))}")
+    return problems
+
+
+def _says_its_n(block: Element) -> bool:
+    """Whether `block` holds an element of class `n` or `figure-n` that reads "n = ..."."""
+    for element in elements_of(block):
+        is_n = "n" in element.classes() or "figure-n" in element.classes()
+        if is_n and N_TEXT.search(text_of(element)):
+            return True
+    return False
+
+
+# --- Banned wording ---------------------------------------------------------------------------
+
+
+def banned_wording_in(text: str, *, is_effects: bool) -> list[str]:
+    """Every banned phrase (`wording.banned_phrases_in`) in the text the page `text` shows,
+    block by block, in the page's order. The user's data names, as the page's `report-names`
+    block lists them, are left out first, since a column may be named "Average wait"; so is
+    a banned word named in double quotes in the Methods appendix, as the word itself."""
+    root = tree_of(text)
+    names = _names_of(root)
+    found = []
+    for block, in_appendix in _blocks_of(root, in_appendix=False):
+        shown = _without_names(_own_text_of(block), names["data_names"])
+        if in_appendix:
+            shown = _without_quoted_mentions(shown, is_effects)
+        found += banned_phrases_in(shown, is_effects=is_effects, inside_conditional=False)
+    return found
+
+
+def _names_of(root: Element) -> dict[str, list[str]]:
+    """The page's `report-names` block: its data names and its Predictors; empty lists for a
+    page without one."""
+    for element in elements_of(root):
+        if element.tag == "script" and element.attributes.get("id") == NAMES_ID:
+            return json.loads(text_of_script(element))
+    return {"data_names": [], "predictors": []}
+
+
+def text_of_script(element: Element) -> str:
+    """The content of a `<script>` element, which `text_of` leaves out."""
+    return "".join(child for child in element.children if isinstance(child, str))
+
+
+def _blocks_of(element: Element, in_appendix: bool) -> list[tuple[Element, bool]]:
+    """Each block element under `element`, `element` first, each with whether it sits in the
+    Methods appendix."""
+    in_appendix = in_appendix or element.attributes.get("id") == METHODS_ID
+    found = []
+    if element.tag in BLOCK_TAGS:
+        found.append((element, in_appendix))
+    for child in element.children:
+        if isinstance(child, Element) and child.tag not in NOT_SHOWN_TAGS:
+            found += _blocks_of(child, in_appendix)
+    return found
+
+
+def _own_text_of(block: Element) -> str:
+    """The text of `block` outside any block inside it, which is read on its own."""
+    parts = []
+    for child in block.children:
+        if isinstance(child, str):
+            parts.append(child)
+        elif child.tag not in BLOCK_TAGS and child.tag not in NOT_SHOWN_TAGS:
+            parts.append(_own_text_of(child))
+    return "".join(parts)
+
+
+def _without_names(text: str, names: list[str]) -> str:
+    """`text` with each of `names` taken out where it stands as a whole name, the longest
+    first."""
+    for name in sorted(names, key=len, reverse=True):
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", text)
+    return text
+
+
+def _without_quoted_mentions(text: str, is_effects: bool) -> str:
+    """`text` with each short phrase in double quotes that holds banned wording taken out: a
+    guide entry naming the word as a word."""
+    kept = text
+    for match in QUOTED_MENTION.finditer(text):
+        if banned_phrases_in(match.group(), is_effects=is_effects, inside_conditional=False):
+            kept = kept.replace(match.group(), " ")
+    return kept
+
+
+# --- Bars and areas -------------------------------------------------------------------------
+
+
+@dataclass
+class _Line:
+    """A graph's zero line, from (x1, y1) to (x2, y2)."""
+
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+
+    def is_across(self) -> bool:
+        """Whether the line runs across, so its bars stand up from it or hang down."""
+        return abs(self.y1 - self.y2) < ON_THE_LINE
+
+
+@dataclass
+class _Bar:
+    """A bar as drawn, and the value its tooltip gives."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+    value: float | None
+    tooltip: str
+
+
+def bars_off_zero_in(text: str) -> list[str]:
+    """Each bar or area of the page `text` that doesn't start on a zero line of its graph: a
+    bar standing on, or hanging from, a line across, by the sign of its value; a bar lying
+    along a line down; an area whose lowest point sits on a line across. A bar or area in a
+    graph with no zero line is one too."""
+    problems = []
+    for graph in _graphs_of(text):
+        lines = _baselines_of(graph)
+        for bar in _bars_of(graph):
+            line = _line_of(bar, lines)
+            if line is None:
+                problems.append(f"A bar with no zero line under it: {bar.tooltip}")
+            elif not _starts_on(bar, line):
+                problems.append(f"A bar off its zero line: {bar.tooltip}")
+        for area in _areas_of(graph):
+            if not _area_starts_on_a_line(area, lines):
+                problems.append(f"An area off its zero line: {area}")
+    return problems
+
+
+def stretched_bars_in(text: str) -> list[str]:
+    """Each zero line of the page `text` whose bars don't keep their values' proportions: for
+    any two bars, length over value differs by more than the lie factor allows (0.95 to
+    1.05), or a bar of value zero is drawn longer than the rounding allows. A bar whose
+    tooltip gives no value is one too."""
+    problems = []
+    for graph in _graphs_of(text):
+        lines = _baselines_of(graph)
+        for index, line in enumerate(lines):
+            bars = [bar for bar in _bars_of(graph) if _line_of(bar, lines) is lines[index]]
+            problems += _stretched_on(bars, line)
+    return problems
+
+
+def _stretched_on(bars: list[_Bar], line: _Line) -> list[str]:
+    """The problems of `bars` on one zero line, `line`: a value missing, a zero drawn, or
+    lengths out of proportion."""
+    problems = []
+    ratios = []
+    for bar in bars:
+        length = _length_of(bar, line)
+        if bar.value is None:
+            problems.append(f"A bar whose tooltip gives no value: {bar.tooltip}")
+        elif bar.value == 0:
+            if length > ON_THE_LINE:
+                problems.append(f"A bar of value 0 drawn {length:g} px long: {bar.tooltip}")
+        else:
+            ratios.append((length / abs(bar.value), bar.tooltip))
+    if ratios:
+        longest = max(ratios)
+        shortest = min(ratios)
+        # Every pair's lie factor within LIE_FACTOR_LOW to LIE_FACTOR_HIGH: the longest
+        # length per unit of value over the shortest, the widest pair, keeps to the tighter.
+        widest_allowed = min(LIE_FACTOR_HIGH, 1 / LIE_FACTOR_LOW)
+        if shortest[0] == 0 or longest[0] / shortest[0] > widest_allowed:
+            problems.append(f"Bars out of proportion (lie factor outside {LIE_FACTOR_LOW} to "
+                            f"{LIE_FACTOR_HIGH}): {shortest[1]} against {longest[1]}")
+    return problems
+
+
+def _graphs_of(text: str) -> list[Element]:
+    """Every graph, `<svg>`, of the page `text`, previews in templates left out: each is a
+    copy of a graph the page shows."""
+    return _graphs_under(tree_of(text))
+
+
+def _graphs_under(element: Element) -> list[Element]:
+    """Every graph under `element`, outside any template."""
+    if element.tag == "svg":
+        return [element]
+    found = []
+    for child in element.children:
+        if isinstance(child, Element) and child.tag != "template":
+            found += _graphs_under(child)
+    return found
+
+
+def _baselines_of(graph: Element) -> list[_Line]:
+    """Each zero line of `graph`."""
+    return [_Line(*(float(element.attributes.get(name, "0"))
+                    for name in ("x1", "y1", "x2", "y2")))
+            for element in elements_of(graph)
+            if element.tag == "line" and "baseline" in element.classes()]
+
+
+def _bars_of(graph: Element) -> list[_Bar]:
+    """Each bar of `graph`, with its value read from its tooltip."""
+    bars = []
+    for element in elements_of(graph):
+        if element.tag == "rect" and "bar" in element.classes():
+            tooltip = "".join(text_of(child) for child in element.children
+                              if isinstance(child, Element) and child.tag == "title")
+            values = TOOLTIP_VALUE.findall(tooltip)
+            value = None
+            if values:
+                value = float(values[-1].replace(",", "").replace("−", "-"))
+            bars.append(_Bar(*(float(element.attributes.get(name, "0"))
+                               for name in ("x", "y", "width", "height")),
+                             value=value, tooltip=tooltip))
+    return bars
+
+
+def _areas_of(graph: Element) -> list[str]:
+    """The path of each area of `graph`."""
+    return [element.attributes.get("d", "") for element in elements_of(graph)
+            if element.tag == "path" and "area" in element.classes()]
+
+
+def _line_of(bar: _Bar, lines: list[_Line]) -> _Line | None:
+    """The zero line `bar` belongs to: a line across whose span covers the bar's width, or a
+    line down whose span covers its height; None where none does."""
+    for line in lines:
+        if line.is_across():
+            low, high = sorted((line.x1, line.x2))
+            if low - 1 <= bar.x and bar.x + bar.width <= high + 1:
+                return line
+        else:
+            low, high = sorted((line.y1, line.y2))
+            if low - 1 <= bar.y and bar.y + bar.height <= high + 1:
+                return line
+    return None
+
+
+def _starts_on(bar: _Bar, line: _Line) -> bool:
+    """Whether `bar` starts on `line`: standing on it, or hanging from it for a value below
+    zero; or, on a line down, starting at it and running right, or left for a value below
+    zero."""
+    is_below_zero = bar.value is not None and bar.value < 0
+    if line.is_across():
+        if is_below_zero:
+            return abs(bar.y - line.y1) <= ON_THE_LINE
+        return abs(bar.y + bar.height - line.y1) <= ON_THE_LINE
+    if is_below_zero:
+        return abs(bar.x + bar.width - line.x1) <= ON_THE_LINE
+    return abs(bar.x - line.x1) <= ON_THE_LINE
+
+
+def _length_of(bar: _Bar, line: _Line) -> float:
+    """How long `bar` is drawn, away from its zero line."""
+    if line.is_across():
+        return bar.height
+    return bar.width
+
+
+def _area_starts_on_a_line(path: str, lines: list[_Line]) -> bool:
+    """Whether the area drawn by `path`, in M and L commands, has its lowest point on a zero
+    line across that spans it."""
+    numbers = [float(number) for number in NUMBER.findall(path)]
+    xs = numbers[0::2]
+    ys = numbers[1::2]
+    if not ys:
+        return False
+    lowest = max(ys)
+    for line in lines:
+        low, high = sorted((line.x1, line.x2))
+        spans = low - 1 <= min(xs) and max(xs) <= high + 1
+        if line.is_across() and spans and abs(lowest - line.y1) <= ON_THE_LINE:
+            return True
+    return False
+
+
+# --- Guide links and Lineage links ----------------------------------------------------------
+
+
+def methods_without_guide_links_in(text: str) -> list[str]:
+    """Each method of the page `text` that links no Statistics guide entry, and each guide link
+    that opens no entry in the page (its Methods appendix)."""
+    root = tree_of(text)
+    ids = ids_of(root)
+    problems = []
+    for element in elements_of(root):
+        if "method" in element.classes():
+            links = [link for link in elements_of(element) if _is_guide_link(link)]
+            if not links:
+                problems.append(f"A method with no guide link: {_short(text_of(element))}")
+        if _is_guide_link(element) and element.attributes["href"][1:] not in ids:
+            problems.append(f"A guide link the page holds no entry for: "
+                            f"{element.attributes['href']}")
+    return problems
+
+
+def _is_guide_link(element: Element) -> bool:
+    """Whether `element` is a link to a Statistics guide entry."""
+    return element.tag == "a" and element.attributes.get("href", "").startswith("#guide-")
+
+
+def predictors_without_lineage_links_in(text: str) -> list[str]:
+    """Each Predictor the page `text` uses, as its `report-names` block lists them, that no
+    Predictor link names, and each Predictor link that opens no Lineage in the page."""
+    root = tree_of(text)
+    ids = ids_of(root)
+    linked = set()
+    problems = []
+    for element in elements_of(root):
+        if element.tag == "a" and "predictor" in element.classes():
+            target = element.attributes.get("href", "")[1:]
+            if target not in ids:
+                problems.append(f"A Predictor link opens no Lineage: {text_of(element)}")
+            else:
+                linked.add(text_of(element))
+    for predictor in _names_of(root)["predictors"]:
+        if predictor not in linked:
+            problems.append(f"The Predictor {predictor} links no Lineage.")
+    return problems
+
+
+def _short(text: str) -> str:
+    """`text`, its spaces run together, cut to 80 characters."""
+    return " ".join(text.split())[:80]

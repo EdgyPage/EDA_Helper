@@ -32,6 +32,9 @@ held-out year" (v1-20 Q111); "n of N" for a sample (v1-11); a passing graph "not
 text, already written in its units by the caller ("4.2 days", "$12.40"), since only the
 caller knows the units and the precision; a count is a number, written with thousands
 separators here.
+
+**Counts.** `count_of` writes a count with its noun, plural unless the count is one ("1
+Proposal", "3 Proposals"): the one function every message and Report uses for it.
 """
 
 from __future__ import annotations
@@ -275,6 +278,15 @@ def found_edge_sentence(earlier: str, later: str, strength: str,
     return (f"Found in the data: {earlier} may affect {later}, or something unmeasured affects "
             f"both (partial correlation r = {strength}, 95% CI {low} to {high}, the weakest it "
             f"fell to over every set of other Nodes held fixed).")
+
+
+def count_of(count: int, noun: str) -> str:
+    """`count` and `noun`, plural unless the count is one, the count written with thousands
+    separators: "1 Proposal", "0 Proposals", "12,345 rows". The one function that writes a
+    count with its noun; a noun whose plural isn't its "s" form is reworded to one that is."""
+    if count == 1:
+        return f"1 {noun}"
+    return f"{count:,} {noun}s"
 
 
 def _joined_as_list(items: list[str]) -> str:
