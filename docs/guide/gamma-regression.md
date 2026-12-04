@@ -1,0 +1,63 @@
+# The Gamma model
+
+Level: Black Belt
+Kind: Method
+Runs as: `suite_models: gamma`, `suite_models.skew_checks_of`
+Source checked: no
+
+## What it is
+
+A regression for a Target that is always above zero and has a long right tail, such as order value
+or days to deliver. Like OLS it predicts the Target from every Predictor at once, but it assumes
+the misses grow with the prediction: a $1,000 order misses by more dollars than a $50 one. It
+works through a log (the log link), so each coefficient, exponentiated, is how many times the
+predicted mean is multiplied by one more unit of its Predictor, the others held fixed. Unlike OLS
+on the log, it predicts the mean in the Target's own units directly, with nothing to correct
+afterwards.
+
+## When the Toolbox runs or proposes it
+
+explore proposes it for a decimal-number Target whose values are all above zero, when Box–Cox on
+OLS's residuals (see "Box–Cox from a model's residuals") puts λ's 95% interval wholly below 1: the
+misses grow with the Target's level. Log-OLS is proposed beside it, from the same evidence. Each
+is a Proposal citing the model checks' table; once a Decision accepts it, the model is fitted on
+the full and pruned lists of Predictors, beside OLS, never in its place, and the Validation part
+scores them all. A Target with a zero or a negative in the Training part gets neither, and the
+table says why. It reads every complete row of the Training part, a few thousand at a time.
+
+## What it assumes, and how the Toolbox checks
+
+- Every Target value above zero; the fit is refused otherwise, with a warning that proposes OLS
+  and quantile regression, which always run and read zeros and negatives (log-OLS needs values
+  above zero too).
+- A spread that grows in step with the mean (the misses' size a fixed share of the prediction).
+  Its standard errors are HC0's, which stay close to right when that share drifts (the OLS with
+  HC3 entry explains the HC standard errors).
+- Rows independent of each other; the scores' intervals resample whole Units.
+
+## Its effect size, and how to read it
+
+Each coefficient with its 95% interval, on the log scale: exp(coefficient) is the multiple.
+"Orders from the south site are 1.18 times the north's order value (95% interval 1.12 to 1.24),
+the other Predictors held fixed": 18% higher. Its predictions are scored on the Validation part as
+every model is, in the Target's units.
+
+## What it can't tell you
+
+Why the Target moves: a coefficient is an association with the other Predictors held fixed. And
+whether it beats OLS or log-OLS: only the Validation scores say that.
+
+## Going further
+
+log(mean of the Target) = b₀ + b₁x₁ + …, and the variance is φ times the mean squared, φ the
+dispersion, estimated from the Pearson residuals. Fitted by maximum likelihood with iteratively
+reweighted least squares, one pass over the rows per step. OLS on the log and the Gamma model
+answer nearly the same question; they part where the log-scale misses are lopsided, which tilts
+the smearing correction log-OLS needs, and the Gamma model needs none.
+
+## Sources
+
+- Wikipedia, "Gamma distribution": the shape, and a variance growing with the mean squared.
+- Wikipedia, "Generalized linear model": the log link, the Gamma family and IRLS.
+- statsmodels' documentation, "Generalized Linear Models": the Gamma family with the log link that
+  the Toolbox's streamed fit matches.

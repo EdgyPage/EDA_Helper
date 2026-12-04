@@ -128,10 +128,10 @@ def coefficient(fit: suite_models.FittedModel, term: str, column: str = "coeffic
 # --- The table --------------------------------------------------------------------------------
 
 
-def test_every_row_has_a_function_pair_target_types_the_always_tier_and_a_guide_entry() -> None:
+def test_every_row_has_a_function_pair_target_types_a_tier_and_a_guide_entry() -> None:
     for row in suite_models.MODELS:
         assert callable(row.fit) and callable(row.predict)
-        assert row.tier == "always run"
+        assert row.tier in suite_models.TIERS
         assert set(row.target_types) <= set(suite_models.TARGET_TYPES)
         assert (GUIDE / f"{row.guide_entry}.md").is_file(), row.name
 
@@ -152,7 +152,7 @@ def test_each_target_type_runs_its_shortlist(target_type: str, names: list[str])
 
 def test_an_unknown_row_or_target_type_is_refused() -> None:
     with pytest.raises(Refused, match="no model"):
-        suite_models.model_row("kernel_svm")
+        suite_models.model_row("no_such_model")
     with pytest.raises(Refused, match="date"):
         suite_models.rows_for("date")
 

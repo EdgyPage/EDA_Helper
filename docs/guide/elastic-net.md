@@ -1,0 +1,58 @@
+# Elastic net
+
+Level: Beyond
+Kind: Method
+Runs as: `suite_models: elastic_net`, `suite_models.many_predictors_check_of`, `suite_models.elastic_net_inference_of`
+Source checked: no
+
+## What it is
+
+A straight-line regression that shrinks every coefficient towards 0 and sets the weakest to
+exactly 0, so out of a long list of Predictors it keeps a shorter one. How hard it shrinks is
+chosen by how well each strength predicts rows it wasn't fitted on. It answers "which few
+Predictors carry most of what the long list says?", not "how big is each one's coefficient".
+
+## When the Toolbox runs or proposes it
+
+explore proposes it for a decimal-number Target whose full list of Predictors has 20 terms or more
+(a category counts one term for each level after the first). It is a Proposal citing the model
+checks' table; once a Decision accepts it, it is fitted beside OLS on the full and pruned lists,
+and the Validation part scores both. It is fitted on its own stated, seeded sample of at most
+50,000 Training rows, its strength chosen on five folds of that sample, each Unit's rows kept in
+one fold.
+
+## What it assumes, and how the Toolbox checks
+
+- A straight-line relation, as OLS's.
+- Predictors put on one scale first: each term is scaled to the same spread, so none is shrunk
+  more for its units. The coefficients shown are turned back into business units.
+- The Target picked which terms it kept, so intervals worked out on the same rows would be too
+  narrow (see "Why the Toolbox never picks Predictors by stepwise p-values"). Its coefficients
+  come with no standard errors or intervals. For intervals, OLS on the kept terms is fitted on the
+  Validation part, which played no part in picking them.
+
+## Its effect size, and how to read it
+
+Each kept term's coefficient in business units, shrunk towards 0, so smaller than OLS's: read it
+for which terms are kept, not for its size. The intervals to quote come from OLS on the kept terms
+over the Validation part: "x1: $1.95 (95% interval $1.60 to $2.30, n = 20,000 Validation rows)".
+
+## What it can't tell you
+
+That a term it left out doesn't matter: of two Predictors that repeat each other it may keep
+either. Why the Target moves, as for any coefficient.
+
+## Going further
+
+Elastic net minimizes the squared misses plus a penalty: λ times a mix of the sum of the absolute
+coefficients (the lasso's part, which sets some to 0) and half the sum of their squares (ridge's
+part, which shrinks groups of related terms together). The Toolbox gives each part half; λ is the
+one of a hundred strengths that predicts the left-out folds best. Picking terms with the Target
+and then testing them on the same rows overstates them, the problem stepwise selection has; the
+Validation part, which played no part in choosing the terms, gives the intervals and avoids it.
+
+## Sources
+
+- Wikipedia, "Elastic net regularization": the penalty and its two parts.
+- Wikipedia, "Lasso (statistics)": setting coefficients to 0, and inference after selection.
+- scikit-learn's documentation, "ElasticNetCV": the fit, its folds and its strengths.
