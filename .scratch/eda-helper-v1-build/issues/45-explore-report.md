@@ -51,3 +51,5 @@ the v1 map ("Distributions shown whole"; "No washing out by the mean").
   claims' sentences come from `_claim_of`; Artifacts `table:tests-ranked-
   <target>` and `test:<target>-<predictor>-<test>` hold the numbers to format (shares as
   points, units, p-values).
+
+- **From the cleanup sweep (`0280d7a`):** `page.data_table` is now the one table writer, in the charts' format: six significant figures and a hyphen minus, where the Report shell had four and a true minus (U+2212). Settle the Report's number format here, with build 26's note, and make `page.data_table` follow it.

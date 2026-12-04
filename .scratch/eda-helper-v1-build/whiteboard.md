@@ -294,7 +294,11 @@ by the user unless it says so.
   join by straight lines, arcs differ from the Report's; box sizes match. The run's own Run plan
   is checked only by driving the page. The page's graph rules matched `graph.py` on 3,000 random
   graphs; driving it found a drag bug and a version-reuse bug, both fixed.
-- **A cleanup sweep by the build's lead** gathers the shared-helper hand-ons from 23, 24, 31, 37,
+- **The cleanup sweep** (`0280d7a`, `46247e3`) did the shared-helper hand-ons below. Two effects to
+  review: Report tables now print six significant figures and a hyphen minus (they had four and
+  a true minus), routed to ticket 45 to settle; ω² is clipped at 0 but its interval can still
+  read "0 to 0", which looks more certain than it is.
+- **What the sweep gathered:** the shared-helper hand-ons from 23, 24, 31, 37,
   38 and 39 (`wording.count_of` everywhere, one table writer and the guide's CSS in `page.py`,
   `content-visibility:auto` breaking links into closed sections, `artifacts.packet_path_of`,
   public `run_plan.counted_caption` and 23's frame helpers).
