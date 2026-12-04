@@ -1,0 +1,274 @@
+"""The effect sizes the libraries lack, `eda_helper/effect_sizes.py`: each held to a worked
+value from its source, or to the library that gives it, and each interval to the method its
+entry in the Statistics guide names."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from eda_helper import effect_sizes
+from eda_helper.refusals import Refused
+
+
+def _with_mean_and_sd(mean: float, sd: float, size: int, seed: int) -> np.ndarray:
+    """`size` values drawn near-normal, then moved to exactly `mean` and sample SD `sd`."""
+    drawn = np.random.default_rng(seed).normal(0.0, 1.0, size)
+    return mean + sd * (drawn - drawn.mean()) / drawn.std(ddof=1)
+
+
+# Borenstein, Hedges, Higgins and Rothstein (2009), Introduction to Meta-Analysis, ch. 4: a
+# treated group of 50 with mean 103 and SD 5.5 against a control group of 50 with mean 100 and
+# SD 4.5.
+TREATED = _with_mean_and_sd(103.0, 5.5, 50, seed=1)
+CONTROL = _with_mean_and_sd(100.0, 4.5, 50, seed=2)
+
+
+def test_the_difference_in_means_takes_welch_s_interval_from_scipy() -> None:
+    effect = effect_sizes.mean_difference(TREATED, CONTROL, seed=1)
+    welch = stats.ttest_ind(TREATED, CONTROL, equal_var=False).confidence_interval(0.95)
+    assert effect.estimate == pytest.approx(3.0)
+    assert effect.interval == pytest.approx((welch.low, welch.high))
+    assert effect.interval_method == "Welch's t interval"
+    assert effect.standardized is False and effect.n == 100
+
+
+def test_a_small_group_takes_the_bootstrap_interval_and_says_so() -> None:
+    small = _with_mean_and_sd(10.0, 2.0, 12, seed=3)
+    effect = effect_sizes.mean_difference(small, CONTROL, seed=4)
+    assert effect.interval_method == (
+        "percentile bootstrap, 2,000 resamples, seed 4, since a group is under 30 rows or too "
+        "skewed for its size (Cochran's rule)")
+    assert effect.interval[0] < effect.estimate < effect.interval[1]
+
+
+def test_a_group_skewed_for_its_size_takes_the_bootstrap_interval() -> None:
+    # Cochran (1977, section 2.15): the normal approximation to a mean wants more than
+    # 25 times the squared skew in rows. Lognormal with sigma 1.5 has skew far past 2, so 100
+    # rows are too few.
+    skewed = np.random.default_rng(5).lognormal(0.0, 1.5, 100)
+    assert 100 <= 25 * stats.skew(skewed) ** 2
+    effect = effect_sizes.mean_difference(skewed, CONTROL, seed=6)
+    assert effect.interval_method.startswith("percentile bootstrap")
+
+
+def test_cohen_s_d_and_its_interval_match_borenstein_s_worked_example() -> None:
+    effect = effect_sizes.cohens_d(TREATED, CONTROL, seed=1)
+    standard_error = 0.2044
+    assert effect.estimate == pytest.approx(0.5970, abs=1e-4)
+    assert effect.interval == pytest.approx(
+        (0.5970 - 1.96 * standard_error, 0.5970 + 1.96 * standard_error), abs=2e-4)
+    assert effect.measure == "Cohen's d" and effect.standardized is True
+
+
+def test_hedges_g_and_its_interval_match_borenstein_s_worked_example() -> None:
+    effect = effect_sizes.hedges_g(TREATED, CONTROL, seed=1)
+    standard_error = 0.2028
+    assert effect.estimate == pytest.approx(0.5924, abs=1e-4)
+    assert effect.interval == pytest.approx(
+        (0.5924 - 1.96 * standard_error, 0.5924 + 1.96 * standard_error), abs=2e-4)
+    assert effect.measure == "Hedges' g"
+
+
+def test_two_groups_with_no_spread_at_all_are_refused() -> None:
+    with pytest.raises(Refused, match="no spread within"):
+        effect_sizes.cohens_d(np.full(40, 2.0), np.full(40, 3.0), seed=1)
+
+
+def test_a_group_of_one_value_is_refused() -> None:
+    with pytest.raises(Refused, match="at least 2 values"):
+        effect_sizes.mean_difference(np.array([1.0]), CONTROL, seed=1)
+
+
+# Three groups worked by hand: group means 2, 5 and 8 about a grand mean of 5, so the sum of
+# squares between groups is 3 * (9 + 0 + 9) = 54 and within is 3 * 2 = 6.
+THREE_GROUPS = [np.array([1.0, 2.0, 3.0]), np.array([4.0, 5.0, 6.0]),
+                np.array([7.0, 8.0, 9.0])]
+
+
+def test_eta_squared_is_the_share_of_the_sum_of_squares_between_groups() -> None:
+    # 54 / (54 + 6) = 0.9.
+    assert effect_sizes.eta_squared(THREE_GROUPS, seed=1).estimate == pytest.approx(0.9)
+
+
+def test_omega_squared_takes_hays_correction() -> None:
+    # (54 - 2 * 1) / (60 + 1), with 6 / 6 = 1 the mean square within groups.
+    assert effect_sizes.omega_squared(THREE_GROUPS, seed=1).estimate == pytest.approx(52 / 61)
+
+
+def _three_normal_groups(size: int, seed: int) -> list[np.ndarray]:
+    """Three groups of `size` with means 0, 0.5 and 1 and SD 1: 1/7 of the variance lies
+    between groups, the population's share both eta squared and omega squared estimate."""
+    rng = np.random.default_rng(seed)
+    return [rng.normal(mean, 1.0, size) for mean in (0.0, 0.5, 1.0)]
+
+
+def test_eta_squared_agrees_with_statsmodels_anova_table() -> None:
+    import pandas as pd
+    from statsmodels.formula.api import ols
+    from statsmodels.stats.anova import anova_lm
+
+    groups = _three_normal_groups(60, seed=3)
+    frame = pd.DataFrame({"y": np.concatenate(groups), "g": np.repeat(["a", "b", "c"], 60)})
+    table = anova_lm(ols("y ~ C(g)", data=frame).fit())
+    between, within = table["sum_sq"]
+    effect = effect_sizes.eta_squared(groups, seed=1)
+    assert effect.estimate == pytest.approx(between / (between + within))
+    assert effect.interval_method == "noncentral F (Steiger 2004)"
+
+
+def test_the_noncentral_f_interval_covers_the_population_share_about_95_times_in_100() -> None:
+    found = [effect_sizes.omega_squared(_three_normal_groups(40, seed), seed=1).interval
+             for seed in range(200)]
+    held = [low <= 1 / 7 <= high for low, high in found]
+    assert 0.91 <= sum(held) / len(held) <= 0.99
+
+
+def test_groups_no_further_apart_than_chance_give_an_interval_from_zero() -> None:
+    # Steiger (2004): when the F-test's p-value is above 0.025, no noncentrality is ruled out
+    # at the low end, so the interval starts at 0.
+    rng = np.random.default_rng(9)
+    same = [rng.normal(5.0, 1.0, 40) for _ in range(3)]
+    assert stats.f_oneway(*same).pvalue > 0.025
+    effect = effect_sizes.eta_squared(same, seed=1)
+    assert effect.interval[0] == 0.0 and effect.estimate < effect.interval[1] < 0.2
+
+
+def test_epsilon_squared_is_kruskal_wallis_h_over_n_less_one() -> None:
+    # Tomczak and Tomczak (2014): epsilon squared = H / ((n^2 - 1) / (n + 1)) = H / (n - 1).
+    # Worked by hand: ranks 1-3 against 4-6 give H = 12 / 42 * (36 + 225) / 3 - 21 = 27 / 7.
+    effect = effect_sizes.epsilon_squared(
+        [np.array([1.0, 2.0, 3.0]), np.array([4.0, 5.0, 6.0])], seed=1)
+    assert effect.estimate == pytest.approx((27 / 7) / 5)
+    assert effect.measure == "epsilon squared (Kruskal-Wallis)"
+    assert effect.interval_method.endswith("since no analytic interval exists")
+
+
+def test_epsilon_squared_s_bootstrap_interval_holds_its_estimate() -> None:
+    groups = _three_normal_groups(50, seed=4)
+    effect = effect_sizes.epsilon_squared(groups, seed=2)
+    h = stats.kruskal(*groups).statistic
+    assert effect.estimate == pytest.approx(h / 149)
+    assert effect.interval[0] < effect.estimate < effect.interval[1]
+
+
+def test_the_rank_biserial_correlation_counts_the_pairs_each_way() -> None:
+    # Kerby (2014): the share of pairs where the first group is larger, less the share where
+    # it is smaller. Of the 9 pairs here, 3 favour the first group and 6 the second.
+    effect = effect_sizes.rank_biserial(np.array([1.0, 3.0, 5.0]), np.array([2.0, 4.0, 6.0]))
+    assert effect.estimate == pytest.approx(3 / 9 - 6 / 9)
+
+
+def test_the_rank_biserial_interval_is_brunner_and_munzel_s_moved_onto_its_scale() -> None:
+    from statsmodels.stats.nonparametric import rank_compare_2indep
+
+    rng = np.random.default_rng(6)
+    first, second = rng.exponential(2.0, 60), rng.exponential(1.0, 80)
+    effect = effect_sizes.rank_biserial(first, second)
+    low, high = rank_compare_2indep(first, second).conf_int()
+    assert effect.interval == pytest.approx((2 * low - 1, 2 * high - 1))
+    assert effect.interval_method == "Brunner-Munzel interval"
+
+
+def test_mood_s_median_cramers_v_reads_the_table_above_and_below_the_grand_median() -> None:
+    # The grand median of 1 to 8 is 4.5: the first group has 1 value above it and 3 below,
+    # the second 3 and 1. Chi-square of that table is 2, so V = sqrt(2 / 8) = 0.5.
+    effect = effect_sizes.moods_median_cramers_v(
+        [np.array([1.0, 2.0, 3.0, 7.0]), np.array([4.0, 5.0, 6.0, 8.0])], seed=1)
+    assert effect.estimate == pytest.approx(0.5)
+    assert effect.measure == "Cramer's V (Mood's median)"
+
+
+def test_groups_split_wholly_by_the_grand_median_give_a_cramers_v_of_one() -> None:
+    effect = effect_sizes.moods_median_cramers_v(
+        [np.array([1.0, 2.0, 3.0, 4.0]), np.array([5.0, 6.0, 7.0, 8.0])], seed=1)
+    assert effect.estimate == pytest.approx(1.0)
+
+
+def test_the_difference_in_medians_takes_the_bootstrap_interval() -> None:
+    first = np.array([1.0, 2.0, 3.0, 4.0, 100.0])
+    second = np.array([0.0, 1.0, 1.5, 2.0, 2.5, 50.0])
+    effect = effect_sizes.median_difference(first, second, seed=3)
+    assert effect.estimate == pytest.approx(3.0 - 1.75)
+    assert effect.interval_method.startswith("percentile bootstrap, 2,000 resamples, seed 3")
+    assert effect.standardized is False
+
+
+def test_the_risk_difference_matches_newcombe_s_worked_example() -> None:
+    # Newcombe (1998), example (a): 56 of 70 against 48 of 80, a difference of 0.2, with his
+    # hybrid score interval (method 10) of 0.0524 to 0.3339.
+    first = np.array([True] * 56 + [False] * 14)
+    second = np.array([True] * 48 + [False] * 32)
+    effect = effect_sizes.risk_difference(first, second)
+    assert effect.estimate == pytest.approx(0.2)
+    assert effect.interval == pytest.approx((0.0524, 0.3339), abs=1e-4)
+    assert effect.interval_method == "Newcombe's hybrid score interval"
+
+
+def test_the_odds_ratio_matches_fisher_s_tea_tasting_table() -> None:
+    # Fisher's lady tasting tea, as R's fisher.test gives it: the conditional maximum
+    # likelihood odds ratio is 6.408309.
+    first = np.array([True, True, True, False])
+    second = np.array([True, False, False, False])
+    effect = effect_sizes.odds_ratio(first, second)
+    assert effect.estimate == pytest.approx(6.408309, abs=1e-4)
+    assert effect.interval[0] < 1 < effect.interval[1]
+    assert effect.interval_method == "exact conditional interval"
+
+
+def test_a_yes_no_group_that_isn_t_yes_or_no_is_refused() -> None:
+    with pytest.raises(Refused, match="yes or no"):
+        effect_sizes.risk_difference(np.array([0.0, 1.0, 2.0]), np.array([True, False]))
+
+
+def test_the_percentile_contrast_moves_the_slope_across_the_middle_half() -> None:
+    # A slope of 1.5 dollars a unit, interval 1.0 to 2.0, over a Predictor whose 25th and
+    # 75th percentiles are 10 and 30 units: 30 dollars, 20 to 40.
+    effect = effect_sizes.percentile_contrast((10.0, 30.0), 1.5, (1.0, 2.0), n=500)
+    assert (effect.estimate, effect.interval, effect.n) == (30.0, (20.0, 40.0), 500)
+    assert effect.measure == "change from the Predictor's 25th to its 75th percentile"
+
+
+def test_a_falling_slope_keeps_its_interval_in_order() -> None:
+    effect = effect_sizes.percentile_contrast((10.0, 30.0), -1.5, (-2.0, -1.0), n=500)
+    assert effect.interval == (-40.0, -20.0)
+
+
+def test_percentiles_out_of_order_are_refused() -> None:
+    with pytest.raises(Refused, match="25th"):
+        effect_sizes.percentile_contrast((30.0, 10.0), 1.5, (1.0, 2.0), n=500)
+
+
+def test_mood_s_median_cramers_v_reads_scipy_s_own_table() -> None:
+    from scipy.stats.contingency import association
+
+    groups = _three_normal_groups(25, seed=7)
+    effect = effect_sizes.moods_median_cramers_v(groups, seed=1)
+    assert effect.estimate == pytest.approx(
+        association(stats.median_test(*groups).table, method="cramer"))
+
+
+def test_groups_each_of_one_repeated_value_still_have_an_epsilon_squared() -> None:
+    # Ranks need no spread within groups: 1, 1, 1 against 2, 2, 2 are wholly apart.
+    effect = effect_sizes.epsilon_squared([np.full(3, 1.0), np.full(3, 2.0)], seed=1)
+    assert 0.0 < effect.estimate <= 1.0
+
+
+def test_groups_all_of_one_value_are_refused_by_the_rank_measures() -> None:
+    with pytest.raises(Refused, match="can't differ"):
+        effect_sizes.epsilon_squared([np.full(3, 1.0), np.full(4, 1.0)], seed=1)
+
+
+def test_groups_that_don_t_overlap_have_a_rank_biserial_of_minus_one_and_no_interval() -> None:
+    effect = effect_sizes.rank_biserial(np.arange(1.0, 11.0), np.arange(11.0, 21.0))
+    assert effect.estimate == -1.0
+    assert np.isnan(effect.interval[0]) and np.isnan(effect.interval[1])
+
+
+def test_the_rank_biserial_interval_stays_within_minus_one_to_one() -> None:
+    # Brunner and Munzel's interval runs below 0 here (-0.03 to 0.07 for the probability).
+    first = np.array([1.0, 2, 3, 4, 5, 6, 7, 8, 9, 12])
+    second = np.array([10.0, 11, 13, 14, 15, 16, 17, 18, 19, 20])
+    effect = effect_sizes.rank_biserial(first, second)
+    assert effect.interval[0] == -1.0 and effect.estimate < effect.interval[1] < 1.0
