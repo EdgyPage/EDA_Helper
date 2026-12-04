@@ -1,6 +1,829 @@
-"""Each Node's effect on the final Target: one total-effect model per Node and exposure under
-its adjustment set, Units that never reach the end, keyless Nodes, and the E-value and
-robustness value.
+"""Each Node's effect on the final Target: one total-effect model per Node and exposure, each
+holding fixed its own adjustment set from the drawn Causal graph, never one big model whose
+every coefficient is read as an effect (v1-22).
 
-Written by build ticket 30 (each Node's effect); until then a stub.
+For each Target, each Causal graph of the run's list, each Node and each of its `exposures`
+(the columns whose effect is estimated, one at a time), for every Unit and then each named
+Segment:
+
+- **The adjustment set** is the one `graph.adjustment_set` reads from the graph: the O-set
+  (the set of Nodes to hold fixed that gives the narrowest interval; see the guide's
+  adjustment sets entry), or the measured Nodes standing in for it, and a minimal set as a
+  cross-check. Where a Node that can't be measured leaves no valid set, the effect isn't
+  estimated, and the reason says why.
+- **The model.** A numeric Target gets least squares (OLS), a yes/no Target a Logit, each
+  streamed over every row by `streamed_fits`, with standard errors that allow the spread of
+  the misses to change from row to row (HC3 for OLS, HC0 for the Logit). Where the exposure's
+  Node, or a Node held fixed, has no Unit key, every Unit passing on one day shares its
+  values, so the standard errors are clustered by day, with the t distribution on the days
+  less one, and fewer than 30 days are warned about (Cameron and Miller 2015).
+- **The contrast.** A numeric exposure moves from its 25th to its 75th percentile among the
+  rows the every-Unit model used; a yes/no exposure from no to yes. Each Segment's estimate
+  uses the every-Unit contrast, so the Segments compare over one span.
+- **The estimate is standardized** (the g-formula): the model's prediction for every row with
+  the exposure set to the contrast's high end, less the same with it at the low end, the mean
+  taken over the rows. For OLS, which holds no product of terms, that is the slope times the
+  contrast, in the Target's units. For the Logit it is the change in the share of Units with
+  the Target yes, in percentage points, its interval by the delta method from the model's
+  covariance; the ratio of the two shares is given too.
+- **Sensitivity.** For a yes/no Target, the E-value (VanderWeele and Ding 2017) of that ratio
+  and of its interval's end nearer 1; for a numeric one, the robustness value (Cinelli and
+  Hazlett 2020) of the exposure's plain t-statistic, as its authors define it.
+  `SENSITIVITY_FORMULAS_CHECKED` stays False, and each sentence says so, until the formulas are
+  checked against their papers.
+- **Multiplicity.** Each Target's effects, under every graph, for every Unit and each named
+  Segment, are one family, their p-values adjusted together by Benjamini-Hochberg.
+- **The words.** Each claim is one sentence inside "If the drawn graph is right and complete,
+  …"; a keyless Node's reads "for Units passing on days with …", since such an estimate says
+  what goes with the days, not with any one Unit. The sentences this module writes after it
+  (the p-values, the sensitivity, the share of Units that never reached the end, the warnings)
+  use no causal word; the adjustment set's notes after them are `graph.py`'s. No effect is
+  split into direct and indirect parts.
+
+"Cluster" here is the statistical sense, as in `streamed_fits`: the rows of one day.
+
+Written by build ticket 30 (each Node's effect).
 """
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+from scipy import special, stats
+
+from .cache import exact_quantiles
+from .charts_distributions import MINUS, number_text
+from .effect_sizes import percentile_contrast
+from .graph import (
+    AdjustmentSet,
+    CausalGraph,
+    Node,
+    adjustment_set,
+    check_causal_graph,
+    node_named,
+)
+from .intervals import benjamini_hochberg_adjusted
+from .refusals import Refused, refuse
+
+# StreamedFit holds no covariance, and the Logit's standardized change needs one, so it is
+# worked out by streamed_fits' own last-pass sums and sandwich, as glm_fit works its standard
+# errors (ticket 30's Comments ask for a public covariance, which would let these go).
+from .streamed_fits import (
+    StreamedFit,
+    _chunk_rows_of,
+    _chunks_of,
+    _cluster_middle_of,
+    _final_sums_of,
+    _sandwich_of,
+    glm_fit,
+    ols_fit,
+)
+from .units import REACHED_THE_END
+from .wording import _joined_as_list, graph_conditional_sentence
+
+# The percentiles a numeric exposure moves between (v1-21 Accept B), and how a claim names them.
+CONTRAST_PERCENTILES = [0.25, 0.75]
+PERCENTILES_TEXT = "its 25th to 75th percentile"
+# Below this many days, standard errors clustered by day run too small (v1-21 Accept B;
+# Cameron and Miller 2015).
+FEWEST_DAYS = 30
+# Whether the E-value's and the robustness value's formulas are checked against their papers
+# (v1-21 Accept B; ticket 53). Until they are, every sensitivity sentence says not yet.
+SENSITIVITY_FORMULAS_CHECKED = False
+# The Segment name of an effect on every Unit, before any named Segment.
+EVERY_UNIT = "every Unit"
+# The two models, and the sensitivity measure each carries.
+OLS = "OLS"
+LOGIT = "Logit"
+E_VALUE = "E-value"
+ROBUSTNESS_VALUE = "robustness value"
+# The units a yes/no Target's change is given in.
+YES_NO_UNITS = "percentage points"
+# The interval every effect gives.
+INTERVAL_LEVEL = 0.95
+# The Logit's dispersion, which streamed_fits' last pass takes: 1 for a yes/no Target.
+LOGIT_DISPERSION = 1.0
+
+
+@dataclass(kw_only=True)
+class NodeEffect:
+    """One exposure's effect on one Target under one Causal graph, for every Unit or one named
+    Segment.
+
+    - `graph` (its version), `node`, `exposure`, `target`, and `segment` (EVERY_UNIT or the
+      Segment's name);
+    - `model`: OLS or LOGIT, "" where not estimated;
+    - `contrast` in words ("from 8 to 14, its 25th to 75th percentile", or "yes rather than
+      no") and `contrast_values`, its low and high ends;
+    - `estimate` and its 95% `interval`: the Target's change across the contrast, in its own
+      units, or in `units` (YES_NO_UNITS) for a yes/no Target; NaN where not estimated;
+    - for a yes/no Target, `risk_ratio`, the share of yes at the contrast's high end over the
+      share at its low end, and its 95% `risk_ratio_interval`; NaN otherwise;
+    - `p_value`, and `adjusted_p_value` after Benjamini-Hochberg across the Target's family;
+    - `standard_error_kind` ("HC3", "HC0" or "clustered") and `days`, the days clustered on,
+      or None;
+    - `n`, the Units the model used, and `rows_left_out`, the Units of the table (or Segment)
+      it couldn't use, missing the Target (such as those that never reached the end) or
+      another value it needs;
+    - `adjustment` and `minimal_adjustment`, the columns held fixed, and the minimal set's
+      `minimal_estimate` and `minimal_interval`, on the same Units;
+    - `sensitivity_measure` (E_VALUE or ROBUSTNESS_VALUE), `sensitivity` for the estimate, and
+      `interval_sensitivity` for its interval: the E-value of the ratio's interval end nearer
+      1, or the robustness value for the plain interval to reach zero;
+    - `claim`, the one sentence inside "If the drawn graph is right and complete, …", and
+      `sentences`, the ones a Report shows after it; both empty where not estimated;
+    - `why_not_estimated`: "" or the plain sentences saying why.
+    """
+
+    graph: str
+    node: str
+    exposure: str
+    target: str
+    segment: str
+    model: str = ""
+    contrast: str = ""
+    contrast_values: tuple[float, float] = (math.nan, math.nan)
+    estimate: float = math.nan
+    interval: tuple[float, float] = (math.nan, math.nan)
+    units: str = ""
+    risk_ratio: float = math.nan
+    risk_ratio_interval: tuple[float, float] = (math.nan, math.nan)
+    p_value: float = math.nan
+    adjusted_p_value: float = math.nan
+    standard_error_kind: str = ""
+    days: int | None = None
+    n: int = 0
+    rows_left_out: int = 0
+    adjustment: list[str] = field(default_factory=list)
+    minimal_adjustment: list[str] = field(default_factory=list)
+    minimal_estimate: float = math.nan
+    minimal_interval: tuple[float, float] = (math.nan, math.nan)
+    sensitivity_measure: str = ""
+    sensitivity: float = math.nan
+    interval_sensitivity: float = math.nan
+    claim: str = ""
+    sentences: list[str] = field(default_factory=list)
+    why_not_estimated: str = ""
+
+
+@dataclass(kw_only=True)
+class _Model:
+    """One model's columns, on its complete rows only: the Target, the Predictors (the
+    exposure first, then each column held fixed, a category as integer codes into its
+    `levels`), each row's day for clustered standard errors or None, and the contrast.
+    `complete` marks, over the table's rows, the ones the model holds."""
+
+    target: np.ndarray
+    predictors: dict[str, np.ndarray]
+    levels: dict[str, list[str]]
+    days: np.ndarray | None
+    exposure: str
+    contrast: tuple[float, float]
+    is_yes_no_exposure: bool
+    complete: np.ndarray
+
+
+@dataclass(kw_only=True)
+class _Estimate:
+    """What one fit gives an effect: the estimate and its interval in the Target's units (or
+    percentage points), the ratio of shares and its interval for a Logit (else NaN), the
+    p-value, the rows used, the days and the standard errors' kind, and the sensitivity of
+    the estimate and of its interval."""
+
+    estimate: float
+    interval: tuple[float, float]
+    risk_ratio: float
+    risk_ratio_interval: tuple[float, float]
+    p_value: float
+    rows_used: int
+    days: int | None
+    standard_error_kind: str
+    sensitivity: float
+    interval_sensitivity: float
+
+
+# --- Every effect of a run --------------------------------------------------------------------
+
+def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: list[str],
+                    day_columns: dict[str, str], dropped_out_share: float,
+                    segments: dict[str, np.ndarray]) -> list[NodeEffect]:
+    """Every exposure's effect on each of `targets` under each of `graphs`, for every Unit and
+    then each named Segment, in that order: Target, graph, Node, exposure, Segment.
+
+    - `table` has one row per Unit (as `units.unit_table_of` makes it), with a column named
+      as each graph names it for every column a model needs. A yes/no column is true/false
+      or 0/1; any other column that isn't a number is read as a category.
+    - `day_columns` maps the name of each Node with no Unit key to the column of the day each
+      Unit took that Node's values on (as `UnitTable.day_columns` names them); {} for none.
+    - `dropped_out_share` is the share of the run's Units that never reached the end
+      (`UnitTable.dropped_out_share`), which every estimate on another Target leaves out.
+    - `segments` maps each named Segment to its rows, a yes/no mask over the table's rows; {}
+      for none.
+
+    For example, `node_effects_of(unit_table.table, [graph], targets=["delivery days"],
+    day_columns={"staffing": "staffing: day read for pick"}, dropped_out_share=0.04,
+    segments={"north": (unit_table.table["site"] == "north").to_numpy()})`.
+
+    An effect that can't be estimated (a Node that can't be measured blocks it, a category
+    exposure, too few rows) is kept, its estimate NaN and its `why_not_estimated` saying why.
+    Each Target's estimated effects are one family, adjusted by Benjamini-Hochberg."""
+    _check_segments(table, segments)
+    effects = []
+    for target in targets:
+        is_yes_no_target = _is_yes_no(_numbers_of(table, target, "Target"))
+        family = []
+        for graph in graphs:
+            check_causal_graph(graph)
+            for node in graph.nodes:
+                for exposure in node.exposures:
+                    family += _exposure_effects_of(
+                        table, graph, node, exposure, target=target,
+                        is_yes_no_target=is_yes_no_target, day_columns=day_columns,
+                        dropped_out_share=dropped_out_share, segments=segments)
+        _adjust_p_values(family)
+        effects += family
+    return effects
+
+
+def _check_segments(table: pd.DataFrame, segments: dict[str, np.ndarray]) -> None:
+    """Refuse a Segment whose mask doesn't have one value per row of the table."""
+    for name, rows in segments.items():
+        if len(rows) != len(table):
+            refuse(f'The Segment "{name}" marks {len(rows):,} rows, but the Unit table has '
+                   f"{len(table):,}, so its rows don't line up. Give one yes/no value per "
+                   "Unit.")
+
+
+def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, exposure: str, *,
+                         target: str, is_yes_no_target: bool, day_columns: dict[str, str],
+                         dropped_out_share: float,
+                         segments: dict[str, np.ndarray]) -> list[NodeEffect]:
+    """One exposure's effects on `target` under `graph`: for every Unit, then each Segment
+    over the every-Unit contrast."""
+    parts = [(EVERY_UNIT, table)] + [(name, table[np.asarray(rows, dtype=bool)])
+                                     for name, rows in segments.items()]
+    try:
+        adjustment = adjustment_set(graph, node.name, exposure)
+    except Refused as refusal:
+        return [_not_estimated(graph, node, exposure, target, name, str(refusal))
+                for name, _ in parts]
+    if adjustment.why_not_estimable is not None:
+        return [_not_estimated(graph, node, exposure, target, name,
+                               adjustment.why_not_estimable) for name, _ in parts]
+    day_column = _day_column_of(graph, adjustment, day_columns)
+    effects = []
+    contrast = None
+    for name, rows in parts:
+        try:
+            effect = _node_effect_of(rows, adjustment, graph=graph.version, target=target,
+                                     is_yes_no_target=is_yes_no_target, day_column=day_column,
+                                     dropped_out_share=dropped_out_share, segment=name,
+                                     contrast=contrast)
+        except Refused as refusal:
+            effect = _not_estimated(graph, node, exposure, target, name, str(refusal))
+        if name == EVERY_UNIT and effect.why_not_estimated == "":
+            contrast = effect.contrast_values
+        effects.append(effect)
+    return effects
+
+
+def _day_column_of(graph: CausalGraph, adjustment: AdjustmentSet,
+                   day_columns: dict[str, str]) -> str | None:
+    """The day column to cluster standard errors on: that of the exposure's Node where it has
+    no Unit key, else of the first Node held fixed that has none; None where every Node the
+    model holds carries the Unit key. Refuses a keyless Node with no day column named."""
+    for name in [adjustment.exposure_node, *adjustment.nodes]:
+        node = node_named(graph, name)
+        is_keyless = all(dataset.unit_key is None for dataset in node.datasets)
+        if node.datasets and is_keyless:
+            if name not in day_columns:
+                refuse(f'"{name}" has no Unit key, so every Unit passing on one day shares its '
+                       "values, and a model holding it needs standard errors clustered by "
+                       f'day. Give day_columns a key "{name}" naming the column of the day '
+                       f'each Unit took "{name}"\'s values on.')
+            return day_columns[name]
+    return None
+
+
+def _not_estimated(graph: CausalGraph, node: Node, exposure: str, target: str, segment: str,
+                   why: str) -> NodeEffect:
+    """An effect that couldn't be estimated, and why."""
+    return NodeEffect(graph=graph.version, node=node.name, exposure=exposure, target=target,
+                      segment=segment, why_not_estimated=why)
+
+
+def _adjust_p_values(family: list[NodeEffect]) -> None:
+    """Set each estimated effect's adjusted p-value by Benjamini-Hochberg across `family`, and
+    say both p-values first among its sentences; an effect not estimated keeps NaN, and
+    counts in no family."""
+    estimated = [effect for effect in family if not math.isnan(effect.p_value)]
+    adjusted = benjamini_hochberg_adjusted([effect.p_value for effect in estimated])
+    for effect, adjusted_p_value in zip(estimated, adjusted, strict=True):
+        effect.adjusted_p_value = adjusted_p_value
+        effect.sentences.insert(0, _p_value_sentence(effect, len(estimated)))
+
+
+def _p_value_sentence(effect: NodeEffect, family_size: int) -> str:
+    """The effect's p-value, and its value once adjusted across its Target's family."""
+    if family_size == 1:
+        return (f"p = {number_text(effect.p_value)}; it is the run's only estimate on "
+                f"{effect.target}, so adjusting for many estimates leaves it as it is.")
+    return (f"p = {number_text(effect.p_value)}, or {number_text(effect.adjusted_p_value)} "
+            f"once adjusted across the run's {family_size:,} estimates on {effect.target} "
+            "(Benjamini-Hochberg).")
+
+
+# --- One effect -------------------------------------------------------------------------------
+
+def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: str,
+                    target: str, is_yes_no_target: bool, day_column: str | None,
+                    dropped_out_share: float, segment: str,
+                    contrast: tuple[float, float] | None) -> NodeEffect:
+    """One exposure's effect on `target`, on the rows of `table`, holding fixed its
+    `adjustment` set and, as a cross-check on the same rows, its minimal set. `contrast` is
+    the every-Unit contrast, or None to find it here."""
+    exposure = adjustment.exposure_column
+    model = _model_of(table, target, exposure, adjustment.columns, day_column, contrast)
+    found = _estimate_of(model, is_yes_no_target)
+    minimal = found
+    if adjustment.minimal_columns != adjustment.columns:
+        minimal_model = _model_of(table[model.complete], target, exposure,
+                                  adjustment.minimal_columns, day_column, model.contrast)
+        minimal = _estimate_of(minimal_model, is_yes_no_target)
+    effect = NodeEffect(
+        graph=graph, node=adjustment.exposure_node, exposure=exposure, target=target,
+        segment=segment, model=OLS, contrast=_contrast_text(model),
+        contrast_values=model.contrast, estimate=found.estimate, interval=found.interval,
+        risk_ratio=found.risk_ratio, risk_ratio_interval=found.risk_ratio_interval,
+        p_value=found.p_value, standard_error_kind=found.standard_error_kind, days=found.days,
+        n=found.rows_used, rows_left_out=len(table) - found.rows_used,
+        adjustment=list(adjustment.columns),
+        minimal_adjustment=list(adjustment.minimal_columns),
+        minimal_estimate=minimal.estimate, minimal_interval=minimal.interval,
+        sensitivity_measure=ROBUSTNESS_VALUE, sensitivity=found.sensitivity,
+        interval_sensitivity=found.interval_sensitivity)
+    if is_yes_no_target:
+        effect.model = LOGIT
+        effect.units = YES_NO_UNITS
+        effect.sensitivity_measure = E_VALUE
+    effect.claim = _claim_of(effect, model, is_keyless=day_column is not None)
+    effect.sentences = (_sensitivity_sentences(effect) + _warning_sentences(effect)
+                        + _dropped_out_sentences(target, dropped_out_share) + adjustment.notes)
+    return effect
+
+
+def _model_of(table: pd.DataFrame, target: str, exposure: str, held_fixed: list[str],
+              day_column: str | None, contrast: tuple[float, float] | None) -> _Model:
+    """The model's columns on its complete rows, and the exposure's contrast: `contrast`, or,
+    where None, the one found among those rows."""
+    target_values = _numbers_of(table, target, "Target")
+    predictors = {exposure: _numbers_of(table, exposure, "column to estimate")}
+    levels = {}
+    for column in held_fixed:
+        values, column_levels = _column_of(table, column)
+        predictors[column] = values
+        if column_levels is not None:
+            levels[column] = column_levels
+    complete = ~np.isnan(target_values)
+    for values in predictors.values():
+        complete &= _is_present(values)
+    days = None
+    if day_column is not None:
+        days = pd.factorize(_column_named(table, day_column))[0]
+        complete &= days >= 0
+        days = days[complete]
+    exposure_values = predictors[exposure][complete]
+    is_yes_no_exposure = _is_yes_no(exposure_values)
+    if contrast is None:
+        contrast = _contrast_of(exposure, exposure_values, is_yes_no_exposure)
+    return _Model(target=target_values[complete],
+                  predictors={name: values[complete] for name, values in predictors.items()},
+                  levels=levels, days=days, exposure=exposure, contrast=contrast,
+                  is_yes_no_exposure=is_yes_no_exposure, complete=complete)
+
+
+def _column_named(table: pd.DataFrame, column: str) -> pd.Series:
+    """The Unit table's column `column`; refuses where the table has none."""
+    if column not in table.columns:
+        refuse(f'The Unit table has no column "{column}", which the model needs. Name each '
+               "column of the table as the Causal graph names it.")
+    return table[column]
+
+
+def _numbers_of(table: pd.DataFrame, column: str, role: str) -> np.ndarray:
+    """A numeric or yes/no column as numbers, missing as NaN; refuses a category, which as
+    the Target or the column to estimate has no single change to estimate."""
+    values, levels = _column_of(table, column)
+    if levels is not None:
+        refuse(f'"{column}", the {role}, is a category (its values are neither numbers nor '
+               "true/false), so it has no single change to estimate. Add to the Unit table a "
+               "yes/no column (true/false or 0/1) for each of its levels, list each among the "
+               "Node's exposures in the next version of the graph, and each is estimated "
+               "against every other level together.")
+    return values
+
+
+def _column_of(table: pd.DataFrame, column: str) -> tuple[np.ndarray, list[str] | None]:
+    """A column as a fit reads it: a number or yes/no as float64 with NaN for missing, and no
+    levels; any other as integer codes into its levels, -1 for missing, and the levels."""
+    series = _column_named(table, column)
+    if pd.api.types.is_datetime64_any_dtype(series):
+        refuse(f'"{column}" holds dates, which a model can\'t use as they are. Offer a number '
+               "made from them instead, such as days since the first date.")
+    if pd.api.types.is_bool_dtype(series) or pd.api.types.is_numeric_dtype(series):
+        return series.to_numpy(dtype="float64", na_value=np.nan), None
+    categories = pd.Categorical(series)
+    return (categories.codes.astype(np.int64),
+            [str(level) for level in categories.categories])
+
+
+def _is_present(values: np.ndarray) -> np.ndarray:
+    """Which of `values` are present: not NaN in numbers, not -1 in a category's codes."""
+    if values.dtype.kind == "f":
+        return ~np.isnan(values)
+    return values >= 0
+
+
+def _is_yes_no(values: np.ndarray) -> bool:
+    """Whether every present value is 0 or 1, and at least one is present."""
+    present = values[~np.isnan(values)]
+    return present.size > 0 and bool(np.isin(present, (0.0, 1.0)).all())
+
+
+def _contrast_of(exposure: str, values: np.ndarray,
+                 is_yes_no_exposure: bool) -> tuple[float, float]:
+    """The exposure's contrast: no to yes, or its 25th to its 75th percentile; refused where
+    those percentiles are equal, since then the contrast spans nothing."""
+    if is_yes_no_exposure:
+        return (0.0, 1.0)
+    low, high = exact_quantiles(values, CONTRAST_PERCENTILES)
+    if not high > low:
+        refuse(f"{exposure}'s 25th and 75th percentiles are both {number_text(low)}, so the "
+               "middle half of its values doesn't move, and no change across it can be "
+               f"estimated. Offer a yes/no column instead, such as whether {exposure} is "
+               f"above {number_text(low)}.")
+    return (low, high)
+
+
+def _contrast_text(model: _Model) -> str:
+    """The contrast in words, for the effects table."""
+    if model.is_yes_no_exposure:
+        return "yes rather than no"
+    low, high = model.contrast
+    return f"from {number_text(low)} to {number_text(high)}, {PERCENTILES_TEXT}"
+
+
+# --- The fits ---------------------------------------------------------------------------------
+
+def _estimate_of(model: _Model, is_yes_no_target: bool) -> _Estimate:
+    """The effect from an OLS of a numeric Target or a Logit of a yes/no one, with standard
+    errors clustered by day where the model has days, else robust to an uneven spread."""
+    if model.days is not None:
+        kind = "clustered"
+    elif is_yes_no_target:
+        kind = "HC0"
+    else:
+        kind = "HC3"
+    if is_yes_no_target:
+        return _logit_estimate_of(model, kind)
+    return _ols_estimate_of(model, kind)
+
+
+def _ols_estimate_of(model: _Model, kind: str) -> _Estimate:
+    """The OLS slope across the contrast: in a model with no product of terms, the
+    standardized change is the slope times the contrast's span. The robustness value reads
+    the plain fit's t-statistic, as Cinelli and Hazlett define it."""
+    fit = ols_fit(model.target, model.predictors, standard_errors=kind, levels=model.levels,
+                  clusters=model.days)
+    plain = ols_fit(model.target, model.predictors, standard_errors="classical",
+                    levels=model.levels)
+    term = fit.terms.index(model.exposure)
+    slope = float(fit.coefficients[term])
+    slope_interval = (float(fit.interval_low[term]), float(fit.interval_high[term]))
+    if model.is_yes_no_exposure:
+        estimate, interval = slope, slope_interval
+    else:
+        effect = percentile_contrast(model.contrast, slope, slope_interval, fit.rows_used)
+        estimate, interval = effect.estimate, effect.interval
+    t_statistic = float(plain.statistics[term])
+    return _Estimate(estimate=estimate, interval=interval, risk_ratio=math.nan,
+                     risk_ratio_interval=(math.nan, math.nan),
+                     p_value=float(fit.p_values[term]), rows_used=fit.rows_used,
+                     days=fit.clusters, standard_error_kind=kind,
+                     sensitivity=robustness_value_of(t_statistic, plain.residual_df),
+                     interval_sensitivity=interval_robustness_value_of(t_statistic,
+                                                                       plain.residual_df))
+
+
+def _logit_estimate_of(model: _Model, kind: str) -> _Estimate:
+    """The Logit's standardized change in the share of yes across the contrast, in percentage
+    points, with its delta-method interval and p-value (the t distribution on the days less
+    one where clustered, else the normal), and the ratio of the two shares with its interval
+    and E-value."""
+    fit = glm_fit(LOGIT, model.target, model.predictors, standard_errors=kind,
+                  levels=model.levels, clusters=model.days)
+    covariance = _logit_covariance_of(fit, model)
+    (low_share, high_share), (low_gradient, high_gradient) = _standardized_shares_of(fit, model)
+    if not (0.0 < low_share and 0.0 < high_share):
+        refuse("The model gives a share of yes of 0 at one end of the contrast, so the "
+               "change can't be set as a ratio. Check that the Target has both yes and no "
+               "among these Units.")
+    distribution = stats.norm
+    if fit.t_df is not None:
+        distribution = stats.t(fit.t_df)
+    reach = distribution.ppf(0.5 + INTERVAL_LEVEL / 2)
+    difference = high_share - low_share
+    gradient = high_gradient - low_gradient
+    standard_error = math.sqrt(gradient @ covariance @ gradient)
+    log_ratio = math.log(high_share / low_share)
+    ratio_gradient = high_gradient / high_share - low_gradient / low_share
+    ratio_reach = reach * math.sqrt(ratio_gradient @ covariance @ ratio_gradient)
+    ratio_interval = (math.exp(log_ratio - ratio_reach), math.exp(log_ratio + ratio_reach))
+    return _Estimate(
+        estimate=100.0 * difference,
+        interval=(100.0 * (difference - reach * standard_error),
+                  100.0 * (difference + reach * standard_error)),
+        risk_ratio=math.exp(log_ratio), risk_ratio_interval=ratio_interval,
+        p_value=float(2.0 * distribution.sf(abs(difference / standard_error))),
+        rows_used=fit.rows_used, days=fit.clusters, standard_error_kind=kind,
+        sensitivity=e_value_of(math.exp(log_ratio)),
+        interval_sensitivity=interval_e_value_of(ratio_interval))
+
+
+def _logit_covariance_of(fit: StreamedFit, model: _Model) -> np.ndarray:
+    """The Logit's coefficient covariance, as `glm_fit` works it for its standard errors: the
+    sandwich of its last pass's sums, HC0 or clustered by day."""
+    rows_per_chunk = _chunk_rows_of(len(fit.terms), None)  # None: the Toolbox picks it
+    sums = _final_sums_of(LOGIT, model.target, model.predictors, model.levels, model.days,
+                          rows_per_chunk, fit.coefficients, LOGIT_DISPERSION)
+    bread = np.linalg.inv(sums.observed_information)
+    if model.days is None:
+        return _sandwich_of(bread, sums.middle, None, sums.rows_used, len(fit.terms))
+    return _sandwich_of(bread, _cluster_middle_of(sums.cluster_sums), len(sums.cluster_sums),
+                        sums.rows_used, len(fit.terms))
+
+
+def _standardized_shares_of(fit: StreamedFit, model: _Model
+                            ) -> tuple[tuple[float, float], tuple[np.ndarray, np.ndarray]]:
+    """The share of yes the Logit predicts over every row with the exposure set to the
+    contrast's low end, then its high end, and each share's gradient in the coefficients
+    (the mean of p(1 - p) times the row's terms), in one pass over the rows."""
+    term = fit.terms.index(model.exposure)
+    rows_per_chunk = _chunk_rows_of(len(fit.terms), None)  # None: the Toolbox picks it
+    share_sums = np.zeros(2)
+    gradient_sums = np.zeros((2, len(fit.terms)))
+    rows = 0
+    # The days don't change a prediction, so the chunks are read without them.
+    for chunk in _chunks_of(model.target, model.predictors, model.levels, None, rows_per_chunk):
+        for end, value in enumerate(model.contrast):
+            design = chunk.design.copy()
+            design[:, term] = value
+            chances = special.expit(design @ fit.coefficients)
+            share_sums[end] += chances.sum()
+            gradient_sums[end] += (chances * (1.0 - chances)) @ design
+        rows += len(chunk.target)
+    shares = share_sums / rows
+    gradients = gradient_sums / rows
+    return (float(shares[0]), float(shares[1])), (gradients[0], gradients[1])
+
+
+# --- The sensitivity measures -----------------------------------------------------------------
+
+def e_value_of(risk_ratio: float) -> float:
+    """The E-value of a risk ratio (VanderWeele and Ding 2017): the risk ratio something
+    unmeasured would need with each of the exposure and the Target, beyond what is held
+    fixed, to explain the estimate away, were it equally strong with both. RR + sqrt(RR (RR -
+    1)), a ratio below 1 inverted first."""
+    if not risk_ratio > 0:
+        refuse(f"An E-value needs a risk ratio above 0, and {risk_ratio} isn't one. Check the "
+               "standardized shares it came from.")
+    ratio = risk_ratio
+    if ratio < 1.0:
+        ratio = 1.0 / risk_ratio
+    return ratio + math.sqrt(ratio * (ratio - 1.0))
+
+
+def interval_e_value_of(interval: tuple[float, float]) -> float:
+    """The E-value of a risk ratio's interval: of its end nearer 1, or 1 where it holds 1,
+    since then nothing unmeasured is needed to bring it there."""
+    low, high = interval
+    if low <= 1.0 <= high:
+        return 1.0
+    if low > 1.0:
+        return e_value_of(low)
+    return e_value_of(high)
+
+
+def robustness_value_of(t_statistic: float, residual_df: int) -> float:
+    """The robustness value (Cinelli and Hazlett 2020): the share of the variation the other
+    columns leave unexplained, in the exposure and in the Target alike, that something
+    unmeasured would have to explain to bring the estimate to zero. From the plain OLS
+    t-statistic and its residual degrees of freedom, with f = |t| / sqrt(df):
+    2 / (1 + sqrt(1 + 4 / f²)), the stable form of (sqrt(f⁴ + 4f²) - f²) / 2."""
+    f = abs(t_statistic) / math.sqrt(residual_df)
+    return _robustness_value_from(f)
+
+
+def interval_robustness_value_of(t_statistic: float, residual_df: int) -> float:
+    """The robustness value for the plain 95% interval to reach zero (Cinelli and Hazlett
+    2020, as their sensemakr package works it): f less the critical f, |t*| / sqrt(df - 1) for
+    t* the t distribution's 97.5th percentile on df - 1; 0 where the interval already holds
+    zero; and, where f is above 1 / f*, the paper's "extreme" robustness value
+    (f² - f*²) / (1 + f²)."""
+    f = abs(t_statistic) / math.sqrt(residual_df)
+    critical = stats.t.ppf(0.5 + INTERVAL_LEVEL / 2, residual_df - 1) / math.sqrt(
+        residual_df - 1)
+    if f <= critical:
+        return 0.0
+    if f > 1.0 / critical:
+        return (f**2 - critical**2) / (1.0 + f**2)
+    return _robustness_value_from(f - critical)
+
+
+def _robustness_value_from(f: float) -> float:
+    """2 / (1 + sqrt(1 + 4 / f²)), and 0 where f is 0."""
+    if f == 0.0:
+        return 0.0
+    return 2.0 / (1.0 + math.sqrt(1.0 + 4.0 / f**2))
+
+
+# --- The words --------------------------------------------------------------------------------
+
+def _claim_of(effect: NodeEffect, model: _Model, *, is_keyless: bool) -> str:
+    """The one sentence inside "If the drawn graph is right and complete, …": how the exposure
+    moves, what is held fixed, and the Target's change with its interval and n."""
+    low, high = model.contrast
+    held_fixed = "nothing"
+    if effect.adjustment:
+        held_fixed = _joined_as_list(effect.adjustment)
+    segment = ""
+    if effect.segment != EVERY_UNIT:
+        segment = f"among Units in the Segment {effect.segment}, "
+    if model.is_yes_no_exposure:
+        moved = f"{effect.exposure} yes rather than no"
+    else:
+        moved = (f"{effect.exposure} at {number_text(high)} rather than {number_text(low)} "
+                 "(its 75th and 25th percentiles)")
+    if is_keyless:
+        claim = (f"{segment}for Units passing on days with {moved}, with {held_fixed} held "
+                 f"fixed, {_target_text(effect)} changes {_figures_text(effect)}")
+    elif model.is_yes_no_exposure:
+        claim = (f"{segment}{effect.exposure} being yes rather than no, with {held_fixed} "
+                 f"held fixed, changes {_target_text(effect)} {_figures_text(effect)}")
+    else:
+        claim = (f"{segment}moving {effect.exposure} from {number_text(low)} to "
+                 f"{number_text(high)} ({PERCENTILES_TEXT}), with {held_fixed} held fixed, "
+                 f"changes {_target_text(effect)} {_figures_text(effect)}")
+    return graph_conditional_sentence(claim)
+
+
+def _target_text(effect: NodeEffect) -> str:
+    """The Target as the claim names it: itself, or for a yes/no Target its share of yes."""
+    if effect.model == LOGIT:
+        return f"the share of Units where {effect.target} is yes"
+    return effect.target
+
+
+def _figures_text(effect: NodeEffect) -> str:
+    """The change and its 95% interval, rounded as finely as the interval's width warrants,
+    and n: "by 0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)", with the days for clustered
+    standard errors."""
+    decimals = _decimals_for(effect.interval[1] - effect.interval[0])
+    amount = _rounded_text(effect.estimate, decimals)
+    if effect.model == LOGIT:
+        amount = f"{amount} percentage points"
+    n_text = f"n = {effect.n:,} Units"
+    if effect.days is not None:
+        n_text += f" on {effect.days:,} days, standard errors clustered by day"
+    return (f"by {amount} (95% CI {_rounded_text(effect.interval[0], decimals)} to "
+            f"{_rounded_text(effect.interval[1], decimals)}; {n_text})")
+
+
+def _decimals_for(width: float) -> int:
+    """The decimal places that give an interval `width` two significant figures."""
+    return max(0, 1 - math.floor(math.log10(width)))
+
+
+def _rounded_text(value: float, decimals: int) -> str:
+    """`value` to `decimals` places, with thousands separators and a true minus sign."""
+    return f"{value:,.{decimals}f}".replace("-", MINUS)
+
+
+def _sensitivity_sentences(effect: NodeEffect) -> list[str]:
+    """What it would take of something unmeasured to bring the estimate to zero, and, until
+    the formulas are checked, that they aren't yet."""
+    beyond = ""
+    if effect.adjustment:
+        beyond = f", beyond {_joined_as_list(effect.adjustment)}"
+    if effect.sensitivity_measure == E_VALUE:
+        sentences = _e_value_sentences(effect, beyond)
+    else:
+        sentences = [
+            f"Something unmeasured that went equally strongly with both would have to explain "
+            f"at least {effect.sensitivity:.1%} of the variation left unexplained in "
+            f"{effect.exposure}, and as much in {effect.target}{beyond}, to bring this "
+            "estimate to zero (its robustness value)."]
+        if effect.days is not None:
+            sentences.append("The robustness value reads the model's plain standard errors, "
+                             "not those clustered by day, so it may look sturdier than the "
+                             "interval shown.")
+    if not SENSITIVITY_FORMULAS_CHECKED:
+        sentences.append(f"The Toolbox's formula for the {effect.sensitivity_measure} is not "
+                         "yet checked against its published source, so read it as a rough "
+                         "guide.")
+    return sentences
+
+
+def _e_value_sentences(effect: NodeEffect, beyond: str) -> list[str]:
+    """The ratio of the two shares with its interval, and the E-values of both."""
+    low, high = effect.risk_ratio_interval
+    beyond_clause = f"{beyond}," if beyond else ""
+    sentences = [
+        f"As a ratio, the share where {effect.target} is yes is "
+        f"{number_text(effect.risk_ratio)} times as large at the contrast's high end as at "
+        f"its low end (95% CI {number_text(low)} to {number_text(high)}).",
+        f"Something unmeasured that went equally strongly with both {effect.exposure} and "
+        f"{effect.target}{beyond_clause} would need a risk ratio of at least "
+        f"{number_text(effect.sensitivity)} with each to explain this estimate away (its "
+        "E-value)."]
+    if effect.interval_sensitivity == 1.0:
+        sentences.append("That ratio's 95% CI already reaches 1, where the two shares are "
+                         "equal.")
+    else:
+        sentences.append(f"For that ratio's 95% CI to reach 1, where the two shares are "
+                         f"equal, a risk ratio of {number_text(effect.interval_sensitivity)} "
+                         "with each would do.")
+    return sentences
+
+
+def _warning_sentences(effect: NodeEffect) -> list[str]:
+    """Too few days behind clustered standard errors, and a minimal set's estimate further
+    from this one than its interval is wide."""
+    sentences = []
+    if effect.days is not None and effect.days < FEWEST_DAYS:
+        sentences.append(f"Only {effect.days} days stand behind this estimate, under the "
+                         f"{FEWEST_DAYS} that standard errors clustered by day need, so its "
+                         "interval may be too narrow.")
+    width = effect.interval[1] - effect.interval[0]
+    if abs(effect.minimal_estimate - effect.estimate) > width:
+        held = "nothing"
+        if effect.minimal_adjustment:
+            held = f"only {_joined_as_list(effect.minimal_adjustment)}"
+        sentences.append(
+            f"Holding fixed {held}, the smallest set the graph allows, gives "
+            f"{number_text(effect.minimal_estimate)} instead on the same Units (95% CI "
+            f"{number_text(effect.minimal_interval[0])} to "
+            f"{number_text(effect.minimal_interval[1])}), further from this estimate than its "
+            "interval is wide: the estimate leans on which columns are held fixed.")
+    return sentences
+
+
+def _dropped_out_sentences(target: str, dropped_out_share: float) -> list[str]:
+    """The share of the run's Units that never reached the end, which an estimate on the
+    Target leaves out (v1-21 Q72); none for "reached the end" itself, which every Unit has."""
+    if target == REACHED_THE_END or dropped_out_share == 0.0:
+        return []
+    return [f"{dropped_out_share:.1%} of the run's Units hadn't reached the end, so they "
+            "aren't in this estimate, which holds for the Units that did."]
+
+
+# --- The table the findings graph draws -------------------------------------------------------
+
+def effects_table_of(effects: list[NodeEffect]) -> pd.DataFrame:
+    """One row per effect, as `charts_findings.effects_chart` reads it (`graph`, `node`,
+    `exposure`, `contrast`, `estimate`, `low`, `high`, `n`, `note`), with `segment`, `target`,
+    the ratio of shares, the p-values, the kind of standard errors and the days clustered
+    on, what was held fixed, the minimal set's estimate and the sensitivity beside them. The
+    graph draws one Segment's rows at a time."""
+    return pd.DataFrame({
+        "graph": [effect.graph for effect in effects],
+        "node": [effect.node for effect in effects],
+        "exposure": [effect.exposure for effect in effects],
+        "segment": [effect.segment for effect in effects],
+        "target": [effect.target for effect in effects],
+        "contrast": [effect.contrast for effect in effects],
+        "estimate": [effect.estimate for effect in effects],
+        "low": [effect.interval[0] for effect in effects],
+        "high": [effect.interval[1] for effect in effects],
+        "units": [effect.units for effect in effects],
+        "risk_ratio": [effect.risk_ratio for effect in effects],
+        "risk_ratio_low": [effect.risk_ratio_interval[0] for effect in effects],
+        "risk_ratio_high": [effect.risk_ratio_interval[1] for effect in effects],
+        "n": [effect.n for effect in effects],
+        "rows_left_out": [effect.rows_left_out for effect in effects],
+        "p_value": [effect.p_value for effect in effects],
+        "adjusted_p_value": [effect.adjusted_p_value for effect in effects],
+        "standard_error_kind": [effect.standard_error_kind for effect in effects],
+        "days": [effect.days for effect in effects],
+        "held_fixed": [", ".join(effect.adjustment) for effect in effects],
+        "minimal_held_fixed": [", ".join(effect.minimal_adjustment) for effect in effects],
+        "minimal_estimate": [effect.minimal_estimate for effect in effects],
+        "minimal_low": [effect.minimal_interval[0] for effect in effects],
+        "minimal_high": [effect.minimal_interval[1] for effect in effects],
+        "sensitivity_measure": [effect.sensitivity_measure for effect in effects],
+        "sensitivity": [effect.sensitivity for effect in effects],
+        "interval_sensitivity": [effect.interval_sensitivity for effect in effects],
+        "note": [effect.why_not_estimated for effect in effects]})

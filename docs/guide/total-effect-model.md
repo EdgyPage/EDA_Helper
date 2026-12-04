@@ -1,0 +1,120 @@
+# The total-effect model: one model per Node's column
+
+Level: Beyond
+Kind: Method
+Runs as: `effects_models.node_effects_of`
+Source checked: no
+
+## What it is
+
+An effects run asks, for each Node of your Causal graph: if this column of the Node moved, how
+much would the Target move with it, counting every route by which the change reaches the
+Target? That is the Node's total effect. The column the run moves is called an exposure; a
+Node may list several, each estimated on its own.
+
+The Toolbox fits one model for each exposure, holding fixed only that exposure's adjustment set
+(the columns the graph says to hold fixed; see the entry on adjustment sets). It uses the
+O-set: of the valid sets, the one expected to give the narrowest interval. It never fits one
+model with every Node in it and reads each coefficient as that Node's estimate: there, each
+coefficient holds fixed the wrong things for it, such as the later Nodes through which part of
+the change travels.
+
+## When the Toolbox runs or proposes it
+
+effects always runs it, in its Node effects step: for each Target, each Causal graph of the
+run's list, each Node and each of its exposures, first on every Unit and then on each Segment
+the Run file names.
+
+- A numeric Target gets least squares (OLS); a yes/no Target gets a Logit. Each reads every
+  row, a few thousand at a time.
+- A numeric exposure moves from its 25th to its 75th percentile over every Unit (see the entry
+  on that contrast), and each Segment's estimate uses the same two values, so the Segments'
+  estimates compare like with like; a yes/no exposure moves from no to yes.
+- The standard errors allow the spread of the misses to change from row to row (HC3 for OLS,
+  HC0 for the Logit). Where the exposure's Node, or a Node held fixed, has no Unit key, such as
+  staffing per day, every Unit passing on one day shares its value, so the standard errors are
+  clustered by day:
+  each day's Units count together, and the interval reads the t distribution on the days less
+  one.
+- Each graph's estimate sits beside the others', so you see how much the answer depends on the
+  drawing. Each Target's estimates, under every graph and in every Segment, are one family,
+  their p-values adjusted together by Benjamini-Hochberg.
+
+## What it assumes, and how the Toolbox checks
+
+- That the drawn graph is right and complete, so the adjustment set closes every back route
+  (see the entry on that clause). Nothing in the data can confirm it. Each estimate carries a
+  measure of how strong something left out would have to be to bring it to zero: the E-value
+  for a yes/no Target, the robustness value for a numeric one.
+- A straight line in each column the model holds (on the log-odds scale for the Logit), with no
+  product of columns. The Toolbox doesn't test this.
+- Rows independent of each other, apart from the days the standard errors are clustered on.
+  With fewer than 30 days, clustered standard errors run too small, and the Report warns.
+- That a set of columns other than the O-set wouldn't give a different answer. The Toolbox
+  fits the model again, on the same Units, with the smallest set the graph allows, and says so
+  where the two estimates lie further apart than the interval is wide.
+- The estimate on the Target uses only the Units that reached the end, where the Target is
+  recorded; the Report states the share that didn't, and "reached the end" is a Target of its
+  own.
+
+Where a Node that can't be measured, such as market conditions, leaves no valid set, the
+estimate isn't made, and the Report says which Node to measure. A category exposure isn't
+estimated either: give a yes/no column for each of its levels.
+
+## Its effect size, and how to read it
+
+The Target's change across the contrast, in the Target's own units, with its 95% interval and
+n, inside the clause every effects claim sits in: "If the drawn graph is right and complete,
+moving pick hours from 4.331 to 6.222 (its 25th to 75th percentile), with distance and site
+held fixed, changes delivery days by 0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)." The figures
+are rounded so the interval's width shows two figures.
+
+For a yes/no Target the change is in the share of Units with the Target yes, in percentage
+points: "changes the share of Units where on time is yes by −21.5 percentage points (95% CI
+−24.9 to −18.1; n = 4,000 Units)". For a Node with no Unit key the claim speaks of days, not
+of any one Unit: "for Units passing on days with staff at 10.62 rather than 8.318 (its 75th
+and 25th percentiles), with nothing held fixed, delivery days changes by −0.41 (95% CI −0.57
+to −0.25; n = 800 Units on 20 days, standard errors clustered by day)". Its p-value, and that
+p-value adjusted across the Target's family, come next.
+
+## What it can't tell you
+
+- Whether the graph is right: the estimate is only as good as the drawing.
+- How the total splits into a part through each later Node. That split needs stronger
+  assumptions than a drawn graph gives, and v1 doesn't make it.
+- What happens beyond the contrast's span, or for one particular Unit; a keyless Node's
+  estimate says what goes with the days, never why one order was late.
+- How the Units that never reached the end would have fared.
+- Which Node matters most: each estimate moves its own column across its own middle half, and
+  a middle half of pick hours and one of distance aren't the same size of change.
+
+## Going further
+
+The estimate is standardized, in the sense of Hernán and Robins' g-formula: the model predicts
+every row twice, once with the exposure set to the contrast's low end and once to its high end,
+the other columns as they are, and the estimate is the mean of the second less the mean of the
+first. For OLS with no product of columns, that is the slope times the contrast's span, and its
+interval the slope's times the same span. For the Logit, the mean predicted share moves in a
+way no single coefficient shows, so the Toolbox works its interval by the delta method: the
+share's change, as a function of the coefficients, is drawn straight near the fit, and its
+variance is read from the coefficients' covariance. The p-value comes from the same standard
+error, and the family's are adjusted by Benjamini-Hochberg.
+
+Clustered standard errors sum each day's Units' contributions before squaring them, so where
+a day's Units move together, a day of a hundred Units counts for less than a hundred
+independent rows, and nearer one when they move entirely together. Their small-sample correction, and t on
+the days less one, follow Cameron and Miller (2015).
+
+## Sources
+
+- Hernán, M. A., & Robins, J. M. (2020). Causal Inference: What If. Chapman & Hall/CRC. Freely
+  readable from the authors' site, hsph.harvard.edu/miguel-hernan/causal-inference-book.
+  Standardization and the g-formula, and why one regression's coefficients aren't each Node's
+  estimate.
+- Cameron, A. C., & Miller, D. L. (2015). A practitioner's guide to cluster-robust inference.
+  Journal of Human Resources, 50(2), 317-372. Freely readable from Cameron's page,
+  cameron.econ.ucdavis.edu. Clustered standard errors, their correction, and too few clusters.
+- Wikipedia, "Clustered standard errors", en.wikipedia.org/wiki/Clustered_standard_errors:
+  what clustering does, and the 30 to 50 clusters practitioners look for.
+- Wikipedia, "Delta method", en.wikipedia.org/wiki/Delta_method: the interval of a smooth
+  function of estimated coefficients.
