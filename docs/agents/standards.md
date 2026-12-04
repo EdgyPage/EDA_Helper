@@ -76,6 +76,7 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | The Unit keys a Clean dataset's prepare run marked | `run_plan.unit_keys_of` (31, 41) |
 | Writing a number on a page | `page.number_text` (45) |
 | An Artifact id's name, from a column's or a dataset's name | `artifacts.id_name_of` (06, 40) |
+| An explore Artifact's id, from its prefix and the names in it | `artifacts.artifact_id_of` (41, 45) |
 | A number as an Artifact's JSON holds it (None where missing or endless) | `artifacts.json_number_of` (16, 41) |
 | Writing a list in words ("a, b and c") | `wording.joined_as_list` (21, 40) |
 | A Node effect's estimate with its interval and n, in words | `effects_models.estimate_text` (30) |
@@ -89,6 +90,12 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | Each row's Unit as a code | `intervals.unit_codes_of` (11, 28) |
 | Unit-resampled intervals of several statistics, every resample at once | `intervals.unit_resampled_intervals_of` (11, 28) |
 | Quantiles in each Unit resample | `intervals.resampled_quantiles_of` (11, 28) |
+| A weighted quantile, such as by the Split's stratum weights | `intervals.weighted_quantiles_of` (11, 27) |
+| Refusing weights a weighted measure can't read | `intervals.check_weights` (11, 27) |
+| A found Segment's note beside its p-value, by the part it is scored on | `segments.found_note_of` (28, 36) |
+| Each week's mean of many rows on an I-MR chart | `suite_control_charts.i_mr_chart_of_means` (19, 41, 42) |
+| A graph a Report draws, as a figure whose files the runner writes into the Data packet | `report.add_figure` (38) |
+| A control chart's rows left out and notes, read back from its table | `report.chart_notes_of` (45, 46) |
 | Whether a column's dtype holds numbers (not True and False) | `suite_transforms.is_number_dtype` (13, 20, 28) |
 | A Segment's rows, found again from its rule | `segments.rows_meeting` (28) |
 | Dates as day numbers (days since 1970-01-01) | `period_search.days_of` (16, 42) |

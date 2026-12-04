@@ -38,7 +38,7 @@ flowchart TD
     s2["2. Run each Raw data source's Cleaning script"]
     s3{"3. Propose each column's type"}
     s4{"4. Propose which values mean missing, a #quot;was missing#quot; column beside a column with gaps, columns to drop, and which columns are constant or identifiers"}
-    s5{"5. Propose transforms, each a new column beside its raw one, without looking at any Target"}
+    s5{"5. Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target"}
     s6{"6. Propose the Split into the Training, Validation and Confirmation parts"}
     s7["7. Export the Clean dataset"]
     s8["8. Write the Report"]
@@ -61,7 +61,7 @@ flowchart TD
 | 2 | Run each Raw data source's Cleaning script | `steps_prepare.cleaning_scripts` | inputs, cleaning_scripts |  |
 | 3 | Propose each column's type | `steps_prepare.type_proposals` | columns | ◆ |
 | 4 | Propose which values mean missing, a "was missing" column beside a column with gaps, columns to drop, and which columns are constant or identifiers | `steps_prepare.column_proposals` | decisions | ◆ |
-| 5 | Propose transforms, each a new column beside its raw one, without looking at any Target | `steps_prepare.transform_proposals` | combinations, decisions | ◆ |
+| 5 | Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target | `steps_prepare.transform_proposals` | combinations, decisions | ◆ |
 | 6 | Propose the Split into the Training, Validation and Confirmation parts | `steps_prepare.split_proposal` | columns, split, decisions | ◆ |
 | 7 | Export the Clean dataset | `steps_prepare.clean_dataset_export` | columns, split, decisions |  |
 | 8 | Write the Report | `report_prepare.prepare_report` | inputs, decisions |  |
@@ -131,10 +131,10 @@ flowchart TD
     m2(["an Objective naming the Target at the last Node"])
     s1{"1. Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs"}
     s2["2. Read the Causal graphs and their datasets, built into one row per Unit"]
-    s3["3. Check each graph against the data: time order, Unit keys, coverage, and the pairs it says are unrelated once others are held fixed"]
+    s3["3. Compare each graph with the data: time order, Unit keys, coverage, and whether the pairs it leaves unjoined are unrelated once others are held fixed"]
     s4["4. Search the data for a graph, proposed as the next Causal graph version for a later run"]
     s5["5. Find what each Node's effect must be adjusted for (its adjustment set), or why it can't be estimated"]
-    s6["6. Fit one model per Node for how it affects the Target in total: directly and through the Nodes after it"]
+    s6["6. If the drawn graph is right, estimate how much each Node changes the Target in total, directly and through the Nodes after it: one model per Node"]
     s7["7. Measure how strong something unmeasured would have to be to explain each estimate away (its E-value or robustness value)"]
     s8["8. Re-check each Node's estimate on the Confirmation part"]
     s9["9. Write the Report"]
@@ -157,10 +157,10 @@ flowchart TD
 |---|---|---|---|---|
 | 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_effects.run_plan_proposal` | objective, inputs, columns | ◆ |
 | 2 | Read the Causal graphs and their datasets, built into one row per Unit | `steps_effects.graphs_and_units` | objective, inputs, effects |  |
-| 3 | Check each graph against the data: time order, Unit keys, coverage, and the pairs it says are unrelated once others are held fixed | `steps_effects.graph_checks` | effects |  |
+| 3 | Compare each graph with the data: time order, Unit keys, coverage, and whether the pairs it leaves unjoined are unrelated once others are held fixed | `steps_effects.graph_checks` | effects |  |
 | 4 | Search the data for a graph, proposed as the next Causal graph version for a later run | `steps_effects.graph_search` | effects |  |
 | 5 | Find what each Node's effect must be adjusted for (its adjustment set), or why it can't be estimated | `steps_effects.adjustment_sets` | objective |  |
-| 6 | Fit one model per Node for how it affects the Target in total: directly and through the Nodes after it | `steps_effects.node_effects` | objective, effects |  |
+| 6 | If the drawn graph is right, estimate how much each Node changes the Target in total, directly and through the Nodes after it: one model per Node | `steps_effects.node_effects` | objective, effects |  |
 | 7 | Measure how strong something unmeasured would have to be to explain each estimate away (its E-value or robustness value) | `steps_effects.robustness` | nothing |  |
 | 8 | Re-check each Node's estimate on the Confirmation part | `steps_effects.confirmation` | objective |  |
 | 9 | Write the Report | `report_effects.effects_report` | objective, inputs, decisions |  |

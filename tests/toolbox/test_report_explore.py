@@ -20,10 +20,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 import report_checks
-from eda_helper import page, report, report_explore, steps_explore, wording, workflows
+from eda_helper import page, report, report_explore, steps_explore, suite_tests, wording
+from eda_helper import workflows
 from eda_helper.records import Decision, StepInputs
 from eda_helper.run_plan import warning_ledger_entries
 from test_steps_explore import (
@@ -61,7 +63,7 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
     """explore's Workflow with its real Report, each StepInputs it is given kept in `kept`,
     for as long as the block runs."""
 
-    def kept_and_written(inputs: StepInputs) -> str:
+    def kept_and_written(inputs: StepInputs) -> report.ReportPage:
         kept.append(inputs)
         return report_explore.explore_report(inputs)
 
@@ -88,7 +90,7 @@ def written_again(example: Written, inputs: StepInputs, name: str) -> Written:
     """The Report written again from `inputs`, beside the example's, so its Citations open
     the same Data packet."""
     report_file = example.report_file.with_name(name)
-    text = report_explore.explore_report(inputs)
+    text = report_explore.explore_report(inputs).text
     report_file.write_text(text, encoding="utf-8")
     return Written(report_file=report_file, text=text, inputs=inputs)
 
@@ -149,10 +151,26 @@ def test_each_target_s_section_has_its_parts_in_order(example: Written) -> None:
         assert keys == [key for key, _ in report_explore.PARTS], target
 
 
-def test_an_artifact_id_is_written_as_the_steps_write_it() -> None:
-    for parts in (("table:segments", "priority", "High", "ols (full)"),
-                  ("table:leads", "order value", ""), ("test", "late", "site", "chi_square")):
-        assert report_explore._artifact_id_of(*parts) == steps_explore._id(*parts)
+def test_every_data_packet_link_names_a_file_beside_the_report(example: Written) -> None:
+    # Citations, each figure's own files and its sources', and each table's file.
+    linked = set(re.findall(r'href="(packet/[^"]+)"', example.text))
+    assert linked
+    assert any(path.endswith(".svg") for path in linked), "the graphs the Report drew"
+    missing = [path for path in sorted(linked)
+               if not (example.report_file.parent / html.unescape(path)).is_file()]
+    assert missing == []
+
+
+def test_a_figure_links_its_own_files_then_the_table_it_was_drawn_from(
+        example: Written) -> None:
+    distributions = part_of(example.text, "order_value", "distributions")
+    figure = re.search(r"<figcaption[^>]*><b>graph:levels-order_value-site</b>.*?"
+                       r"</figcaption>", distributions, re.DOTALL)
+    assert figure is not None
+    files = re.findall(r'href="(packet/[^"]+)"', figure.group(0))
+    assert files == ["packet/graph/levels-order_value-site.svg",
+                     "packet/graph/levels-order_value-site.csv",
+                     "packet/table/levels-order_value.csv"]
 
 
 # --- What explore read, and the Run plan ------------------------------------------------------
@@ -163,6 +181,41 @@ def test_the_summary_names_the_clean_dataset_and_links_each_target(example: Writ
     assert "clean-orders-1" in summary
     for target in TARGETS:
         assert f'href="#{report.target_anchor_of(target)}"' in summary
+
+
+def test_the_summary_counts_the_declared_hypotheses_apart_from_the_scores(
+        example: Written) -> None:
+    summary = shown(section_of(example.text, "summary"))
+    scored = [claim for claim in example.inputs.earlier["confirmation"].claims
+              if claim.primary]
+    assert scored
+    assert ("these answer the Objective: 1 claim on a declared hypothesis and "
+            f"{wording.count_of(len(scored), 'claim')} on the chosen models' scores on the "
+            "Confirmation part. The rest are exploratory.") in summary
+    assert "It was opened once for each Target, the once it is meant for." in summary
+
+
+def test_a_second_opening_of_the_confirmation_part_is_said_everywhere(
+        example: Written) -> None:
+    inputs = copy.deepcopy(example.inputs)
+    (openings,) = [item for item in inputs.earlier[report.RUN_RECORD].artifacts
+                   if item.id == report.OPENINGS_ID]
+    again = openings.data[openings.data["piece"] == "late"]
+    openings.data = pd.concat([openings.data, again], ignore_index=True)
+    written = written_again(example, inputs, "opened-twice.html")
+    later = "a later opening's score may follow choices made after seeing the first"
+    summary = shown(section_of(written.text, "summary"))
+    assert ("was opened 1 time for order_value, 2 times for late and 1 time for priority: "
+            f"{later}") in summary
+    confirmation = shown(part_of(written.text, "late", "confirmation"))
+    assert "The Confirmation part was opened 2 times for late, not the once" in confirmation
+    late_claims = [claim for claim in re.findall(r"On the Confirmation part, [^<]*",
+                                                 section_of(written.text, "summary"))
+                   if " predicts late with " in claim]
+    assert late_claims
+    assert all("opened 2 times for late" in html.unescape(claim) for claim in late_claims)
+    assert "opened once" not in " ".join(late_claims)
+    assert "The Confirmation part was opened once for order_value" in summary
 
 
 def test_the_run_plan_shows_its_proposal_and_decision(example: Written) -> None:
@@ -254,6 +307,28 @@ def test_the_predictors_are_ranked_by_effect_size_each_opening_to_its_claim(
         "a yes/no Target's share is written in percentage points")
 
 
+def test_a_ranked_line_says_where_its_test_and_the_rank_test_disagree(
+        example: Written) -> None:
+    ranked = part_of(example.text, "order_value", "ranked")
+    summaries = [html.unescape(summary)
+                 for summary in re.findall(r"<summary>(.*?)</summary>", ranked)]
+    lines = {re.sub(r":.*", "", line): line for line in summaries}
+    ranking = artifact_of(example.inputs, "table:tests-ranked-order_value").data
+    titles = {test.name: test.title for test in suite_tests.TESTS}
+    disagreeing = ranking[ranking["tests agree"].isin([False])]
+    agreeing = ranking[ranking["tests agree"].isin([True])]
+    assert len(disagreeing) >= 1 and len(agreeing) >= 1
+    for row in disagreeing.to_dict("records"):
+        line = lines[f"{row['rank']}. {row['predictor']}"]
+        assert line.endswith(
+            f"; {titles[row['test']]} and {titles[row['rank test']]} disagree at the 5% level "
+            f"(p = {page.number_text(row['p-value'])} and p = "
+            f"{page.number_text(row['rank test p-value'])})"), line
+    for row in agreeing.to_dict("records"):
+        assert "disagree" not in lines[f"{row['rank']}. {row['predictor']}"]
+    assert "the test and the rank test beside it disagree at the 5% level" in shown(ranked)
+
+
 def test_the_associations_are_drawn_and_collinearity_shows_its_pruning_decision(
         example: Written) -> None:
     assert "graph:associations-order_value" in part_of(example.text, "order_value",
@@ -275,6 +350,15 @@ def test_every_model_s_misses_are_drawn_against_the_baseline_full_and_pruned(
         assert f"<title>{model}" in models
     assert "<title>quantile_p90" not in models
     assert "The pruned models read" in models
+
+
+def test_the_models_say_once_that_their_overall_scores_are_weighted(example: Written) -> None:
+    for target in TARGETS:
+        models = part_of(example.text, target, "models")
+        said = f"<p>{html.escape(steps_explore.WEIGHTS_SENTENCE)}</p>"
+        assert models.count(said) == 1, target
+    scores = artifact_of(example.inputs, "table:model-scores-order_value")
+    assert steps_explore.WEIGHTS_SENTENCE in scores.caption
 
 
 def test_no_model_is_ranked_by_a_mean_alone(example: Written) -> None:
@@ -350,9 +434,13 @@ def test_each_lead_reads_in_ticket_21_s_wording_with_the_share_its_columns_close
 def test_the_confirmation_part_shows_its_openings_scores_and_claims(example: Written) -> None:
     for target in TARGETS:
         confirmation = part_of(example.text, target, "confirmation")
-        assert f"The Confirmation part was opened 1 time for {target}" in confirmation
+        opened = f"The Confirmation part was opened once for {target}"
+        assert opened in confirmation
         assert f"graph:confirmation-scores-{target}" in confirmation
-        assert "On the Confirmation part, opened once" in confirmation
+        claims = re.findall(r"On the Confirmation part, [^<]*", confirmation)
+        assert claims
+        assert all(opened in claim for claim in claims)
+        assert 'href="#guide-skill-against-baseline"' in confirmation
         assert re.search(rf"misses {target}[^<]* on the Confirmation part", confirmation)
         assert not re.search(rf"misses {target}[^<]* on the Validation part", confirmation)
     assert "graph:segments-confirmation-order_value" in part_of(example.text, "order_value",

@@ -16,7 +16,7 @@ sections from these parts and hands them to `report_page`, which writes the whol
   index (`target_sections`). Each claim is repeated in the section whose evidence it rests
   on; each Proposal shows inline, read-only, with its evidence, id and Decision, an open one
   flagged (`proposal_html`); "How this was computed" is collapsed (`how_computed`); a graph is
-  a figure (`figure_html`) and a table an Artifact table (`artifact_table_html`); a model on
+  a figure (`add_figure`) and a table an Artifact table (`artifact_table_html`); a model on
   a mix of transformed and untransformed Predictors says which is which and why
   (`model_predictors_html`); a calendar effect the data can't explain is named plainly
   (`calendar_effect_sentence`).
@@ -45,14 +45,15 @@ import importlib.metadata
 import json
 import platform
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pandas as pd
 
 from . import page
+from .page import number_text
 from .artifacts import packet_path_of
-from .charts_distributions import Chart, number_text
+from .charts_distributions import Chart
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .lineage import decision_in, lineage_of
 from .records import ArtifactData, Claim, Decision, LedgerEntry, LineageEntry, Proposal
@@ -136,6 +137,19 @@ class ReportLinks:
     predictors: list[str]
     step_titles: dict[str, str]
     guide_titles: dict[str, str]
+    # Each graph the Report's parts drew, by its id, kept as `add_figure` shows it, for
+    # `report_page` to hand the runner, which writes each into the Data packet.
+    drawn: dict[str, Chart] = field(default_factory=dict)
+
+
+@dataclass
+class ReportPage:
+    """What a Workflow's Report function returns: the page's HTML, `text`, and each graph
+    it drew from the steps' Artifacts, `charts`, which the runner writes into the Data packet
+    beside it (`artifacts.write_artifact`), so every file a figure links is there."""
+
+    text: str
+    charts: list[Chart]
 
 
 def links_of(inputs: StepInputs, predictors: list[str]) -> ReportLinks:
@@ -413,7 +427,7 @@ def _decision_html(proposal: Proposal, decision: Decision | None) -> str:
         answer += " in bulk, by run.accept_all(),"
     reason = ", with no reason given"
     if decision.reason:
-        reason = f", because {page.escaped_text(decision.reason.rstrip('.'))}"
+        reason = f". The reason given: {page.escaped_text(decision.reason.rstrip('.'))}"
     return f'<p class="decision"><b>{answer}</b> on {date}{reason}.</p>'
 
 
@@ -437,11 +451,32 @@ def _how_to_answer(proposal: Proposal) -> str:
 # --- Figures, tables and the Workflow's own parts --------------------------------------------
 
 
-def figure_html(chart: Chart) -> str:
-    """A graph as a figure: the graph, its caption with its id, n, method and Data packet
-    files, and the data it draws in a closed section (`page.figure`)."""
-    files = packet_path_of(chart.artifact, PACKET_FOLDER)
-    return page.figure(chart.artifact, chart.method, files, chart.data_table)
+def add_figure(chart: Chart, links: ReportLinks, *, sources: list[ArtifactData] | None = None,
+               caption: str = "", method: str = "") -> str:
+    """Add a graph the Report drew to `links.drawn`, and return it as a figure: the graph,
+    its caption with its id, n, method and Data packet files (its own SVG and data, then those
+    of `sources`, the step Artifacts it was drawn from), and the data it draws in a closed
+    section (`page.figure`).
+
+    `caption` and `method`, where given, replace the chart's own. The chart is kept in
+    `links.drawn`, so the runner writes its files into the Data packet; a second graph of a
+    different drawing under the same id is a ValueError, as its files would be one."""
+    artifact = chart.artifact
+    if caption != "":
+        artifact = replace(artifact, caption=" ".join(caption.split()))
+        chart = replace(chart, artifact=artifact)
+    if method == "":
+        method = chart.method
+    earlier = links.drawn.get(artifact.id)
+    if earlier is not None and earlier.artifact.svg != artifact.svg:
+        raise ValueError(f"The Report drew two different graphs under the id {artifact.id}, "
+                         "so one would overwrite the other's files in the Data packet.")
+    links.drawn[artifact.id] = chart
+    files = packet_path_of(artifact, PACKET_FOLDER)
+    if sources is not None:
+        for source in sources:
+            files += packet_path_of(source, PACKET_FOLDER)
+    return page.figure(artifact, method, files, chart.data_table)
 
 
 def artifact_table_html(artifact: ArtifactData) -> str:
@@ -454,6 +489,14 @@ def artifact_table_html(artifact: ArtifactData) -> str:
             f"{page.escaped_text(artifact.title)}. {page.escaped_text(artifact.caption)} "
             f'<span class="n">n = {artifact.n:,}</span>. Data packet: {link}</p>'
             f'<div class="table-scroll">{page.data_table(artifact.data)}</div></div>')
+
+
+def chart_notes_of(table: pd.DataFrame) -> tuple[int, list[str]]:
+    """A control chart's rows left out for having no value, and its notes, as a step's
+    control chart table keeps them in its first row (`rows_missing`, `notes`), for drawing
+    the chart again from the table."""
+    notes = [str(note) for note in table["notes"].iloc[:1] if str(note)]
+    return int(table["rows_missing"].iloc[0]), notes
 
 
 def how_computed(body: str) -> str:
@@ -521,7 +564,7 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
                 sections: list[tuple[str, str, str]], lineage: list[LineageEntry],
                 method_entries: dict[str, str], rows_dropped: list[tuple[str, int, int, str]],
                 data_names: list[str], css: list[str], opening: str = "",
-                lineage_of_what: str = "Predictor") -> str:
+                lineage_of_what: str = "Predictor") -> ReportPage:
     """A Report's whole page, from the Workflow's `sections` (each its anchor, heading and
     body's HTML, in order) and the run's `inputs`.
 
@@ -534,7 +577,8 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     at the top of the Summary, before its claims, such as a timeline or a Causal graph;
     `lineage_of_what` the word for the columns the Lineage section lists, such as "Clean
     dataset column" in prepare's Report, whose `part` is no Predictor. A page over
-    WARN_BYTES warns in its header."""
+    WARN_BYTES warns in its header. The graphs the sections drew (`links.drawn`) are returned
+    beside the page, for the runner to write into the Data packet."""
     body_sections = [(*SUMMARY, _summary_html(inputs, links, opening)), *sections,
                      (LINEAGE[0], f"Each {lineage_of_what}'s Lineage",
                       _lineage_html(links, lineage, lineage_of_what)),
@@ -555,15 +599,17 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     css_pieces = list(dict.fromkeys([*css, page.CAUSAL_GRAPH_CSS, REPORT_CSS]))
     text = page.page(title, _header_html(title, inputs, "") + main, css_pieces,
                      [page.CITATION_SCRIPT])
+    charts = list(links.drawn.values())
     size = len(text.encode("utf-8"))
     if size <= WARN_BYTES:
-        return text
+        return ReportPage(text=text, charts=charts)
     # The first build only measured the page: the second carries the warning in its header.
     warning = (f'<p class="notice size-warning">This Report is {size / MEBIBYTE:.1f} MiB, '
                f"so it may open slowly. Each graph and table it cites is also a file in its "
                f"Data packet folder, {PACKET_FOLDER}/.</p>")
-    return page.page(title, _header_html(title, inputs, warning) + main, css_pieces,
+    text = page.page(title, _header_html(title, inputs, warning) + main, css_pieces,
                      [page.CITATION_SCRIPT])
+    return ReportPage(text=text, charts=charts)
 
 
 def _header_html(title: str, inputs: StepInputs, warning: str) -> str:

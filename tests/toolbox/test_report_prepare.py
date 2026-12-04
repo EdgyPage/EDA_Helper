@@ -62,7 +62,7 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
     """prepare's Workflow with its real Report, each StepInputs it is given kept in `kept`,
     for as long as the block runs."""
 
-    def kept_and_written(inputs: StepInputs) -> str:
+    def kept_and_written(inputs: StepInputs) -> report.ReportPage:
         kept.append(inputs)
         return report_prepare.prepare_report(inputs)
 
@@ -282,7 +282,7 @@ def test_a_column_with_an_open_proposal_comes_first_and_is_flagged(example: Writ
     decisions = dict(inputs.run_file["decisions"])
     del decisions["type:site"]
     inputs.run_file = {**inputs.run_file, "decisions": decisions}
-    text = report_prepare.prepare_report(inputs)
+    text = report_prepare.prepare_report(inputs).text
     first, second = cards_of(text)[:2]
     assert '<code>site</code>' in first
     assert "waits for your Decision" in first
@@ -296,7 +296,7 @@ def test_a_column_whose_decision_went_stale_waits_again(example: Written) -> Non
     decisions = dict(inputs.run_file["decisions"])
     decisions["type:priority"] = {**decisions["type:priority"], "stale": True}
     inputs.run_file = {**inputs.run_file, "decisions": decisions}
-    first = cards_of(report_prepare.prepare_report(inputs))[0]
+    first = cards_of(report_prepare.prepare_report(inputs).text)[0]
     assert '<code>priority</code>' in first
     assert "waits for your Decision" in first
 

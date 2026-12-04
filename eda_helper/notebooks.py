@@ -358,8 +358,9 @@ def _open_text() -> str:
 def _open_code(run_folder_name: str, study_name: str) -> str:
     """Step 2's code: find the Toolbox, open the Study and this run, and apply an edit."""
     return ("import sys\n\n"
-            "# The folder that holds the Toolbox, eda_helper/, and this Study: two folders "
-            "up.\n# The Study is then opened by its name, from that folder.\n"
+            "# Let Python find the Toolbox, eda_helper/, two folders up from this notebook.\n"
+            "# The Study is opened by its path from here; Python keeps working from this\n"
+            "# notebook's folder.\n"
             'sys.path.insert(0, "../..")\n'
             "import eda_helper as eh\n\n"
             f'study = eh.open_study("../../{study_name}")\n'

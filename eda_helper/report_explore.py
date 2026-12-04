@@ -32,9 +32,12 @@ Its own sections, between the shell's Summary and its Lineage:
 The shell adds the rest: the Summary with every claim, each Predictor's (and Target's) Lineage
 from its Raw data columns, rows dropped and why, every Decision and sample, run times, the Test
 ledger with each Run plan warning's reason, and the Methods appendix. The Report computes
-nothing beyond what it shows: each graph is drawn from a table Artifact of the Data packet,
-and its caption links that file. What the Artifacts hold as numbers rather than rows (the box
-plots' five numbers, the fits' measures, the calibration bands) is shown as tables.
+nothing beyond what it shows: each graph is drawn from a step's Artifacts in the Data packet,
+and its caption (`report.add_figure`) links the graph's own files, which the runner writes
+beside the Report, then those Artifacts' files. What the Artifacts hold as numbers rather than
+rows (the box plots' five numbers, the fits' measures, the calibration bands) is shown as
+tables. A score on the Confirmation part says how many times the run opened that part, from
+the runner's record, which no step can read.
 
 Decided in v1 tickets 13, 17, 18, 25 and 31; written by build ticket 45.
 """
@@ -48,7 +51,7 @@ import numpy as np
 import pandas as pd
 
 from . import page, report
-from .artifacts import packet_path_of
+from .artifacts import artifact_id_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
 from .charts_distributions import Chart, association_heatmap_chart, level_counts_chart
 from .charts_findings import CSS as FINDINGS_CSS
@@ -63,9 +66,10 @@ from .effect_sizes import Effect
 from .lineage import add_lineage_entry, read_lineage
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
 from .segments import FLOOR_ROWS, FLOOR_UNITS
+from .steps_explore import WEIGHTS_SENTENCE
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_tests import STANDARD_TESTS, TESTS
-from .wording import count_of, unusual_point_sentence
+from .wording import count_of, joined_as_list, unusual_point_sentence
 
 TITLE = "explore's Report"
 # explore's steps, by their functions' names, whose results the Report reads.
@@ -104,8 +108,6 @@ BEYOND_THE_LIMITS = "western_electric_1"
 LONG_TABLE_ROWS = 30
 # A measure's comparison of two levels, written after it in brackets: "(harbour less west)".
 COMPARED_LEVELS = re.compile(r"^(.*\S) \(([^()]*)\)$")
-# A character an Artifact id's part can't hold, as `steps_explore._id` writes ids.
-NOT_IN_AN_ID = re.compile(r"[^A-Za-z0-9_.-]+")
 # The Statistics guide's entries each part links.
 DISTRIBUTION_ENTRIES = ("why-no-mean-for-skewed-data", "skew-and-qq-correlation", "aic",
                         "anderson-darling", "qq-plot")
@@ -114,13 +116,10 @@ RANKING_ENTRIES = ("benjamini-hochberg", "holm")
 COLLINEARITY_ENTRIES = ("vif", "gvif", "condition-indices", "vif-pruning")
 MODEL_ENTRIES = ("baseline-model", "skill-against-baseline", "unit-resampled-interval",
                  "why-no-stepwise")
-# The guide entries of a Confirmation score's claim, and the start of the id it cites.
-CONFIRMATION_ENTRIES = ["skill-against-baseline", "unit-resampled-interval"]
+# The start of the id of the Confirmation part's scores table.
 CONFIRMATION_SCORES = "table:confirmation-scores-"
-# Ticket 24's words for the part a chart was scored on, and what they become in a chart
-# drawn from the Confirmation part's scores.
-CONFIRMATION_WORDS = (("on the Validation part", "on the Confirmation part"),
-                      ("over every Validation row", "over every Confirmation row"))
+# The parts of the Split a graph's rows were scored on, as ticket 24's graphs name them.
+VALIDATION_PART, CONFIRMATION_PART = "Validation", "Confirmation"
 SEGMENT_ENTRIES = ("segment-error-measures", "tree-on-errors-and-scan", "segment-clusters",
                    "unit-resampled-interval", "benjamini-hochberg")
 # Each part of a Target's section, by its anchor's end and its heading, in order.
@@ -149,13 +148,13 @@ class _View:
     yes_no: bool
 
 
-def explore_report(inputs: StepInputs) -> str:
-    """explore's Report, as the text of its HTML page, from the earlier steps' results in
-    `inputs`; the runner writes it."""
+def explore_report(inputs: StepInputs) -> report.ReportPage:
+    """explore's Report, from the earlier steps' results in `inputs`: its HTML page and the
+    graphs it drew, which the runner writes."""
     profiles = _profiles_of(inputs)
     lineage = _lineage_of(inputs, profiles)
     links = report.links_of(inputs, _linked_columns_of(profiles))
-    inputs = _with_guide_entries(inputs, links)
+    inputs = _with_openings_said(inputs, links)
     bodies = [(str(profile["target"]), _target_html(inputs, links, lineage, profile))
               for profile in profiles]
     sections = [("run-plan", "The Run plan", _run_plan_html(inputs, links)),
@@ -176,41 +175,45 @@ def _method_entries() -> dict[str, str]:
     return entries
 
 
-def _with_guide_entries(inputs: StepInputs, links: report.ReportLinks) -> StepInputs:
-    """`inputs`, with each claim that names no Statistics guide entry given its method's: a
-    named test's claim its test's entry, a Confirmation score's the skill and interval
-    entries. explore's steps leave those claims' entries empty."""
-    earlier = {}
-    for step, result in inputs.earlier.items():
-        claims = [_claim_with_guide_entries(claim, links) for claim in result.claims]
-        earlier[step] = dataclasses.replace(result, claims=claims)
+def _with_openings_said(inputs: StepInputs, links: report.ReportLinks) -> StepInputs:
+    """`inputs`, each claim of a score on the Confirmation part saying how many times the run
+    opened that part for its Target, from the runner's record: a step can't count it. Without
+    the record, the claims are as the step wrote them."""
+    claims = []
+    for claim in inputs.earlier[CONFIRMATION].claims:
+        count = _openings_count_of(links, str(claim.target))
+        if count is not None:
+            claim = dataclasses.replace(
+                claim, text=f"{claim.text} {_openings_sentence(count, str(claim.target))}")
+        claims.append(claim)
+    earlier = dict(inputs.earlier)
+    earlier[CONFIRMATION] = dataclasses.replace(inputs.earlier[CONFIRMATION], claims=claims)
     return dataclasses.replace(inputs, earlier=earlier)
 
 
-def _claim_with_guide_entries(claim: Claim, links: report.ReportLinks) -> Claim:
-    """`claim`, with the guide entries of the methods its citations name where it has none."""
-    if claim.guide_entries:
-        return claim
-    entries = _method_entries()
-    found = []
-    for citation in claim.citations:
-        if citation.startswith(CONFIRMATION_SCORES):
-            found += CONFIRMATION_ENTRIES
-        test = links.artifacts.get(citation)
-        if test is not None and isinstance(test.data, dict):
-            found += [entries[name] for name in [test.data.get("test")] if name in entries]
-    return dataclasses.replace(claim, guide_entries=list(dict.fromkeys(found)))
+def _openings_count_of(links: report.ReportLinks, target: str) -> int | None:
+    """How many times the run opened the Confirmation part for `target`, from the runner's
+    record; None where the record isn't given."""
+    openings = links.artifacts.get(report.OPENINGS_ID)
+    if openings is None:
+        return None
+    return int((openings.data["piece"].astype(str) == target).sum())
+
+
+def _openings_sentence(count: int, target: str) -> str:
+    """How many times the Confirmation part was opened for `target`, and, past once, why a
+    later opening's score may not be a fair check."""
+    if count == 0:
+        return f"The Confirmation part wasn't opened for {target}."
+    if count == 1:
+        return (f"The Confirmation part was opened once for {target}, after every choice was "
+                "made on the Validation part.")
+    return (f"The Confirmation part was opened {count_of(count, 'time')} for {target}, not "
+            "the once it is meant for: a later opening's score may follow choices made after "
+            "seeing the first, so it may not be a fair check.")
 
 
 # --- What the results hold --------------------------------------------------------------------
-
-
-def _artifact_id_of(prefix: str, *parts: str) -> str:
-    """An Artifact's id as explore's steps write it (`steps_explore._id`): `prefix`, then each
-    of `parts` that isn't empty, each run of characters an id can't hold made one "-", joined
-    by "-", such as `table:segments-priority-High-ols-full`."""
-    return "-".join([prefix, *[NOT_IN_AN_ID.sub("-", part).strip("-")
-                               for part in parts if part]])
 
 
 def _profiles_of(inputs: StepInputs) -> list[dict[str, object]]:
@@ -219,7 +222,7 @@ def _profiles_of(inputs: StepInputs) -> list[dict[str, object]]:
     date and its years of history, the transforms, the top levels kept and the rows by part
     (the Artifact's data, as its file holds it)."""
     profiles = {artifact.id: artifact.data for artifact in inputs.earlier[STEP_TWO].artifacts}
-    return [profiles[_artifact_id_of("profile:explore", target["target"])]
+    return [profiles[artifact_id_of("profile:explore", target["target"])]
             for target in inputs.run_file["objective"]["targets"]]
 
 
@@ -237,7 +240,7 @@ def _views_of(links: report.ReportLinks, profile: dict[str, object]) -> list[_Vi
     target_type = str(profile["target_type"])
     if target_type not in CLASS_TYPES:
         return [_View(label="", whose=target, yes_no=target_type in YES_NO_TYPES)]
-    scores = links.artifacts[_artifact_id_of("table:model-scores", target)].data
+    scores = links.artifacts[artifact_id_of("table:model-scores", target)].data
     labels = [str(label) for label in dict.fromkeys(scores["class"]) if str(label)]
     return [_View(label=label, whose=f"{target} = {label}", yes_no=True) for label in labels]
 
@@ -298,13 +301,13 @@ def _collapsed_table(artifact: ArtifactData) -> str:
                           report.artifact_table_html(artifact))
 
 
-def _figure_from(chart: Chart, source: ArtifactData) -> str:
-    """A graph the Report drew from the table Artifact `source`, as a figure whose caption
-    says so and links that file in the Data packet."""
-    caption = f"{chart.artifact.caption} Drawn from {source.id}, the file linked here."
-    artifact = dataclasses.replace(chart.artifact, caption=caption)
-    return page.figure(artifact, chart.method, packet_path_of(source, report.PACKET_FOLDER),
-                       chart.data_table)
+def _figure_drawn_from(chart: Chart, source: ArtifactData, links: report.ReportLinks) -> str:
+    """A graph the Report drew from the step's table Artifact `source`, as a figure
+    (`report.add_figure`) whose caption says so, linking the graph's own files and then
+    that table's file in the Data packet."""
+    caption = (f"{chart.artifact.caption} Drawn from {source.id}, whose file is linked here "
+               "after the graph's own.")
+    return report.add_figure(chart, links, sources=[source], caption=caption)
 
 
 def _with_columns_as_code(text: str, columns: list[str]) -> str:
@@ -340,15 +343,35 @@ def _opening_html(inputs: StepInputs, links: report.ReportLinks,
         f"({TYPE_WORDS.get(str(profile['target_type']), str(profile['target_type']))})"
         for profile in profiles)
     claims = report.claims_of(inputs)
-    primary = len([claim for claim in claims if claim.primary])
+    declared = len([claim for claim in inputs.earlier[TESTED].claims if claim.primary])
+    scored = len([claim for claim in inputs.earlier[CONFIRMATION].claims if claim.primary])
     return (f"<p>This explore run read the Clean dataset "
             f"{page.escaped_text(', '.join(datasets))} for "
             f"{count_of(len(profiles), 'Target')}, each with its own section: {targets}. Every "
             "step but the last read only the Training and Validation parts; the last opened "
-            "the Confirmation part once for each Target, to score the models chosen on the "
-            f"Validation part. Of its {count_of(len(claims), 'claim')}, {primary:,} "
-            "answer the Objective (the declared hypotheses and the Confirmation part's scores) "
-            "and the rest are exploratory.</p>")
+            "the Confirmation part to score the models chosen on the Validation part. "
+            f"{page.escaped_text(_openings_said_of(links, profiles))} Of its "
+            f"{count_of(len(claims), 'claim')}, these answer the Objective: "
+            f"{count_of(declared, 'claim')} on a declared hypothesis and "
+            f"{count_of(scored, 'claim')} on the chosen models' scores on the Confirmation "
+            "part. The rest are exploratory.</p>")
+
+
+def _openings_said_of(links: report.ReportLinks, profiles: list[dict[str, object]]) -> str:
+    """How many times the run opened the Confirmation part for each Target, from the
+    runner's record, in a sentence: once for each, or each Target's count where any differs,
+    since that part is meant to be opened once."""
+    targets = [str(profile["target"]) for profile in profiles]
+    counts = [_openings_count_of(links, target) for target in targets]
+    if None in counts:
+        return "The runner's record of the Confirmation part's openings wasn't given."
+    if all(count == 1 for count in counts):
+        return "It was opened once for each Target, the once it is meant for."
+    each = [f"{count_of(count, 'time')} for {target}"
+            for target, count in zip(targets, counts, strict=True)]
+    return (f"It is meant to be opened once for each Target, and was opened "
+            f"{joined_as_list(each)}: a later opening's score may follow choices made after "
+            "seeing the first, so it may not be a fair check.")
 
 
 def _run_plan_html(inputs: StepInputs, links: report.ReportLinks) -> str:
@@ -417,7 +440,7 @@ def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
              f"<p>Its Predictors, each linking its Lineage: {predictors}.</p>",
              _transforms_html(profile)]
     shown += _top_levels_html(profile)
-    by_part = links.artifacts.get(_artifact_id_of("table:target-by-part", target))
+    by_part = links.artifacts.get(artifact_id_of("table:target-by-part", target))
     if by_part is not None:
         shown.append(report.artifact_table_html(by_part))
     return "\n".join(shown)
@@ -463,19 +486,20 @@ def _distributions_html(inputs: StepInputs, links: report.ReportLinks,
              "measure is read by its median and quantiles, never its mean alone, since most "
              "business measures are skewed; a category by its rows at each level. "
              f"{_guide_links(DISTRIBUTION_ENTRIES, links)}</p>"]
-    quantiles = links.artifacts.get(_artifact_id_of("table:quantiles", target))
+    quantiles = links.artifacts.get(artifact_id_of("table:quantiles", target))
     if quantiles is not None:
         shown.append(report.artifact_table_html(quantiles))
-    levels = links.artifacts.get(_artifact_id_of("table:levels", target))
+    levels = links.artifacts.get(artifact_id_of("table:levels", target))
     if levels is not None:
-        shown += _level_figures(levels, profile)
+        shown += _level_figures(levels, profile, links)
     shown += _fits_html(links, profile)
     shown += _boxes_html(inputs, links, target)
     shown += _control_charts_html(inputs, links, target)
     return "\n".join(shown)
 
 
-def _level_figures(levels: ArtifactData, profile: dict[str, object]) -> list[str]:
+def _level_figures(levels: ArtifactData, profile: dict[str, object],
+                   links: report.ReportLinks) -> list[str]:
     """Each category's rows at each level, drawn with ticket 23's level counts from the
     levels table: the rows of the Training and Validation parts with no value are those the
     table doesn't count."""
@@ -489,9 +513,9 @@ def _level_figures(levels: ArtifactData, profile: dict[str, object]) -> list[str
                                 np.full(no_value, -1, dtype=np.int32)])
         chart = level_counts_chart(
             codes, [str(level) for level in rows["level"]], str(column),
-            _artifact_id_of("graph:levels", str(profile["target"]), str(column)),
+            artifact_id_of("graph:levels", str(profile["target"]), str(column)),
             ordered=profile["types"].get(column) == "ordinal")
-        figures.append(_figure_from(chart, levels))
+        figures.append(_figure_drawn_from(chart, levels, links))
     return figures
 
 
@@ -508,7 +532,7 @@ def _fits_html(links: report.ReportLinks, profile: dict[str, object]) -> list[st
         if column in profile["transforms"]:
             pair.append(profile["transforms"][column])
         done.update(pair)
-        tables = [links.artifacts.get(_artifact_id_of("table:fits", target, str(name)))
+        tables = [links.artifacts.get(artifact_id_of("table:fits", target, str(name)))
                   for name in pair]
         shown += [_table_html(artifact) for artifact in tables if artifact is not None]
     if shown:
@@ -524,7 +548,7 @@ def _fits_html(links: report.ReportLinks, profile: dict[str, object]) -> list[st
 def _boxes_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> list[str]:
     """The box plots' five numbers at each level, as tables: the Data packet holds those
     numbers, not the rows, so no box is drawn."""
-    boxes = _artifacts_from(inputs, DISTRIBUTIONS, _artifact_id_of("table:box", target))
+    boxes = _artifacts_from(inputs, DISTRIBUTIONS, artifact_id_of("table:box", target))
     if not boxes:
         return []
     shown = ["<p>A box plot's five numbers (minimum, quartiles, median and maximum) of the "
@@ -539,22 +563,23 @@ def _control_charts_html(inputs: StepInputs, links: report.ReportLinks,
     """Each weekly control chart, drawn from its table, and a sentence for each week beyond
     its limits."""
     shown = []
-    for table in _artifacts_from(inputs, DISTRIBUTIONS, _artifact_id_of("table:control-chart",
-                                                                        target)):
+    for table in _artifacts_from(inputs, DISTRIBUTIONS, artifact_id_of("table:control-chart",
+                                                                       target)):
         name = table.title.removesuffix(" week by week")
         chart = _control_chart_of(table)
         drawn = control_chart(chart, name, table.id.replace("table:", "graph:", 1))
         shown.append(f"<p>{page.escaped_text(table.caption)} "
                      f"{_guide_links(CONTROL_CHART_ENTRIES, links)}</p>")
-        shown.append(_figure_from(drawn, table))
+        shown.append(_figure_drawn_from(drawn, table, links))
         shown.append(_unusual_weeks_html(chart, name))
     return shown
 
 
 def _control_chart_of(table: ArtifactData) -> ControlChart:
     """The weekly control chart a step's table holds (one row a week: its rows, each panel's
-    point, centre line and limits, and each run rule's flags), to be drawn. Its chart is the
-    one its caption names; its n the rows behind its weeks."""
+    point, centre line and limits, and each run rule's flags; on every row, the rows with no
+    value and the chart's notes), to be drawn. Its chart is the one its caption names; its n
+    the rows behind its weeks."""
     data = table.data
     chart_names = [row.name for row in CHARTS if f"on the {row.name} chart" in table.caption]
     if len(chart_names) != 1:
@@ -576,9 +601,10 @@ def _control_chart_of(table: ArtifactData) -> ControlChart:
             upper=data[f"{statistic} upper limit"].to_numpy(dtype=np.float64),
             signals=panel_signals))
     sizes = data["rows"].to_numpy(dtype=np.int64)
+    rows_missing, notes = report.chart_notes_of(data)
     return ControlChart(chart=chart_names[0], subgroups=data["week"].astype(str).to_numpy(),
-                        sizes=sizes, panels=panels, n=int(sizes.sum()), rows_missing=0,
-                        notes=[])
+                        sizes=sizes, panels=panels, n=int(sizes.sum()),
+                        rows_missing=rows_missing, notes=notes)
 
 
 def _unusual_weeks_html(chart: ControlChart, name: str) -> str:
@@ -610,8 +636,8 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
     Holm's adjustment, then the rest, with Benjamini-Hochberg's), each Predictor opening to
     its claim, and the tests the Run file names."""
     target = str(profile["target"])
-    ids = [_artifact_id_of("table:tests-ranked", target, "declared"),
-           _artifact_id_of("table:tests-ranked", target)]
+    ids = [artifact_id_of("table:tests-ranked", target, "declared"),
+           artifact_id_of("table:tests-ranked", target)]
     rankings = [links.artifacts[ranking] for ranking in ids if ranking in links.artifacts]
     shown = ["<p>Each Predictor, ranked by how large a difference in "
              f"{page.escaped_text(target)} goes with it: in the Target's own units where the "
@@ -638,7 +664,7 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
 
 def _cites_named_test(claim: Claim, target: str) -> bool:
     """Whether `claim` rests on a test the Run file's suite names for `target`."""
-    prefix = _artifact_id_of("test:named", target)
+    prefix = artifact_id_of("test:named", target)
     return any(citation.startswith(f"{prefix}-") for citation in claim.citations)
 
 
@@ -674,7 +700,9 @@ def _ranked_line(row: dict[str, object], points: bool) -> str:
     """A ranked Predictor's line, as text: its rank, its name and its effect, in the Target's
     units first, then standardized, each with its 95% interval. `points` says the Target is a
     yes/no, whose effect in its units is a share, written in percentage points."""
-    scale, unit = (100.0, " percentage points") if points else (1.0, "")
+    scale, unit = 1.0, ""
+    if points:
+        scale, unit = 100.0, " percentage points"
     effects = []
     for measure, estimate, low, high, times, after in (
             ("measure", "estimate", "low", "high", scale, unit),
@@ -684,7 +712,37 @@ def _ranked_line(row: dict[str, object], points: bool) -> str:
             value, lowest, highest = (_number_of(row[key] * times)
                                       for key in (estimate, low, high))
             effects.append(f"{row[measure]} {value}{after} (95% CI {lowest} to {highest})")
+    disagreement = _disagreement_text(row)
+    if disagreement:
+        effects.append(disagreement)
     return f"{row['rank']}. {row['predictor']}: {'; '.join(effects)}"
+
+
+def _disagreement_text(row: dict[str, object]) -> str:
+    """Where a ranking's `row` says its test and the rank test beside it disagree at the 5%
+    level (gap G8), the two tests and their p-values, as the claim says it; empty where they
+    agree, or where no rank test ran beside it."""
+    agree = row["tests agree"]
+    if not isinstance(agree, (bool, np.bool_)) or agree:
+        return ""
+    titles = {test.name: test.title for test in TESTS}
+    return (f"{titles[str(row['test'])]} and {titles[str(row['rank test'])]} disagree at the "
+            f"5% level (p = {_number_of(row['p-value'])} and p = "
+            f"{_number_of(row['rank test p-value'])})")
+
+
+def _disagreements_sentence(rankings: list[ArtifactData]) -> str:
+    """The Predictors whose test and the rank test beside it disagree at the 5% level, for
+    the effect sizes' caption; empty where none do."""
+    named = []
+    for ranking in rankings:
+        named += [str(row["predictor"]) for row in ranking.data.to_dict("records")
+                  if _disagreement_text(row)]
+    if not named:
+        return ""
+    return (f"For {joined_as_list(named)}, the test and the rank test beside it disagree at "
+            "the 5% level, so read this Predictor's result with care: each one's line below "
+            "gives their p-values.")
 
 
 def _is_number(value: object) -> bool:
@@ -704,6 +762,7 @@ def _effects_figure(inputs: StepInputs, links: report.ReportLinks,
         unit, scale = "percentage points", 100.0
     labels = []
     effects = []
+    tests = []
     for ranking in rankings:
         for row in ranking.data.to_dict("records"):
             test = _test_of(inputs, target, row)
@@ -715,11 +774,15 @@ def _effects_figure(inputs: StepInputs, links: report.ReportLinks,
                                                standardized, scale)
                     labels.append(label)
                     effects.append(effect)
+                    tests.append(test)
     if not effects:
         return ""
-    chart = effect_sizes_chart(labels, effects, unit, _artifact_id_of("graph:effect-sizes",
-                                                                     target))
-    return _figure_from(chart, rankings[-1])
+    chart = effect_sizes_chart(labels, effects, unit, artifact_id_of("graph:effect-sizes",
+                                                                    target))
+    sources = list({test.id: test for test in tests}.values())
+    caption = (f"{chart.artifact.caption} Drawn from each ranked test's Artifact, whose files "
+               f"are linked here after the graph's own. {_disagreements_sentence(rankings)}")
+    return report.add_figure(chart, links, sources=sources, caption=caption)
 
 
 def _effect_of(predictor: str, shown: dict[str, object], standardized: bool,
@@ -753,14 +816,14 @@ def _float_of(value: object) -> float:
 def _associations_html(links: report.ReportLinks, target: str) -> str:
     """The association matrix of the Target and its Predictors, drawn, every pair's measure
     and interval in its table."""
-    matrix = links.artifacts.get(_artifact_id_of("table:associations", target))
+    matrix = links.artifacts.get(artifact_id_of("table:associations", target))
     if matrix is None:
         return "<p>No association matrix was made for this Target.</p>"
-    chart = association_heatmap_chart(matrix.data, _artifact_id_of("graph:associations",
-                                                                  target))
+    chart = association_heatmap_chart(matrix.data, artifact_id_of("graph:associations",
+                                                                 target))
     entries = ("pearson-r", "spearman-rho", "correlation-ratio", "cramers-v")
     return (f"<p>{page.escaped_text(matrix.caption)} {_guide_links(entries, links)}</p>"
-            + _figure_from(chart, matrix))
+            + _figure_drawn_from(chart, matrix, links))
 
 
 def _collinearity_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> str:
@@ -772,7 +835,7 @@ def _collinearity_html(inputs: StepInputs, links: report.ReportLinks, target: st
              "fitted on every Predictor (full) and on those the Decision keeps (pruned), and "
              f"both are shown. {_guide_links(COLLINEARITY_ENTRIES, links)}</p>"]
     for prefix in ("table:collinearity", "table:condition-indices"):
-        artifact = links.artifacts.get(_artifact_id_of(prefix, target))
+        artifact = links.artifacts.get(artifact_id_of(prefix, target))
         if artifact is not None:
             shown.append(_table_html(artifact))
     pruning = [proposal for proposal in inputs.earlier[PRUNING].proposals
@@ -801,15 +864,18 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
              "pruned models are both shown, never picked between by a p-value. "
              f"{_guide_links(MODEL_ENTRIES, links)}</p>"]
     shown += _model_lists_html(links, lineage, target)
-    rows = links.artifacts.get(_artifact_id_of("table:model-rows", target))
+    setup = links.artifacts.get(artifact_id_of("profile:models", target))
+    if setup is not None and setup.data["weights"] is not None:
+        shown.append(f"<p>{page.escaped_text(WEIGHTS_SENTENCE)}</p>")
+    rows = links.artifacts.get(artifact_id_of("table:model-rows", target))
     if rows is not None:
         shown.append(report.artifact_table_html(rows))
-    scores = links.artifacts.get(_artifact_id_of("table:model-scores", target))
+    scores = links.artifacts.get(artifact_id_of("table:model-scores", target))
     if scores is not None:
-        shown += [_errors_figure(scores, view) for view in views]
+        shown += [_errors_figure(scores, view, links) for view in views]
         shown.append(_not_compared_sentence(scores))
         shown.append(_table_html(scores))
-    pooled = links.artifacts.get(_artifact_id_of("table:pooled-levels", target))
+    pooled = links.artifacts.get(artifact_id_of("table:pooled-levels", target))
     if pooled is not None:
         shown.append(_table_html(pooled))
     shown += _checks_html(inputs, links, profile)
@@ -821,7 +887,7 @@ def _model_lists_html(links: report.ReportLinks, lineage: list[LineageEntry],
                       target: str) -> list[str]:
     """Each list of Predictors the models read, full and pruned, saying which Predictors were
     transformed and why; and the models added beyond those always run."""
-    setup = links.artifacts.get(_artifact_id_of("profile:models", target))
+    setup = links.artifacts.get(artifact_id_of("profile:models", target))
     if setup is None:
         return []
     shown = []
@@ -841,7 +907,7 @@ def _model_lists_html(links: report.ReportLinks, lineage: list[LineageEntry],
     return shown
 
 
-def _errors_figure(scores: ArtifactData, view: _View) -> str:
+def _errors_figure(scores: ArtifactData, view: _View, links: report.ReportLinks) -> str:
     """Each compared model's misses for one view, drawn with ticket 24's model errors from
     the scores table `scores` (the Validation part's, or the Confirmation part's): each
     model's spread beside the baseline's, never one mean score; empty where the table holds
@@ -856,30 +922,13 @@ def _errors_figure(scores: ArtifactData, view: _View) -> str:
                  if row["row"] == BASELINE_ROW]
     if not tables or not baselines:
         return ""
-    graph_id = _artifact_id_of(scores.id.replace("table:", "graph:", 1), view.label)
-    chart = model_errors_chart(tables, baselines[0], view.whose, graph_id, yes_no=view.yes_no)
+    graph_id = artifact_id_of(scores.id.replace("table:", "graph:", 1), view.label)
+    part = VALIDATION_PART
     if scores.id.startswith(CONFIRMATION_SCORES):
-        chart = _on_the_confirmation_part(chart)
-    return _figure_from(chart, scores)
-
-
-def _on_the_confirmation_part(chart: Chart) -> Chart:
-    """`chart`, drawn from the Confirmation part's scores, its title, caption, graph and method
-    naming that part where ticket 24's wording names the Validation part."""
-    artifact = dataclasses.replace(chart.artifact,
-                                   title=_confirmation_named(chart.artifact.title),
-                                   caption=_confirmation_named(chart.artifact.caption),
-                                   svg=_confirmation_named(chart.artifact.svg))
-    return dataclasses.replace(chart, artifact=artifact,
-                               method=_confirmation_named(chart.method))
-
-
-def _confirmation_named(text: str) -> str:
-    """`text` naming the Confirmation part where ticket 24's chart wording names the
-    Validation part (`CONFIRMATION_WORDS`)."""
-    for validation, confirmation in CONFIRMATION_WORDS:
-        text = text.replace(validation, confirmation)
-    return text
+        part = CONFIRMATION_PART
+    chart = model_errors_chart(tables, baselines[0], view.whose, graph_id, yes_no=view.yes_no,
+                               part=part)
+    return _figure_drawn_from(chart, scores, links)
 
 
 def _not_compared_sentence(scores: ArtifactData) -> str:
@@ -899,7 +948,7 @@ def _checks_html(inputs: StepInputs, links: report.ReportLinks,
     column names in it set as code, then each model Proposal with its evidence and Decision,
     and the checks' table."""
     target = str(profile["target"])
-    checks = links.artifacts.get(_artifact_id_of("table:model-checks", target))
+    checks = links.artifacts.get(artifact_id_of("table:model-checks", target))
     if checks is None:
         return []
     columns = [target, *profile["predictors"]]
@@ -914,7 +963,7 @@ def _checks_html(inputs: StepInputs, links: report.ReportLinks,
         shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
                                           links))
     shown.append(_collapsed_table(checks))
-    warnings = links.artifacts.get(_artifact_id_of("table:model-warnings", target))
+    warnings = links.artifacts.get(artifact_id_of("table:model-warnings", target))
     if warnings is not None:
         items = "".join(f"<li>{_with_columns_as_code(str(warning), columns)}</li>"
                         for warning in warnings.data["warning"])
@@ -934,8 +983,8 @@ def _fit_details_html(inputs: StepInputs, target: str) -> list[str]:
     intervals, the calibration bands; and the pairs a tree splits on together, as candidates
     for a combination."""
     shown = []
-    candidates = _artifacts_from(inputs, MODELS, _artifact_id_of("table:combination-candidates",
-                                                                target))
+    candidates = _artifacts_from(inputs, MODELS, artifact_id_of("table:combination-candidates",
+                                                               target))
     for artifact in candidates:
         shown.append("<p>Pairs of Predictors a shallow tree splits on one below the other: "
                      "candidates for a combination you may write in the Run file's "
@@ -944,7 +993,7 @@ def _fit_details_html(inputs: StepInputs, target: str) -> list[str]:
     details = []
     for prefix in ("table:coefficients", "table:tree", "table:elastic-net-intervals",
                    "table:calibration"):
-        details += _artifacts_from(inputs, MODELS, _artifact_id_of(prefix, target))
+        details += _artifacts_from(inputs, MODELS, artifact_id_of(prefix, target))
     if details:
         shown.append(report.how_computed("".join(report.artifact_table_html(artifact)
                                                  for artifact in details)))
@@ -969,16 +1018,17 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object],
     for view in views:
         if view.label:
             shown.append(f"<h4>{page.escaped_text(view.whose)}, against the rest</h4>")
-        best = links.artifacts.get(_artifact_id_of("table:best-models", target, view.label))
+        best = links.artifacts.get(artifact_id_of("table:best-models", target, view.label))
         if best is None:
             shown.append("<p>No Segment was formed for this view.</p>")
             continue
         overall = _overall_best_of(best)
-        table = links.artifacts[_artifact_id_of("table:segments", target, view.label, overall)]
+        table = links.artifacts[artifact_id_of("table:segments", target, view.label, overall)]
         shown.append(f"<p>The model chosen best overall on the Validation part is "
                      f"{page.escaped_text(overall)}; its misses in each Segment are drawn "
                      "here.</p>")
-        shown.append(_figure_from(_gaps_chart(table, view), table))
+        shown.append(_figure_drawn_from(_gaps_chart(table, view, VALIDATION_PART), table,
+                                        links))
         shown.append(_best_models_html(best, overall, links))
         shown.append(_segment_tables_html(links, target, view))
     return "\n".join(shown)
@@ -990,13 +1040,14 @@ def _overall_best_of(best: ArtifactData) -> str:
     return str(table.loc[table["segment"] == "overall", "best_model"].iloc[0])
 
 
-def _gaps_chart(table: ArtifactData, view: _View) -> Chart:
-    """A Segment table's gaps drawn as dots with intervals, by the view's two measures."""
+def _gaps_chart(table: ArtifactData, view: _View, part: str) -> Chart:
+    """A Segment table's gaps drawn as dots with intervals, by the view's two measures, its
+    rows those of the `part` part ("Validation" or "Confirmation")."""
     measures = NUMBER_MEASURES
     if view.yes_no:
         measures = YES_NO_MEASURES
     return segment_gaps_chart(table.data, measures, view.whose,
-                              table.id.replace("table:", "graph:", 1))
+                              table.id.replace("table:", "graph:", 1), part=part)
 
 
 def _best_models_html(best: ArtifactData, overall: str, links: report.ReportLinks) -> str:
@@ -1019,10 +1070,10 @@ def _best_models_html(best: ArtifactData, overall: str, links: report.ReportLink
 def _segment_tables_html(links: report.ReportLinks, target: str, view: _View) -> str:
     """A Citation chip for every compared model's Segment table of the view: each model the
     scores compare."""
-    scores = links.artifacts[_artifact_id_of("table:model-scores", target)].data
+    scores = links.artifacts[artifact_id_of("table:model-scores", target)].data
     compared = scores[(scores["class"].astype(str) == view.label)
                       & ~scores["row"].isin(NOT_COMPARED_ROWS)]
-    ids = [_artifact_id_of("table:segments", target, view.label, str(model))
+    ids = [artifact_id_of("table:segments", target, view.label, str(model))
            for model in compared["model"]]
     return (f"<p>Each compared model's misses in every Segment of "
             f"{page.escaped_text(view.whose)}: {report.citation_chips(ids, links)}</p>")
@@ -1043,7 +1094,7 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
              "there. "
              f"{_guide_links(('leads',), links)}</p>"]
     for view in views:
-        leads = links.artifacts.get(_artifact_id_of("table:leads", target, view.label))
+        leads = links.artifacts.get(artifact_id_of("table:leads", target, view.label))
         if leads is None:
             continue
         if len(leads.data) == 0:
@@ -1051,9 +1102,9 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
                          "missed by more than overall by every model. Evidence: "
                          f"{report.citation_chips([leads.id], links)}</p>")
             continue
-        best = links.artifacts[_artifact_id_of("table:best-models", target, view.label)]
-        segments = links.artifacts[_artifact_id_of("table:segments", target, view.label,
-                                                  _overall_best_of(best))].data
+        best = links.artifacts[artifact_id_of("table:best-models", target, view.label)]
+        segments = links.artifacts[artifact_id_of("table:segments", target, view.label,
+                                                 _overall_best_of(best))].data
         shown += [_lead_html(row, segments, leads, links)
                   for row in leads.data.to_dict("records")]
     return "\n".join(shown)
@@ -1088,23 +1139,23 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
     scores there (drawn, and their claims), and the found Segments scored again there."""
     target = str(profile["target"])
     shown = [_openings_html(links, target)]
-    scores = links.artifacts.get(_artifact_id_of("table:confirmation-scores", target))
+    scores = links.artifacts.get(artifact_id_of("table:confirmation-scores", target))
     if scores is not None:
-        shown += [_errors_figure(scores, view) for view in views]
+        shown += [_errors_figure(scores, view, links) for view in views]
         shown.append(_table_html(scores))
     claims = [claim for claim in inputs.earlier[CONFIRMATION].claims if claim.target == target]
     if claims:
         shown.append("<p>Each chosen model's score there, a primary claim:</p>")
         shown.append(report.claims_html(claims, links))
     for view in views:
-        again = links.artifacts.get(_artifact_id_of("table:segments-confirmation", target,
-                                                view.label))
+        again = links.artifacts.get(artifact_id_of("table:segments-confirmation", target,
+                                               view.label))
         if again is not None:
             shown.append(f"<p>{page.escaped_text(again.caption)}</p>")
-            shown.append(_figure_from(_on_the_confirmation_part(_gaps_chart(again, view)),
-                                      again))
+            shown.append(_figure_drawn_from(_gaps_chart(again, view, CONFIRMATION_PART),
+                                            again, links))
     calibration = _artifacts_from(inputs, CONFIRMATION,
-                                  _artifact_id_of("table:confirmation-calibration", target))
+                                  artifact_id_of("table:confirmation-calibration", target))
     if calibration:
         shown.append(report.how_computed("".join(report.artifact_table_html(artifact)
                                                  for artifact in calibration)))
@@ -1114,17 +1165,11 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
 def _openings_html(links: report.ReportLinks, target: str) -> str:
     """How many times the run opened the Confirmation part for `target`, from the runner's
     record."""
-    openings = links.artifacts.get(report.OPENINGS_ID)
-    if openings is None:
+    count = _openings_count_of(links, target)
+    if count is None:
         return "<p>The runner's record of the Confirmation part wasn't given.</p>"
-    count = int((openings.data["piece"].astype(str) == target).sum())
-    meant = "the once it is meant for, after every choice was made on the Validation part"
-    if count != 1:
-        meant = ("not the once it is meant for, so a score read from it may not be a fair "
-                 "check")
-    return (f"<p>The Confirmation part was opened {count_of(count, 'time')} for "
-            f"{page.escaped_text(target)}: {meant}. Evidence: "
-            f"{report.citation_chips([openings.id], links)}</p>")
+    return (f"<p>{page.escaped_text(_openings_sentence(count, target))} Evidence: "
+            f"{report.citation_chips([report.OPENINGS_ID], links)}</p>")
 
 
 # --- Rows dropped, and the data's names -------------------------------------------------------
@@ -1137,7 +1182,7 @@ def _rows_dropped(links: report.ReportLinks, profiles: list[dict[str, object]]
     drops = []
     for profile in profiles:
         target = str(profile["target"])
-        rows = links.artifacts.get(_artifact_id_of("table:model-rows", target))
+        rows = links.artifacts.get(artifact_id_of("table:model-rows", target))
         if rows is None:
             continue
         for part in rows.data.to_dict("records"):

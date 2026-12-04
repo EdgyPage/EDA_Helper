@@ -651,7 +651,8 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     """Write the run's one Report, `report.html`, from the Workflow's Report function, given
     the sections it reads, every step's result, and the runner's own record under RUN_RECORD:
     its Artifacts (each piece's run time and memory peak, each opening of the Confirmation
-    part) and a Test ledger entry for each warning of a decided Run plan, with its reason."""
+    part) and a Test ledger entry for each warning of a decided Run plan, with its reason.
+    Each graph the Report function drew is written into the Data packet beside it."""
     record = _read_record(run_folder / RECORD_FILE)
     step_times = pd.DataFrame(record["step_times"],
                               columns=["step", "title", "piece", "seconds", "memory_peak_mib"])
@@ -682,8 +683,11 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     inputs = StepInputs(columns=dict(columns), run_file=sections,
                         earlier={**results, RUN_RECORD: run_record},
                         study_folder=run_folder.parent)
+    written = workflow.report(inputs)
+    for chart in written.charts:
+        write_artifact(chart.artifact, run_folder / PACKET_FOLDER, graph_css=chart.css)
     report_path = run_folder / REPORT_FILE
-    report_path.write_text(workflow.report(inputs), encoding="utf-8", newline="\n")
+    report_path.write_text(written.text, encoding="utf-8", newline="\n")
     print(f"The run is done. Its Report is {report_path}: open it in a browser.")
 
 

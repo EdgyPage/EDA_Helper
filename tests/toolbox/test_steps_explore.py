@@ -26,8 +26,9 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
-from eda_helper import associations, intervals, leads, run_file, steps_explore, workflows
-from eda_helper import wording
+from eda_helper import associations, intervals, leads, report, run_file, segments
+from eda_helper import steps_explore, suite_models
+from eda_helper import wording, workflows
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
@@ -63,9 +64,9 @@ def stub_report_in_place(results: list[dict[str, StepResult]]) -> Iterator[None]
     """The prepare and explore Workflows with a stub Report, which keeps the results it is
     given in `results`, for as long as the block runs."""
 
-    def stub_report(inputs: StepInputs) -> str:
+    def stub_report(inputs: StepInputs) -> report.ReportPage:
         results.append(inputs.earlier)
-        return STUB_REPORT
+        return report.ReportPage(text=STUB_REPORT, charts=[])
 
     with pytest.MonkeyPatch.context() as patch:
         for name, workflow in (("prepare", workflows.PREPARE), ("explore", workflows.EXPLORE)):
@@ -341,9 +342,14 @@ def test_box_plots_per_level_and_quantiles_are_shown(explored: Explored) -> None
 
 
 def test_each_target_with_a_date_gets_a_weekly_control_chart(explored: Explored) -> None:
-    chart = artifact(explored, "table:control-chart-order_value").data
+    charted = artifact(explored, "table:control-chart-order_value")
+    chart = charted.data
     # Two years of weeks, less the Confirmation part's.
     assert 60 <= len(chart) <= 106
+    # Each week's mean keeps the real rows behind it, and the rows with no value are said.
+    assert int(chart["rows"].sum()) == charted.n
+    assert {"rows_missing", "notes"} <= set(chart.columns)
+    assert "left out" in charted.caption
     # Each week is named by the Monday it starts on.
     assert (pd.to_datetime(chart["week"]).dt.dayofweek == 0).all()
     assert steps_explore.CHART_EACH_WEEK_AS == steps_explore.WEEK_MEANS
@@ -390,16 +396,79 @@ def test_the_confirmation_part_is_opened_once_per_target(explored: Explored) -> 
     pieces = [opening["piece"] for opening in record["confirmation_openings"]]
     assert sorted(pieces) == sorted(TARGETS)
     scores = artifact(explored, "table:confirmation-scores-order_value")
-    assert "opened once" in scores.caption
+    # A step can't count the runner's openings, so it claims none: the Report says them.
+    assert "opened once for" not in scores.caption
+    assert steps_explore.OPENINGS_SENTENCE in scores.caption
     assert set(scores.data["model"]) >= {"baseline (full)"}
     primary = [claim for claim in explored.results["confirmation"].claims if claim.primary]
     assert primary
+    for claim in primary:
+        assert claim.text.startswith("On the Confirmation part, ")
+        assert "opened once" not in claim.text
+        assert claim.guide_entries == ["skill-against-baseline", "unit-resampled-interval"]
+
+
+def test_the_named_tests_claims_link_their_guide_entries(explored: Explored) -> None:
+    claims = {claim.citations[0]: claim for claim in
+              explored.results["predictors_against_targets"].claims
+              if claim.citations[0].startswith("test:named-")}
+    entries = {citation.split("-")[2]: claim.guide_entries
+               for citation, claim in claims.items()}
+    assert entries["one_proportion"] == ["one-proportion"]
+    assert entries["two_way_anova"] == ["two-way-anova"]
+
+
+def test_every_overall_score_is_weighted_by_the_split_s_stratum_weights(
+        explored: Explored) -> None:
+    for target in TARGETS:
+        setup = artifact(explored, f"profile:models-{target}").data
+        assert setup["weights"] == "split_stratum_weight"
+        for scores_id in (f"table:model-scores-{target}",
+                          f"table:confirmation-scores-{target}"):
+            assert steps_explore.WEIGHTS_SENTENCE in artifact(explored, scores_id).caption
+
+
+def test_a_model_the_suite_names_is_fitted_and_never_proposed() -> None:
+    checks = pd.DataFrame([
+        {"target": "order_value", "model": "gamma", "proposed": True,
+         "reason": "The misses grow with order_value's level."},
+        {"target": "order_value", "model": "huber", "proposed": True, "reason": "Pulled."},
+        {"target": "order_value", "model": "elastic_net", "proposed": False,
+         "reason": "Few terms."}])
+    kept = steps_explore._checks_without_named(checks, ["gamma", "elastic_net"])
+    assert kept["proposed"].tolist() == [False, True, False]
+    assert kept["reason"].iloc[0].startswith("Named in the Run file's suite.add, so it is "
+                                             "fitted already and isn't proposed.")
+    assert kept["reason"].iloc[2] == "Few terms."
+    proposals = suite_models.model_proposals_of(kept, "table:model-checks-order_value")
+    assert [proposal.id for proposal in proposals] == ["model:order_value:huber"]
 
 
 def test_found_segments_are_scored_again_on_the_confirmation_part(explored: Explored) -> None:
     table = artifact(explored, "table:segments-confirmation-order_value").data
     assert "overall" in set(table["segment"])
     assert len(table) >= 2
+    found = table[table["kind"].isin(["tree", "scan"]) & table["ranked"]]
+    assert (found["note"] == segments.found_note_of("Confirmation")).all()
+
+
+def test_the_worst_looking_segment_is_scored_again_or_said_why_not(
+        explored: Explored) -> None:
+    for target, label in (("order_value", ""), ("late", ""), ("priority", "High")):
+        best = artifact(explored, steps_explore.artifact_id_of("table:best-models", target,
+                                                               label)).data
+        overall = best.loc[best["segment"] == "overall", "best_model"].iloc[0]
+        chosen = artifact(explored, steps_explore.artifact_id_of(
+            "table:segments", target, label, overall)).data
+        again = artifact(explored, steps_explore.artifact_id_of(
+            "table:segments-confirmation", target, label))
+        worst = chosen.loc[chosen["worst_looking"], "segment"]
+        assert len(worst) == 1, target
+        assert worst.iloc[0] in set(again.data["segment"]) or (
+            "hold no row of the Confirmation part" in again.caption
+            and worst.iloc[0] in again.caption), target
+    late = artifact(explored, "table:segments-confirmation-late").data
+    assert len(late) >= 2, "late's found Segments, a measured range's too, are re-formed"
 
 
 # --- Resuming, refusals, wording and memory ---------------------------------------------------

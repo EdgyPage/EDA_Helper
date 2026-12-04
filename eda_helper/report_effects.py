@@ -38,8 +38,8 @@ from dataclasses import dataclass, replace
 import pandas as pd
 
 from . import page
+from .page import number_text
 from .artifacts import id_name_of
-from .charts_distributions import number_text
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import causal_graph_chart, effects_chart
 from .effects_models import EVERY_UNIT, YES_NO_UNITS, effects_table_of
@@ -48,12 +48,13 @@ from .graph_data import FLOORS_IN_A_THRESHOLD, THRESHOLD
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
 from .report import (
     ReportLinks,
+    ReportPage,
     artifact_table_html,
     citation_chips,
     claim_html,
     claims_of,
     decision_of,
-    figure_html,
+    add_figure,
     guide_link,
     ledger_entries_of,
     links_of,
@@ -117,8 +118,8 @@ GRAPH_PROPOSAL_NOTE = ("No step of this run waits on this Proposal: to take it, 
                        "graph's next version in the Dashboard and name it in a later run.")
 
 
-def effects_report(inputs: StepInputs) -> str:
-    """effects's Report, as the text of its HTML page, from the earlier steps'
+def effects_report(inputs: StepInputs) -> ReportPage:
+    """effects's Report, as its HTML page and the graphs it drew, from the earlier steps'
     results in `inputs`; the runner writes it."""
     read = _read_of(inputs)
     lineage = _lineage_of(inputs)
@@ -256,7 +257,7 @@ def _opening_html(read: _Read, links: ReportLinks) -> str:
     for graph in read.graphs:
         findings = _findings_of(read.effects, graph)
         chart = causal_graph_chart(graph, findings, f"graph:{graph.version}")
-        shown.append(figure_html(chart))
+        shown.append(add_figure(chart, links))
         shown.append(f"<p>{_check_sentence_html(read, graph.version, links)}</p>")
     return "\n".join(shown)
 
@@ -368,32 +369,27 @@ def _checks_html(read: _Read, inputs: StepInputs, links: ReportLinks) -> str:
         if pairs:
             shown.append(f"<ul>{pairs}</ul>")
     shown.append(artifact_table_html(read.artifacts[GRAPH_CHECKS_ID]))
-    shown += _proposals_html(inputs, "graph_checks", [GRAPHS_READ_ID], links)
+    shown += _proposals_html(inputs, "graph_checks", links)
     return "\n".join(shown)
 
 
-def _proposals_html(inputs: StepInputs, step: str, evidence: list[str],
-                    links: ReportLinks) -> list[str]:
+def _proposals_html(inputs: StepInputs, step: str, links: ReportLinks) -> list[str]:
     """Each Proposal of `step`, a graph's next version that no step waits on, as
-    `_proposal_for_page` shows it with the Artifacts of `evidence`, and how to take it."""
-    return [proposal_html(_proposal_for_page(proposal, evidence),
+    `_proposal_for_page` shows it, citing its evidence, and how to take it."""
+    return [proposal_html(_proposal_for_page(proposal),
                           decision_of(proposal.id, inputs), links)
             + f'<p class="muted">{GRAPH_PROPOSAL_NOTE}</p>'
             for proposal in inputs.earlier[step].proposals]
 
 
-def _proposal_for_page(proposal: Proposal, evidence: list[str]) -> Proposal:
+def _proposal_for_page(proposal: Proposal) -> Proposal:
     """A graph's Proposal as the page shows it: each edge written "from → to", since the
     graph file's own keys name its ends "cause" and "effect", words a Report keeps inside
-    "If the drawn graph is right"; and citing `evidence`, the Artifacts its step made it
-    from, where it cites none."""
+    "If the drawn graph is right"."""
     change = dict(proposal.change)
     if "edges" in change:
         change["edges"] = [f"{edge['cause']} → {edge['effect']}" for edge in change["edges"]]
-    cited = list(proposal.artifact_ids)
-    if not cited:
-        cited = list(evidence)
-    return replace(proposal, change=change, artifact_ids=cited)
+    return replace(proposal, change=change)
 
 
 def _search_html(read: _Read, inputs: StepInputs, links: ReportLinks) -> str:
@@ -414,8 +410,8 @@ def _search_html(read: _Read, inputs: StepInputs, links: ReportLinks) -> str:
     shown += _not_supported_html(record["not_supported"])
     shown.append(artifact_table_html(read.artifacts[SEARCH_LINKS_ID]))
     for proposal in inputs.earlier["graph_search"].proposals:
-        shown.append(_proposed_graph_html(read, proposal.change))
-    shown += _proposals_html(inputs, "graph_search", [GRAPH_SEARCH_ID, SEARCH_LINKS_ID], links)
+        shown.append(_proposed_graph_html(read, proposal.change, links))
+    shown += _proposals_html(inputs, "graph_search", links)
     return "\n".join(shown)
 
 
@@ -456,7 +452,7 @@ def _not_supported_html(not_supported: dict[str, list[str]]) -> list[str]:
     return shown
 
 
-def _proposed_graph_html(read: _Read, change: dict[str, object]) -> str:
+def _proposed_graph_html(read: _Read, change: dict[str, object], links: ReportLinks) -> str:
     """The graph the search proposes, drawn as a Causal graph, each Node carrying the strength
     of each link found into it, beside what its numbers are."""
     nodes = {}
@@ -478,7 +474,8 @@ def _proposed_graph_html(read: _Read, change: dict[str, object]) -> str:
             "not one of this run's drawn graphs: each arrow is a link found in the data, "
             "which may run as drawn or come from something unmeasured. Each number in a box "
             "is the strength of a link found into that Node, at its weakest over the sets "
-            "of other columns held fixed, on the Training part.</p>" + figure_html(chart))
+            "of other columns held fixed, on the Training part.</p>"
+            + add_figure(chart, links, sources=[read.artifacts[SEARCH_LINKS_ID]]))
 
 
 def _node_without_exposures(node: Node) -> Node:
@@ -571,8 +568,9 @@ def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLin
     chart = effects_chart(drawn, target, unit,
                           f"graph:effects-{id_name_of(target)}")
     cited = list(dict.fromkeys(every_unit["artifact_id"]))
-    return (figure_html(chart) + f"<p>Read from {citation_chips(cited, links)}, which holds "
-            "every estimate with its model, its p-values and what it held fixed.</p>")
+    return (add_figure(chart, links)
+            + f"<p>Read from {citation_chips(cited, links)}, which holds every estimate with "
+            "its model, its p-values and what it held fixed.</p>")
 
 
 def _estimates_under(read: _Read, rows: pd.DataFrame, links: ReportLinks) -> list[str]:

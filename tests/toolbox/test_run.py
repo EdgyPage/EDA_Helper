@@ -19,6 +19,7 @@ import pytest
 
 import eda_helper as eh
 from eda_helper import run_file, workflows, wording
+from eda_helper.report import ReportPage
 from eda_helper.records import (
     ArtifactData,
     ChangeRecord,
@@ -69,9 +70,9 @@ def stub_step(name: str, calls: Calls,
     return step
 
 
-def stub_report(inputs: StepInputs) -> str:
-    """The stub Workflow's Report: fixed text."""
-    return REPORT_TEXT
+def stub_report(inputs: StepInputs) -> ReportPage:
+    """The stub Workflow's Report: fixed text, and no graph."""
+    return ReportPage(text=REPORT_TEXT, charts=[])
 
 
 def proposal(proposal_id: str, step: str, *, change: dict[str, object] | None = None,
@@ -659,9 +660,9 @@ def test_the_report_is_given_the_run_times_and_every_earlier_result(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     given: list[StepInputs] = []
 
-    def report(inputs: StepInputs) -> str:
+    def report(inputs: StepInputs) -> ReportPage:
         given.append(inputs)
-        return REPORT_TEXT
+        return ReportPage(text=REPORT_TEXT, charts=[])
 
     put_in_place(monkeypatch, [
         Step(function=stub_step("tests", Calls()), title="Test", reads=("objective",)),
@@ -805,9 +806,9 @@ def test_a_decided_run_plan_s_warnings_reach_the_report_s_test_ledger(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     given: list[StepInputs] = []
 
-    def report(inputs: StepInputs) -> str:
+    def report(inputs: StepInputs) -> ReportPage:
         given.append(inputs)
-        return REPORT_TEXT
+        return ReportPage(text=REPORT_TEXT, charts=[])
 
     plan = proposal("run-plan", "run_plan_proposal", warn=["site east has 40 rows."])
     run_plan_workflow(monkeypatch, Calls(), plan)

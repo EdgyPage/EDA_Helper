@@ -44,8 +44,7 @@ import numpy as np
 import pandas as pd
 
 from . import page, report
-from .artifacts import packet_path_of
-from .charts_distributions import Chart, number_text
+from .page import number_text
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import (
     BEYOND_THE_LIMITS,
@@ -114,9 +113,9 @@ MANY_BEYOND = 4  # more than one week in this many beyond the limits is many
 ONE_PERIOD = "one Period"
 
 
-def periods_report(inputs: StepInputs) -> str:
-    """periods' Report, as the text of its HTML page, from the earlier steps' results in
-    `inputs`; the runner writes it."""
+def periods_report(inputs: StepInputs) -> report.ReportPage:
+    """periods' Report, as its HTML page and the graphs it drew, from the earlier steps'
+    results in `inputs`; the runner writes it."""
     searches = searches_of(inputs.earlier)
     links = report.links_of(inputs, _predictors_of(inputs))
     targets = [str(target["target"]) for target in inputs.run_file["objective"]["targets"]]
@@ -208,16 +207,6 @@ def _guides(entries: list[str], links: report.ReportLinks) -> str:
     """A method span linking each of `entries` in the Statistics guide."""
     shown = ", ".join(report.guide_link(entry, links) for entry in entries)
     return f'<span class="method">The Statistics guide explains: {shown}</span>'
-
-
-def _figure(chart: Chart, source: list[ArtifactData], caption: str) -> str:
-    """`chart` as a figure, its caption `caption`, linking the Data packet files of
-    `source`, the Artifacts it is drawn from."""
-    files = []
-    for artifact in source:
-        files += packet_path_of(artifact, report.PACKET_FOLDER)
-    artifact = dataclasses.replace(chart.artifact, caption=" ".join(caption.split()))
-    return page.figure(artifact, chart.method, files, chart.data_table)
 
 
 # --- The timeline and the distances, rebuilt from their Artifacts -----------------------------
@@ -320,7 +309,7 @@ def _strip_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
     chart = period_timeline_chart(table, periods, f"graph:timeline-{search.key}")
     found = links.artifacts[f"table:period-search-{search.key}"]
     caption = f"{_where_long(search)}. {chart.artifact.caption}"
-    return _figure(chart, [found, test], caption)
+    return report.add_figure(chart, links, sources=[found, test], caption=caption)
 
 
 # --- What periods searched --------------------------------------------------------------------
@@ -388,7 +377,7 @@ def _distances_html(links: report.ReportLinks, search: PeriodSearch, test: Artif
                     f"these rows are {ONE_PERIOD}.")
     return (f"<p>How far apart each two {table.grain}s are, and where the search put its "
             f"boundaries. {_guides([DISTANCE_ENTRY, SEARCH_ENTRY], links)}.</p>"
-            f"{_figure(chart, [distances], caption)}"
+            f"{report.add_figure(chart, links, sources=[distances], caption=caption)}"
             f"{report.artifact_table_html(found)}")
 
 
@@ -544,7 +533,7 @@ def _leads_html(inputs: StepInputs, links: report.ReportLinks, name: str, target
                                    f"graph:segment-misses-{name}")
         caption = f"{misses.caption} {chart.artifact.caption}"
         shown.append(f"<p>{_guides([MISSES_ENTRY, UNIT_INTERVAL_ENTRY], links)}.</p>"
-                     f"{_figure(chart, [misses], caption)}")
+                     + report.add_figure(chart, links, sources=[misses], caption=caption))
     shown += [report.claim_html(claim, links) for claim in _claims_citing(inputs, [leads.id])]
     shown.append(report.artifact_table_html(leads))
     return "\n".join(shown)
@@ -584,9 +573,10 @@ def _chart_of(artifact: ArtifactData, chart_name: str) -> ControlChart:
                                  lower=rows["lower"].to_numpy(dtype=float),
                                  upper=rows["upper"].to_numpy(dtype=float), signals=signals))
     first = data[data["panel"] == panels[0].statistic]
+    rows_missing, notes = report.chart_notes_of(first)
     return ControlChart(chart=chart_name, subgroups=first["week"].astype(str).to_numpy(),
                         sizes=first["rows"].to_numpy(dtype=np.int64), panels=panels,
-                        n=artifact.n, rows_missing=0, notes=[])
+                        n=artifact.n, rows_missing=rows_missing, notes=notes)
 
 
 def _chart_name_of(artifact: ArtifactData) -> str:
@@ -612,8 +602,8 @@ def _week_by_week_html(links: report.ReportLinks, searches: list[PeriodSearch]) 
         shown.append(f"<p>{report.predictor_link(predictor)}: "
                      f"{_beyond_html(artifact.data)} "
                      f"{_guides([guides[name], RUN_RULES_ENTRY], links)}.</p>"
-                     + _figure(chart, [artifact],
-                               f"{artifact.caption} {chart.artifact.caption}"))
+                     + report.add_figure(chart, links, sources=[artifact],
+                                         caption=artifact.caption))
     return "\n".join(shown)
 
 

@@ -11,6 +11,7 @@ Q117, v1-30 Q123).
 
 from __future__ import annotations
 
+import dataclasses
 import html
 import re
 from pathlib import Path
@@ -217,7 +218,7 @@ def _report_text(run_folder: Path, *, title: str = "explore: delivery minutes",
     minutes_chart, sites_chart = _charts()
     target_body = (
         "".join(report.claim_html(claim, links) for claim in claims)
-        + report.figure_html(minutes_chart) + report.figure_html(sites_chart)
+        + report.add_figure(minutes_chart, links) + report.add_figure(sites_chart, links)
         + report.artifact_table_html(links.artifacts["table:minutes-by-site"])
         + report.model_predictors_html(["log_distance_km", AVERAGE_WAIT, "site"], _lineage(),
                                        links)
@@ -229,11 +230,15 @@ def _report_text(run_folder: Path, *, title: str = "explore: delivery minutes",
             "minutes ran 40% above the rest of the year")) + "</p>"
         + extra_body)
     sections = report.target_sections([("minutes", target_body)])
-    return report.report_page(
+    written = report.report_page(
         title=title, inputs=inputs, links=links, sections=sections, lineage=_lineage(),
         method_entries=METHOD_ENTRIES,
         rows_dropped=[("Split buffers", 1_200, 1_100, "days beside a held-out week")],
         data_names=["north", "south", "east"], css=charts.CSS, opening=opening)
+    # The graphs the page drew, written into its Data packet as the runner writes them.
+    for chart in written.charts:
+        write_artifact(chart.artifact, run_folder / report.PACKET_FOLDER, graph_css=chart.css)
+    return written.text
 
 
 def _written_report(tmp_path: Path, text: str) -> Path:
@@ -284,6 +289,35 @@ def test_an_unresolved_citation_is_found(tmp_path: Path, report_text: str) -> No
     (report_file.parent / "packet" / "table" / "minutes-by-site.csv").unlink()
     found = report_checks.unresolved_citations_in(report_text, report_file.parent)
     assert found and all("minutes-by-site" in problem for problem in found)
+
+
+def test_every_graph_the_page_drew_is_written_beside_it(tmp_path: Path,
+                                                        report_text: str) -> None:
+    report_file = _written_report(tmp_path, report_text)
+    graphs = report_file.parent / "packet" / "graph"
+    for name in ("minutes", "site"):
+        assert (graphs / f"{name}.svg").is_file()
+        assert f'href="packet/graph/{name}.svg"' in report_text
+
+
+def test_a_figure_file_missing_from_the_data_packet_is_found(tmp_path: Path,
+                                                             report_text: str) -> None:
+    report_file = _written_report(tmp_path, report_text)
+    (report_file.parent / "packet" / "graph" / "minutes.svg").unlink()
+    found = report_checks.unresolved_citations_in(report_text, report_file.parent)
+    assert "A link names no file in the Data packet: packet/graph/minutes.svg" in found
+    assert all(problem.endswith("packet/graph/minutes.svg") for problem in found)
+
+
+def test_two_different_graphs_under_one_id_are_refused(run_folder: Path) -> None:
+    links = report.links_of(_inputs(run_folder), PREDICTORS)
+    minutes, sites = _charts()
+    report.add_figure(minutes, links)
+    report.add_figure(minutes, links)
+    clash = dataclasses.replace(sites, artifact=dataclasses.replace(sites.artifact,
+                                                                    id="graph:minutes"))
+    with pytest.raises(ValueError, match="graph:minutes"):
+        report.add_figure(clash, links)
 
 
 def test_a_citation_with_no_artifact_in_the_results_is_found(run_folder: Path) -> None:
@@ -539,7 +573,7 @@ def test_a_quoted_mention_in_a_guide_entry_passes_the_banned_check(tmp_path: Pat
     links = report.links_of(inputs, PREDICTORS)
     text = report.report_page(title="t", inputs=inputs, links=links, sections=[],
                               lineage=_lineage(), method_entries=entries, rows_dropped=[],
-                              data_names=[], css=charts.CSS)
+                              data_names=[], css=charts.CSS).text
     assert entries_of(["why-no-significant"])[0] in text
     assert report_checks.banned_wording_in(text, is_effects=False) == []
 
@@ -549,7 +583,7 @@ def test_a_raw_beside_transformed_figure_passes_every_check(run_folder: Path) ->
     raw = rng.gamma(2.0, 3.0, 600)
     chart = charts.raw_and_transformed_chart(raw, np.log(raw), "minutes", "log_minutes",
                                              "the log", "graph:minutes-raw-and-log")
-    shown = report.figure_html(chart)
+    shown = report.add_figure(chart, report.links_of(_inputs(run_folder), PREDICTORS))
     assert shown.count('class="baseline"') == 2
     assert report_checks.bars_off_zero_in(shown) == []
     assert report_checks.stretched_bars_in(shown) == []
@@ -593,7 +627,7 @@ def test_each_css_piece_is_written_once(run_folder: Path) -> None:
                               links=report.links_of(inputs, PREDICTORS), sections=[],
                               lineage=_lineage(), method_entries=METHOD_ENTRIES,
                               rows_dropped=[], data_names=[],
-                              css=[*charts.CSS, *charts.CSS, page.CAUSAL_GRAPH_CSS])
+                              css=[*charts.CSS, *charts.CSS, page.CAUSAL_GRAPH_CSS]).text
     for piece in [*charts.CSS, page.CAUSAL_GRAPH_CSS]:
         assert text.count(piece) == 1
 
@@ -640,7 +674,7 @@ def test_a_run_with_no_claim_says_so_once_without_the_badges_paragraph(
     links = report.links_of(inputs, PREDICTORS)
     text = report.report_page(title="prepare", inputs=inputs, links=links, sections=[],
                               lineage=_lineage(), method_entries=METHOD_ENTRIES,
-                              rows_dropped=[], data_names=[], css=[])
+                              rows_dropped=[], data_names=[], css=[]).text
     summary = _section_of(text, "summary")
     assert summary.count("makes no claim") == 1
     assert "badge primary" not in summary
@@ -653,7 +687,7 @@ def test_a_reason_ending_in_a_period_ends_in_one(run_folder: Path) -> None:
     (rejected,) = [proposal for proposal in _proposals()
                    if proposal.id == "transform:Average_wait"]
     shown = report.proposal_html(rejected, report.decision_of(rejected.id, inputs), links)
-    assert "because Raw minutes are read.</p>" in shown
+    assert "The reason given: Raw minutes are read.</p>" in shown
     greyed = Claim(text="Minutes differ by site.", n=10, primary=False, citations=[],
                    greyed_reason="the groups don't overlap.")
     assert "overlap.." not in report.claim_html(greyed, links)
@@ -665,7 +699,7 @@ def test_the_lineage_section_is_headed_by_what_it_lists(run_folder: Path) -> Non
     text = report.report_page(title="prepare", inputs=inputs, links=links, sections=[],
                               lineage=_lineage(), method_entries=METHOD_ENTRIES,
                               rows_dropped=[], data_names=[], css=[],
-                              lineage_of_what="Clean dataset column")
+                              lineage_of_what="Clean dataset column").text
     lineage = _section_of(text, "lineage")
     assert "<h2>Each Clean dataset column&#x27;s Lineage</h2>" in lineage
     assert "<p>Each Clean dataset column's steps" in lineage

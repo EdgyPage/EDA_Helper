@@ -247,8 +247,9 @@ Run the notebook's step 2 cell, which reads:
 # In run-prepare-orders-1.ipynb, its step 2 cell
 import sys
 
-# The folder that holds the Toolbox, eda_helper/, and this Study: two folders up.
-# The Study is then opened by its name, from that folder.
+# Let Python find the Toolbox, eda_helper/, two folders up from this notebook.
+# The Study is opened by its path from here; Python keeps working from this
+# notebook's folder.
 sys.path.insert(0, "../..")
 import eda_helper as eh
 
@@ -526,8 +527,9 @@ In the notebook's step 2 cell, delete the `# ` at the start of the last line, th
 # In run-explore-order-value-1.ipynb, its step 2 cell, with the # deleted from its last line
 import sys
 
-# The folder that holds the Toolbox, eda_helper/, and this Study: two folders up.
-# The Study is then opened by its name, from that folder.
+# Let Python find the Toolbox, eda_helper/, two folders up from this notebook.
+# The Study is opened by its path from here; Python keeps working from this
+# notebook's folder.
 sys.path.insert(0, "../..")
 import eda_helper as eh
 

@@ -33,7 +33,7 @@ import eda_helper as eh
 import report_checks
 import test_steps_effects as effects_study
 from eda_helper import report, report_effects, run, wording, workflows
-from eda_helper.charts_distributions import number_text
+from eda_helper.page import number_text
 from eda_helper.effects_models import EVERY_UNIT, YES_NO_UNITS
 from eda_helper.graph import CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
@@ -80,7 +80,7 @@ def finished(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finished]:
     guide_page.write_text(build_guide.guide_page(build_guide.ROOT), encoding="utf-8")
     given = []
 
-    def report_keeping_its_inputs(inputs: StepInputs) -> str:
+    def report_keeping_its_inputs(inputs: StepInputs) -> report.ReportPage:
         given.append(inputs)
         return report_effects.effects_report(inputs)
 
@@ -327,7 +327,8 @@ def test_a_reason_with_causal_words_outside_the_conditional_points_to_its_table(
         data.loc[data["note"] != "", "note"] = planted
         artifacts.append(dataclasses.replace(artifact, data=data))
     planted_result = dataclasses.replace(result, artifacts=artifacts)
-    text = report_effects.effects_report(results_with(finished, "node_effects", planted_result))
+    text = report_effects.effects_report(
+        results_with(finished, "node_effects", planted_result)).text
     assert planted not in text
     assert report_checks.banned_wording_in(text, is_effects=True) == []
     section = shown_text(section_of(text, report.target_anchor_of("delivery_days")))

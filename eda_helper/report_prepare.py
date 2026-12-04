@@ -39,7 +39,6 @@ import numpy as np
 import pandas as pd
 
 from . import page, report
-from .artifacts import packet_path_of
 from .cache import Histogram
 from .charts_distributions import CSS as CHART_CSS
 from .charts_distributions import MOST_LEVELS, histogram_chart_of, level_counts_chart_of_counts
@@ -99,9 +98,9 @@ border-radius:8px}
 .confirmation-sentence{font-weight:600}"""
 
 
-def prepare_report(inputs: StepInputs) -> str:
-    """prepare's Report, as the text of its HTML page, from the earlier steps' results in
-    `inputs`; the runner writes it."""
+def prepare_report(inputs: StepInputs) -> report.ReportPage:
+    """prepare's Report, as its HTML page and the graphs it drew, from the earlier steps'
+    results in `inputs`; the runner writes it."""
     columns = _clean_dataset_columns(inputs)
     links = report.links_of(inputs, columns)
     lineage = _run_lineage_of(inputs)
@@ -465,11 +464,11 @@ def _levels_figure(inputs: StepInputs, links: report.ReportLinks, profile: dict[
     chart = level_counts_chart_of_counts(
         rows, levels, no_value, column, f"graph:levels-{position}", ordered=method != "",
         added_caption=(f"Each level is a value as read, after any Cleaning script. Counts "
-                       f"from {PROFILE_ID}, the file linked here."))
+                       f"from {PROFILE_ID}, linked here after the graph's own files."))
     if method == "":
         method = chart.method
-    profile_files = packet_path_of(links.artifacts[PROFILE_ID], report.PACKET_FOLDER)
-    return page.figure(chart.artifact, method, profile_files, chart.data_table)
+    return report.add_figure(chart, links, sources=[links.artifacts[PROFILE_ID]],
+                             method=method)
 
 
 def _histogram_figure(links: report.ReportLinks, profile: dict[str, object],
@@ -492,9 +491,9 @@ def _histogram_figure(links: report.ReportLinks, profile: dict[str, object],
     chart = histogram_chart_of(
         histogram, int(profile["rows"]), column, f"graph:histogram-{position}",
         x_title=str(rows["measured as"].iloc[0]),
-        added_caption=f"Bins from {HISTOGRAMS_ID}, the file linked here.")
-    bins_files = packet_path_of(links.artifacts[HISTOGRAMS_ID], report.PACKET_FOLDER)
-    return page.figure(chart.artifact, chart.method, bins_files, chart.data_table)
+        added_caption=f"Bins from {HISTOGRAMS_ID}, linked here after the graph's own "
+                      "files.")
+    return report.add_figure(chart, links, sources=[links.artifacts[HISTOGRAMS_ID]])
 
 
 def _levels_and_rows(inputs: StepInputs, profile: dict[str, object], decided: str

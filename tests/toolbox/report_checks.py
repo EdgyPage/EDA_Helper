@@ -6,7 +6,8 @@ Data packet sits beside it, and lists each problem as a sentence; an empty list 
 that passes. Each check is also a function of its own, so a test can plant one breach and see
 it found:
 
-- `unresolved_citations_in`: every Citation chip opens a file in the Data packet;
+- `unresolved_citations_in`: every Citation chip, and every other link into the Data packet
+  (a figure's files, an Artifact table's file), opens a file there;
 - `numbers_without_n_in`: every claim, figure, Artifact table and Test ledger row that shows a
   number carries "n = ...";
 - `banned_wording_in`: no banned wording (`wording.banned_phrases_in`), the user's data names
@@ -51,6 +52,8 @@ from eda_helper.wording import banned_phrases_in
 
 # The id of the JSON block listing the Report's data names and Predictors.
 NAMES_ID = "report-names"
+# The Data packet's folder beside a Report, as its links name it (`report.PACKET_FOLDER`).
+PACKET_FOLDER = "packet"
 # The id of the Methods appendix's section, whose guide entries may name a banned word in
 # double quotes as the word itself, such as "significant" in the entry on why a Report never
 # says it.
@@ -180,17 +183,21 @@ def ids_of(root: Element) -> set[str]:
 
 
 def unresolved_citations_in(text: str, report_folder: Path) -> list[str]:
-    """Each Citation chip in the page `text` that opens no file: a chip whose Artifact the
-    run's results didn't hold, or whose link names no file under `report_folder`, where the
-    Report and its Data packet are written."""
+    """Each Citation chip in the page `text` that opens no file, and each other link into the
+    Data packet (a figure's files, an Artifact table's file) that names none: a chip whose
+    Artifact the run's results didn't hold, or a link that names no file under
+    `report_folder`, where the Report and its Data packet are written."""
     problems = []
     for element in elements_of(tree_of(text)):
+        link = element.attributes.get("href", "")
         if "cite-missing" in element.classes():
             problems.append(f"A Citation names no Artifact the run made: {text_of(element)}")
         elif element.tag == "a" and "cite" in element.classes():
-            link = element.attributes.get("href", "")
             if not link or not (report_folder / link).is_file():
                 problems.append(f"A Citation opens no file in the Data packet: {link}")
+        elif (element.tag == "a" and link.startswith(f"{PACKET_FOLDER}/")
+              and not (report_folder / link).is_file()):
+                problems.append(f"A link names no file in the Data packet: {link}")
     return problems
 
 

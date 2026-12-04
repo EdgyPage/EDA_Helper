@@ -32,6 +32,7 @@ from . import (
     steps_prepare,
 )
 from .records import StepInputs, StepResult
+from .report import ReportPage
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -49,14 +50,15 @@ class Step:
 @dataclass(frozen=True, kw_only=True)
 class Workflow:
     """A Workflow: its name, what it starts from, its end goal, its steps in order, and the
-    function that writes its Report after the last step, with the Run file sections the
-    Report reads."""
+    function that writes its Report after the last step (its page and the graphs it drew,
+    which the runner writes into the Data packet), with the Run file sections the Report
+    reads."""
 
     name: str
     start_materials: tuple[str, ...]
     end_goal: str
     steps: tuple[Step, ...]
-    report: Callable[[StepInputs], str]
+    report: Callable[[StepInputs], ReportPage]
     report_reads: tuple[str, ...]
 
 
@@ -90,8 +92,8 @@ PREPARE = Workflow(
                    "identifiers",
              reads=("decisions",), decision=True),
         Step(function=steps_prepare.transform_proposals,
-             title="Propose transforms, each a new column beside its raw one, without "
-                   "looking at any Target",
+             title="Propose transforms, each a new column beside its raw one, judged on "
+                   "each column's own shape (its skew), never on a Target",
              reads=("combinations", "decisions"), decision=True),
         Step(function=steps_prepare.split_proposal,
              title="Propose the Split into the Training, Validation and Confirmation parts",
@@ -162,8 +164,9 @@ EFFECTS = Workflow(
              title="Read the Causal graphs and their datasets, built into one row per Unit",
              reads=("objective", "inputs", "effects")),
         Step(function=steps_effects.graph_checks,
-             title="Check each graph against the data: time order, Unit keys, coverage, and "
-                   "the pairs it says are unrelated once others are held fixed",
+             title="Compare each graph with the data: time order, Unit keys, coverage, and "
+                   "whether the pairs it leaves unjoined are unrelated once others are held "
+                   "fixed",
              reads=("effects",)),
         Step(function=steps_effects.graph_search,
              title="Search the data for a graph, proposed as the next Causal graph version "
@@ -174,8 +177,9 @@ EFFECTS = Workflow(
                    "or why it can't be estimated",
              reads=("objective",)),
         Step(function=steps_effects.node_effects,
-             title="Fit one model per Node for how it affects the Target in total: directly "
-                   "and through the Nodes after it",
+             title="If the drawn graph is right, estimate how much each Node changes the "
+                   "Target in total, directly and through the Nodes after it: one model per "
+                   "Node",
              reads=("objective", "effects")),
         Step(function=steps_effects.robustness,
              title="Measure how strong something unmeasured would have to be to explain each "

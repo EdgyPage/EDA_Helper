@@ -8,9 +8,8 @@ evaluation's table of the eleven (`copilot_eval.PUBLIC_CALLS`), its arguments re
 `ast.literal_eval`. A placeholder the notebook asks the person to fill in, such as
 `<proposal id>`, is filled in as the person would, from what the run printed.
 
-The prepare then explore notebooks run on the example Study to their Reports. explore's
-Report is ticket 45's, so the explore run here writes a stub Report in its place, and the
-suite's bootstraps draw `RESAMPLES` resamples rather than 2,000.
+The prepare then explore notebooks run on the example Study to their Reports, the explore
+run's suite drawing its bootstraps `RESAMPLES` times rather than 2,000.
 """
 
 from __future__ import annotations
@@ -18,6 +17,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import dataclasses
+import html
 import io
 import json
 import re
@@ -29,8 +29,7 @@ import pytest
 import copilot_eval
 import eda_helper as eh
 import local_paths
-from eda_helper import associations, intervals, notebooks, run_file, wording, workflows
-from eda_helper.records import StepInputs
+from eda_helper import associations, intervals, notebooks, report_explore, run_file, wording
 from eda_helper.study import Study
 from eda_helper.workflows import WORKFLOWS
 
@@ -41,7 +40,6 @@ CONTEXT = Path(__file__).parents[2] / "CONTEXT.md"
 PATH_LINES = [ast.dump(statement) for statement in
               ast.parse('import sys\nsys.path.insert(0, "../..")').body]
 RESAMPLES = 20
-STUB_REPORT = "<!DOCTYPE html><title>explore's stub Report</title>"
 # How a person answers a Proposal that warns: the change its warning asks for, else accept.
 DAY_FIRST = {"type": "date", "format": "%d/%m/%Y"}
 GIVEN_REASON = "Checked against how the order system writes it."
@@ -306,15 +304,9 @@ class Walked:
 
 
 @contextlib.contextmanager
-def explore_with_a_stub_report() -> Iterator[None]:
-    """explore with a stub Report (ticket 45's) and fewer resamples, while the block runs."""
-
-    def stub_report(inputs: StepInputs) -> str:
-        return STUB_REPORT
-
+def fewer_resamples() -> Iterator[None]:
+    """The suite's bootstraps at RESAMPLES resamples, while the block runs."""
     with pytest.MonkeyPatch.context() as patch:
-        patch.setitem(workflows.WORKFLOWS, "explore",
-                      dataclasses.replace(workflows.EXPLORE, report=stub_report))
         patch.setattr(intervals, "RESAMPLES", RESAMPLES)
         patch.setattr(associations, "RESAMPLES", RESAMPLES)
         yield
@@ -403,7 +395,7 @@ def walked(tmp_path_factory: pytest.TempPathFactory) -> Walked:
         eh.open_study(study_folder).new_run("explore", "first-look")
     explore_folder = study_folder / "run-explore-first-look-1"
     write_the_explore_run_file(explore_folder, clean_folder.name)
-    with explore_with_a_stub_report():
+    with fewer_resamples():
         printed += walk(explore_folder, apply_an_edit=False)
     return Walked(study_folder=study_folder, prepare_folder=prepare_folder,
                   explore_folder=explore_folder, printed=printed)
@@ -418,7 +410,9 @@ def test_prepare_s_notebook_applies_the_edit_and_runs_to_its_report(walked: Walk
 
 def test_explore_s_notebook_runs_on_prepare_s_clean_dataset_to_its_report(
         walked: Walked) -> None:
-    assert (walked.explore_folder / "report.html").read_text(encoding="utf-8") == STUB_REPORT
+    written = (walked.explore_folder / "report.html").read_text(encoding="utf-8")
+    assert '<section id="summary">' in written
+    assert html.escape(report_explore.TITLE) in written
 
 
 def test_what_the_text_quotes_is_what_the_toolbox_printed(walked: Walked) -> None:

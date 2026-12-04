@@ -145,6 +145,13 @@ def _check_no_case_twin(stem: Path) -> None:
                    "so that the two names differ in more than case.")
 
 
+def artifact_id_of(prefix: str, *parts: str) -> str:
+    """An Artifact's id: `prefix`, then each of `parts` that isn't empty as `id_name_of`
+    writes it, joined by "-", such as `table:fits-late-distance_km_log` ("ols (full)" is
+    `ols-full`). Explore's steps and its Report build their ids with it."""
+    return "-".join([prefix, *[id_name_of(part) for part in parts if part]])
+
+
 def id_name_of(text: str) -> str:
     """`text`, such as a column's or a Clean dataset's name, as an Artifact id's name holds
     it: each run of anything but letters, digits, `_`, `.` and `-` made one `-`, and none at
