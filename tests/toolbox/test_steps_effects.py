@@ -1,0 +1,625 @@
+"""effects' steps, `eda_helper/steps_effects.py` (build ticket 43), run through the runner
+(ticket 37) as a person runs them: `go`, a Decision on the Run plan, then `go` again.
+
+Every test reads one effects run over a small synthetic Study the file makes once, with three
+Nodes drawn from a known graph: `staffing`, staff per day with no Unit key; `orders`, one row
+per order (its Unit); and `deliveries`, the last Node, holding the Targets `delivery_days` and
+`late`. Each delivery takes `ITEMS_SLOPE` days more per item and `STAFF_SLOPE` days per person
+on shift that day; one order in twenty is never dispatched. The run reads two graphs: the
+true one, `causal-graph-1`, and `causal-graph-2`, which leaves out staffing's edge into
+deliveries. effects' Report is ticket 47's, so the run writes a stub Report in its place.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import io
+import json
+import shutil
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import eda_helper as eh
+from eda_helper import (
+    cache,
+    clean_dataset,
+    graph_data,
+    run_file,
+    steps_effects,
+    study,
+    units,
+    wording,
+    workflows,
+)
+from eda_helper.checkpoints import saved_result
+from eda_helper.effects_models import EVERY_UNIT
+from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
+from eda_helper.records import Proposal, StepInputs, StepResult
+from eda_helper.refusals import Refused
+
+STUB_REPORT = "<!DOCTYPE html><title>effects' stub Report</title>"
+SEED = 43
+FIRST_DAY = "2024-01-01"
+DAYS = 200
+ORDERS_A_DAY = 30
+SITES = ("north", "south", "east")
+# The planted values: delivery days per item, and per person on shift on the order's day.
+ITEMS_SLOPE = 0.5
+STAFF_SLOPE = -0.3
+# The share of orders never dispatched, so they never reach the last Node.
+NEVER_DISPATCHED = 0.05
+TRUE_GRAPH = "causal-graph-1"
+WRONG_GRAPH = "causal-graph-2"
+TARGETS = ["delivery_days", "late"]
+TIMESTAMP = {"type": "timestamp", "format": "%Y-%m-%d %H:%M:%S"}
+ORDERS_TYPES = {"order_id": {"type": "identifier"}, "ordered_at": TIMESTAMP,
+                "items": {"type": "integer"}, "site": {"type": "categorical"}}
+STAFFING_TYPES = {"day": {"type": "date", "format": "%Y-%m-%d"}, "staff": {"type": "integer"}}
+DELIVERIES_TYPES = {"order_id": {"type": "identifier"}, "dispatched_at": TIMESTAMP,
+                    "delivery_days": {"type": "numeric"}, "late": {"type": "boolean"}}
+PLAN_REASON = "Each Node's dataset is small on purpose: a synthetic test."
+# The budget a step's memory peak is held to, in MiB, on these 6,000 Units: far below the work
+# computer's 1 GB, which the full-size run (ticket 54) measures.
+MEMORY_BUDGET_MIB = 200
+
+
+# --- The synthetic Study ---------------------------------------------------------------------
+
+
+def stub_report(inputs: StepInputs) -> str:
+    """effects' Report until ticket 47 writes it: fixed text."""
+    return STUB_REPORT
+
+
+@contextlib.contextmanager
+def stub_report_in_place() -> Iterator[None]:
+    """effects' Workflow with the stub Report, for as long as the block runs."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(workflows.WORKFLOWS, "effects",
+                      dataclasses.replace(workflows.EFFECTS, report=stub_report))
+        yield
+
+
+def printed_by(call: Callable[[], None]) -> str:
+    """What `call` prints."""
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        call()
+    return printed.getvalue()
+
+
+def raw_tables(seed: int = SEED) -> dict[str, pd.DataFrame]:
+    """The three Nodes' Raw data, every value a string, with each row's part of the Split: by
+    order for orders and deliveries, by day for staffing."""
+    rng = np.random.default_rng(seed)
+    days = pd.date_range(FIRST_DAY, periods=DAYS, freq="D")
+    staff = rng.integers(5, 16, size=DAYS)
+    count = DAYS * ORDERS_A_DAY
+    day_of_order = np.repeat(np.arange(DAYS), ORDERS_A_DAY)
+    ordered_at = (days[day_of_order] + pd.to_timedelta(rng.integers(8 * 3600, 16 * 3600,
+                                                                     size=count), "s"))
+    items = 1 + rng.poisson(2, size=count)
+    delivery_days = (1.0 + ITEMS_SLOPE * items + STAFF_SLOPE * staff[day_of_order]
+                     + rng.normal(0, 1, size=count) + 3.0)
+    order_parts = rng.choice(["training", "validation", "confirmation"], size=count,
+                             p=[0.6, 0.2, 0.2])
+    dispatched = rng.random(count) >= NEVER_DISPATCHED
+    order_ids = np.array([f"O{number:05d}" for number in range(count)])
+    orders = pd.DataFrame({
+        "order_id": order_ids, "ordered_at": ordered_at.strftime("%Y-%m-%d %H:%M:%S"),
+        "items": items.astype(str), "site": rng.choice(SITES, size=count),
+        "part": order_parts})
+    staffing = pd.DataFrame({
+        "day": days.strftime("%Y-%m-%d"), "staff": staff.astype(str),
+        "part": rng.choice(["training", "validation", "confirmation"], size=DAYS)})
+    dispatched_at = ordered_at[dispatched] + pd.Timedelta(hours=1)
+    deliveries = pd.DataFrame({
+        "order_id": order_ids[dispatched],
+        "dispatched_at": dispatched_at.strftime("%Y-%m-%d %H:%M:%S"),
+        "delivery_days": [f"{value:.3f}" for value in delivery_days[dispatched]],
+        "late": np.where(delivery_days[dispatched] > 4.5, "true", "false"),
+        "part": order_parts[dispatched]})
+    return {"orders": orders, "staffing": staffing, "deliveries": deliveries}
+
+
+def write_clean_dataset(study_folder: Path, name: str, raw: pd.DataFrame,
+                        types: dict[str, dict[str, object]], unit_key: str | None) -> None:
+    """`raw` as the Clean dataset `name` in the Study, as prepare exports one, with the Run file
+    that made it (its Unit key accepted) and each row's part."""
+    cache_folder = study_folder / f"typed-columns-{name}"
+    columns = [column for column in raw.columns if column != "part"]
+    cache.write_column_cache([raw[columns]], types, cache_folder)
+    prepared = run_file.starting_run_file("prepare")
+    if unit_key is not None:
+        proposal = Proposal(id=f"unit_key:{unit_key}", step="column_proposals",
+                            columns=[unit_key], change={"unit_key": unit_key},
+                            evidence="Nearly every value differs.")
+        prepared["proposals"] = [dataclasses.asdict(proposal)]
+        prepared["decisions"] = {proposal.id: {
+            "answer": "accept", "reason": "", "date": "2026-12-04", "new_value": None,
+            "made_in_bulk": False, "stale": False}}
+    prepare_path = study_folder / f"prepare-{name}.json"
+    run_file.write_run_file(prepared, prepare_path)
+    clean_dataset.write_clean_dataset(
+        study_folder / name, cache_folder=cache_folder, cached_columns=columns,
+        new_columns={}, part=raw["part"].reset_index(drop=True),
+        lineage={"entries": [], "cleaning_scripts": []}, profile={}, run_file=prepare_path)
+    prepare_path.unlink()
+    shutil.rmtree(cache_folder)
+
+
+def nodes_of(staff_exposures: list[str] | None = None) -> list[Node]:
+    """The three Nodes, in time order, each with its Clean dataset attached."""
+    if staff_exposures is None:
+        staff_exposures = ["staff"]
+    return [
+        Node(name="staffing", datasets=[AttachedDataset(
+            dataset="clean-staffing-1", columns=["day", "staff"])], exposures=staff_exposures),
+        Node(name="orders", datasets=[AttachedDataset(
+            dataset="clean-orders-1", columns=["ordered_at", "items", "site"],
+            unit_key="order_id")], exposures=["items"]),
+        Node(name="deliveries", datasets=[AttachedDataset(
+            dataset="clean-deliveries-1", columns=["dispatched_at", *TARGETS],
+            unit_key="order_id")]),
+    ]
+
+
+def make_study(folder: Path) -> Path:
+    """The synthetic Study: its three Clean datasets and the two Causal graphs."""
+    eh.new_study(folder)
+    tables = raw_tables()
+    write_clean_dataset(folder, "clean-orders-1", tables["orders"], ORDERS_TYPES, "order_id")
+    write_clean_dataset(folder, "clean-staffing-1", tables["staffing"], STAFFING_TYPES, None)
+    write_clean_dataset(folder, "clean-deliveries-1", tables["deliveries"], DELIVERIES_TYPES,
+                        "order_id")
+    edges = [("staffing", "deliveries"), ("orders", "deliveries")]
+    write_causal_graph(CausalGraph(version=TRUE_GRAPH, nodes=nodes_of(), edges=edges), folder)
+    write_causal_graph(CausalGraph(version=WRONG_GRAPH, nodes=nodes_of(),
+                                   edges=[("orders", "deliveries")]), folder)
+    return folder
+
+
+def name_the_run(content: dict[str, object]) -> None:
+    """The effects run's Objective, inputs, Grouping column and effects options."""
+    content["objective"]["question"] = "How much do items and staff change delivery days?"
+    content["objective"]["targets"] = [
+        {"target": target, "predictors": ["items", "staff"], "notes": ""}
+        for target in TARGETS]
+    content["inputs"]["clean_datasets"] = ["clean-staffing-1", "clean-orders-1",
+                                           "clean-deliveries-1"]
+    content["inputs"]["causal_graphs"] = [TRUE_GRAPH, WRONG_GRAPH]
+    content["columns"]["grouping_columns"] = ["site"]
+    content["effects"]["outcome_time_column"] = "dispatched_at"
+
+
+def edit_run_file(run_folder: Path, change: Callable[[dict[str, object]], None]) -> None:
+    """Change the run's Run file by hand, as a text editor would."""
+    content = run_file.read_run_file(run_folder / "run.json")
+    change(content)
+    run_file.write_run_file(content, run_folder / "run.json")
+
+
+@dataclasses.dataclass
+class Finished:
+    """The effects run, run to its end: its Study's and run's folders, what each `go`
+    printed, and each step's result, read back from its Checkpoint."""
+
+    study_folder: Path
+    run_folder: Path
+    printed: list[str]
+    results: dict[str, StepResult]
+
+
+def results_of(run_folder: Path) -> dict[str, StepResult]:
+    """Each step's whole result, read back from its Checkpoint."""
+    content = run_file.read_run_file(run_folder / "run.json")
+    fingerprints = study.step_fingerprints_of(run_folder.parent, content)
+    results = {}
+    for name, fingerprint in fingerprints.items():
+        result = saved_result(run_folder, name, fingerprint)
+        assert result is not None, f"{name} has no Checkpoint"
+        results[name] = result
+    return results
+
+
+@pytest.fixture(scope="module")
+def finished(tmp_path_factory: pytest.TempPathFactory) -> Finished:
+    folder = make_study(tmp_path_factory.mktemp("effects") / "study")
+    run = eh.open_study(folder).new_run("effects", "delivery")
+    run_folder = folder / "run-effects-delivery-1"
+    edit_run_file(run_folder, name_the_run)
+    with stub_report_in_place():
+        printed = [printed_by(run.go)]
+        run.decide("run-plan", "accept", reason=PLAN_REASON)
+        printed.append(printed_by(run.go))
+    return Finished(study_folder=folder, run_folder=run_folder, printed=printed,
+                    results=results_of(run_folder))
+
+
+def artifact_of(result: StepResult, artifact_id: str) -> pd.DataFrame | dict[str, object]:
+    """The data of the Artifact `artifact_id` among `result`'s."""
+    found = [artifact for artifact in result.artifacts if artifact.id == artifact_id]
+    assert len(found) == 1, [artifact.id for artifact in result.artifacts]
+    return found[0].data
+
+
+def effects_table(finished: Finished, target: str) -> pd.DataFrame:
+    """node_effects' table for `target`."""
+    return artifact_of(finished.results["node_effects"],
+                       f"{steps_effects.NODE_EFFECTS_ID}-{target}")
+
+
+def one_row(table: pd.DataFrame, **fields: str) -> pd.Series:
+    """The one row of `table` whose columns hold `fields`."""
+    chosen = table
+    for column, value in fields.items():
+        chosen = chosen[chosen[column] == value]
+    assert len(chosen) == 1, chosen
+    return chosen.iloc[0]
+
+
+# --- The run as a person runs it -------------------------------------------------------------
+
+
+def test_the_run_waits_only_at_the_run_plan_counted_from_each_node_s_dataset(
+        finished: Finished) -> None:
+    assert "Step 1 of 8" in finished.printed[0]
+    assert "the run waits here for your Decision" in finished.printed[0]
+    assert "the run waits here" not in finished.printed[1]
+    assert "The run is done" in finished.printed[1]
+    plan = finished.results["run_plan_proposal"]
+    table = artifact_of(plan, "table:run-plan")
+    assert table["rows"].notna().all(), table
+
+
+def test_the_run_keeps_a_copy_of_each_graph_it_read(finished: Finished) -> None:
+    record = artifact_of(finished.results["graphs_and_units"], steps_effects.GRAPHS_READ_ID)
+    assert record["causal_graphs"] == [TRUE_GRAPH, WRONG_GRAPH]
+    for version in (TRUE_GRAPH, WRONG_GRAPH):
+        on_disk = json.loads((finished.study_folder / f"{version}.json").read_text("utf-8"))
+        assert record["copies"][version] == on_disk
+    packet_copy = finished.run_folder / "packet" / "record" / "graphs-read.json"
+    assert json.loads(packet_copy.read_text("utf-8"))["copies"][TRUE_GRAPH]["edges"]
+
+
+def test_the_unit_table_is_read_once_for_every_target_with_each_predictor_s_lineage(
+        finished: Finished) -> None:
+    result = finished.results["graphs_and_units"]
+    nodes = artifact_of(result, units.NODES_ARTIFACT_ID)
+    assert set(nodes["Node"]) == {"orders", "deliveries"}
+    record = artifact_of(result, steps_effects.GRAPHS_READ_ID)
+    assert record["targets"] == TARGETS
+    assert record["units"] == DAYS * ORDERS_A_DAY
+    assert 0.03 < record["dropped_out_share"] < 0.07
+    assert len([artifact for artifact in result.artifacts
+                if artifact.id == units.NODES_ARTIFACT_ID]) == 1
+    lineage = json.loads((finished.run_folder / "lineage.json").read_text("utf-8"))
+    by_column = {entry["column"]: entry for entry in lineage["entries"]}
+    assert set(by_column) == {"items", "site", "staff"}
+    assert "dispatched_at" in by_column["items"]["reason"]
+    assert by_column["staff"]["raw_columns"] == ["day", "staff"]
+    assert {entry["step"] for entry in lineage["entries"]} == {"graphs_and_units"}
+
+
+def test_the_check_passes_the_true_graph_and_contradicts_the_wrong_one(
+        finished: Finished) -> None:
+    result = finished.results["graph_checks"]
+    true_check = artifact_of(result, f"check:{TRUE_GRAPH}")
+    wrong_check = artifact_of(result, f"check:{WRONG_GRAPH}")
+    assert true_check["sentence"] == wording.not_contradicted_sentence(TRUE_GRAPH, 1)
+    assert true_check["contradicted"] == 0
+    assert wrong_check["contradicted"] == 1
+    assert wrong_check["sentence"].startswith(f"The data contradict {WRONG_GRAPH}")
+    table = artifact_of(result, steps_effects.GRAPH_CHECKS_ID)
+    wrong = one_row(table, graph=WRONG_GRAPH, first_node="staffing",
+                    second_node="deliveries")
+    assert wrong["given"] == "orders"
+    assert wrong["contradicted"]
+    assert wrong["rows_are"] == "days"
+    entries = [entry for entry in result.ledger_entries if entry.note.startswith(WRONG_GRAPH)]
+    assert len(entries) == 2
+
+
+def test_a_keyless_node_is_offered_a_calendar_node_in_each_graph(finished: Finished) -> None:
+    ids = [proposal.id for proposal in finished.results["graph_checks"].proposals]
+    assert ids == [f"calendar_node:{TRUE_GRAPH}", f"calendar_node:{WRONG_GRAPH}"]
+
+
+def test_the_search_proposes_the_found_graph_as_the_next_version(finished: Finished) -> None:
+    result = finished.results["graph_search"]
+    proposals = result.proposals
+    assert [proposal.id for proposal in proposals] == ["graph_search:found-graph"]
+    change = proposals[0].change
+    assert change["version"] == "causal-graph-3"
+    edges = {(edge["cause"], edge["effect"]) for edge in change["edges"]}
+    assert edges == {("staffing", "deliveries"), ("orders", "deliveries")}
+    assert "Accepted, it is saved" not in proposals[0].evidence
+    record = artifact_of(result, steps_effects.GRAPH_SEARCH_ID)
+    assert record["ran"] and not record["stopped_early"]
+    found = record["found_edges"]
+    assert len(found) == 2
+    assert all(sentence.startswith("Found in the data: ") for sentence in found)
+    assert record["not_supported"] == {TRUE_GRAPH: [], WRONG_GRAPH: []}
+
+
+def test_the_search_stops_at_its_time_limit_and_says_how_deep_it_got(
+        finished: Finished, monkeypatch: pytest.MonkeyPatch) -> None:
+
+    def one_round_in_time(table: graph_data.CrossProductTable,
+                          work: list[tuple[str, str, list[list[str]]]], size: int) -> float:
+        if size == 0:
+            return 0.0
+        return 3600.0
+
+    monkeypatch.setattr(graph_data, "_seconds_per_test", one_round_in_time)
+    record = search_record_at_limit(finished, minutes=1)
+    assert record["stopped_early"] and record["largest_set_tested"] == 0
+    assert record["sentences"][0].startswith(
+        "The search stopped after testing sets of up to 0 columns")
+
+
+def test_a_search_with_no_time_for_its_first_round_tests_each_drawn_edge_instead(
+        finished: Finished) -> None:
+    record = search_record_at_limit(finished, minutes=1e-9)
+    assert not record["ran"]
+    assert record["sentences"][0].startswith("The search was not run")
+    assert record["not_supported"][TRUE_GRAPH] == []
+
+
+def search_record_at_limit(finished: Finished, minutes: float) -> dict[str, object]:
+    """The graph search's record, run again with a time limit of `minutes`."""
+    effects = run_file.read_run_file(finished.run_folder / "run.json")["effects"]
+    effects["search_time_limit_minutes"] = minutes
+    inputs = StepInputs(run_file={"effects": effects}, earlier=dict(finished.results),
+                        study_folder=finished.study_folder)
+    return artifact_of(steps_effects.graph_search(inputs), steps_effects.GRAPH_SEARCH_ID)
+
+
+def test_each_exposure_s_adjustment_set_is_read_from_each_graph(finished: Finished) -> None:
+    table = artifact_of(finished.results["adjustment_sets"], steps_effects.ADJUSTMENT_SETS_ID)
+    staff = one_row(table, graph=TRUE_GRAPH, node="staffing", exposure="staff")
+    assert staff["held_fixed"] == "items, site"
+    items = one_row(table, graph=TRUE_GRAPH, node="orders", exposure="items")
+    assert items["held_fixed"] == "staff"
+    assert len(table) == 4
+
+
+def test_effects_match_the_planted_values_within_their_intervals(finished: Finished) -> None:
+    table = effects_table(finished, "delivery_days")
+    for node, exposure, slope in (("orders", "items", ITEMS_SLOPE),
+                                  ("staffing", "staff", STAFF_SLOPE)):
+        row = one_row(table, graph=TRUE_GRAPH, node=node, exposure=exposure,
+                      segment=EVERY_UNIT, target="delivery_days")
+        planted = slope * (row["contrast_high"] - row["contrast_low"])
+        assert row["low"] < planted < row["high"], (exposure, planted, row)
+        assert row["claim"].startswith("If the drawn graph is right and complete, ")
+    staff = one_row(table, graph=TRUE_GRAPH, node="staffing", exposure="staff",
+                    segment=EVERY_UNIT, target="delivery_days")
+    assert staff["standard_error_kind"] == "clustered"
+
+
+def test_effects_are_estimated_on_the_training_and_validation_parts(
+        finished: Finished) -> None:
+    table = effects_table(finished, "delivery_days")
+    row = one_row(table, graph=TRUE_GRAPH, node="orders", exposure="items",
+                  segment=EVERY_UNIT, target="delivery_days")
+    reached = DAYS * ORDERS_A_DAY * (1 - NEVER_DISPATCHED)
+    assert 0.75 * reached < row["n"] < 0.85 * reached
+
+
+def test_two_graphs_give_each_node_s_effect_side_by_side(finished: Finished) -> None:
+    table = effects_table(finished, "delivery_days")
+    every_unit = table[(table["segment"] == EVERY_UNIT)
+                       & (table["target"] == "delivery_days")]
+    assert sorted(every_unit["graph"]) == [TRUE_GRAPH, TRUE_GRAPH, WRONG_GRAPH, WRONG_GRAPH]
+    caption = finished.results["node_effects"].artifacts[0].caption
+    assert f"The data contradict {WRONG_GRAPH} (see its check)" in caption
+    assert TRUE_GRAPH not in caption
+    wrong_staff = one_row(every_unit, graph=WRONG_GRAPH, exposure="staff")
+    assert "draws no path" in wrong_staff["sentences"]
+    true_items = one_row(every_unit, graph=TRUE_GRAPH, exposure="items")
+    wrong_items = one_row(every_unit, graph=WRONG_GRAPH, exposure="items")
+    assert true_items["n"] == wrong_items["n"]
+    assert true_items["held_fixed"] == "staff"
+    assert wrong_items["held_fixed"] == ""
+
+
+def test_each_named_segment_gets_its_own_estimate(finished: Finished) -> None:
+    table = effects_table(finished, "delivery_days")
+    segments = set(table[table["graph"] == TRUE_GRAPH]["segment"])
+    assert segments == {EVERY_UNIT, *[f"site = {site}" for site in SITES]}
+    delivery_days = table[table["target"] == "delivery_days"]
+    assert (delivery_days["note"] == "").all(), delivery_days["note"]
+    north = one_row(delivery_days, graph=TRUE_GRAPH, exposure="staff", segment="site = north")
+    assert north["held_fixed"] == "items"
+
+
+def test_the_first_target_s_piece_also_estimates_reached_the_end(finished: Finished) -> None:
+    first = effects_table(finished, "delivery_days")
+    second = effects_table(finished, "late")
+    assert set(first["target"]) == {"delivery_days", units.REACHED_THE_END}
+    assert set(second["target"]) == {"late"}
+    late = one_row(second, graph=TRUE_GRAPH, exposure="items", segment=EVERY_UNIT)
+    assert late["units"] == "percentage points"
+    reached = first[first["target"] == units.REACHED_THE_END]
+    items = one_row(reached, graph=WRONG_GRAPH, exposure="items", segment=EVERY_UNIT)
+    assert items["note"] == ""
+    staff = one_row(reached, graph=TRUE_GRAPH, exposure="staff", segment=EVERY_UNIT)
+    assert staff["note"].startswith("staff has a value only for Units that reached the end")
+
+
+def test_each_estimate_has_a_claim_and_a_ledger_entry(finished: Finished) -> None:
+    result = finished.results["node_effects"]
+    table = pd.concat([effects_table(finished, target) for target in TARGETS])
+    estimated = table[table["note"] == ""]
+    assert len(result.claims) == len(estimated)
+    assert len(result.ledger_entries) == len(estimated)
+    assert {entry.family for entry in result.ledger_entries} == {"exploratory"}
+    assert all(claim.text.startswith("If the drawn graph is right and complete, ")
+               for claim in result.claims)
+
+
+def test_robustness_lists_each_estimate_s_e_value_or_robustness_value(
+        finished: Finished) -> None:
+    table = artifact_of(finished.results["robustness"], steps_effects.ROBUSTNESS_ID)
+    measures = set(zip(table["target"], table["sensitivity_measure"], strict=True))
+    assert ("delivery_days", "robustness value") in measures
+    assert ("late", "E-value") in measures
+    assert table["sensitivity"].notna().all()
+    assert not table["formulas_checked"].any()
+
+
+def test_confirmation_estimates_each_effect_again_on_the_confirmation_part(
+        finished: Finished) -> None:
+    result = finished.results["confirmation"]
+    table = artifact_of(result, f"{steps_effects.CONFIRMATION_ID}-delivery_days")
+    row = one_row(table, graph=TRUE_GRAPH, exposure="items", target="delivery_days")
+    assert row["n"] < 0.3 * row["earlier_n"]
+    assert row["low"] < ITEMS_SLOPE * (row["contrast_high"] - row["contrast_low"]) < row["high"]
+    assert "on the Confirmation part" in row["sentence"]
+    assert f"items {row['contrast']}" in row["sentence"]
+    assert set(table["segment"]) == {EVERY_UNIT}
+    record = json.loads((finished.run_folder / "run-record.json").read_text("utf-8"))
+    openings = [opening["piece"] for opening in record["confirmation_openings"]]
+    assert openings == TARGETS
+
+
+def test_every_sentence_a_person_reads_passes_the_banned_wording_check(
+        finished: Finished) -> None:
+    for text in texts_a_person_reads(finished):
+        assert wording.banned_phrases_in(text, is_effects=True,
+                                         inside_conditional=False) == [], text
+
+
+def texts_a_person_reads(finished: Finished) -> list[str]:
+    """Every sentence of effects' steps a person reads: each Artifact's title and caption and
+    its text values, each Proposal's evidence, each claim, each ledger note, and the run's
+    Lineage reasons."""
+    texts = []
+    for name, result in finished.results.items():
+        if name == "run_plan_proposal":
+            continue
+        for artifact in result.artifacts:
+            texts += [artifact.title, artifact.caption]
+            texts += texts_in(artifact.data)
+        texts += [proposal.evidence for proposal in result.proposals]
+        texts += [claim.text for claim in result.claims]
+        texts += [entry.note for entry in result.ledger_entries]
+        texts += [entry.reason for entry in result.lineage_entries]
+    return [text for text in texts if text]
+
+
+def texts_in(data: pd.DataFrame | dict[str, object] | list[object] | object) -> list[str]:
+    """Every text value in an Artifact's data."""
+    if isinstance(data, pd.DataFrame):
+        found = []
+        for column in data.columns:
+            found += [value for value in data[column].tolist() if isinstance(value, str)]
+        return found
+    if isinstance(data, dict):
+        found = []
+        for value in data.values():
+            found += texts_in(value)
+        return found
+    if isinstance(data, list):
+        found = []
+        for value in data:
+            found += texts_in(value)
+        return found
+    if isinstance(data, str):
+        return [data]
+    return []
+
+
+def test_each_step_keeps_within_its_memory_budget(finished: Finished) -> None:
+    record = json.loads((finished.run_folder / "run-record.json").read_text("utf-8"))
+    for entry in record["step_times"]:
+        assert entry["memory_peak_mib"] < MEMORY_BUDGET_MIB, entry
+
+
+# --- A searched graph ------------------------------------------------------------------------
+
+
+def test_effects_under_a_searched_graph_read_only_the_confirmation_part(
+        finished: Finished, tmp_path: Path) -> None:
+    folder = tmp_path / "study"
+    shutil.copytree(finished.study_folder, folder)
+    found = finished.results["graph_search"].proposals[0].change
+    write_causal_graph(CausalGraph(
+        version="causal-graph-3", nodes=nodes_of(),
+        edges=[(edge["cause"], edge["effect"]) for edge in found["edges"]],
+        notes=found["notes"]), folder)
+    content = run_file.read_run_file(finished.run_folder / "run.json")
+    content["inputs"]["causal_graphs"] = ["causal-graph-3"]
+    earlier = {"run_plan_proposal": finished.results["run_plan_proposal"]}
+    earlier["graphs_and_units"] = steps_effects.graphs_and_units(
+        piece_inputs(content, ("objective", "inputs", "effects"), earlier, folder))
+    sections = ("objective", "effects")
+    earlier["node_effects"] = steps_effects.node_effects(
+        piece_inputs(content, sections, earlier, folder))
+    table = artifact_of(earlier["node_effects"],
+                        f"{steps_effects.NODE_EFFECTS_ID}-delivery_days")
+    assert table.empty
+    assert earlier["node_effects"].claims == []
+    assert earlier["node_effects"].ledger_entries == []
+    confirmed = steps_effects.confirmation(piece_inputs(content, ("objective",), earlier,
+                                                        folder))
+    confirmation = artifact_of(confirmed, f"{steps_effects.CONFIRMATION_ID}-delivery_days")
+    row = one_row(confirmation, exposure="items", target="delivery_days")
+    assert row["earlier_n"] == 0
+    assert "Confirmation part only" in row["sentence"]
+
+
+def piece_inputs(content: dict[str, object], sections: tuple[str, ...],
+                 earlier: dict[str, StepResult], folder: Path) -> StepInputs:
+    """A step's inputs for the Objective's first Target, as the runner narrows them."""
+    narrowed = json.loads(json.dumps(content))
+    narrowed["objective"]["targets"] = narrowed["objective"]["targets"][:1]
+    return StepInputs(run_file={section: narrowed[section] for section in sections},
+                      earlier=dict(earlier), study_folder=folder)
+
+
+# --- Refusals --------------------------------------------------------------------------------
+
+
+def first_piece_of(finished: Finished, change: Callable[[dict[str, object]], None]
+                   ) -> StepInputs:
+    """graphs_and_units' inputs for the first Target, with the Run file changed by `change`."""
+    content = run_file.read_run_file(finished.run_folder / "run.json")
+    change(content)
+    earlier = {"run_plan_proposal": finished.results["run_plan_proposal"]}
+    return piece_inputs(content, ("objective", "inputs", "effects"), earlier,
+                        finished.study_folder)
+
+
+def test_a_run_naming_no_graph_is_refused(finished: Finished) -> None:
+
+    def name_no_graph(content: dict[str, object]) -> None:
+        content["inputs"]["causal_graphs"] = []
+
+    with pytest.raises(Refused, match="names no Causal graph"):
+        steps_effects.graphs_and_units(first_piece_of(finished, name_no_graph))
+
+
+def test_a_target_the_last_node_does_not_hold_is_refused(finished: Finished) -> None:
+
+    def name_items(content: dict[str, object]) -> None:
+        content["objective"]["targets"] = [{"target": "items", "predictors": ["staff"],
+                                            "notes": ""}]
+
+    with pytest.raises(Refused, match='"items" isn\'t a column of "deliveries"'):
+        steps_effects.graphs_and_units(first_piece_of(finished, name_items))
+
+
+def test_a_graph_s_dataset_the_run_file_does_not_name_is_refused(finished: Finished) -> None:
+
+    def leave_out_staffing(content: dict[str, object]) -> None:
+        content["inputs"]["clean_datasets"] = ["clean-orders-1", "clean-deliveries-1"]
+
+    with pytest.raises(Refused, match="clean-staffing-1"):
+        steps_effects.graphs_and_units(first_piece_of(finished, leave_out_staffing))

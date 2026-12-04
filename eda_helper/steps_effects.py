@@ -1,51 +1,1217 @@
-"""effects's steps, in the order build ticket 09's Workflow lists them: each a plain
-function from `StepInputs` to `StepResult` that writes nothing; the runner writes what it
-returns.
+"""effects' steps, in the order build ticket 09's Workflow lists them: each a plain function
+from `StepInputs` to `StepResult` that writes nothing; the runner writes what it returns.
 
-Written by build ticket 43 (effects's steps), without renaming or adding a step;
-until then each raises NotImplementedError.
+**What flows from step to step.** An effects run reads a list of Causal graphs, each by its
+version, and the Clean dataset attached to each of their Nodes, and estimates how much each
+Node's exposures change the Target at the last Node, under each graph side by side. There is
+no Decision but the Run plan: the drawn graph is the Decision, naming each Node's data.
+
+1. `run_plan_proposal`: the Run plan (`run_plan.run_plan_result`), counted from each Node's
+   Clean dataset once the Run file lists them in `inputs.clean_datasets`.
+2. `graphs_and_units` reads each graph by its version and keeps a copy of it in the Data
+   packet (`record:graphs-read`), with the datasets, the Run file's `effects` options and the
+   Targets. It builds one row per Unit (`units.unit_table_of`), each Node's columns named as
+   the graph names them, and records each one's Lineage. Every later step builds the same
+   table again from that record, since a run keeps no table between steps.
+3. `graph_checks` tests the independences each graph implies on the Validation part
+   (`graph_data.graph_check`), beside the Unit keys, coverage and time order the Unit table
+   reports, and proposes a Calendar Node where a Node has no Unit key.
+4. `graph_search` searches the Training part for a graph within the Run file's time limit and
+   proposes it as the Causal graph's next version, for a later run.
+5. `adjustment_sets`: each exposure's adjustment set under each graph (`graph.adjustment_set`),
+   or why its effect can't be estimated.
+6. `node_effects`: one total-effect model per Node and exposure, per graph and per named
+   Segment (`effects_models.node_effects_of`), on the Training and Validation parts.
+7. `robustness`: each estimate's E-value or robustness value, in one table.
+8. `confirmation`: every estimate made again on the Confirmation part. Under a graph the
+   search found (one whose notes open as the search's Proposal writes them), the Training and
+   Validation parts chose the graph, so its effects are estimated here only.
+
+**Pieces.** The runner calls a step that reads the Objective once per Target. The Unit table,
+the graphs' copies and the adjustment sets are the same for every Target, so only the
+Objective's first Target's piece returns them (the Run plan lists the Targets in order); that
+piece also estimates "reached the end", the second Target every effects run offers (v1-21
+Q72).
+
+**Columns.** A Node's date columns say when its events happened: the first orders each Node's
+events (the Target's Node uses the Run file's `outcome_time_column`), and no date column is
+held fixed in a model or tested in a check. A keyless Node, one with no Unit key, gives each
+Unit its value on the day the Unit was first at the earliest Node it points into.
+
+Decided in v1 tickets 19 (Q60), 21 (Q68-Q73, Q79, Q108-Q110), 22, 23 (Q44), 25 (Q78) and 27;
+written by build ticket 43.
 """
 
 from __future__ import annotations
 
-from .records import StepInputs, StepResult
+import json
+import math
+import re
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import graph_data, study
+from .cache import DATE_TYPES, read_column_index
+from .charts_distributions import number_text
+from .clean_dataset import PART_COLUMN, open_clean_dataset
+from .effects_models import (
+    EVERY_UNIT,
+    SENSITIVITY_FORMULAS_CHECKED,
+    NodeEffect,
+    effects_table_of,
+    node_effects_of,
+)
+from .graph import (
+    AttachedDataset,
+    CausalGraph,
+    ImpliedIndependence,
+    Node,
+    adjustment_set,
+    calendar_node_proposals,
+    causal_graph_text,
+    columns_of,
+    implied_independences,
+    read_causal_graph,
+)
+from .records import (
+    ArtifactData,
+    Claim,
+    LedgerEntry,
+    LineageEntry,
+    Proposal,
+    StepInputs,
+    StepResult,
+)
+from .refusals import Refused, refuse
+from .run_plan import run_plan_result
+from .steps_prepare import LEFT_OUT_COLUMN
+from .units import REACHED_THE_END, NodeEvents, UnitTable, unit_table_of
+from .units import STEP as UNITS_STEP
+from .wording import (
+    count_of,
+    found_edge_sentence,
+    not_contradicted_sentence,
+    unsupported_edge_sentence,
+)
+
+# The Artifacts the steps make. The first keeps what the run read, for every later step.
+GRAPHS_READ_ID = "record:graphs-read"
+GRAPH_CHECKS_ID = "table:graph-checks"
+GRAPH_SEARCH_ID = "record:graph-search"
+SEARCH_LINKS_ID = "table:graph-search-links"
+ADJUSTMENT_SETS_ID = "table:adjustment-sets"
+ROBUSTNESS_ID = "table:robustness"
+NODE_EFFECTS_ID = "table:node-effects"
+CONFIRMATION_ID = "table:confirmation"
+# The Split's parts, as a Clean dataset's `part` column names them, and as sentences do.
+TRAINING = "training"
+VALIDATION = "validation"
+CONFIRMATION = "confirmation"
+# A Unit whose row at its last Node was left out of the Split (a buffer row) is in no part.
+LEFT_OUT_PART = "left out"
+# How a graph the search found opens its notes (graph_data's Proposal writes them so).
+SEARCHED_GRAPH_NOTES = "Found by the tiered PC-stable search"
+# The units' Proposals whose columns are the graph's own, named as the graph names them.
+GRAPH_COLUMN_KINDS = ("last value", "value on the day")
+# A keyless Node's per-day table's day column, named so no Clean dataset column can share it.
+DAY = "(day)"
+# The Statistics guide entries each effect links.
+EFFECT_GUIDE_ENTRIES = ["total-effect-model", "if-the-drawn-graph-is-right", "adjustment-sets",
+                        "percentile-contrast", "benjamini-hochberg"]
+CHECK_METHOD = "graph check (binned partial correlation)"
+SEARCH_METHOD = "PC-stable search"
+
+
+@dataclass(kw_only=True)
+class _Read:
+    """What `graphs_and_units` read, as its record keeps it for the later steps: the Causal
+    graphs' versions and the Run file's `effects` options."""
+
+    versions: list[str]
+    effects: dict[str, object]
+
+
+@dataclass(kw_only=True)
+class _Units:
+    """One row per Unit, as every step after the first reads it.
+
+    - `table`: one row per Unit, each Node's columns named as the graph names them;
+    - `parts`: each Unit's part of the Split, "" where it has none;
+    - `unit_table`: what `units.unit_table_of` returned, its warnings and Artifacts among it;
+    - `node_columns`: each measured Node's columns a check can read, in time order;
+    - `day_columns`: each keyless Node's column of the day each Unit took its values on;
+    - `keyless_days`: each keyless Node's columns, one row per day;
+    - `nominal`: the columns that are categories with no order;
+    - `lineage_entries`: the Lineage of each graph column made from a Node's events.
+    """
+
+    table: pd.DataFrame
+    parts: np.ndarray
+    unit_table: UnitTable
+    node_columns: dict[str, list[str]]
+    day_columns: dict[str, str]
+    keyless_days: dict[str, pd.DataFrame]
+    nominal: list[str]
+    lineage_entries: list[LineageEntry] = field(default_factory=list)
+
+
+# --- The steps --------------------------------------------------------------------------------
 
 
 def run_plan_proposal(inputs: StepInputs) -> StepResult:
-    """The Run plan (a Decision); no later step runs before its Decision."""
-    raise NotImplementedError("build ticket 43 writes run_plan_proposal")
+    """The Run plan (a Decision); no later step runs before its Decision. It counts from each
+    Node's Clean dataset the Run file lists in `inputs.clean_datasets`."""
+    return run_plan_result(inputs, "effects")
 
 
 def graphs_and_units(inputs: StepInputs) -> StepResult:
-    """Read the Causal graphs and their datasets, built into one row per Unit."""
-    raise NotImplementedError("build ticket 43 writes graphs_and_units")
+    """Read the Causal graphs and their datasets, built into one row per Unit.
+
+    Each graph is read by its version and a copy of it kept in the Data packet, with what
+    later steps read the Unit table from. Refuses a run that names no graph, a graph whose
+    dataset the Run file doesn't list, and a Target the last Node doesn't hold. Only the
+    Objective's first Target's piece builds the table, which every Target shares."""
+    target = _target_of(inputs)
+    named = inputs.run_file["inputs"]
+    versions = list(named["causal_graphs"])
+    if not versions:
+        refuse("This effects run names no Causal graph, so there is nothing to estimate "
+               "under. Draw one in the Dashboard, save it, and name its version, such as "
+               'causal-graph-1, in the Run file\'s inputs.causal_graphs; then call run.go() '
+               "again.")
+    graphs = _graphs_of(inputs.study_folder, versions)
+    _check_datasets_named(graphs, list(named["clean_datasets"]))
+    _check_target_held(graphs, target)
+    if not _is_first_target(inputs, target):
+        return StepResult()
+    effects = dict(inputs.run_file["effects"])
+    built = _units_of(inputs.study_folder, graphs, effects)
+    copies = {graph.version: json.loads(causal_graph_text(graph)) for graph in graphs}
+    record = {"targets": _planned_targets(inputs.earlier), "causal_graphs": versions,
+              "copies": copies, "clean_datasets": list(named["clean_datasets"]),
+              "effects": effects, "units": len(built.table),
+              "dropped_out_share": round(built.unit_table.dropped_out_share, 4),
+              "units_left_out": built.unit_table.units_left_out,
+              "warnings": list(built.unit_table.warnings)}
+    caption = (f"What this run read: a copy of each Causal graph as it was read "
+               f"({', '.join(versions)}), the Clean datasets attached to its Nodes, the Run "
+               f"file's effects options, and the Unit table built from them: "
+               f"{count_of(len(built.table), 'Unit')}, with the share that hadn't reached "
+               "the last Node and each warning about the data's times.")
+    artifact = ArtifactData(id=GRAPHS_READ_ID, kind="test result",
+                            title="The Causal graphs and datasets this run read",
+                            caption=caption, n=len(built.table), data=record)
+    return StepResult(artifacts=[artifact, *built.unit_table.step_result.artifacts],
+                      lineage_entries=built.lineage_entries)
 
 
 def graph_checks(inputs: StepInputs) -> StepResult:
-    """Check each graph: time order, Unit keys, coverage and its implied independences."""
-    raise NotImplementedError("build ticket 43 writes graph_checks")
+    """Check each graph against the data on the Validation part: each pair of Nodes it leaves
+    unjoined should be unrelated once the Nodes drawn into either are held fixed. The Unit
+    keys, coverage and time order are the Unit table's Artifacts. A keyless Node is offered
+    a Calendar Node."""
+    read = _read_of(inputs.earlier)
+    graphs = _graphs_of(inputs.study_folder, read.versions)
+    built = _units_of(inputs.study_folder, graphs, read.effects)
+    table = _cross_product_table_of(built, VALIDATION)
+    rows = []
+    artifacts = []
+    ledger = []
+    proposals = []
+    for graph in graphs:
+        graph_rows, summary = _graph_check_of(graph, table)
+        rows += graph_rows
+        artifacts.append(summary)
+        ledger += [_check_ledger_entry(graph.version, row) for row in graph_rows
+                   if not math.isnan(row["strength"])]
+        proposals += calendar_node_proposals(graph)
+    checks = pd.DataFrame(rows, columns=["graph", "first_node", "second_node", "given",
+                                         "strength", "low", "high", "noise_floor",
+                                         "threshold", "rows", "rows_are", "contradicted",
+                                         "sentence"])
+    caption = ("Each pair of Nodes a graph leaves unjoined, measured on the Validation part: "
+               "how related the two stay once the Nodes drawn as pointing into either are "
+               "held fixed, as a strength from 0 to 1 with its 95% interval, beside the noise "
+               "floor (what chance alone reaches at this many rows) and the threshold it is "
+               "judged against. A pair at or above its threshold contradicts the graph. A "
+               "test with a Node that has no Unit key reads one row per day.")
+    artifacts.insert(0, ArtifactData(id=GRAPH_CHECKS_ID, kind="table",
+                                     title="Each graph checked against the data",
+                                     caption=caption, n=len(built.table), data=checks))
+    return StepResult(artifacts=artifacts, ledger_entries=ledger, proposals=proposals)
 
 
 def graph_search(inputs: StepInputs) -> StepResult:
-    """Search the data for a graph, proposed as a new graph version."""
-    raise NotImplementedError("build ticket 43 writes graph_search")
+    """Search the Training part for a graph, within the Run file's time limit, each link
+    measured again on the Validation part, proposed as the Causal graph's next version for a
+    later run. Each drawn edge the data don't support is said in the fixed sentence."""
+    read = _read_of(inputs.earlier)
+    graphs = _graphs_of(inputs.study_folder, read.versions)
+    built = _units_of(inputs.study_folder, graphs, read.effects)
+    training = _cross_product_table_of(built, TRAINING)
+    validation = _cross_product_table_of(built, VALIDATION)
+    drawn = {graph.version: _drawn_edges_of(graph, training) for graph in graphs}
+    limit = float(inputs.run_file["effects"]["search_time_limit_minutes"]) * 60
+    found = graph_data.graph_search(training, validation, drawn=drawn,
+                                    time_limit_seconds=limit)
+    found_pairs = {(link.cause, link.effect) for link in found.node_links}
+    not_supported = {}
+    for graph in graphs:
+        checked = drawn[graph.version]
+        if found.ran:
+            checked = [edge for edge in checked if edge not in found_pairs]
+        not_supported[graph.version] = _not_supported_sentences(graph, checked, validation,
+                                                                found.ran)
+    record = {"part": TRAINING, "ran": found.ran, "stopped_early": found.stopped_early,
+              "largest_set_tested": found.largest_set_tested, "tests": found.tests,
+              "seconds": round(found.seconds, 3), "time_limit_seconds": limit,
+              "sentences": list(found.sentences),
+              "found_edges": [_found_edge_text(link) for link in found.node_links],
+              "not_supported": not_supported}
+    artifacts = [ArtifactData(
+        id=GRAPH_SEARCH_ID, kind="test result", title="The graph the search found",
+        caption=("The graph search on the Training part: whether it ran, how deep it got "
+                 "within its time limit, each link it found between Nodes, and each drawn "
+                 "edge the data don't support."),
+        n=len(built.table), data=record), _search_links_artifact(found, len(built.table))]
+    proposals = []
+    if found.proposal is not None:
+        proposals.append(_found_graph_proposal(found.proposal, inputs.study_folder))
+    ledger = [LedgerEntry(method=SEARCH_METHOD, family="exploratory", shown=True,
+                          n=len(built.table), artifact_id=GRAPH_SEARCH_ID,
+                          note=f"{count_of(found.tests, 'test')} on the Training part, "
+                               f"{count_of(len(found.node_links), 'link')} found between "
+                               "Nodes.")]
+    return StepResult(artifacts=artifacts, proposals=proposals, ledger_entries=ledger)
 
 
 def adjustment_sets(inputs: StepInputs) -> StepResult:
-    """Each Node's adjustment set, or why it can't be estimated."""
-    raise NotImplementedError("build ticket 43 writes adjustment_sets")
+    """Each Node's adjustment set: for each exposure under each graph, the columns its model
+    holds fixed (the O-set, or the measured Nodes standing in for it, with a minimal set as a
+    cross-check), or why its effect can't be estimated. The same for every Target, so only
+    the first Target's piece returns it."""
+    target = _target_of(inputs)
+    if not _is_first_target(inputs, target):
+        return StepResult()
+    read = _read_of(inputs.earlier)
+    graphs = _modelled_graphs_of(inputs.study_folder,
+                                 _graphs_of(inputs.study_folder, read.versions))
+    rows = []
+    for graph in graphs:
+        for node in graph.nodes:
+            rows += [_adjustment_row(graph, node, exposure) for exposure in node.exposures]
+    table = pd.DataFrame(rows, columns=["graph", "node", "exposure", "held_fixed",
+                                        "held_fixed_nodes", "minimal_held_fixed",
+                                        "same_node_columns_left_out", "reaches_target",
+                                        "why_not_estimated", "notes"])
+    caption = ("For each exposure under each graph: the columns its model holds fixed (its "
+               "adjustment set, the Nodes whose columns take out every other route linking "
+               "the exposure and the Target), the smallest set the graph allows, beside it as "
+               "a cross-check, the exposure's own Node's columns left out, and why an effect "
+               "can't be estimated where it can't. Date columns order a Node's events and are "
+               "never held fixed.")
+    return StepResult(artifacts=[ArtifactData(
+        id=ADJUSTMENT_SETS_ID, kind="table", title="What each estimate holds fixed",
+        caption=caption, n=len(table), data=table)])
 
 
 def node_effects(inputs: StepInputs) -> StepResult:
-    """One total-effect model per Node and exposure."""
-    raise NotImplementedError("build ticket 43 writes node_effects")
+    """One total-effect model per Node and exposure, under each drawn graph, for every Unit
+    and each named Segment (each level of a Grouping or Period column a Node holds), on the
+    Training and Validation parts. A graph the search found is left to the confirmation
+    step, on the Confirmation part only."""
+    target = _target_of(inputs)
+    read = _read_of(inputs.earlier)
+    graphs = _graphs_of(inputs.study_folder, read.versions)
+    built = _units_of(inputs.study_folder, graphs, read.effects)
+    modelled = _modelled_graphs_of(inputs.study_folder, graphs)
+    drawn = [graph for graph in modelled if not _is_searched(graph)]
+    rows = np.isin(built.parts, [TRAINING, VALIDATION])
+    named = _segment_columns_of(inputs.earlier)
+    targets = _targets_estimated(inputs, target, built, rows)
+    effects = []
+    if drawn:
+        effects = _effects_of(built, drawn, targets, rows, named)
+    artifact_id = _node_effects_id_of(target)
+    searched = [graph.version for graph in graphs if _is_searched(graph)]
+    caption = ("If the drawn graph is right and complete, these are each exposure's effects "
+               "on the Target under it: one model per exposure, holding fixed its adjustment "
+               "set, for every Unit and then each named Segment, on the Training and "
+               "Validation parts. Each estimate is the Target's change as the exposure moves "
+               "from its 25th to its 75th percentile (or from no to yes), in the Target's "
+               "units or in percentage points for a yes/no Target.")
+    caption += _segments_caption(built.table, named)
+    if searched:
+        caption += (f" {', '.join(searched)} came from the graph search, so its estimates "
+                    "are made on the Confirmation part only, in the confirmation step.")
+    caption += _contradicted_caption(inputs.earlier)
+    table = _effects_table_of(effects)
+    return StepResult(
+        artifacts=[ArtifactData(id=artifact_id, kind="table",
+                                title=f"Each Node's estimate on {target}, by drawn graph",
+                                caption=caption, n=int(rows.sum()), data=table)],
+        claims=[_claim_of(effect, artifact_id, "") for effect in effects
+                if not effect.why_not_estimated],
+        ledger_entries=[_effect_ledger_entry(effect, artifact_id, "") for effect in effects
+                        if not effect.why_not_estimated])
 
 
 def robustness(inputs: StepInputs) -> StepResult:
-    """Robustness: each effect's E-value or robustness value."""
-    raise NotImplementedError("build ticket 43 writes robustness")
+    """Each estimate's sensitivity in one table: the E-value for a yes/no Target, the
+    robustness value for a numeric one, for the estimate and for its interval, as
+    `effects_models` measured them."""
+    tables = [artifact.data for artifact in inputs.earlier["node_effects"].artifacts
+              if artifact.id.startswith(NODE_EFFECTS_ID)]
+    columns = ["graph", "node", "exposure", "target", "segment", "sensitivity_measure",
+               "sensitivity", "interval_sensitivity"]
+    held = [table[columns] for table in tables if not table.empty]
+    table = pd.DataFrame(columns=columns)
+    if held:
+        table = pd.concat(held, ignore_index=True)
+    table = table[table["sensitivity_measure"] != ""].reset_index(drop=True)
+    table["formulas_checked"] = SENSITIVITY_FORMULAS_CHECKED
+    caption = ("How strong something unmeasured would have to be to explain each estimate "
+               "away: for a yes/no Target, the E-value, the risk ratio it would need with "
+               "both the exposure and the Target; for a numeric Target, the robustness value, "
+               "the share of what is left unexplained in both that it would need to account "
+               "for. Each is given for the estimate and for its interval to reach no change. "
+               "Larger is sturdier.")
+    if not SENSITIVITY_FORMULAS_CHECKED:
+        caption += (" The Toolbox's formulas are not yet checked against their published "
+                    "sources, so read them as a rough guide.")
+    return StepResult(artifacts=[ArtifactData(
+        id=ROBUSTNESS_ID, kind="table", title="How sturdy each estimate is",
+        caption=caption, n=len(table), data=table)])
 
 
 def confirmation(inputs: StepInputs) -> StepResult:
-    """The effects confirmed on the Confirmation part."""
-    raise NotImplementedError("build ticket 43 writes confirmation")
+    """The effects confirmed on the Confirmation part, opened once per Target: every
+    exposure under every graph, for every Unit, beside its estimate on the Training and
+    Validation parts. Under a graph the search found, this is its only estimate."""
+    target = _target_of(inputs)
+    read = _read_of(inputs.earlier)
+    graphs = _graphs_of(inputs.study_folder, read.versions)
+    built = _units_of(inputs.study_folder, graphs, read.effects)
+    rows = built.parts == CONFIRMATION
+    targets = _targets_estimated(inputs, target, built, rows)
+    effects = _effects_of(built, _modelled_graphs_of(inputs.study_folder, graphs), targets,
+                          rows, [])
+    earlier = _earlier_estimates_of(inputs.earlier, target)
+    searched = {graph.version for graph in graphs if _is_searched(graph)}
+    sentences = [_confirmation_sentence(effect, earlier, searched) for effect in effects]
+    table = _effects_table_of(effects)
+    for column in ("estimate", "low", "high"):
+        table[f"earlier_{column}"] = [_earlier_value(earlier, effect, column, math.nan)
+                                      for effect in effects]
+    table["earlier_n"] = [int(_earlier_value(earlier, effect, "n", 0)) for effect in effects]
+    table["sentence"] = sentences
+    artifact_id = _confirmation_id_of(target)
+    caption = ("If the drawn graph is right and complete, these are each exposure's effects "
+               "on the Target, estimated again on the Confirmation part for every Unit, "
+               "beside its estimate on the Training and Validation parts (earlier_estimate, "
+               "earlier_low and earlier_high, on earlier_n Units; 0 where a graph the search "
+               "found has no earlier estimate). The Confirmation part is opened once, so it is "
+               "a fair check of the estimates made before it.")
+    claims = []
+    ledger = []
+    for effect, sentence in zip(effects, sentences, strict=True):
+        if not effect.why_not_estimated:
+            claims.append(_claim_of(effect, artifact_id, sentence))
+            ledger.append(_effect_ledger_entry(effect, artifact_id, ", Confirmation part"))
+    return StepResult(artifacts=[ArtifactData(
+        id=artifact_id, kind="table",
+        title=f"Each estimate on {target}, made again on the Confirmation part",
+        caption=caption, n=int(rows.sum()), data=table)], claims=claims, ledger_entries=ledger)
+
+
+def _node_effects_id_of(target: str) -> str:
+    """The id of `node_effects`' Artifact for `target`, such as
+    "table:node-effects-delivery_days"."""
+    return f"{NODE_EFFECTS_ID}-{_id_name_of(target)}"
+
+
+def _confirmation_id_of(target: str) -> str:
+    """The id of `confirmation`'s Artifact for `target`."""
+    return f"{CONFIRMATION_ID}-{_id_name_of(target)}"
+
+
+def _graph_check_id_of(version: str) -> str:
+    """The id of a graph's check, such as "check:causal-graph-1"."""
+    return f"check:{version}"
+
+
+# --- What the run read ------------------------------------------------------------------------
+
+
+def _target_of(inputs: StepInputs) -> str:
+    """The Target of this piece: the runner narrows the Objective to one Target per piece."""
+    targets = inputs.run_file["objective"]["targets"]
+    if not targets:
+        refuse("This effects run's Objective names no Target, so there is nothing to "
+               "estimate. Name the Target the last Node of each graph holds, in the Run "
+               "file's objective.targets, and call run.go() again.")
+    return targets[0]["target"]
+
+
+def _planned_targets(earlier: dict[str, StepResult]) -> list[str]:
+    """The Objective's Targets, in order, as the decided Run plan lists them."""
+    return list(earlier["run_plan_proposal"].proposals[0].change["targets"])
+
+
+def _is_first_target(inputs: StepInputs, target: str) -> bool:
+    """Whether `target` is the Objective's first, whose piece returns what every Target
+    shares."""
+    return _planned_targets(inputs.earlier)[0] == target
+
+
+def _read_of(earlier: dict[str, StepResult]) -> _Read:
+    """What `graphs_and_units` read, from its record."""
+    for artifact in earlier["graphs_and_units"].artifacts:
+        if artifact.id == GRAPHS_READ_ID:
+            data = artifact.data
+            return _Read(versions=list(data["causal_graphs"]),
+                         effects=dict(data["effects"]))
+    raise ValueError(f"graphs_and_units returned no {GRAPHS_READ_ID}, which every later "
+                     "effects step reads.")
+
+
+def _graphs_of(study_folder: Path, versions: list[str]) -> list[CausalGraph]:
+    """Each Causal graph, by its version: a version is never changed once written."""
+    return [read_causal_graph(study_folder, version) for version in versions]
+
+
+def _modelled_graphs_of(study_folder: Path, graphs: list[CausalGraph]) -> list[CausalGraph]:
+    """Each of `graphs` as its models read it: each Node's date columns left out, since they
+    order the Node's events and are never held fixed."""
+    dates = _date_columns_of(study_folder, graphs)
+    modelled = []
+    for graph in graphs:
+        nodes = []
+        for node in graph.nodes:
+            datasets = [_without_columns(dataset, dates) for dataset in node.datasets]
+            nodes.append(replace(node, datasets=datasets))
+        modelled.append(replace(graph, nodes=nodes))
+    return modelled
+
+
+def _without_columns(dataset: AttachedDataset, columns: set[str]) -> AttachedDataset:
+    """`dataset` with each of `columns` left out of the columns it measures its Node by."""
+    return replace(dataset, columns=[column for column in dataset.columns
+                                     if column not in columns])
+
+
+def _date_columns_of(study_folder: Path, graphs: list[CausalGraph]) -> set[str]:
+    """The columns attached to any Node of `graphs` that its Clean dataset holds as dates."""
+    dates = set()
+    for graph in graphs:
+        for node in graph.nodes:
+            for dataset in node.datasets:
+                index = read_column_index(study_folder / dataset.dataset)
+                dates.update(entry["name"] for entry in index["columns"]
+                             if entry["type"] in DATE_TYPES)
+    return dates
+
+
+def _is_searched(graph: CausalGraph) -> bool:
+    """Whether the graph search found `graph`: its notes open as the search's Proposal writes
+    them."""
+    return graph.notes.startswith(SEARCHED_GRAPH_NOTES)
+
+
+def _check_datasets_named(graphs: list[CausalGraph], clean_datasets: list[str]) -> None:
+    """Refuse a graph that attaches a Clean dataset the Run file's inputs don't list."""
+    for graph in graphs:
+        for node in graph.nodes:
+            for dataset in node.datasets:
+                if dataset.dataset not in clean_datasets:
+                    refuse(f'{graph.version} attaches the Clean dataset {dataset.dataset} to '
+                           f'the Node "{node.name}", but the Run file\'s '
+                           "inputs.clean_datasets doesn't list it, so the Run plan didn't "
+                           f"count it. Add {dataset.dataset} there and call run.go() again.")
+
+
+def _check_target_held(graphs: list[CausalGraph], target: str) -> None:
+    """Refuse a Target that isn't a column of each graph's last Node, which holds it."""
+    for graph in graphs:
+        last = graph.nodes[-1]
+        if target not in columns_of(last):
+            refuse(f'"{target}" isn\'t a column of "{last.name}", the last Node of '
+                   f"{graph.version}, which holds the Target. Name one of its columns "
+                   f"({', '.join(columns_of(last))}) as the Target in the Objective, or attach "
+                   f'the dataset holding {target} to "{last.name}" in the next version of the '
+                   "graph.")
+
+
+# --- One row per Unit -------------------------------------------------------------------------
+
+
+def _units_of(study_folder: Path, graphs: list[CausalGraph],
+              effects: dict[str, object]) -> _Units:
+    """One row per Unit from every Node any of `graphs` measures, each Node's columns named
+    as the graph names them, with each Unit's part of the Split."""
+    nodes = _measured_nodes_of(graphs)
+    target_node = _target_node_of(graphs)
+    dates = _date_columns_of(study_folder, graphs)
+    outcome_time = effects["outcome_time_column"]
+    events = {}
+    targets = []
+    for name, node in nodes.items():
+        is_target = name == target_node
+        events[name] = _node_events_of(study_folder, node, dates, is_target, outcome_time)
+        if is_target:
+            targets = [column for column in columns_of(node) if column not in dates]
+    built = unit_table_of(list(events.values()), _unit_edges_of(graphs, events),
+                          target_node=target_node, targets=targets,
+                          outcome_time_column=outcome_time,
+                          follow_up_days=effects["follow_up_days"],
+                          keyless_lag_days=effects["keyless_lag_days"])
+    names = _graph_names_of(built)
+    table = built.table.rename(columns=names)
+    day_columns = {}
+    for name, node_events in events.items():
+        found = [column for column in built.day_columns
+                 if column.startswith(f"{name}: day read for ")]
+        if node_events.unit_key is None and found:
+            day_columns[name] = found[0]
+    node_columns = {}
+    keyless_days = {}
+    for name, node in nodes.items():
+        columns = [column for column in columns_of(node) if column not in dates]
+        if events[name].unit_key is not None:
+            node_columns[name] = [column for column in columns if column in table.columns]
+        elif name in day_columns:
+            node_columns[name] = columns
+            keyless_days[name] = _days_of(events[name])
+    nominal = _nominal_columns_of(table)
+    for frame in keyless_days.values():
+        nominal += _nominal_columns_of(frame)
+    return _Units(table=table, parts=_unit_parts_of(events, target_node, table.index),
+                  unit_table=built, node_columns=node_columns, day_columns=day_columns,
+                  keyless_days=keyless_days, nominal=nominal,
+                  lineage_entries=_lineage_entries_of(built, names))
+
+
+def _measured_nodes_of(graphs: list[CausalGraph]) -> dict[str, Node]:
+    """Every measured Node of `graphs`, by name, in the order first drawn, the Target's Node
+    last. Refuses a Node attached to other data in another graph, a Node whose datasets differ
+    in their columns or Unit key, and a column attached to two Nodes."""
+    nodes: dict[str, Node] = {}
+    drawn_in: dict[str, str] = {}
+    for graph in graphs:
+        for node in graph.nodes:
+            if not node.can_be_measured:
+                continue
+            if node.name in nodes and nodes[node.name].datasets != node.datasets:
+                refuse(f'"{node.name}" is attached to other data in {graph.version} than in '
+                       f"{drawn_in[node.name]}. Graphs are compared Node by Node, so a Node "
+                       "attaches the same datasets and columns in every graph a run reads: "
+                       "draw them alike, or read the graphs in separate runs.")
+            if node.name not in nodes:
+                _check_datasets_alike(node)
+                nodes[node.name] = node
+                drawn_in[node.name] = graph.version
+    owner: dict[str, str] = {}
+    for name, node in nodes.items():
+        for column in columns_of(node):
+            if column in owner:
+                refuse(f'{column} is attached to two Nodes, "{owner[column]}" and "{name}". A '
+                       "column measures one Node: in the Dashboard, attach it to one only "
+                       "in each graph's next version, and name those versions in the Run "
+                       "file.")
+            owner[column] = name
+    target_node = _target_node_of(graphs)
+    ordered = {name: node for name, node in nodes.items() if name != target_node}
+    ordered[target_node] = nodes[target_node]
+    return ordered
+
+
+def _check_datasets_alike(node: Node) -> None:
+    """Refuse a Node whose datasets differ in their columns or Unit key: a Node's datasets are
+    joined row by row, as more events of one kind."""
+    first = node.datasets[0]
+    for dataset in node.datasets[1:]:
+        if dataset.columns != first.columns or dataset.unit_key != first.unit_key:
+            refuse(f'"{node.name}" has datasets with different columns or Unit keys '
+                   f"({first.dataset} and {dataset.dataset}). A Node's datasets are joined "
+                   "row by row, as more events of one kind, so each attaches the same "
+                   "columns and Unit key. Draw a Node for each instead.")
+
+
+def _target_node_of(graphs: list[CausalGraph]) -> str:
+    """The name of the last Node, which holds the Target, the same in every graph."""
+    names = {graph.nodes[-1].name for graph in graphs}
+    if len(names) > 1:
+        refuse("The graphs this run reads end at different Nodes "
+               f"({', '.join(sorted(names))}). Each graph's last Node holds the Target, so "
+               "every graph a run reads ends at the same Node: redraw them to end at one "
+               "Node, or read them in separate runs.")
+    return graphs[0].nodes[-1].name
+
+
+def _node_events_of(study_folder: Path, node: Node, dates: set[str], is_target: bool,
+                    outcome_time: str | None) -> NodeEvents:
+    """`node`'s events, its datasets joined row by row: its Unit key, its time (the Run file's
+    outcome time at the Target's Node, else its first date column) and its measured columns
+    (none at the Target's Node, whose columns are Targets)."""
+    first = node.datasets[0]
+    extra = None
+    if is_target:
+        extra = outcome_time
+    frames = [_events_table_of(study_folder, node.name, dataset, extra)
+              for dataset in node.datasets]
+    events = pd.concat(frames, ignore_index=True)
+    attached_dates = [column for column in first.columns if column in dates]
+    time_column = None
+    if attached_dates:
+        time_column = attached_dates[0]
+    if is_target and outcome_time is not None:
+        time_column = outcome_time
+    measured = []
+    if not is_target:
+        measured = [column for column in first.columns
+                    if column not in dates and column != first.unit_key]
+    return NodeEvents(node=node.name, events=events, unit_key=first.unit_key,
+                      time_column=time_column, columns=measured)
+
+
+def _events_table_of(study_folder: Path, node_name: str, dataset: AttachedDataset,
+                     extra: str | None) -> pd.DataFrame:
+    """One dataset's rows as events: its attached columns, its Unit key, its part of the
+    Split (marked left out for a row the Split left out) and `extra`, where named. A yes/no
+    column reads as 1 and 0, and the Unit key as text."""
+    wanted = [*dataset.columns, PART_COLUMN, LEFT_OUT_COLUMN]
+    if dataset.unit_key is not None:
+        wanted.append(dataset.unit_key)
+    if extra is not None:
+        wanted.append(extra)
+    opened = open_clean_dataset(study_folder / dataset.dataset, wanted)
+    needed = [column for column in [*dataset.columns, dataset.unit_key] if column is not None]
+    absent = [column for column in needed if column not in opened]
+    if absent:
+        refuse(f'The Node "{node_name}" attaches {", ".join(absent)} of {dataset.dataset}, '
+               f"which has no such column. Attach columns the dataset holds, in the next "
+               "version of the graph.")
+    columns = {name: _event_values_of(series) for name, series in opened.items()}
+    if dataset.unit_key is not None:
+        columns[dataset.unit_key] = opened[dataset.unit_key].astype(object)
+    table = pd.DataFrame(columns)
+    table[PART_COLUMN] = table[PART_COLUMN].astype(object)
+    if LEFT_OUT_COLUMN in table.columns:
+        left_out = table.pop(LEFT_OUT_COLUMN).to_numpy() == 1.0
+        table.loc[left_out, PART_COLUMN] = LEFT_OUT_PART
+    return table
+
+
+def _event_values_of(series: pd.Series) -> pd.Series:
+    """A Clean dataset's column as the Unit table takes it: a yes/no column as 1 and 0 (missing
+    as NaN), so a model reads it as yes or no; any other as it opens."""
+    dtype = series.dtype
+    if isinstance(dtype, pd.CategoricalDtype) and list(dtype.categories) == [False, True]:
+        return series.astype("float64")
+    return series
+
+
+def _unit_edges_of(graphs: list[CausalGraph],
+                   events: dict[str, NodeEvents]) -> list[tuple[str, str]]:
+    """Every edge drawn in any graph between two measured Nodes, once; for a keyless Node,
+    only its edge into the earliest Node with a Unit key it points into, where each Unit
+    takes its value."""
+    order = list(events)
+    edges: list[tuple[str, str]] = []
+    for graph in graphs:
+        for edge in graph.edges:
+            if edge[0] in events and edge[1] in events and edge not in edges:
+                edges.append(edge)
+    kept = []
+    for cause, effect in edges:
+        if events[cause].unit_key is not None:
+            kept.append((cause, effect))
+            continue
+        keyed_effects = [into for source, into in edges
+                         if source == cause and events[into].unit_key is not None]
+        if keyed_effects and effect == min(keyed_effects, key=order.index):
+            kept.append((cause, effect))
+    return kept
+
+
+def _graph_names_of(built: UnitTable) -> dict[str, str]:
+    """Each Unit table column made from a graph's column, such as "orders: last items", with
+    the graph's name for it, "items"."""
+    made_as = {proposal.id: proposal.change.get("made_as", "")
+               for proposal in built.step_result.proposals}
+    names = {}
+    for record in built.step_result.change_records:
+        if made_as.get(record.proposal_id, "") in GRAPH_COLUMN_KINDS:
+            names[record.column] = record.raw_columns[-1]
+    return names
+
+
+def _lineage_entries_of(built: UnitTable, names: dict[str, str]) -> list[LineageEntry]:
+    """The Lineage of each graph column the Unit table made from a Node's events: what its
+    change record says, under the graph's name. The drawn graph, which names each Node's
+    columns, is the Decision that accepts it, so no Proposal is asked."""
+    return [LineageEntry(column=names[record.column], step=UNITS_STEP, reason=record.reason,
+                         raw_columns=list(record.raw_columns), artifact_id=record.artifact_id)
+            for record in built.step_result.change_records if record.column in names]
+
+
+def _nominal_columns_of(frame: pd.DataFrame) -> list[str]:
+    """`frame`'s columns that are categories with no order."""
+    return [column for column in frame.columns
+            if isinstance(frame[column].dtype, pd.CategoricalDtype)
+            and not frame[column].dtype.ordered]
+
+
+def _unit_parts_of(events: dict[str, NodeEvents], target_node: str,
+                   index: pd.Index) -> np.ndarray:
+    """Each Unit's part of the Split: that of its last event at the Target's Node, else at the
+    latest other Node with a Unit key it reached; "" for none, and for a Unit the Split left
+    out."""
+    keyed = [name for name, node in events.items() if node.unit_key is not None]
+    keyed.remove(target_node)
+    parts = pd.Series(np.nan, index=index, dtype=object)
+    for name in [target_node, *reversed(keyed)]:
+        node = events[name]
+        ordered = node.events
+        if node.time_column is not None:
+            ordered = ordered.sort_values(node.time_column, kind="stable")
+        last = ordered.groupby(node.unit_key, sort=False)[PART_COLUMN].last()
+        parts = parts.fillna(last.reindex(index))
+    parts = parts.fillna("")
+    parts[parts == LEFT_OUT_PART] = ""
+    return parts.to_numpy(dtype=object)
+
+
+def _days_of(node_events: NodeEvents) -> pd.DataFrame:
+    """A keyless Node's columns, one row per day, its last row that day by time, as each Unit
+    takes it."""
+    events = node_events.events
+    days = events[node_events.time_column].to_numpy().astype("datetime64[D]")
+    ordered = events.assign(**{DAY: days}).sort_values(node_events.time_column, kind="stable")
+    last = ordered.drop_duplicates(DAY, keep="last").set_index(DAY)
+    return last[node_events.columns]
+
+
+# --- The check and the search -----------------------------------------------------------------
+
+
+def _cross_product_table_of(built: _Units, part: str) -> graph_data.CrossProductTable:
+    """The cross-product table of one part of the Split, over every measured Node's columns:
+    one row per Unit, and one per day where a Node has no Unit key, its days lined up with
+    the Units by the first keyless Node's day column."""
+    rows = np.flatnonzero(built.parts == part)
+    columns = {}
+    for node, names in built.node_columns.items():
+        if node not in built.keyless_days:
+            for name in names:
+                columns[name] = _cached_form_of(built.table[name])
+    keyless_columns = None
+    keyless_days = None
+    unit_days = None
+    if built.keyless_days:
+        days = np.unique(np.concatenate([frame.index.to_numpy()
+                                         for frame in built.keyless_days.values()]))
+        keyless_columns = {}
+        for frame in built.keyless_days.values():
+            for name in frame.columns:
+                keyless_columns[name] = _cached_form_of(frame[name].reindex(days))
+        keyless_days = days
+        unit_days = built.table[next(iter(built.day_columns.values()))].to_numpy()
+    return graph_data.cross_product_table(
+        columns, built.node_columns, nominal=built.nominal, part=part.capitalize(), rows=rows,
+        unit_days=unit_days, keyless_columns=keyless_columns, keyless_days=keyless_days)
+
+
+def _cached_form_of(series: pd.Series) -> np.ndarray:
+    """A column as the column cache holds it: a category as its codes, -1 for missing; any
+    other as float64, NaN for missing."""
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        return series.cat.codes.to_numpy().astype(np.int64)
+    return series.to_numpy(dtype="float64", na_value=np.nan)
+
+
+def _graph_check_of(graph: CausalGraph, table: graph_data.CrossProductTable
+                    ) -> tuple[list[dict[str, object]], ArtifactData]:
+    """`graph`'s check on `table`: a row for each pair of Nodes it leaves unjoined, and its
+    summary, with the sentence on the whole graph."""
+    independences = implied_independences(graph)
+    testable = [claim for claim in independences
+                if claim.why_not_testable is None
+                and _is_in_table([claim.first_node, claim.second_node, *claim.given_nodes],
+                                 table)]
+    checked = graph_data.graph_check(
+        table, [(claim.first_node, claim.second_node, claim.given_nodes) for claim in testable])
+    rows = [_check_row(graph.version, claim) for claim in checked.independences]
+    untested = [_untested_sentence(claim) for claim in independences if claim not in testable]
+    contradicted = len([claim for claim in checked.independences if claim.contradicted])
+    measured = len([claim for claim in checked.independences
+                    if claim.measured.why_not_testable is None])
+    sentence = _check_sentence(graph.version, len(independences), measured, contradicted)
+    summary = {"graph": graph.version, "sentence": sentence, "pairs": len(independences),
+               "tested": measured, "contradicted": contradicted,
+               "independences": [claim.sentence for claim in checked.independences],
+               "untested": untested}
+    caption = (f"The check of {graph.version} against the Validation part: the sentence on "
+               "the whole graph, and one for each pair of Nodes it leaves unjoined.")
+    return rows, ArtifactData(id=_graph_check_id_of(graph.version), kind="test result",
+                              title=f"{graph.version} checked against the data",
+                              caption=caption, n=_table_rows(table), data=summary)
+
+
+def _table_rows(table: graph_data.CrossProductTable) -> int:
+    """The most rows any test on `table` can read: its Units, else its days."""
+    if table.units is not None:
+        return table.units.total_rows
+    return table.days.total_rows
+
+
+def _is_in_table(nodes: list[str], table: graph_data.CrossProductTable) -> bool:
+    """Whether every one of `nodes` has columns in `table`."""
+    return all(node in table.nodes for node in nodes)
+
+
+def _check_row(version: str, claim: graph_data.CheckedIndependence) -> dict[str, object]:
+    """One checked pair of Nodes as a row of the checks' table."""
+    measured = claim.measured
+    return {"graph": version, "first_node": claim.first_node,
+            "second_node": claim.second_node, "given": ", ".join(claim.given_nodes),
+            "strength": measured.strength, "low": measured.low, "high": measured.high,
+            "noise_floor": measured.noise_floor, "threshold": measured.threshold,
+            "rows": measured.rows, "rows_are": measured.rows_are,
+            "contradicted": claim.contradicted, "sentence": claim.sentence}
+
+
+def _untested_sentence(claim: ImpliedIndependence) -> str:
+    """Why a pair a graph leaves unjoined wasn't tested."""
+    if claim.why_not_testable is not None:
+        return claim.why_not_testable
+    return (f'"{claim.first_node}" and "{claim.second_node}" weren\'t tested: a Node among '
+            "them has no column the data can test, such as one with no Unit key that no "
+            "Unit's Node points into.")
+
+
+def _check_sentence(version: str, pairs: int, tested: int, contradicted: int) -> str:
+    """The check of a whole graph in words: not contradicted (the fixed sentence), or how many
+    pairs the data contradict, or why nothing could be tested."""
+    if pairs == 0:
+        return (f"{version} joins every pair of its Nodes, so it implies no pair unrelated "
+                "and the data have nothing to check it against.")
+    if contradicted:
+        return (f"The data contradict {version}: it leaves {count_of(pairs, 'pair')} of Nodes "
+                f"unjoined, and for {count_of(contradicted, 'pair')} of them the data show a "
+                "link as strong as the check's threshold, holding fixed the Nodes drawn as "
+                "pointing into either one, where the graph draws none.")
+    if tested == 0:
+        return (f"None of the {count_of(pairs, 'pair')} of Nodes {version} leaves unjoined "
+                "could be tested, so the data neither contradict it nor fail to.")
+    sentence = not_contradicted_sentence(version, tested)
+    if tested < pairs:
+        sentence += f" {count_of(pairs - tested, 'pair')} more couldn't be tested."
+    return sentence
+
+
+def _check_ledger_entry(version: str, row: dict[str, object]) -> LedgerEntry:
+    """A checked pair's Test ledger entry."""
+    return LedgerEntry(method=CHECK_METHOD, family="exploratory", shown=True,
+                       columns=[row["first_node"], row["second_node"]], n=int(row["rows"]),
+                       estimate=float(row["strength"]),
+                       interval=(float(row["low"]), float(row["high"])),
+                       artifact_id=GRAPH_CHECKS_ID, note=f"{version}: {row['sentence']}")
+
+
+def _drawn_edges_of(graph: CausalGraph,
+                    table: graph_data.CrossProductTable) -> list[tuple[str, str]]:
+    """`graph`'s edges between Nodes `table` holds columns of."""
+    return [edge for edge in graph.edges if _is_in_table(list(edge), table)]
+
+
+def _not_supported_sentences(graph: CausalGraph, edges: list[tuple[str, str]],
+                             validation: graph_data.CrossProductTable,
+                             search_ran: bool) -> list[str]:
+    """A sentence for each drawn edge in `edges` the data don't support: measured on the
+    Validation part given the graph's other edges into the same Node, below the threshold.
+    Where the search ran, every edge in `edges` was dropped by it; one this test still finds
+    at or above the threshold is said so."""
+    sentences = []
+    for cause, effect in edges:
+        others = [other for other, into in graph.edges
+                  if into == effect and other != cause and other in validation.nodes]
+        given = []
+        for other in others:
+            given += validation.nodes[other]
+        measured = graph_data.partial_correlation(validation, validation.nodes[cause],
+                                                  validation.nodes[effect], given)
+        if measured.why_not_testable is not None:
+            sentences.append(f"The drawn edge from {cause} to {effect} couldn't be tested: "
+                             f"{measured.why_not_testable}.")
+        elif measured.strength < measured.threshold:
+            sentences.append(unsupported_edge_sentence(
+                cause, effect, f"{measured.strength:.3f}",
+                (f"{measured.low:.3f}", f"{measured.high:.3f}"), others,
+                f"{measured.threshold:.3g}"))
+        elif search_ran:
+            sentences.append(
+                f"Not kept by the search: the drawn edge from {cause} to {effect}. Given the "
+                f"graph's other edges into {effect}, its "
+                f"{graph_data.strength_text(measured)} reaches the threshold, but some set "
+                "of columns the search tried brought every link between the two below it.")
+    return sentences
+
+
+def _found_edge_text(link: graph_data.NodeLink) -> str:
+    """A link the search found, in the fixed sentence, with its strength measured again on
+    the Validation part."""
+    weakest = link.strongest.weakest
+    sentence = found_edge_sentence(link.cause, link.effect, f"{weakest.strength:.3f}",
+                                   (f"{weakest.low:.3f}", f"{weakest.high:.3f}"))
+    again = link.strongest.validation
+    return (f"{sentence} Measured again on the Validation part, the "
+            f"{graph_data.strength_text(again)}.")
+
+
+def _search_links_artifact(found: graph_data.GraphSearch, units_count: int) -> ArtifactData:
+    """Every link between two columns the search kept, as a table."""
+    rows = []
+    for link in found.column_links:
+        rows.append({"first": link.first, "second": link.second,
+                     "first_node": link.first_node, "second_node": link.second_node,
+                     "between_nodes": link.directed, "strength": link.weakest.strength,
+                     "low": link.weakest.low, "high": link.weakest.high,
+                     "given": ", ".join(link.weakest.given),
+                     "validation_strength": link.validation.strength,
+                     "validation_low": link.validation.low,
+                     "validation_high": link.validation.high})
+    table = pd.DataFrame(rows, columns=["first", "second", "first_node", "second_node",
+                                        "between_nodes", "strength", "low", "high", "given",
+                                        "validation_strength", "validation_low",
+                                        "validation_high"])
+    return ArtifactData(
+        id=SEARCH_LINKS_ID, kind="table", title="Each link the graph search kept",
+        caption=("Each pair of columns the search kept linked on the Training part, at its "
+                 "weakest strength over every set of other columns tried (with that set), and "
+                 "the same test on the Validation part. A link inside one Node has no time "
+                 "order, so it is information only and not proposed."),
+        n=units_count, data=table)
+
+
+def _found_graph_proposal(proposal: Proposal, study_folder: Path) -> Proposal:
+    """The search's Proposal, named as the Causal graph's next version in the Study."""
+    version = study.next_version_name(study_folder, "causal-graph")
+    links = len(proposal.change["edges"])
+    evidence = (f"The graph the data suggest, from the search on the Training part: "
+                f"{count_of(links, 'link')} between Nodes. To use it, save it as {version}, "
+                "with each Node's datasets attached, and name it in a later effects run, whose "
+                "estimates under it read the Confirmation part only. It is never merged with "
+                "the drawn graphs.")
+    return replace(proposal, change={"version": version, **proposal.change},
+                   evidence=evidence)
+
+
+# --- Adjustment sets and effects --------------------------------------------------------------
+
+
+def _adjustment_row(graph: CausalGraph, node: Node, exposure: str) -> dict[str, object]:
+    """One exposure's adjustment set under `graph`, as a row of its table."""
+    row = {"graph": graph.version, "node": node.name, "exposure": exposure, "held_fixed": "",
+           "held_fixed_nodes": "", "minimal_held_fixed": "", "same_node_columns_left_out": "",
+           "reaches_target": False, "why_not_estimated": "", "notes": ""}
+    try:
+        found = adjustment_set(graph, node.name, exposure)
+    except Refused as refusal:
+        row["why_not_estimated"] = str(refusal)
+        return row
+    row.update({"held_fixed": ", ".join(found.columns),
+                "held_fixed_nodes": ", ".join(found.nodes),
+                "minimal_held_fixed": ", ".join(found.minimal_columns),
+                "same_node_columns_left_out": ", ".join(found.same_node_columns_left_out),
+                "reaches_target": found.reaches_target,
+                "notes": " ".join(found.notes)})
+    if found.why_not_estimable is not None:
+        row["why_not_estimated"] = found.why_not_estimable
+    return row
+
+
+def _targets_estimated(inputs: StepInputs, target: str, built: _Units,
+                       rows: np.ndarray) -> list[str]:
+    """The Targets this piece estimates: its own, and for the first Target's piece, "reached
+    the end" too, where the rows hold Units that reached it and Units that didn't."""
+    targets = [target]
+    reached = built.table[REACHED_THE_END].to_numpy()[rows]
+    if _is_first_target(inputs, target) and 0 < reached.sum() < len(reached):
+        targets.append(REACHED_THE_END)
+    return targets
+
+
+def _contradicted_caption(earlier: dict[str, StepResult]) -> str:
+    """The caption's sentence on each graph the check found the data contradict, whose
+    estimates rest on a graph the data disagree with; "" for none, or where no check ran."""
+    if "graph_checks" not in earlier:
+        return ""
+    checks = [artifact.data for artifact in earlier["graph_checks"].artifacts
+              if artifact.id == GRAPH_CHECKS_ID]
+    if not checks or checks[0].empty:
+        return ""
+    contradicted = sorted(set(checks[0].loc[checks[0]["contradicted"].astype(bool), "graph"]))
+    if not contradicted:
+        return ""
+    return (f" The data contradict {', '.join(contradicted)} (see its check), so its "
+            "estimates rest on a graph the data disagree with.")
+
+
+def _segment_columns_of(earlier: dict[str, StepResult]) -> list[str]:
+    """The Grouping and Period columns the decided Run plan names, whose levels are the named
+    Segments."""
+    change = earlier["run_plan_proposal"].proposals[0].change
+    return [*change["grouping_columns"], *change["period_columns"]]
+
+
+def _segments_of(table: pd.DataFrame, columns: list[str]) -> dict[str, np.ndarray]:
+    """Each level of each of `columns` the Unit table holds, as a named Segment: its name,
+    such as "site = north", and its rows."""
+    segments = {}
+    for column in columns:
+        if column not in table.columns:
+            continue
+        values = table[column]
+        for level in sorted(values.dropna().unique().tolist(), key=str):
+            segments[f"{column} = {level}"] = (values == level).to_numpy()
+    return segments
+
+
+def _segments_caption(table: pd.DataFrame, columns: list[str]) -> str:
+    """The caption's sentence on each Grouping or Period column no Node holds, which makes no
+    Segment."""
+    absent = [column for column in columns if column not in table.columns]
+    if not absent:
+        return ""
+    return (f" {', '.join(absent)} isn't a column of any Node, so it makes no Segment here: "
+            "attach it to a Node to estimate within its levels.")
+
+
+def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
+                rows: np.ndarray, segment_columns: list[str]) -> list[NodeEffect]:
+    """Every exposure's effect on each of `targets` under each of `graphs`, on the Units
+    `rows` marks, for every Unit and each named Segment of `segment_columns`."""
+    table = built.table[rows]
+    effects = node_effects_of(table, graphs, targets=targets, day_columns=built.day_columns,
+                              dropped_out_share=built.unit_table.dropped_out_share,
+                              segments=_segments_of(table, segment_columns))
+    unreached = table[table[REACHED_THE_END].to_numpy() == 0]
+    return [_with_reached_note(effect, unreached, graphs) for effect in effects]
+
+
+def _with_reached_note(effect: NodeEffect, unreached: pd.DataFrame,
+                       graphs: list[CausalGraph]) -> NodeEffect:
+    """`effect`, where it is on "reached the end" and couldn't be estimated because a column
+    its model needs has a value only for Units that reached the end, saying so in place of
+    the model's own refusal."""
+    if effect.target != REACHED_THE_END or not effect.why_not_estimated:
+        return effect
+    graph = {graph.version: graph for graph in graphs}[effect.graph]
+    try:
+        found = adjustment_set(graph, effect.node, effect.exposure)
+    except Refused:
+        return effect
+    missing = [column for column in [effect.exposure, *found.columns]
+               if column in unreached.columns and unreached[column].isna().all()]
+    if not missing:
+        return effect
+    return replace(effect, why_not_estimated=(
+        f"{', '.join(missing)} has a value only for Units that reached the end, so the Units "
+        "that did and the Units that didn't can't be compared on it."))
+
+
+def _effects_table_of(effects: list[NodeEffect]) -> pd.DataFrame:
+    """`effects_models.effects_table_of`, with each effect's model, its contrast's two ends,
+    its claim and the sentences a Report shows after it."""
+    table = effects_table_of(effects)
+    table["model"] = [effect.model for effect in effects]
+    table["contrast_low"] = [effect.contrast_values[0] for effect in effects]
+    table["contrast_high"] = [effect.contrast_values[1] for effect in effects]
+    table["claim"] = [effect.claim for effect in effects]
+    table["sentences"] = [" ".join(effect.sentences) for effect in effects]
+    return table
+
+
+def _claim_of(effect: NodeEffect, artifact_id: str, after: str) -> Claim:
+    """An estimated effect's claim, inside "If the drawn graph is right and complete, …",
+    with `after`, a sentence that follows it, where given."""
+    text = effect.claim
+    if after:
+        text = f"{text} {after}"
+    return Claim(text=text, n=effect.n, primary=False, citations=[artifact_id],
+                 target=effect.target, estimate=effect.estimate, interval=effect.interval,
+                 effect_in_units=effect.estimate, units=effect.units,
+                 guide_entries=list(EFFECT_GUIDE_ENTRIES))
+
+
+def _effect_ledger_entry(effect: NodeEffect, artifact_id: str, part: str) -> LedgerEntry:
+    """An estimated effect's Test ledger entry, in its Target's family, adjusted by
+    Benjamini-Hochberg."""
+    return LedgerEntry(method=f"total-effect model ({effect.model}){part}",
+                       family="exploratory", shown=True, target=effect.target,
+                       columns=[effect.exposure, *effect.adjustment], n=effect.n,
+                       estimate=effect.estimate, interval=effect.interval,
+                       p_value=effect.p_value, adjusted_p_value=effect.adjusted_p_value,
+                       artifact_id=artifact_id,
+                       note=f"{effect.graph}, {effect.node}, {effect.segment}")
+
+
+def _earlier_estimates_of(earlier: dict[str, StepResult],
+                          target: str) -> dict[tuple[str, str, str, str], pd.Series]:
+    """node_effects' every-Unit estimates for `target`'s piece, by graph, Node, exposure and
+    Target."""
+    found = {}
+    for artifact in earlier["node_effects"].artifacts:
+        if artifact.id != _node_effects_id_of(target):
+            continue
+        table = artifact.data
+        for _, row in table[table["segment"] == EVERY_UNIT].iterrows():
+            found[(row["graph"], row["node"], row["exposure"], row["target"])] = row
+    return found
+
+
+def _earlier_value(earlier: dict[tuple[str, str, str, str], pd.Series], effect: NodeEffect,
+                   column: str, missing: float) -> float:
+    """`effect`'s value of `column` in node_effects' table, or `missing` where it has
+    none (a graph the search found has no earlier estimate)."""
+    key = (effect.graph, effect.node, effect.exposure, effect.target)
+    if key not in earlier:
+        return missing
+    return float(earlier[key][column])
+
+
+def _confirmation_sentence(effect: NodeEffect, earlier: dict[tuple[str, str, str, str],
+                                                             pd.Series],
+                           searched: set[str]) -> str:
+    """How `effect` reads on the Confirmation part, beside its estimate on the Training and
+    Validation parts."""
+    if effect.why_not_estimated:
+        return effect.why_not_estimated
+    here = (f"{number_text(effect.estimate)} (95% CI {number_text(effect.interval[0])} to "
+            f"{number_text(effect.interval[1])}; n = {count_of(effect.n, 'Unit')})")
+    if effect.graph in searched:
+        return (f"Estimated on the Confirmation part only, since the graph search found "
+                f"{effect.graph} on the Training and Validation parts: {here}.")
+    key = (effect.graph, effect.node, effect.exposure, effect.target)
+    if key not in earlier or earlier[key]["note"] != "":
+        return (f"Estimated on the Confirmation part: {here}; it has no estimate on the "
+                "Training and Validation parts to set beside it.")
+    row = earlier[key]
+    before = (f"{number_text(row['estimate'])} (95% CI {number_text(row['low'])} to "
+              f"{number_text(row['high'])}; n = {count_of(int(row['n']), 'Unit')})")
+    sentence = (f"Estimated again on the Confirmation part, {effect.exposure} "
+                f"{effect.contrast}: {here}, against {before} on the Training and Validation "
+                f"parts, {effect.exposure} {row['contrast']}.")
+    if effect.contrast != row["contrast"]:
+        sentence += (" The two parts' percentiles differ, so the two estimates measure "
+                     "different steps of the exposure.")
+    return sentence
+
+
+def _id_name_of(text: str) -> str:
+    """`text` as an Artifact id's name holds it: letters, digits, "_", "." and "-"."""
+    return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")

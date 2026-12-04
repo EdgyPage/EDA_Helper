@@ -48,7 +48,7 @@ Written by build ticket 30 (each Node's effect).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -278,7 +278,8 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
     contrast = None
     for name, rows in parts:
         try:
-            effect = _node_effect_of(rows, adjustment, graph=graph.version, target=target,
+            effect = _node_effect_of(rows, _held_within(adjustment, rows, name),
+                                     graph=graph.version, target=target,
                                      is_yes_no_target=is_yes_no_target, day_column=day_column,
                                      dropped_out_share=dropped_out_share, segment=name,
                                      contrast=contrast)
@@ -288,6 +289,28 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
             contrast = effect.contrast_values
         effects.append(effect)
     return effects
+
+
+def _held_within(adjustment: AdjustmentSet, rows: pd.DataFrame,
+                 segment: str) -> AdjustmentSet:
+    """`adjustment` within a Segment's `rows`: a column held fixed that takes one value on
+    every row there (such as the Segment's own column) holds nothing fixed, so it is left out,
+    and the effect's `adjustment` says what was held. A column missing on some rows stays,
+    for the model to leave those rows out. Added by build ticket 43."""
+    if segment == EVERY_UNIT:
+        return adjustment
+    single_valued = {column for column in adjustment.columns
+                     if column in rows.columns and _is_single_valued(rows[column])}
+    return replace(adjustment,
+                   columns=[column for column in adjustment.columns
+                            if column not in single_valued],
+                   minimal_columns=[column for column in adjustment.minimal_columns
+                                    if column not in single_valued])
+
+
+def _is_single_valued(values: pd.Series) -> bool:
+    """Whether `values` holds one value on every row, none missing."""
+    return bool(values.notna().all() and values.nunique() == 1)
 
 
 def _day_column_of(graph: CausalGraph, adjustment: AdjustmentSet,
