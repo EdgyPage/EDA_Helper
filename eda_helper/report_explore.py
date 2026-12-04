@@ -1037,7 +1037,7 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
     shown = ["<p>A Lead is a Segment where every model misses by more than overall: a place "
              "for qualitative research, not a finding. Its sentence names each check it "
              "didn't pass. Beside it: the share of its gap that boosted trees on the "
-             "Predictors close (a share of 0.5 or more means a column we have may explain it; "
+             "Predictors close (a share of 0.5 or more means a column checked may explain it; "
              "1 is the whole gap; below 0, their predictions miss by more than the Segment's "
              "median miss alone, read as none of it closed) and any data problem found "
              "there. "

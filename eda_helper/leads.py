@@ -8,14 +8,16 @@ model's Segment table on the Validation part (`segments.segment_table_of`, over 
 Segments) and makes a Segment a Lead only when every model shares its gap. Then it runs the
 three checks the Lead's sentence names (`wording.LEAD_CHECKS`):
 
-1. **No column we have explains the gap.** The misses here are those of the model chosen
+1. **No column checked explains the gap.** The misses here are those of the model chosen
    best overall (actual less predicted). Boosted trees try to predict them from the
    Predictors, each group of the Segment's Units predicted by trees fitted on the other groups.
    The gap is the Segment's 90th-percentile miss less the overall one, once the Segment's own
    median miss is taken off (a shift of the whole Segment is what being in it says, not what a
    column says). Where the trees' predictions close at least half that gap
-   (`GAP_SHARE_A_COLUMN_EXPLAINS`), a column we have may explain it: a better model might
-   close it, so it may not be something unmeasured.
+   (`GAP_SHARE_A_COLUMN_EXPLAINS`), a column checked may explain it: a better model might
+   close it, so it may not be something unmeasured. The check covers only the Predictors
+   given, never a column the run doesn't read. The share can fall below 0, where the trees'
+   predictions miss by more than the median alone; it is read as no share closed.
 2. **The gap persisted into later data.** With at least 3 years of history, a forward Split
    puts the latest year in the Confirmation part, and the gap must show again there, in every
    model, by the same rule as on the Validation part. With fewer years the parts share the
@@ -52,8 +54,15 @@ from .segments import Segment, p90_miss_of
 # chance.
 GAP_FALSE_DISCOVERY_RATE = 0.05
 # The share of a Segment's gap that, closed by predicting its misses from the Predictors, means
-# a column we have may explain it: half.
+# a column checked may explain it: half.
 GAP_SHARE_A_COLUMN_EXPLAINS = 0.5
+# What a Leads table's gap_closed_by_columns column holds, in words, for its caption.
+GAP_CLOSED_WORDS = (
+    "gap_closed_by_columns is the share of a group's gap that its Predictors close when "
+    "boosted trees predict its misses from them: at "
+    f"{GAP_SHARE_A_COLUMN_EXPLAINS} or more, a column checked may explain the gap; above 1, "
+    "they close it and more; below 0, their predictions miss by more than the group's median "
+    "miss alone, which is read as none of the gap closed.")
 # The years of history needed to test whether a gap persisted; with fewer, it isn't testable
 # (v1-14 Q95).
 YEARS_TO_TEST_PERSISTENCE = 3
@@ -75,9 +84,9 @@ class Lead:
     in the Segment and over every Validation row (one model's numbers, though the sentence
     says every model misses by more, as each does); `gap_closed_by_columns` the share of the
     gap the Predictors close when they predict the misses there (see the module's check 1):
-    under `GAP_SHARE_A_COLUMN_EXPLAINS`, no column we have explains it; above 1 where they close
-    it and more, and below 0 where their predictions miss by more than the median did;
-    `not_passed` each check it
+    under `GAP_SHARE_A_COLUMN_EXPLAINS`, no column checked explains it; above 1 where they
+    close it and more, and below 0 where their predictions miss by more than the median did
+    (no share closed; `GAP_CLOSED_WORDS` says it for a caption); `not_passed` each check it
     didn't pass, by its key in `wording.LEAD_CHECKS_NOT_PASSED` in that order, empty for a Lead
     that passed every check; and `data_problems` each problem the data checks found here, as a
     sentence to show beside the Lead's."""

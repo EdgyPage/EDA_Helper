@@ -24,6 +24,10 @@ compared across. The steps:
   alone, so a test that shuffles the weeks can re-run it.
 - `timeline_period_column`, `recurring_period_column` and `day_group_column` label each row's
   date, for a Derived set.
+- `PeriodSearch`, `searches_of` and `id_name_of_parts` are the periods Workflow's own record
+  of each search, as its steps list it and its steps and Report read it back; `days_of`,
+  `weekday_of`, `mondays_of`, `iso_years_and_weeks`, `shortest_steps` and `cost_of_groups`
+  the small pieces every step and test of Periods shares.
 
 The search finds the best boundaries even in data with no Periods, so whether the Periods found
 are real is for periods' tests on held-out time: by default a dataset is one Period. Each
@@ -40,8 +44,11 @@ import pandas as pd
 from scipy import sparse
 from sklearn.cluster import AgglomerativeClustering
 
+from .artifacts import id_name_of
 from .cache import exact_quantiles
+from .records import StepResult
 from .refusals import refuse
+from .run_plan import artifact_of
 
 # The grains a search can run at: a week starting Monday (the default), or a day.
 GRAINS = ["week", "day"]
@@ -66,6 +73,45 @@ MISSING_DAY = np.iinfo(np.int64).min
 OUTSIDE = "outside"
 # Q111: a recurring Period found in each of two years has no other year to be tested on.
 SEEN_IN_BOTH_YEARS = "seen in both years, not tested on a held-out year"
+# The periods Workflow's list of its searches, the Artifact its second step makes, by that
+# step's name.
+SEARCHES_ID = "plan:period-searches"
+SEARCHES_STEP = "dated_clean_dataset"
+
+
+@dataclass(kw_only=True)
+class PeriodSearch:
+    """One search for Periods, as the periods Workflow's second step lists it and its later
+    steps and Report read it: `key` names its Artifacts; it searches `clean_dataset` (with
+    `derived_sets`, those made from it the Run file names) along `date_column`, from
+    `target`'s `predictors` (each with its type in `types`), on every row (`segment` None) or
+    on the rows of one named Segment, `segment`, a group of `grouping_column`; `rows` is how
+    many; its Period columns are named `<kind>_<column_stem>`."""
+
+    key: str
+    clean_dataset: str
+    derived_sets: list[str]
+    date_column: str
+    target: str
+    predictors: list[str]
+    types: dict[str, str]
+    grouping_column: str | None
+    segment: str | None
+    rows: int
+    column_stem: str
+
+
+def searches_of(earlier: dict[str, StepResult]) -> list[PeriodSearch]:
+    """Every search, as the periods Workflow's second step listed them, from the steps'
+    results `earlier`. The one reader of that list."""
+    listed = artifact_of(earlier[SEARCHES_STEP], SEARCHES_ID).data["searches"]
+    return [PeriodSearch(**search) for search in listed]
+
+
+def id_name_of_parts(*parts: str) -> str:
+    """The name in a periods Artifact's id, from its parts, each as `artifacts.id_name_of`
+    writes it, joined by "-", such as `clean-orders-3-order_date-site`."""
+    return "-".join(id_name_of(part) for part in parts)
 
 
 @dataclass
@@ -155,10 +201,10 @@ def time_table(columns: Mapping[str, pd.Series], date_column: str, predictors: l
     if not predictors or date_column in predictors:
         refuse("Periods are found from at least one Predictor, and the date column isn't "
                "one of them.")
-    days = _days_of(columns[date_column], date_column)
+    days = days_of(columns[date_column], date_column)
     steps = days.copy()
     if grain == "week":
-        steps = days - _weekday_of(days)
+        steps = mondays_of(days)
     kept, dropped = _rows_kept(days, steps, grain)
     order = np.argsort(steps[kept], kind="stable")
     starts, first_rows, rows = np.unique(steps[kept][order], return_index=True,
@@ -171,19 +217,34 @@ def time_table(columns: Mapping[str, pd.Series], date_column: str, predictors: l
     return table
 
 
-def _days_of(dates: pd.Series, date_column: str) -> np.ndarray:
-    """Each row's date as a day number (days since 1970-01-01), the minimum int64 where it
-    is missing."""
+def days_of(dates: pd.Series, date_column: str) -> np.ndarray:
+    """Each row's date in `dates`, the column `date_column`, as a day number (days since
+    1970-01-01), `MISSING_DAY` where it is missing. The one reader of dates as day numbers.
+    Refused for a column that isn't dates."""
     if not pd.api.types.is_datetime64_any_dtype(dates):
         refuse(f"{date_column} isn't a date column, so weeks can't be read from it. Name the "
                f"Clean dataset's date column.")
     return dates.to_numpy().astype("datetime64[D]").astype(np.int64)
 
 
-def _weekday_of(days: np.ndarray) -> np.ndarray:
+def weekday_of(days: np.ndarray) -> np.ndarray:
     """Each day number's day of the week, 0 for Monday to 6 for Sunday (1970-01-01 was a
     Thursday)."""
     return (days + 3) % DAYS_IN_WEEK
+
+
+def mondays_of(days: np.ndarray) -> np.ndarray:
+    """The Monday that starts each day number's week, as a day number: the week every weekly
+    table and chart of the Toolbox counts in. `days` holds no `MISSING_DAY`."""
+    return days - weekday_of(days)
+
+
+def shortest_steps(grain: str) -> int:
+    """The shortest Period, in steps of `grain`: `SHORTEST_WEEKS` weeks, or 7 times as many
+    days at day grain."""
+    if grain == "day":
+        return DAYS_IN_WEEK * SHORTEST_WEEKS
+    return SHORTEST_WEEKS
 
 
 def _rows_kept(days: np.ndarray, steps: np.ndarray, grain: str
@@ -197,7 +258,7 @@ def _rows_kept(days: np.ndarray, steps: np.ndarray, grain: str
     dropped = []
     if grain == "week":
         first, last = days[has_date].min(), days[has_date].max()
-        first_week, last_week = first - _weekday_of(first), last - _weekday_of(last)
+        first_week, last_week = mondays_of(first), mondays_of(last)
         cut_weeks = [(first_week, first > first_week), (last_week, last < last_week + 6)]
         for week, is_cut in cut_weeks:
             if is_cut:
@@ -289,9 +350,8 @@ def best_periods_by_count(distances: np.ndarray, shortest: int, most: int
                           ) -> dict[int, tuple[float, list[int]]]:
     """For each number of Periods k from 1 to `most`, the exact best way to cut the steps of
     the square `distances` into k Periods of at least `shortest` steps each, found by dynamic
-    programming over every possible cut: its cost and each Period's first step. A Period's
-    cost is the sum of its steps' distances to one another, over twice its length, and a
-    cut's cost the sum over its Periods. Counts the steps can't hold are left out."""
+    programming over every possible cut: its cost (`cost_of_groups` of its Periods) and each
+    Period's first step. Counts the steps can't hold are left out."""
     size = len(distances)
     costs = _period_costs(distances)
     largest = min(most, size // shortest)
@@ -316,10 +376,22 @@ def best_periods_by_count(distances: np.ndarray, shortest: int, most: int
     return by_count
 
 
+def cost_of_groups(distances: np.ndarray, groups: list[np.ndarray]) -> float:
+    """How far apart the steps (or days) within `groups` still are, the search's cost: for
+    each group, its members' distances to one another in the square `distances`, summed and
+    over twice its size, then summed over the groups. Divided by the steps, it is the mean,
+    over the steps, of a step's mean distance to the steps of its own group; so one group's
+    cost less the groups' cost, over one group's, is how much closer each step lies to its
+    own group than to all the steps. The one definition of a Period's (or day group's) cost:
+    `_period_costs` holds it for every run of neighbouring steps at once, for the search."""
+    return float(sum(distances[np.ix_(group, group)].sum() / (2 * len(group))
+                     for group in groups))
+
+
 def _period_costs(distances: np.ndarray) -> np.ndarray:
-    """`costs[a, b]`, the cost of one Period from step a up to (not including) step b: the
-    sum of its steps' distances to one another over twice its length, from one table of
-    running sums. Infinite where b isn't after a."""
+    """`costs[a, b]`, `cost_of_groups` of the one Period from step a up to (not including)
+    step b, for every a and b at once, from one table of running sums. Infinite where b
+    isn't after a."""
     size = len(distances)
     running = np.zeros((size + 1, size + 1))
     running[1:, 1:] = distances.cumsum(axis=0).cumsum(axis=1)
@@ -385,9 +457,7 @@ def timeline_periods(table: TimeTable) -> TimelinePeriods:
     Periods of at least `SHORTEST_WEEKS` weeks (7 times as many days at day grain), how many
     at the cost curve's bend, the runner-up, the modified BIC's marker, and the cross-check.
     Refused below three of the shortest Period, too few for the cost curve to show a bend."""
-    shortest = SHORTEST_WEEKS
-    if table.grain == "day":
-        shortest = DAYS_IN_WEEK * SHORTEST_WEEKS
+    shortest = shortest_steps(table.grain)
     size = len(table.starts)
     if size < 3 * shortest:
         refuse(f"Finding Periods needs at least {3 * shortest} {table.grain}s with rows, "
@@ -438,7 +508,7 @@ def recurring_periods(table: TimeTable) -> RecurringPeriods:
     if table.grain != "week":
         refuse("Recurring Periods are found week by week; this search ran day by day.")
     day_numbers = table.starts.astype(np.int64)
-    years, weeks = _iso_years_and_weeks(day_numbers)
+    years, weeks = iso_years_and_weeks(day_numbers)
     full_years = [int(year) for year in np.unique(years)
                   if np.sum(years == year) == _weeks_in_iso_year(int(year))]
     if len(full_years) < 2:
@@ -482,10 +552,10 @@ def _recurring_from(years: list[int], first_weeks_by_year: dict[int, list[int]]
                             first_weeks=first_weeks, note=note)
 
 
-def _iso_years_and_weeks(day_numbers: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def iso_years_and_weeks(day_numbers: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Each day number's ISO year and week: a week starts on Monday and belongs to the year
     that holds its Thursday, and week 1 is the week that holds the year's first Thursday."""
-    thursdays = (day_numbers - _weekday_of(day_numbers) + 3).astype("datetime64[D]")
+    thursdays = (mondays_of(day_numbers) + 3).astype("datetime64[D]")
     years = thursdays.astype("datetime64[Y]")
     weeks = (thursdays - years.astype("datetime64[D]")).astype(np.int64) // DAYS_IN_WEEK + 1
     return years.astype(np.int64) + 1970, weeks
@@ -494,7 +564,7 @@ def _iso_years_and_weeks(day_numbers: np.ndarray) -> tuple[np.ndarray, np.ndarra
 def _weeks_in_iso_year(year: int) -> int:
     """52 or 53: the ISO week of 28 December, which always lies in the year's last week."""
     december_28 = np.array([np.datetime64(f"{year}-12-28", "D").astype(np.int64)])
-    return int(_iso_years_and_weeks(december_28)[1][0])
+    return int(iso_years_and_weeks(december_28)[1][0])
 
 
 def day_of_week_groups(table: TimeTable) -> DayGroups:
@@ -506,8 +576,8 @@ def day_of_week_groups(table: TimeTable) -> DayGroups:
     if table.grain != "day":
         refuse("Day-of-week groups are found day by day; run the search at day grain.")
     day_numbers = table.starts.astype(np.int64)
-    weekdays = _weekday_of(day_numbers)
-    mondays = day_numbers - weekdays
+    weekdays = weekday_of(day_numbers)
+    mondays = mondays_of(day_numbers)
     days_seen = [int(day) for day in np.unique(weekdays)]
     if len(days_seen) < 3:
         refuse("Day-of-week groups need rows on at least three days of the week.")
@@ -519,8 +589,7 @@ def day_of_week_groups(table: TimeTable) -> DayGroups:
                                              linkage="average")
         labels = clustering.fit_predict(distances)
         members = [np.flatnonzero(labels == label) for label in np.unique(labels)]
-        costs[count] = float(sum(distances[np.ix_(group, group)].sum() / (2 * len(group))
-                                 for group in members))
+        costs[count] = cost_of_groups(distances, members)
         named = []
         for group in members:
             named.append([DAY_NAMES[days_seen[day]] for day in group])
@@ -565,7 +634,7 @@ def timeline_period_column(dates: pd.Series, table: TimeTable, starts: list[int]
     labels = [f"Period {number} ({np.datetime64(int(first), 'D')} to "
               f"{np.datetime64(int(last), 'D')})"
               for number, (first, last) in enumerate(zip(first_days, last_days), start=1)]
-    days = _days_of(dates, _name_of(dates))
+    days = days_of(dates, _name_of(dates))
     codes = np.searchsorted(first_days, days, side="right") - 1
     codes[(days < first_days[0]) | (days > end)] = len(labels)
     return _label_column(codes, labels, "period")
@@ -584,9 +653,9 @@ def recurring_period_column(dates: pd.Series, recurring: RecurringPeriods) -> pd
         if number < len(recurring.first_weeks):
             last = str(recurring.first_weeks[number] - 1)
         labels.append(f"Period {number} (weeks {first} to {last})")
-    days = _days_of(dates, _name_of(dates))
+    days = days_of(dates, _name_of(dates))
     missing = days == MISSING_DAY
-    _, weeks = _iso_years_and_weeks(np.where(missing, 0, days))
+    _, weeks = iso_years_and_weeks(np.where(missing, 0, days))
     codes = np.searchsorted(np.array(recurring.first_weeks), weeks, side="right") - 1
     codes[missing] = len(labels)
     return _label_column(codes, labels, "period")
@@ -601,8 +670,8 @@ def day_group_column(dates: pd.Series, groups: DayGroups) -> pd.Series:
     for code, group in enumerate(groups.groups):
         for day in group:
             code_of_day[DAY_NAMES.index(day)] = code
-    days = _days_of(dates, _name_of(dates))
-    weekdays = _weekday_of(days)
+    days = days_of(dates, _name_of(dates))
+    weekdays = weekday_of(days)
     weekdays[days == MISSING_DAY] = NO_DAY
     return _label_column(code_of_day[weekdays], labels, "day_group")
 

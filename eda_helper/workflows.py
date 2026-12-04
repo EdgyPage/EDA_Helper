@@ -193,8 +193,8 @@ PERIODS = Workflow(
     name="periods",
     start_materials=("a dated Clean dataset",
                      "an Objective: its Targets each with the Predictors offered for it"),
-    end_goal="Periods found in the Predictors and tested on held-out time, in a Report, and "
-             "a Period column for later runs",
+    end_goal="Periods found in the Predictors and tested against shuffled weeks or on "
+             "held-out time, in a Report, and a Period column for later runs",
     steps=(
         Step(function=steps_periods.run_plan_proposal,
              title=RUN_PLAN_TITLE,
@@ -211,7 +211,8 @@ PERIODS = Workflow(
                    "year to year, and day-of-week patterns",
              reads=("periods",)),
         Step(function=steps_periods.held_out_tests,
-             title="Test the Periods on held-out time",
+             title="Test the Periods: the timeline's against shuffled weeks, recurring "
+                   "Periods on a held-out year, day-of-week groups on later weeks",
              reads=("periods",)),
         Step(function=steps_periods.period_column_proposal,
              title="Propose a Period column, written as a Derived set for later runs",

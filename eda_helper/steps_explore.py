@@ -66,24 +66,24 @@ from __future__ import annotations
 
 import dataclasses
 import math
-import re
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from . import intervals
+from . import intervals, period_search
+from .artifacts import id_name_of, json_number_of
 from .associations import association_matrix
 from .cache import exact_quantiles, read_column_index
 from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
 from .collinearity import condition_indices, pruning_proposals, vif_table
-from .leads import Lead, lead_sentence_of, leads_of
+from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .lineage import raw_columns_of, read_lineage
 from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, Proposal, Sample
 from .records import StepInputs, StepResult
 from .refusals import refuse
 from .run_file import read_run_file
-from .run_plan import run_plan_result, unit_keys_of
+from .run_plan import add_result, artifact_of, column_types_of, run_plan_result, unit_keys_of
 from .segments import (
     Segment,
     best_models_of,
@@ -216,7 +216,7 @@ def distributions(inputs: StepInputs) -> StepResult:
     _check_suite_names(inputs.run_file["suite"]["add"])
     result = StepResult()
     for target in _targets_of(inputs):
-        _add_result(result, _distributions_of(inputs, target))
+        add_result(result, _distributions_of(inputs, target))
     return result
 
 
@@ -234,13 +234,13 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
         declared = _declared_predictors(inputs.run_file["objective"], target)
         rest = [name for name in predictors if name not in declared]
         if rest:
-            _add_result(result, grid_of(columns, {target: rest}, SEED, profile["unit_key"]))
+            add_result(result, grid_of(columns, {target: rest}, SEED, profile["unit_key"]))
         if declared:
             tested = grid_of(columns, {target: declared}, SEED, profile["unit_key"])
-            _add_result(result, _as_declared(tested, inputs.run_file["objective"], target))
+            add_result(result, _as_declared(tested, inputs.run_file["objective"], target))
         result.artifacts.append(_associations_artifact(columns, target, predictors))
-        _add_result(result, _named_tests_of(inputs.run_file["suite"]["add"], profile,
-                                            columns))
+        add_result(result, _named_tests_of(inputs.run_file["suite"]["add"], profile,
+                                           columns))
     return result
 
 
@@ -274,7 +274,7 @@ def models(inputs: StepInputs) -> StepResult:
     _check_suite_names(inputs.run_file["suite"]["add"])
     result = StepResult()
     for target in _targets_of(inputs):
-        _add_result(result, _models_of(inputs, target))
+        add_result(result, _models_of(inputs, target))
     return result
 
 
@@ -282,7 +282,7 @@ def segments_and_leads(inputs: StepInputs) -> StepResult:
     """Segments and Leads, with the best model per Segment."""
     result = StepResult()
     for target in _targets_of(inputs):
-        _add_result(result, _segments_of(inputs, target))
+        add_result(result, _segments_of(inputs, target))
     return result
 
 
@@ -290,7 +290,7 @@ def confirmation(inputs: StepInputs) -> StepResult:
     """The chosen models scored once on the Confirmation part."""
     result = StepResult()
     for target in _targets_of(inputs):
-        _add_result(result, _confirmation_of(inputs, target))
+        add_result(result, _confirmation_of(inputs, target))
     return result
 
 
@@ -335,16 +335,13 @@ def _column_types_of(study_folder: Path, dataset: str,
                      derived_sets: list[str]) -> tuple[dict[str, str], list[str]]:
     """Each column's type in the Clean dataset `dataset` and the Derived sets named that were
     made from it, and the names of those Derived sets."""
-    types = {}
-    for entry in read_column_index(study_folder / dataset)["columns"]:
-        types[entry["name"]] = entry["type"]
+    types = column_types_of(read_column_index(study_folder / dataset))
     derived = []
     for name in derived_sets:
         index = read_column_index(study_folder / name)
         if index.get("clean_dataset") == dataset:
             derived.append(name)
-            for entry in index["columns"]:
-                types[entry["name"]] = entry["type"]
+            types.update(column_types_of(index))
     return types, derived
 
 
@@ -496,16 +493,7 @@ def _check_hypotheses(objective: dict[str, object], target: str,
 
 def _profile_of(earlier: dict[str, StepResult], target: str) -> dict[str, object]:
     """What step 2 wrote about `target`."""
-    return _artifact_of(earlier[STEP_TWO], _id(PROFILE, target)).data
-
-
-def _artifact_of(result: StepResult, artifact_id: str) -> ArtifactData:
-    """The Artifact `artifact_id` of a step's result."""
-    for artifact in result.artifacts:
-        if artifact.id == artifact_id:
-            return artifact
-    raise ValueError(f"No Artifact {artifact_id} in the step's result: a fault in the step "
-                     "that should have made it.")
+    return artifact_of(earlier[STEP_TWO], _id(PROFILE, target)).data
 
 
 def _opened_columns(study_folder: Path, profile: dict[str, object],
@@ -603,15 +591,10 @@ def _numbers_of(series: pd.Series) -> np.ndarray:
 
 
 def _id(prefix: str, *parts: str) -> str:
-    """An Artifact's id: `prefix`, then each of `parts` that isn't empty as an id can hold it,
-    joined by "-", such as `table:fits-late-distance_km_log`."""
-    return "-".join([prefix, *[_id_part_of(part) for part in parts if part]])
-
-
-def _id_part_of(text: str) -> str:
-    """`text` as an Artifact id's part: each run of anything but letters, digits, `_`, `.` and
-    `-` made one `-`, such as "ols (full)" as "ols-full"."""
-    return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")
+    """An Artifact's id: `prefix`, then each of `parts` that isn't empty as
+    `artifacts.id_name_of` writes it, joined by "-", such as `table:fits-late-distance_km_log`
+    ("ols (full)" is `ols-full`)."""
+    return "-".join([prefix, *[id_name_of(part) for part in parts if part]])
 
 
 def _pruning_id(target: str, proposal_id: str) -> str:
@@ -620,22 +603,9 @@ def _pruning_id(target: str, proposal_id: str) -> str:
     return f"prune:{target}:{proposal_id.removeprefix('prune:')}"
 
 
-def _add_result(result: StepResult, other: StepResult) -> None:
-    """Add everything `other` holds to `result`."""
-    for field in dataclasses.fields(StepResult):
-        getattr(result, field.name).extend(getattr(other, field.name))
-
-
-def _json_number(value: float) -> float | None:
-    """A number as JSON holds it: None where it is missing or endless."""
-    if value is None or not math.isfinite(value):
-        return None
-    return float(value)
-
-
 def _interval_of(low: float, high: float) -> tuple[float, float] | None:
     """A 95% interval, or None where either end is missing."""
-    if _json_number(low) is None or _json_number(high) is None:
+    if json_number_of(low) is None or json_number_of(high) is None:
         return None
     return (float(low), float(high))
 
@@ -849,7 +819,8 @@ def _weekly_chart_of(values: pd.Series, column_type: str, dates: pd.Series,
     days = dates.to_numpy().astype("datetime64[D]")
     dated = ~np.isnat(days)
     numbers = _numbers_of(values)[dated]
-    weeks = _mondays_of(days[dated]).astype(str)
+    mondays = period_search.mondays_of(days[dated].astype(np.int64))
+    weeks = mondays.astype("datetime64[D]").astype(str)
     present = ~np.isnan(numbers)
     labels, positions = np.unique(weeks[present], return_inverse=True)
     if len(labels) < 2:
@@ -861,12 +832,6 @@ def _weekly_chart_of(values: pd.Series, column_type: str, dates: pd.Series,
         return chart(numbers, weeks, rules), rows
     means = np.bincount(positions, weights=numbers[present]) / rows
     return i_mr_chart(means, labels, rules), rows
-
-
-def _mondays_of(days: np.ndarray) -> np.ndarray:
-    """The Monday starting each day's week (1 January 1970 was a Thursday)."""
-    weekday = (days.astype(np.int64) + 3) % 7
-    return days - weekday.astype("timedelta64[D]")
 
 
 def _chart_artifact(artifact_id: str, name: str, chart: ControlChart,
@@ -935,7 +900,7 @@ def _holm_column(ranking: pd.DataFrame) -> dict[str, float | None]:
     tested = ranking["p-value"].notna()
     ranking.loc[tested, "adjusted p-value"] = intervals.holm_adjusted(
         ranking.loc[tested, "p-value"].to_list())
-    return {str(predictor): _json_number(adjusted) for predictor, adjusted in zip(
+    return {str(predictor): json_number_of(adjusted) for predictor, adjusted in zip(
         ranking["predictor"], ranking["adjusted p-value"], strict=True)}
 
 
@@ -970,7 +935,7 @@ def _named_tests_of(added: list[str], profile: dict[str, object],
             outcomes += [(outcome, parts[1:3]) for outcome in terms]
     result = StepResult()
     for outcome, read in outcomes:
-        _add_result(result, _named_test_result(outcome, read))
+        add_result(result, _named_test_result(outcome, read))
     return result
 
 
@@ -990,11 +955,11 @@ def _named_test_result(outcome: Outcome, read: list[str]) -> StepResult:
     if effect is None:
         effect = outcome.standardized
     data = {"test": outcome.test, "target": outcome.target, "predictor": outcome.predictor,
-            "statistic": _json_number(outcome.statistic),
-            "df": [_json_number(df) for df in outcome.df],
-            "p-value": _json_number(outcome.p_value), "n": outcome.n,
-            "measure": effect.measure, "estimate": _json_number(effect.estimate),
-            "95% interval": [_json_number(bound) for bound in effect.interval],
+            "statistic": json_number_of(outcome.statistic),
+            "df": [json_number_of(df) for df in outcome.df],
+            "p-value": json_number_of(outcome.p_value), "n": outcome.n,
+            "measure": effect.measure, "estimate": json_number_of(effect.estimate),
+            "95% interval": [json_number_of(bound) for bound in effect.interval],
             "note": outcome.note}
     interval = _interval_of(*effect.interval)
     note = "Named in the Run file's suite.add; not adjusted with the grid's tests."
@@ -1010,11 +975,11 @@ def _named_test_result(outcome: Outcome, read: list[str]) -> StepResult:
                                 caption=note, n=outcome.n, data=data)],
         ledger_entries=[LedgerEntry(
             method=outcome.test, family="exploratory", shown=True, target=outcome.target,
-            columns=read, n=outcome.n, estimate=_json_number(effect.estimate),
-            interval=interval, p_value=_json_number(outcome.p_value),
+            columns=read, n=outcome.n, estimate=json_number_of(effect.estimate),
+            interval=interval, p_value=json_number_of(outcome.p_value),
             artifact_id=artifact_id, note=note)],
         claims=[Claim(text=text, n=outcome.n, primary=False, citations=[artifact_id],
-                      target=outcome.target, estimate=_json_number(effect.estimate),
+                      target=outcome.target, estimate=json_number_of(effect.estimate),
                       interval=interval)])
 
 
@@ -1047,7 +1012,7 @@ def _models_of(inputs: StepInputs, target: str) -> StepResult:
                  f"{SEED}). {complete_rows_sentence(rows)} Rows the Split left out are left "
                  f"out. {_pruned_sentence_of(sets)}"),
         n=len(scores.positions), data=scores.table))
-    _add_result(result, _model_details_of(inputs.run_file, rows, fits, scores))
+    add_result(result, _model_details_of(inputs.run_file, rows, fits, scores))
     return result
 
 
@@ -1139,17 +1104,18 @@ def _rows_and_fits_of(study_folder: Path, profile: dict[str, object],
                       sets: dict[str, list[str]],
                       added: list[str]) -> tuple[ModelRows, ModelFits]:
     """The rows the Target's models read, every part's, with the rows the Split left out
-    taken out, and the models fitted on them: the same each time, given the same lists."""
+    (`split_left_out`, where the Clean dataset has it) taken out and counted apart, and the
+    models fitted on them: the same each time, given the same lists."""
     target = profile["target"]
     names = [target, *_every_predictor_in(sets), PART_COLUMN, LEFT_OUT_COLUMN]
     if profile["unit_key"] is not None:
         names.append(profile["unit_key"])
     columns = _opened_columns(study_folder, profile, names)
-    left_out = columns.pop(LEFT_OUT_COLUMN, None)
-    if left_out is not None:
-        columns[target] = _without_left_out(columns[target], left_out)
+    left_out_column = None
+    if LEFT_OUT_COLUMN in columns:
+        left_out_column = LEFT_OUT_COLUMN
     rows = model_rows_of(columns, target, profile["target_type"], sets,
-                         unit_key=profile["unit_key"], seed=SEED)
+                         unit_key=profile["unit_key"], seed=SEED, left_out=left_out_column)
     return rows, fitted_models_of(rows, added)
 
 
@@ -1159,18 +1125,6 @@ def _every_predictor_in(sets: dict[str, list[str]]) -> list[str]:
     for listed in sets.values():
         names += listed
     return list(dict.fromkeys(names))
-
-
-def _without_left_out(target: pd.Series, left_out: pd.Series) -> pd.Series:
-    """The Target with no value on the rows the Split left out, so no model reads them."""
-    out = np.asarray(left_out.array.codes) == 1
-    if isinstance(target.dtype, pd.CategoricalDtype):
-        codes = np.asarray(target.array.codes).copy()
-        codes[out] = -1
-        return pd.Series(pd.Categorical.from_codes(codes, dtype=target.dtype), name=target.name)
-    values = target.to_numpy(dtype=np.float64, copy=True)
-    values[out] = np.nan
-    return pd.Series(values, name=target.name)
 
 
 def _model_details_of(run_file: dict[str, object], rows: ModelRows, fits: ModelFits,
@@ -1321,7 +1275,7 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
     rows, fits = _rows_and_fits_again_of(inputs, profile)
     grouping = inputs.run_file["columns"]["grouping_columns"]
     validation = _part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping)
-    scores = _artifact_of(inputs.earlier["models"], _id("table:model-scores", target)).data
+    scores = artifact_of(inputs.earlier["models"], _id("table:model-scores", target)).data
     result = StepResult(artifacts=[ArtifactData(
         id=_id(SEGMENTS_PROFILE, target), kind="test result",
         title=f"The Grouping columns {target}'s Segments read",
@@ -1350,7 +1304,7 @@ def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> t
                                                                            ModelFits]:
     """The Target's models fitted again as step 6 fitted them, from its lists and models
     added."""
-    setup = _artifact_of(inputs.earlier["models"], _id(MODELS_PROFILE, profile["target"])).data
+    setup = artifact_of(inputs.earlier["models"], _id(MODELS_PROFILE, profile["target"])).data
     return _rows_and_fits_of(inputs.study_folder, profile, setup["predictor_sets"],
                              setup["added"])
 
@@ -1485,7 +1439,7 @@ def _leads_artifact(target: str, view: _View, leads: list[Lead], part: str) -> A
             pd.DataFrame(rows, columns=LEAD_COLUMNS),
             f"Segments where every model misses {whose} by more than overall, found on "
             f"the {part} part, for qualitative research: each sentence names the checks "
-            "a Lead didn't pass.")
+            f"a Lead didn't pass. {GAP_CLOSED_WORDS}")
 
 
 def _whose_of(target: str, label: str) -> str:
@@ -1521,7 +1475,7 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
         labels = list(rows.classes)
     chosen = []
     for label in labels:
-        best = _artifact_of(earlier, _id("table:best-models", target, label)).data
+        best = artifact_of(earlier, _id("table:best-models", target, label)).data
         chosen += [str(name) for name in best["best_model"]]
     chosen = list(dict.fromkeys(chosen))
     persistence = profile["years_of_history"] >= YEARS_TO_TEST_PERSISTENCE
@@ -1530,16 +1484,16 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
         scored = [fit.name for fit in fits.fits if fit.row not in NOT_COMPARED_ROWS]
     scores = confirmation_scores_of(fits.fits, scored, rows, SEED)
     result = _confirmation_scores_result(target, rows, scores, chosen, persistence)
-    grouping = _artifact_of(earlier, _id(SEGMENTS_PROFILE, target)).data["grouping"]
+    grouping = artifact_of(earlier, _id(SEGMENTS_PROFILE, target)).data["grouping"]
     parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping),
              _part_rows_of(inputs.study_folder, profile, rows, CONFIRMATION, grouping))
-    validation_scores = _artifact_of(inputs.earlier["models"],
+    validation_scores = artifact_of(inputs.earlier["models"],
                                      _id("table:model-scores", target)).data
     later_views = {view.label: view for view in _later_views_of(rows, scores)}
     for view in _views_of(rows, fits, parts[0].positions):
         best = _best_overall_of(validation_scores, view)
         found, _ = _found_segments_of(parts[0], view, best, profile, grouping)
-        _add_result(result, _segments_again(earlier, profile, parts, found,
+        add_result(result, _segments_again(earlier, profile, parts, found,
                                             (view, later_views[view.label]), best, grouping))
     return result
 
@@ -1586,7 +1540,7 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
 def _confirmation_claim(target: str, row: dict[str, object], scores_id: str) -> Claim:
     """A chosen model's score on the Confirmation part, as a primary claim."""
     measure = "median_error"
-    if "auc" in row and _json_number(row["auc"]) is not None:
+    if "auc" in row and json_number_of(row["auc"]) is not None:
         measure = "auc"
     whose = _whose_of(target, row["class"])
     text = (f"On the Confirmation part, opened once, {row['model']} predicts {whose} with "
@@ -1596,7 +1550,7 @@ def _confirmation_claim(target: str, row: dict[str, object], scores_id: str) -> 
             f"{row['skill_against_baseline']:.3g} (0 is no better than the baseline, 1 is no "
             "miss at all).")
     return Claim(text=text, n=int(row["rows"]), primary=True, citations=[scores_id],
-                 target=target, estimate=_json_number(row[measure]),
+                 target=target, estimate=json_number_of(row[measure]),
                  interval=_interval_of(row[f"{measure}_low"], row[f"{measure}_high"]))
 
 
@@ -1608,7 +1562,7 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
     three years of history, the Leads, their persistence tested there."""
     view, later = views
     target = profile["target"]
-    tables = {name: _artifact_of(earlier, _id("table:segments", target, view.label, name)).data
+    tables = {name: artifact_of(earlier, _id("table:segments", target, view.label, name)).data
               for name in view.predicted}
     best_table = tables[best]
     picked = best_table[best_table["ranked"] & (best_table["kind"].isin(["tree", "scan"])
@@ -1625,7 +1579,7 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
             "measured Predictor's range, or by month, isn't re-formed.")])
     if profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE:
         return result
-    _add_result(result, _persisting_leads(found, tables, parts, views, best, profile, grouping))
+    add_result(result, _persisting_leads(found, tables, parts, views, best, profile, grouping))
     return result
 
 

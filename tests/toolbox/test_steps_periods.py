@@ -23,8 +23,8 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
-from eda_helper import cache, clean_dataset, period_search, run_file, run_plan, steps_periods
-from eda_helper import wording, workflows
+from eda_helper import cache, clean_dataset, leads, period_search, run_file, run_plan
+from eda_helper import steps_periods, wording, workflows
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.lineage import lineage_of, read_lineage
 from eda_helper.records import StepInputs
@@ -280,6 +280,26 @@ def test_planted_periods_are_found_kept_and_proposed_as_a_period_column(
     assert "kept" in north["evidence"] and "Accepting writes" in north["evidence"]
 
 
+def test_three_years_of_a_recurring_period_are_tested_on_the_held_out_year(
+        tmp_path: Path) -> None:
+    # ISO years 2024 to 2026: 157 weeks, each year low in weeks 1 to 12, high in 13 to 30.
+    dates = pd.date_range(FIRST_MONDAY, periods=7 * 157, freq="D")
+    week = dates.isocalendar()["week"].to_numpy()
+    yearly = np.select([week < 13, week < 31], [0.0, 3.0], 1.0)
+    table = shifts_table({"north": yearly}, seed=6, weeks=157)
+    run = new_periods_run(tmp_path, table, grouping=[])
+    with stub_report_in_place():
+        go_until_the_period_columns(run)
+    tested = packet_json(run, "test:recurring-test-clean-shifts-1-shift_date-staffing")
+    assert tested["years"] == [2024, 2025, 2026]
+    assert tested["held_out_year"] == 2026
+    assert tested["tested"] is True
+    assert tested["proposed"] is True
+    assert tested["exploratory_only"] is False
+    proposals = proposals_of(run, "period_column_proposal")
+    assert "period_column:recurring_period_staffing" in proposals
+
+
 def test_a_search_with_no_periods_is_one_period_and_proposes_no_column(
         tmp_path: Path) -> None:
     table = shifts_table({"north": np.full(7 * WEEKS, 1.0)}, seed=5)
@@ -312,6 +332,15 @@ def test_the_accepted_period_column_lands_as_a_derived_set_row_for_row(
     lineage, _ = read_lineage(folder)
     entry = lineage_of(lineage, "period_staffing_site_north")[-1]
     assert entry.decision_id == "period_column:period_staffing_site_north"
+    assert "kept by the block permutation test" in entry.reason
+    # Seen in two years only, the recurring column's Lineage says it was never tested.
+    recurring = lineage_of(lineage, "recurring_period_staffing_site_north")[-1]
+    assert "never tested on a held-out year" in recurring.reason
+    assert "kept by" not in recurring.reason
+    tested = packet_json(planted.run,
+                         "test:timeline-clean-shifts-1-shift_date-staffing-site-north")
+    assert isinstance(tested["fragile_first_steps"], list)
+    assert tested["cut_short_weeks"] == []
 
 
 def test_a_later_explore_run_can_name_the_period_column(planted: Finished) -> None:
@@ -352,6 +381,10 @@ def test_a_named_segment_is_searched_apart_and_an_unnamed_one_is_not(
     assert summary["site = north"]["proposed"] == (
         "period_staffing_site_north, recurring_period_staffing_site_north")
     assert summary["site = south"]["proposed"] == ""
+    # What accepting an exploratory column means is said where it is proposed.
+    recurring = proposals_of(planted.run, "period_column_proposal")[
+        "period_column:recurring_period_staffing_site_north"]
+    assert steps_periods.EXPLORATORY_COLUMN_WORDS in recurring["evidence"]
     # south has no Periods, so it is offered no column of its own.
     proposals = proposals_of(planted.run, "period_column_proposal")
     assert not any("south" in proposal_id for proposal_id in proposals)
@@ -375,6 +408,21 @@ def test_the_grid_raises_a_lead_where_every_model_misses_more(planted: Finished)
     sentence = found[0]["sentence"]
     assert sentence.startswith("Partial Lead for qualitative research")
     assert "not testable with this much history" in sentence
+    captions = []
+    for path in sorted((planted.run._folder / "checkpoints").glob("*.json")):
+        captions += texts_in(json.loads(path.read_text(encoding="utf-8")))
+    # A Lead's claim counts its group's rows, not every Validation row.
+    claims = []
+    for path in sorted((planted.run._folder / "checkpoints").glob("*.json")):
+        claims += claims_in(json.loads(path.read_text(encoding="utf-8")))
+    claims = [claim for claim in claims if claim["text"].startswith("Partial Lead")]
+    assert claims
+    validation_rows = sum(int(row["validation_rows"]) for row in packet_rows(
+        planted.run, "table:grid-clean-shifts-1-shift_date-site") if row["group"] == "south")
+    assert {claim["n"] for claim in claims} == {validation_rows}
+    leads_captions = [text for text in captions if text.startswith("The Leads among")]
+    assert leads_captions
+    assert all(leads.GAP_CLOSED_WORDS in caption for caption in leads_captions)
 
 
 # --- Control charts week by week --------------------------------------------------------------
@@ -431,6 +479,21 @@ def test_every_proposal_claim_caption_and_print_passes_the_banned_wording_check(
     for text in texts:
         assert wording.banned_phrases_in(text, is_effects=False,
                                          inside_conditional=False) == [], text
+
+
+def claims_in(saved: object) -> list[dict[str, object]]:
+    """Every claim in a Checkpoint: each dict holding a claim's text, n and citations."""
+    if isinstance(saved, dict) and {"text", "n", "citations"} <= set(saved):
+        return [saved]
+    values = []
+    if isinstance(saved, dict):
+        values = list(saved.values())
+    elif isinstance(saved, list):
+        values = saved
+    found = []
+    for value in values:
+        found += claims_in(value)
+    return found
 
 
 def texts_in(saved: object) -> list[str]:

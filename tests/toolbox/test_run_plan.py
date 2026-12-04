@@ -15,7 +15,8 @@ import pandas as pd
 import pytest
 
 from eda_helper import cache, clean_dataset, run_file, run_plan, wording
-from eda_helper.records import Decision, LineageEntry, Proposal, StepInputs, StepResult
+from eda_helper.records import (ArtifactData, Claim, Decision, LineageEntry, Proposal,
+                                StepInputs, StepResult)
 from eda_helper.refusals import Refused
 
 CLEAN = "clean-orders-1"
@@ -467,3 +468,83 @@ def test_no_sentence_of_a_plan_uses_banned_wording(tmp_path: Path) -> None:
     for sentence in sentences:
         assert wording.banned_phrases_in(sentence, is_effects=False,
                                          inside_conditional=False) == [], sentence
+
+
+# --- What each Workflow's plan says it makes --------------------------------------------------
+
+
+def test_a_periods_plan_counts_one_model_fit_for_a_number_target_it_finds_leads_for(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    periods = explore_run_file(targets={"revenue": ["staff"], "site": ["staff"]},
+                               grouping=["site"], periods=["order_date"],
+                               clean_datasets=[CLEAN])
+    sections = section_table(plan_of(tmp_path, periods, "periods"))
+    # revenue is a number: its always-run models are fitted once, to find its Leads by site.
+    assert sections.loc["revenue", "model_fits"] == 1
+    assert sections.loc["revenue by site", "model_fits"] == 0
+    # site is a category: no model of it is fitted.
+    assert sections.loc["site", "model_fits"] == 0
+    assert (sections["test_grid_cells"] == 0).all()
+
+
+def test_a_periods_plan_with_no_grouping_column_fits_no_models(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    periods = explore_run_file(targets={"revenue": ["staff"]}, grouping=[],
+                               periods=["order_date"], clean_datasets=[CLEAN])
+    sections = section_table(plan_of(tmp_path, periods, "periods"))
+    assert (sections["model_fits"] == 0).all()
+
+
+def test_only_an_explore_plan_s_caption_speaks_of_the_test_grid() -> None:
+    assert "test_grid_cells counts" in run_plan.counted_caption("explore")
+    for workflow in ("effects", "periods"):
+        caption = run_plan.counted_caption(workflow)
+        assert "test grid" not in caption
+        assert "fits no models" not in caption
+    assert "only to find Leads" in run_plan.counted_caption("periods")
+
+
+def test_an_effects_plan_names_reached_the_end_as_an_added_target(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    effects = explore_run_file(targets={"revenue": ["staff"]}, grouping=[], periods=[],
+                               clean_datasets=[CLEAN])
+    for study in (tmp_path, None):
+        if study is None:
+            effects["inputs"]["clean_datasets"] = []
+        evidence = plan_of(study, effects, "effects").proposals[0].evidence
+        assert 'adds "reached the end" as a Target' in evidence
+    explore = plan_of(tmp_path, explore_run_file(
+        targets={"revenue": ["staff"]}, grouping=[], periods=[], clean_datasets=[CLEAN]))
+    assert "reached the end" not in explore.proposals[0].evidence
+
+
+# --- A step's result, read by the later steps -------------------------------------------------
+
+
+def test_an_artifact_is_found_by_its_id_and_a_missing_one_is_a_fault() -> None:
+    table = ArtifactData(id="table:a", kind="table", title="A", caption="A.", n=1,
+                         data=pd.DataFrame({"a": [1]}))
+    result = StepResult(artifacts=[table])
+    assert run_plan.artifact_of(result, "table:a") is table
+    assert run_plan.artifact_of(result, "table:b", missing_ok=True) is None
+    with pytest.raises(ValueError, match="No Artifact table:b"):
+        run_plan.artifact_of(result, "table:b")
+
+
+def test_adding_a_result_adds_everything_it_holds() -> None:
+    first = StepResult(artifacts=[ArtifactData(id="table:a", kind="table", title="A",
+                                               caption="A.", n=1, data=pd.DataFrame())])
+    second = StepResult(claims=[Claim(text="A claim.", n=1, primary=False, citations=[])],
+                        artifacts=[ArtifactData(id="table:b", kind="table", title="B",
+                                                caption="B.", n=1, data=pd.DataFrame())])
+    run_plan.add_result(first, second)
+    assert [artifact.id for artifact in first.artifacts] == ["table:a", "table:b"]
+    assert first.claims == second.claims
+
+
+def test_a_folder_s_column_types_are_read_from_its_index(tmp_path: Path) -> None:
+    folder = write_clean_dataset(tmp_path, orders_table(), TYPES)
+    types = run_plan.column_types_of(cache.read_column_index(folder))
+    assert {name: types[name] for name in TYPES} == {
+        name: entry["type"] for name, entry in TYPES.items()}

@@ -338,3 +338,48 @@ def test_the_elbow_is_the_count_after_which_the_cost_stops_falling() -> None:
         {1: 100.0, 2: 60.0, 3: 10.0, 4: 8.0, 5: 7.0})
     assert count == 3
     assert runner_up == 4
+
+
+def test_a_cost_of_groups_is_each_group_s_inner_distances_over_twice_its_size() -> None:
+    distances = np.array([[0.0, 1.0, 4.0], [1.0, 0.0, 2.0], [4.0, 2.0, 0.0]])
+    assert period_search.cost_of_groups(distances, [np.array([0, 1, 2])]) == pytest.approx(
+        2 * (1.0 + 4.0 + 2.0) / (2 * 3))
+    assert period_search.cost_of_groups(distances, [np.array([0, 1]), np.array([2])]) == (
+        pytest.approx(2 * 1.0 / (2 * 2)))
+
+
+def test_the_search_costs_its_periods_as_cost_of_groups_does() -> None:
+    rng = np.random.default_rng(4)
+    points = rng.normal(size=(12, 2))
+    distances = np.abs(points[:, np.newaxis, 0] - points[np.newaxis, :, 0])
+    for cost, starts in period_search.best_periods_by_count(distances, 3, 4).values():
+        ends = [*starts[1:], len(distances)]
+        periods = [np.arange(start, end) for start, end in zip(starts, ends, strict=True)]
+        assert cost == pytest.approx(period_search.cost_of_groups(distances, periods))
+
+
+def test_days_weekdays_and_mondays_are_read_from_day_numbers() -> None:
+    dates = pd.Series(pd.to_datetime(["2024-01-03", None, "2024-01-07"]), name="when")
+    days = period_search.days_of(dates, "when")
+    assert days[1] == period_search.MISSING_DAY
+    dated = days[[0, 2]]
+    assert list(period_search.weekday_of(dated)) == [2, 6]
+    mondays = period_search.mondays_of(dated).astype("datetime64[D]").astype(str)
+    assert list(mondays) == ["2024-01-01", "2024-01-01"]
+
+
+def test_a_column_that_is_not_dates_has_no_day_numbers() -> None:
+    with pytest.raises(Refused, match="isn't a date column"):
+        period_search.days_of(pd.Series([1, 2]), "when")
+
+
+def test_iso_years_and_weeks_follow_the_thursday_rule() -> None:
+    days = np.array(["2024-12-30", "2021-01-03"], dtype="datetime64[D]").astype(np.int64)
+    years, weeks = period_search.iso_years_and_weeks(days)
+    assert list(years) == [2025, 2020]
+    assert list(weeks) == [1, 53]
+
+
+def test_the_shortest_period_is_3_weeks_or_21_days() -> None:
+    assert period_search.shortest_steps("week") == 3
+    assert period_search.shortest_steps("day") == 21

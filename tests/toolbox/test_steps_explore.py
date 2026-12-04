@@ -26,7 +26,8 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
-from eda_helper import associations, intervals, run_file, steps_explore, workflows, wording
+from eda_helper import associations, intervals, leads, run_file, steps_explore, workflows
+from eda_helper import wording
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
@@ -343,6 +344,8 @@ def test_each_target_with_a_date_gets_a_weekly_control_chart(explored: Explored)
     chart = artifact(explored, "table:control-chart-order_value").data
     # Two years of weeks, less the Confirmation part's.
     assert 60 <= len(chart) <= 106
+    # Each week is named by the Monday it starts on.
+    assert (pd.to_datetime(chart["week"]).dt.dayofweek == 0).all()
     assert steps_explore.CHART_EACH_WEEK_AS == steps_explore.WEEK_MEANS
     assert "western_electric_2" in chart.columns
     assert "table:control-chart-order_value-distance_km" in artifact_ids(explored), (
@@ -374,11 +377,12 @@ def test_a_target_of_several_classes_gets_a_best_model_for_each_class(
 
 
 def test_the_planted_lead_at_harbour_appears(explored: Explored) -> None:
-    leads = artifact(explored, "table:leads-order_value").data
-    assert any("harbour" in segment for segment in leads["segment"])
-    harbour = leads[leads["segment"].str.contains("harbour")].iloc[0]
+    found = artifact(explored, "table:leads-order_value").data
+    assert any("harbour" in segment for segment in found["segment"])
+    harbour = found[found["segment"].str.contains("harbour")].iloc[0]
     assert "for qualitative research, not a finding" in harbour["sentence"]
     assert "persistence_not_testable" in harbour["not_passed"]
+    assert leads.GAP_CLOSED_WORDS in artifact(explored, "table:leads-order_value").caption
 
 
 def test_the_confirmation_part_is_opened_once_per_target(explored: Explored) -> None:
@@ -470,8 +474,8 @@ def test_every_proposal_claim_and_print_passes_the_banned_wording_check(
         texts += [claim.text for claim in result.claims]
         texts += [entry.note for entry in result.ledger_entries]
         texts += [item.caption for item in result.artifacts]
-    leads = artifact(explored, "table:leads-order_value").data
-    texts += list(leads["sentence"])
+    lead_table = artifact(explored, "table:leads-order_value").data
+    texts += list(lead_table["sentence"])
     for text in texts:
         found = wording.banned_phrases_in(text, is_effects=False, inside_conditional=False)
         assert found == [], text
@@ -497,10 +501,10 @@ def test_with_three_years_a_lead_s_persistence_is_tested_on_the_confirmation_par
     results: list[dict[str, StepResult]] = []
     with stub_report_in_place(results), fewer_resamples():
         go_to_the_end(run, decide_warned)
-    leads = [item for item in results[-1]["confirmation"].artifacts
-             if item.id == "table:leads-order_value"]
-    assert len(leads) == 1, "made where the Confirmation part can test persistence"
-    harbour = leads[0].data[leads[0].data["segment"].str.contains("harbour")]
+    lead_tables = [item for item in results[-1]["confirmation"].artifacts
+                   if item.id == "table:leads-order_value"]
+    assert len(lead_tables) == 1, "made where the Confirmation part can test persistence"
+    harbour = lead_tables[0].data[lead_tables[0].data["segment"].str.contains("harbour")]
     assert len(harbour) >= 1
     assert "persistence_not_testable" not in harbour.iloc[0]["not_passed"]
     assert not [item for item in results[-1]["segments_and_leads"].artifacts

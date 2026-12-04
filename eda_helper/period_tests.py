@@ -18,8 +18,9 @@ time the search didn't choose from, or re-runs the search on shuffled time.
 - `targets_by_period` shows each Target's distribution in each Period, read only now, after the
   Periods were found, so no Target shaped them.
 
-How clear Periods (or day groups) are is the share of one Period's cost they take off, the cost
-being how far apart the weeks within each Period are, as the search measures it. Each
+How clear Periods (or day groups) are is the share of one Period's cost they take off
+(`period_search.cost_of_groups`): how much less the weeks' mean distance to the weeks of their
+own Period is than to all the weeks. Each
 permutation p-value is (1 + the shuffles at least as clear) / (1 + the shuffles), so it is never
 zero, and the Periods are kept when it is at most 1 in 20. Each method's Statistics guide entry
 names its sources.
@@ -39,12 +40,11 @@ from .cache import exact_quantiles
 from .effect_sizes import Effect
 from .intervals import (RESAMPLES, benjamini_hochberg_adjusted, block_bootstrap_interval,
                         block_length_of)
-# Two of period_search's own helpers, the one place ISO weeks and days of the week are worked
-# out; they are private there by name only.
 from .period_search import (DAY_NAMES, DayGroups, RecurringPeriods, TimelinePeriods, TimeTable,
-                            _iso_years_and_weeks, _weekday_of)
+                            cost_of_groups, iso_years_and_weeks, mondays_of, weekday_of)
 from .refusals import refuse
-from .wording import count_of, recurring_period_sentence
+from .suite_transforms import is_number_dtype
+from .wording import count_of, joined_as_list, recurring_period_sentence
 
 # How many shuffles each permutation test draws, and the largest p-value at which the Periods
 # (or groups) found are kept: 1 in 20.
@@ -72,11 +72,13 @@ EVERY_STEP = {"week": "weekly", "day": "daily"}
 class TimelineTest:
     """The block permutation test of the Periods along the timeline. `found_count` is the
     search's count, and `count` the count kept: the same when `kept`, otherwise 1.
-    `share_removed` is how clear the Periods are, the share of one Period's cost they take off;
-    `shuffled_shares` the same for each shuffle, its whole search re-run. `p_value` is (1 + the
-    shuffles at least as clear) / (1 + `permutations`). With one Period found there is nothing
-    to test, and with too few weeks to choose `block_length` nothing can be tested: then no
-    shuffle is drawn, and `p_value` and `block_length` are None. `sentence` says it in words."""
+    `share_removed` is how clear the Periods are, the share of one Period's cost they take off
+    (how much less the weeks' mean distance to the weeks of their own Period is than to all
+    the weeks); `shuffled_shares` the same for each shuffle, its whole search re-run.
+    `p_value` is (1 + the shuffles at least as clear) / (1 + `permutations`). With one Period
+    found there is nothing to test, and with too few weeks to choose `block_length` nothing
+    can be tested: then no shuffle is drawn, and `p_value` and `block_length` are None.
+    `sentence` says it in words."""
 
     found_count: int
     count: int
@@ -212,7 +214,7 @@ def timeline_test(table: TimeTable, found: TimelinePeriods, seed: int,
     if length is None:
         untested.sentence = _too_short_sentence(table, found.count)
         return untested
-    shortest = _shortest_of(table)
+    shortest = period_search.shortest_steps(table.grain)
     rng = np.random.default_rng(seed)
     shuffled = np.empty(permutations)
     for draw in range(permutations):
@@ -257,16 +259,10 @@ def _too_short_sentence(table: TimeTable, found_count: int) -> str:
             f"taken as one Period.")
 
 
-def _shortest_of(table: TimeTable) -> int:
-    """The shortest Period the search allows in `table`'s steps: 3 weeks, or 21 days."""
-    if table.grain == "day":
-        return period_search.DAYS_IN_WEEK * period_search.SHORTEST_WEEKS
-    return period_search.SHORTEST_WEEKS
-
-
 def _share_removed(costs: dict[int, float], count: int) -> float:
-    """The share of one Period's cost, `costs[1]`, that `count` Periods take off; 0 when one
-    Period's cost is 0 (every step alike)."""
+    """The share of one Period's cost, `costs[1]`, that `count` Periods take off: how much
+    less the steps' mean distance to the steps of their own Period is than to all the steps.
+    0 when one Period's cost is 0 (every step alike)."""
     if costs[1] == 0:
         return 0.0
     return 1 - costs[count] / costs[1]
@@ -294,19 +290,33 @@ def _shuffles_text(shuffles: _Shuffles, shuffled_how: str) -> str:
     their median, the p-value and the seed, for a test's sentence."""
     as_clear = int(np.sum(shuffles.shuffled >= shuffles.observed))
     median = exact_quantiles(shuffles.shuffled, [0.5])[0]
-    return (f"{as_clear:,} of {len(shuffles.shuffled):,} {shuffled_how} did as well (their "
-            f"median took {median:.0%} off; p = {_p_value_of(shuffles):.3f}, seed "
+    return (f"{as_clear:,} of {len(shuffles.shuffled):,} {shuffled_how} did as well (the "
+            f"shuffles' median: {median:.0%} less; p = {_p_value_of(shuffles):.3f}, seed "
             f"{shuffles.seed})")
+
+
+def _closer_text(share: float, step: str, group: str, steps_compared: str) -> str:
+    """How clear Periods (or groups) are, in words: how much less the `step`s' mean distance
+    to the `step`s of their own `group` is than to all of `steps_compared`, which is the share
+    of one Period's cost they take off."""
+    return (f"the {step}s' mean distance to the {step}s of their own {group} is {share:.0%} "
+            f"less than to all {steps_compared} (distance: how differently their Predictors "
+            "are distributed)")
+
+
+def _blocks_text(length: int, grain: str) -> str:
+    """The blocks a test shuffles in, and why their length is what it is."""
+    return (f"blocks of {count_of(length, grain)} (how long neighbouring {grain}s stay alike "
+            "in these rows, so the length can differ from one search or Segment to another)")
 
 
 def _timeline_sentence(grain: str, found_count: int, kept: bool, shuffles: _Shuffles,
                        length: int) -> str:
     """What `timeline_test` found, in words."""
     periods = count_of(found_count, "Period")
-    shown = (f"The {periods} found take {shuffles.observed:.0%} off one Period's cost, how far "
-             f"apart the {grain}s within Periods are. Shuffled in blocks of "
-             f"{count_of(length, grain)} and searched again, "
-             f"{_shuffles_text(shuffles, 'shuffles')}")
+    closer = _closer_text(shuffles.observed, grain, "Period", f"the {grain}s")
+    shown = (f"With the {periods} found, {closer}. Shuffled in {_blocks_text(length, grain)} "
+             f"and searched again, {_shuffles_text(shuffles, 'shuffles')}")
     if kept:
         return f"{shown}, so the {periods} are kept."
     return (f"{shown}, more often than 1 in 20, so the data are taken as one Period, and the "
@@ -345,7 +355,7 @@ def recurring_test(table: TimeTable, seed: int,
     if len(years) < 3:
         return _untested_recurring(over_every_year, seed, permutations)
     found_on, held_out_year = years[:-1], years[-1]
-    step_years, step_weeks = _iso_years_and_weeks(table.starts.astype(np.int64))
+    step_years, step_weeks = iso_years_and_weeks(table.starts.astype(np.int64))
     found = period_search.recurring_periods(_table_of(table, np.isin(step_years, found_on)))
     untested = RecurringTest(
         years=years, found_on=found_on, held_out_year=held_out_year, recurring=found,
@@ -365,7 +375,7 @@ def recurring_test(table: TimeTable, seed: int,
     count = len(found.first_weeks)
     own = period_search.best_periods_by_count(distances, period_search.SHORTEST_WEEKS, count)
     own_weeks = [int(week) for week in step_weeks[in_held_out][own[count][1]]]
-    apart = np.max(np.abs(np.array(own_weeks) - np.array(found.first_weeks)))
+    apart = int(np.max(np.abs(np.array(own_weeks) - np.array(found.first_weeks))))
     holds = (_p_value_of(shuffles) <= MOST_P_VALUE_KEPT
              and apart <= period_search.RECURRING_WEEKS_APART)
     periods = [np.flatnonzero(codes == code) for code in range(count)]
@@ -425,27 +435,23 @@ def _frozen_cut_shuffles(distances: np.ndarray, codes: np.ndarray, length: int,
 
 def _share_removed_by_codes(distances: np.ndarray, codes: np.ndarray) -> float:
     """The share of one group's cost that the groups `codes` take off the steps (or days) of
-    `distances`, each group's cost being its members' distances to one another over twice its
-    size, as `period_search` costs a Period; 0 when one group's cost is 0."""
-    whole = distances.sum() / (2 * len(distances))
+    `distances`, each cost `period_search.cost_of_groups`; 0 when one group's cost is 0."""
+    whole = cost_of_groups(distances, [np.arange(len(distances))])
     if whole == 0:
         return 0.0
-    parts = 0.0
-    for code in np.unique(codes):
-        members = np.flatnonzero(codes == code)
-        parts += distances[np.ix_(members, members)].sum() / (2 * len(members))
-    return 1 - parts / whole
+    groups = [np.flatnonzero(codes == code) for code in np.unique(codes)]
+    return 1 - cost_of_groups(distances, groups) / whole
 
 
 def _held_out_year_sentence(test: RecurringTest, first_weeks: list[int], shuffles: _Shuffles,
                             length: int) -> str:
     """What the held-out year's test found, in words."""
     year = test.held_out_year
-    years = _joined([str(found_year) for found_year in test.found_on])
+    years = joined_as_list([str(found_year) for found_year in test.found_on])
     periods = count_of(len(first_weeks), "recurring Period")
-    shuffled_how = f"shuffles of {year}'s weeks in blocks of {count_of(length, 'week')}"
-    shown = (f"there, their boundaries take {shuffles.observed:.0%} off one Period's cost, and "
-             f"{_shuffles_text(shuffles, shuffled_how)}")
+    shuffled_how = f"shuffles of {year}'s weeks in {_blocks_text(length, 'week')}"
+    closer = _closer_text(shuffles.observed, "week", "Period", f"of {year}'s weeks")
+    shown = f"there, {closer}, and {_shuffles_text(shuffles, shuffled_how)}"
     if test.proposed:
         return (f"Found on {years}, the {periods} held on {year}, a year they were not found "
                 f"on: {shown}, and {year}'s own search put each boundary within "
@@ -456,17 +462,10 @@ def _held_out_year_sentence(test: RecurringTest, first_weeks: list[int], shuffle
         return (f"{opening}: {shown}, more often than 1 in 20, so no recurring Period is "
                 f"proposed.")
     return (f"{opening}: {shown}, but {year}'s own search put its boundaries at weeks "
-            f"{_joined([str(week) for week in test.held_out_first_weeks])}, more than "
-            f"{period_search.RECURRING_WEEKS_APART} weeks from theirs (weeks "
-            f"{_joined([str(week) for week in first_weeks])}), so no recurring Period is "
-            f"proposed.")
-
-
-def _joined(words: list[str]) -> str:
-    """`words` as a sentence lists them: "a", "a and b", "a, b and c"."""
-    if len(words) == 1:
-        return words[0]
-    return f"{', '.join(words[:-1])} and {words[-1]}"
+            f"{joined_as_list([str(week) for week in test.held_out_first_weeks])}, more "
+            f"than {period_search.RECURRING_WEEKS_APART} weeks from theirs (weeks "
+            f"{joined_as_list([str(week) for week in first_weeks])}), so no recurring Period "
+            f"is proposed.")
 
 
 def _held_out_effects(held_out: TimeTable, periods: list[np.ndarray], seed: int, length: int,
@@ -562,9 +561,10 @@ def _effect_of(measure: str, groups: list[np.ndarray], rows: int, grain: str,
                                        f"choose a block length from"),
                       standardized=False, n=rows)
     low, high, length = block_bootstrap_interval(groups, _median_difference, seed)
-    steps = sum(len(group) for group in groups)
-    method = (f"block bootstrap of {count_of(steps, grain)} within each Period, blocks of "
-              f"{count_of(length, grain)}, {RESAMPLES:,} resamples, seed {seed}")
+    earlier, later = [len(group) for group in groups]
+    method = (f"block bootstrap of {earlier:,} and {count_of(later, grain)} (each Period "
+              f"resampled within itself), blocks of {count_of(length, grain)}, {RESAMPLES:,} "
+              f"resamples, seed {seed}")
     return Effect(measure=measure, estimate=estimate, interval=(low, high),
                   interval_method=method, standardized=False, n=rows)
 
@@ -578,8 +578,7 @@ def day_groups_test(table: TimeTable, seed: int,
     and the later weeks' own grouping is the same. Refused below 4 weeks."""
     if table.grain != "day":
         refuse("Day-of-week groups are tested day by day; run the search at day grain.")
-    day_numbers = table.starts.astype(np.int64)
-    mondays = day_numbers - _weekday_of(day_numbers)
+    mondays = mondays_of(table.starts.astype(np.int64))
     weeks = np.unique(mondays)
     if len(weeks) < FEWEST_WEEKS_FOR_DAY_GROUPS:
         refuse(f"Day-of-week groups are found on some weeks and tested on others, so they need "
@@ -632,8 +631,8 @@ def _positions_by_week(table: TimeTable) -> np.ndarray:
     """Each week's day of the week (Monday first) as its position in the day-grain `table`,
     a row a week, -1 for a day with no rows."""
     day_numbers = table.starts.astype(np.int64)
-    weekdays = _weekday_of(day_numbers)
-    weeks, week_of_step = np.unique(day_numbers - weekdays, return_inverse=True)
+    weekdays = weekday_of(day_numbers)
+    weeks, week_of_step = np.unique(mondays_of(day_numbers), return_inverse=True)
     positions = np.full((len(weeks), period_search.DAYS_IN_WEEK), -1)
     positions[week_of_step, weekdays] = np.arange(len(day_numbers))
     return positions
@@ -671,8 +670,8 @@ def _day_groups_sentence(test: DayGroupsTest, shuffles: _Shuffles) -> str:
     named = _groups_named(test.found.groups)
     earlier = count_of(test.earlier_weeks, "week")
     later = count_of(test.later_weeks, "week")
-    shown = (f"there, the groups take {shuffles.observed:.0%} off one group's cost, how far "
-             f"apart the days within groups are, and "
+    closer = _closer_text(shuffles.observed, "day", "group", "the days")
+    shown = (f"there, {closer}, and "
              f"{_shuffles_text(shuffles, 'shuffles of which day is which within each week')}")
     opening = f"Found on the earlier {earlier}, the day-of-week groups {named}"
     if test.holds:
@@ -715,7 +714,7 @@ def targets_by_period(targets: Mapping[str, pd.Series], periods: pd.Series
 def _target_in_period(period: str, target: pd.Series) -> TargetInPeriod:
     """One Target's distribution in one Period, from its rows there."""
     present = target.dropna()
-    if pd.api.types.is_numeric_dtype(target) and not pd.api.types.is_bool_dtype(target):
+    if is_number_dtype(target.dtype):
         quantiles = exact_quantiles(present.to_numpy(dtype=float), list(TARGET_QUANTILES))
         return TargetInPeriod(period=period, rows=len(present),
                               quantiles=dict(zip(TARGET_QUANTILES, quantiles, strict=True)),

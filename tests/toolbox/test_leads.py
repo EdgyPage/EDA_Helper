@@ -241,3 +241,10 @@ def test_rows_of_different_lengths_are_refused() -> None:
         leads.leads_of(found_in(rows), validation_tables(), rows, rows["actual"].to_numpy(),
                        rows["other"].to_numpy()[:-1], rows["unit"].to_numpy(), PREDICTORS,
                        years_of_history=2.0, later_tables=None, seed=3)
+
+
+def test_the_gap_closed_column_is_explained_below_0_and_at_its_threshold() -> None:
+    words = leads.GAP_CLOSED_WORDS
+    assert f"at {leads.GAP_SHARE_A_COLUMN_EXPLAINS} or more" in words
+    assert "below 0" in words
+    assert banned_phrases_in(words, is_effects=False, inside_conditional=False) == []

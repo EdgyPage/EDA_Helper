@@ -164,9 +164,12 @@ def test_the_sentence_says_what_was_shuffled_and_what_was_kept(
     blocks = wording.count_of(tested.block_length, "week")
     median = np.median(tested.shuffled_shares)
     assert tested.sentence == (
-        f"The 5 Periods found take {tested.share_removed:.0%} off one Period's cost, how far "
-        f"apart the weeks within Periods are. Shuffled in blocks of {blocks} and searched "
-        f"again, {as_clear} of 199 shuffles did as well (their median took {median:.0%} off; "
+        f"With the 5 Periods found, the weeks' mean distance to the weeks of their own Period "
+        f"is {tested.share_removed:.0%} less than to all the weeks (distance: how differently "
+        f"their Predictors are distributed). Shuffled in "
+        f"blocks of {blocks} (how long neighbouring weeks stay alike in these rows, so the "
+        f"length can differ from one search or Segment to another) and searched again, "
+        f"{as_clear} of 199 shuffles did as well (the shuffles' median: {median:.0%} less; "
         f"p = {tested.p_value:.3f}, seed 7), so the 5 Periods are kept.")
 
 
@@ -236,7 +239,16 @@ def test_three_years_find_on_two_and_test_the_frozen_boundaries_on_the_third() -
     assert tested.p_value <= period_tests.MOST_P_VALUE_KEPT
     assert tested.sentences[0].startswith(
         "Found on 2024 and 2025, the 3 recurring Periods held on 2026, a year they were not "
-        "found on:")
+        "found on: there, the weeks' mean distance to the weeks of their own Period is "
+        f"{tested.share_removed:.0%} less than to all of 2026's weeks (distance: how "
+        "differently their Predictors are distributed), and ")
+    # Plain Python values, as an Artifact's JSON holds them.
+    flags = [tested.tested, tested.proposed, tested.exploratory_only]
+    assert [type(flag) for flag in flags] == [bool, bool, bool]
+    numbers = [tested.share_removed, tested.p_value]
+    assert [type(number) for number in numbers] == [float, float]
+    assert type(tested.block_length) is int
+    assert [type(week) for week in tested.held_out_first_weeks] == [int] * 3
 
 
 def test_held_out_effects_carry_p_values_adjusted_across_predictors() -> None:
@@ -307,7 +319,9 @@ def test_a_weekend_group_found_on_earlier_weeks_holds_on_the_later_weeks() -> No
     assert tested.p_value <= period_tests.MOST_P_VALUE_KEPT
     assert tested.sentence.startswith(
         "Found on the earlier 10 weeks, the day-of-week groups Mon, Tue, Wed, Thu, Fri against "
-        "Sat, Sun held on the later 10 weeks:")
+        "Sat, Sun held on the later 10 weeks: there, the days' mean distance to the days of "
+        f"their own group is {tested.share_removed:.0%} less than to all the days (distance: "
+        "how differently their Predictors are distributed), and ")
 
 
 def test_days_alike_fall_back_to_one_group_at_about_the_stated_rate() -> None:
@@ -360,7 +374,7 @@ def test_in_sample_effects_carry_block_bootstrap_intervals_and_are_labelled_opti
     assert not volume_up.standardized
     assert volume_up.n == 26 * 7 * ROWS_PER_DAY
     assert volume_up.interval_method.startswith(
-        "block bootstrap of 26 weeks within each Period, blocks of ")
+        "block bootstrap of 12 and 14 weeks (each Period resampled within itself), blocks of ")
     assert volume_up.interval_method.endswith("2,000 resamples, seed 4")
     south_up = effects[2].effect
     assert south_up.measure == "difference in the median of the weekly shares of south"

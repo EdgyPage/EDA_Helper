@@ -26,6 +26,9 @@ Derived set a periods run wrote); a column the named Clean datasets don't hold. 
 Decision needs a reason: a number column used as a Grouping column; one with more than 50
 levels; groups below the floors; one level holding over 95% of the rows.
 
+**Shared by the steps.** `artifact_of` and `add_result` read and gather the `StepResult`s of
+the steps that follow the plan, in every Workflow it starts.
+
 **The Decision.** `check_run_plan_decision` is the rule a Decision on the plan meets: never an
 accept while the plan refuses a column's role, `accept_all`'s included; never one made in bulk,
 nor one without a reason, while it warns. `warning_ledger_entries` records each warning and the
@@ -37,6 +40,7 @@ Decided in v1 ticket 31, with the floors of v1 tickets 25 and 26.
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -52,6 +56,7 @@ from .records import StepResult
 from .wording import count_of
 from .refusals import refuse
 from .run_file import read_run_file
+from .units import REACHED_THE_END
 
 # The Workflows that start with a Run plan; prepare has none.
 WORKFLOWS = ("explore", "effects", "periods")
@@ -107,10 +112,11 @@ MAKES = {
     },
     "periods": {
         "target": ("how far apart the Predictors' distributions are, week by week; the "
-                   "Periods found; each tested on held-out time; a Period column proposed "
-                   "for later runs"),
+                   "Periods found; each tested against shuffled weeks or on held-out time; a "
+                   "Period column proposed for later runs"),
         "grouping": "Periods found within each group, with each group's size and Leads",
-        "period": "Periods found along this column, each tested on held-out time",
+        "period": ("Periods found along this column, each tested against shuffled weeks or on "
+                   "held-out time"),
         "grouping and period": "Periods found along this column within each group",
     },
 }
@@ -118,6 +124,9 @@ MAKES = {
 # models.
 TEST_GRID_WORKFLOWS = ("explore",)
 MODEL_WORKFLOWS = ("explore", "effects")
+# The Target types a periods run fits the always-run models of, once, only to find Leads among a
+# Grouping column's groups: a number, or a yes or no.
+LEADS_MODEL_TYPES = (*MEASURE_TYPES, "boolean")
 
 
 @dataclass(kw_only=True)
@@ -326,7 +335,8 @@ def _plan_from_the_run_file(roles: _Roles, workflow: str) -> StepResult:
                 f"shows only its shape: {count_of(len(rows), 'section')} for "
                 f"{count_of(len(roles.predictors), 'Target')}, without counts. The checks "
                 "that need the data (identifiers by their values, the Unit key, levels and "
-                "floors) run once the Run file names a Clean dataset. "
+                "floors) run once the Run file names a Clean dataset."
+                f"{_added_target_sentence(workflow)} "
                 f"{_checks_sentence(refusals, warnings, 'Every check the Run file allows')}")
     caption = ("Each section the Report will have, from the Run file alone: every count is "
                "empty until the Run file names a Clean dataset. A section whose column the "
@@ -370,7 +380,7 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
     folder = study_folder / name
     index = read_column_index(folder)
     dataset = _Dataset(name=name, rows=index["rows"], columns=open_clean_dataset(folder),
-                       types=_types_of(index))
+                       types=column_types_of(index))
     for derived in derived_sets:
         _add_derived_set(dataset, study_folder / derived)
     dataset.lineage = read_lineage(folder)[0]
@@ -384,12 +394,10 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
     return dataset
 
 
-def _types_of(index: dict[str, object]) -> dict[str, str]:
-    """Each column's type, from a folder's `columns.json`."""
-    types = {}
-    for entry in index["columns"]:
-        types[entry["name"]] = entry["type"]
-    return types
+def column_types_of(index: dict[str, object]) -> dict[str, str]:
+    """Each column's type by its name, from a column folder's index (`columns.json`, as
+    `cache.read_column_index` reads it). The one reader of a folder's column types."""
+    return {entry["name"]: entry["type"] for entry in index["columns"]}
 
 
 def _add_derived_set(dataset: _Dataset, folder: Path) -> None:
@@ -400,7 +408,7 @@ def _add_derived_set(dataset: _Dataset, folder: Path) -> None:
         return
     columns = open_clean_dataset(folder)
     dataset.columns.update(columns)
-    dataset.types.update(_types_of(index))
+    dataset.types.update(column_types_of(index))
     if folder.name.split("-")[0] == PERIOD_SET_KIND:
         dataset.period_set_columns.update(columns)
 
@@ -417,6 +425,28 @@ def unit_keys_of(prepare_run_file: dict[str, object]) -> list[str]:
     if split_unit_key is not None and split_unit_key not in unit_keys:
         unit_keys.append(split_unit_key)
     return unit_keys
+
+
+def artifact_of(result: StepResult, artifact_id: str,
+                missing_ok: bool = False) -> ArtifactData | None:
+    """The Artifact `artifact_id` of a step's `result`, as a later step reads it. Where the
+    step made none: None when `missing_ok`, for an Artifact the step makes only sometimes
+    (such as a test of a search too short to search); otherwise a ValueError, a fault in the
+    step that should have made it. The one reader of an earlier step's Artifact by its id."""
+    for artifact in result.artifacts:
+        if artifact.id == artifact_id:
+            return artifact
+    if missing_ok:
+        return None
+    raise ValueError(f"No Artifact {artifact_id} in the step's result: a fault in the step "
+                     "that should have made it.")
+
+
+def add_result(result: StepResult, other: StepResult) -> None:
+    """Add everything `other` holds (its Artifacts, claims, Proposals and the rest) to
+    `result`, for a step that gathers its pieces' results into one."""
+    for each in dataclasses.fields(StepResult):
+        getattr(result, each.name).extend(getattr(other, each.name))
 
 
 def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str) -> StepResult:
@@ -438,7 +468,8 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str) -> Ste
     evidence = (f"This run's Report will have {count_of(len(rows), 'section')} for "
                 f"{count_of(len(roles.predictors), 'Target')} from {names} "
                 f"({total_rows:,} rows): {plan.id} lists each one, the Artifacts it makes "
-                f"and its counts. {_units_sentence(datasets)} "
+                f"and its counts.{_added_target_sentence(workflow)} "
+                f"{_units_sentence(datasets)} "
                 f"{_checks_sentence(refusals, warnings, 'Every check')}")
     proposal = Proposal(id=PROPOSAL_ID, step=STEP, columns=_role_columns(roles),
                         change=_change_of(roles), evidence=evidence,
@@ -453,15 +484,30 @@ def counted_caption(workflow: str) -> str:
             "Target alone, and once for each group that meets the floors. A group below "
             "them uses the Target's overall model, so 0 means every group does.")
     if workflow not in MODEL_WORKFLOWS:
-        fits = f"A {workflow} run fits no models, so model_fits is 0."
+        fits = ("model_fits counts the times the always-run models are fitted, only to find "
+                "Leads: once in a Target's own section when the Target is a number or a yes "
+                "or no and the run names a Grouping column, and 0 otherwise. A group's "
+                "section reads that one fit, so it shows 0.")
+    grid = ""
+    if workflow in TEST_GRID_WORKFLOWS:
+        grid = ("test_grid_cells counts the Predictor and Target pairs the test grid tests, "
+                "in a Target's own section. ")
     return ("Each section the Report will have, in each Clean dataset holding its columns: "
             "the rows and Units it reads where its Target is present, and its groups. A "
-            f"group meets the floors with {_floors_words()}. test_grid_cells counts the "
-            "Predictor and Target pairs the test grid tests, in an explore run's Target "
-            f"sections. {fits} A count is empty where the run finds the groups itself (a "
-            "date Period column, whose Periods the run finds) or, for Units, where there is "
-            "no Unit key. A section whose column the checks refuse doesn't run until the "
-            "Run file changes.")
+            f"group meets the floors with {_floors_words()}. {grid}{fits} A count is empty "
+            "where the run finds the groups itself (a date Period column, whose Periods the "
+            "run finds) or, for Units, where there is no Unit key. A section whose column "
+            "the checks refuse doesn't run until the Run file changes.")
+
+
+def _added_target_sentence(workflow: str) -> str:
+    """The sentence naming a Target the run adds to the Objective's, with a space before it:
+    an effects run's "reached the end"; empty for any other run."""
+    if workflow != "effects":
+        return ""
+    return (f' An effects run also adds "{REACHED_THE_END}" as a Target: whether each Unit '
+            "reached the Node that holds the Targets, estimated beside the first Target where "
+            "some Units did and some didn't.")
 
 
 def _floors_words() -> str:
@@ -494,20 +540,34 @@ def _counted_section_row(section: _Section, dataset: _Dataset, roles: _Roles,
     row["test_grid_cells"] = 0
     if is_target_section and workflow in TEST_GRID_WORKFLOWS:
         row["test_grid_cells"] = len(roles.predictors[section.target])
-    row["model_fits"] = _model_fits(workflow, is_target_section, row["groups_meeting_floors"])
+    if workflow == "periods" and is_target_section:
+        row["model_fits"] = int(_fits_models_for_leads(dataset, roles, section.target))
+    else:
+        row["model_fits"] = _model_fits(workflow, is_target_section,
+                                        row["groups_meeting_floors"])
     return row
 
 
 def _model_fits(workflow: str, is_target_section: bool,
                 groups_meeting_floors: int | None) -> int | None:
-    """How many times each model is fitted for a section: none in a Workflow that fits no
-    models; once on every row for a Target alone; once for each group that meets the floors
-    by a column, unknown where the run finds the groups itself."""
+    """How many times each model is fitted for a section other than a periods Target's (which
+    `_fits_models_for_leads` counts): none in a Workflow that fits no models for it, as
+    periods' other sections; once on every row for a Target
+    alone; once for each group that meets the floors by a column, unknown where the run finds
+    the groups itself."""
     if workflow not in MODEL_WORKFLOWS:
         return 0
     if is_target_section:
         return 1
     return groups_meeting_floors
+
+
+def _fits_models_for_leads(dataset: _Dataset, roles: _Roles, target: str) -> bool:
+    """Whether a periods run fits the always-run models of `target` in `dataset`, once, to
+    find Leads: where the Target is a number or a yes or no, and the dataset holds a Grouping
+    column the run names."""
+    has_grouping = any(column in dataset.columns for column in roles.grouping_columns)
+    return has_grouping and dataset.types[target] in LEADS_MODEL_TYPES
 
 
 def _section_row(section: _Section, workflow: str, dataset: str | None) -> dict[str, object]:
