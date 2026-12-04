@@ -173,3 +173,7 @@ suite's, to four places, and 1.0000 here is the lognormal data's own).
   rows with no value, rather than a code per row. The Report repeats the profile's counts
   into an int32 array (4 bytes a row: 200 MB at 50 million rows), and rewrites the chart's
   caption with `dataclasses.replace`.
+
+- **From build 45 (explore Report, `fc08295`):**
+  make `charts_distributions.number_text` call
+  `page.number_text` (one function, one minus sign); let `level_counts_chart` take counts.

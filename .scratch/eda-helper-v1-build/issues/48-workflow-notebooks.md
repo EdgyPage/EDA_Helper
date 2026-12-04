@@ -168,3 +168,7 @@ data" (titles are `workflows.py`'s; see below).
 - **52 (README tutorial):** say the Study sits beside `eda_helper/` (or the notebook's
   `sys.path` line names where it is), and walk the Workflow notebook's steps, moving
   `run.edit.json` from downloads into the run's folder.
+
+- **From build 45 (explore Report, `fc08295`):**
+  once `explore_report` lands, drop `explore_with_a_stub_report`'s
+  stub Report in `tests/toolbox/test_workflow_notebooks.py` (keep the fewer resamples).

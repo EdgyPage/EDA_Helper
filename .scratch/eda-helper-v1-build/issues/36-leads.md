@@ -165,3 +165,7 @@ Clean dataset, the partial close), the user's (Q77); naming the column that expl
 - **From build 46 (periods Report, `09b0f43`):**
   a Lead's n is both groups' rows, not the group's; its error has no unit or
   interval; a negative `gap_closed_by_columns` is unexplained.
+
+- **From build 45 (explore Report, `fc08295`):**
+  `segments.FOUND_NOTE` says "these same Validation rows" in a Confirmation
+  table; "items > 3.5 and items > 4.5" is a redundant rule.

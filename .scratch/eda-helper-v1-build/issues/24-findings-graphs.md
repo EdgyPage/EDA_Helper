@@ -208,3 +208,8 @@ figure ids are `page.figure`'s; "odds ratio of which outcome" is the caller's la
 - **From build 46 (periods Report, `09b0f43`):**
   a weekly quantile-bands chart, so 46 can draw each Predictor's bands
   per Period rather than show them as a collapsed table.
+
+- **From build 45 (explore Report, `fc08295`):**
+  let `model_errors_chart` and `segment_gaps_chart` take the part
+  scored, so the Report needn't rewrite "on the Validation part"; `effect_sizes_chart` says
+  "Measures in the Target's own units (priority's units)" for an ordered Target with none.

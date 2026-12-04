@@ -75,6 +75,9 @@ by the user unless it says so.
   each file with CRLF line endings too, about 180 characters a file, since a file pasted on
   Windows may carry them.)
 
+- **A Target's units** (build 45, `fc08295`): no Artifact knows a Target's units, so a Lead's
+  miss reads "41.2 in order_value's units". Should the Run file name each Target's units?
+
 ## Open issues
 
 - **Report-drawn graphs have no Data packet files** (build 47): graphs a Report builder draws
@@ -434,5 +437,11 @@ by the user unless it says so.
   every temporary repo a test made left a daemon running; 5,092 of them held about 210 GB of
   virtual memory and made tests fail with MemoryError. You approved stopping them; the tests now
   turn the monitor off (`0bc358d`).
+- **Explore's Report** (build 45, `fc08295`): 2.4 MB on the example Study, 0 problems from the
+  Report checks. It settled the one number format, `page.number_text`, used by `page.data_table`
+  too: four significant figures, whole numbers whole with commas, 1,000 and up rounded to whole,
+  and a true minus (U+2212); the first cleanup sweep's six figures and hyphen minus are gone.
+  Under pytest's `-n auto` each worker builds the whole explore run again, which multiplies its
+  memory; ticket 54 is told to group the slow modules.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).
