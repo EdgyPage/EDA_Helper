@@ -43,3 +43,6 @@ v1-18 (the Article).
   `period_timeline_chart` first, then `distance_heatmap_chart`.
 
 - **From build 38 (the Report shell, `fef9fa3`):** build `method_entries` from the suite tables' `guide_entry`; a method missing from it shows unlinked and fails the checks. 46's timeline and 47's graph go in `report_page(opening=...)`. Pass each graph module's `CSS` whole; the shell writes each piece once.
+
+- **From build 29 (testing Periods, `e943d37`):**
+  each test's `sentence(s)` as written; `IN_SAMPLE` or `HELD_OUT` beside every effect; an effect's `n` is rows but its interval rests on `weeks_or_days`, so show both (the beginner reader's costliest stop); a held-out effect has `p_value` and `adjusted_p_value`; a two-year recurring Period is `exploratory_only`, never primary. Link the `block-permutation-test` and `held-out-year-test` entries.

@@ -52,3 +52,6 @@ week grid with sizes and Leads); the v1 map ("Found, not imposed": by default on
 - **From the build's lead:** a Derived set is handed to the runner through the `StepResult` field ticket 40 adds (build 37's open question, decided as option (a)); keep a copy of the Run file beside it (build 32).
 
 - **From build 36 (Leads, `636ab67`):** the same call for the Grouping column × week grid's Segments.
+
+- **From build 29 (testing Periods, `e943d37`):**
+  after `timeline_periods`, call `period_tests.timeline_test(table, found, seed)` and use its `count` (1 unless `kept`) and `sentence`; when `count` is 1, propose no timeline Period column ("the data are one Period"). `recurring_test(table, seed)` on the weekly table; `day_groups_test(day_table, seed)` only when the Run file asks for day grain. `in_sample_effects(table, found.starts[count], seed)` only for kept Periods; `targets_by_period(targets, period_column)` after the column is written. Day grain over two years takes about 20 s.

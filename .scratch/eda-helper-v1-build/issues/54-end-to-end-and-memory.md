@@ -50,3 +50,8 @@ modest size); v1-29 Q117; the v1 map's standing preferences (memory first; check
   at 20,000 rows a Target over three Predictors takes about 11 s, most of it
   bootstrap intervals (Kruskal-Wallis's epsilon squared about 3.5 s, Mood's median's V about
   1.4 s, Games-Howell about 1.3 s through the studentized range).
+
+- **From build 35 (proposed and named models, `0281743`):**
+  the proposed tier peaks at 61 MB at a million rows (the test takes about
+  13 s); the forest takes about 7 s on 200,000 rows. The named rows have no million-row figure
+  yet: kNN's prediction and the SVM's 3-fold calibration are the ones to measure.

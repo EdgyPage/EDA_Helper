@@ -340,5 +340,15 @@ by the user unless it says so.
   (`SENSITIVITY_FORMULAS_CHECKED`). Its hand-ons to finished tickets 10, 14 and 25 (a public
   covariance on `StreamedFit`, a typo and a reversed gloss in `graph.py`'s note, two guide
   overclaims, a guide rebuild) go in the second cleanup sweep.
+- **The Periods gate's false-alarm rate** (build 29, `e943d37`): on data with no Periods it keeps
+  Periods 4.6% of the time, but when neighbouring weeks are strongly alike about 1 in 9 (23 of
+  200). The guide says so. Doubling the block length gave 8 of 100 at a loss of power, so it
+  wasn't adopted. With two years, a recurring Period reads "seen in both years, not tested on a
+  held-out year" and is never primary. A Period's cost is computed in three places (cleanup
+  sweep 2).
+- **Proposed models' thresholds** (build 35, `0281743`): the skew trigger has no size limit (a
+  λ interval of 0.96 to 0.99 still proposes Gamma and log-OLS); the spread limit 1.2 and the
+  20-term limit are first guesses with no source; when the random forest and robust regression
+  are proposed is the agent's reading. The proposed models peak at 61 MB at a million rows.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

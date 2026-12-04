@@ -53,3 +53,7 @@ the v1 map ("Distributions shown whole"; "No washing out by the mean").
   points, units, p-values).
 
 - **From the cleanup sweep (`0280d7a`):** `page.data_table` is now the one table writer, in the charts' format: six significant figures and a hyphen minus, where the Report shell had four and a true minus (U+2212). Settle the Report's number format here, with build 26's note, and make `page.data_table` follow it.
+
+- **From build 35 (proposed and named models, `0281743`):**
+  the checks' `reason` sentences are the Proposals' evidence; style the
+  column names in them.

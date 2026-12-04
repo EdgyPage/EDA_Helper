@@ -55,6 +55,7 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | Whether a column is an identifier | `column_types.is_identifier` (03) |
 | A bootstrap interval | `intervals.bootstrap_interval` (11) |
 | A block-bootstrap interval | `intervals.block_bootstrap_interval` (11) |
+| A block length from the autocorrelation | `intervals.block_length_of` (11) |
 | An interval that resamples whole Units | `intervals.unit_resampled_interval` (11) |
 | Holm's adjustment | `intervals.holm_adjusted` (11) |
 | The Benjamini–Hochberg adjustment | `intervals.benjamini_hochberg_adjusted` (11) |

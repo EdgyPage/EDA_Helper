@@ -61,3 +61,9 @@ such a page supports. Then mark it checked. This replaces "listed for the user" 
   check the E-value and robustness-value formulas against their
   sources, then set `SENSITIVITY_FORMULAS_CHECKED = True` and "Source checked" in the three
   entries.
+
+- **From build 29 (testing Periods, `e943d37`):**
+  both entries say "Source checked: no". Read through a fetch this session: Wikipedia "Permutation test" ("Method", "Limitations"), "Cross-validation (statistics)" ("Holdout method"), "Multiple comparisons problem", and "Bootstrapping (statistics)" (only its "Block bootstrap" heading; the body was cut off); arXiv 1306.4933 section 2.4 and 1603.05766 sections 5 and 6.2. Jewell, Fearnhead and Witten (2022) isn't cited: its arXiv number couldn't be confirmed.
+
+- **From build 35 (proposed and named models, `0281743`):**
+  16 new entries start at "Source checked: no".
