@@ -259,3 +259,5 @@ explain.
   ◆ step, or skip a model `suite.add` names; the README's step 21 then changes.
 
 - **Done in cleanup sweep 2 (`331eb72`):** `_mondays_of`, `_json_number`, `_artifact_of`, `_add_result` and the id-name helper are one function each.
+
+- **Done in the fix wave (`8e0054e`):** `artifact_id_of` public; named tests' and Confirmation claims carry their guide entries; a model `suite.add` names isn't proposed; found Segments re-formed on the Confirmation part by their rule; `i_mr_chart_of_means`; scores weighted by the stratum weights (`30ed683`). Emitting histogram, Q-Q, box and calibration data is a new feature, listed.

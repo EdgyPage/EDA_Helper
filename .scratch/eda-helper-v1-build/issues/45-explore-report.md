@@ -214,3 +214,5 @@ results, changed as the test says (a Run plan warning, a hostile level).
   Confirmation part, opened once"; the Summary's "13 answer the Objective (the declared
   hypotheses ...)" with one hypothesis calls Confirmation scores answers; a site claim leans
   on Welch's ANOVA (p = 7.3e-22) where Kruskal-Wallis gives p = 0.17.
+
+- **Done in the fix wave (`8e0054e`):** Report-drawn graphs written into the Data packet (`ReportPage`, `report.add_figure`); Confirmation openings counted from the runner's record; declared hypotheses and Confirmation scores counted apart; Welch's and the rank test's disagreement on the ranked line; the notebooks test's stub Report dropped.

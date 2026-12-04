@@ -184,3 +184,5 @@ Left: the template `new_study` copies is ticket 33's stub, read there.
   `open_study` could resolve its folder, so `open_study("..")` names
   the Study in the overview and refusals; the notebook could then open `".."` and the Study
   be renamed.
+
+- **Done in the fix wave (`170bc68`):** `open_study` resolves its folder, so `open_study("..")` names the Study.

@@ -178,3 +178,5 @@ Done, 2026-12-03, with `tdd` (the tests first, red on the missing functions, the
   "cause"/"effect" (47 shows them as "a → b" citing the step's evidence).
 
 - **Done in cleanup sweep 2 (`d922640`):** the found-edge sentence says "strength", as `graph_checks` does. Build 47's items (the not-supported sentence's part, "as the drawn graph says", empty `artifact_ids`) are not done.
+
+- **Done in the fix wave (`170bc68`):** the not-supported sentence says "strength" with its 95% interval and the part measured on; "as the drawn graph says" gone; the search's and Calendar Proposals cite their evidence. The graph file's "cause"/"effect" keys are kept (a file-format change, listed).

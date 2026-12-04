@@ -194,3 +194,5 @@ Left:
   the claim's Effect line writes four and a true minus.
 
 - **Done in cleanup sweep 2 (`21b737f`):** `suite_tests.outcome_data_of` is public; explore keeps its own named-test data, whose shape differs. Build 45's number formats are not done.
+
+- **Done in the fix wave (`600c6f8`):** a claim's sentence and its Effect line write numbers with `page.number_text`, a yes/no Target's share gap in percentage points.

@@ -179,3 +179,5 @@ suite's, to four places, and 1.0000 here is the lognormal data's own).
   `page.number_text` (one function, one minus sign); let `level_counts_chart` take counts.
 
 - **Done in cleanup sweep 2 (`95f09aa`):** `level_counts_chart_of_counts` takes counts (`level_counts_chart` unchanged); prepare's Report uses it. Build 45's `number_text` fold is not done.
+
+- **Done in the fix wave (`600c6f8`):** `charts_distributions.number_text` deleted: every page number goes through `page.number_text`.

@@ -182,3 +182,5 @@ Methods appendix. Each Report's test calls `report_checks.problems_in_report`.
   (the sweep may fix it).
 
 - **Done in cleanup sweep 2 (`95f09aa`):** the claims legend only with claims, no doubled period, no "for each Target" without one, `lineage_of_what`; a Proposal with no column and the open notice's grammar (`2536f5a`). "because The ..." and the appendix's guide lines are left.
+
+- **Done in the fix wave (`8e0054e`):** a Decision's reason reads ". The reason given: ...", not "because The ...".

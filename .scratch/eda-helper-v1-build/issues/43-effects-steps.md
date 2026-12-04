@@ -191,3 +191,5 @@ It is read under the true graph and under a wrong graph that leaves out staffing
   each claim's text should name its graph; reached the end's rows and
   claims cite `table:node-effects-<first Target>`; the Confirmation part gives no verdict;
   "None of the 1 pair of Nodes".
+
+- **Done in the fix wave (`170bc68`):** each claim names its Causal graph; reached the end cites its own tables; the Confirmation part says whether each estimate falls inside the earlier interval; "1 pair of Nodes" reads as one.

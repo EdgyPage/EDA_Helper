@@ -213,3 +213,5 @@ figure ids are `page.figure`'s; "odds ratio of which outcome" is the caller's la
   let `model_errors_chart` and `segment_gaps_chart` take the part
   scored, so the Report needn't rewrite "on the Validation part"; `effect_sizes_chart` says
   "Measures in the Target's own units (priority's units)" for an ordered Target with none.
+
+- **Done in the fix wave (`600c6f8`):** `model_errors_chart` and `segment_gaps_chart` take `part=`; `effect_sizes_chart` says when every measure is free of units. The weekly quantile-bands chart is a new feature, listed.

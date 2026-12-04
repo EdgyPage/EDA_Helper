@@ -171,3 +171,5 @@ section doesn't run), 16 (in a periods run the Period column is the date searche
   reached the end too) and its table's columns and caption are explore's.
 
 - **Done in cleanup sweep 2 (`331eb72`):** periods counts its model fits for Leads; `test_grid_cells` only in explore's caption; "reached the end" named as an added Target. Build 47's effects-plan items are not done.
+
+- **Done in the fix wave (`170bc68`):** an effects run's plan names "reached the end" as an added section and has its own caption.

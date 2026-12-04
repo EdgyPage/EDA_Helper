@@ -177,3 +177,5 @@ data" (titles are `workflows.py`'s; see below).
   the step 2 cell's comment "The Study is then opened by its
   name, from that folder." reads as if `sys.path.insert` changes the folder; the README quotes
   the cell as it is and explains it.
+
+- **Done in the fix wave (`8e0054e`):** the notebook's step 2 comment no longer reads as if `sys.path.insert` changes the folder (the README's two copies too); the stub Report in its test dropped.

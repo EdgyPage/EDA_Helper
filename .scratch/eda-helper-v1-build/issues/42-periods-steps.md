@@ -190,3 +190,5 @@ a refusal, the wording check, and the example Study end to end within the memory
   weeks as "within each Period". (7) Day grain still says "weeks" in its sentences.
 
 - **Done in cleanup sweep 2 (`331eb72`):** helpers folded; build 46's (1) plain bools, tested on three years, (2) fragile steps and cut-short weeks in the data, (3) the Lineage wording, (6) the effects n and interval wording, (7) days at day grain. (4) and (5) are left.
+
+- **Done in the fix wave (`600c6f8`):** (4) no recurring Period proposed where no search kept a Period by its test; (5) the control charts table has `rows_missing` and `notes`, and the I-MR guide entries say week means of many rows are charted.

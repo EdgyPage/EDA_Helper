@@ -150,3 +150,5 @@ is read: the Run plan is first by v1-31 Q130 and reads the Clean dataset's profi
   Target in total" and "Check each graph against the data" read as causal and confirming
   claims in the notebook, outside "If the drawn graph is right"; prepare's "without
   looking at any Target" puzzles a reader whose prepare Run file names none.
+
+- **Done in the fix wave (`170bc68`):** effects' two step titles reworded ("Compare each graph with the data", "If the drawn graph is right, estimate how much each Node changes the Target"), prepare's transform title says it judges each column's skew, never a Target.

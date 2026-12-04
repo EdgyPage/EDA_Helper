@@ -203,3 +203,5 @@ and small synthetic data in `tests/toolbox/test_steps_prepare.py`.
   place of `steps_effects._id_name_of`.
 
 - **Done in cleanup sweep 2 (`95f09aa`):** `table:histograms` drawn by prepare's Report; `change["confirmation_sentence"]`; `cache.is_column_folder`; `column_types.IDENTIFIER_NAME_PATTERNS`; one id-name helper, `artifacts.id_name_of` (`d922640`, `2536f5a`). The Split's wording items in `split.py` are left.
+
+- **Done in the fix wave (`170bc68`):** the Split's Proposal explains its shape (`split.method_text`) and names each failed check (`Split.rule_failures`); a seed is written with no commas; standard_inside explained in the caption.
