@@ -208,3 +208,9 @@ results, changed as the test says (a Run plan warning, a hostile level).
 - **From build 48 (notebooks, `9235781`):**
   once `explore_report` lands, drop `explore_with_a_stub_report`'s
   stub Report in `tests/toolbox/test_workflow_notebooks.py` (keep the fewer resamples).
+
+- **From build 52 (README tutorial, `fb9e992`):**
+  after a second opening each Primary claim still reads "On the
+  Confirmation part, opened once"; the Summary's "13 answer the Objective (the declared
+  hypotheses ...)" with one hypothesis calls Confirmation scores answers; a site claim leans
+  on Welch's ANOVA (p = 7.3e-22) where Kruskal-Wallis gives p = 0.17.

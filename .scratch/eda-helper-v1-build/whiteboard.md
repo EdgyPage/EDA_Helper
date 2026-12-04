@@ -78,7 +78,17 @@ by the user unless it says so.
 - **A Target's units** (build 45, `fc08295`): no Artifact knows a Target's units, so a Lead's
   miss reads "41.2 in order_value's units". Should the Run file name each Target's units?
 
+- **Should explore's models step wait for a Decision?** (build 52, `fb9e992`): model Proposals
+  stay open after an explore run is done, and answering one later runs step 8 again, which opens
+  the Confirmation part a second time. The README tutorial leaves them open for now. Make the
+  models step wait for its Decisions before Segments and the Confirmation part, or keep it as is?
+
 ## Open issues
+
+- **Honesty bugs found by the README walk** (build 52), fixed before v1 ends, in the fix wave
+  after cleanup sweep 2: after a second opening, explore's Report still says the Confirmation
+  part was "opened once"; its "13 answer the Objective" count is wrong; and one site claim rests
+  on Welch's ANOVA where Kruskal–Wallis disagrees, which G8's both-tests rule must show.
 
 - **Report-drawn graphs have no Data packet files** (build 47): graphs a Report builder draws
   itself (`graph:<version>`, `graph:effects-<Target>`, `graph:proposed-<version>`) name files
@@ -447,5 +457,9 @@ by the user unless it says so.
   with the files and 4 of 15 with none. File 07 now teaches changing a Proposal to the type its
   warning offers. One routing miss (a "how much bigger" question sent to 02, not 05) was fixed
   in file 00's routing table, not measured again.
+- **The README tutorial** (build 52, `fb9e992`): 23 steps in `docs/main-readme.md`, from pasting
+  the folder through prepare and explore on `eh.example_study("practice")` (seed 2024) to the
+  Report, the Data packet, periods and effects in brief, the guide and the Copilot files. Its
+  test walks every block in order on the example in a temporary folder (about 2.5 minutes).
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

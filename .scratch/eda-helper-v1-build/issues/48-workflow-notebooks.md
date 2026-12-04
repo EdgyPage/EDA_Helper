@@ -172,3 +172,8 @@ data" (titles are `workflows.py`'s; see below).
 - **From build 45 (explore Report, `fc08295`):**
   once `explore_report` lands, drop `explore_with_a_stub_report`'s
   stub Report in `tests/toolbox/test_workflow_notebooks.py` (keep the fewer resamples).
+
+- **From build 52 (README tutorial, `fb9e992`):**
+  the step 2 cell's comment "The Study is then opened by its
+  name, from that folder." reads as if `sys.path.insert` changes the folder; the README quotes
+  the cell as it is and explains it.
