@@ -5,6 +5,9 @@ the banned check."""
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -291,3 +294,37 @@ def _every_fixed_sentence() -> list[str]:
 def test_every_fixed_sentence_passes_the_banned_check_outside_effects() -> None:
     for sentence in _every_fixed_sentence():
         assert _found(sentence) == [], sentence
+
+
+# --- The messages the Toolbox's modules write ---------------------------------------------
+
+# The modules whose user-facing strings (messages, evidence, refusals, warnings, step
+# descriptions) were reworded to pass the banned check.
+REWORDED_MODULES = ["column_types", "graph", "graph_data", "units", "workflows"]
+
+
+def _message_strings(module: str) -> list[tuple[int, str]]:
+    """Every string a module writes outside its docstrings, with its line; the slots of an
+    f-string become "X", and one of under 25 characters (a key, a label) is left out."""
+    source = (Path(wording.__file__).parent / f"{module}.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef))
+                  and ast.get_docstring(node, clean=False) is not None}
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.JoinedStr):
+            found.append((node.lineno, "".join(
+                part.value if isinstance(part, ast.Constant) else "X" for part in node.values)))
+        elif (isinstance(node, ast.Constant) and isinstance(node.value, str)
+              and id(node) not in docstrings):
+            found.append((node.lineno, node.value))
+    return [(line, text) for line, text in found if len(text) >= 25]
+
+
+@pytest.mark.parametrize("module", REWORDED_MODULES)
+def test_the_strings_a_module_writes_pass_the_banned_check(module: str) -> None:
+    """Held as an effects run's text outside "If the drawn graph is right", the strictest
+    reading, since graph.py, graph_data.py, units.py and workflows.py serve effects."""
+    for line, text in _message_strings(module):
+        assert _found(text, is_effects=True) == [], f"{module}.py:{line}: {text}"

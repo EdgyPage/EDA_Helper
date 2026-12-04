@@ -346,7 +346,7 @@ def _check_table_request(columns: dict[str, np.ndarray], nodes: dict[str, list[s
                "of their rows, so they can't be lined up with the Units.")
     if keyless and len(keyless) < len(seen) and unit_days is None:
         refuse("Columns with no Unit key were given without `unit_days`, the day of each Unit "
-               "row, so the Units can't be averaged per day.")
+               "row, so the Units' columns can't be summarized per day.")
 
 
 def _values_of(column: np.ndarray, rows: np.ndarray | None, name: str) -> np.ndarray:
@@ -1169,7 +1169,7 @@ def _search_not_run(training: CrossProductTable, validation: CrossProductTable,
         sentences=[f"The search was not run: its first round would need about {needed:,} "
                    f"tests (about {_duration_text(estimate)}), past the time limit of "
                    f"{_duration_text(time_limit_seconds)}. Instead, each drawn link is tested "
-                   "given the other drawn causes of the Node it points into."],
+                   "given the drawn graph's other arrows into the Node it points into."],
         proposal=None)
 
 

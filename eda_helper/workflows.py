@@ -152,7 +152,7 @@ EFFECTS = Workflow(
     start_materials=("one or more Causal graphs, each named by its version",
                      "the Clean dataset attached to each Node it measures",
                      "an Objective naming the Target at the last Node"),
-    end_goal="each Node's effect on the Target under each graph, in a Report that opens on "
+    end_goal="how each Node affects the Target under each graph, in a Report that opens on "
              "the graph",
     steps=(
         Step(function=steps_effects.run_plan_proposal,
@@ -174,15 +174,15 @@ EFFECTS = Workflow(
                    "or why it can't be estimated",
              reads=("objective",)),
         Step(function=steps_effects.node_effects,
-             title="Fit one model per Node for its total effect on the Target: directly and "
-                   "through the Nodes after it",
+             title="Fit one model per Node for how it affects the Target in total: directly "
+                   "and through the Nodes after it",
              reads=("objective", "effects")),
         Step(function=steps_effects.robustness,
-             title="Measure how strong a hidden cause would have to be to explain each effect "
-                   "away (its E-value or robustness value)",
+             title="Measure how strong something unmeasured would have to be to explain each "
+                   "estimate away (its E-value or robustness value)",
              reads=()),
         Step(function=steps_effects.confirmation,
-             title="Re-check the effects on the Confirmation part",
+             title="Re-check each Node's estimate on the Confirmation part",
              reads=("objective",)),
     ),
     report=report_effects.effects_report,

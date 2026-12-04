@@ -209,8 +209,8 @@ def check_causal_graph(graph: CausalGraph) -> None:
     loop = _loop_in(graph)
     if loop:
         refuse(f"{graph.version} has a loop: {' → '.join(loop)}. A Causal graph's edges follow "
-               "time, so no Node can cause itself, even through others. Remove one of these "
-               "edges.")
+               "time, so one Node can't lead back to itself, even through others. Remove one "
+               "of these edges.")
 
 
 def _check_edges(graph: CausalGraph, names: list[str]) -> None:
@@ -241,13 +241,13 @@ def _check_node(version: str, node: Node) -> None:
     """Refuse a Node whose datasets don't fit whether it can be measured, or that lists an
     exposure or a column recorded before it that isn't one of its columns."""
     if not node.can_be_measured and node.datasets:
-        refuse(f'In {version}, "{node.name}" is marked as a cause that can\'t be measured, but '
+        refuse(f'In {version}, "{node.name}" is marked as a Node that can\'t be measured, but '
                "has datasets attached. Remove them, or mark it as measured.")
     columns = columns_of(node)
     if node.can_be_measured and not columns:
         refuse(f'In {version}, "{node.name}" has no columns attached. Attach the columns of a '
-               "Clean dataset that measure it, or mark it as a cause that can't be measured.")
-    listed = [(node.exposures, "a column to estimate the effect of"),
+               "Clean dataset that measure it, or mark it as a Node that can't be measured.")
+    listed = [(node.exposures, "a column whose influence on the Target to estimate"),
               (node.recorded_before_exposure, "recorded before those columns")]
     for names, as_what in listed:
         for column in names:
@@ -552,8 +552,8 @@ def adjustment_set(graph: CausalGraph, exposure_node: str,
     notes = _adjustment_notes(graph, exposure_node, exposure_column, left_out)
     if o_set is None:
         notes.append(f'The graph draws no path from "{exposure_node}" to "{target}", the '
-                     f"Target's Node, so if the graph is right, {exposure_column} has no "
-                     "effect on the Target. The run still estimates it, as a check: an "
+                     f"Target's Node, so the graph says {exposure_column} does not affect "
+                     "the Target. The run still estimates it, as a check: an "
                      "estimate clearly away from zero suggests the graph is missing a path.")
     elif chosen is not o_set:
         notes.append(_stand_in_note(graph, exposure_column, o_set - measured, chosen))
@@ -572,10 +572,10 @@ def _check_exposure_node(graph: CausalGraph, name: str) -> None:
     node = node_named(graph, name)
     if node is graph.nodes[-1]:
         refuse(f'"{name}" is the last Node of {graph.version}, which holds the Target, so the '
-               "graph can't say what its own columns do to the Target. Pick the column to "
-               "estimate the effect of from a Node before it.")
+               "graph can't say what its own columns do to the Target. Pick the column "
+               "whose influence on the Target to estimate from a Node before it.")
     if not node.can_be_measured:
-        refuse(f'"{name}" is a cause that can\'t be measured, so it has no column whose effect '
+        refuse(f'"{name}" is a Node that can\'t be measured, so it has no column whose effect '
                "can be estimated. Pick one from a Node with columns attached.")
 
 
@@ -667,7 +667,7 @@ def _adjustment_notes(graph: CausalGraph, exposure_node: str, exposure_column: s
             f"{exposure_column}, so {_agreeing_word(left_out, 'it is', 'they are')} not "
             f"held fixed (put in the effect model beside {exposure_column}): if "
             f"{exposure_column} changed {it}, holding {it} fixed could hide part of the "
-            f"effect of {exposure_column}."]
+            f"how {exposure_column} affects the Target."]
 
 
 def _stand_in_note(graph: CausalGraph, exposure_column: str, unmeasured: set[str],
@@ -695,7 +695,7 @@ def _why_not_estimable(graph: CausalGraph, exposure_node: str, exposure_column: 
     names = _quoted(blocking)
     target = graph.nodes[-1].name
     it = _agreeing_word(blocking, "it", "them")
-    return (f'The effect of {exposure_column} (Node "{exposure_node}") on the Target can\'t '
+    return (f'How {exposure_column} (Node "{exposure_node}") affects the Target can\'t '
             f"be estimated from {graph.version}. The graph links {names}, which can't be "
             f'measured, to both "{exposure_node}" and "{target}", the Target\'s Node, and no '
             "measured Node sits between them to hold fixed. So a difference in the Target "
@@ -725,7 +725,8 @@ def implied_independences(graph: CausalGraph) -> list[ImpliedIndependence]:
             if needed:
                 why_not_testable = (f"{_quoted(needed)} can't be measured, so the graph's "
                                     f'claim that "{first}" and "{second}" are unrelated, once '
-                                    "their causes are known, can't be tested against the data.")
+                                    "the Nodes drawn into them are known, can't be "
+                                    "tested against the data.")
             found.append(ImpliedIndependence(first_node=first, second_node=second,
                                              given_nodes=given,
                                              why_not_testable=why_not_testable))
@@ -755,7 +756,8 @@ def calendar_node_proposals(graph: CausalGraph) -> list[Proposal]:
                 f"each Unit takes {_agreeing_word(keyless, 'its', 'their')} value for the day "
                 "the Unit went through. Trend, time of year and weekday can move that value "
                 "and the Target together; without a Calendar Node, the effects run would count "
-                f"that shared movement as an effect of {_quoted(keyless)}. Draw a Calendar "
+                f"that shared movement as {_quoted(keyless)} "
+                "affecting the Target. Draw a Calendar "
                 f"Node with edges to {_quoted(effects)} in the graph's next version to "
                 "separate the two.")
     return [Proposal(id=f"calendar_node:{graph.version}", step="graph_checks", columns=[],

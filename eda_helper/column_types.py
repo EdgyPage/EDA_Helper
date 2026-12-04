@@ -758,8 +758,8 @@ def _text_reading_sentence(profile: ColumnProfile) -> str:
         order = ", ".join(profile.change["order"])
         return f"Its {profile.distinct} levels show their order: {order}."
     if kind == "free text":
-        return (f"Its values are written text, {profile.mean_length:.0f} characters long on "
-                "average, most of them holding a space.")
+        return (f"Its values are written text, with a mean of {profile.mean_length:.0f} "
+                "characters, most of them holding a space.")
     if kind == "identifier":
         return _identifier_sentence(profile)
     return f"Its values are text, with {_distinct_words(profile)}."

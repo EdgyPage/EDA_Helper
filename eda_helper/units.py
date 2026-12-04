@@ -555,7 +555,7 @@ def _add_targets(parts: _UnitTableParts, target: _KeyedNode, targets: list[str],
     if outcomes.follow_up_days is not None:
         by_when = f"within {_counted(outcomes.follow_up_days, 'day')} of their first event"
     reason = (f"{followed - reached} of the {followed} Units ({dropped_out_share:.0%}) hadn't "
-              f"reached {name} {by_when}, so effects on {', '.join(targets)} read only the "
+              f"reached {name} {by_when}, so estimates for {', '.join(targets)} use only the "
               f"{reached} that had.")
     proposal_id = f"units:{REACHED_THE_END}"
     parts.step.proposals.append(Proposal(
@@ -691,12 +691,12 @@ def _add_edge_warnings(parts: _UnitTableParts, edge: EdgeOrder,
             f"{_tolerance_text(tolerance)} before they were first at {from_name}, against the "
             f"drawn edge {from_name} -> {into_name}. "
             f"If {into_name} can come first, the edge or the times may be wrong, and the "
-            f"effects of {from_name} and {into_name} may be off.")
+            f"estimates for {from_name} and {into_name} may be off.")
     if edge.units_returned:
         parts.warnings.append(
             f"{_counted(edge.units_returned, 'Unit')} came back to {from_name} after reaching "
             f"{into_name}. Each Node's effect is measured as if a Unit passes each Node once, "
-            f"which a loop like this doesn't fit: read the effect of {from_name} with care.")
+            f"which a loop like this doesn't fit: read the estimate for {from_name} with care.")
 
 
 # --- The Artifacts ----------------------------------------------------------------------------

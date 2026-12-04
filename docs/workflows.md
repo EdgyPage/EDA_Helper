@@ -122,7 +122,7 @@ Starts from:
 - the Clean dataset attached to each Node it measures
 - an Objective naming the Target at the last Node
 
-End goal: each Node's effect on the Target under each graph, in a Report that opens on the graph.
+End goal: how each Node affects the Target under each graph, in a Report that opens on the graph.
 
 ```mermaid
 flowchart TD
@@ -134,11 +134,11 @@ flowchart TD
     s3["3. Check each graph against the data: time order, Unit keys, coverage, and the pairs it says are unrelated once others are held fixed"]
     s4["4. Search the data for a graph, proposed as the next Causal graph version for a later run"]
     s5["5. Find what each Node's effect must be adjusted for (its adjustment set), or why it can't be estimated"]
-    s6["6. Fit one model per Node for its total effect on the Target: directly and through the Nodes after it"]
-    s7["7. Measure how strong a hidden cause would have to be to explain each effect away (its E-value or robustness value)"]
-    s8["8. Re-check the effects on the Confirmation part"]
+    s6["6. Fit one model per Node for how it affects the Target in total: directly and through the Nodes after it"]
+    s7["7. Measure how strong something unmeasured would have to be to explain each estimate away (its E-value or robustness value)"]
+    s8["8. Re-check each Node's estimate on the Confirmation part"]
     s9["9. Write the Report"]
-    goal(["each Node's effect on the Target under each graph, in a Report that opens on the graph"])
+    goal(["how each Node affects the Target under each graph, in a Report that opens on the graph"])
     m0 --> s1
     m1 --> s1
     m2 --> s1
@@ -160,9 +160,9 @@ flowchart TD
 | 3 | Check each graph against the data: time order, Unit keys, coverage, and the pairs it says are unrelated once others are held fixed | `steps_effects.graph_checks` | effects |  |
 | 4 | Search the data for a graph, proposed as the next Causal graph version for a later run | `steps_effects.graph_search` | effects |  |
 | 5 | Find what each Node's effect must be adjusted for (its adjustment set), or why it can't be estimated | `steps_effects.adjustment_sets` | objective |  |
-| 6 | Fit one model per Node for its total effect on the Target: directly and through the Nodes after it | `steps_effects.node_effects` | objective, effects |  |
-| 7 | Measure how strong a hidden cause would have to be to explain each effect away (its E-value or robustness value) | `steps_effects.robustness` | nothing |  |
-| 8 | Re-check the effects on the Confirmation part | `steps_effects.confirmation` | objective |  |
+| 6 | Fit one model per Node for how it affects the Target in total: directly and through the Nodes after it | `steps_effects.node_effects` | objective, effects |  |
+| 7 | Measure how strong something unmeasured would have to be to explain each estimate away (its E-value or robustness value) | `steps_effects.robustness` | nothing |  |
+| 8 | Re-check each Node's estimate on the Confirmation part | `steps_effects.confirmation` | objective |  |
 | 9 | Write the Report | `report_effects.effects_report` | objective, inputs, decisions |  |
 
 ## periods
