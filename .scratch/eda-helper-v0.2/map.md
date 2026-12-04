@@ -20,7 +20,8 @@ each one able to say where it came from.
 A 0.2 spec for EDA Helper, ready to build ticket by ticket in its own build map, as v1's was:
 the Python and HTML standards and the tests that hold them, the performance rule and the work
 list from profiling at size, the Model library and how a Run file chooses from it, the Graph
-menu and Graph requests with a Source line on every graph, Analyst notes, and the Run summary.
+menu and Graph requests with a Source line on every graph, Analyst notes, the Run summary, and
+using a run's models afterwards.
 When it is built and exported, the Toolbox is 0.2.0; the user raises the version.
 
 ## Notes
@@ -58,7 +59,8 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - [The 0.2 themes](issues/01-the-0.2-themes.md): the six themes' shape, settled in one
   grilling: test-held standards in a Python part and an HTML part, a row-loop rule, the Model
   library chosen by `suite.only`, Graph requests drawn from a `graphs` section, Analyst notes
-  in `notes.md`, and a Run summary in UTC that names no computer.
+  in `notes.md`, and a Run summary in UTC that names no computer; later, a Model card, an exact
+  refit and a hash-checked pickle per fitted model, to predict on new data after the run.
 - [Each method's stated cost](issues/06-each-method-s-stated-cost.md): big O for every model and heavy method in the Toolbox's sizes; the uncapped 2,000-resample intervals, not the models, look like the cost at size.
 
 ## Not yet specified
@@ -69,6 +71,9 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
   models and write notes; and whether the Copilot evaluation's tasks grow.
 - **Comparing runs**: a graph or table across two runs of one Study (before and after a change),
   if the Run summary and Graph requests make it cheap.
+
+- **Fitting with weights**: the Split's stratum weights in each model's fit, beside the
+  weighted overall scores v1 now gives (Q22).
 
 ## Out of scope
 

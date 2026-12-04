@@ -184,6 +184,12 @@ Every model the Toolbox can fit, each with the Targets it fits, when it runs and
 A Run file chooses from it which models a run fits.
 _Avoid_: model zoo, catalogue, model list
 
+**Model card**:
+The written record of one fitted model: its Predictors in order and how each was made, its
+formula or rules where it has them, its settings and seed, so the model can be rebuilt and used
+on new data after the run.
+_Avoid_: model file, saved model, model summary
+
 **Graph menu**:
 Every kind of graph the Toolbox draws, each with the column types it takes, so that only a
 graph that fits the data can be asked for.
