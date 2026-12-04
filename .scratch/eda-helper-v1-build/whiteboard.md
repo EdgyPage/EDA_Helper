@@ -27,6 +27,13 @@ by the user unless it says so.
   `_chunks_of_one_csv`, is in the working tree and is committed with ticket 02's code.
   Each later entry is listed here when it lands.
 
+- **Strong chains leak past the 10 bins (build 15, `234aecc`): a fix that changes a decided
+  method.** In a chain x → m → y with strong links (r 0.7 and 0.8), x and y given m measure
+  0.055, above the 0.02 threshold, so a true graph fails its check and the graph search keeps a
+  false link. Adding each control column's own normal score to its 10-bin adjustment brings it
+  to 0.0006–0.0013, a one-line change in `graph_data.py`. Not applied, because v1 decided the
+  10-bin method. The build's lead recommends applying it.
+
 ## Open issues
 
 - **Library floor below some methods** (v1-04). At the floor, scipy lacks Welch's ANOVA and
@@ -179,5 +186,10 @@ by the user unless it says so.
   there). Weeks start on Monday only. v1-12's STL context panel is not built; left to the Report
   (ticket 46). The planted Periods were found on 20 of 20 seeds; two years of 1.4M rows search
   in about 2 seconds.
+- **Graph data readings** (build 15): the day-level trend is adjusted as a straight line plus 10
+  bins; Unit columns are averaged per day on their raw values. Confirm. The beginner reader
+  suggests widening the glossary's Node entry; "keyless" is not a glossary word, so refusals
+  avoid it. The true 30-column skeleton was found exactly on four seeds; 160,000 rows took 1.1 s
+  for the table and 0.29 s for the search.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).
