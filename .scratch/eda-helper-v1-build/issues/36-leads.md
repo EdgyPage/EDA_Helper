@@ -169,3 +169,5 @@ Clean dataset, the partial close), the user's (Q77); naming the column that expl
 - **From build 45 (explore Report, `fc08295`):**
   `segments.FOUND_NOTE` says "these same Validation rows" in a Confirmation
   table; "items > 3.5 and items > 4.5" is a redundant rule.
+
+- **Done in cleanup sweep 2 (`331eb72`):** `leads.GAP_CLOSED_WORDS` explains a share below 0; a Lead's n is its group's rows; "no column checked" (`d922640`). "Something here may not be measured" (Q77) and build 45's items are left.

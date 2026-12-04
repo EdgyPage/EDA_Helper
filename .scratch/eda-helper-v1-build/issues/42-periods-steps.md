@@ -174,3 +174,5 @@ a refusal, the wording check, and the example Study end to end within the memory
   `_mondays_of`, `_json_number`, `_artifact_of` and
   `_add_result` are written in both `steps_explore.py` and `steps_periods.py`; one of each in a
   shared module (and a row in `docs/agents/standards.md`) once both steps have landed.
+
+- **Done in cleanup sweep 2 (`331eb72`):** helpers folded; build 46's (1) plain bools, tested on three years, (2) fragile steps and cut-short weeks in the data, (3) the Lineage wording, (6) the effects n and interval wording, (7) days at day grain. (4) and (5) are left.

@@ -163,3 +163,5 @@ Spec axis, beyond the ticket, kept:
   `graph.py`'s note "could hide part of the how items affects the
   Target" drops "the"; the Calendar Node Proposal's "would count" should be "could count";
   graph-1's precision set (items, site for staff) has no note saying why, as graph-3's has.
+
+- **Done in cleanup sweep 2 (`d922640`):** the same-Node note reads "left out of the effect model rather than held fixed in it" and "part of how"; "could count" in the Calendar Proposal (`2536f5a`). graph-1's precision-set note is not done.

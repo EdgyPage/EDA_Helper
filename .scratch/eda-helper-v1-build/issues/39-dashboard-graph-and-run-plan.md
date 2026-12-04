@@ -159,3 +159,5 @@ console errors.
 - **From build 43 (effects steps, `94a0a35`):**
   saving the search's Proposal should keep its `notes`, which start "Found
   by the tiered PC-stable search", so a later run knows the graph was searched.
+
+- **Done in cleanup sweep 2 (`95f09aa`):** the Dashboard keeps a graph search's notes when its graph is drawn to save.

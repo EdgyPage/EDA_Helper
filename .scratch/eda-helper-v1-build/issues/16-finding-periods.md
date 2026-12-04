@@ -154,3 +154,5 @@ which 25's guide page explains.
 - **From build 42 (periods steps, `95910ab`):**
   make `period_search._days_of` public; `steps_periods._day_numbers`
   repeats it. Fold `_json_number` and `_mondays_of` with `steps_explore.py`'s copies.
+
+- **Done in cleanup sweep 2 (`331eb72`):** `period_search.days_of` and `mondays_of` public; `_day_numbers`, `_json_number` and `_mondays_of` folded.

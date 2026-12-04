@@ -179,3 +179,5 @@ Spec axis, kept:
   a day-clustered model of a keyed exposure is worded "Units passing
   on days" (`is_keyless=day_column is not None`); "−0.0 percentage points"; flip
   `SENSITIVITY_FORMULAS_CHECKED` with its test, since 53 checked both formulas.
+
+- **Done in cleanup sweep 2 (`d922640`):** `node_effects_of(earlier_contrasts=)` used by the Confirmation; no-path claims worded as a check of the graph; per-Unit wording unless the exposure's own Node is keyless; units on claims, `estimate_text`, simpler sensitivity sentences; `_held_within` tested; `SENSITIVITY_FORMULAS_CHECKED` True.

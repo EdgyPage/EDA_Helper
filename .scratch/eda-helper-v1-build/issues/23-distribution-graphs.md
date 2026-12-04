@@ -177,3 +177,5 @@ suite's, to four places, and 1.0000 here is the lognormal data's own).
 - **From build 45 (explore Report, `fc08295`):**
   make `charts_distributions.number_text` call
   `page.number_text` (one function, one minus sign); let `level_counts_chart` take counts.
+
+- **Done in cleanup sweep 2 (`95f09aa`):** `level_counts_chart_of_counts` takes counts (`level_counts_chart` unchanged); prepare's Report uses it. Build 45's `number_text` fold is not done.

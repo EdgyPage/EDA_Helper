@@ -107,3 +107,5 @@ stops and two overclaims are fixed, the rest noted there.
 For the user: the two fixed Report sentences that overclaim (the Lead's "No column we have
 explains the gap", Brown-Forsythe's "spreads likely differ"), and the code notes in the
 report's "For the user".
+
+- **Done in cleanup sweep 2 (`d922640`):** `SENSITIVITY_FORMULAS_CHECKED` True; the Lead's and Brown-Forsythe's sentences say only what their checks cover (`21b737f`); `leads.md` a Method (`a2d6dd3`).

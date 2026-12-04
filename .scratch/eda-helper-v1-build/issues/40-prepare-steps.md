@@ -201,3 +201,5 @@ and small synthetic data in `tests/toolbox/test_steps_prepare.py`.
 - **From build 47 (effects Report, `84de1ae`):**
   once `artifacts.id_name_of` is committed, 47 should import it in
   place of `steps_effects._id_name_of`.
+
+- **Done in cleanup sweep 2 (`95f09aa`):** `table:histograms` drawn by prepare's Report; `change["confirmation_sentence"]`; `cache.is_column_folder`; `column_types.IDENTIFIER_NAME_PATTERNS`; one id-name helper, `artifacts.id_name_of` (`d922640`, `2536f5a`). The Split's wording items in `split.py` are left.

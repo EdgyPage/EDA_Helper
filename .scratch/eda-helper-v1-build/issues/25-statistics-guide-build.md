@@ -176,3 +176,5 @@ and facts line show as intended.
 - **From build 44 (prepare Report, `6dc2183`):**
   the Split entry's figures come from one synthetic business with
   no count of trials, and "much worse" and "almost every" carry no size.
+
+- **Done in cleanup sweep 2 (`a2d6dd3`):** the Split entry sizes "worse" and says its figures come from one synthetic business.

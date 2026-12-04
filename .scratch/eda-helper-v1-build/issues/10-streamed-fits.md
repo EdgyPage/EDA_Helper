@@ -153,3 +153,5 @@ Report's words for them belong to tickets 27, 35 and 45.
 - **From build 30 (Node effects, `d59d315`):**
   expose a public `covariance` (and the cluster count) on `StreamedFit`,
   so `effects_models.py` can drop its imports of the private helpers.
+
+- **Done in cleanup sweep 2 (`d922640`):** `StreamedFit.covariance` and `streamed_fits.design_chunks`; `effects_models` imports no private helper.

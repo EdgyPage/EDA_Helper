@@ -155,3 +155,5 @@ reading.
 
 - **From build 47 (effects Report, `84de1ae`):**
   "It leaves 1 pair of Nodes unjoined, and for none of them" reads oddly.
+
+- **Done in cleanup sweep 2 (`d922640`):** "strength" in the found-edge sentence; a graph checked on one pair says "for that pair" (`2536f5a`); the Lead says "no column checked".

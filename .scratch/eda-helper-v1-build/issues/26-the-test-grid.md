@@ -187,3 +187,5 @@ Left:
   explore writes the named tests' Artifacts itself, since
   `suite_tests._outcome_data` reads a `Pair` and the grid's rows; a public
   `outcome_data_of(outcome)` would serve both.
+
+- **Done in cleanup sweep 2 (`21b737f`):** `suite_tests.outcome_data_of` is public; explore keeps its own named-test data, whose shape differs. Build 45's number formats are not done.

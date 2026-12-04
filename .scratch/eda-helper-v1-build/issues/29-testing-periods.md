@@ -126,3 +126,5 @@ Spec axis, fixed: short data now falls back to one Period instead of refusing (t
   how far apart the weeks within Periods are", at a block length that differs by Segment with
   no reason given, and at "exploratory only, never a primary finding" with no word on what
   accepting the column means.
+
+- **Done in cleanup sweep 2 (`331eb72`):** one cost, `period_search.cost_of_groups`; the tests' sentences reworded (block length's reason, what accepting means); `recurring_test` writes plain Python values.

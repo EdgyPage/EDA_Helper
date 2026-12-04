@@ -242,3 +242,5 @@ explain.
   `_mondays_of`, `_json_number`, `_artifact_of` and
   `_add_result` are written in both `steps_explore.py` and `steps_periods.py`; one of each in a
   shared module (and a row in `docs/agents/standards.md`) once both steps have landed.
+
+- **Done in cleanup sweep 2 (`331eb72`):** `_mondays_of`, `_json_number`, `_artifact_of`, `_add_result` and the id-name helper are one function each.

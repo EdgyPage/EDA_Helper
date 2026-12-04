@@ -182,3 +182,5 @@ styling is 45's); "Level: Beyond", the template's level.
   counts them as incomplete; a `left_out` argument would say it plainly. Build 40 asked to
   weight by `split_stratum_weight`: no model or score takes weights, so explore doesn't; a
   `weights` argument to `model_rows_of` (and the scores) is needed for it.
+
+- **Done in cleanup sweep 2 (`21b737f`):** `model_rows_of(left_out=, weights=)`; the weights are carried, not yet applied.

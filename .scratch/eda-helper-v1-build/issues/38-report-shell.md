@@ -180,3 +180,5 @@ Methods appendix. Each Report's test calls `report_checks.problems_in_report`.
   `figure_html` links `graph:` packet files the runner never writes;
   the Run plan's acceptance reason reads "because The groups below the floors are expected.."
   (the sweep may fix it).
+
+- **Done in cleanup sweep 2 (`95f09aa`):** the claims legend only with claims, no doubled period, no "for each Target" without one, `lineage_of_what`; a Proposal with no column and the open notice's grammar (`2536f5a`). "because The ..." and the appendix's guide lines are left.

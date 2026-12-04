@@ -167,3 +167,5 @@ setting (a change to `run_file.py`, ticket 05's file).
 
 - **From build 43 (effects steps, `94a0a35`):**
   export the change kinds ("last value", "value on the day") as constants.
+
+- **Done in cleanup sweep 2 (`d922640`):** `units.MADE_AS_*` constants, used by `steps_effects.GRAPH_COLUMN_KINDS`.

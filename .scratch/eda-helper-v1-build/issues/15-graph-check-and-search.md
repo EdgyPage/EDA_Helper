@@ -176,3 +176,5 @@ Done, 2026-12-03, with `tdd` (the tests first, red on the missing functions, the
   and gives no part; "as the drawn graph says" after a strength below threshold overclaims;
   the search's and Calendar Proposals' `artifact_ids` are empty and their change keys are
   "cause"/"effect" (47 shows them as "a → b" citing the step's evidence).
+
+- **Done in cleanup sweep 2 (`d922640`):** the found-edge sentence says "strength", as `graph_checks` does. Build 47's items (the not-supported sentence's part, "as the drawn graph says", empty `artifact_ids`) are not done.

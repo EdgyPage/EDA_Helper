@@ -190,3 +190,5 @@ harbour's. Left: the `Level:` labels are the template's, which 25's page explain
   Unit counts at once and weigh), or bound the Segments scored. Also: keep each tree and scan
   Segment's rule as data, so the Confirmation part can re-form a Segment on a measured
   Predictor's range; explore re-forms only category values now (`_reformed`).
+
+- **Done in cleanup sweep 2 (`21b737f`):** `segment_table_of` measures each batch of Unit resamples at once (about 3.4 s against 35 to 61 s, same resamples); tree and scan Segments keep `conditions`, found again by `segments.rows_meeting`.
