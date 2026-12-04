@@ -72,3 +72,10 @@ fail is a finding").
   - Show `tree` and `split_pairs` as combination candidates.
 
 - **From build 27, R5 (routed by the lead):** "A statistic with its Unit-resampled interval, the estimate alone with one Unit" is written in `suite_models._with_interval` and inline in `segments.error_measures_of`. Make it one function (in `intervals.py`, which joins this ticket's Files for it) with its row, beside the 90th-percentile miss above.
+
+- **From build 26 (the test grid, `6f7b1d7`):**
+  call `grid_of(columns, predictors_of, seed, unit_key=...)` and add
+  its `StepResult`. Run `STANDARD_TESTS` (`one_proportion(values, standard)`,
+  `one_variance(values, standard)`) and `two_way_anova(target, first, second,
+  interaction=...)` only where the Run file names them, and give declared hypotheses Holm
+  (11's `holm_adjusted`); the grid's family is "exploratory".

@@ -46,3 +46,8 @@ the v1 map ("Distributions shown whole"; "No washing out by the mean").
   yes/no Target; `control_chart` per charted column.
 
 - **From build 38 (the Report shell, `fef9fa3`):** build `method_entries` from the suite tables' `guide_entry`; a method missing from it shows unlinked and fails the checks. 46's timeline and 47's graph go in `report_page(opening=...)`. Pass each graph module's `CSS` whole; the shell writes each piece once.
+
+- **From build 26 (the test grid, `6f7b1d7`):**
+  claims' sentences come from `_claim_of`; Artifacts `table:tests-ranked-
+  <target>` and `test:<target>-<predictor>-<test>` hold the numbers to format (shares as
+  points, units, p-values).

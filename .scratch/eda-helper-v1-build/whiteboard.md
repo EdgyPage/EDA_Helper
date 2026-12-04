@@ -300,5 +300,13 @@ by the user unless it says so.
   public `run_plan.counted_caption` and 23's frame helpers).
 - **The Report shell** (build 38): the chip's hover works in a real browser; links into closed
   sections land; a phone-width page has no sideways scroll.
+- **ω² can be negative with a "95% CI 0 to 0"** (build 26, `6f7b1d7`): `effect_sizes.omega_squared`
+  (ticket 11's file). The usual convention clips the estimate at 0; the build's lead does that in
+  the cleanup sweep, saying so in the guide entry. Confirm.
+- **The test grid's readings** (build 26): the paired t-test replaces Welch's on paired rows;
+  two-way ANOVA runs only for Predictor pairs the Run file names; Brown–Forsythe's p is quoted
+  beside Welch's (Q82); Fisher's exact beyond 2×2 is a p-value from 10,000 drawn tables, as its
+  note says; Games–Howell is written by hand for the floor's SciPy. 19 more guide entries are
+  "Source checked: no". About 11 s per Target at 20,000 rows, mostly bootstrap intervals.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

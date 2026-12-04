@@ -53,3 +53,6 @@ such a page supports. Then mark it checked. This replaces "listed for the user" 
   the calibration curve (equal-count bins, Wilson score
   interval) and the Wilson interval itself are methods with no entry; this ticket's Files list
   none.
+
+- **From build 26 (the test grid, `6f7b1d7`):**
+  19 entries start at "Source checked: no".

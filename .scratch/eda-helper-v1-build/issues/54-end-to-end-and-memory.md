@@ -42,3 +42,11 @@ modest size); v1-29 Q117; the v1 map's standing preferences (memory first; check
   scoring is ticket 28's cost: about 4 s per 20,000 rows per model.
 
 - **From build 38 (the Report shell, `fef9fa3`):** hold G9's 5 MB budget for the example Study's Reports; the shell only warns over 10 MiB.
+
+- **From build 26 (the test grid, `6f7b1d7`):**
+  19 new entries; rebuild `guide.html`.
+
+- **From build 26 (the test grid, `6f7b1d7`):**
+  at 20,000 rows a Target over three Predictors takes about 11 s, most of it
+  bootstrap intervals (Kruskal-Wallis's epsilon squared about 3.5 s, Mood's median's V about
+  1.4 s, Games-Howell about 1.3 s through the studentized range).
