@@ -1,7 +1,7 @@
 # The example Study's data
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 01
 
 Gap G4 (`example_study`'s signature, and whether its data also feeds periods and effects) must
@@ -42,3 +42,109 @@ exercise); v1-14 Q88 (about two years, seasonal month to month and week to week)
   library before); the Study's Raw data stays within a stated size.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. `example_study`'s docstring is
   what a user sees: the beginner reader reads it.
+
+## Comments
+
+**The seam tested.** `example_study(folder)` calls `new_study(folder)` (ticket 32's, still a
+stub) and then `write_example_raw_data(<folder>/raw)`; the Raw data's tests call
+`write_example_raw_data(raw_folder, seed)` directly, a module-level function in `example.py`
+and not a public name. `read.py` (02) isn't written, so the tests read the files back by
+`csv` and `zipfile`; once 02 lands, a later ticket that touches `test_example.py` (54 reads
+the example end to end) may read them through `read.raw_chunks` instead.
+
+**Review** (2026-12-03, `review-standards` and `review-spec` on Sonnet, diff against
+`648803c`).
+
+Standards, fixed:
+- "seasonal" and "the seasons" in the module docstring and a comment, a glossary word to
+  avoid (Period's "season"): reworded "rise and fall month to month" and "busy months";
+- names that didn't say what they return: `_late` is `_late_flags`, `_channels` is
+  `_channel_of_each_order`, `_orders_raw` and `_staffing_raw` are `_raw_orders` and
+  `_raw_staffing`;
+- `_channels` wrote the channels in reverse with a bare `0.6`: its docstring says how the one
+  draw is cut, and the 0.6 is `PHONE_SHARE_OF_THE_REST`;
+- `test_the_week_s_pattern...` renamed `test_the_day_of_the_week_matters_to_order_value...`.
+
+Standards, answered and left:
+- bare coefficients in `_order_values`, `_late_flags` and `_orders_table` (60, 0.8, -2.3,
+  0.025, 0.7, 1.5, 1.6, 0.21): each function's docstring says what each term does, and naming
+  every one moves the formula away from the reader ("Simple over short"); the tests, not the
+  numbers, hold what the data must show;
+- the CSV-chunk and zip writers repeat `tests/toolbox/synthetic.py`'s: the Toolbox can't
+  import from tests, and the zip here stamps every member with one time so the same seed
+  writes the same bytes;
+- `LEAD_SITE` is written again in the test rather than read from `example`: on purpose, so
+  the test is an independent statement of the data.
+
+Spec, fixed:
+- the yes/no Target had no week-to-week pattern of its own: `late`'s log-odds now follow the
+  day's busyness (month and, in busy months, day of the week), and a test holds Saturday
+  above Monday in busy months only. (The pattern already showed through each day's load, so
+  this test was green before the change too.)
+- the Lead was tested on `order_value` only: a second test holds that `harbour`'s daily count
+  of late orders strays from a least-squares fit on every column, the day's staffing load
+  included, more than twice as much as any other site's, in each year (3.2 to 3.9 against at
+  most 1.2);
+- `4,5` among the unreadable distances would read as 45 once prepare strips `,` from numbers
+  (v1-15 Q53): replaced by `15-20`. The six are `12..5`, `30 km`, `~18`, `approx 25`,
+  `15-20`, `9.O`, about 0.4% of distances, so a number type is still proposed (99%) and each
+  failure is listed.
+
+Spec, answered:
+- columns the ticket doesn't name (`channel`, `items`, `travel_minutes`, `fuel_cost`), the
+  staffing plan's steps and the load effect on `late`: G4 asks that all four Workflows can run
+  on the data, so periods needs Predictors whose distribution changes in spans (the staffing
+  plan, the channel mix, items per order) and effects needs a keyless upstream Node with an
+  effect to find (staff on shift against lateness); VIF pruning needs at least the collinear
+  trio; `channel` is the second Grouping column for Segments;
+- `billing_date` is always the first of a month (`01/MM/YYYY`), so every value reads day first
+  or month first and the ambiguity is the user's Decision (v1-15); it carries little else, as
+  a billing month does;
+- `N/A` appears in `late` only, where it alone keeps the column from reading as yes or no, so
+  it is proposed as `late`'s missing marker (v1-15 Q54).
+
+**Beginner reader** (2026-12-03, Opus, on `example_study`'s and the module's docstrings).
+Eight stops, two overclaims; it checked every fact it could against data generated in memory
+and found each true (50,183 orders, 20% late, 150 suppliers, `harbour`'s order values spread
+about 331 against about 177). Done:
+- stop 1, costliest ("Its plan steps up ... (Periods) ... for effects to estimate"): now "the
+  staffing plan schedules more staff in the same weeks each year, for the periods Workflow to
+  find as Periods", and "an effect for the effects Workflow to estimate";
+- stop 2 (`raw/` not in the Study's glossary entry): both docstrings say `raw/` is where a
+  Study keeps its Raw data (the glossary entry is left as it is; no new word);
+- stop 3 ("disturbs both"): "makes both vary more than any column explains";
+- stop 4 (unnamed columns): `billing_date`, `priority`, `supplier` and `currency` are named;
+- stop 5 (what to call next): "Next, start a prepare run with the Study's `new_run`";
+- stop 6 ("week to week"): "in busy months by day of the week too";
+- stop 7 (Unit key): "`order_id` names each order once, so it can be the Unit key";
+- stop 8 (`write_example_raw_data` looked callable): "the function `example_study` calls";
+- overclaims: "explore finds a Lead" is now "a Lead is there for explore to find", "explore
+  proposes pruning them" is "explore has collinear Predictors to propose pruning", and
+  "every kind of Proposal" is "each kind of Proposal prepare makes".
+
+## Answer
+
+Done, 2026-12-03, with `tdd` (three slices, each red then green: the files and their seed;
+prepare's problems in the strings; the Targets, seasons, Lead, collinearity and staffing).
+
+- **`eda_helper/example.py`:** `example_study(folder)` makes the Study with `new_study` and
+  writes its Raw data into `raw/` with `write_example_raw_data(raw_folder, seed=2024)`, all
+  generated by numpy and pandas in under a second. `raw/orders.zip` holds five CSV members of
+  10,000 rows (50,183 orders, 2024-01-01 to 2025-12-31, six sites); `raw/staffing-1.csv` and
+  `staffing-2.csv` hold each site's staff per day (4,386 rows), with no Unit key. About 1 MB
+  in all. Zip members carry one fixed time, so the same seed writes the same bytes.
+- **What it exercises:** `order_value` as `$1,234.56` (skewed, positive); `NULL` and empty in
+  several columns, `N/A` alone in `late`; six kinds of unreadable distance (0.4%);
+  `billing_date` day-or-month ambiguous; `priority` Low/Medium/High; `supplier` of 150
+  levels; `order_id` unique; `currency` constant. Both Targets rise in busy months and, in
+  busy months only, by day of the week. `harbour`'s Targets vary about twice as much as any
+  column explains, in both years (a Lead). `distance_km`, `travel_minutes`, `fuel_cost` have
+  VIFs of 50 to 110. The staffing plan steps up in ISO weeks 23-35 and 46-52 each year (for
+  periods), and late orders follow orders per person on shift (for effects, joined by day and
+  site).
+- **Shown by** `tests/toolbox/test_example.py`, 25 tests: a test per property above, the same
+  seed's bytes, and the stated size (45,000 to 55,000 orders, at most 3 MB written).
+  `example_study` end to end is ticket 32's test.
+- The full suite's failures at commit time are in other tickets' unfinished files
+  (`cache.py`'s ruff and tree rules, `test_checkpoints.py`); this ticket's tests and
+  `tests/repo/` otherwise pass.
