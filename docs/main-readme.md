@@ -2,67 +2,758 @@
 
 This is <!-- VERSION -->.
 
-EDA Helper is a folder of Python for exploring tabular business data on a computer with no
+EDA Helper is a folder of Python for exploring tables of business data on a computer with no
 network and about 1 GB of memory. You put data in; it proposes each change with its evidence,
-changes nothing until you decide, and writes a report in which every claim cites what it rests
-on.
+changes nothing until you decide, and writes a page in which every claim links to the file that
+backs it.
 
-**This version is for setting up only.** The folder is here and imports, but none of its
-analysis runs yet. After the self-check below, there is nothing more to run in this version:
-leave the other names the folder lists until a later version says they work. Later versions
-fill them in, and this page then walks you through a first analysis.
+This page sets the folder up on your work computer, then walks you through a first look at
+made-up data the folder makes for you, from the data as it left a database to a page of
+findings you can read and check. **Follow the steps in order, as written.** Each step gives its
+goal, the action to take, what you get, and when it is done, with the step to go to next.
+
+Three kinds of step meet on this page. This page's own steps are headed Step 1 to Step 23.
+Each run's notebook has steps of its own, which this page calls "the notebook's step 3", and
+"the notebook's step 3 cell" is the code cell under its step 3. And a run prints the steps of
+its **Workflow**, the ordered list of steps it follows to one end goal, as it works through
+them, such as `Step 3 of 7`.
 
 ## What this download holds
 
 - `eda_helper/`: the **Toolbox**, the one folder of Python you paste onto the work computer and
   import. Paste it whole; it is never installed.
-- `eda_helper/guide.html`: the **Statistics guide**'s page, which a later version fills in to
-  explain each test, transform and model, for a reader at Six Sigma Green Belt level. In this
-  version it holds no entries yet.
+- `eda_helper/guide.html`: the **Statistics guide**, one page that opens in a browser with no
+  network and explains each test, transform and model the Toolbox runs, for a reader at Six
+  Sigma Green Belt level, saying more the further an idea lies past that level.
+- `copilot/`: the **Copilot files**, instruction files you load into Microsoft Copilot on the
+  work computer so it can help you run the Toolbox. Start with `copilot/00-start-here.md`.
 - `CHANGES.md`: what changed in each version, newest first.
 - `LICENSE`: the license, MIT No Attribution.
 - `requirements.txt`: the libraries the Toolbox needs beyond Python's standard library, each at
   the oldest version it is tested on.
 
-The **Copilot files**, instruction files you load into Microsoft Copilot so it can help you run
-the Toolbox, are not in this version: a later version adds them in `copilot/`.
-
 ## Setting it up on the work computer
 
-1. **Paste the folder.** Goal: the Toolbox sits where your notebooks can import it. Action: copy
-   `eda_helper/` whole into the folder your notebooks run in. Check: that folder now holds
-   `eda_helper/version.txt`, whose first line names the same version as the top of this page;
-   then go to step 2.
-   - If the version differs, you pasted another version's folder: delete it, and paste the
-     one from this download.
-2. **Import it first.** Goal: Python finds the folder, and sets up how numpy uses memory before
-   anything else loads it. Action: start a new notebook in that folder, and make this its first
-   cell: `import eda_helper as eh`. Check: the cell finishes with no error and no warning; then
-   go to step 3.
-   - If Python says there is no module named `eda_helper`, the notebook runs in another folder:
-     open a notebook from the folder that holds `eda_helper/`, and run the cell again.
-   - If it warns that numpy was already imported, something loaded numpy first: restart the
-     kernel, and run `import eda_helper as eh` as the first cell.
-3. **Check the five libraries.** Goal: the libraries the Toolbox imports are new enough. Action:
-   in the same notebook, run this cell:
+### Step 1. Paste the folder
 
-   ```python
-   import numpy, pandas, scipy, sklearn, statsmodels
-   for library in (numpy, pandas, scipy, statsmodels, sklearn):
-       print(library.__name__, library.__version__)
-   ```
+Goal: the Toolbox sits in a folder of your own on the work computer.
 
-   Check: each version it prints against the line for that library in `requirements.txt`
-   (scikit-learn prints as `sklearn`); then go to the self-check. Only these five count: the
-   other lines of `requirements.txt` are what they need in turn, which pip keeps in step.
-   - If a version is the same as `requirements.txt` gives, or newer, that library is ready.
-   - If a version is older, or the import fails, ask whoever looks after the workspace for
-     that version or newer: the Toolbox is tested at the version `requirements.txt` gives and
-     at the newest release, and not below.
+Action: make a folder for this work, called `<work folder>` on this page, and copy
+`eda_helper/` whole into it.
+
+You get: `<work folder>/eda_helper/`, with `eda_helper/version.txt` among its files.
+
+Done when the first line of `eda_helper/version.txt` names the same version as the top of this
+page; go to step 2.
+
+- If the version differs, you pasted another version's folder: delete it, and paste the one
+  from this download.
+
+### Step 2. Start your own notebook beside it
+
+Goal: a notebook of your own, in the folder that holds `eda_helper/`, that imports the Toolbox
+before anything else.
+
+Action: in Jupyter, start a new notebook in `<work folder>`, save it as `first-steps.ipynb`,
+and make this its first cell. Run it with Shift+Enter.
+
+```python
+# In first-steps.ipynb
+import eda_helper as eh
+```
+
+You get: nothing printed. The import sets how many threads numpy starts, which keeps its memory
+low, so it comes before numpy, pandas or any other library.
+
+Done when the cell finishes with no error and no warning; go to step 3.
+
+- If Python says there is no module named `eda_helper`, the notebook runs in another folder:
+  start it from `<work folder>`, the folder that holds `eda_helper/`, and run the cell again.
+- If it warns that numpy was already imported, something loaded numpy first: restart the
+  kernel, and run `import eda_helper as eh` as the first cell.
+
+### Step 3. Check the five libraries
+
+Goal: the libraries the Toolbox imports are new enough.
+
+Action: in `first-steps.ipynb`, run this cell.
+
+```python
+# In first-steps.ipynb
+import numpy, pandas, scipy, sklearn, statsmodels
+print("numpy", numpy.__version__)
+print("pandas", pandas.__version__)
+print("scipy", scipy.__version__)
+print("statsmodels", statsmodels.__version__)
+print("scikit-learn", sklearn.__version__)
+```
+
+You get: five lines, each a library and its version.
+
+Done when you have checked each version against the line for that library in
+`requirements.txt`; go to step 4. Only these five count: the other lines of
+`requirements.txt` name libraries these five need in turn, which pip installs with them.
+
+- If a version is the same as `requirements.txt` gives, or newer, that library is ready.
+- If a version is older, or the import fails, ask whoever looks after the work computer for that
+  version or newer: the Toolbox is tested at the version `requirements.txt` gives and at the
+  newest release, and not below.
+
+## How the folders sit
+
+- Your own notebooks, such as `first-steps.ipynb`, sit in `<work folder>`, beside
+  `eda_helper/`.
+- Each **Study**, the folder for one business problem, sits in `<work folder>` too. A Study
+  holds its data and a folder for each run you make in it.
+- Each run's own notebook sits in its run's folder, two folders below `<work folder>`, and
+  finds the Toolbox two folders up. That is why each Study sits beside `eda_helper/`.
+
+Once you have followed this page, `<work folder>` holds:
+
+```text
+<work folder>/
+    eda_helper/                     the Toolbox, pasted whole (step 1)
+    first-steps.ipynb               your own notebook (step 2)
+    practice/                       the example Study (step 4)
+        raw/                        orders.zip, staffing-1.csv, staffing-2.csv
+        cleaning/                   cleaning_template.py
+        dashboard.html              the page that edits a run (step 15)
+        overview.html               every run in the Study, and what each read
+        run-prepare-orders-1/       the prepare run (steps 5 to 13)
+        clean-orders-1/             the data it wrote, typed and cleaned (step 11)
+        run-explore-order-value-1/  the explore run (steps 14 to 21)
+```
+
+## A first Study: the example
+
+### Step 4. Make the example Study
+
+Goal: a Study of made-up data to learn on, beside `eda_helper/`.
+
+Action: in `first-steps.ipynb`, run this cell.
+
+```python
+# In first-steps.ipynb
+study = eh.example_study("practice")
+```
+
+You get: the folder `practice/`, beside `eda_helper/`, holding:
+
+- `raw/`: the example's **Raw data**, data as it leaves a database, every value a string, in
+  CSV files or zips of them. `orders.zip` holds about 50,000 orders over 2024 and 2025 from
+  six sites, one row per order, with the columns `order_id`, `order_date`, `billing_date`,
+  `site`, `channel`, `priority`, `supplier`, `items`, `distance_km`, `travel_minutes`,
+  `fuel_cost`, `order_value`, `late` and `currency`. `staffing-1.csv` and `staffing-2.csv`
+  hold each site's staff per day.
+- `cleaning/`: `cleaning_template.py`, the template for a **Cleaning script**, a short Python
+  file you write only when your own Raw data needs a fix the Toolbox can't offer, such as its
+  own mark for a missing value.
+- `dashboard.html`, the **Dashboard**: a page you open in a browser to edit what a run reads
+  and does (step 15). It runs nothing itself.
+- `overview.html`: a page listing every run of the Study and what each read.
+
+Nothing in it is real. It is made to show what the Toolbox finds: a skewed money column,
+missing values, dates that read either way round, columns that say nearly the same thing, and
+a site where something the data doesn't hold makes order values vary more.
+
+Done when `practice/raw/` holds `orders.zip`, `staffing-1.csv` and `staffing-2.csv`; go to
+step 5.
+
+- If it refuses because `practice` isn't empty or is a Study already, a `practice/` folder is
+  there from before: give `eh.example_study` another name, such as `"practice-2"`, and write
+  that name wherever this page writes `practice`.
+
+## prepare: from Raw data to typed columns
+
+There are four Workflows: prepare, explore, effects and periods. prepare reads Raw data and,
+column by column, makes a **Proposal**: a change the Toolbox offers, with the evidence for it,
+such as a column's type or a column to drop. Your **Decision** is your answer to it: accept it,
+change it to another value, or reject it, with your reason. **Nothing changes your data until a
+Decision accepts or changes a Proposal.** Once each has a Decision, prepare writes a
+**Clean dataset**: the typed, cleaned data, with the record of every Decision that made it.
+Every other Workflow reads one.
+
+### Step 5. Start a prepare run
+
+Goal: a run of the prepare Workflow, with its own folder in the Study.
+
+Action: in `first-steps.ipynb`, run this cell. `"orders"` is a name of your own for the run.
+
+```python
+# In first-steps.ipynb
+run = study.new_run("prepare", "orders")
+```
+
+You get: `Started the run run-prepare-orders-1`, and the folder
+`practice/run-prepare-orders-1/`, holding:
+
+- `run.json`, the run's **Run file**: the one file that holds everything about the run, from
+  the data it reads to your Decisions;
+- `run-prepare-orders-1.ipynb`, its **Workflow notebook**: the Jupyter notebook you run it
+  from, whose text says, step by step, what to write and which cell to run.
+
+Done when the folder holds both; go to step 6.
+
+- If you run the cell again, it starts a second run, `run-prepare-orders-2`, beside the first,
+  which stays as it was: carry on with the first, and leave the second unused.
+- If you come back another day, open the run by its folder's name,
+  `study.open_run("run-prepare-orders-1")`, which prints how far it got. Its Workflow notebook
+  does the same in its step 2 cell.
+
+### Step 6. Name the Raw data in the Run file
+
+Goal: the Run file names the Raw data the run reads, and its column of dates.
+
+The **Split** is the three parts a Clean dataset is divided into before any model is fitted:
+the Training part, which models are fitted on; the Validation part, which they are judged on;
+and the Confirmation part, opened once, at the end, to confirm. It is never drawn at plain
+random: with a date column, it keeps whole weeks together, so a model is never judged on the
+days beside those it was fitted on.
+
+Action: open `practice/run-prepare-orders-1/run.json` in a text editor. Write these values in
+place of the ones there, leave every other key as it is, and save the file.
+
+```json
+{
+  "inputs": {"raw_data_sources": ["orders.zip"]},
+  "split": {"date_column": "order_date", "seed": 2024}
+}
+```
+
+- `inputs.raw_data_sources` names each Raw data source in the Study's `raw/` folder.
+- `split.date_column` names the column of dates the Split keeps in time order.
+- `split.seed` fixes the Split's draw, so your numbers match this page. With your own data,
+  leave it `null`: the Toolbox then picks a seed, and records it.
+
+You get: `run.json` saved with these values. Nothing runs yet.
+
+Done when `run.json` is saved; go to step 7.
+
+- If your own Raw data comes as two files with the same columns, name both, and prepare stacks
+  them into one Clean dataset: `["orders-2024.csv", "orders-2025.csv"]`.
+- If you would rather edit in the Dashboard, step 15 shows how; prepare needs only these three
+  values, so a text editor is quicker here.
+
+### Step 7. Open the run from its Workflow notebook
+
+Goal: the Workflow notebook opens its run, and says how far the run got.
+
+Action: in Jupyter, open `practice/run-prepare-orders-1/run-prepare-orders-1.ipynb`. Its text
+cells come first: the words it uses, the Workflow's steps, and the notebook's own steps,
+headed Step 1, Step 2 and so on. The notebook's step 1 is what you did in this page's step 6.
+Run the notebook's step 2 cell, which reads:
+
+```python
+# In run-prepare-orders-1.ipynb, its step 2 cell
+import sys
+
+# The folder that holds the Toolbox, eda_helper/, and this Study: two folders up.
+# The Study is then opened by its name, from that folder.
+sys.path.insert(0, "../..")
+import eda_helper as eh
+
+study = eh.open_study("../../practice")
+run = study.open_run("run-prepare-orders-1")
+# run.apply_edit("run.edit.json")
+```
+
+Jupyter runs the cell in the run's folder. Its `sys.path.insert(0, "../..")` line tells Python
+to look for the Toolbox two folders up from there: in `<work folder>`, where `eda_helper/`
+sits. It doesn't move the notebook: `eh.open_study("../../practice")` then opens the Study by
+its path from the run's folder, two folders up and into `practice`.
+
+You get: `Opened the run run-prepare-orders-1.`, then the run's 7 steps, none done yet.
+
+Done when it prints that; go to step 8.
+
+- If Python says there is no module named `eda_helper`, the Study isn't in the folder that
+  holds `eda_helper/`: move the Study's folder into `<work folder>`, or write the path of the
+  folder that holds `eda_helper/` in place of `"../.."`, and run the cell again.
+
+### Step 8. Run the Workflow to its first stop
+
+Goal: prepare reads the Raw data and makes its first Proposals.
+
+Action: run the notebook's step 3 cell.
+
+```python
+# In run-prepare-orders-1.ipynb, its step 3 cell
+run.go()
+```
+
+You get: each of the Workflow's steps as it starts, from `Step 1 of 7`, then
+`Step 3 of 7: Propose each column's type`, then `the run waits here for your Decision` and 15
+Proposals. Each shows its id, such as `type:order_date`, the change it proposes, and its
+evidence: how many values read as that type, and which didn't. The notebook's list of the
+Workflow's steps marks with ◆ each step that waits like this, until every Proposal it makes
+has a Decision.
+
+Done when it prints `the run waits here for your Decision`; read the Proposals, then go to
+step 9.
+
+- If the cell stops with `Refused` and a message, the message says what to change: change it in
+  `run.json` (step 6), run the notebook's step 2 cell, then run this cell again.
+
+### Step 9. Accept the Proposals that need no reason
+
+Goal: a first pass: each Proposal that carries no warning is accepted at once.
+
+Action: run the notebook's step 4 cell.
+
+```python
+# In run-prepare-orders-1.ipynb, its step 4 cell
+run.accept_all()
+```
+
+You get: `Proposals accepted in bulk: 14`, each marked so in the Run file, and under
+`Left for you` one Proposal, `type:billing_date`. It carries a warning, so its Decision needs
+your reason: every billing date reads both day first and month first, such as 01/02/2024, and
+only you can know which is right. The warning ends with the two changes to choose from:
+`{"type": "date", "format": "%d/%m/%Y"}` for day first, or
+`{"type": "date", "format": "%m/%d/%Y"}` for month first.
+
+Done when it prints that; go to step 10.
+
+- If it lists nothing under `Left for you`, go to step 11.
+- If you would rather decide each Proposal yourself, skip this cell and decide each as step 10
+  does.
+
+### Step 10. Change a Proposal by hand
+
+Goal: `billing_date` is read day first, with your reason kept in the Run file and shown on the
+run's page of findings.
+
+Action: the notebook's step 5 cell reads
+`run.decide("<proposal id>", "<answer>", reason="<why, in your own words>")`. Write the
+Proposal's id in place of `<proposal id>` and your reason in place of
+`<why, in your own words>`, inside their quotes. Write your answer in place of `"<answer>"`,
+its quotes included: `"accept"`, `"reject"`, or, as here, the value to use instead of the one
+proposed, the day-first change the warning gives. Then run the cell.
+
+```python
+# In run-prepare-orders-1.ipynb, its step 5 cell, filled in
+run.decide("type:billing_date", {"type": "date", "format": "%d/%m/%Y"}, reason="Billing is on the first of each month, so 01/02/2024 is 1 February.")
+```
+
+Two more examples of a Decision, which this run doesn't need:
+
+- `run.decide("drop:currency", "reject", reason="Kept to show the one currency.")` rejects a
+  Proposal: the column is kept as it was.
+- `run.decide("type:priority", ["Low", "Medium", "High", "Urgent"], reason="Urgent is the highest level.")`
+  changes an ordered column's levels.
+
+You get: `Decided type:billing_date: change.` and `No Proposal waits for a Decision now`.
+
+Done when it prints that; go to step 11.
+
+- If it says a Proposal still waits, decide it the same way, by its id, and run the cell again.
+- If the cell stops with `Refused`, the message says what to write instead: a Proposal that
+  carries a warning needs a reason.
+
+### Step 11. Run the Workflow to its end
+
+Goal: prepare's other steps run, and it writes the Clean dataset.
+
+Action: run the notebook's step 3 cell again. Each time it stops, run the notebook's step 4
+cell, then the step 3 cell again, until the step 3 cell prints that the run is done.
+
+```python
+# In run-prepare-orders-1.ipynb, its step 3 cell, run again at each stop after its step 4 cell
+run.go()
+```
+
+You get: three more stops, each answered by the notebook's step 4 cell. A step done before
+isn't run again: it is read back from its **Checkpoint**, what a step saves of its work so
+that a run carries on after the last step it finished. The stops are:
+
+- `Step 4 of 7`: which values mean missing, a "was missing" column beside each column with
+  gaps, `currency` to drop since it never changes, and `order_id` as the **Unit key**. A
+  **Unit** is one thing the data follows, here an order; its Unit key is the identifier that
+  names the same Unit in every dataset that tracks it.
+- `Step 5 of 7`: transforms, each a new column beside its raw one, such as `distance_km_log`,
+  the log of a skewed column, and `order_date_day_of_week`.
+- `Step 6 of 7`: the Split, which states how many rows each part holds.
+
+Then `Wrote the Clean dataset clean-orders-1` and `The run is done`, with the path of the run's
+page of findings.
+
+Done when the notebook's step 3 cell prints `The run is done`; go to step 12.
+
+- If the notebook's step 4 cell lists a Proposal under `Left for you`, decide it as step 10
+  does, then run the notebook's step 3 cell again.
+
+### Step 12. Write the Clean dataset as a CSV file
+
+Goal: the Clean dataset as one CSV file, for a tool outside the Toolbox.
+
+Action: the notebook's step 6 cell reads
+`eh.to_csv("../<clean dataset>", "<clean dataset>.csv")`. Write the Clean dataset's name,
+`clean-orders-1`, in place of both `<clean dataset>`s, keeping the `../` and the `.csv`, and
+run it.
+
+```python
+# In run-prepare-orders-1.ipynb, its step 6 cell, filled in
+eh.to_csv("../clean-orders-1", "clean-orders-1.csv")
+```
+
+You get: `clean-orders-1.csv` in the run's folder.
+
+Done when the file is there; go to step 13.
+
+- If you need no CSV file, go to step 13: later runs read the Clean dataset's own folder,
+  `practice/clean-orders-1/`, and never the CSV file.
+- If the cell stops with `Refused` because the file exists already, write another file name as
+  its second argument.
+
+### Step 13. Read what prepare wrote
+
+Goal: you know what prepare read, what it changed, and what each change rests on.
+
+Action: open `practice/run-prepare-orders-1/report.html` in a browser. It is the run's
+**Report**: the page a run writes once it is done, in which every claim cites an **Artifact**,
+a file the run wrote that holds one result: a table, a graph or a test's result. A claim's
+**Citation** is its link to that Artifact, a chip with the Artifact's id, such as
+`table:types-form`: point at it to preview the Artifact, and click it to open the file.
+
+You get: a page in these parts:
+
+- "Summary": what the run read and decided, and any Proposal still open.
+- "The Raw data": each source's rows, as read.
+- "Each column": one card per column, with its proposed and decided type, its missing values,
+  the values that didn't read, and its Proposals. Cards needing your eye come first.
+- The **Types form** ("The Types form"): a short table with one row per column, its type and
+  a few example values, made to paste into Copilot in place of rows of data.
+- "The transforms" and "The Split": each transform proposed, and the Split's parts and checks.
+- Each column's **Lineage**: every step that made it from its Raw data column, each with its
+  reason, the Artifact that is its evidence, and the Decision that accepted it.
+- What the run read, dropped and decided; its run times and memory; the **Test ledger**
+  ("Test ledger"), the list of every test the run made, shown or not; and, for each method it
+  used, its entry from the Statistics guide.
+
+Beside `report.html`, `packet/` is the run's **Data packet**: the folder of every Artifact the
+Report cites, and the data behind each graph. An id names its file: `table:types-form` is
+`packet/table/types-form.csv`, which opens in Excel. The Report computes nothing the Data
+packet doesn't hold, so anything it shows can be taken out and used elsewhere.
+
+Done when you have read each part; go to step 14.
+
+- If a Citation opens nothing, `report.html` has been moved away from `packet/`: keep the two
+  together in the run's folder.
+- If a card says a Proposal is still open, decide it as step 10 does, then run the notebook's
+  step 3 cell.
+
+## explore: what goes with order value
+
+explore reads a Clean dataset and studies each **Target**, a column a run explains or predicts,
+on its own, against the **Predictor**s offered for it, each a column offered to explain it. It
+writes what relates to each Target, and where its models predict worse than elsewhere.
+
+### Step 14. Start an explore run
+
+Goal: a run of the explore Workflow, with its own folder in the Study.
+
+Action: in `first-steps.ipynb`, run this cell.
+
+```python
+# In first-steps.ipynb
+run = study.new_run("explore", "order-value")
+```
+
+You get: `practice/run-explore-order-value-1/`, holding its `run.json` and its Workflow
+notebook, `run-explore-order-value-1.ipynb`.
+
+Done when the folder holds both; go to step 15.
+
+- If Python says `study` isn't defined, the notebook's kernel restarted since step 4: run
+  `study = eh.open_study("practice")` after `import eda_helper as eh`, then this cell again.
+
+### Step 15. Write the run's question in the Dashboard
+
+Goal: the Run file names the Clean dataset the run reads, and the question it answers.
+
+The run's **Objective** is the question it answers, with its Targets, the Predictors offered
+for each, and any **Declared hypothesis**: a claim about a Target written into the Objective
+before the run sees its results. Only a Declared hypothesis can be a primary finding;
+everything else the run finds is exploratory. A **Grouping column** is a category column each
+of whose values makes one **Segment**, a group of Units analysed apart from the rest: here
+`site`, so each site's orders are one Segment. A column may be both: `site` is a Grouping
+column and is offered as a Predictor too.
+
+Action: open `practice/dashboard.html`, the Dashboard, in a browser. Under "Open a Run file",
+choose `practice/run-explore-order-value-1/run.json`. Then fill in its panels:
+
+- "Objective": in "The question", write the question below. Click "Add a Target"; write
+  `order_value` in "Target", and in "Predictors offered" the seven Predictors below, one per
+  line. Click "Add a hypothesis"; write `order_value` in "Target", `priority` in "Predictors it
+  names", and the claim below in "Claim".
+- "Inputs": in "Clean datasets", write `clean-orders-1`.
+- "Columns": in "Grouping columns", write `site`.
+
+Once saved and applied, the Run file holds these values:
+
+```json
+{
+  "objective": {
+    "question": "What goes with order value, and where do models miss?",
+    "targets": [{"target": "order_value", "predictors": ["site", "channel", "priority", "items", "distance_km", "travel_minutes", "fuel_cost"], "notes": ""}],
+    "hypotheses": [{"target": "order_value", "predictors": ["priority"], "claim": "Orders of higher priority are worth more.", "notes": ""}]
+  },
+  "inputs": {"clean_datasets": ["clean-orders-1"]},
+  "columns": {"grouping_columns": ["site"]}
+}
+```
+
+Then click "Save run.edit.json". Your browser saves `run.edit.json` in its downloads folder:
+move it into `practice/run-explore-order-value-1/`.
+
+You get: `run.edit.json` in the run's folder, beside `run.json`, which is still as it was.
+
+Done when `run.edit.json` is in the run's folder; go to step 16.
+
+- If the browser saved it as `run.edit (1).json`, an earlier one was in downloads: rename it
+  `run.edit.json` as you move it.
+- If you would rather use a text editor, write the same values into `run.json` as step 6 does,
+  and in step 16 run the notebook's step 2 cell as it is written.
+
+### Step 16. Apply the edit
+
+Goal: the Run file holds the edit you saved from the Dashboard.
+
+Action: in Jupyter, open `practice/run-explore-order-value-1/run-explore-order-value-1.ipynb`.
+In the notebook's step 2 cell, delete the `# ` at the start of the last line, then run the cell.
+
+```python
+# In run-explore-order-value-1.ipynb, its step 2 cell, with the # deleted from its last line
+import sys
+
+# The folder that holds the Toolbox, eda_helper/, and this Study: two folders up.
+# The Study is then opened by its name, from that folder.
+sys.path.insert(0, "../..")
+import eda_helper as eh
+
+study = eh.open_study("../../practice")
+run = study.open_run("run-explore-order-value-1")
+run.apply_edit("run.edit.json")
+```
+
+You get: `run.edit.json changes the Run file so:`, each change section by section, then
+`Applied.` The Run file as it was is kept in the run's `history/` folder.
+
+Done when it prints `Applied.`; put the `# ` back at the start of the last line, so the same
+edit isn't applied twice, and go to step 17.
+
+- If it says `run.json` has changed since the Dashboard opened it, open `run.json` in the
+  Dashboard again, redo the edit, save and move it, and run the cell again.
+- If it prints `run.edit.json changes nothing in the Run file`, the edit is applied already:
+  put the `# ` back, and go to step 17.
+
+### Step 17. Run explore to its first stop
+
+Goal: explore says what it will make, for your Decision, before any of it runs.
+
+Action: run the notebook's step 3 cell.
+
+```python
+# In run-explore-order-value-1.ipynb, its step 3 cell
+run.go()
+```
+
+You get: one Proposal, `run-plan`, the run's **Run plan**: the list of what the run will make,
+by Target, Grouping column and **Period** (a span of time whose Predictors are distributed
+differently from the spans beside it, which the periods Workflow finds), with the checks on
+each column's role. It comes after `Step 1 of 8: Propose the Run plan`, and here it ends
+`Every check passed.`
+
+Done when it prints `the run waits here for your Decision`; go to step 18.
+
+- If the Run plan warns about a column, such as a category with one level over 95% of its rows,
+  accept it with your reason as step 10 does, or change the Run file and run the notebook's step
+  2 cell.
+- If it refuses a column's role, such as an identifier as a Grouping column, change the Run
+  file (step 15), run the notebook's step 2 cell, then this cell again.
+
+### Step 18. Accept the Run plan
+
+Goal: the Run plan has its Decision, so the rest of explore can run.
+
+Action: run the notebook's step 4 cell.
+
+```python
+# In run-explore-order-value-1.ipynb, its step 4 cell
+run.accept_all()
+```
+
+You get: `Proposals accepted in bulk: 1`.
+
+Done when it prints that; go to step 19.
+
+- If it lists the Run plan under `Left for you`, it carries a warning: accept it with your
+  reason as step 10 does.
+
+### Step 19. Run explore to its end
+
+Goal: explore tests, models and searches the Clean dataset for the Target.
+
+Action: run the notebook's step 3 cell again; each time it stops, run the notebook's step 4
+cell, then the step 3 cell again, until it prints that the run is done. On this example it takes
+several minutes, longer on a smaller computer; it prints each step and each Target as it goes.
+
+```python
+# In run-explore-order-value-1.ipynb, its step 3 cell, run again at each stop after its step 4 cell
+run.go()
+```
+
+You get: the Workflow's steps 2 to 8 for `order_value`, and one stop, at
+`Step 5 of 8: Measure how much the Predictors overlap`. There `distance_km`, `travel_minutes`
+and `fuel_cost` say nearly the same thing, so it proposes to drop `distance_km` and
+`fuel_cost` and keep `travel_minutes`, by their variance inflation factor (VIF): the number of
+times the overlap multiplies the variance of each one's estimated effect. The notebook's step 4
+cell accepts it. Then `The run is done`.
+
+Done when the notebook's step 3 cell prints `The run is done`; go to step 20.
+
+- If the notebook's step 4 cell lists a Proposal under `Left for you`, decide it as step 10
+  does, then run the notebook's step 3 cell again.
+
+### Step 20. Read explore's Report
+
+Goal: you know what relates to order value, how sure each finding is, and where the models miss.
+
+Action: open `practice/run-explore-order-value-1/report.html` in a browser, and read it from
+the top.
+
+You get: a page in these parts:
+
+- "Summary": the Objective, and how many claims answer it. A claim marked Primary answers the
+  Objective or a Declared hypothesis; one marked Exploratory is anything else the run found,
+  to confirm in a later run. A greyed claim is one whose tests' assumptions don't hold here: it
+  is kept, and says why beside it. The Summary also lists the Proposals still open: here
+  three, one model each (step 21).
+- "The Run plan", as you accepted it.
+- One section for `order_value`, its parts listed at its top: what explore read, each
+  Predictor's distribution shown whole, "Predictors ranked by effect size" (each effect in
+  order value's own units first, then standardized, each with its 95% interval and n),
+  associations, "Collinearity and pruning", "Models" (how far each model misses on the
+  Validation part, against a baseline), "Segments" (where the models miss more), then each
+  **Lead** ("Leads"): a Segment where every model misses by more than it does overall, and
+  "The Confirmation part" (the chosen models scored once on the part held back).
+- Each Predictor's Lineage, what the run read, dropped and decided, its run times, the
+  "Test ledger", and each method's Statistics guide entry.
+
+Read "Leads" closely. The Report words each Lead as a pointer to something the data may not
+measure, to follow up outside the Toolbox, never as a broken model, and says which of its
+checks it could not make. Several Leads here name the site `harbour`, where the example hides
+something no column holds. The Data packet holds them all in
+`packet/table/leads-order_value.csv`, each with its 90th-percentile miss there and overall.
+
+Done when you have read each part; go to step 21.
+
+- If a method's name is new to you, follow its link to its entry in the Statistics guide.
+- If a number puzzles you, open its Citation: the Artifact holds the number with its n.
+
+### Step 21. Read the Proposals still open
+
+Goal: you know why three Proposals are still open, and when to answer such a Proposal.
+
+Action: in the Report's "Models" part, read the three Proposals the Summary lists,
+`model:order_value:gamma`, `model:order_value:log_ols` and
+`model:order_value:robust_regression`. Each proposes a model beside the straight-line model,
+OLS, because a check on how OLS misses failed, and its evidence says which check.
+
+You get: the reason each model is proposed. These Proposals come from the Workflow's step 6,
+which doesn't wait for a Decision, so the run went on to step 8 and scored its chosen models
+on the Confirmation part without them.
+
+Done when you have read each one; go to step 22.
+
+- If you answer one now, with `run.decide` or `run.accept_all()`, the next `run.go()` runs
+  steps 6 to 8 again and opens the Confirmation part a second time. The Report then says so,
+  and its Confirmation scores are no longer a fair check, since they follow a choice made after
+  seeing the first scores. In this tutorial, leave them open.
+- If you want such a model in a later run, name it in that run's `suite.add`, such as
+  `["gamma"]`, before its first `run.go()`.
+
+## After the tutorial
+
+### Step 22. Find the Statistics guide
+
+Goal: you can open the page that explains each method a Report uses.
+
+Action: in `first-steps.ipynb`, run this cell, then open the file it names in a browser.
+
+```python
+# In first-steps.ipynb
+eh.guide()
+```
+
+You get: the path of `eda_helper/guide.html`. Each entry says what the method is, when the
+Toolbox runs or proposes it, what it assumes and how the Toolbox checks, how to read its effect
+size, and what it can't tell you, with a worked example.
+
+Done when the guide is open; go to step 23.
+
+- If you want one entry, open it from a Report: each method a Report uses links its entry.
+
+### Step 23. Start a Study of your own
+
+Goal: a Study for your own business problem, beside `eda_helper/`.
+
+Action: in `first-steps.ipynb`, run this cell, with a short name of your own for the Study.
+
+```python
+# In first-steps.ipynb
+study = eh.new_study("q3-review")
+```
+
+You get: `q3-review/`, beside `practice/`, with an empty `q3-review/raw/` folder, and its own
+`cleaning/` folder and Dashboard.
+
+Done when the folder is there; copy your Raw data files into `q3-review/raw/`, then follow
+steps 5 to 21 with your own names. Go to the self-check.
+
+- If a column needs a fix no Proposal offers, such as its own mark for a missing value, write a
+  Cleaning script from `q3-review/cleaning/cleaning_template.py`: its text says how to write
+  and name one, and to name it in the Run file's `cleaning_scripts`.
+- If you want help writing a Run file, a Cleaning script or a Decision, load
+  `copilot/00-start-here.md` into a new Copilot chat: it says which other Copilot file to load
+  for each task.
+
+## The other two Workflows, in brief
+
+Each starts as steps 14 to 16 do, with `study.new_run`, and its Workflow notebook's text says
+what to write in its Run file.
+
+- **periods** finds Periods, as a seasonal business with changing staffing would show them. It
+  reads a dated Clean dataset, named in `inputs.clean_datasets`, along the date column in
+  `columns.period_columns`, such as `["order_date"]`. It tests each Period it finds against
+  shuffled weeks or on a held-out year, and once you accept its Period column it writes a
+  **Derived set**, a versioned set of columns a run made from a Clean dataset, row for row,
+  which later runs read beside it. Start one with `study.new_run("periods", "busy-weeks")`.
+- **effects** reads a **Causal graph**: a drawing of which business quantities you believe
+  affect which, each quantity a **Node**, with the Clean datasets attached to the Nodes they
+  measure. It estimates how much each Node, such as staff on shift, changes the Target measured
+  at the graph's last Node, and states every estimate as true only "if the drawn graph is
+  right". On the example: run prepare on `staffing-1.csv` and `staffing-2.csv`, named together
+  in `inputs.raw_data_sources`, which writes `clean-staffing-1`; draw the graph in the
+  Dashboard's Causal graph panel, Nodes left to right in time order, each with its Clean
+  dataset; your browser saves `causal-graph-1.json` in its downloads folder, which you move
+  into the Study's folder, `practice/`; then name it in the effects run's
+  `inputs.causal_graphs`. Start one with `study.new_run("effects", "staffing")`.
 
 ## Self-check
 
-- `eda_helper/version.txt`'s first line names the same version as the top of this page.
-- `import eda_helper as eh`, as a notebook's first cell, finishes with no error and no warning.
+- The first line of `eda_helper/version.txt` names the same version as the top of this page.
+- `import eda_helper as eh`, as the first cell of `first-steps.ipynb`, finishes with no error
+  and no warning.
 - numpy, pandas, scipy, statsmodels and scikit-learn each print the version `requirements.txt`
   gives for it, or a newer one.
+- `<work folder>` holds `eda_helper/`, `first-steps.ipynb` and `practice/` side by side.
+- `practice/clean-orders-1/` is there, and the notebook's step 3 cell of each run last printed
+  `The run is done`.
+- In prepare's `run.json`, each Proposal in `proposals` has a Decision in `decisions`, and the
+  Decision on `type:billing_date` holds your reason. In explore's, each has one but the three
+  model Proposals step 21 leaves open.
+- Each run's `report.html` opens in a browser, and a Citation in it opens its file in the run's
+  `packet/`.
+- The notebook's step 2 cell of the explore run's Workflow notebook has the `# ` back at the
+  start of its last line.
