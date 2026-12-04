@@ -202,3 +202,5 @@ figure ids are `page.figure`'s; "odds ratio of which outcome" is the caller's la
 - CONTEXT.md lists "subgroup" and "cluster" to avoid, yet `suite_control_charts` uses
   "subgroup" as the control charts' word and `segments` names a Segment kind "cluster"; these
   graphs follow the code. A line in the glossary for each (or new words) would settle it.
+
+- Cleanup sweep, commit 0280d7a: `_units_text` and the row count call `wording.count_of`; the frame helpers and `left_out_sentence` are read by their public names; the chart data tables use `page.data_table`.

@@ -165,3 +165,5 @@ suite's, to four places, and 1.0000 here is the lognormal data's own).
 - **Statistics guide:** Freedman–Diaconis bins, Tukey's whiskers, the hexbin and the Q–Q plot are
   graph methods with no entry; this ticket's Files list none. If "every method has an entry"
   reaches graphs, ticket 25 or 53 owns them (ticket 18 already asked for a Q–Q entry).
+
+- Cleanup sweep, commit 0280d7a: its `_rows_text` now calls `wording.count_of` (the rows sentence too), and the frame helpers `charts_findings` imported are public (`coordinate_text` is now `px`, `text_mark`, `line_mark`, `cut_text`, `Frame`, `x_of`, `y_of`, `x_axis`, `y_axis`, `x_grid`, `nice_range`, `row_label`, `label_width`, `svg_start`, `left_out_sentence`); `_data_table_of` is `page.data_table`.

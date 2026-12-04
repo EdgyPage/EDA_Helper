@@ -155,3 +155,7 @@ Methods appendix. Each Report's test calls `report_checks.problems_in_report`.
 - **44:** Lineage evidence from the prepare run's own packet shows as plain id text, since
   only this run's Artifacts are linked.
 - **54:** holds G9's 5 MB budget for the example Study; the shell only warns over 10 MiB.
+
+## Comments
+
+- Cleanup sweep, commit 0280d7a: \`segments._plural\`, \`units._counted\`, \`run_plan._counted\` and \`charts_findings._units_text\` call \`wording.count_of\`; \`page.data_table\` replaces \`report.table_html\` and the charts' data table (Report tables now show six significant figures, as the graphs' do, and a hyphen minus); \`page.py\` lost \`content-visibility\` (and the Report's override) and holds \`.facts\` and \`.level\`; \`artifacts.packet_path_of\` replaced \`report.packet_files_of\`; \`guide.html\` was rebuilt.

@@ -180,3 +180,5 @@ Left:
 - `effect_sizes.omega_squared` gives a negative estimate with a "0 to 0" interval when the
   levels' means barely differ (seen here: -0.0066). Ticket 11's owner should clip it at 0 or
   widen the interval to hold it; this ticket couldn't edit that file.
+
+- Cleanup sweep, commit 0280d7a: `effect_sizes.omega_squared` clips its estimate at 0 (docstring, guide entry and a test say so); `is_small_or_skewed` and `skew_of` are public. The 0 to 0 interval is unchanged: it comes from the noncentral F, and an estimate of 0 sits inside it.

@@ -225,3 +225,5 @@ and the Run file's words, and no message says "piece".
 **Full suite:** at the commit, the only failures are in other tickets' work in progress:
 `segments.py` and `test_segments.py` (28), `test_charts_distributions.py` (23),
 `test_guide.py` (25) and `test_read.py` (02).
+
+- Cleanup sweep, commit 0280d7a: `run_plan._counted` and `units._counted` are gone: both call `wording.count_of` (`units` now writes thousands with commas); `run_plan.counted_caption` is public and `dashboard.html` rebuilt.

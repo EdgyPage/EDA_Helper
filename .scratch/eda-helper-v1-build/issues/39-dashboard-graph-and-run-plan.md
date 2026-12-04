@@ -153,3 +153,5 @@ console errors.
     the Dashboard should read the Types form's CSV instead, name its headers and the page can
     read it the same way.
   - **14 / 31:** "Period set" (run_plan's Period-column refusal) isn't in CONTEXT.md.
+
+- Cleanup sweep, commit 0280d7a: `run_plan._counted_caption` is `run_plan.counted_caption`; `dashboard.py` reads it by that name and `dashboard.html` was rebuilt.
