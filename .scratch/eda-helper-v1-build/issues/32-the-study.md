@@ -179,3 +179,8 @@ Left: the template `new_study` copies is ticket 33's stub, read there.
 
 **Full suite:** at the commit, `tests/repo/test_standard.py` fails only on ticket 31's
 `run_plan.py` and `test_run_plan.py` (line length), in progress in this checkout.
+
+- **From build 48 (notebooks, `9235781`):**
+  `open_study` could resolve its folder, so `open_study("..")` names
+  the Study in the overview and refusals; the notebook could then open `".."` and the Study
+  be renamed.

@@ -33,3 +33,10 @@ comment (README from a template; MIT No Attribution); the v1 map's ported rules.
   holds that they call only public names.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The README is what a user sees:
   the beginner reader reads it (v1-30 Q124).
+
+## Comments
+
+- **From build 48 (notebooks, `9235781`):**
+  say the Study sits beside `eda_helper/` (or the notebook's
+  `sys.path` line names where it is), and walk the Workflow notebook's steps, moving
+  `run.edit.json` from downloads into the run's folder.

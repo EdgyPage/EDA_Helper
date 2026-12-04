@@ -144,3 +144,9 @@ Answered and left:
 Left: prepare step 4 still holds several jobs in one title. Splitting it would add a step,
 which ticket 01 fixed. Stop 2's question of why the Run plan comes before the Clean dataset
 is read: the Run plan is first by v1-31 Q130 and reads the Clean dataset's profile itself.
+
+- **From build 48 (notebooks, `9235781`):**
+  effects' step titles "Fit one model per Node for how it affects the
+  Target in total" and "Check each graph against the data" read as causal and confirming
+  claims in the notebook, outside "If the drawn graph is right"; prepare's "without
+  looking at any Target" puzzles a reader whose prepare Run file names none.

@@ -153,3 +153,8 @@ Copilot files themselves are 50's and 51's, whose beginner reader reads them.
   extracted to compare. Until then `export-check <folder>` and `export-record` run it by hand.
   The user may also want `.eval-local/` in the top `.gitignore` (the folder ignores itself
   today), and the map's Decisions line for 49.
+
+- **From build 48 (notebooks, `9235781`):**
+  the notebooks' first cell holds `import sys` and
+  `sys.path.insert(0, "../..")`, which `notebook_code_problems` refuses; a task asking
+  Copilot for a whole notebook must expect it or leave the first cell out.

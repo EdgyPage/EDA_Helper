@@ -62,6 +62,13 @@ by the user unless it says so.
   verdict on whether each estimate held up there? And should an estimate for a Node with no
   drawn path to the Target be worded as a check of the graph rather than as an effect?
 
+- **The notebooks' first cell** (build 48, `9235781`): each Workflow notebook starts with
+  `import sys; sys.path.insert(0, "../..")`, the only code beyond the eleven public names,
+  because Jupyter runs a notebook in its run's folder, two below where `eda_helper/` sits beside
+  the Study. Keep it, or drop it and have the README put `eda_helper/` where Python finds it
+  from any folder? Two readings to confirm with it: the `apply_edit` line is written commented
+  out, and a notebook opens its Study by name, so a Study can be moved but not renamed.
+
 ## Open issues
 
 - **Report-drawn graphs have no Data packet files** (build 47): graphs a Report builder draws
@@ -403,5 +410,10 @@ by the user unless it says so.
 - **Effects' Report** (build 47, `84de1ae`): about 500 KB on the example Study; estimates in
   Segments and the Confirmation part sit under one heading per graph, and a graph the data
   contradict says so above its estimates.
+- **The Workflow notebooks** (build 48, `9235781`): `new_run` writes
+  `<run folder>/<run folder>.ipynb` from `workflows.py`; its cells open the Study and the run,
+  then `go`, `accept_all`, `decide`, and `to_csv` for prepare. The offline policy refuses `exec`,
+  so the test reads each cell with `ast` and makes the same calls directly. Three step titles the
+  beginner reader stopped on went to ticket 09's hand-ons.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).
