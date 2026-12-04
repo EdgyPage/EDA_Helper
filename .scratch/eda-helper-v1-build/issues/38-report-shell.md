@@ -169,3 +169,9 @@ Methods appendix. Each Report's test calls `report_checks.problems_in_report`.
   - The Lineage table's "Predictor" heading covers `part` and `split_left_out`.
   - `links_of` needs the Clean dataset's columns before the links exist, so the Report reads
     the profile once on its own.
+
+- **From build 47 (effects Report, `84de1ae`):**
+  `proposal_html` writes "for  (change:" when `columns` is empty;
+  "4 Proposals still open, waiting for its Decision" (grammar, and it counts Proposals no step
+  waits on); the Primary/Exploratory sentence should say no hypothesis was declared; the
+  Summary's claims don't name their graph.

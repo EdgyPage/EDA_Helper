@@ -174,3 +174,8 @@ Spec axis, kept:
   - Use the per-Unit wording when the exposure's own Node is keyed (#5).
   - Add units to the claim, and simplify the sensitivity sentences (#6, #9).
   - `_held_within` (43) has no test in `test_effects_models.py`; add one there.
+
+- **From build 47 (effects Report, `84de1ae`):**
+  a day-clustered model of a keyed exposure is worded "Units passing
+  on days" (`is_keyless=day_column is not None`); "−0.0 percentage points"; flip
+  `SENSITIVITY_FORMULAS_CHECKED` with its test, since 53 checked both formulas.

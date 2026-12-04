@@ -58,7 +58,16 @@ by the user unless it says so.
   a copy of the Run file beside each Derived set (an edit to `run.py`), so a Derived set says
   which Run made it?
 
+- **Effects' Report, two questions** (build 47, `84de1ae`): should the Confirmation part give a
+  verdict on whether each estimate held up there? And should an estimate for a Node with no
+  drawn path to the Target be worded as a check of the graph rather than as an effect?
+
 ## Open issues
+
+- **Report-drawn graphs have no Data packet files** (build 47): graphs a Report builder draws
+  itself (`graph:<version>`, `graph:effects-<Target>`, `graph:proposed-<version>`) name files
+  the runner never writes, since it writes only step Artifacts. To fix once 45 and 46 commit:
+  the runner writes every Artifact a Report cites (the end-to-end ticket, 54, checks it).
 
 - **Library floor below some methods** (v1-04). At the floor, scipy lacks Welch's ANOVA and
   Games–Howell (1.16), Fisher's exact test beyond 2×2 (1.15) and Anderson–Darling p-values
@@ -391,5 +400,8 @@ by the user unless it says so.
   in entries were wrong and were fixed. Three leftovers went to cleanup sweep 2: setting
   `SENSITIVITY_FORMULAS_CHECKED` to True, `leads.md` as a Method, and two Report sentences that
   said more than their checks.
+- **Effects' Report** (build 47, `84de1ae`): about 500 KB on the example Study; estimates in
+  Segments and the Confirmation part sit under one heading per graph, and a graph the data
+  contradict says so above its estimates.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

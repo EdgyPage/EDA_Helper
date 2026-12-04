@@ -234,3 +234,8 @@ and the Run file's words, and no message says "piece".
 - **From build 42 (periods steps, `95910ab`):**
   write a copy of the Run file beside each Derived set it writes, as it
   does for a Clean dataset, so the Study overview traces it (build 32).
+
+- **From build 47 (effects Report, `84de1ae`):**
+  Report-drawn Charts (`graph:<version>`, `graph:effects-<Target>`,
+  `graph:proposed-<version>`) name Data packet files the runner never writes, since it writes
+  only step Artifacts.

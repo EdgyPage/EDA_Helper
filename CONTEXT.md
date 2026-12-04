@@ -179,6 +179,21 @@ _Avoid_: reference, source
 The appendix of a Report listing every test the run made, whether its result is shown or not.
 _Avoid_: log, audit trail
 
+**Model library**:
+Every model the Toolbox can fit, each with the Targets it fits, when it runs and what it costs.
+A Run file chooses from it which models a run fits.
+_Avoid_: model zoo, catalogue, model list
+
+**Analyst note**:
+Text a person writes beside a part of a Report, shown as theirs and never cited as evidence.
+_Avoid_: comment, annotation, commentary
+
+**Run summary**:
+The record of how long each step of a run took, when it started and ended, the memory it used
+and the work it did, beside each method's stated cost. It holds nothing that identifies the
+computer.
+_Avoid_: performance log, timings, benchmark
+
 ### What ships
 
 **Toolbox**:

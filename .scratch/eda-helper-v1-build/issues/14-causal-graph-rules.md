@@ -158,3 +158,8 @@ Spec axis, beyond the ticket, kept:
 
 - **From build 43 (effects steps, `94a0a35`):**
   fix "part of the how items affects" and "site also measures 'orders'".
+
+- **From build 47 (effects Report, `84de1ae`):**
+  `graph.py`'s note "could hide part of the how items affects the
+  Target" drops "the"; the Calendar Node Proposal's "would count" should be "could count";
+  graph-1's precision set (items, site for staff) has no note saying why, as graph-3's has.

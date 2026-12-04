@@ -186,3 +186,8 @@ It is read under the true graph and under a wrong graph that leaves out staffing
 - Should the Confirmation part be called "a fair check" when a keyless Node's days are shared
   with Training and Validation? Its Units are new; its days are not.
 - Should the search's strong-chain normal-score fix (whiteboard 15) be applied?
+
+- **From build 47 (effects Report, `84de1ae`):**
+  each claim's text should name its graph; reached the end's rows and
+  claims cite `table:node-effects-<first Target>`; the Confirmation part gives no verdict;
+  "None of the 1 pair of Nodes".

@@ -197,3 +197,7 @@ and small synthetic data in `tests/toolbox/test_steps_prepare.py`.
     - the power-transforms caption;
     - the seed printed with separators;
     - "standard_inside".
+
+- **From build 47 (effects Report, `84de1ae`):**
+  once `artifacts.id_name_of` is committed, 47 should import it in
+  place of `steps_effects._id_name_of`.

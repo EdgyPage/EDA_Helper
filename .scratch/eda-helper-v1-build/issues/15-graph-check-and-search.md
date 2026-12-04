@@ -170,3 +170,9 @@ Done, 2026-12-03, with `tdd` (the tests first, red on the missing functions, the
 - **From build 43 (effects steps, `94a0a35`):**
   the search sentence says "partial correlation r" while
   `graph_checks` says "strength". Use one name.
+
+- **From build 47 (effects Report, `84de1ae`):**
+  the not-supported sentence calls the strength "correlation r"
+  and gives no part; "as the drawn graph says" after a strength below threshold overclaims;
+  the search's and Calendar Proposals' `artifact_ids` are empty and their change keys are
+  "cause"/"effect" (47 shows them as "a → b" citing the step's evidence).

@@ -63,3 +63,8 @@ modest size); v1-29 Q117; the v1 map's standing preferences (memory first; check
 - **From build 42 (periods steps, `95910ab`):**
   periods on the example with site as Grouping column takes
   about 4 minutes, most in the Leads' segment tables (Unit-resampled intervals for six models).
+
+- **From build 47 (effects Report, `84de1ae`):**
+  rebuild `guide.html` (total-effect-model, e-value, robustness-value
+  missing; the test builds the page afresh); the OLS, Logit and Benjamini-Hochberg entries'
+  "When" cover only explore.

@@ -152,3 +152,6 @@ reading.
 - **From build 43 (effects steps, `94a0a35`):**
   the search sentence says "partial correlation r" while
   `graph_checks` says "strength". Use one name.
+
+- **From build 47 (effects Report, `84de1ae`):**
+  "It leaves 1 pair of Nodes unjoined, and for none of them" reads oddly.
