@@ -5,11 +5,9 @@ A Cleaning script defines `clean(chunk)`, which takes one chunk of one Raw data 
 strings and returns it cleaned, as strings. These tests read the shared synthetic Raw data
 (`tests/toolbox/synthetic.py`), written into a Study's `raw/` folder as CSV files.
 
-Reading a script's `clean` from its file (`cleaning.clean_function_of`) waits on the user's OK
-for its offline-policy entry (see the ticket's Comments), so most tests here give each script's
-`clean` as a function of this file, through `functions_as_scripts`, and the script's file holds
-only text to hash. The tests that read a script from its file are marked to fail until the
-entry is approved, and fail the suite once they pass, so the mark is taken off.
+Most tests here give each script's `clean` as a function of this file, through
+`functions_as_scripts`, and the script's file holds only text to hash; the tests at the end
+read real scripts from their files, through `cleaning.clean_function_of`.
 """
 
 from __future__ import annotations
@@ -36,10 +34,6 @@ TEMPLATE = Path(cleaning_template.__file__)
 # The synthetic Raw data's 2,193 rows, written 500 rows to a file: five chunks.
 ROWS = 2193
 ROWS_PER_FILE = 500
-WAITS_FOR_THE_LOADER = pytest.mark.xfail(
-    raises=NotImplementedError, strict=True,
-    reason="reading a Cleaning script from its file waits on the user's OK for the offline "
-           "policy's entry (build ticket 33's Comments)")
 
 
 # --- Helpers ----------------------------------------------------------------------------------
@@ -415,11 +409,10 @@ def test_each_example_in_the_template_is_a_clean_function() -> None:
 def write_template_filled_with(example: str, script_file: Path) -> None:
     """Write the template into `script_file` with its `clean` replaced by `example`."""
     template = TEMPLATE.read_text(encoding="utf-8")
-    before_clean = template[:template.index("def clean(")]
+    before_clean = template[:template.rindex("def clean(")]
     script_file.write_text(before_clean + example, encoding="utf-8")
 
 
-@WAITS_FOR_THE_LOADER
 def test_the_template_filled_with_each_example_runs(tmp_path: Path) -> None:
     raw = tmp_path / "raw"
     raw.mkdir()
@@ -440,7 +433,6 @@ def test_the_template_filled_with_each_example_runs(tmp_path: Path) -> None:
         assert changed_something
 
 
-@WAITS_FOR_THE_LOADER
 def test_a_script_that_doesn_t_parse_is_refused_with_its_line(tmp_path: Path) -> None:
     script_file = tmp_path / "orders-1.py"
     script_file.write_text("import pandas as pd\n\ndef clean(chunk)\n    return chunk\n",
@@ -450,7 +442,6 @@ def test_a_script_that_doesn_t_parse_is_refused_with_its_line(tmp_path: Path) ->
         cleaning.clean_function_of(script_file)
 
 
-@WAITS_FOR_THE_LOADER
 def test_a_script_with_no_clean_function_is_refused(tmp_path: Path) -> None:
     script_file = tmp_path / "orders-1.py"
     script_file.write_text("import pandas as pd\n\ndef tidy(chunk):\n    return chunk\n",
@@ -458,3 +449,23 @@ def test_a_script_with_no_clean_function_is_refused(tmp_path: Path) -> None:
     with pytest.raises(Refused, match=r"^The Cleaning script orders-1\.py defines no function "
                                       r"`clean`"):
         cleaning.clean_function_of(script_file)
+
+
+def test_a_script_that_fails_as_it_is_read_is_refused_with_its_line(tmp_path: Path) -> None:
+    script_file = tmp_path / "orders-1.py"
+    script_file.write_text("import pandas as pd\n\nLIMIT = int('ten')\n", encoding="utf-8")
+    with pytest.raises(Refused, match=r"^The Cleaning script orders-1\.py failed at line 3 "
+                                      r"\(\"LIMIT = int\('ten'\)\"\) as it was read"):
+        cleaning.clean_function_of(script_file)
+
+
+def test_a_script_read_from_its_file_that_fails_names_its_line(tmp_path: Path) -> None:
+    sources, cleaning_folder = study_with_orders(tmp_path)
+    (cleaning_folder / "orders-1.py").write_text(
+        "import pandas as pd\n\n\ndef clean(chunk: pd.DataFrame) -> pd.DataFrame:\n"
+        '    chunk["price"] = chunk["cost"]\n    return chunk\n', encoding="utf-8")
+    with pytest.raises(Refused, match=r'^The Cleaning script orders-1\.py failed at line 5 '
+                                      r'\("chunk\["price"\] = chunk\["cost"\]"\) on the chunk '
+                                      r"of orders whose index runs from 0 to 499: KeyError"):
+        cleaning.cleaning_script_records(sources, cleaning_folder, ["orders-1.py"])
+

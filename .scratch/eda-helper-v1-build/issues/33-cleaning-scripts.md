@@ -1,7 +1,7 @@
 # Cleaning scripts
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 02, 06
 
 Gap G2 (the Cleaning script's contract) must be answered before this ticket starts.
@@ -40,7 +40,9 @@ scoring run a script on synthetic Raw data); the standards' instruction rules.
 
 - **From the build's lead:** the text hash (Run file 05, fingerprint 07, Cleaning script hash here) is still three SHA-256 lines with no row. By R5, if this ticket is the one that meets it a second time, add one function and its row in a follow-up note for the lead (this ticket can't edit `docs/agents/standards.md`).
 
-**Waiting on the user: running a script needs two `ALLOWED` entries** (2026-12-04). Running a
+**Resolved: the user approved importlib, not compile and exec** (2026-12-04), and two `ALLOWED` entries for `importlib.util.spec_from_file_location` and `module_from_spec` in `clean_function_of`, committed with the loader. The first request follows, as asked:
+
+**Was waiting on the user: running a script needs two `ALLOWED` entries** (2026-12-04). Running a
 Cleaning script the person wrote is dynamic code. `tools/offline_policy.py` refuses `compile`
 and `exec` in the Toolbox; `runpy` and `importlib.util` are refused the same way, and there is no
 way to run a user's file without one of them. Not worked around: `cleaning.clean_function_of`
@@ -153,9 +155,8 @@ stop 13's "Lineage" is kept and now used; Example 3's silent misses (`12 KG`) ar
 
 ## Answer
 
-Built, 2026-12-04, with `tdd` (each test seen red against the stub, the memory test red before
-`gc.collect()`); **one part waits on the user's OK** for the two `ALLOWED` entries above, so
-the ticket stays open.
+Done, 2026-12-04, with `tdd` (each test seen red against the stub, the memory test red before
+`gc.collect()`, the loader's tests red as strict xfails until it was written).
 
 - **`eda_helper/cleaning.py`.** `cleaning_script_records(sources, cleaning_folder,
   script_names)` runs each script over every chunk of its source once and returns its
@@ -167,13 +168,20 @@ the ticket stays open.
   DataFrame of strings with one name per column and each kept row's index. A script's name is
   matched to its source without `.csv` or `.zip`; a bad name, a missing file, a source the run
   doesn't read, a name matching two sources, two scripts for one source, and other columns for
-  a later chunk are refused before or as they come. `clean_function_of` waits on the entries.
+  a later chunk are refused before or as they come. `clean_function_of` loads a script with
+  `importlib.util.spec_from_file_location` and `module_from_spec`, then `exec_module`, as a
+  module of its own never put in `sys.modules`, under the two `ALLOWED` entries the user
+  approved (importlib, not compile and exec); it refuses a script that doesn't parse (its line
+  and the line's text), one that fails as it is read (its line), and one with no callable
+  `clean`. Loading writes Python's usual `__pycache__/` beside the scripts in `cleaning/`.
 - **`eda_helper/cleaning_template.py`**, to the instruction rules: the words it uses, the
   contract, four steps (goal, action, done when), if/then rules, the output contract, three
   examples (a source's own missing marker, test rows dropped, one column split in two), and a
   self-check; `clean` as shipped returns its chunk unchanged.
-- **Shown by** `tests/toolbox/test_cleaning.py`, 28 tests on the synthetic Raw data: 25 pass
-  and 3 are `xfail(strict)` until the entries land (the template filled with each example runs
-  from its file; a script that doesn't parse; one with no `clean`).
+- **Shown by** `tests/toolbox/test_cleaning.py`, 30 tests on the synthetic Raw data, all
+  passing: each Done-when line has its test, and "the template, filled with an example, runs"
+  writes the template with each of its three examples as `clean` into `cleaning/`, runs it from
+  its file on a synthetic `shipments.csv`, and checks its record; a script read from its file
+  that fails is refused at its line, with the line's text.
 
 - **From the build's lead:** `read.raw_chunks` now closes its reader at once (`contextlib.closing`), and the `LETS_READ_PY_REPORT_ITS_CLOSING` marks are gone; both proposed rows are in the recurring-task table. The two `ALLOWED` entries are put to the user; this ticket stays open until they answer.

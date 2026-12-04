@@ -21,6 +21,7 @@ the step before anything is written, so nothing a failing script touched is kept
 from __future__ import annotations
 
 import gc
+import importlib.util
 import linecache
 import traceback
 from collections.abc import Callable, Iterator
@@ -118,13 +119,33 @@ def clean_function_of(script_file: Path) -> Callable[[pd.DataFrame], pd.DataFram
     refused, with the script's name and line, if it can't be read as Python, fails as it is
     read, or defines no `clean`.
 
-    Not written yet: running a script the person wrote on the work computer is code the offline
-    policy can't read first, which it refuses without an `ALLOWED` entry, and that entry waits
-    on the user's OK (build ticket 33's Comments).
+    The script is loaded as a module of its own, named for its file and never put in
+    `sys.modules`, so two scripts, or one script edited between runs, never meet.
     """
-    raise NotImplementedError(f"This version of the Toolbox can't run Cleaning scripts yet. "
-                              f"Take {script_file.name} out of the Run file's "
-                              f"cleaning_scripts to run prepare without it.")
+    module_name = f"cleaning_script_{script_file.stem.replace('-', '_')}"
+    spec = importlib.util.spec_from_file_location(module_name, script_file)
+    module = importlib.util.module_from_spec(spec)
+    linecache.checkcache(str(script_file))
+    try:
+        spec.loader.exec_module(module)
+    except SyntaxError as error:
+        line_text = linecache.getline(str(script_file), error.lineno).strip()
+        refuse(f"The Cleaning script {script_file.name} can't be read as Python at line "
+               f'{error.lineno} ("{line_text}"): {error.msg}. Fix that line in the '
+               f"Study's cleaning/ folder, then run run.go() again.")
+    except Exception as error:
+        line = _line_in_script(error, script_file)
+        line_text = linecache.getline(str(script_file), line).strip()
+        refuse(f"The Cleaning script {script_file.name} failed at line {line} "
+               f'("{line_text}") as it was read, before clean ran: {type(error).__name__}: '
+               f"{error}. Fix that line in the Study's cleaning/ folder, then run run.go() "
+               f"again.")
+    clean = getattr(module, "clean", None)
+    if not callable(clean):
+        refuse(f"The Cleaning script {script_file.name} defines no function `clean`. Write "
+               f"it as the template does, def clean(chunk: pd.DataFrame) -> pd.DataFrame, "
+               f"ending with return chunk.")
+    return clean
 
 
 # --- Naming scripts and their sources ------------------------------------------------------
@@ -237,6 +258,7 @@ def _refuse_failed_script(script_file: Path, source: str, chunk: pd.DataFrame,
     at_line = ""
     line = _line_in_script(error, script_file)
     if line is not None:
+        linecache.checkcache(str(script_file))
         line_text = linecache.getline(str(script_file), line).strip()
         at_line = f' at line {line} ("{line_text}")'
     refuse(f"The Cleaning script {script_file.name} failed{at_line} on "

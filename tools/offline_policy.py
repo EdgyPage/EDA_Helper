@@ -273,6 +273,15 @@ ALLOWED: tuple[Allowed, ...] = (
             "imports subprocess, to run git on this repo"),
     Allowed("tools/claude_usage.py", "git", "process", "subprocess.run",
             "runs git log on this repo's dev branch, read-only; it never fetches or pushes"),
+    # Approved by the user, 2026-12-04 (build ticket 33): importlib, not compile and exec.
+    Allowed("eda_helper/cleaning.py", "clean_function_of", "dynamic code",
+            "importlib.util.spec_from_file_location",
+            "finds the person's own Cleaning script, a file in their Study's cleaning/ folder "
+            "named in the Run file, to load its clean function"),
+    Allowed("eda_helper/cleaning.py", "clean_function_of", "dynamic code",
+            "importlib.util.module_from_spec",
+            "makes a module for that Cleaning script, never put in sys.modules, which "
+            "exec_module then runs"),
 )
 
 
