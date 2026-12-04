@@ -1,6 +1,777 @@
 """A Causal graph in pure Python: its Nodes and edges, `causal-graph-<n>.json` read and
-written, cycles refused, d-separation, the backdoor check, each Node's adjustment set, and
-the independences a graph implies.
+written, loops refused, d-separation, the backdoor check, each exposure's adjustment set, the
+independences a graph implies, a Calendar Node proposed, and Nodes matched across graphs by
+name.
 
-Written by build ticket 14 (Causal graph rules); until then a stub.
+**A Causal graph** is the person's drawing of which business quantities cause which. Each
+Node is one business quantity, with the Clean datasets attached to it, the columns of each
+that measure it and each dataset's Unit key, if it has one. The Nodes are listed in time order,
+left to right as the Dashboard draws them, and the last holds the Target, so no edge leaves it;
+other edges aren't held to the list's order, since where a dataset's times run against an edge
+the Report warns, never refuses.
+An edge (cause, effect) says the cause affects the effect. A Node for a cause that can't be
+measured, such as market conditions, is drawn with no dataset. A Node also lists its
+`exposures`, the columns whose effect on the Target an effects run estimates, one at a time,
+and the columns `recorded_before_exposure`, its columns known to be recorded before any of
+its exposures.
+
+**The file.** A Causal graph is the Study's `causal-graph-<n>.json`, never changed once
+written: a change is saved as the next version. It is JSON, indented by two spaces, in a fixed
+key order: `nodes` (each `name`, `can_be_measured`, `datasets` (each `dataset`, by its
+version name, `columns` and `unit_key`, null for none), `exposures`,
+`recorded_before_exposure`, `notes`), `edges` (each `cause` and `effect`, by Node name) and
+`notes`. A loop, a Node named twice, an edge drawn twice or to a Node not drawn, an edge
+leaving the last Node, or a Node's column it doesn't hold is refused as read and as written.
+
+**What it answers**, each by Node name:
+
+- whether two lists of Nodes are d-separated given a third: whether the graph says the first
+  carry no information about the second once the third are known (Lauritzen et al. 1990,
+  through the moral graph of their ancestors);
+- whether a list of Nodes passes Pearl's backdoor check for an exposure's Node: holding them
+  fixed takes out every other route by which the exposure's Node and the Target are linked,
+  and none of them is caused by the exposure's Node (Pearl 2009, Def. 3.3.1);
+- each exposure's adjustment set, the Nodes whose columns its effect model holds fixed:
+  Henckel, Perkovic and Maathuis's (2022) O-set, the most precise set the graph allows,
+  cross-checked by a minimal set pruned from it one Node at a time. Columns from the
+  exposure's own Node are left out, unless marked as recorded before the exposure, since the
+  graph doesn't say which came first. Where the O-set needs a Node that can't be measured, the
+  measured Nodes that can stand in for it are used; where none can, the result says the
+  effect can't be estimated and why;
+- the independences the graph implies, for the graph check (ticket 15) to test against the
+  data: one for each pair of Nodes with no edge between them, given both Nodes' causes (their
+  parents) (Shipley 2000's basis set);
+- a Calendar Node, proposed and never added, when a Node has no Unit key and joins each Unit
+  by day, since trend, time of year and weekday move such a Node and the Target together;
+- each Node across a list of graphs, matched by name: graphs are compared side by side, never
+  composed into one.
+
+Decided in v1 tickets 19 (Q60), 21 (Q39, Accept B, Q68, Q79), 22 and 23 (Q46).
 """
+
+from __future__ import annotations
+
+import itertools
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .records import Proposal
+from .refusals import refuse
+
+# A Causal graph's version name, such as "causal-graph-2", whose file is causal-graph-2.json.
+VERSION_PATTERN = re.compile(r"causal-graph-[1-9][0-9]*")
+# The keys of the graph's file, of each Node, each attached dataset and each edge, in order.
+GRAPH_KEYS = ("nodes", "edges", "notes")
+NODE_KEYS = ("name", "can_be_measured", "datasets", "exposures", "recorded_before_exposure",
+             "notes")
+DATASET_KEYS = ("dataset", "columns", "unit_key")
+EDGE_KEYS = ("cause", "effect")
+# The Node a Calendar Node proposal names, and what it measures (research v1-22, section 7).
+CALENDAR = "Calendar"
+# The fix every refusal of a file of the wrong shape ends with.
+AGAIN = "Save the graph again from the Dashboard, as the next version."
+CALENDAR_MEASURES = ("trend", "time of year", "weekday")
+
+
+@dataclass(kw_only=True)
+class AttachedDataset:
+    """A Clean dataset attached to a Node: its version name, such as "clean-orders-3", the
+    columns of it that measure the Node, and its Unit key column, None where it has none."""
+
+    dataset: str
+    columns: list[str]
+    unit_key: str | None = None
+
+
+@dataclass(kw_only=True)
+class Node:
+    """One business quantity in a Causal graph. A Node that can't be measured has no dataset.
+    `exposures` are the columns whose effect on the Target is estimated, one at a time;
+    `recorded_before_exposure` are the Node's columns known to be recorded before them."""
+
+    name: str
+    can_be_measured: bool = True
+    datasets: list[AttachedDataset] = field(default_factory=list)
+    exposures: list[str] = field(default_factory=list)
+    recorded_before_exposure: list[str] = field(default_factory=list)
+    notes: str = ""
+
+
+@dataclass(kw_only=True)
+class CausalGraph:
+    """A Causal graph: its version name, its Nodes in time order (the last holding the
+    Target), and its edges, each a (cause, effect) pair of Node names."""
+
+    version: str
+    nodes: list[Node]
+    edges: list[tuple[str, str]]
+    notes: str = ""
+
+
+@dataclass(kw_only=True)
+class AdjustmentSet:
+    """What an exposure's effect model holds fixed, read from the graph.
+
+    `nodes` is the O-set (or the measured Nodes standing in for it) and `minimal_nodes` the
+    minimal set pruned from it, each in the graph's order; `columns` and `minimal_columns` are
+    their columns, followed by the exposure's own Node's columns marked as recorded before it.
+    `same_node_columns_left_out` are the exposure's Node's other columns, left out.
+    `reaches_target` is False where the graph draws no path from the exposure's Node to the
+    Target's. `why_not_estimable` is None, or the plain sentences saying why the effect can't
+    be estimated, and then every list is empty. `notes` are plain sentences a Report shows.
+    """
+
+    exposure_node: str
+    exposure_column: str
+    target_node: str
+    nodes: list[str]
+    minimal_nodes: list[str]
+    columns: list[str]
+    minimal_columns: list[str]
+    same_node_columns_left_out: list[str]
+    reaches_target: bool
+    why_not_estimable: str | None
+    notes: list[str] = field(default_factory=list)
+
+
+@dataclass(kw_only=True)
+class ImpliedIndependence:
+    """One independence a graph implies: two Nodes with no edge between them carry no
+    information about each other once `given_nodes`, both Nodes' parents, are known.
+    `why_not_testable` is None, or says which of them can't be measured."""
+
+    first_node: str
+    second_node: str
+    given_nodes: list[str]
+    why_not_testable: str | None
+
+
+# --- Nodes ---------------------------------------------------------------------------------
+
+def node_named(graph: CausalGraph, name: str) -> Node:
+    """The Node of `graph` named `name`; refuses where the graph draws none."""
+    for node in graph.nodes:
+        if node.name == name:
+            return node
+    names = ", ".join(f'"{node.name}"' for node in graph.nodes)
+    refuse(f'{graph.version} has no Node named "{name}". Its Nodes are {names}.')
+
+
+def node_names_of(graph: CausalGraph) -> list[str]:
+    """The names of the graph's Nodes, in its order."""
+    return [node.name for node in graph.nodes]
+
+
+def columns_of(node: Node) -> list[str]:
+    """Every column attached to `node`, each once, in the order its datasets list them."""
+    found = []
+    for dataset in node.datasets:
+        for column in dataset.columns:
+            if column not in found:
+                found.append(column)
+    return found
+
+
+def nodes_matched_by_name(graphs: list[CausalGraph]) -> dict[str, list[str]]:
+    """Each Node name drawn in any of `graphs`, in the order first drawn, with the version of
+    each graph that draws it. Graphs are matched by name and compared, never composed."""
+    matched: dict[str, list[str]] = {}
+    for drawn in graphs:
+        for node in drawn.nodes:
+            matched.setdefault(node.name, []).append(drawn.version)
+    return matched
+
+
+# --- The check -----------------------------------------------------------------------------
+
+def check_causal_graph(graph: CausalGraph) -> None:
+    """Refuse a graph that can't be drawn: a version not named causal-graph-<n>, no Node, a
+    Node named twice, an edge to a Node not drawn or leaving the last Node, a last Node that
+    can't be measured, a Node's columns out of step with it, or a loop."""
+    _check_version(graph.version)
+    if not graph.nodes:
+        refuse(f"{graph.version} has no Node. A Causal graph needs at least one, the last "
+               "holding the Target.")
+    names = node_names_of(graph)
+    for name in names:
+        if names.count(name) > 1:
+            refuse(f'{graph.version} draws the Node "{name}" twice. Each Node is drawn once; '
+                   "rename one, or join them into one Node.")
+    _check_edges(graph, names)
+    target = graph.nodes[-1]
+    if not target.can_be_measured:
+        refuse(f'"{target.name}", the last Node of {graph.version}, holds the Target, so it '
+               "must be measured: attach the Clean dataset that holds the Target to it.")
+    for node in graph.nodes:
+        _check_node(graph.version, node)
+    loop = _loop_in(graph)
+    if loop:
+        refuse(f"{graph.version} has a loop: {' → '.join(loop)}. A Causal graph's edges follow "
+               "time, so no Node can cause itself, even through others. Remove one of these "
+               "edges.")
+
+
+def _check_edges(graph: CausalGraph, names: list[str]) -> None:
+    """Refuse an edge to or from a Node not drawn, one drawn twice, or one out of the last
+    Node."""
+    for cause, effect in graph.edges:
+        if graph.edges.count((cause, effect)) > 1:
+            refuse(f'{graph.version} draws the edge from "{cause}" to "{effect}" twice. Each '
+                   "edge is drawn once: remove one.")
+        for end in (cause, effect):
+            if end not in names:
+                refuse(f'{graph.version} has an edge from "{cause}" to "{effect}", but no Node '
+                       f'named "{end}". Draw the Node, or remove the edge.')
+        if cause == names[-1]:
+            refuse(f'{graph.version} has an edge from "{cause}", its last Node, to "{effect}". '
+                   "The last Node holds the Target, and nothing drawn comes after it: remove "
+                   "the edge, or move the Target's Node to the end.")
+
+
+def _check_version(version: str) -> None:
+    """Refuse a version name not of the form causal-graph-<n>."""
+    if not VERSION_PATTERN.fullmatch(version):
+        refuse(f'"{version}" isn\'t a Causal graph\'s version name. A version is named '
+               "causal-graph-<n>, such as causal-graph-2, and saved as causal-graph-2.json.")
+
+
+def _check_node(version: str, node: Node) -> None:
+    """Refuse a Node whose datasets don't fit whether it can be measured, or that lists an
+    exposure or a column recorded before it that isn't one of its columns."""
+    if not node.can_be_measured and node.datasets:
+        refuse(f'In {version}, "{node.name}" is marked as a cause that can\'t be measured, but '
+               "has datasets attached. Remove them, or mark it as measured.")
+    columns = columns_of(node)
+    if node.can_be_measured and not columns:
+        refuse(f'In {version}, "{node.name}" has no columns attached. Attach the columns of a '
+               "Clean dataset that measure it, or mark it as a cause that can't be measured.")
+    listed = [(node.exposures, "a column to estimate the effect of"),
+              (node.recorded_before_exposure, "recorded before those columns")]
+    for names, as_what in listed:
+        for column in names:
+            if column not in columns:
+                refuse(f'In {version}, "{node.name}" names "{column}" as {as_what}, but it '
+                       "isn't one of the Node's columns. Attach the dataset that holds it, or "
+                       "remove the name.")
+
+
+def _loop_in(graph: CausalGraph) -> list[str]:
+    """A loop in the graph's edges as the Nodes along it, cause first, the first Node again
+    at the end, such as ["A", "B", "A"]; empty where there is none.
+
+    Kahn's sort: Nodes with no cause left are taken away until none is. Every Node still left
+    has a cause still left, so walking from cause to cause must come back to a Node."""
+    parents = _parents_of(graph)
+    left = node_names_of(graph)
+    taken_one = True
+    while taken_one:
+        taken_one = False
+        for name in list(left):
+            if not parents[name] & set(left):
+                left.remove(name)
+                taken_one = True
+    if not left:
+        return []
+    walk = [left[0]]
+    while True:
+        cause = _first_in_order(left, parents[walk[-1]])
+        if cause in walk:
+            return [cause, *reversed(walk[walk.index(cause):])]
+        walk.append(cause)
+
+
+def _first_in_order(order: list[str], names: set[str]) -> str:
+    """The first name of `order` that is in `names`."""
+    for name in order:
+        if name in names:
+            return name
+    # Never reached: `_loop_in` asks only for a Node still left, whose causes include one.
+    raise ValueError("no name of the order is in the set")
+
+
+# --- The file ------------------------------------------------------------------------------
+
+def read_causal_graph(study_folder: Path, version: str) -> CausalGraph:
+    """Read the Study's Causal graph `version`, such as "causal-graph-2", from its file,
+    `causal-graph-2.json`; refuses a file that is missing, of the wrong shape, or holds a graph
+    `check_causal_graph` refuses."""
+    _check_version(version)
+    path = study_folder / f"{version}.json"
+    if not path.is_file():
+        refuse(f"The Study has no {version}.json, so {version} can't be read. Name a version "
+               "the Study holds, such as causal-graph-1.")
+    try:
+        values = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        refuse(f"{version}.json isn't valid JSON, so it can't be read. Save the graph again "
+               "from the Dashboard, as the next version.")
+    drawn = _graph_from_values(values, version)
+    check_causal_graph(drawn)
+    return drawn
+
+
+def write_causal_graph(graph: CausalGraph, study_folder: Path) -> None:
+    """Write `graph` into the Study as its version's file, such as `causal-graph-2.json`;
+    refuses a graph `check_causal_graph` refuses, and a version the Study already holds, since
+    a Causal graph is never changed once written."""
+    check_causal_graph(graph)
+    path = study_folder / f"{graph.version}.json"
+    try:
+        with path.open("x", encoding="utf-8") as file:
+            file.write(causal_graph_text(graph))
+    except FileExistsError:
+        refuse(f"The Study already holds {graph.version}.json, and a Causal graph is never "
+               "changed once written. Save the change as the next version.")
+
+
+def causal_graph_text(graph: CausalGraph) -> str:
+    """The text of the graph's file: JSON indented by two spaces, in the fixed key order, and
+    a newline, as JavaScript's `JSON.stringify(values, null, 2)` writes it."""
+    nodes = []
+    for node in graph.nodes:
+        datasets = [{"dataset": dataset.dataset, "columns": dataset.columns,
+                     "unit_key": dataset.unit_key} for dataset in node.datasets]
+        nodes.append({"name": node.name, "can_be_measured": node.can_be_measured,
+                      "datasets": datasets, "exposures": node.exposures,
+                      "recorded_before_exposure": node.recorded_before_exposure,
+                      "notes": node.notes})
+    edges = [{"cause": cause, "effect": effect} for cause, effect in graph.edges]
+    values = {"nodes": nodes, "edges": edges, "notes": graph.notes}
+    return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
+
+
+def _graph_from_values(values: object, version: str) -> CausalGraph:
+    """The graph a file's JSON values hold; refuses values of the wrong shape."""
+    source = f"{version}.json"
+    graph_values = _checked_object(values, GRAPH_KEYS, "The file", source)
+    nodes = [_node_from_values(each, source)
+             for each in _checked_list(graph_values["nodes"], "nodes", source)]
+    edges = []
+    for each in _checked_list(graph_values["edges"], "edges", source):
+        edge = _checked_object(each, EDGE_KEYS, "Each edge", source)
+        edges.append((_checked_text(edge["cause"], "An edge's cause", source),
+                      _checked_text(edge["effect"], "An edge's effect", source)))
+    notes = _checked_text(graph_values["notes"], "notes", source)
+    return CausalGraph(version=version, nodes=nodes, edges=edges, notes=notes)
+
+
+def _node_from_values(values: object, source: str) -> Node:
+    """The Node a file's JSON values hold; refuses values of the wrong shape."""
+    node = _checked_object(values, NODE_KEYS, "Each Node", source)
+    if not isinstance(node["can_be_measured"], bool):
+        refuse(f"{source} can't be read as a Causal graph: a Node's can_be_measured must be "
+               f"true or false. {AGAIN}")
+    datasets = []
+    for each in _checked_list(node["datasets"], "A Node's datasets", source):
+        dataset = _checked_object(each, DATASET_KEYS, "Each attached dataset", source)
+        unit_key = dataset["unit_key"]
+        if unit_key is not None:
+            unit_key = _checked_text(unit_key, "A dataset's unit_key", source)
+        datasets.append(AttachedDataset(
+            dataset=_checked_text(dataset["dataset"], "A dataset's name", source),
+            columns=_checked_texts(dataset["columns"], "A dataset's columns", source),
+            unit_key=unit_key))
+    return Node(name=_checked_text(node["name"], "A Node's name", source),
+                can_be_measured=node["can_be_measured"], datasets=datasets,
+                exposures=_checked_texts(node["exposures"], "A Node's exposures", source),
+                recorded_before_exposure=_checked_texts(
+                    node["recorded_before_exposure"], "A Node's recorded_before_exposure",
+                    source),
+                notes=_checked_text(node["notes"], "A Node's notes", source))
+
+
+def _checked_object(value: object, keys: tuple[str, ...], what: str,
+                    source: str) -> dict[str, object]:
+    """`value`, refused unless it is a JSON object holding exactly `keys`."""
+    if not isinstance(value, dict) or set(value) != set(keys):
+        refuse(f"{source} can't be read as a Causal graph: {what} must be an object holding "
+               f"exactly {', '.join(keys)}. {AGAIN}")
+    return value
+
+
+def _checked_list(value: object, what: str, source: str) -> list[object]:
+    """`value`, refused unless it is a JSON list."""
+    if not isinstance(value, list):
+        refuse(f"{source} can't be read as a Causal graph: {what} must be a list. {AGAIN}")
+    return value
+
+
+def _checked_text(value: object, what: str, source: str) -> str:
+    """`value`, refused unless it is text."""
+    if not isinstance(value, str):
+        refuse(f"{source} can't be read as a Causal graph: {what} must be text. {AGAIN}")
+    return value
+
+
+def _checked_texts(value: object, what: str, source: str) -> list[str]:
+    """`value`, refused unless it is a list of texts."""
+    values = _checked_list(value, what, source)
+    for each in values:
+        _checked_text(each, f"each of {what}", source)
+    return values
+
+
+# --- d-separation and the backdoor check ---------------------------------------------------
+
+def is_d_separated(graph: CausalGraph, first: list[str], second: list[str],
+                   given: list[str]) -> bool:
+    """Whether the graph says the Nodes `first` carry no information about the Nodes
+    `second` once the Nodes `given` are known (they are d-separated given them)."""
+    check_causal_graph(graph)
+    for name in [*first, *second, *given]:
+        node_named(graph, name)
+    return _is_separated(_parents_of(graph), set(first), set(second), set(given))
+
+
+def is_valid_adjustment(graph: CausalGraph, exposure_node: str, nodes: list[str]) -> bool:
+    """Whether holding the Nodes `nodes` fixed passes Pearl's backdoor check for an exposure
+    in `exposure_node`, against the Target's Node: no Node of them is caused by the exposure's
+    Node, and they take out every other route linking it to the Target's Node."""
+    check_causal_graph(graph)
+    _check_exposure_node(graph, exposure_node)
+    for name in nodes:
+        node_named(graph, name)
+    return _is_backdoor_set(_parents_of(graph), exposure_node, graph.nodes[-1].name, set(nodes))
+
+
+def _parents_of(graph: CausalGraph) -> dict[str, set[str]]:
+    """Each Node's parents, the Nodes with an edge into it, by Node name."""
+    parents: dict[str, set[str]] = {node.name: set() for node in graph.nodes}
+    for cause, effect in graph.edges:
+        parents[effect].add(cause)
+    return parents
+
+
+def _ancestors_of(parents: dict[str, set[str]], names: set[str]) -> set[str]:
+    """`names` and every Node with a path of edges into one of them."""
+    found = set(names)
+    stack = list(names)
+    while stack:
+        for parent in parents[stack.pop()]:
+            if parent not in found:
+                found.add(parent)
+                stack.append(parent)
+    return found
+
+
+def _descendants_of(parents: dict[str, set[str]], names: set[str]) -> set[str]:
+    """`names` and every Node with a path of edges from one of them."""
+    children: dict[str, set[str]] = {name: set() for name in parents}
+    for child, its_parents in parents.items():
+        for parent in its_parents:
+            children[parent].add(child)
+    return _ancestors_of(children, names)
+
+
+def _is_separated(parents: dict[str, set[str]], first: set[str], second: set[str],
+               given: set[str]) -> bool:
+    """Whether `first` and `second` are d-separated given `given` (Lauritzen et al. 1990):
+    they are when no line joins them, outside `given`, in the moral graph of their ancestors,
+    which links each Node to its parents and each two parents of one Node to each other."""
+    if first & second:
+        return False
+    kept = _ancestors_of(parents, first | second | given)
+    linked: dict[str, set[str]] = {name: set() for name in kept}
+    for child in kept:
+        for parent in parents[child]:
+            linked[child].add(parent)
+            linked[parent].add(child)
+        for one, other in itertools.combinations(sorted(parents[child]), 2):
+            linked[one].add(other)
+            linked[other].add(one)
+    reached = first - given
+    stack = list(reached)
+    while stack:
+        for name in linked[stack.pop()] - given:
+            if name in second:
+                return False
+            if name not in reached:
+                reached.add(name)
+                stack.append(name)
+    return True
+
+
+def _is_backdoor_set(parents: dict[str, set[str]], exposure: str, target: str,
+                     nodes: set[str]) -> bool:
+    """Whether `nodes` passes Pearl's backdoor check (2009, Def. 3.3.1): none of them is the
+    exposure's Node or caused by it, and they d-separate it from the Target's Node once the
+    edges out of the exposure's Node are taken away."""
+    if nodes & _descendants_of(parents, {exposure}):
+        return False
+    return _is_separated(_without_edges_out_of(parents, exposure), {exposure}, {target}, nodes)
+
+
+def _without_edges_out_of(parents: dict[str, set[str]], name: str) -> dict[str, set[str]]:
+    """`parents` with every edge out of the Node `name` taken away."""
+    return {child: its_parents - {name} for child, its_parents in parents.items()}
+
+
+# --- The adjustment set --------------------------------------------------------------------
+
+def adjustment_set(graph: CausalGraph, exposure_node: str,
+                   exposure_column: str) -> AdjustmentSet:
+    """The Nodes and columns an effect model for `exposure_column`, in the Node
+    `exposure_node`, holds fixed: the O-set, or the measured Nodes standing in for it, and a
+    minimal set as a cross-check; or, where a Node that can't be measured leaves no valid
+    choice, why the effect can't be estimated."""
+    check_causal_graph(graph)
+    _check_exposure_node(graph, exposure_node)
+    node = node_named(graph, exposure_node)
+    if exposure_column not in columns_of(node):
+        refuse(f'"{exposure_column}" isn\'t one of the columns attached to "{exposure_node}" '
+               f"({', '.join(columns_of(node))}), so its effect can't be estimated there.")
+    parents = _parents_of(graph)
+    order = node_names_of(graph)
+    target = order[-1]
+    measured = {each.name for each in graph.nodes if each.can_be_measured}
+    reaches_target = target in _descendants_of(parents, {exposure_node})
+    o_set = _o_set(parents, exposure_node, target)
+    stand_in = _stand_in_set(parents, exposure_node, target, measured)
+    # With no path to the Target there is no O-set, and the stand-in set is used: valid
+    # whenever any set of measured Nodes is.
+    if o_set is not None and o_set <= measured:
+        chosen = o_set
+    elif _is_backdoor_set(parents, exposure_node, target, stand_in):
+        chosen = stand_in
+    else:
+        blocking = _unmeasured_blocking(parents, exposure_node, target, measured, order)
+        return AdjustmentSet(
+            exposure_node=exposure_node, exposure_column=exposure_column, target_node=target,
+            nodes=[], minimal_nodes=[], columns=[], minimal_columns=[],
+            same_node_columns_left_out=[],
+            reaches_target=reaches_target,
+            why_not_estimable=_why_not_estimable(graph, exposure_node, exposure_column,
+                                                 blocking))
+    minimal = _pruned(parents, exposure_node, target, chosen, order)
+    same_node_kept = [column for column in node.recorded_before_exposure
+                      if column != exposure_column]
+    left_out = [column for column in columns_of(node)
+                if column not in [exposure_column, *same_node_kept]]
+    notes = _adjustment_notes(graph, exposure_node, exposure_column, left_out)
+    if o_set is None:
+        notes.append(f'The graph draws no path from "{exposure_node}" to "{target}", the '
+                     f"Target's Node, so if the graph is right, {exposure_column} has no "
+                     "effect on the Target. The run still estimates it, as a check: an "
+                     "estimate clearly away from zero suggests the graph is missing a path.")
+    elif chosen is not o_set:
+        notes.append(_stand_in_note(graph, exposure_column, o_set - measured, chosen))
+    return AdjustmentSet(
+        exposure_node=exposure_node, exposure_column=exposure_column, target_node=target,
+        nodes=_in_order(order, chosen), minimal_nodes=_in_order(order, minimal),
+        columns=_columns_of_nodes(graph, chosen) + same_node_kept,
+        minimal_columns=_columns_of_nodes(graph, minimal) + same_node_kept,
+        same_node_columns_left_out=left_out, reaches_target=reaches_target,
+        why_not_estimable=None, notes=notes)
+
+
+def _check_exposure_node(graph: CausalGraph, name: str) -> None:
+    """Refuse the Node `name` as the exposure's where it holds the Target or can't be
+    measured, since then the graph can't give an effect of its columns."""
+    node = node_named(graph, name)
+    if node is graph.nodes[-1]:
+        refuse(f'"{name}" is the last Node of {graph.version}, which holds the Target, so the '
+               "graph can't say what its own columns do to the Target. Pick the column to "
+               "estimate the effect of from a Node before it.")
+    if not node.can_be_measured:
+        refuse(f'"{name}" is a cause that can\'t be measured, so it has no column whose effect '
+               "can be estimated. Pick one from a Node with columns attached.")
+
+
+def _o_set(parents: dict[str, set[str]], exposure: str, target: str) -> set[str] | None:
+    """Henckel, Perkovic and Maathuis's (2022) O-set: the parents of the Nodes on a path from
+    the exposure's Node to the Target's, less the exposure's Node and every Node those cause;
+    None where the graph draws no such path."""
+    on_the_way = ((_descendants_of(parents, {exposure}) - {exposure})
+                  & _ancestors_of(parents, {target}))
+    if not on_the_way:
+        return None
+    found: set[str] = set()
+    for name in on_the_way:
+        found |= parents[name]
+    return found - _descendants_of(parents, on_the_way) - {exposure}
+
+
+def _stand_in_set(parents: dict[str, set[str]], exposure: str, target: str,
+                  measured: set[str]) -> set[str]:
+    """The measured Nodes, not caused by the exposure's Node, with a path into it or into the
+    Target's Node once the edges out of the exposure's Node are taken away. Where any set of
+    measured Nodes passes the backdoor check, this one does (van der Zander, Liśkiewicz and
+    Textor 2019)."""
+    allowed = measured - _descendants_of(parents, {exposure}) - {target}
+    cut = _without_edges_out_of(parents, exposure)
+    return _ancestors_of(cut, {exposure, target}) & allowed
+
+
+def _unmeasured_blocking(parents: dict[str, set[str]], exposure: str, target: str,
+                         measured: set[str], order: list[str]) -> list[str]:
+    """The Nodes that can't be measured whose absence leaves no valid set: from every Node
+    the stand-in set would hold were all measured, each such Node is dropped, in the graph's
+    order, while what is left still passes the backdoor check."""
+    every = _stand_in_set(parents, exposure, target, set(parents))
+    kept = set(every)
+    for name in order:
+        if name in every - measured and _is_backdoor_set(parents, exposure, target,
+                                                         kept - {name}):
+            kept.remove(name)
+    return _in_order(order, kept - measured)
+
+
+def _pruned(parents: dict[str, set[str]], exposure: str, target: str, nodes: set[str],
+            order: list[str]) -> set[str]:
+    """A minimal set within `nodes` (Tian, Paz and Pearl 1998): each Node is dropped, in the
+    graph's order and again until none drops, while what is left passes the backdoor check."""
+    kept = set(nodes)
+    dropped_one = True
+    while dropped_one:
+        dropped_one = False
+        for name in order:
+            if name in kept and _is_backdoor_set(parents, exposure, target, kept - {name}):
+                kept.remove(name)
+                dropped_one = True
+    return kept
+
+
+def _in_order(order: list[str], names: set[str]) -> list[str]:
+    """`names` in the graph's order."""
+    return [name for name in order if name in names]
+
+
+def _columns_of_nodes(graph: CausalGraph, names: set[str]) -> list[str]:
+    """The columns of the Nodes `names`, Node by Node in the graph's order."""
+    found = []
+    for node in graph.nodes:
+        if node.name in names:
+            found += columns_of(node)
+    return found
+
+
+def _quoted(names: list[str]) -> str:
+    """Node names in quotes, joined as a sentence lists them: "A", "A" and "B", or
+    "A", "B" and "C"."""
+    quoted = [f'"{name}"' for name in names]
+    if len(quoted) < 2:
+        return "".join(quoted)
+    return f"{', '.join(quoted[:-1])} and {quoted[-1]}"
+
+
+def _adjustment_notes(graph: CausalGraph, exposure_node: str, exposure_column: str,
+                      left_out: list[str]) -> list[str]:
+    """The note on the exposure's own Node's columns left out, where any are."""
+    if not left_out:
+        return []
+    it = _agreeing_word(left_out, "it", "them")
+    return [f"{', '.join(left_out)} also {_agreeing_word(left_out, 'measures', 'measure')} "
+            f'"{exposure_node}". {graph.version} doesn\'t mark {it} as recorded before '
+            f"{exposure_column}, so {_agreeing_word(left_out, 'it is', 'they are')} not "
+            f"held fixed (put in the effect model beside {exposure_column}): if "
+            f"{exposure_column} changed {it}, holding {it} fixed could hide part of the "
+            f"effect of {exposure_column}."]
+
+
+def _stand_in_note(graph: CausalGraph, exposure_column: str, unmeasured: set[str],
+                   chosen: set[str]) -> str:
+    """The note saying which measured Nodes stand in for the Nodes that can't be measured."""
+    order = node_names_of(graph)
+    names = _in_order(order, unmeasured)
+    stand_ins = _in_order(order, chosen)
+    if stand_ins:
+        instead = (f"{_quoted(stand_ins)} {_agreeing_word(stand_ins, 'is', 'are')} held fixed "
+                   "instead")
+    else:
+        instead = "nothing needs to be held fixed instead"
+    return (f"Holding {_quoted(names)} fixed (putting {_agreeing_word(names, 'it', 'them')} "
+            f"in the effect model beside {exposure_column}) would give the most precise "
+            f"estimate, but {_agreeing_word(names, 'it', 'they')} can't be measured, so "
+            f"{instead}. If the graph is right, the comparison is still fair, only less "
+            "precise.")
+
+
+def _why_not_estimable(graph: CausalGraph, exposure_node: str, exposure_column: str,
+                       blocking: list[str]) -> str:
+    """Why the effect of `exposure_column` can't be estimated: the Nodes that can't be
+    measured, and what would let it be estimated."""
+    names = _quoted(blocking)
+    target = graph.nodes[-1].name
+    it = _agreeing_word(blocking, "it", "them")
+    return (f'The effect of {exposure_column} (Node "{exposure_node}") on the Target can\'t '
+            f"be estimated from {graph.version}. The graph links {names}, which can't be "
+            f'measured, to both "{exposure_node}" and "{target}", the Target\'s Node, and no '
+            "measured Node sits between them to hold fixed. So a difference in the Target "
+            f"could come from {names} rather than from {exposure_column}. To estimate the "
+            f'effect, measure {names}, or a Node between {it} and "{exposure_node}" or '
+            f'"{target}", and attach its columns in the next version of the graph.')
+
+
+# --- The independences a graph implies -----------------------------------------------------
+
+def implied_independences(graph: CausalGraph) -> list[ImpliedIndependence]:
+    """The independences the graph implies, for the graph check to test: one for each pair of
+    Nodes with no edge between them, in the graph's order, given both Nodes' parents (Shipley
+    2000's basis set). One that needs a Node that can't be measured says it can't be tested."""
+    check_causal_graph(graph)
+    parents = _parents_of(graph)
+    order = node_names_of(graph)
+    unmeasured = [node.name for node in graph.nodes if not node.can_be_measured]
+    found = []
+    for index, first in enumerate(order):
+        for second in order[index + 1:]:
+            if first in parents[second] or second in parents[first]:
+                continue
+            given = _in_order(order, parents[first] | parents[second])
+            needed = [name for name in [first, second, *given] if name in unmeasured]
+            why_not_testable = None
+            if needed:
+                why_not_testable = (f"{_quoted(needed)} can't be measured, so the graph's "
+                                    f'claim that "{first}" and "{second}" are unrelated, once '
+                                    "their causes are known, can't be tested against the data.")
+            found.append(ImpliedIndependence(first_node=first, second_node=second,
+                                             given_nodes=given,
+                                             why_not_testable=why_not_testable))
+    return found
+
+
+# --- A Calendar Node -----------------------------------------------------------------------
+
+def calendar_node_proposals(graph: CausalGraph) -> list[Proposal]:
+    """A Proposal to draw a Calendar Node, causing each measured Node with no Unit key and
+    the Target's Node, in the graph's next version, where the graph has such a Node and no
+    Node named Calendar; none otherwise. The Target's Node is always among its effects, since
+    trend, time of year and weekday move the Target as well as the keyless Node, which is what
+    makes them a shared cause (research v1-22, section 7). The graph itself is never
+    changed."""
+    check_causal_graph(graph)
+    names = node_names_of(graph)
+    if CALENDAR.casefold() in [name.casefold() for name in names]:
+        return []
+    keyless = [node.name for node in graph.nodes if _is_keyless(node)]
+    if not keyless:
+        return []
+    target = names[-1]
+    effects = [name for name in keyless if name != target] + [target]
+    edges = [{"cause": CALENDAR, "effect": name} for name in effects]
+    evidence = (f"{_quoted(keyless)} {_agreeing_word(keyless, 'has', 'have')} no Unit key, so "
+                f"each Unit takes {_agreeing_word(keyless, 'its', 'their')} value for the day "
+                "the Unit went through. Trend, time of year and weekday can move that value "
+                "and the Target together; without a Calendar Node, the effects run would count "
+                f"that shared movement as an effect of {_quoted(keyless)}. Draw a Calendar "
+                f"Node with edges to {_quoted(effects)} in the graph's next version to "
+                "separate the two.")
+    return [Proposal(id=f"calendar_node:{graph.version}", step="graph_checks", columns=[],
+                     change={"node": CALENDAR, "measures": list(CALENDAR_MEASURES),
+                             "edges": edges},
+                     evidence=evidence)]
+
+
+def _is_keyless(node: Node) -> bool:
+    """Whether a measured Node's datasets all lack a Unit key. One dataset with the Unit key is
+    enough to measure the Unit at the Node, so such a Node is never keyless."""
+    return node.can_be_measured and all(dataset.unit_key is None for dataset in node.datasets)
+
+
+def _agreeing_word(names: list[str], one: str, more: str) -> str:
+    """The word `one` agreeing with one name, or `more` with more, such as "is" or "are"."""
+    if len(names) == 1:
+        return one
+    return more
