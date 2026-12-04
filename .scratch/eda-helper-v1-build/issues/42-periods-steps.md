@@ -48,3 +48,5 @@ week grid with sizes and Leads); the v1 map ("Found, not imposed": by default on
 - **From build 32 (the Study, `12adef7`):** the Study's overview traces a Clean dataset to its run because it keeps a copy of its Run file; Derived sets and Causal graphs show "traced to no run". If they should be traced, keep a copy of the Run file beside each one this ticket writes.
 
 - **From build 31 (the Run plan, `af03a56`):** call `run_plan_result(inputs, "<workflow>")` as the Workflow's first step.
+
+- **From the build's lead:** a Derived set is handed to the runner through the `StepResult` field ticket 40 adds (build 37's open question, decided as option (a)); keep a copy of the Run file beside it (build 32).

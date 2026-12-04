@@ -51,3 +51,5 @@ fail is a finding").
 - **From build 19 (the control charts table, `8b97831`):** with hundreds of rows a week, X̄ limits from within-week spread are narrow and many weeks fall outside them. Whether the step charts each week's mean on an I-MR chart instead is open on the whiteboard; the build's lead leans to it.
 
 - **From build 31 (the Run plan, `af03a56`):** call `run_plan_result(inputs, "<workflow>")` as the Workflow's first step.
+
+- **From build 28 (Segments, `b70409c`):** the glue is yours. Find Segments on the large misses of the model chosen best overall; pass `naive_segments_of(...)` first, then the tree's, the scan's and the clusters' Segments, to `segment_table_of` once per model with the same list, then `best_models_of`. Name the time column (a Period column, or the date). State the clusters' `Sample`. `FOUND_NOTE` and `winners_curse_sentence` promise a Confirmation-part score of the found and worst-looking Segments' gaps: score them there once with `segment_table_of`. Also from build 37: checking `suite.add` names against the suite tables (18, 19, 20, 26, 27, 35) is this ticket's.

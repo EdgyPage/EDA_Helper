@@ -34,10 +34,13 @@ by the user unless it says so.
   to 0.0006–0.0013, a one-line change in `graph_data.py`. Not applied, because v1 decided the
   10-bin method. The build's lead recommends applying it.
 
-- **Running a Cleaning script needs `compile` and `exec`** (build 33, `2d9d94c`): two `ALLOWED`
-  entries for `cleaning.clean_function_of`, which reads the person's own script from their
-  Study's `cleaning/` folder. Asked of the user; ticket 33 stays open, its loader and three tests
-  waiting, and tickets 40, 49 and 50 need it.
+- **Running a Cleaning script** (build 33, `2d9d94c`): the user chose importlib over
+  compile/exec (2026-12-04). The offline policy flags `importlib.util.spec_from_file_location`
+  and `importlib.util.module_from_spec` in `cleaning.clean_function_of`, so those two `ALLOWED`
+  entries are put to the user. Ticket 33 stays open; 40, 49 and 50 wait on it.
+- **Node in the Dashboard's tests** (build 34, `f7ae09a`): an `ALLOWED` entry would let
+  `test_dashboard.py` run the page's script in Node live, instead of holding Node's printed
+  values as goldens. Not needed; offered.
 
 ## Open issues
 
@@ -240,5 +243,26 @@ by the user unless it says so.
   JSON text, so they keep their own rows.
 - **The Cleaning script template's "If/then rules"** (build 33): renamed from "Decision rules",
   which clashed with the glossary's Decision.
+- **The runner's open question, decided by the build's lead** (build 37, `34500bd`): steps write
+  nothing (Q102), and `StepResult` had no way to hand the runner a column cache, Clean dataset or
+  Derived set. Decided option (a): ticket 40 adds a `StepResult` field naming the Study items to
+  write and the runner's code that writes them, so the runner stays the one writer. New columns
+  live in memory only, so a finished step that made columns runs again when a later step runs.
+- **The Dashboard's readings** (build 34, `f7ae09a`): Artifact links need the run's folder typed
+  in, and a file's suffix is guessed from its id's prefix; the page alone refuses accepting a
+  Proposal with a `refuse` sentence and asks a reason for a `warn` (the Toolbox does so for the
+  Run plan); SHA-256 is written out in the page's script, since `crypto.subtle` is missing on a
+  `file://` page. Its check matched Python's sentences on 2,307 mutated Run files.
+- **Graph-reading entries with no guide entry** (build 23, `2aa8d98`): Freedman–Diaconis bins,
+  Tukey whiskers, the hexbin and the Q–Q plot (25 added Q–Q). Which ticket writes them?
+- **Every export is refused until ticket 53** (build 25, `ab47a8c`): the export refuses a guide
+  with any "Source checked: no", which today is every entry. The guide holds the banned list
+  itself: 17 entries were reworded and three Ideas carry a narrow, visible allowance for the
+  words they must quote. Source addresses are plain text; clickable links would need an
+  `ALLOWED` entry. The `ORDINARY_WORDS` exemptions from the glossary's avoid-words are the
+  agent's list: confirm.
+- **"cluster" and "a group of Units" in the glossary's Segment** (build 28, `b70409c`): the
+  Segment entry avoids "cluster" yet is made "by … a cluster", and calls a Segment "a group of
+  Units" though naive Segments and clusters group rows. A line for each would settle both.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

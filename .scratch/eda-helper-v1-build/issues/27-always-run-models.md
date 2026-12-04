@@ -48,3 +48,7 @@ measures); v1-13 (a model never praised on the data it was chosen on).
   fits within the memory budget.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The guide entries and warning
   wording are what a user sees: the beginner reader reads them.
+
+## Comments
+
+- **From build 28 (Segments, `b70409c`):** call `segments.error_measures_of(actual, predicted, units, seed, yes_no=...)` for each model's overall Validation scores; rows and Units aren't in its dict.

@@ -36,3 +36,5 @@ years, "not testable with this much history", partial).
 ## Comments
 
 - **From build 21 (wording, `6eb6189`):** `partial_lead_sentence` takes keys from `LEAD_CHECKS_NOT_PASSED`; every Lead in two years of data is partial, with "persistence_not_testable".
+
+- **From build 28 (Segments, `b70409c`):** every model's table over the same Segments gives "every model shares the gap"; persistence can call `segment_table_of` on later rows. Add the recurring-task row "Which Validation rows are large misses | `segments.large_misses_of` (28)" to `docs/agents/standards.md` (this ticket may edit that one row).

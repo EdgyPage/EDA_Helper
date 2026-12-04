@@ -63,3 +63,5 @@ appendix); v1-30 Q123; the v1 map ("The Report computes nothing it doesn't need 
   of those three into its appendix should drop those quoted mentions before its scan, the same
   way, or leave those Ideas out of the appendix. Copy entries with `guide.entries_of(names)`;
   link them as `#` + `guide.anchor_of(name)`.
+
+- **From the build's lead:** "N Proposal(s)" plurals repeat in `run_plan.py`, `units.py` and `segments.py` (build 37). Add `wording.count_of(n, noun)` (or similar) and its recurring-task row here, since Report writers need it most; `wording.py` and that one row of `docs/agents/standards.md` join this ticket's Files for that. Ticket 25 made the guide hold the banned list itself, so the Methods appendix needs no exclusion from the Report's scan.

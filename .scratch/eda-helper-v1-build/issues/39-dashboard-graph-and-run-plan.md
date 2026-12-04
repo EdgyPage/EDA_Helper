@@ -44,3 +44,5 @@ version kept); v1-31 Q127 (what the Dashboard reads and keeps), Q128 (the shape-
 ## Comments
 
 - **From build 31 (the Run plan, `af03a56`):** draw `table:run-plan` with its section names and captions; the Dashboard's own shape-only plan should list the same sections ("by X within Y") and the same checks the Run file alone allows.
+
+- **From build 34 (Dashboard core, `f7ae09a`):** the page alone enforces two v1-31 Q129 rules (a Proposal with a `refuse` sentence can't be accepted; a `warn` needs a reason); the Toolbox enforces them through `run_plan.check_run_plan_decision` for the Run plan. Artifact links need the run's folder typed in, and the file suffix is guessed from the id's prefix. The page computes SHA-256 in its own script (no `crypto.subtle` outside a secure context). Node's printed values are held as goldens in `test_dashboard.py`.

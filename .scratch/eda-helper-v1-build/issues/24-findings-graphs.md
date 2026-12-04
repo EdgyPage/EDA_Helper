@@ -40,3 +40,9 @@ by side); v1-18 build note (effects in business units for the coefficient chart)
   to right; text escaped; no `style=`; colours only from tokens.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. Captions and accessible names
   are what a user sees: the beginner reader reads them.
+
+## Comments
+
+- **From build 28 (Segments, `b70409c`):** a Segment table's dots are `<measure>`, `<measure>_low`, `<measure>_high`, in the table's order, with the overall row as the reference line.
+
+- **From build 23 (distribution graphs, `2aa8d98`):** the shared `FRAME_CSS` lives in `charts_distributions.py`; import it from there (this ticket may not edit `page.py`). Follow 23's `Chart` shape.
