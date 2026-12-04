@@ -1,0 +1,51 @@
+# Quantile regression
+
+Level: Black Belt
+Kind: Method
+Runs as: `suite_models: quantile_median`, `suite_models: quantile_p90`
+Source checked: no
+
+## What it is
+
+A straight-line model of a percentile of the Target instead of its mean. At the median, it
+predicts the value half the rows fall below, given the Predictors; at the 90th percentile, the
+value 9 rows in 10 fall below. Its coefficients say how the median, or the top tenth, moves with
+one more unit of a Predictor. Where the 90th percentile's coefficient is larger than the
+median's, that Predictor goes with a wider spread, not just a higher middle: long delivery times
+at busy sites, say.
+
+## When the Toolbox runs or proposes it
+
+explore always fits both for a number Target (decimal or whole-number), on the full and the
+pruned lists of Predictors (the pruned list is what is left once the collinearity step has
+dropped Predictors that repeat each other; see the entry on VIF pruning), on a seeded sample of
+at most 200,000 Training rows, stated with the fit.
+
+## What it assumes, and how the Toolbox checks
+
+A straight line in each Predictor for the percentile modelled; nothing about the shape of the
+spread around it, which is why it suits skewed business data. Its standard errors are
+statsmodels' default for quantile regression, which allow the spread to change from row to row.
+On the Validation part each is scored like the other models, and also by the share of rows at or
+below its prediction: near 0.5 for the median model and 0.9 for the 90th-percentile model when
+they fit. The 90th-percentile model aims above the middle on purpose, so its median miss is
+never compared with the others' to choose a best model.
+
+## Its effect size, and how to read it
+
+Each coefficient, in the Target's units, with its 95% interval: "each extra 10 km goes with 6
+more minutes at the median (95% interval 5 to 7) and 15 more at the 90th percentile (12 to 18)".
+
+## What it can't tell you
+
+Why the percentile moves; and a single row's outcome, which can lie anywhere around it.
+
+## Going further
+
+It minimizes the sum of each row's miss weighted by q for rows above the line and 1 − q for rows
+below, where q is the percentile (0.5 or 0.9): the pinball loss.
+
+## Sources
+
+- Wikipedia, "Quantile regression": the model and its loss.
+- statsmodels' documentation, "Quantile regression" (QuantReg): the fit the Toolbox runs.

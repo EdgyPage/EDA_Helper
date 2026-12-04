@@ -1,0 +1,552 @@
+"""The always-run models, `eda_helper/suite_models.py`: each model held to a direct library fit
+of the same rows, on synthetic data of its Target type with known coefficients planted; the
+Validation scores; the Confirmation part read only when the chosen models are confirmed; and a
+million-row number Target fitted with memory flat as the rows grow."""
+
+from __future__ import annotations
+
+import math
+import tracemalloc
+from functools import cache
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import statsmodels.api as sm
+from scipy import special
+from sklearn.ensemble import HistGradientBoostingRegressor
+from statsmodels.miscmodels.ordinal_model import OrderedModel
+from statsmodels.regression.quantile_regression import QuantReg
+
+from eda_helper import segments, suite_models
+from eda_helper.clean_dataset import PARTS
+from eda_helper.refusals import Refused
+from eda_helper.wording import banned_phrases_in
+
+GUIDE = Path(__file__).resolve().parents[2] / "docs" / "guide"
+
+SITES = ["north", "south", "east"]
+# How far each site moves the Target's linear part, north first.
+SITE_SHIFTS = np.array([0.0, 1.0, -0.5])
+# The Target's levels, by type, for the coded Targets.
+CLASSES = ["parcel", "pallet", "letter"]
+GRADES = ["poor", "fair", "good", "great"]
+GRADE_CUTS = np.array([-1.0, 0.5, 2.0])
+TRAINING, VALIDATION, CONFIRMATION = 0, 1, 2
+ROWS = 2000
+SETS = {"full": ["x1", "x2", "site"]}
+
+
+def planted_columns(target_type: str, rows: int = ROWS, seed: int = 1) -> dict[str, pd.Series]:
+    """Columns as `clean_dataset.open_clean_dataset` gives them: `x1` and `x2` numbers, `site`
+    a category, `unit` each row's Unit, `part` the Split's part (60/20/20), and `target` of
+    `target_type`, planted from 1·x1, -0.8·x2 and each site's shift."""
+    rng = np.random.default_rng(seed)
+    x1 = rng.normal(size=rows)
+    x2 = rng.normal(size=rows)
+    site = rng.integers(0, len(SITES), rows)
+    linear = 0.5 + 1.0 * x1 - 0.8 * x2 + SITE_SHIFTS[site]
+    columns = {
+        "x1": pd.Series(x1, name="x1"),
+        "x2": pd.Series(x2, name="x2"),
+        "site": _categories(site, SITES, "site"),
+        "unit": _categories(rng.integers(0, 60, rows), [f"U{n}" for n in range(60)], "unit"),
+        "part": _categories(rng.choice(3, size=rows, p=[0.6, 0.2, 0.2]), PARTS, "part"),
+    }
+    columns["target"] = _target_of(target_type, linear, x1, x2, rng)
+    return columns
+
+
+def _categories(codes: np.ndarray, levels: list[object], name: str,
+                ordered: bool = False) -> pd.Series:
+    """A category column as the Clean dataset opens one: a Categorical over its codes."""
+    dtype = pd.CategoricalDtype(levels, ordered=ordered)
+    return pd.Series(pd.Categorical.from_codes(codes, dtype=dtype), name=name)
+
+
+def _target_of(target_type: str, linear: np.ndarray, x1: np.ndarray, x2: np.ndarray,
+               rng: np.random.Generator) -> pd.Series:
+    """The planted Target of `target_type`."""
+    rows = len(linear)
+    if target_type == "numeric":
+        return pd.Series(4.0 + 2.0 * linear + rng.normal(size=rows), name="target")
+    if target_type == "integer":
+        return pd.Series(rng.poisson(np.exp(0.4 * linear)).astype(float), name="target")
+    if target_type == "boolean":
+        yes = rng.random(rows) < special.expit(linear)
+        return _categories(yes.astype(int), [False, True], "target")
+    if target_type == "categorical":
+        utilities = np.column_stack([np.zeros(rows), linear, 0.6 * x2 - 0.4])
+        chosen = np.argmax(utilities + rng.gumbel(size=(rows, 3)), axis=1)
+        return _categories(chosen, CLASSES, "target")
+    latent = linear + rng.logistic(size=rows)
+    return _categories(np.searchsorted(GRADE_CUTS, latent), GRADES, "target", ordered=True)
+
+
+def training_rows(columns: dict[str, pd.Series]) -> np.ndarray:
+    """The Training part's rows, every value present in the planted columns."""
+    return np.flatnonzero(columns["part"].array.codes == TRAINING)
+
+
+def design_of(columns: dict[str, pd.Series], rows: np.ndarray,
+              constant: bool = True) -> np.ndarray:
+    """The design a library fit reads: a constant, x1, x2, then site's levels south and east
+    as 0/1 columns against north."""
+    site = columns["site"].array.codes[rows]
+    parts = [columns["x1"].to_numpy()[rows], columns["x2"].to_numpy()[rows],
+             (site == 1).astype(float), (site == 2).astype(float)]
+    if constant:
+        parts.insert(0, np.ones(len(rows)))
+    return np.column_stack(parts)
+
+
+@cache
+def model_rows(target_type: str) -> suite_models.ModelRows:
+    """The planted columns of `target_type` as the models read them, Units from `unit`."""
+    return suite_models.model_rows_of(planted_columns(target_type), "target", target_type,
+                                      SETS, unit_key="unit", seed=7)
+
+
+@cache
+def fits(target_type: str) -> suite_models.ModelFits:
+    """Every always-run model of `target_type`'s planted Target."""
+    return suite_models.fitted_models_of(model_rows(target_type))
+
+
+def fit_named(target_type: str, row: str) -> suite_models.FittedModel:
+    """The model of `row` fitted on the full Predictors."""
+    return {fit.name: fit for fit in fits(target_type).fits}[f"{row} (full)"]
+
+
+def coefficient(fit: suite_models.FittedModel, term: str, column: str = "coefficient") -> float:
+    """One term's value in a fit's coefficients table."""
+    table = fit.coefficients
+    return float(table.loc[table["term"] == term, column].iloc[0])
+
+
+# --- The table --------------------------------------------------------------------------------
+
+
+def test_every_row_has_a_function_pair_target_types_the_always_tier_and_a_guide_entry() -> None:
+    for row in suite_models.MODELS:
+        assert callable(row.fit) and callable(row.predict)
+        assert row.tier == "always run"
+        assert set(row.target_types) <= set(suite_models.TARGET_TYPES)
+        assert (GUIDE / f"{row.guide_entry}.md").is_file(), row.name
+
+
+@pytest.mark.parametrize(("target_type", "names"), [
+    ("numeric", ["baseline", "ols", "gradient_boosting", "shallow_tree", "quantile_median",
+                 "quantile_p90"]),
+    ("integer", ["baseline", "poisson", "gradient_boosting", "shallow_tree",
+                 "quantile_median", "quantile_p90"]),
+    ("boolean", ["baseline", "logit", "gradient_boosting", "shallow_tree"]),
+    ("categorical", ["baseline", "multinomial_logit", "gradient_boosting", "shallow_tree"]),
+    ("ordinal", ["baseline", "ordered_logit", "gradient_boosting", "shallow_tree"]),
+])
+def test_each_target_type_runs_its_shortlist(target_type: str, names: list[str]) -> None:
+    assert [row.name for row in suite_models.rows_for(target_type)] == names
+    assert [fit.row for fit in fits(target_type).fits] == names
+
+
+def test_an_unknown_row_or_target_type_is_refused() -> None:
+    with pytest.raises(Refused, match="no model"):
+        suite_models.model_row("kernel_svm")
+    with pytest.raises(Refused, match="date"):
+        suite_models.rows_for("date")
+
+
+# --- Each model against a direct library fit --------------------------------------------------
+
+
+def test_ols_matches_statsmodels_hc3_on_every_training_row_and_finds_the_slopes() -> None:
+    columns = planted_columns("numeric")
+    rows = training_rows(columns)
+    direct = sm.OLS(columns["target"].to_numpy()[rows], design_of(columns, rows)).fit(
+        cov_type="HC3")
+    fit = fit_named("numeric", "ols")
+    table = fit.coefficients
+    assert list(table["term"]) == ["constant", "x1", "x2", "site=south", "site=east"]
+    np.testing.assert_allclose(table["coefficient"], direct.params, rtol=1e-8)
+    np.testing.assert_allclose(table["standard_error"], direct.bse, rtol=1e-8)
+    assert fit.sample is None and fit.rows_used == len(rows)
+    assert coefficient(fit, "x1") == pytest.approx(2.0, abs=0.1)
+    assert coefficient(fit, "x2") == pytest.approx(-1.6, abs=0.1)
+
+
+def test_logit_matches_statsmodels_on_every_training_row() -> None:
+    columns = planted_columns("boolean")
+    rows = training_rows(columns)
+    target = columns["target"].array.codes[rows].astype(float)
+    direct = sm.Logit(target, design_of(columns, rows)).fit(disp=0, cov_type="HC0")
+    fit = fit_named("boolean", "logit")
+    np.testing.assert_allclose(fit.coefficients["coefficient"], direct.params, rtol=1e-6)
+    np.testing.assert_allclose(fit.coefficients["standard_error"], direct.bse, rtol=1e-5)
+    assert coefficient(fit, "x1") == pytest.approx(1.0, abs=0.25)
+
+
+def test_poisson_matches_statsmodels_on_every_training_row() -> None:
+    columns = planted_columns("integer")
+    rows = training_rows(columns)
+    direct = sm.GLM(columns["target"].to_numpy()[rows], design_of(columns, rows),
+                    family=sm.families.Poisson()).fit(cov_type="HC0")
+    fit = fit_named("integer", "poisson")
+    np.testing.assert_allclose(fit.coefficients["coefficient"], direct.params, rtol=1e-6)
+    np.testing.assert_allclose(fit.coefficients["standard_error"], direct.bse, rtol=1e-5)
+    assert coefficient(fit, "x1") == pytest.approx(0.4, abs=0.1)
+
+
+def test_the_multinomial_logit_matches_statsmodels_on_its_stated_sample() -> None:
+    columns = planted_columns("categorical")
+    fit = fit_named("categorical", "multinomial_logit")
+    rows = training_rows(columns)[fit.sample.rows]
+    target = columns["target"].array.codes[rows]
+    direct = sm.MNLogit(target, design_of(columns, rows)).fit(disp=0, maxiter=200)
+    np.testing.assert_allclose(fit.coefficients["coefficient"],
+                               direct.params.T.ravel(), rtol=1e-5)
+    assert list(fit.coefficients["class"].unique()) == ["pallet", "letter"]
+    pallet = fit.coefficients[fit.coefficients["class"] == "pallet"]
+    assert float(pallet.loc[pallet["term"] == "x1", "coefficient"].iloc[0]) == pytest.approx(
+        1.0, abs=0.35)
+
+
+def test_the_ordered_logit_has_no_constant_and_matches_statsmodels_on_its_sample() -> None:
+    columns = planted_columns("ordinal")
+    fit = fit_named("ordinal", "ordered_logit")
+    rows = training_rows(columns)[fit.sample.rows]
+    target = columns["target"].array.codes[rows]
+    direct = OrderedModel(target, design_of(columns, rows, constant=False),
+                          distr="logit").fit(method="bfgs", disp=False, maxiter=500)
+    assert "constant" not in list(fit.coefficients["term"])
+    np.testing.assert_allclose(fit.coefficients["coefficient"], direct.params[:4], rtol=1e-4)
+    assert coefficient(fit, "x1") == pytest.approx(1.0, abs=0.3)
+
+
+@pytest.mark.parametrize(("row", "quantile"), [("quantile_median", 0.5),
+                                               ("quantile_p90", 0.9)])
+def test_quantile_regression_matches_statsmodels_on_its_sample(row: str,
+                                                               quantile: float) -> None:
+    columns = planted_columns("numeric")
+    fit = fit_named("numeric", row)
+    rows = training_rows(columns)[fit.sample.rows]
+    direct = QuantReg(columns["target"].to_numpy()[rows], design_of(columns, rows)).fit(
+        q=quantile)
+    np.testing.assert_allclose(fit.coefficients["coefficient"], direct.params, rtol=1e-6)
+
+
+def test_gradient_boosting_predicts_as_scikit_learn_does_on_the_same_sample() -> None:
+    columns = planted_columns("numeric")
+    fit = fit_named("numeric", "gradient_boosting")
+    rows = training_rows(columns)[fit.sample.rows]
+    matrix = design_of(columns, rows, constant=False)[:, :2]
+    matrix = np.column_stack([matrix, columns["site"].array.codes[rows]])
+    direct = HistGradientBoostingRegressor(
+        loss="absolute_error", categorical_features=[False, False, True],
+        random_state=7).fit(matrix, columns["target"].to_numpy()[rows])
+    validation = np.flatnonzero(columns["part"].array.codes == VALIDATION)
+    checked = np.column_stack([design_of(columns, validation, constant=False)[:, :2],
+                               columns["site"].array.codes[validation]])
+    np.testing.assert_allclose(
+        suite_models.predictions_of(fit, model_rows("numeric"), validation),
+        direct.predict(checked))
+    assert fit.coefficients is None
+
+
+def test_the_baseline_is_the_training_median_or_each_class_s_share() -> None:
+    columns = planted_columns("numeric")
+    median = float(np.median(columns["target"].to_numpy()[training_rows(columns)]))
+    baseline = fit_named("numeric", "baseline")
+    assert suite_models.predictions_of(baseline, model_rows("numeric"),
+                                       np.arange(3)) == pytest.approx([median] * 3)
+    columns = planted_columns("boolean")
+    share = columns["target"].array.codes[training_rows(columns)].mean()
+    chances = suite_models.predictions_of(fit_named("boolean", "baseline"),
+                                          model_rows("boolean"), np.arange(3))
+    assert chances == pytest.approx([share] * 3)
+
+
+def test_the_shallow_tree_reports_the_pair_it_splits_on_together_as_a_candidate() -> None:
+    rng = np.random.default_rng(3)
+    columns = planted_columns("numeric", rows=6000)
+    site = columns["site"].array.codes
+    x1 = columns["x1"].to_numpy()
+    # A Target that jumps only where both hold: the south site and x1 above 0.
+    jump = 10.0 * ((site == 1) & (x1 > 0))
+    columns["target"] = pd.Series(jump + rng.normal(size=len(jump)), name="target")
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7)
+    tree = suite_models.fit_shallow_tree(rows, "full")
+    assert ("site", "x1") in tree.split_pairs
+    assert tree.tree.loc[0, "split"].startswith("site in {")
+    assert tree.tree.loc[0, "rows"] == tree.sample.size
+    assert tree.tree["depth"].max() <= suite_models.TREE_DEPTH
+
+
+# --- Rows, missing values and rare levels -----------------------------------------------------
+
+
+def test_models_read_complete_rows_and_count_those_left_out_in_each_part() -> None:
+    columns = planted_columns("numeric")
+    x1 = columns["x1"].to_numpy().copy()
+    x1[::10] = np.nan
+    columns["x1"] = pd.Series(x1, name="x1")
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7)
+    part = columns["part"].array.codes
+    counts = rows.counts.set_index("part")
+    for code, name in enumerate(PARTS):
+        in_part = part == code
+        assert counts.at[name, "rows"] == in_part.sum()
+        assert counts.at[name, "left_out"] == (in_part & np.isnan(x1)).sum()
+    ols = suite_models.fit_ols(rows, "full")
+    assert ols.rows_used == counts.at["training", "complete"]
+
+
+def test_rare_levels_are_pooled_into_other_for_the_models_with_a_lineage_entry() -> None:
+    columns = planted_columns("numeric")
+    site = columns["site"].array.codes.copy()
+    site[:30] = 3
+    columns["site"] = _categories(site, [*SITES, "quay"], "site")
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7)
+    assert rows.levels["site"] == ["north", "south", "east", "Other"]
+    assert list(rows.pooled["level"]) == ["quay"]
+    entries = suite_models.pooling_lineage_of(rows, "table:models-target-pooled-levels")
+    assert [entry.column for entry in entries] == ["site"]
+    assert "quay" in entries[0].reason and entries[0].step == "models"
+    assert entries[0].artifact_id == "table:models-target-pooled-levels"
+
+
+def test_full_and_pruned_predictors_are_both_fitted_on_the_same_rows() -> None:
+    columns = planted_columns("numeric")
+    rows = suite_models.model_rows_of(columns, "target", "numeric",
+                                      {"full": ["x1", "x2", "site"], "pruned": ["x1", "site"]},
+                                      seed=7)
+    names = [fit.name for fit in suite_models.fitted_models_of(rows).fits]
+    assert "ols (full)" in names and "ols (pruned)" in names
+    assert len(names) == 12
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"target_type": "boolean"}, "isn't a yes/no"),
+    ({"predictor_sets": {"full": ["x1", "target"]}}, "the Target itself"),
+    ({"predictor_sets": {"full": ["no_such"]}}, "no_such"),
+    ({"predictor_sets": {"full": []}}, "at least one"),
+])
+def test_a_request_the_models_cannot_read_is_refused(change: dict[str, object],
+                                                    message: str) -> None:
+    request = {"target_type": "numeric", "predictor_sets": SETS} | change
+    with pytest.raises(Refused, match=message):
+        suite_models.model_rows_of(planted_columns("numeric"), "target",
+                                   request["target_type"], request["predictor_sets"], seed=7)
+
+
+# --- A failed fit warns and proposes, never switches silently ---------------------------------
+
+
+def test_a_logit_split_by_one_predictor_warns_proposes_and_leaves_the_others_running() -> None:
+    columns = planted_columns("boolean")
+    yes = columns["target"].array.codes
+    columns["x2"] = pd.Series(np.where(yes == 1, 1.0, -1.0), name="x2")
+    rows = suite_models.model_rows_of(columns, "target", "boolean", SETS, seed=7)
+    result = suite_models.fitted_models_of(rows)
+    assert "logit" not in [fit.row for fit in result.fits]
+    assert "gradient_boosting" in [fit.row for fit in result.fits]
+    (warning,) = [text for text in result.warnings if text.startswith("Logit")]
+    assert "wasn't fitted" in warning and "Proposed instead" in warning
+
+
+def test_a_target_of_more_classes_than_a_multinomial_logit_takes_warns() -> None:
+    columns = planted_columns("categorical")
+    many = np.random.default_rng(2).integers(0, 8, ROWS)
+    columns["target"] = _categories(many, [f"kind {n}" for n in range(8)], "target")
+    rows = suite_models.model_rows_of(columns, "target", "categorical", SETS, seed=7)
+    result = suite_models.fitted_models_of(rows)
+    assert "multinomial_logit" not in [fit.row for fit in result.fits]
+    assert any("8 classes" in text for text in result.warnings)
+
+
+# --- Validation scores ------------------------------------------------------------------------
+
+
+@cache
+def numeric_scores() -> suite_models.ModelScores:
+    """Every planted number model scored on the Validation part."""
+    return suite_models.validation_scores_of(fits("numeric").fits, model_rows("numeric"),
+                                             seed=11)
+
+
+def test_each_model_s_validation_scores_are_the_segment_measures_of_its_predictions() -> None:
+    columns = planted_columns("numeric")
+    scores = numeric_scores()
+    validation = np.flatnonzero(columns["part"].array.codes == VALIDATION)
+    np.testing.assert_array_equal(scores.positions, validation)
+    actual = columns["target"].to_numpy()[validation]
+    units = columns["unit"].array.codes[validation]
+    for fit in fits("numeric").fits:
+        expected = segments.error_measures_of(actual, scores.predictions[fit.name], units, 11)
+        row = scores.table.set_index("model").loc[fit.name]
+        for measure, (estimate, low, high) in expected.items():
+            assert row[measure] == pytest.approx(estimate)
+            assert (row[f"{measure}_low"], row[f"{measure}_high"]) == pytest.approx((low, high))
+
+
+def test_skill_against_the_baseline_is_zero_for_the_baseline_and_high_for_ols() -> None:
+    table = numeric_scores().table.set_index("model")
+    assert table.at["baseline (full)", "skill_against_baseline"] == pytest.approx(0.0)
+    assert table.at["ols (full)", "skill_against_baseline"] > 0.6
+    low, high = (table.at["ols (full)", "skill_against_baseline_low"],
+                 table.at["ols (full)", "skill_against_baseline_high"])
+    assert low < table.at["ols (full)", "skill_against_baseline"] < high
+
+
+def test_the_quantile_models_state_the_share_of_rows_at_or_below_their_prediction() -> None:
+    table = numeric_scores().table.set_index("model")
+    assert table.at["quantile_p90 (full)", "share_at_or_below"] == pytest.approx(0.9, abs=0.05)
+    assert table.at["quantile_median (full)", "share_at_or_below"] == pytest.approx(0.5,
+                                                                                   abs=0.06)
+    assert math.isnan(table.at["ols (full)", "share_at_or_below"])
+
+
+def test_a_yes_no_target_is_scored_by_auc_and_calibration_with_a_calibration_curve() -> None:
+    scores = suite_models.validation_scores_of(fits("boolean").fits, model_rows("boolean"),
+                                               seed=11)
+    table = scores.table.set_index("model")
+    assert {"auc", "calibration", "skill_against_baseline"} <= set(table.columns)
+    assert "median_error" not in table.columns
+    assert table.at["logit (full)", "auc"] > 0.7
+    assert table.at["baseline (full)", "auc"] == pytest.approx(0.5)
+    curve = scores.calibration["logit (full)"]
+    assert list(curve.columns) == ["bin", "rows", "chance_low", "chance_high",
+                                   "predicted_share", "actual_share"]
+    assert curve["rows"].sum() == len(scores.positions)
+
+
+def test_a_multi_class_target_is_scored_one_class_against_the_rest() -> None:
+    scores = suite_models.validation_scores_of(fits("categorical").fits,
+                                               model_rows("categorical"), seed=11)
+    rows = scores.table[scores.table["model"] == "multinomial_logit (full)"]
+    assert list(rows["class"]) == CLASSES
+    assert (rows["auc"] > 0.6).all()
+
+
+def test_the_calibration_curve_of_true_chances_lies_near_the_line() -> None:
+    rng = np.random.default_rng(5)
+    chance = rng.random(20_000)
+    actual = (rng.random(20_000) < chance).astype(float)
+    curve = suite_models.calibration_curve_of(actual, chance)
+    assert len(curve) == suite_models.CALIBRATION_BINS
+    np.testing.assert_allclose(curve["actual_share"], curve["predicted_share"], atol=0.03)
+
+
+# --- The Confirmation part --------------------------------------------------------------------
+
+
+def test_fitting_and_validation_never_read_the_confirmation_part() -> None:
+    columns = planted_columns("numeric")
+    poisoned = dict(columns)
+    target = columns["target"].to_numpy().copy()
+    target[columns["part"].array.codes == CONFIRMATION] = 1e9
+    poisoned["target"] = pd.Series(target, name="target")
+    rows = suite_models.model_rows_of(poisoned, "target", "numeric", SETS, unit_key="unit",
+                                      seed=7)
+    poisoned_fits = suite_models.fitted_models_of(rows).fits
+    for clean_fit, poisoned_fit in zip(fits("numeric").fits, poisoned_fits, strict=True):
+        if clean_fit.coefficients is not None:
+            pd.testing.assert_frame_equal(clean_fit.coefficients, poisoned_fit.coefficients)
+    scores = suite_models.validation_scores_of(poisoned_fits[:2], rows, seed=11)
+    clean = numeric_scores().table.head(2).reset_index(drop=True)
+    pd.testing.assert_frame_equal(scores.table, clean)
+
+
+def test_the_chosen_models_are_scored_once_together_on_the_confirmation_part() -> None:
+    columns = planted_columns("numeric")
+    scores = suite_models.confirmation_scores_of(
+        fits("numeric").fits, ["ols (full)", "gradient_boosting (full)", "ols (full)"],
+        model_rows("numeric"), seed=11)
+    confirmation = np.flatnonzero(columns["part"].array.codes == CONFIRMATION)
+    np.testing.assert_array_equal(scores.positions, confirmation)
+    assert scores.part == "confirmation"
+    assert list(scores.table["model"]) == ["baseline (full)", "ols (full)",
+                                           "gradient_boosting (full)"]
+
+
+def test_each_opening_of_the_confirmation_part_is_counted_for_the_report() -> None:
+    rows = suite_models.model_rows_of(planted_columns("numeric"), "target", "numeric", SETS,
+                                      seed=7)
+    assert rows.confirmation_openings == 0
+    suite_models.validation_scores_of(fits("numeric").fits[:2], rows, seed=11)
+    assert rows.confirmation_openings == 0
+    suite_models.confirmation_scores_of(fits("numeric").fits, ["ols (full)"], rows, seed=11)
+    assert rows.confirmation_openings == 1
+
+
+def test_confirming_a_model_that_was_not_fitted_is_refused() -> None:
+    with pytest.raises(Refused, match="wasn't fitted"):
+        suite_models.confirmation_scores_of(fits("numeric").fits, ["logit (full)"],
+                                            model_rows("numeric"), seed=11)
+
+
+# --- Memory -----------------------------------------------------------------------------------
+
+
+def million_row_columns(rows: int) -> dict[str, pd.Series]:
+    """`rows` rows of a number Target on two numbers and a category, made before memory is
+    measured, as a Clean dataset's mapped columns are there before a step reads them."""
+    rng = np.random.default_rng(9)
+    x1, x2 = rng.normal(size=rows), rng.normal(size=rows)
+    site = rng.integers(0, len(SITES), rows).astype(np.int8)
+    target = 3.0 + 2.0 * x1 - x2 + SITE_SHIFTS[site] + rng.normal(size=rows)
+    return {"x1": pd.Series(x1, name="x1"), "x2": pd.Series(x2, name="x2"),
+            "site": _categories(site, SITES, "site"), "target": pd.Series(target),
+            "part": _categories(rng.choice(3, size=rows, p=[0.6, 0.2, 0.2]).astype(np.int8),
+                                PARTS, "part")}
+
+
+@pytest.mark.parametrize("rows", [250_000, 1_000_000])
+def test_a_million_row_number_target_fits_with_memory_flat_as_rows_grow(rows: int) -> None:
+    columns = million_row_columns(rows)
+    tracemalloc.start()
+    model = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=3)
+    result = suite_models.fitted_models_of(model)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert len(result.fits) == 6
+    # Measured at 33 MB on 250,000 rows and 45 MB on 1,000,000: the fits on the sample take
+    # the same memory at any size, and what grows with the rows is about 15 bytes a row of
+    # masks, codes and the Target a streamed fit reads.
+    assert peak < 40_000_000 + 25 * rows
+
+
+# --- What a user reads ------------------------------------------------------------------------
+
+
+def every_sentence_a_user_reads() -> list[str]:
+    """Every warning, Lineage reason and refusal this file writes."""
+    sentences = [row.alternative for row in suite_models.MODELS]
+    columns = planted_columns("boolean")
+    yes = columns["target"].array.codes
+    columns["x2"] = pd.Series(np.where(yes == 1, 1.0, -1.0), name="x2")
+    rows = suite_models.model_rows_of(columns, "target", "boolean", SETS, seed=7)
+    sentences += suite_models.fitted_models_of(rows).warnings
+    sentences.append(suite_models.library_warning_sentence("ols", "full", "ConvergenceWarning"))
+    sentences.append(suite_models.complete_rows_sentence(model_rows("numeric")))
+    pooled = planted_columns("numeric")
+    site = pooled["site"].array.codes.copy()
+    site[:30] = 3
+    pooled["site"] = _categories(site, [*SITES, "quay"], "site")
+    rows = suite_models.model_rows_of(pooled, "target", "numeric", SETS, seed=7)
+    sentences += [entry.reason for entry in suite_models.pooling_lineage_of(rows, "table:x")]
+    for target_type, sets in [("boolean", SETS), ("numeric", {"full": ["target"]}),
+                              ("numeric", {"full": ["no_such"]}), ("numeric", {"full": []})]:
+        with pytest.raises(Refused) as refused:
+            suite_models.model_rows_of(planted_columns("numeric"), "target", target_type,
+                                       sets, seed=7)
+        sentences.append(str(refused.value))
+    return sentences
+
+
+def test_no_sentence_a_user_reads_holds_banned_wording() -> None:
+    sentences = every_sentence_a_user_reads()
+    assert len(sentences) > 12
+    for sentence in sentences:
+        assert banned_phrases_in(sentence, is_effects=False, inside_conditional=False) == [], (
+            sentence)

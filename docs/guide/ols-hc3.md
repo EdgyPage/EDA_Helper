@@ -1,0 +1,67 @@
+# OLS with HC3 standard errors
+
+Level: Black Belt
+Kind: Method
+Runs as: `suite_models: ols`
+Source checked: no
+
+## What it is
+
+Ordinary least squares, the straight-line regression a Green Belt knows, with every Predictor at
+once: each coefficient is how much the Target moves with one more unit of its Predictor, the
+other Predictors held fixed. A category is read as one 0/1 term per level, each against its
+first level. Its standard errors are HC3's, which allow the spread of the misses to change from
+row to row, as it usually does in business data (bigger orders vary more).
+
+## When the Toolbox runs or proposes it
+
+explore always fits it for a Target typed as a decimal number (a whole-number count gets Poisson
+regression instead), on the full and the pruned lists of Predictors (the pruned list is what is
+left once the collinearity step has dropped Predictors that repeat each other; see the entry on
+VIF pruning), both shown. It reads every complete row of the Training part, a few thousand at a
+time, so a million rows fit in a few megabytes, and it is scored on the Validation part beside
+the other models.
+
+## What it assumes, and how the Toolbox checks
+
+- A straight-line relation on each Predictor. Gradient boosting and the shallow tree, fitted
+  beside it, don't assume one: when their misses on the Validation part are clearly smaller,
+  with intervals apart, a bend or a pair of Predictors working together is worth looking for.
+- Rows independent of each other. HC3 doesn't fix rows of one Unit that move together; the
+  scores' intervals resample whole Units instead.
+- No Predictor a combination of the others. The fit is refused when one is, and the warning
+  proposes the pruned list.
+- A spread that may change from row to row is allowed: that is what HC3 is for, so no test of
+  equal spread is run first.
+
+A fit that fails is never switched for another model silently: the Report warns and proposes
+what to do. For a skewed positive Target, explore proposes a Gamma model or OLS on the Target's
+log beside it (each has its own entry).
+
+## Its effect size, and how to read it
+
+Each coefficient, in business units, with its 95% interval: "each extra staff member goes with
+$2.10 more revenue a day (95% interval $1.40 to $2.80, n = 61,000 Training rows), the other
+Predictors held fixed". The p-value is shown, never used to choose between the full and pruned
+fits: they are compared by how far they miss on the Validation part.
+
+## What it can't tell you
+
+Why the Target moves: a coefficient is an association with the other Predictors held fixed, not
+what would happen if the Predictor were changed. With a million rows almost every p-value is
+tiny, so read the interval's width in business units.
+
+## Going further
+
+HC3 estimates each coefficient's variance from each row's squared miss divided by (1 − h)²,
+where h is the row's leverage, its pull on the fit. Rows with high leverage get their misses
+inflated, which keeps the standard errors honest in small samples. A row whose leverage is 1
+fixes a coefficient alone, and the Toolbox refuses HC3 there.
+
+## Sources
+
+- Wikipedia, "Ordinary least squares": the fit and its coefficients.
+- Wikipedia, "Heteroskedasticity-consistent standard errors": HC0 to HC3 and the (1 − h)²
+  correction.
+- statsmodels' documentation, "Linear Regression": the OLS results with `cov_type="HC3"` that
+  the Toolbox's streamed fit matches.

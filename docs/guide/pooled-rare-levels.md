@@ -1,0 +1,48 @@
+# Rare levels pooled, and complete rows
+
+Level: Green Belt
+Kind: Method
+Runs as: `suite_models.model_rows_of`, `suite_models.pooling_lineage_of`
+Source checked: no
+
+## What it is
+
+Two rules for the rows every always-run model reads, so all of them are fitted and scored on the
+same rows.
+
+- **Complete rows.** A row missing the Target, any Predictor of either list (the full one and
+  the pruned one), or its Unit key is left out of every model. Nothing is filled in. The Report
+  counts the rows left out in each part of the Split.
+- **Rare levels pooled.** A category's levels with fewer than 100 complete Training rows each,
+  or beyond its 50 largest levels, are merged into one level, "Other", for the models only. The
+  Clean dataset keeps every level, and the Lineage records which were pooled and why.
+
+## When the Toolbox runs or proposes it
+
+explore applies both, always, in its models step, before any model is fitted. Pooling is a rule
+of the always-run models, not a Proposal, so it needs no Decision; the Lineage entry says so.
+
+## What it assumes, and how the Toolbox checks
+
+That the rows left out are like those kept. When many rows are missing a value, the models
+describe the complete rows alone; the counts show how many that is. prepare can propose a "was
+missing" column for a Predictor whose missing values may matter.
+
+A level with few rows gets a coefficient too loose to read, and a Logit can split yes from no on
+it alone and never settle; pooling avoids both.
+
+## Its effect size, and how to read it
+
+None of its own. The counts: "the models read 58,200 of 61,000 Training rows; 2,800 were left
+out for a missing value". A pooled level's rows are read together: their coefficient is for
+"Other", not for any one of them.
+
+## What it can't tell you
+
+Anything about one pooled level alone. When a rare level matters to the business, give it more
+rows, or merge it with a level it belongs beside, in prepare.
+
+## Sources
+
+- Wikipedia, "Listwise deletion": complete rows, and what leaving rows out assumes.
+- Wikipedia, "Separation (statistics)": why a rare level can stop a Logit from settling.
