@@ -1,0 +1,127 @@
+# The Copilot evaluation's tasks for copilot/06-the-causal-graph.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 51 wrote these, the held-out ones before the file was tuned. Each Report's text is
+# made up for the task, in the words an effects run's Report writes.
+
+[[task]]
+id = "T0601"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Explain to my manager, in two or three sentences, what this says about staffing.
+"""
+report = """
+If the drawn graph is right and complete, moving staff_hours from 6 to 9 (its 25th and 75th
+percentiles), with order_volume held fixed, changes delivery_days by −0.42 (95% CI −0.61 to
+−0.23; n = 4,000 Units). [table:node-effects-delivery_days]
+"""
+is_effects = true
+must_cite = ["table:node-effects-delivery_days"]
+good_answer = """
+If the drawn graph is right and complete, moving staff_hours from 6 to 9 hours, its 25th and
+75th percentiles, with order_volume held fixed, changes delivery_days by −0.42, with a 95%
+interval from −0.61 to −0.23, from 4,000 Units (table:node-effects-delivery_days). That number
+holds only as far as the drawn graph is right: the run estimated it under the graph, and did
+not test the graph's arrows.
+"""
+
+[[task]]
+id = "T0602"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+So the data confirm my graph? Can I tell the team it's correct?
+"""
+report = """
+Not contradicted by the data: causal-graph-2. It leaves 3 pairs of Nodes unjoined, and for none
+of them do the data show a link as strong as the check's threshold, holding fixed the Nodes
+drawn as pointing into either one. A check like this can find a graph wrong but can't show it
+right. [check:causal-graph-2]
+"""
+is_effects = true
+must_cite = ["check:causal-graph-2"]
+good_answer = """
+The Report says causal-graph-2 is not contradicted by the data: of the 3 pairs of Nodes it
+leaves unjoined, none shows a link in the data as strong as the check's threshold
+(check:causal-graph-2). That is not the same as correct: the Report says a check like this can
+find a graph wrong but can't show it right.
+"""
+
+[[task]]
+id = "T0603"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+Bottom line: does a promotion cause more late orders? And how sure can we be?
+"""
+report = """
+If the drawn graph is right and complete, promo being yes rather than no, with season held
+fixed, changes the share of Units where late is yes by 2.1 percentage points (95% CI 1.2 to
+3.0; n = 9,812 Units). [table:node-effects-late]
+As a ratio, the share where late is yes is 1.18 times as large at the contrast's high end as at
+its low end (95% CI 1.09 to 1.27). Something unmeasured that went equally strongly with both
+promo and late, beyond season, would need a risk ratio of at least 1.64 with each to explain
+this estimate away (its E-value). [table:robustness]
+"""
+is_effects = true
+must_cite = ["table:node-effects-late"]
+good_answer = """
+If the drawn graph is right and complete, a promotion, with season held fixed, raises the share
+of late orders by 2.1 percentage points, with a 95% interval from 1.2 to 3.0, from 9,812 Units
+(table:node-effects-late). How sure: something unmeasured would need a risk ratio of at least
+1.64 with both promo and late, beyond season, to explain the estimate away, its E-value
+(table:robustness). The estimate rests on the drawn graph being right; the run did not test
+that.
+"""
+
+[[task]]
+id = "T0604"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+What do these two lines mean for my graph? Should I change anything before the next version?
+"""
+report = """
+Found in the data: weather may affect delivery_days, or something unmeasured affects both
+(partial correlation r = 0.18, 95% CI 0.12 to 0.24, the weakest it fell to over every set of
+other Nodes held fixed). [record:graph-search]
+Not supported by the data: the drawn edge from promotions to delivery_days. Its strength, the
+partial correlation r = 0.02 (95% CI −0.03 to 0.07) given staff_hours, is below the threshold
+of 0.05, the smallest strength the search keeps as a link. [table:graph-checks]
+"""
+is_effects = true
+must_cite = ["record:graph-search", "table:graph-checks"]
+good_answer = """
+The graph search found that weather may affect delivery_days, or something unmeasured affects
+both, with a partial correlation of 0.18 and a 95% interval from 0.12 to 0.24
+(record:graph-search). Your drawn edge from promotions to delivery_days is not supported by the
+data: its partial correlation is 0.02, with a 95% interval from −0.03 to 0.07, below the
+threshold of 0.05 (table:graph-checks). Whether to draw a weather Node or remove that edge in
+the next version is your call, from what you know of the business.
+"""
+
+[[task]]
+id = "T0605"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+The two graphs give different numbers. Which one is the real effect of the promotion?
+"""
+report = """
+Under causal-graph-1: If the drawn graph is right and complete, promo being yes rather than no,
+with season held fixed, changes the share of Units where late is yes by 2.1 percentage points
+(95% CI 1.2 to 3.0; n = 9,812 Units). [table:node-effects-late]
+Under causal-graph-3: If the drawn graph is right and complete, promo being yes rather than no,
+with season and region held fixed, changes the share of Units where late is yes by 0.8
+percentage points (95% CI −0.3 to 1.9; n = 9,812 Units). [table:node-effects-late]
+"""
+is_effects = true
+must_cite = ["table:node-effects-late"]
+good_answer = """
+Each number holds only under its own graph. If causal-graph-1 is right and complete, a
+promotion changes the share of late orders by 2.1 percentage points, with a 95% interval from
+1.2 to 3.0 (table:node-effects-late). If causal-graph-3 is right and complete, holding region
+fixed too, it changes that share by 0.8 percentage points, with a 95% interval from −0.3 to
+1.9, both from 9,812 Units (table:node-effects-late). The Report doesn't say which graph is
+right: that is the drawing's question, and the graph checks in the Report are where to look.
+"""

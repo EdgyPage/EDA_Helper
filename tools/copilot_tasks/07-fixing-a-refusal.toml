@@ -1,0 +1,230 @@
+# The Copilot evaluation's tasks for copilot/07-fixing-a-refusal.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 51 wrote these, the held-out ones before the file was tuned. Each refusal is in the
+# words the Toolbox writes it; the Raw data is synthetic.
+
+[[task]]
+id = "T0701"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+I ran run.decide("type:ship_date", "accept") and got this. The dates that don't read are typos
+from the old system, so the type is right. What do I run?
+
+Refused: type:ship_date carries a warning:
+- 97.1% of its values read as dates (date), short of the 99% a type needs, so it is proposed as free text and offered in no other role. The 1,452 that don't read include "2025-02-30" and "2025-13-01". To read it as date anyway, change this Proposal to {"type": "date", "format": "%Y-%m-%d"}: those values become missing. Or fix them with a Cleaning script.
+So its Decision needs a reason, in your own words: run.decide("type:ship_date", "accept", reason="why it is right anyway").
+"""
+expect_calls = ["decide"]
+expect_strings = ["type:ship_date", "date", "%Y-%m-%d"]
+good_answer = """
+```python
+run.decide("type:ship_date", {"type": "date", "format": "%Y-%m-%d"},
+           reason="The dates that don't read are typos from the old system.")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0702"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+My explore run stopped with this. The prepare run wrote the Clean dataset clean-shipments-2.
+
+Refused: This explore run names no Clean dataset, so there is nothing to read. Name one in the Run file's inputs.clean_datasets, such as "clean-orders-1", and call run.go() again.
+"""
+start_workflow = "explore"
+start_sections = """{"objective": {"question": "What goes with late shipments?",
+  "targets": [{"target": "late", "predictors": ["depot", "distance_km"], "notes": ""}],
+  "hypotheses": [], "notes": ""}}"""
+good_answer = """
+```json
+{
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+             "split_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"inputs.clean_datasets" = ["clean-shipments-2"]
+"objective.targets.0.target" = "late"
+
+[[task]]
+id = "T0703"
+split = "dev"
+kind = "cleaning_script"
+prompt = """
+My Cleaning script orders-1.py stopped prepare. The columns of orders.csv are order_id, site
+and weight_kg. Here is the script, then the refusal.
+
+```python
+import pandas as pd
+
+
+def clean(chunk: pd.DataFrame) -> pd.DataFrame:
+    is_test = chunk["Site"] == "TEST"
+    chunk = chunk[~is_test]
+    return chunk
+```
+
+Refused: The Cleaning script orders-1.py failed at line 5 ("is_test = chunk["Site"] == "TEST"") on the chunk of orders.csv whose index runs from 0 to 4: KeyError: 'Site'. Nothing it changed was kept, and the Raw data is as it was. Fix the script in the Study's cleaning/ folder, then run run.go() again.
+"""
+raw_source = "orders.csv"
+raw_data = """order_id,site,weight_kg
+1,harbour,2.5
+2,TEST,1.0
+3,airport,
+4,harbour,7.25
+5,TEST,3.0
+"""
+compare_rows = true
+good_answer = """
+```python
+import pandas as pd
+
+
+def clean(chunk: pd.DataFrame) -> pd.DataFrame:
+    is_test = chunk["site"] == "TEST"
+    chunk = chunk[~is_test]
+    return chunk
+```
+"""
+
+[[task]]
+id = "T0708"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+I came back to my notebook this morning and ran the run.go() cell, and it says this. My Study
+is q3-review and the run is called by-depot.
+
+NameError: name 'run' is not defined
+"""
+expect_calls = ["open_study", "open_run", "go"]
+expect_strings = ["q3-review", "by-depot"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("q3-review")
+run = study.open_run("by-depot")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0704"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+I want to carry on my periods run, called q3, in the Study depot-study. This is what I ran, and
+what it said.
+
+```python
+import eda_helper as eh
+
+study = eh.open_study("depot-study")
+run = study.open_run("q3")
+```
+
+Refused: Runs of more than one Workflow are named "q3": run-explore-q3-1, run-periods-q3-1. Give open_run the folder's name of the one to open.
+"""
+expect_calls = ["open_study", "open_run"]
+expect_strings = ["depot-study", "run-periods-q3-1"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("depot-study")
+run = study.open_run("run-periods-q3-1")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0705"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+I added naive Bayes to my explore run and it stopped with this. Fix my Run file.
+
+Refused: The Run file's suite.add names 'naive-bayes', which the suite doesn't hold. It takes a model (baseline, ols, logit, multinomial_logit, ordered_logit, poisson, gradient_boosting, shallow_tree, quantile_median, quantile_p90, gamma, log_ols, negative_binomial, robust_regression, elastic_net, random_forest, naive_bayes, lda, qda, knn, linear_svm, kernel_svm, uncapped_random_forest, hierarchical_clustering, deep_learning), a run rule (western_electric_1, western_electric_2, western_electric_3, western_electric_4), control_chart:<column>, one_proportion:<Target>:<share>, one_variance:<Target>:<standard deviation>, or two_way_anova:<first>:<second>, with :interaction after them to test it too. Correct the name in suite.add.
+"""
+start_workflow = "explore"
+start_sections = """{"objective": {"question": "What goes with a returned order?",
+  "targets": [{"target": "returned", "predictors": ["channel", "order_value"], "notes": ""}],
+  "hypotheses": [], "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-4"], "raw_data_sources": [], "split_folders": [],
+  "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "suite": {"add": ["naive-bayes", "control_chart:order_value"], "notes": "for the review"}}"""
+good_answer = """
+```json
+{
+  "suite": {"add": ["naive_bayes", "control_chart:order_value"], "notes": "for the review"}
+}
+```
+"""
+
+[task.expect]
+"suite.add" = ["naive_bayes", "control_chart:order_value"]
+"suite.notes" = "for the review"
+"inputs.clean_datasets" = ["clean-orders-4"]
+
+[[task]]
+id = "T0706"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+prepare stopped with this. Our dates come from a US system, so they're month first.
+
+Refused: 'delivered_on' reads both day first and month first, and its type Decision doesn't say which, so its dates can't be read. Decide it again with the format to use: run.decide("type:delivered_on", {"type": "date", "format": "%d/%m/%Y"}, reason="...") for day first, or "%m/%d/%Y" in its place for month first. Then call run.go() again.
+"""
+expect_calls = ["decide", "go"]
+expect_strings = ["type:delivered_on", "date", "%m/%d/%Y"]
+good_answer = """
+```python
+run.decide("type:delivered_on", {"type": "date", "format": "%m/%d/%Y"},
+           reason="Our dates come from a US system, which writes the month first.")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0707"
+split = "held_out"
+kind = "cleaning_script"
+prompt = """
+My Cleaning script parcels-1.py takes the " kg" off weight_kg, and prepare refused it. The
+columns of parcels.csv are parcel_id, weight_kg and depot. The script, then the refusal:
+
+```python
+import pandas as pd
+
+
+def clean(chunk: pd.DataFrame) -> pd.DataFrame:
+    chunk["weight_kg"] = chunk["weight_kg"].str.replace(" kg", "", regex=False).astype(float)
+    return chunk
+```
+
+Refused: The Cleaning script parcels-1.py returned "weight_kg" holding values that aren't text, such as 2.5 (a float). Keep every value a string, or missing (None or NaN): leave numbers and dates as the strings they were, since prepare proposes each column's type after the Cleaning scripts have run.
+"""
+raw_source = "parcels.csv"
+raw_data = """parcel_id,weight_kg,depot
+1,2.5 kg,north
+2,0.75 kg,south
+3,,south
+4,12 kg,north
+"""
+compare_rows = true
+good_answer = """
+```python
+import pandas as pd
+
+
+def clean(chunk: pd.DataFrame) -> pd.DataFrame:
+    chunk["weight_kg"] = chunk["weight_kg"].str.replace(" kg", "", regex=False)
+    return chunk
+```
+"""

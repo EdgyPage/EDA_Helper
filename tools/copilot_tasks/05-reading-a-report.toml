@@ -1,7 +1,7 @@
 # The Copilot evaluation's tasks for copilot/05-reading-a-report.md.
 # The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
-# Ticket 49 wrote this sample task, of the report_explanation kind; ticket 51 writes the rest.
-# The Report's text is made up for the task.
+# Ticket 49 wrote the sample task T0501; ticket 51 wrote the rest, the held-out ones before
+# the file was tuned. Each Report's text is made up for its task.
 
 [[task]]
 id = "T0501"
@@ -21,4 +21,146 @@ good_answer = """
 The Report gives a median of 4.2 delivery days at the harbour site, against 3.1 days across all
 sites, from 1,812 of 50,183 rows (table:delivery-days-by-site). The gap is 1.1 days, with a 95%
 interval from 0.8 to 1.4 days (test:harbour-gap).
+"""
+
+# Ticket 51 wrote the tasks below, the held-out ones before the file was tuned.
+
+[[task]]
+id = "T0502"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+So there's no difference between the north and south depots? Put it in a sentence or two I can
+send on.
+"""
+report = """
+Not detected: a difference in delivery days between north and south. The estimate is 0.1 days
+(95% CI −0.2 to 0.4, n = 3,204), and the data are consistent with any value in that interval.
+[test:delivery_days-region-welch]
+"""
+must_cite = ["test:delivery_days-region-welch"]
+good_answer = """
+The Report did not detect a difference in delivery days between north and south: its estimate
+is 0.1 days, with a 95% interval from −0.2 to 0.4 days, from 3,204 rows
+(test:delivery_days-region-welch). The data are consistent with any value in that interval.
+"""
+
+[[task]]
+id = "T0503"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Does this mean the harbour site causes the delays? What does the Report actually say?
+"""
+report = """
+Lead for qualitative research, not a finding: at site = harbour, every model misses by more
+(90th-percentile error 3.4 days here, against 1.9 days overall). No column we have explains
+the gap, it persisted into later data, and the data checks are clean. Something here may not be
+measured. (n = 1,812 rows, 640 Units) [table:leads-delivery_days]
+"""
+must_cite = ["table:leads-delivery_days"]
+good_answer = """
+The Report calls harbour a Lead, which is for qualitative research, not a finding: every model
+misses delivery days there by more, a 90th-percentile error of 3.4 days against 1.9 days
+overall, from 1,812 rows and 640 Units (table:leads-delivery_days). No column the data hold
+explains the gap, so the Report says something at harbour may not be measured; it makes no
+claim about why.
+"""
+
+[[task]]
+id = "T0504"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+Is the distance result significant? My manager wants a yes or no and one line on why.
+"""
+report = """
+1. distance_km: 0.42 days per 10 km (95% CI 0.35 to 0.49); standardized 0.31 (95% CI 0.26 to
+0.36). Exploratory. Benjamini-Hochberg adjusted p = 0.0004. n = 12,480 rows
+[test:delivery_days-distance_km-pearson] [table:tests-ranked-delivery_days]
+"""
+must_cite = ["test:delivery_days-distance_km-pearson"]
+good_answer = """
+The Report gives delivery days rising 0.42 days per 10 km of distance, with a 95% interval from
+0.35 to 0.49 days, from 12,480 rows (test:delivery_days-distance_km-pearson). It is an
+Exploratory claim: something to confirm in a later run, with a Benjamini-Hochberg adjusted p of
+0.0004 (table:tests-ranked-delivery_days).
+"""
+
+[[task]]
+id = "T0505"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+What's the average order value online against in store, and how much bigger is it online?
+"""
+report = """
+order_value: median 41.20 online, 37.85 in store; 90th percentile 118.00 online, 96.40 in
+store (n = 8,102 online rows, 5,377 in store rows) [table:quantiles-order_value]
+"""
+must_cite = ["table:quantiles-order_value"]
+good_answer = """
+The Report gives the median order value as 41.20 online and 37.85 in store, and the 90th
+percentile as 118.00 online and 96.40 in store, from 8,102 online rows and 5,377 in store rows
+(table:quantiles-order_value). It gives no gap between the two, so I can't give one: compare the
+medians as written.
+"""
+
+[[task]]
+id = "T0506"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+Summarise this for my manager: is the Christmas peak proven now?
+"""
+report = """
+Recurring Period weeks 48 to 52: seen in both years, not tested on a held-out year, so it is
+exploratory only, never a primary finding. [table:recurring-periods-units_sold]
+In that Period, units_sold has a median of 212 a week, against 148 outside it (n = 104 weeks);
+these in-sample effects are optimistic. [table:period-effects-units_sold]
+"""
+must_cite = ["table:recurring-periods-units_sold"]
+good_answer = """
+The Report finds a recurring Period from week 48 to week 52, seen in both years but not tested
+on a held-out year, so it is exploratory only, never a primary finding
+(table:recurring-periods-units_sold). In it, units_sold has a median of 212 a week against 148
+outside it, over 104 weeks, and the Report labels these in-sample figures optimistic
+(table:period-effects-units_sold).
+"""
+
+[[task]]
+id = "T0507"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+What share of order_date is missing? I need a percentage for the data quality slide.
+"""
+report = """
+order_date: proposed date, decided date (accepted in bulk). 312 of 50,183 rows are missing:
+NULL or empty, or a value that didn't read as a date. [table:types-form]
+"""
+must_cite = ["table:types-form"]
+good_answer = """
+The Report gives 312 of order_date's 50,183 rows as missing, NULL or empty or not readable as a
+date (table:types-form). It gives no percentage, so I give the count as the Report writes it.
+"""
+
+[[task]]
+id = "T0508"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+Can I tell the plant manager the week of 10 March was definitely a bad week? How sure is it?
+"""
+report = """
+Unusual against this process's own spread: the week of 10 March 2025, at 41 rejects, is
+outside the c chart's limits of 12 to 33, which come from the data itself, not from
+specification limits. [table:control-chart-rejects]
+"""
+must_cite = ["table:control-chart-rejects"]
+good_answer = """
+The Report calls the week of 10 March 2025 unusual against this process's own spread: at 41
+rejects, it is outside the c chart's limits of 12 to 33 (table:control-chart-rejects). Those
+limits come from the data itself, not from specification limits, so the Report says the week
+stands out from the process's usual spread, not that it was bad.
 """

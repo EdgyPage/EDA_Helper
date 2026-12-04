@@ -1,0 +1,156 @@
+# The Copilot evaluation's tasks for copilot/04-answering-proposals.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 51 wrote these, the held-out ones before the file was tuned. What the run printed is
+# made up for each task, in the words run.go() prints.
+
+[[task]]
+id = "T0401"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+My prepare run stopped with this. Accept the date. Reject the missing marker: a 0 discount
+means no discount, not an unknown one. Then carry the run on.
+
+Step 3 of 7: Propose each column's type: the run waits here for your Decision on these Proposals (2):
+- type:order_date, on order_date: proposes {"type": "date", "format": "%Y-%m-%d"}. Every value present in order_date reads as dates (date), in the format %Y-%m-%d.
+- missing:discount, on discount: proposes {"missing": ["0"]}. "0" is written in 4,210 of discount's rows, a value that often means missing. Accepting turns them into missing values, and the Lineage records how many.
+Answer each with run.decide, such as run.decide("type:order_date", "accept"): the answer is "accept", "reject", or the value to use instead, and reason="..." says why. Or accept every one that needs no reason with run.accept_all(). You can answer them in the Dashboard too. Then call run.go() again.
+"""
+expect_calls = ["decide", "go"]
+expect_strings = ["type:order_date", "accept", "missing:discount", "reject"]
+good_answer = """
+```python
+run.decide("type:order_date", "accept")
+run.decide("missing:discount", "reject",
+           reason="A 0 discount means no discount, not an unknown one.")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0402"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+The run proposes priority as a category, but its levels have an order: low, then medium, then
+high. Write the cell that answers it so.
+
+- type:priority, on priority: proposes {"type": "categorical"}. Every value present in priority is one of 3 levels: high, low, medium.
+"""
+expect_calls = ["decide"]
+expect_strings = ["type:priority", "low", "medium", "high"]
+good_answer = """
+```python
+run.decide("type:priority", ["low", "medium", "high"],
+           reason="The levels run low, medium, high.")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0403"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+Accept every Proposal that needs no reason. ship_date is fine as a date anyway: the values
+that don't read are typos. Then carry on.
+
+Step 3 of 7: Propose each column's type: the run waits here for your Decision on these Proposals (3):
+- type:order_id, on order_id: proposes {"type": "identifier"}. Every value of order_id is different.
+- type:site, on site: proposes {"type": "categorical"}. Every value present in site is one of 6 levels.
+- type:ship_date, on ship_date: proposes {"type": "free text"}. 97.1% of its values read as dates.
+  A warning, so its Decision needs your reason: 97.1% of its values read as dates (date), short of the 99% a type needs, so it is proposed as free text and offered in no other role. The 1,452 that don't read include "2025-02-30" and "2025-13-01". To read it as date anyway, change this Proposal to {"type": "date", "format": "%Y-%m-%d"}: those values become missing. Or fix them with a Cleaning script.
+"""
+expect_calls = ["accept_all", "decide", "go"]
+expect_strings = ["type:ship_date", "date", "%Y-%m-%d"]
+good_answer = """
+```python
+run.accept_all()
+run.decide("type:ship_date", {"type": "date", "format": "%Y-%m-%d"},
+           reason="The values that don't read are typos.")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0404"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+My explore run stopped at the pruning step. I'd rather keep fuel_litres than fuel_cost: the
+cost moves with the fuel price, the litres don't. Answer it and carry on.
+
+Step 5 of 8: Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF): the run waits here for your Decision on these Proposals (1):
+- prune:late:fuel_cost,fuel_litres, on fuel_cost, fuel_litres: proposes {"drop": ["fuel_litres"], "keep": ["fuel_cost"]}. fuel_cost and fuel_litres overlap: their VIFs are 41 and 39, and dropping fuel_litres brings fuel_cost's to 1.2.
+"""
+expect_calls = ["decide", "go"]
+expect_strings = ["prune:late:fuel_cost,fuel_litres", "fuel_litres"]
+good_answer = """
+```python
+run.decide("prune:late:fuel_cost,fuel_litres", ["fuel_litres"],
+           reason="The cost moves with the fuel price; the litres don't.")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0405"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+What do I write for this one? Our depot system writes the day first.
+
+- type:delivered_on, on delivered_on: proposes {"type": "date", "format_choices": ["%d/%m/%Y", "%m/%d/%Y"]}. Every value present in delivered_on reads as dates.
+  A warning, so its Decision needs your reason: Every date reads both day first and month first, such as "03/04/2025", so the values can't say which. Change this Proposal to the right one: {"type": "date", "format": "%d/%m/%Y"} for day first, or {"type": "date", "format": "%m/%d/%Y"} for month first.
+"""
+expect_calls = ["decide"]
+expect_strings = ["type:delivered_on", "date", "%d/%m/%Y"]
+good_answer = """
+```python
+run.decide("type:delivered_on", {"type": "date", "format": "%d/%m/%Y"},
+           reason="Our depot system writes the day first.")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0406"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+The Run plan warns about site. All 63 sites are real depots and I want each one, so let the
+run go ahead as planned.
+
+Step 1 of 8: Propose the Run plan: the run waits here for your Decision on these Proposals (1):
+- run-plan, on late, site: proposes {"clean_datasets": ["clean-orders-2"], "derived_sets": [], "targets": ["late"], "grouping_columns": ["site"], "period_columns": []}. The Run plan: 2 sections for 1 Target.
+  A warning, so its Decision needs your reason: site has 63 levels in clean-orders-2, more than 50: too many groups to read one by one. To group by its largest levels with the rest put together as "other", accept prepare's Proposal top_levels:site and export the Clean dataset again.
+"""
+expect_calls = ["decide", "go"]
+expect_strings = ["run-plan", "accept"]
+good_answer = """
+```python
+run.decide("run-plan", "accept",
+           reason="All 63 sites are real depots, and each one is wanted.")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0407"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+For supplier, keep only acme, bolt and crest as their own levels, and read every other
+supplier as other.
+
+- top_levels:supplier, on supplier: proposes {"top_levels": ["acme", "bolt", "crest", "delta", "ember", "fjord"], "other": "other"}. supplier has 140 levels; these 6 hold 80% of the rows, and the rest are read as "other" in the models.
+"""
+expect_calls = ["decide"]
+expect_strings = ["top_levels:supplier", "acme", "bolt", "crest"]
+good_answer = """
+```python
+run.decide("top_levels:supplier", ["acme", "bolt", "crest"],
+           reason="Only acme, bolt and crest matter here; the rest are other.")
+run.go()
+```
+"""
