@@ -62,6 +62,11 @@ A group of Units the Toolbox analyses apart from the rest, made by a category ×
 grouping, a supervised split, or a cluster.
 _Avoid_: cluster, cohort, subgroup, slice
 
+**Grouping column**:
+A category column the Run file names, each of whose values makes one naive Segment, such as a
+site column.
+_Avoid_: axis, dimension, cluster column
+
 **Lead**:
 A Segment where every model does measurably worse than elsewhere, reported as a pointer to
 something the data doesn't measure, never as a broken model.
@@ -196,6 +201,11 @@ A short table Preparation writes, one row per column with its proposed type and 
 values, made to be pasted into Copilot instead of data rows.
 _Avoid_: schema, data dictionary
 
+**Run plan**:
+The list of what a run will make, by Target, Grouping column and Period, with the checks on
+each column's role, shown and decided before any of the suite runs.
+_Avoid_: preview, dry run
+
 ## Relationships
 
 - A **Study** holds many **Objectives**; each run of a **Workflow** answers one **Objective**
@@ -204,6 +214,8 @@ _Avoid_: schema, data dictionary
 - A **Period** is found in the data, never imposed: by default a dataset is one **Period**.
 - A **Workflow** always runs its full list of steps; the **Objective** frames the results,
   never skips a step.
+- An Analysis run's suite waits on a **Decision** about its **Run plan**; a **Run plan**
+  that refuses a column's role is never accepted by the take-every-Proposal shortcut.
 - A **Lead** is followed up outside the Toolbox, by qualitative research; what it finds may come
   back as new **Predictors**.
 - Every **Workflow** but prepare reads a **Clean dataset**. "Preparation" is the prepare

@@ -159,6 +159,7 @@ Copilot files, a README, `CHANGES.md`, a license and `requirements.txt`. SQL-Com
 - [The Copilot files and their simulation](issues/28-the-copilot-files.md): eight files from a start-here index; Copilot gets columns and the Types form, not data; it writes only Run file edits, Cleaning scripts and public-name cells, and never a number of its own; a lean copilot-proxy eval (arms C, R, A0) required before an export that changes what it teaches.
 - [The Statistics guide](issues/29-the-statistics-guide.md): each Report carries the entries it uses in a Methods appendix; one offline HTML guide from Markdown sources; a seven-part entry with a level badge; Methods and Ideas, held by a test; no entry ships with an unchecked source.
 - [Clearing the last fog](issues/30-clearing-the-last-fog.md): dates give day of week and days since the first date; no run-time budget, each step's time and memory reported; the README is a tutorial over `eh.example_study()`; forecasting and tracking gaps over runs ruled out of v1.
+- [A Run plan before the suite](issues/31-a-run-plan-before-the-suite.md): the Dashboard reads a CSV snippet's header and 20 rows, infers no types; the Run plan is the Report's contents by Target, Grouping column and Period, shape only before prepare and with counts after; the Toolbox checks each column's role (refuse an identifier, the Target, a non-date Period column; warn on numbers as categories, over 50 levels, groups below the floors); the suite waits on its Decision and `accept_all` never takes a Refuse.
 
 ## Not yet specified
 

@@ -158,7 +158,8 @@ flowchart LR
 
 ### Readings the build takes (confirm or correct)
 
-Each reconciles two decided things; none adds a behaviour. Say if one is wrong.
+Each reconciles two decided things; none adds a behaviour. Confirmed by the user,
+2026-12-03 ("All as you said").
 
 - **R1. The Dashboard is generated.** v1-16 lists `dashboard.html` as a Toolbox file and v1-23
   copies it into each Study, while the standards' "One page module" says every page is built
@@ -188,7 +189,8 @@ Each reconciles two decided things; none adds a behaviour. Say if one is wrong.
 
 ### Gaps: questions for the user
 
-The Answers leave these open, and a build ticket needs each filled. None is answered here.
+The Answers left these open, and a build ticket needs each filled. Each is answered in
+"Gaps answered" below; where a ticket says "as G<n> decides", read that answer.
 
 - **G1. Where the Workflow notebooks come from** (blocks 01's rows, and 48). v1-16 says each
   Workflow notebook's cells are exactly the public calls, and v1-19 that its first cell runs
@@ -232,6 +234,38 @@ The Answers leave these open, and a build ticket needs each filled. None is answ
 - **G9. A Report size budget** (optional; 54 reports the size either way). v1-18: "modest, not
   excessive". Is there a number a test should hold (research v1-11 measured 1.2-3.4 MB for a
   200-graph Report)?
+
+### Gaps answered
+
+Settled with the user, 2026-12-03 (Q132-Q140, "All as you said").
+
+- **G1** (Q132): `new_run` writes the run's notebook from the Workflow's own definition, as
+  SQL-Composer's `notebooks.py` does; no `.ipynb` ships in `eda_helper/`. One source, nothing
+  to drift.
+- **G2** (Q133): a Cleaning script defines `clean(chunk: pandas.DataFrame) ->
+  pandas.DataFrame`: one chunk of one Raw data source, strings in and strings out, one chunk at
+  a time. It may drop rows, replace values, and add or remove columns. It is named
+  `cleaning/<raw source>-<n>.py` and applies to that source only, one script per source per
+  run, so order never matters. Its Lineage record holds its file name and hash, rows in and
+  out, and the columns it added, removed or changed. The template is a Toolbox file that
+  `new_study` copies into `<study>/cleaning/`.
+- **G3** (Q134): `eh.to_csv(clean_folder, csv_path)`, a top-level function like the other
+  public names, taking a Clean dataset's folder. No new public name or attribute.
+- **G4** (Q135): `eh.example_study(folder) -> Study`. It writes synthetic Raw data of about
+  50,000 rows over two dated years, several sites and Segments, and a keyless upstream dataset,
+  so all four Workflows can run on it; the README walks prepare and explore only.
+- **G5** (Q136): a Methods entry with no suite-table row names its function (for example
+  `associations.vif`); no sixth table, ADR 0001 unchanged. The coverage test reads every row
+  and every named function.
+- **G6** (Q137): prepare proposes "was missing" indicators as column Proposals; explore reads
+  them like any column.
+- **G7** (Q138): ε² for Kruskal–Wallis, the rank-biserial correlation for Mann–Whitney,
+  Cramér's V of the 2×k table for Mood's median, each citing its source in its guide entry.
+- **G8** (Q139): always run both. Welch's test is the primary result and the rank test sits
+  beside it as a robustness check, not a separate discovery, so multiplicity counts the pair
+  once; where the two disagree, the Report flags it.
+- **G9** (Q140): a test holds the example Study's Report under 5 MB; any Report over 10 MB
+  warns in its own header.
 
 ## Tickets
 
