@@ -1,6 +1,6 @@
 # The Copilot evaluation's tasks for copilot/01-studies-and-runs.md.
 # The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
-# Ticket 49 wrote this sample task, of the notebook_code kind; ticket 50 writes the rest.
+# Ticket 49 wrote T0101; ticket 50 wrote the rest, the held-out ones before tuning the file.
 
 [[task]]
 id = "T0101"
@@ -18,5 +18,131 @@ import eda_helper as eh
 
 study = eh.open_study("studies/late-deliveries")
 run = study.new_run("explore", "first-look")
+```
+"""
+
+[[task]]
+id = "T0102"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+Make me a new Study in a folder called late-orders, and start its first run: the prepare run,
+named orders.
+"""
+expect_calls = ["new_study", "new_run"]
+expect_strings = ["late-orders", "prepare", "orders"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.new_study("late-orders")
+```
+
+Copy your Raw data files into late-orders/raw/, then:
+
+```python
+run = study.new_run("prepare", "orders")
+```
+"""
+
+[[task]]
+id = "T0103"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+Before I use my own data, I want to practise on the example Study. Make it in a folder named
+practice and start a prepare run on it named first-look.
+"""
+expect_calls = ["example_study", "new_run"]
+expect_strings = ["practice", "prepare", "first-look"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.example_study("practice")
+run = study.new_run("prepare", "first-look")
+```
+"""
+
+[[task]]
+id = "T0104"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+I'm back the next day. Open my Study in studies/late-deliveries, open the prepare run I named
+orders, and carry it on until it next needs me.
+"""
+expect_calls = ["open_study", "open_run", "go"]
+expect_strings = ["studies/late-deliveries", "orders"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("studies/late-deliveries")
+run = study.open_run("orders")
+run.go()
+```
+"""
+
+[[task]]
+id = "T0105"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+My prepare run wrote the Clean dataset clean-orders-1 in my Study late-orders. A colleague
+wants it as one CSV file: write it out as orders-clean.csv.
+"""
+expect_calls = ["to_csv"]
+expect_strings = ["late-orders/clean-orders-1", "orders-clean.csv"]
+good_answer = """
+```python
+import eda_helper as eh
+
+eh.to_csv("late-orders/clean-orders-1", "orders-clean.csv")
+```
+"""
+
+[[task]]
+id = "T0106"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+In my Study late-orders, start a periods run named weekly-look. Also show me where the
+Statistics guide is, so I can read about the tests it runs.
+"""
+expect_calls = ["open_study", "new_run", "guide"]
+expect_strings = ["late-orders", "periods", "weekly-look"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("late-orders")
+run = study.new_run("periods", "weekly-look")
+```
+
+```python
+eh.guide()
+```
+"""
+
+[[task]]
+id = "T0107"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+I edited my explore run first-look in the Dashboard, and moved the run.edit.json it saved into
+the run's folder, late-orders/run-explore-first-look-1. From my own notebook, beside the Study,
+apply that edit and run the run.
+"""
+expect_calls = ["open_study", "open_run", "apply_edit", "go"]
+expect_strings = ["late-orders"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("late-orders")
+run = study.open_run("first-look")
+run.apply_edit("late-orders/run-explore-first-look-1/run.edit.json")
+run.go()
 ```
 """

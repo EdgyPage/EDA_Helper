@@ -1,6 +1,6 @@
 # The Copilot evaluation's tasks for copilot/02-writing-a-run-file.md.
 # The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
-# Ticket 49 wrote this sample task, of the run_file_edit kind; ticket 50 writes the rest.
+# Ticket 49 wrote T0201; ticket 50 wrote the rest, the held-out ones before tuning the file.
 
 [[task]]
 id = "T0201"
@@ -33,3 +33,236 @@ good_answer = """
 [task.expect]
 "objective.targets.0.target" = "delivery_days"
 "objective.targets.0.predictors" = ["distance_km", "site", "weekday"]
+
+[[task]]
+id = "T0202"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+Set up my prepare run: it reads the Raw data source orders.zip, the dates are in order_date,
+and it uses my Cleaning script orders-1.py.
+"""
+start_workflow = "prepare"
+good_answer = """
+```json
+{
+  "inputs": {"clean_datasets": [], "raw_data_sources": ["orders.zip"], "split_folders": [],
+             "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "split": {"method": "auto", "shares": [0.6, 0.2, 0.2], "date_column": "order_date",
+            "cycle": "year", "min_cycles_forward": 3, "block": "week", "buffer_days": null,
+            "held_out_run": 1, "unit_key": null, "hold_out_units": false, "strata": null,
+            "cluster_strata": null, "min_stratum_blocks": 5,
+            "floors": {"rows": 100, "units": 5}, "seed": null,
+            "rebalance": {"max_draws": 20, "floors_met": true, "max_abs_smd": 0.1,
+                          "max_share_gap": 0.01},
+            "partition_column": null, "partition_map": null, "notes": ""},
+  "cleaning_scripts": ["orders-1.py"]
+}
+```
+"""
+
+[task.expect]
+"inputs.raw_data_sources" = ["orders.zip"]
+"split.date_column" = "order_date"
+"split.method" = "auto"
+"cleaning_scripts" = ["orders-1.py"]
+
+[[task]]
+id = "T0203"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+Before my explore run sees any results, I want to declare my hypothesis: orders with a longer
+distance_km are late more often.
+"""
+start_workflow = "explore"
+start_sections = """{"objective": {"question": "What goes with late orders?",
+  "targets": [{"target": "late", "predictors": ["distance_km", "site"], "notes": ""}],
+  "hypotheses": [], "notes": ""}}"""
+good_answer = """
+```json
+{
+  "objective": {
+    "question": "What goes with late orders?",
+    "targets": [{"target": "late", "predictors": ["distance_km", "site"], "notes": ""}],
+    "hypotheses": [
+      {"target": "late", "predictors": ["distance_km"],
+       "claim": "Orders with a longer distance_km are late more often.", "notes": ""}
+    ],
+    "notes": ""
+  }
+}
+```
+"""
+
+[task.expect]
+"objective.question" = "What goes with late orders?"
+"objective.targets.0.predictors" = ["distance_km", "site"]
+"objective.hypotheses.0.target" = "late"
+"objective.hypotheses.0.predictors" = ["distance_km"]
+
+[[task]]
+id = "T0204"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Set up my periods run. It reads the Clean dataset clean-orders-2 and finds Periods along
+order_date, day by day. It tests them on the Target order_value, with the Predictors channel
+and items. The question: which spans of the year do orders come in differently?
+"""
+start_workflow = "periods"
+good_answer = """
+```json
+{
+  "objective": {
+    "question": "Which spans of the year do orders come in differently?",
+    "targets": [{"target": "order_value", "predictors": ["channel", "items"], "notes": ""}],
+    "hypotheses": [],
+    "notes": ""
+  },
+  "inputs": {"clean_datasets": ["clean-orders-2"], "raw_data_sources": [], "split_folders": [],
+             "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "columns": {"grouping_columns": [], "period_columns": ["order_date"], "kinds": [],
+              "notes": ""},
+  "periods": {"grain": "day", "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"inputs.clean_datasets" = ["clean-orders-2"]
+"columns.period_columns" = ["order_date"]
+"periods.grain" = "day"
+"objective.targets.0.target" = "order_value"
+"objective.targets.0.predictors" = ["channel", "items"]
+
+[[task]]
+id = "T0205"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+My explore run already has the Target late. Add a second Target, order_value, offered the
+Predictors site and channel, and make site a Grouping column.
+"""
+start_workflow = "explore"
+start_sections = """{"objective": {"question": "What goes with late and costly orders?",
+  "targets": [{"target": "late", "predictors": ["site", "items"], "notes": ""}],
+  "hypotheses": [], "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-1"], "raw_data_sources": [], "split_folders": [],
+  "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+```json
+{
+  "objective": {
+    "question": "What goes with late and costly orders?",
+    "targets": [
+      {"target": "late", "predictors": ["site", "items"], "notes": ""},
+      {"target": "order_value", "predictors": ["site", "channel"], "notes": ""}
+    ],
+    "hypotheses": [],
+    "notes": ""
+  },
+  "columns": {"grouping_columns": ["site"], "period_columns": [], "kinds": [], "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"objective.targets.0.target" = "late"
+"objective.targets.0.predictors" = ["site", "items"]
+"objective.targets.1.target" = "order_value"
+"objective.targets.1.predictors" = ["site", "channel"]
+"columns.grouping_columns" = ["site"]
+"inputs.clean_datasets" = ["clean-orders-1"]
+
+[[task]]
+id = "T0206"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+In my prepare run, add a new Predictor, value_per_item: order_value divided by items.
+"""
+start_workflow = "prepare"
+start_sections = """{"inputs": {"clean_datasets": [], "raw_data_sources": ["orders.zip"],
+  "split_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+```json
+{
+  "combinations": [
+    {"name": "value_per_item", "operation": "ratio", "columns": ["order_value", "items"],
+     "notes": ""}
+  ]
+}
+```
+"""
+
+[task.expect]
+"combinations.0.name" = "value_per_item"
+"combinations.0.operation" = "ratio"
+"combinations.0.columns" = ["order_value", "items"]
+"inputs.raw_data_sources" = ["orders.zip"]
+
+[[task]]
+id = "T0207"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+In my prepare run, tag store_code as a category column, and add a new Predictor, total_items:
+the sum of items_small, items_medium and items_large.
+"""
+start_workflow = "prepare"
+good_answer = """
+```json
+{
+  "columns": {"grouping_columns": [], "period_columns": [],
+              "kinds": [{"column": "store_code", "kind": "category"}], "notes": ""},
+  "combinations": [
+    {"name": "total_items", "operation": "sum",
+     "columns": ["items_small", "items_medium", "items_large"], "notes": ""}
+  ]
+}
+```
+"""
+
+[task.expect]
+"columns.kinds.0.column" = "store_code"
+"columns.kinds.0.kind" = "category"
+"combinations.0.operation" = "sum"
+"combinations.0.columns" = ["items_small", "items_medium", "items_large"]
+
+[[task]]
+id = "T0208"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+In my prepare run, make the Split come out the same every time, with the seed 7, and keep
+each order's rows together in one part: order_id names each order.
+"""
+start_workflow = "prepare"
+start_sections = """{"split": {"method": "auto", "shares": [0.6, 0.2, 0.2],
+  "date_column": "order_date", "cycle": "year", "min_cycles_forward": 3, "block": "week",
+  "buffer_days": null, "held_out_run": 1, "unit_key": null, "hold_out_units": false,
+  "strata": null, "cluster_strata": null, "min_stratum_blocks": 5,
+  "floors": {"rows": 100, "units": 5}, "seed": null,
+  "rebalance": {"max_draws": 20, "floors_met": true, "max_abs_smd": 0.1,
+  "max_share_gap": 0.01}, "partition_column": null, "partition_map": null, "notes": ""}}"""
+good_answer = """
+```json
+{
+  "split": {"method": "auto", "shares": [0.6, 0.2, 0.2], "date_column": "order_date",
+            "cycle": "year", "min_cycles_forward": 3, "block": "week", "buffer_days": null,
+            "held_out_run": 1, "unit_key": "order_id", "hold_out_units": false,
+            "strata": null, "cluster_strata": null, "min_stratum_blocks": 5,
+            "floors": {"rows": 100, "units": 5}, "seed": 7,
+            "rebalance": {"max_draws": 20, "floors_met": true, "max_abs_smd": 0.1,
+                          "max_share_gap": 0.01},
+            "partition_column": null, "partition_map": null, "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"split.seed" = 7
+"split.unit_key" = "order_id"
+"split.date_column" = "order_date"
+"split.method" = "auto"

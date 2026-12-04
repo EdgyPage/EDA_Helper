@@ -1,6 +1,6 @@
 # The Copilot evaluation's tasks for copilot/00-start-here.md: which file a request needs.
 # The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
-# Ticket 49 wrote this sample task, of the routing kind; ticket 50 writes the rest.
+# Ticket 49 wrote T0001; ticket 50 wrote the rest, the held-out ones before tuning the file.
 
 [[task]]
 id = "T0001"
@@ -13,3 +13,108 @@ types are read?
 """
 routes_to = ["03"]
 good_answer = "03-a-cleaning-script.md"
+
+[[task]]
+id = "T0002"
+split = "dev"
+kind = "routing"
+prompt = """
+I have copied our orders export, three CSV files, onto the work computer, beside the
+eda_helper folder. How do I start working on them with the Toolbox?
+"""
+routes_to = ["01"]
+good_answer = "01-studies-and-runs.md"
+
+[[task]]
+id = "T0003"
+split = "dev"
+kind = "routing"
+prompt = """
+In my explore run, I want late to be the Target, with site, items and weekday offered as its
+Predictors. What do I write?
+"""
+routes_to = ["02"]
+good_answer = "02-writing-a-run-file.md"
+
+[[task]]
+id = "T0004"
+split = "dev"
+kind = "routing"
+prompt = """
+run.go() stopped and printed a Proposal, type:order_date, which proposes reading order_date as
+a date with the format %m/%d/%Y and warns that some values read either way. What do I answer?
+"""
+routes_to = ["04"]
+good_answer = "04-answering-proposals.md"
+
+[[task]]
+id = "T0005"
+split = "dev"
+kind = "routing"
+prompt = """
+I want to draw how staffing and order volume lead to delivery days, with each step a Node,
+so an effects run can use it. Where do I start?
+"""
+routes_to = ["06"]
+good_answer = "06-the-causal-graph.md"
+
+[[task]]
+id = "T0006"
+split = "held_out"
+kind = "routing"
+prompt = """
+My explore run is done. Here are the Report's first paragraphs. Can you write my manager a
+short summary of what it found about late orders?
+"""
+routes_to = ["05"]
+good_answer = "05-reading-a-report.md"
+
+[[task]]
+id = "T0007"
+split = "held_out"
+kind = "routing"
+prompt = """
+I ran run.go() and the cell stopped with this:
+
+Refused: run.json isn't a valid Run file. Fix each of these in it, then do again what you
+did:
+- objective.targets item 1.predictors: offers no Predictor for "late"; name at least one
+  column to explain it.
+
+What do I do?
+"""
+routes_to = ["07"]
+good_answer = "07-fixing-a-refusal.md"
+
+[[task]]
+id = "T0008"
+split = "held_out"
+kind = "routing"
+prompt = """
+Some customers in my Raw data are our own test accounts: their codes start with QA-. I want
+those rows left out before prepare looks at the data at all. How?
+"""
+routes_to = ["03"]
+good_answer = "03-a-cleaning-script.md"
+
+[[task]]
+id = "T0009"
+split = "held_out"
+kind = "routing"
+prompt = """
+Yesterday I started an explore run named first-look in my Study late-orders. Today I opened a
+new notebook. How do I get back to that run and carry it on?
+"""
+routes_to = ["01"]
+good_answer = "01-studies-and-runs.md"
+
+[[task]]
+id = "T0010"
+split = "held_out"
+kind = "routing"
+prompt = """
+I'd like my prepare run to make a new column, value_per_item, which is order_value divided by
+items, so later runs can offer it as a Predictor. How do I ask for it?
+"""
+routes_to = ["02"]
+good_answer = "02-writing-a-run-file.md"
