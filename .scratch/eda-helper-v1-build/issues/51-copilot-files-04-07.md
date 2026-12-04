@@ -47,3 +47,12 @@ Q115 (Report explanations scored), Q116; the standards' instruction rules.
   `run_file_edit` (`decisions`); 06's effects wording as `report_explanation` with
   `is_effects = true`; 07's fixes as whichever kind the fix is. Say "If the drawn graph is
   right" exactly, as `wording` reads it.
+
+- **From build 50 (Copilot files 00-03, `2c7ba9f`):**
+  `tests/repo/test_copilot_files.py` already covers your
+  files once they exist: the version header, at most 9,000 characters (LF and CRLF), the
+  instruction-rules shape (`## Terms`, `## Steps` with `1. `, `## Self-check` last with
+  `- **C1**`), each id given once, banned wording (`is_effects` wording for 06), a task file
+  with dev and held-out tasks, and every python block outside 03 passing
+  `copilot_eval.notebook_code_problems`. 00 routes P4 to P7 and R1, R2, R5 to R7 to your files
+  by their full names: keep those names. Keep "Write no other fenced block" in each Output.

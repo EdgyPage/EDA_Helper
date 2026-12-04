@@ -69,6 +69,12 @@ by the user unless it says so.
   from any folder? Two readings to confirm with it: the `apply_edit` line is written commented
   out, and a notebook opens its Study by name, so a Study can be moved but not renamed.
 
+- **Copilot files' form** (build 50, `2c7ba9f`): should `docs/agents/instruction-rules.md`
+  allow bold ids and tables in Copilot files? They stay for now, because the Copilot proxy names
+  the ids on its `Used:` line and the test reads them. (Kept without asking: the size test counts
+  each file with CRLF line endings too, about 180 characters a file, since a file pasted on
+  Windows may carry them.)
+
 ## Open issues
 
 - **Report-drawn graphs have no Data packet files** (build 47): graphs a Report builder draws
@@ -419,5 +425,14 @@ by the user unless it says so.
   says how many of its weeks lie beyond its limits. It found a v1 bug, now with cleanup sweep 2:
   a three-year Study with recurring Periods crashed periods' step 5 (a numpy bool written to
   JSON). It also imported steps_periods' private names, which the sweep makes public.
+- **Copilot files 00 to 03** (build 50, `2c7ba9f`): on held-out tasks the Copilot proxy (Haiku)
+  scored 16 of 16 with the file (arm C), 11 of 11 with the rules (R), and 3 of 11 with no file
+  (A0). The held-out tasks first mirrored the worked patterns, so the patterns were renamed and
+  measured again. File 01 teaches the layout the notebooks assume: the notebook's folder holds
+  `eda_helper/`, each Study beside it.
+- **Leaked git daemons** (found by build 45): git's system config turns `core.fsmonitor` on, so
+  every temporary repo a test made left a daemon running; 5,092 of them held about 210 GB of
+  virtual memory and made tests fail with MemoryError. You approved stopping them; the tests now
+  turn the monitor off (`0bc358d`).
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

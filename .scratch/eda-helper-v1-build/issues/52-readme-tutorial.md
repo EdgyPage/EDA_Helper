@@ -40,3 +40,7 @@ comment (README from a template; MIT No Attribution); the v1 map's ported rules.
   say the Study sits beside `eda_helper/` (or the notebook's
   `sys.path` line names where it is), and walk the Workflow notebook's steps, moving
   `run.edit.json` from downloads into the run's folder.
+
+- **From build 50 (Copilot files 00-03, `2c7ba9f`):**
+  01 R1 teaches that the person's notebook sits in the folder that
+  holds `eda_helper/`, with each Study beside it; teach the same layout.

@@ -44,3 +44,7 @@ export).
   extracted to compare. Until then `export-check <folder>` and `export-record` run it by hand.
   The user may also want `.eval-local/` in the top `.gitignore` (the folder ignores itself
   today), and the map's Decisions line for 49.
+
+- **From build 50 (Copilot files 00-03, `2c7ba9f`):**
+  don't export while `copilot/00-start-here.md` names files 04 to 07
+  that don't exist; consider a test that every file 00 names is in `copilot/`.

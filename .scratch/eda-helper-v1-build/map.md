@@ -378,3 +378,4 @@ Settled with the user, 2026-12-03 (Q132-Q140, "All as you said").
 - [Effects Report](issues/47-effects-report.md): effects' Report opens on each Causal graph with its Nodes' estimates side by side, the graph check's verdict per edge, and the Confirmation part's estimates under one heading per graph.
 - [Workflow notebooks](issues/48-workflow-notebooks.md): `new_run` writes each run's notebook from its Workflow's definition, calling only the public names after one `sys.path` line (a reading for the user).
 - [Periods Report](issues/46-periods-report.md): periods' Report opens on each search's timeline strip, then the Periods kept, their effects and recurring Periods, every claim cited.
+- [Copilot files 00 to 03](issues/50-copilot-files-00-03.md): start here, Studies and runs, writing a Run file and a Cleaning script, each scored by the Copilot proxy on held-out tasks (16 of 16 with the files, 3 of 11 without).
