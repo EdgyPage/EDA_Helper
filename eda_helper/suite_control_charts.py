@@ -1,5 +1,595 @@
 """The control charts table: one row per control chart the suite can draw, each with its
-function, the column types it applies to and its tier (ADR 0001).
+function, the column types it applies to and its tier (ADR 0001), and a second table of the
+run rules that read a chart.
 
-Written by build ticket 19 (the control charts table); until then a stub.
+A control chart follows a Target, or a Predictor the Run file names, through time, one point
+per subgroup: the rows of one week, at the Period grain (a subgroup is the control charts'
+word for the rows a point summarizes, never a Segment). Its centre line and limits come from
+the data in hand only, never from a standard or a target value, and there are no spec limits.
+A point beyond its limits is unusual against this process's own spread (`UNUSUAL`), a pointer
+to look at that week, never a verdict on the work.
+
+Every chart function takes the same three things: each row's value, each row's subgroup label
+(such as the first day of its week; labels sort in time order, and rows may come in any order),
+and the names of the run rules to read beyond rule 1, which always runs. Each returns a
+`ControlChart` of one or two panels. The formulas are NIST's (NIST/SEMATECH e-Handbook of
+Statistical Methods, sections 6.3.2.1, 6.3.2.2, 6.3.3.1 and 6.3.3.2), written with sigma, the
+spread of one value, so that a subgroup of any size takes its own limits; with subgroups of one
+size they are NIST's formulas exactly. The constants d2, d3 and c4 are computed here, not
+copied from a table, and the tests hold them to the published ones.
+
+`charts_for` says which charts a Target's type and its subgroups' sizes take.
 """
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+from scipy import integrate, special
+
+from .refusals import refuse
+
+# How a point beyond its limits is worded, wherever a claim names one (v1-17 Q86).
+UNUSUAL = "unusual against this process's own spread"
+# How many sigmas from the centre line a chart's limits sit (NIST 6.3.2).
+LIMIT_SIGMAS = 3
+# The largest subgroup the range measures spread well for; the X-bar and S chart takes larger
+# ones. "The range approach is quite satisfactory for sample sizes up to around 10" (NIST
+# 6.3.2.1).
+LARGEST_RANGE_SUBGROUP = 10
+# Shewhart wanted at least 25 subgroups before trusting a chart's limits (NIST 6.3.2); with
+# fewer, the limits are provisional.
+FEWEST_SUBGROUPS_FOR_FIRM_LIMITS = 25
+# Below this average count per subgroup, the normal shape that 3-sigma limits lean on fits
+# counts poorly (NIST 6.3.3.1).
+SMALLEST_MEAN_COUNT = 5
+# The column types each family of charts applies to (ticket 03's type names), and the types of
+# the date a chart follows.
+MEASURED_TYPES = ("numeric", "integer")
+COUNTED_TYPES = ("integer",)
+YES_OR_NO_TYPES = ("boolean",)
+DATE_TYPES = ("date", "timestamp")
+
+# d2 and d3 for each subgroup size, computed on first use: the mean and standard deviation of
+# the range of that many standard normal values.
+_RANGE_CONSTANTS: dict[int, tuple[float, float]] = {}
+
+
+@dataclass(kw_only=True)
+class ChartPanel:
+    """One of a chart's plots: the location panel (the values, or the subgroups' means,
+    shares or counts) or the spread panel (ranges or standard deviations). Each array holds
+    one entry per subgroup, in time order: `points`, NaN where a subgroup has none (a single
+    value has no range; the first value no moving range); `center`, the centre line; `lower`
+    and `upper`, the limits, the lower one set at 0 where it would fall below 0, which no point
+    can pass. `signals` names each run rule read and the positions of the points it flags."""
+
+    statistic: str
+    points: np.ndarray
+    center: np.ndarray
+    lower: np.ndarray
+    upper: np.ndarray
+    signals: dict[str, list[int]]
+
+
+@dataclass(kw_only=True)
+class ControlChart:
+    """One control chart: `chart` is its row's name in `CHARTS`; `subgroups` each subgroup's
+    label and `sizes` its rows, in time order; `panels` the location panel, then the spread
+    panel if it has one. `n` is the rows charted, `rows_missing` the rows left out for having
+    no value, and `notes` what a reader must know to read the limits."""
+
+    chart: str
+    subgroups: np.ndarray
+    sizes: np.ndarray
+    panels: list[ChartPanel]
+    n: int
+    rows_missing: int
+    notes: list[str]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ChartRow:
+    """A row of the control charts table: the chart's `name`, as the Run file and the Report
+    name it; its `function`; the Target types it applies to; the types of the date it follows;
+    its tier; and its Statistics guide entry's file name."""
+
+    name: str
+    function: Callable[[np.ndarray, np.ndarray, list[str]], ControlChart]
+    target_types: tuple[str, ...]
+    predictor_types: tuple[str, ...]
+    tier: str
+    guide: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunRuleRow:
+    """A row of the run rules table: the rule's `name`, which the Run file's `suite.add` lists
+    to read it; its `function`, which takes each point's distance from the centre line in
+    sigmas and returns the positions it flags; what it looks for, in words; its tier (rule 1
+    always, the others when named); and its Statistics guide entry's file name."""
+
+    name: str
+    function: Callable[[np.ndarray], list[int]]
+    looks_for: str
+    tier: str
+    guide: str
+
+
+@dataclass(kw_only=True)
+class _Subgroups:
+    """The rows of a chart grouped by subgroup, in time order: each row's value and position
+    among the subgroups, and each subgroup's label, size, sum and mean."""
+
+    values: np.ndarray
+    positions: np.ndarray
+    labels: np.ndarray
+    sizes: np.ndarray
+    sums: np.ndarray
+    means: np.ndarray
+    rows_missing: int
+
+
+# The constants
+
+
+def d2(size: int) -> float:
+    """d2: the mean range of `size` values drawn from a normal distribution with standard
+    deviation 1, so that a mean range over d2 estimates sigma. Computed as
+    the integral of 1 - Phi(x)^n - (1 - Phi(x))^n over every x (Tippett 1925)."""
+    return _range_constants_of(size)[0]
+
+
+def d3(size: int) -> float:
+    """d3: the standard deviation of the range of `size` values drawn from a normal
+    distribution with standard deviation 1, which sets a range chart's limits."""
+    return _range_constants_of(size)[1]
+
+
+def c4(size: int) -> float:
+    """c4: the mean sample standard deviation of `size` values drawn from a normal distribution
+    with standard deviation 1, so that a mean standard deviation over c4 estimates sigma. In
+    closed form, sqrt(2 / (n - 1)) * Gamma(n / 2) / Gamma((n - 1) / 2)."""
+    _check_size(size)
+    log_ratio = math.lgamma(size / 2) - math.lgamma((size - 1) / 2)
+    return math.sqrt(2 / (size - 1)) * math.exp(log_ratio)
+
+
+def _range_constants_of(size: int) -> tuple[float, float]:
+    """d2 and d3 for `size` values, computed once each. The range W of n normal values has
+    E[W] = the integral of 1 - Phi(x)^n - (1 - Phi(x))^n, and E[W^2] = twice the integral,
+    over x < y, of 1 - Phi(y)^n - (1 - Phi(x))^n + (Phi(y) - Phi(x))^n, which is the chance
+    that the smallest value is below x and the largest above y."""
+    _check_size(size)
+    if size in _RANGE_CONSTANTS:
+        return _RANGE_CONSTANTS[size]
+    mean_range = integrate.quad(_range_beyond, -np.inf, np.inf, args=(size,))[0]
+    mean_square = 2 * integrate.dblquad(_range_spans, -np.inf, np.inf, 0, np.inf, args=(size,),
+                                        epsabs=1e-11, epsrel=1e-11)[0]
+    _RANGE_CONSTANTS[size] = (mean_range, math.sqrt(mean_square - mean_range**2))
+    return _RANGE_CONSTANTS[size]
+
+
+def _range_beyond(x: float, size: int) -> float:
+    """The chance that `size` standard normal values don't all lie on one side of `x`, whose
+    integral over every x is the mean range."""
+    return 1 - special.ndtr(x)**size - special.ndtr(-x)**size
+
+
+def _range_spans(width: float, x: float, size: int) -> float:
+    """The chance that the smallest of `size` standard normal values is below `x` and the
+    largest above `x + width`. With y written as x + width, width from 0 up, the region
+    x < y needs no edge of its own."""
+    upper = x + width
+    return (1 - special.ndtr(upper)**size - special.ndtr(-x)**size
+            + (special.ndtr(upper) - special.ndtr(x))**size)
+
+
+def _check_size(size: int) -> None:
+    """Refuse a subgroup size that has no constant: fewer than 2 values have no spread."""
+    if size < 2:
+        refuse(f"A chart constant needs at least 2 values to a subgroup, not {size}.")
+
+
+# The charts
+
+
+def i_mr_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> ControlChart:
+    """The individuals and moving range (I-MR) chart, for one measured value per subgroup:
+    each value against the mean plus or minus 3 sigma, where sigma is the mean moving range
+    (each value's distance from the one before) over d2 for 2 values; and the moving ranges
+    against the mean moving range, up to D4 times it (NIST 6.3.2.2)."""
+    grouped = _subgroups_of(values, subgroups)
+    if np.any(grouped.sizes > 1):
+        refuse("The I-MR chart takes one value per subgroup, and some subgroups hold more; "
+               "the xbar_r or xbar_s chart takes them.")
+    moving_ranges = np.abs(np.diff(grouped.means))
+    sigma = moving_ranges.mean() / d2(2)
+    _check_spread(sigma)
+    count = len(grouped.labels)
+    individuals = _panel_of("value", grouped.means, np.full(count, grouped.values.mean()),
+                            np.full(count, LIMIT_SIGMAS * sigma), rules, floor_at_zero=False)
+    moving = _panel_of("moving range", np.concatenate([[np.nan], moving_ranges]),
+                       np.full(count, d2(2) * sigma),
+                       np.full(count, LIMIT_SIGMAS * d3(2) * sigma), rules, floor_at_zero=True)
+    return _chart_of("i_mr", grouped, [individuals, moving], _notes_of(grouped))
+
+
+def xbar_r_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> ControlChart:
+    """The X-bar and R chart, for subgroups of up to 10 measured values: each subgroup's mean
+    against the overall mean plus or minus 3 sigma over the square root of its size, and each
+    subgroup's range against d2 sigma plus or minus 3 d3 sigma, where sigma is the subgroups'
+    mean of range over d2. With subgroups of one size these are NIST's x-double-bar plus or
+    minus A2 R-bar, and D3 R-bar to D4 R-bar (NIST 6.3.2.1). A subgroup of one value has a mean
+    but no range."""
+    grouped = _subgroups_of(values, subgroups)
+    if np.max(grouped.sizes) > LARGEST_RANGE_SUBGROUP:
+        refuse(f"The X-bar and R chart takes subgroups of up to {LARGEST_RANGE_SUBGROUP} "
+               "values, since the range measures spread poorly in larger ones (NIST 6.3.2.1); "
+               "the xbar_s chart takes them.")
+    spread_sizes = _sizes_with_spread(grouped, "xbar_r")
+    ranges = _ranges_of(grouped)
+    d2_by_subgroup = np.array([d2(size) for size in spread_sizes])
+    d3_by_subgroup = np.array([d3(size) for size in spread_sizes])
+    sigma = np.mean(ranges[grouped.sizes > 1] / d2_by_subgroup)
+    _check_spread(sigma)
+    spread = _spread_panel_of("range", grouped, ranges, d2_by_subgroup * sigma,
+                              LIMIT_SIGMAS * d3_by_subgroup * sigma, rules)
+    panels = [_means_panel_of(grouped, sigma, rules), spread]
+    return _chart_of("xbar_r", grouped, panels, _notes_of(grouped))
+
+
+def xbar_s_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> ControlChart:
+    """The X-bar and S chart, for subgroups of more than 10 measured values: each subgroup's
+    mean against the overall mean plus or minus 3 sigma over the square root of its size, and
+    each subgroup's standard deviation against c4 sigma plus or minus 3 sigma times
+    sqrt(1 - c4^2), where sigma is the subgroups' mean of standard deviation over c4. With
+    subgroups of one size these are NIST's formulas in s-bar and c4 (NIST 6.3.2.1). A subgroup
+    of one value has a mean but no standard deviation."""
+    grouped = _subgroups_of(values, subgroups)
+    spread_sizes = _sizes_with_spread(grouped, "xbar_s")
+    deviations = grouped.values - grouped.means[grouped.positions]
+    squares = np.bincount(grouped.positions, weights=deviations**2,
+                          minlength=len(grouped.labels))
+    standard_deviations = np.full(len(grouped.labels), np.nan)
+    has_spread = grouped.sizes > 1
+    standard_deviations[has_spread] = np.sqrt(squares[has_spread] / (spread_sizes - 1))
+    c4_by_subgroup = np.array([c4(size) for size in spread_sizes])
+    sigma = np.mean(standard_deviations[has_spread] / c4_by_subgroup)
+    _check_spread(sigma)
+    spread = _spread_panel_of("standard deviation", grouped, standard_deviations,
+                              c4_by_subgroup * sigma,
+                              LIMIT_SIGMAS * sigma * np.sqrt(1 - c4_by_subgroup**2), rules)
+    panels = [_means_panel_of(grouped, sigma, rules), spread]
+    return _chart_of("xbar_s", grouped, panels, _notes_of(grouped))
+
+
+def p_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> ControlChart:
+    """The p chart, for a yes-or-no value (1 for yes, 0 for no) in subgroups of any size: each
+    subgroup's share of yes against p-bar, the share of yes over every row, plus or minus 3
+    times sqrt(p-bar (1 - p-bar) / n), n the subgroup's size (NIST 6.3.3.2)."""
+    grouped = _subgroups_of(values, subgroups)
+    share = _share_of_yes(grouped)
+    count = len(grouped.labels)
+    half_width = LIMIT_SIGMAS * np.sqrt(share * (1 - share) / grouped.sizes)
+    shares = _panel_of("share of yes", grouped.means, np.full(count, share), half_width, rules,
+                       floor_at_zero=True)
+    return _chart_of("p", grouped, [shares], _notes_of(grouped))
+
+
+def np_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> ControlChart:
+    """The np chart, for a yes-or-no value (1 for yes, 0 for no) in subgroups of one size n:
+    each subgroup's count of yes against n p-bar plus or minus 3 times
+    sqrt(n p-bar (1 - p-bar)), from the binomial's mean np and variance np(1 - p) (NIST
+    6.3.3.2)."""
+    grouped = _subgroups_of(values, subgroups)
+    _check_one_size(grouped, "np", instead="p")
+    share = _share_of_yes(grouped)
+    size = grouped.sizes[0]
+    count = len(grouped.labels)
+    counts = _panel_of("count of yes", grouped.sums, np.full(count, size * share),
+                       np.full(count, LIMIT_SIGMAS * math.sqrt(size * share * (1 - share))),
+                       rules, floor_at_zero=True)
+    return _chart_of("np", grouped, [counts], _notes_of(grouped))
+
+
+def c_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> ControlChart:
+    """The c chart, for a count (a whole number of 0 or more on each row) in subgroups of one
+    size: each subgroup's total count against c-bar, the mean total, plus or minus
+    3 sqrt(c-bar), from the Poisson's equal mean and variance (NIST 6.3.3.1)."""
+    grouped = _subgroups_of(values, subgroups)
+    _check_counts(grouped)
+    _check_one_size(grouped, "c", instead="u")
+    mean_count = grouped.sums.mean()
+    _check_spread(mean_count)
+    count = len(grouped.labels)
+    counts = _panel_of("count", grouped.sums, np.full(count, mean_count),
+                       np.full(count, LIMIT_SIGMAS * math.sqrt(mean_count)), rules,
+                       floor_at_zero=True)
+    return _chart_of("c", grouped, [counts], _notes_of(grouped, mean_count=mean_count))
+
+
+def u_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> ControlChart:
+    """The u chart, for a count (a whole number of 0 or more on each row) in subgroups of any
+    size: each subgroup's count per row against u-bar, the count per row over every row, plus
+    or minus 3 sqrt(u-bar / n), n the subgroup's size (the c chart of NIST 6.3.3.1, per row)."""
+    grouped = _subgroups_of(values, subgroups)
+    _check_counts(grouped)
+    per_row = grouped.sums.sum() / grouped.sizes.sum()
+    _check_spread(per_row)
+    count = len(grouped.labels)
+    counts = _panel_of("count per row", grouped.means, np.full(count, per_row),
+                       LIMIT_SIGMAS * np.sqrt(per_row / grouped.sizes), rules,
+                       floor_at_zero=True)
+    return _chart_of("u", grouped, [counts], _notes_of(grouped, mean_count=grouped.sums.mean()))
+
+
+def charts_for(column_type: str, values: np.ndarray, subgroups: np.ndarray) -> list[str]:
+    """The names of the charts a Target or Predictor of `column_type` takes, given each row's
+    value and subgroup label: for a measured value, I-MR with one value per subgroup, X-bar
+    and R with subgroups of up to 10, X-bar and S with larger ones; for a count (an integer
+    column with no value below 0), also c with subgroups of one size and u otherwise; for a
+    yes-or-no value, np with subgroups of one size and p otherwise. None for another type, or
+    with fewer than 2 subgroups."""
+    present = ~pd.isna(values)
+    _, sizes = np.unique(np.asarray(subgroups)[present], return_counts=True)
+    if len(sizes) < 2:
+        return []
+    one_size = bool(np.all(sizes == sizes[0]))
+    names = []
+    if column_type in MEASURED_TYPES:
+        names.append(_measured_chart_for(sizes))
+    if column_type in COUNTED_TYPES and np.min(np.asarray(values)[present]) >= 0:
+        names.append("c" if one_size else "u")
+    if column_type in YES_OR_NO_TYPES:
+        names.append("np" if one_size else "p")
+    return names
+
+
+def _measured_chart_for(sizes: np.ndarray) -> str:
+    """The chart for a measured value whose subgroups hold `sizes` rows."""
+    if np.all(sizes == 1):
+        return "i_mr"
+    if np.max(sizes) <= LARGEST_RANGE_SUBGROUP:
+        return "xbar_r"
+    return "xbar_s"
+
+
+# Building a chart's panels
+
+
+def _subgroups_of(values: np.ndarray, subgroups: np.ndarray) -> _Subgroups:
+    """Each row's value grouped by its subgroup label, labels in sorted (time) order, leaving
+    out rows with no value. Refuses a row with no label, and fewer than 2 subgroups."""
+    values = np.asarray(values)
+    subgroups = np.asarray(subgroups)
+    if len(values) != len(subgroups):
+        refuse(f"A chart needs a subgroup for each value: there are {len(values)} values and "
+               f"{len(subgroups)} subgroup labels.")
+    if np.any(pd.isna(subgroups)):
+        refuse("Some rows have no subgroup (no week, for a chart at the Period grain); leave "
+               "them out before charting, since they can't be placed in time.")
+    missing = pd.isna(values)
+    present = values[~missing].astype(float)
+    labels, positions = np.unique(subgroups[~missing], return_inverse=True)
+    if len(labels) < 2:
+        refuse(f"A control chart needs at least 2 subgroups with values, and there are "
+               f"{len(labels)}.")
+    sizes = np.bincount(positions, minlength=len(labels))
+    sums = np.bincount(positions, weights=present, minlength=len(labels))
+    return _Subgroups(values=present, positions=positions, labels=labels, sizes=sizes,
+                      sums=sums, means=sums / sizes, rows_missing=int(missing.sum()))
+
+
+def _sizes_with_spread(grouped: _Subgroups, chart: str) -> np.ndarray:
+    """The sizes of the subgroups of more than one value, which have a spread of their own;
+    refuses when there are none."""
+    sizes = grouped.sizes[grouped.sizes > 1]
+    if len(sizes) == 0:
+        refuse(f"The {chart} chart needs subgroups of at least 2 values, and every subgroup "
+               "holds one; the i_mr chart takes one value per subgroup.")
+    return sizes
+
+
+def _ranges_of(grouped: _Subgroups) -> np.ndarray:
+    """Each subgroup's range, largest value less smallest, NaN for a subgroup of one value."""
+    order = np.lexsort((grouped.values, grouped.positions))
+    in_order = grouped.values[order]
+    ends = np.cumsum(grouped.sizes)
+    ranges = in_order[ends - 1] - in_order[ends - grouped.sizes]
+    return np.where(grouped.sizes > 1, ranges, np.nan)
+
+
+def _means_panel_of(grouped: _Subgroups, sigma: float, rules: list[str]) -> ChartPanel:
+    """The X-bar panel: each subgroup's mean against the mean of every row, plus or minus
+    3 sigma over the square root of the subgroup's size."""
+    center = np.full(len(grouped.labels), grouped.values.mean())
+    half_width = LIMIT_SIGMAS * sigma / np.sqrt(grouped.sizes)
+    return _panel_of("subgroup mean", grouped.means, center, half_width, rules,
+                     floor_at_zero=False)
+
+
+def _spread_panel_of(statistic: str, grouped: _Subgroups, points: np.ndarray,
+                     spread_center: np.ndarray, spread_half_width: np.ndarray,
+                     rules: list[str]) -> ChartPanel:
+    """A range or standard deviation panel, whose centre and half-width are given for the
+    subgroups of more than one value only, the others left NaN."""
+    has_spread = grouped.sizes > 1
+    center = np.full(len(grouped.labels), np.nan)
+    half_width = np.full(len(grouped.labels), np.nan)
+    center[has_spread] = spread_center
+    half_width[has_spread] = spread_half_width
+    return _panel_of(statistic, points, center, half_width, rules, floor_at_zero=True)
+
+
+def _panel_of(statistic: str, points: np.ndarray, center: np.ndarray, half_width: np.ndarray,
+              rules: list[str], *, floor_at_zero: bool) -> ChartPanel:
+    """A panel with limits at `center` plus or minus `half_width` (3 sigma), the lower one set
+    at 0 where it would fall below 0 if `floor_at_zero`, read by rule 1 and the `rules`
+    named."""
+    lower = center - half_width
+    if floor_at_zero:
+        lower = np.maximum(lower, 0.0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        sigmas_from_center = (points - center) / (half_width / LIMIT_SIGMAS)
+    signals = {rule.name: rule.function(sigmas_from_center) for rule in _rules_named(rules)}
+    return ChartPanel(statistic=statistic, points=np.asarray(points, dtype=float),
+                      center=center, lower=lower, upper=center + half_width, signals=signals)
+
+
+def _chart_of(name: str, grouped: _Subgroups, panels: list[ChartPanel],
+              notes: list[str]) -> ControlChart:
+    """The chart `name` of `grouped`'s subgroups."""
+    return ControlChart(chart=name, subgroups=grouped.labels, sizes=grouped.sizes,
+                        panels=panels, n=len(grouped.values),
+                        rows_missing=grouped.rows_missing, notes=notes)
+
+
+def _notes_of(grouped: _Subgroups, mean_count: float | None = None) -> list[str]:
+    """What a reader must know to read a chart's limits: rows left out, too few subgroups for
+    firm limits, and, for a chart of counts given its `mean_count` per subgroup, too few
+    counts for 3-sigma limits to fit well."""
+    notes = []
+    if grouped.rows_missing > 0:
+        notes.append(f"{grouped.rows_missing:,} rows with no value were left out.")
+    subgroup_count = len(grouped.labels)
+    if subgroup_count < FEWEST_SUBGROUPS_FOR_FIRM_LIMITS:
+        notes.append(f"The limits are provisional: they come from {subgroup_count} subgroups, "
+                     f"and Shewhart wanted at least {FEWEST_SUBGROUPS_FOR_FIRM_LIMITS} "
+                     "(NIST 6.3.2).")
+    if mean_count is not None and mean_count < SMALLEST_MEAN_COUNT:
+        notes.append(f"The mean count per subgroup is {mean_count:.3g}, under "
+                     f"{SMALLEST_MEAN_COUNT}, so the limits fit the counts loosely and a point "
+                     "near a limit says little (NIST 6.3.3.1).")
+    return notes
+
+
+def _share_of_yes(grouped: _Subgroups) -> float:
+    """The share of yes over every row of a yes-or-no value; refuses values other than 1 and
+    0, and a share of 0 or 1, which has no spread."""
+    _check_yes_or_no(grouped)
+    share = grouped.sums.sum() / grouped.sizes.sum()
+    _check_spread(share * (1 - share))
+    return share
+
+
+def _check_spread(spread: float) -> None:
+    """Refuse a chart whose data show no spread, which leaves no limits to draw."""
+    if math.isnan(spread) or spread <= 0:
+        refuse("These values show no spread (every subgroup alike, or every value the same), "
+               "so there are no limits to chart them against.")
+
+
+def _check_yes_or_no(grouped: _Subgroups) -> None:
+    """Refuse values other than 1 for yes and 0 for no."""
+    if not np.all((grouped.values == 0) | (grouped.values == 1)):
+        refuse("The p and np charts take a yes-or-no value, 1 for yes and 0 for no, and these "
+               "values hold others.")
+
+
+def _check_counts(grouped: _Subgroups) -> None:
+    """Refuse values that aren't counts: whole numbers of 0 or more."""
+    values = grouped.values
+    if not np.all((values >= 0) & (values == np.round(values))):
+        refuse("The c and u charts take counts, whole numbers of 0 or more, and these values "
+               "hold others.")
+
+
+def _check_one_size(grouped: _Subgroups, chart: str, *, instead: str) -> None:
+    """Refuse subgroups of more than one size for the `chart`, naming the chart that takes
+    them `instead`."""
+    if not np.all(grouped.sizes == grouped.sizes[0]):
+        refuse(f"The {chart} chart needs subgroups of one size, and these hold from "
+               f"{grouped.sizes.min()} to {grouped.sizes.max()} rows; the {instead} chart "
+               "takes subgroups of any size.")
+
+
+# The run rules: the Western Electric rules, each reading every point's distance from the
+# centre line in sigmas (NIST 6.3.2). Rule 1 always runs; the others raise the false alarms
+# from about 1 point in 371 to 1 in 92, so they run only when the Run file names them.
+
+
+def beyond_three_sigma(sigmas_from_center: np.ndarray) -> list[int]:
+    """Western Electric rule 1: each point beyond 3 sigma, that is beyond its limits."""
+    beyond = (sigmas_from_center > LIMIT_SIGMAS) | (sigmas_from_center < -LIMIT_SIGMAS)
+    return np.flatnonzero(beyond).tolist()
+
+
+def two_of_three_beyond_two_sigma(sigmas_from_center: np.ndarray) -> list[int]:
+    """Western Electric rule 2: the last point of any 3 in a row of which 2 are beyond 2 sigma
+    on the same side."""
+    return _windows_ending(sigmas_from_center, sigmas=2, count=2, length=3)
+
+
+def four_of_five_beyond_one_sigma(sigmas_from_center: np.ndarray) -> list[int]:
+    """Western Electric rule 3: the last point of any 5 in a row of which 4 are beyond 1 sigma
+    on the same side."""
+    return _windows_ending(sigmas_from_center, sigmas=1, count=4, length=5)
+
+
+def eight_on_one_side(sigmas_from_center: np.ndarray) -> list[int]:
+    """Western Electric rule 4: the last point of any 8 in a row on the same side of the
+    centre line."""
+    return _windows_ending(sigmas_from_center, sigmas=0, count=8, length=8)
+
+
+def _windows_ending(sigmas_from_center: np.ndarray, *, sigmas: float, count: int,
+                    length: int) -> list[int]:
+    """The last position of each run of `length` points in a row of which at least `count`
+    lie beyond `sigmas` on the same side of the centre line. A point with no value (NaN) lies
+    on neither side."""
+    flagged = set()
+    for side in (sigmas_from_center > sigmas, sigmas_from_center < -sigmas):
+        in_window = np.convolve(side.astype(int), np.ones(length, dtype=int), mode="valid")
+        flagged |= set((np.flatnonzero(in_window >= count) + length - 1).tolist())
+    return sorted(flagged)
+
+
+def _rules_named(names: list[str]) -> list[RunRuleRow]:
+    """Rule 1 and the rules `names` lists, in the table's order; refuses a name the table
+    lacks."""
+    known = [rule.name for rule in RUN_RULES]
+    unknown = [name for name in names if name not in known]
+    if unknown:
+        refuse(f"No run rule is named {', '.join(unknown)}; the run rules are "
+               f"{', '.join(known)}, and the first always runs.")
+    return [rule for rule in RUN_RULES if rule.tier == "always" or rule.name in names]
+
+
+# The tables (ADR 0001)
+
+CHARTS = [
+    ChartRow(name="i_mr", function=i_mr_chart, target_types=MEASURED_TYPES,
+             predictor_types=DATE_TYPES, tier="always", guide="i-mr-chart"),
+    ChartRow(name="xbar_r", function=xbar_r_chart, target_types=MEASURED_TYPES,
+             predictor_types=DATE_TYPES, tier="always", guide="xbar-r-chart"),
+    ChartRow(name="xbar_s", function=xbar_s_chart, target_types=MEASURED_TYPES,
+             predictor_types=DATE_TYPES, tier="always", guide="xbar-s-chart"),
+    ChartRow(name="p", function=p_chart, target_types=YES_OR_NO_TYPES,
+             predictor_types=DATE_TYPES, tier="always", guide="p-chart"),
+    ChartRow(name="np", function=np_chart, target_types=YES_OR_NO_TYPES,
+             predictor_types=DATE_TYPES, tier="always", guide="np-chart"),
+    ChartRow(name="c", function=c_chart, target_types=COUNTED_TYPES,
+             predictor_types=DATE_TYPES, tier="always", guide="c-chart"),
+    ChartRow(name="u", function=u_chart, target_types=COUNTED_TYPES,
+             predictor_types=DATE_TYPES, tier="always", guide="u-chart"),
+]
+
+RUN_RULES = [
+    RunRuleRow(name="western_electric_1", function=beyond_three_sigma,
+               looks_for="a point beyond its limits", tier="always",
+               guide="western-electric-rules"),
+    RunRuleRow(name="western_electric_2", function=two_of_three_beyond_two_sigma,
+               looks_for="2 of 3 points in a row beyond 2 sigma on the same side",
+               tier="named", guide="western-electric-rules"),
+    RunRuleRow(name="western_electric_3", function=four_of_five_beyond_one_sigma,
+               looks_for="4 of 5 points in a row beyond 1 sigma on the same side",
+               tier="named", guide="western-electric-rules"),
+    RunRuleRow(name="western_electric_4", function=eight_on_one_side,
+               looks_for="8 points in a row on the same side of the centre line",
+               tier="named", guide="western-electric-rules"),
+]

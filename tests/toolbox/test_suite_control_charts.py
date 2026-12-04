@@ -1,0 +1,456 @@
+"""The control charts table, `eda_helper/suite_control_charts.py`: each chart's limits held to
+NIST's worked examples where NIST gives one, and to NIST's formulas with its published
+constants where it doesn't; the constants computed in code held to the published tables; each
+run rule held to a pattern planted in synthetic data; and no word of defects or spec limits."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from eda_helper import suite_control_charts as charts
+from eda_helper.refusals import Refused
+
+REPO = Path(__file__).resolve().parents[2]
+GUIDE = REPO / "docs" / "guide"
+
+# NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.2.1: A2, D3 and D4 by subgroup
+# size, as printed.
+NIST_A2_D3_D4 = {2: (1.880, 0, 3.267), 3: (1.023, 0, 2.575), 4: (0.729, 0, 2.282),
+                 5: (0.577, 0, 2.115), 6: (0.483, 0, 2.004), 7: (0.419, 0.076, 1.924),
+                 8: (0.373, 0.136, 1.864), 9: (0.337, 0.184, 1.816),
+                 10: (0.308, 0.223, 1.777)}
+# Wikipedia, "Unbiased estimation of standard deviation": c4 by subgroup size, as printed.
+WIKIPEDIA_C4 = {2: 0.7978845608, 3: 0.8862269255, 4: 0.9213177319, 5: 0.9399856030,
+                6: 0.9515328619, 7: 0.9593687891, 8: 0.9650304561, 9: 0.9693106998,
+                10: 0.9726592741, 100: 0.9974779761}
+
+# NIST 6.3.2.2: the flow rate of the first 10 batches of a new process.
+NIST_FLOW_RATES = np.array([49.6, 47.6, 49.9, 51.3, 47.8, 51.2, 52.6, 52.4, 53.6, 52.1])
+# NIST 6.3.3.1: the count on each of 25 wafers, one wafer to a subgroup.
+NIST_WAFER_COUNTS = np.array([16, 14, 28, 16, 12, 20, 10, 12, 10, 17, 19, 17, 14, 16, 15, 13,
+                              14, 16, 11, 20, 11, 19, 16, 31, 13])
+# NIST 6.3.3.2: the share of 50 chips flagged on each of 30 wafers.
+NIST_SHARES = np.array([0.24, 0.30, 0.16, 0.20, 0.08, 0.14, 0.32, 0.18, 0.28, 0.20, 0.10,
+                        0.12, 0.34, 0.24, 0.44, 0.16, 0.20, 0.10, 0.26, 0.22, 0.40, 0.36,
+                        0.48, 0.30, 0.18, 0.24, 0.14, 0.26, 0.18, 0.12])
+NIST_CHIPS_PER_WAFER = 50
+
+RULE_1 = "western_electric_1"
+
+
+def _one_value_each(values: np.ndarray) -> np.ndarray:
+    """A subgroup label for each value, one value to each subgroup, in time order."""
+    return np.arange(len(values))
+
+
+def _rows_of_yes_and_no(shares: np.ndarray, size: int) -> tuple[np.ndarray, np.ndarray]:
+    """Rows of 1 (yes) and 0 (no), `size` to a subgroup, with each subgroup's share of yes as
+    `shares` gives it, and each row's subgroup label."""
+    values = []
+    for share in shares:
+        yes = round(share * size)
+        values += [1] * yes + [0] * (size - yes)
+    return np.array(values), np.repeat(np.arange(len(shares)), size)
+
+
+def _subgroups_with_means(means: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Subgroups of three values each, `mean - 1`, `mean` and `mean + 1`: each subgroup's mean
+    as `means` gives it, and each subgroup's range 2."""
+    values = np.concatenate([[mean - 1.0, mean, mean + 1.0] for mean in means])
+    return values, np.repeat(np.arange(len(means)), 3)
+
+
+# For `_subgroups_with_means`: every range is 2, so the spread of one value is 2 / d2(3), and
+# of a subgroup's mean that over the square root of 3.
+SIGMA_OF_A_MEAN_OF_THREE = 2 / 1.6925687506432688 / math.sqrt(3)
+
+
+def _means_at(z_scores: list[float]) -> np.ndarray:
+    """Subgroup means that sit `z_scores` sigmas from the centre line, where the pattern is
+    followed by its mirror image so the centre line lands at 0."""
+    pattern = np.array(z_scores) * SIGMA_OF_A_MEAN_OF_THREE
+    return np.concatenate([pattern, -pattern])
+
+
+# The constants, computed in code
+
+
+def test_a2_d3_and_d4_match_nist_s_published_table() -> None:
+    for size, (a2, d3, d4) in NIST_A2_D3_D4.items():
+        d2_value = charts.d2(size)
+        d3_value = charts.d3(size)
+        assert 3 / (d2_value * math.sqrt(size)) == pytest.approx(a2, abs=0.0006)
+        assert max(0.0, 1 - 3 * d3_value / d2_value) == pytest.approx(d3, abs=0.0006)
+        assert 1 + 3 * d3_value / d2_value == pytest.approx(d4, abs=0.0006)
+
+
+def test_d2_for_two_values_is_its_exact_value() -> None:
+    # The expected range of two standard normal values is 2 / sqrt(pi), the 1.128 NIST rounds.
+    assert charts.d2(2) == pytest.approx(2 / math.sqrt(math.pi), rel=1e-10)
+
+
+def test_c4_matches_the_published_table() -> None:
+    for size, c4 in WIKIPEDIA_C4.items():
+        # Wikipedia prints c4(7) as 0.9593687891; its exact value, (15 / 16) sqrt(pi / 3), is
+        # 0.95936878870, so the table is held to 1e-9.
+        assert charts.c4(size) == pytest.approx(c4, abs=1e-9)
+    assert charts.c4(7) == pytest.approx(15 / 16 * math.sqrt(math.pi / 3), rel=1e-12)
+
+
+def test_a_constant_for_fewer_than_two_values_is_refused() -> None:
+    with pytest.raises(Refused, match="at least 2"):
+        charts.d2(1)
+
+
+# Each chart against NIST's worked example, or NIST's formulas where it gives none
+
+
+def test_the_i_mr_chart_matches_nist_s_flow_rate_example() -> None:
+    chart = charts.i_mr_chart(NIST_FLOW_RATES, _one_value_each(NIST_FLOW_RATES), rules=[])
+    individuals, moving_ranges = chart.panels
+    assert individuals.statistic == "value"
+    assert moving_ranges.statistic == "moving range"
+    assert individuals.center == pytest.approx(np.full(10, 50.81))
+    # NIST divides by d2 rounded to 1.128; the exact d2 moves the limits by under 0.002.
+    assert individuals.upper == pytest.approx(np.full(10, 55.8041), abs=0.002)
+    assert individuals.lower == pytest.approx(np.full(10, 45.8159), abs=0.002)
+    assert np.isnan(moving_ranges.points[0])
+    assert moving_ranges.points[1:] == pytest.approx([2.0, 2.3, 1.4, 3.5, 3.4, 1.4, 0.2, 1.2,
+                                                      1.5])
+    assert moving_ranges.center[1:] == pytest.approx(np.full(9, 1.8778), abs=1e-4)
+    assert moving_ranges.upper[1:] == pytest.approx(np.full(9, 3.267 * 1.8778), abs=0.002)
+    assert moving_ranges.lower[1:] == pytest.approx(np.zeros(9))
+    # NIST: no point falls outside the limits.
+    assert individuals.signals == {RULE_1: []} and moving_ranges.signals == {RULE_1: []}
+
+
+def test_the_c_chart_matches_nist_s_wafer_example_and_rule_1_flags_wafer_24() -> None:
+    chart = charts.c_chart(NIST_WAFER_COUNTS, _one_value_each(NIST_WAFER_COUNTS), rules=[])
+    (counts,) = chart.panels
+    assert counts.statistic == "count"
+    assert counts.center == pytest.approx(np.full(25, 16.0))
+    assert counts.upper == pytest.approx(np.full(25, 28.0))
+    assert counts.lower == pytest.approx(np.full(25, 4.0))
+    # Wafer 3's 28 sits on the upper limit, not beyond it; wafer 24's 31 is beyond.
+    assert counts.signals == {RULE_1: [23]}
+
+
+def test_the_p_chart_follows_nist_s_formulas_on_its_example() -> None:
+    values, subgroups = _rows_of_yes_and_no(NIST_SHARES, NIST_CHIPS_PER_WAFER)
+    chart = charts.p_chart(values, subgroups, rules=[])
+    (shares,) = chart.panels
+    p_bar = NIST_SHARES.sum() / 30
+    half_width = 3 * math.sqrt(p_bar * (1 - p_bar) / NIST_CHIPS_PER_WAFER)
+    assert shares.statistic == "share of yes"
+    assert shares.points == pytest.approx(NIST_SHARES)
+    assert shares.center == pytest.approx(np.full(30, p_bar))
+    assert shares.upper == pytest.approx(np.full(30, p_bar + half_width))
+    assert shares.lower == pytest.approx(np.full(30, p_bar - half_width))
+    # Wafers 15 (0.44) and 23 (0.48) are above p-bar + 3 sigma, about 0.410.
+    assert shares.signals == {RULE_1: [14, 22]}
+    assert list(chart.sizes) == [50] * 30
+
+
+def test_the_p_chart_takes_subgroups_of_different_sizes() -> None:
+    values = np.array([1, 0, 0, 0] + [1, 1, 0, 0, 0, 0, 0, 0] + [1, 0])
+    subgroups = np.repeat([0, 1, 2], [4, 8, 2])
+    (shares,) = charts.p_chart(values, subgroups, rules=[]).panels
+    p_bar = 4 / 14
+    assert shares.points == pytest.approx([0.25, 0.25, 0.5])
+    assert shares.upper == pytest.approx(
+        [p_bar + 3 * math.sqrt(p_bar * (1 - p_bar) / size) for size in (4, 8, 2)])
+    assert shares.lower == pytest.approx(np.zeros(3))
+
+
+def test_the_np_chart_follows_its_formulas_on_nist_s_p_example() -> None:
+    values, subgroups = _rows_of_yes_and_no(NIST_SHARES, NIST_CHIPS_PER_WAFER)
+    (counts,) = charts.np_chart(values, subgroups, rules=[]).panels
+    p_bar = NIST_SHARES.sum() / 30
+    np_bar = NIST_CHIPS_PER_WAFER * p_bar
+    half_width = 3 * math.sqrt(np_bar * (1 - p_bar))
+    assert counts.statistic == "count of yes"
+    assert counts.points == pytest.approx(NIST_SHARES * NIST_CHIPS_PER_WAFER)
+    assert counts.center == pytest.approx(np.full(30, np_bar))
+    assert counts.upper == pytest.approx(np.full(30, np_bar + half_width))
+    assert counts.lower == pytest.approx(np.full(30, np_bar - half_width))
+
+
+def test_the_np_chart_refuses_subgroups_of_different_sizes() -> None:
+    with pytest.raises(Refused, match="the p chart"):
+        charts.np_chart(np.array([1, 0, 0, 1, 0]), np.array([0, 0, 1, 1, 1]), rules=[])
+
+
+def test_the_u_chart_has_limits_for_each_subgroup_s_size() -> None:
+    # Four weeks of 2, 4, 5 and 9 rows, each row a count.
+    counts = [np.array([1, 2]), np.array([0, 1, 1, 2]), np.array([3, 0, 1, 0, 1]),
+              np.array([1, 0, 0, 2, 1, 0, 1, 2, 1])]
+    values = np.concatenate(counts)
+    subgroups = np.repeat(np.arange(4), [2, 4, 5, 9])
+    (per_row,) = charts.u_chart(values, subgroups, rules=[]).panels
+    u_bar = values.sum() / 20
+    assert per_row.statistic == "count per row"
+    assert per_row.points == pytest.approx([1.5, 1.0, 1.0, 8 / 9])
+    assert per_row.center == pytest.approx(np.full(4, u_bar))
+    assert per_row.upper == pytest.approx(
+        [u_bar + 3 * math.sqrt(u_bar / size) for size in (2, 4, 5, 9)])
+    assert per_row.lower == pytest.approx(
+        [max(0.0, u_bar - 3 * math.sqrt(u_bar / size)) for size in (2, 4, 5, 9)])
+
+
+def test_the_c_chart_refuses_subgroups_of_different_sizes() -> None:
+    with pytest.raises(Refused, match="the u chart"):
+        charts.c_chart(np.array([1, 2, 3]), np.array([0, 0, 1]), rules=[])
+
+
+def test_the_x_bar_r_chart_follows_nist_s_formulas_and_table() -> None:
+    rng = np.random.default_rng(19)
+    values = rng.normal(100.0, 4.0, 5 * 30)
+    subgroups = np.repeat(np.arange(30), 5)
+    means, ranges = charts.xbar_r_chart(values, subgroups, rules=[]).panels
+    by_subgroup = values.reshape(30, 5)
+    grand_mean = by_subgroup.mean()
+    r_bar = np.ptp(by_subgroup, axis=1).mean()
+    a2, _, d4 = NIST_A2_D3_D4[5]
+    assert means.statistic == "subgroup mean" and ranges.statistic == "range"
+    assert means.points == pytest.approx(by_subgroup.mean(axis=1))
+    assert means.center == pytest.approx(np.full(30, grand_mean))
+    # NIST's table rounds to 3 places.
+    assert means.upper == pytest.approx(np.full(30, grand_mean + a2 * r_bar), abs=0.005)
+    assert means.lower == pytest.approx(np.full(30, grand_mean - a2 * r_bar), abs=0.005)
+    assert ranges.points == pytest.approx(np.ptp(by_subgroup, axis=1))
+    assert ranges.center == pytest.approx(np.full(30, r_bar))
+    assert ranges.upper == pytest.approx(np.full(30, d4 * r_bar), abs=0.005)
+    assert ranges.lower == pytest.approx(np.zeros(30))
+
+
+def test_the_x_bar_s_chart_follows_nist_s_formulas() -> None:
+    rng = np.random.default_rng(20)
+    values = rng.normal(50.0, 2.0, 10 * 25)
+    subgroups = np.repeat(np.arange(25), 10)
+    means, spreads = charts.xbar_s_chart(values, subgroups, rules=[]).panels
+    by_subgroup = values.reshape(25, 10)
+    grand_mean = by_subgroup.mean()
+    s_bar = by_subgroup.std(axis=1, ddof=1).mean()
+    c4 = WIKIPEDIA_C4[10]
+    assert spreads.statistic == "standard deviation"
+    half_width = 3 * s_bar / (c4 * math.sqrt(10))
+    assert means.upper == pytest.approx(np.full(25, grand_mean + half_width))
+    assert means.lower == pytest.approx(np.full(25, grand_mean - half_width))
+    assert spreads.points == pytest.approx(by_subgroup.std(axis=1, ddof=1))
+    assert spreads.center == pytest.approx(np.full(25, s_bar))
+    width = 3 * s_bar / c4 * math.sqrt(1 - c4**2)
+    assert spreads.upper == pytest.approx(np.full(25, s_bar + width))
+    assert spreads.lower == pytest.approx(np.full(25, max(0.0, s_bar - width)))
+
+
+def test_the_x_bar_s_chart_gives_bigger_subgroups_narrower_limits() -> None:
+    rng = np.random.default_rng(21)
+    sizes = np.array([12, 40, 12, 40] * 7)
+    values = rng.normal(10.0, 1.0, sizes.sum())
+    subgroups = np.repeat(np.arange(len(sizes)), sizes)
+    means, _ = charts.xbar_s_chart(values, subgroups, rules=[]).panels
+    width = means.upper - means.center
+    assert width[1] < width[0]
+    assert width[1] == pytest.approx(width[0] * math.sqrt(12 / 40))
+    assert list(charts.xbar_s_chart(values, subgroups, rules=[]).sizes) == list(sizes)
+
+
+def test_a_subgroup_of_one_value_has_a_mean_but_no_range() -> None:
+    values = np.array([1.0, 2.0, 3.0, 5.0, 2.0, 3.0, 4.0])
+    subgroups = np.array([0, 0, 0, 1, 2, 2, 2])
+    means, ranges = charts.xbar_r_chart(values, subgroups, rules=[]).panels
+    assert means.points == pytest.approx([2.0, 5.0, 3.0])
+    assert np.isnan(ranges.points[1])
+    assert ranges.points[[0, 2]] == pytest.approx([2.0, 2.0])
+
+
+def test_rows_out_of_time_order_make_the_same_chart() -> None:
+    rng = np.random.default_rng(22)
+    values = rng.normal(0.0, 1.0, 4 * 20)
+    subgroups = np.repeat(np.arange(20), 4)
+    order = rng.permutation(len(values))
+    in_order = charts.xbar_r_chart(values, subgroups, rules=[])
+    shuffled = charts.xbar_r_chart(values[order], subgroups[order], rules=[])
+    assert list(shuffled.subgroups) == list(range(20))
+    assert shuffled.panels[0].points == pytest.approx(in_order.panels[0].points)
+    assert shuffled.panels[1].upper == pytest.approx(in_order.panels[1].upper)
+
+
+def test_weeks_label_the_subgroups_in_time_order() -> None:
+    weeks = np.array(["2025-03-10", "2025-03-03", "2025-03-17"], dtype="datetime64[D]")
+    values = np.array([4.0, 5.0, 1.0, 2.0, 7.0, 8.0])
+    subgroups = np.repeat(weeks, 2)
+    chart = charts.xbar_r_chart(values, subgroups, rules=[])
+    assert [str(week) for week in chart.subgroups] == ["2025-03-03", "2025-03-10", "2025-03-17"]
+    assert chart.panels[0].points == pytest.approx([1.5, 4.5, 7.5])
+
+
+# The run rules: rule 1 always, the others when the Run file names them
+
+
+def test_rule_1_flags_a_planted_shift_in_one_week() -> None:
+    rng = np.random.default_rng(24)
+    values = rng.normal(200.0, 5.0, 5 * 40)
+    values[5 * 17:5 * 18] += 25.0
+    chart = charts.xbar_r_chart(values, np.repeat(np.arange(40), 5), rules=[])
+    assert chart.panels[0].signals[RULE_1] == [17]
+
+
+def test_rule_1_runs_even_when_no_rule_is_named_and_the_others_only_when_named() -> None:
+    means = _means_at([0.5] * 8)
+    values, subgroups = _subgroups_with_means(means)
+    without = charts.xbar_r_chart(values, subgroups, rules=[]).panels[0].signals
+    named = charts.xbar_r_chart(values, subgroups,
+                                  rules=["western_electric_4"]).panels[0].signals
+    assert without == {RULE_1: []}
+    assert named == {RULE_1: [], "western_electric_4": [7, 15]}
+
+
+def test_rule_2_flags_two_of_three_beyond_two_sigma_on_one_side() -> None:
+    means = _means_at([0.0, 2.5, 0.5, 2.5, 0.0, 0.0, 0.0])
+    values, subgroups = _subgroups_with_means(means)
+    signals = charts.xbar_r_chart(values, subgroups,
+                                  rules=["western_electric_2"]).panels[0].signals
+    # Only the window of three ending at subgroup 3 (2.5, 0.5, 2.5) holds two beyond 2 sigma;
+    # its mirror image ends at subgroup 10, below the centre line.
+    assert signals["western_electric_2"] == [3, 10]
+    assert signals[RULE_1] == []
+
+
+def test_rule_3_flags_four_of_five_beyond_one_sigma_on_one_side() -> None:
+    means = _means_at([1.5, 1.5, 0.0, 1.5, 1.5, 0.0, 0.0, 0.0])
+    values, subgroups = _subgroups_with_means(means)
+    signals = charts.xbar_r_chart(values, subgroups,
+                                  rules=["western_electric_3"]).panels[0].signals
+    assert signals["western_electric_3"] == [4, 12]
+
+
+def test_an_unknown_rule_is_refused_with_the_names_it_takes() -> None:
+    with pytest.raises(Refused, match="western_electric_2"):
+        charts.i_mr_chart(NIST_FLOW_RATES, _one_value_each(NIST_FLOW_RATES), rules=["nelson_5"])
+
+
+def test_the_rules_table_holds_rule_1_always_and_the_others_by_name() -> None:
+    tiers = {rule.name: rule.tier for rule in charts.RUN_RULES}
+    assert tiers == {"western_electric_1": "always", "western_electric_2": "named",
+                     "western_electric_3": "named", "western_electric_4": "named"}
+
+
+# Which charts a Target takes, and what each refuses
+
+
+@pytest.mark.parametrize(("column_type", "values", "subgroups", "expected"), [
+    ("numeric", np.arange(6.0), np.arange(6), ["i_mr"]),
+    ("numeric", np.arange(20.0), np.repeat(np.arange(4), 5), ["xbar_r"]),
+    ("numeric", np.arange(44.0), np.repeat(np.arange(4), 11), ["xbar_s"]),
+    ("integer", np.arange(20), np.repeat(np.arange(4), 5), ["xbar_r", "c"]),
+    ("integer", np.arange(9), np.repeat(np.arange(3), [2, 3, 4]), ["xbar_r", "u"]),
+    ("integer", np.arange(-3, 6), np.repeat(np.arange(3), 3), ["xbar_r"]),
+    ("boolean", np.array([1, 0, 1, 1, 0, 0]), np.repeat(np.arange(3), 2), ["np"]),
+    ("boolean", np.array([1, 0, 1, 1, 0, 0]), np.repeat(np.arange(2), [2, 4]), ["p"]),
+    ("categorical", np.array(["a", "b"]), np.arange(2), []),
+])
+def test_charts_for_picks_by_type_and_subgroup_size(column_type: str, values: np.ndarray,
+                                                     subgroups: np.ndarray,
+                                                     expected: list[str]) -> None:
+    assert charts.charts_for(column_type, values, subgroups) == expected
+
+
+def test_charts_for_names_only_rows_that_apply_to_the_type() -> None:
+    rows = {row.name: row for row in charts.CHARTS}
+    for column_type in ("numeric", "integer", "boolean"):
+        values = np.arange(12) % 2
+        for name in charts.charts_for(column_type, values, np.repeat(np.arange(4), 3)):
+            assert column_type in rows[name].target_types
+
+
+def test_the_i_mr_chart_refuses_a_subgroup_of_more_than_one_value() -> None:
+    with pytest.raises(Refused, match="xbar_r"):
+        charts.i_mr_chart(np.array([1.0, 2.0, 3.0]), np.array([0, 0, 1]), rules=[])
+
+
+def test_a_chart_with_no_spread_is_refused() -> None:
+    with pytest.raises(Refused, match="no spread"):
+        charts.xbar_r_chart(np.full(12, 3.0), np.repeat(np.arange(4), 3), rules=[])
+
+
+def test_a_chart_of_one_subgroup_is_refused() -> None:
+    with pytest.raises(Refused, match="at least 2 subgroups"):
+        charts.xbar_r_chart(np.array([1.0, 2.0, 3.0]), np.zeros(3), rules=[])
+
+
+def test_the_p_chart_refuses_values_other_than_yes_and_no() -> None:
+    with pytest.raises(Refused, match="1 for yes"):
+        charts.p_chart(np.array([1, 0, 2, 0]), np.array([0, 0, 1, 1]), rules=[])
+
+
+def test_the_u_chart_refuses_a_negative_count() -> None:
+    with pytest.raises(Refused, match="whole numbers of 0 or more"):
+        charts.u_chart(np.array([1, -1, 2, 0]), np.array([0, 0, 1, 1]), rules=[])
+
+
+def test_a_row_with_no_subgroup_is_refused() -> None:
+    weeks = np.array(["2025-03-03", "NaT", "2025-03-10", "2025-03-10"], dtype="datetime64[D]")
+    with pytest.raises(Refused, match="no subgroup"):
+        charts.xbar_r_chart(np.array([1.0, 2.0, 3.0, 5.0]), weeks, rules=[])
+
+
+def test_missing_values_are_left_out_and_counted() -> None:
+    values = np.array([1.0, np.nan, 3.0, 2.0, 4.0, np.nan, 3.0, 5.0])
+    chart = charts.xbar_r_chart(values, np.repeat(np.arange(4), 2), rules=[])
+    assert chart.n == 6 and chart.rows_missing == 2
+    assert list(chart.sizes) == [1, 2, 1, 2]
+    assert "2 rows with no value were left out" in " ".join(chart.notes)
+
+
+def test_fewer_than_25_subgroups_make_the_limits_provisional() -> None:
+    few = charts.i_mr_chart(NIST_FLOW_RATES, _one_value_each(NIST_FLOW_RATES), rules=[])
+    many = charts.c_chart(NIST_WAFER_COUNTS, _one_value_each(NIST_WAFER_COUNTS), rules=[])
+    assert any("provisional" in note for note in few.notes)
+    assert not any("provisional" in note for note in many.notes)
+
+
+# The table, its guide entries, and its wording
+
+
+def test_the_table_holds_a_row_per_chart_each_of_one_shape() -> None:
+    names = [row.name for row in charts.CHARTS]
+    assert names == ["i_mr", "xbar_r", "xbar_s", "p", "np", "c", "u"]
+    for row in charts.CHARTS:
+        assert row.tier == "always"
+        assert row.predictor_types == ("date", "timestamp")
+        chart = row.function(*_data_any_chart_takes(row.name), rules=[])
+        assert chart.chart == row.name
+
+
+def _data_any_chart_takes(name: str) -> tuple[np.ndarray, np.ndarray]:
+    """Values and subgroups the chart `name` takes: counts of 0 or 1, in subgroups of one value
+    for the I-MR chart and of four values for the rest."""
+    values = np.array([0, 1, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0])
+    if name == "i_mr":
+        return values, np.arange(len(values))
+    return values, np.repeat(np.arange(3), 4)
+
+
+def test_every_row_and_the_run_rules_have_a_guide_entry_naming_them() -> None:
+    for row in [*charts.CHARTS, *charts.RUN_RULES]:
+        entry = (GUIDE / f"{row.guide}.md").read_text(encoding="utf-8")
+        assert f"`suite_control_charts: {row.name}`" in entry
+
+
+def test_no_word_of_defects_or_spec_limits_appears() -> None:
+    texts = [Path(charts.__file__).read_text(encoding="utf-8")]
+    texts += [(GUIDE / f"{row.guide}.md").read_text(encoding="utf-8")
+              for row in [*charts.CHARTS, *charts.RUN_RULES]]
+    for text in texts:
+        lowered = text.lower()
+        for phrase in ("defect", "out of spec", "out of control", "nonconform"):
+            assert phrase not in lowered
+
+
+def test_an_unusual_point_is_worded_against_the_process_s_own_spread() -> None:
+    assert charts.UNUSUAL == "unusual against this process's own spread"

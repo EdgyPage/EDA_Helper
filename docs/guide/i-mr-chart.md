@@ -1,0 +1,55 @@
+# Individuals and moving range (I-MR) chart
+
+Level: Green Belt
+Kind: Method
+Runs as: `suite_control_charts: i_mr`
+Source checked: no
+
+## What it is
+
+A pair of control charts for a measure with one value per week, in time order. The individuals
+chart plots each value against a centre line at their mean, with limits 3 sigma either side; the
+moving range chart plots each value's distance from the one before. Sigma, the measure's own
+week-to-week spread, is estimated from the moving ranges: their mean over 1.128 (the constant d2
+for two values). It answers "does any week stand apart from the spread the measure usually
+shows?" A point beyond its limits is unusual against this process's own spread: a week worth
+looking at, not a verdict on the work.
+
+## When the Toolbox runs or proposes it
+
+The explore and periods Workflows draw it for every numeric or integer Target with a date, and
+for a Predictor when the Run file (the one file that holds a run's settings) names it, whenever
+each week holds a single value. A week is a subgroup, the control charts' word for the rows one
+point stands for (never a Segment). Weeks of 2 to 10 values take the X-bar and R chart, and
+larger weeks the X-bar and S chart. It always runs; rule 1 of the Western Electric run rules
+always reads it, and the other rules only when named.
+
+## What it assumes, and how the Toolbox checks
+
+The limits come from the data in hand only, never from a target or a past standard, and there
+are no spec limits. They assume the values are independent from week to week and roughly
+bell-shaped; a strong trend or seasonal swing widens the moving ranges and so the limits. With
+fewer than 25 weeks the Report calls the limits provisional. Rows with no value are left out
+and counted. The Toolbox refuses a week of more than one value and a measure with no spread.
+
+## Its effect size, and how to read it
+
+A chart has no effect size; read each flagged week in the measure's own units against the
+limits: "The week of 3 March, 56.4 hours of overtime, is above the upper limit of 55.8 hours
+(centre line 50.8 hours, 10 weeks, so the limits are provisional): unusual against this
+process's own spread."
+
+## What it can't tell you
+
+Why a week stands apart, or whether the process is good: a chart compares the data with its
+own spread, not with what the business wants. Every point inside the limits does not mean
+nothing changed; the optional run rules look for smaller, longer shifts.
+
+## Sources
+
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.2.2, "Individuals Control
+  Charts": the limits, mean plus or minus 3 times the mean moving range over 1.128, and the
+  flow-rate example the Toolbox's tests reproduce (centre line 50.81, limits 45.82 and 55.80).
+- NIST/SEMATECH e-Handbook, section 6.3.2.1: D4 = 3.267 for two values, the moving range
+  chart's upper limit.
+- NIST/SEMATECH e-Handbook, section 6.3.2: Shewhart's 25 subgroups before limits are trusted.

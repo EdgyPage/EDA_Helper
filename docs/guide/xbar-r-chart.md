@@ -1,0 +1,60 @@
+# X-bar and R chart
+
+Level: Green Belt
+Kind: Method
+Runs as: `suite_control_charts: xbar_r`
+Source checked: no
+
+## What it is
+
+A pair of control charts for a measure with a few values each week, in time order. The X-bar
+chart plots each week's mean against a centre line at the mean of every row; the R chart plots
+each week's range, its largest value less its smallest. Sigma, the spread of one value within a
+week, is estimated from the ranges: each range over the constant d2 for its week's size,
+averaged. The X-bar limits sit 3 × sigma / √n (n the week's rows) either side of the centre
+line, the textbook "x-double-bar plus or minus A2 R-bar". It answers "does any week's level or
+spread stand apart from the spread within weeks?" A point beyond its limits is unusual against
+this process's own spread, not a verdict on the work.
+
+## When the Toolbox runs or proposes it
+
+The explore and periods Workflows draw it for every numeric or integer Target with a date, and
+for a Predictor when the Run file (the one file that holds a run's settings) names it, when the
+largest week (a subgroup: the rows one point stands for, never a Segment) holds 2 to 10 values.
+Above 10 the range wastes most of the data, so the X-bar and S chart takes over; with one value
+a week, the I-MR chart. It always runs; rule 1 of the Western Electric run rules always reads
+both panels, the other run rules only when named.
+
+## What it assumes, and how the Toolbox checks
+
+The limits come from the data in hand only, never from a target or a past standard, and there
+are no spec limits. The values within a week are taken as independent and roughly
+bell-shaped, and the week as a sensible group (rational subgrouping). Weeks of different sizes
+each get their own limits, narrower for larger weeks; with weeks of one size the limits are
+exactly NIST's. A week of one value has a mean but no range. With fewer than 25 weeks the
+Report calls the limits provisional. The Toolbox refuses weeks of more than 10 values and a
+measure with no spread.
+
+## Its effect size, and how to read it
+
+A chart has no effect size; read each flagged week in the measure's own units: "The week of
+10 March averaged 4.6 days to ship, above the upper limit of 3.9 days (centre line 3.1 days,
+30 weeks): unusual against this process's own spread." Read the R chart first: if the spread
+within weeks itself jumps around, the X-bar limits, which are built on it, mean less.
+
+## What it can't tell you
+
+Why a week stands apart. When weeks differ for reasons that last (seasons, staffing), many
+weeks may fall outside: that says the weeks differ more than the rows within a week would
+explain, which is a finding about the weeks, not a fault in the chart.
+
+## Sources
+
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.2.1, "Shewhart X-bar and R and
+  S Control Charts": the limits, the table of A2, D3 and D4 for 2 to 10 values that the
+  Toolbox's computed constants are tested against, and "the range approach is quite
+  satisfactory for sample sizes up to around 10".
+- Tippett, L. H. C. (1925). On the extreme individuals and the range of samples taken from a
+  normal population. Biometrika, 17(3-4), 364-387. The mean range d2, which the Toolbox
+  computes by numerical integration rather than reading from a table, as it does d3.
+- NIST/SEMATECH e-Handbook, section 6.3.2: Shewhart's 25 subgroups before limits are trusted.
