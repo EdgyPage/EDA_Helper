@@ -22,9 +22,57 @@ from pathlib import Path
 FOLDER = "eda_helper"
 # The Pythons the work computer may run (CLAUDE.md), each tested by CI.
 PYTHONS = ("3.12", "3.13")
-# Every file the folder holds: empty until the Toolbox's first code lands. version.txt, the one
-# place the Toolbox's version is written (CLAUDE.md), joins when the user sets the first one.
-FILES: tuple[str, ...] = ()
+# Every file the folder holds, each with the build ticket that writes it
+# (`.scratch/eda-helper-v1-build/`). Build ticket 01 wrote every row: no later ticket adds one.
+FILES: tuple[str, ...] = (
+    # Written in full by ticket 01: the public names' entry, the shared records, refusing.
+    "__init__.py", "records.py", "refusals.py",
+    # The one place the Toolbox's version is written (CLAUDE.md), set by the user.
+    "version.txt",
+    "read.py",                                          # 02 reading Raw data
+    "column_types.py",                                  # 03 types from strings
+    "cache.py", "clean_dataset.py",                     # 04 column cache, Clean dataset
+    "run_file.py",                                      # 05 the Run file
+    "lineage.py", "artifacts.py",                       # 06 Lineage and Artifacts
+    "checkpoints.py",                                   # 07 checkpoints
+    "page.py",                                          # 08 the page module
+    "workflows.py",                                     # 09 the Workflows
+    "streamed_fits.py",                                 # 10 streamed fits
+    "effect_sizes.py", "intervals.py",                  # 11 effect sizes and intervals
+    "split.py",                                         # 12 the Split
+    "associations.py", "collinearity.py",               # 13 associations, collinearity
+    "graph.py",                                         # 14 Causal graph rules
+    "graph_data.py",                                    # 15 graph check and search
+    "period_search.py",                                 # 16 finding Periods
+    "units.py",                                         # 17 Units across Nodes
+    "suite_distributions.py",                           # 18 the distributions table
+    "suite_control_charts.py",                          # 19 the control charts table
+    "suite_transforms.py",                              # 20 the transforms table
+    "wording.py",                                       # 21 wording
+    "example.py",                                       # 22 the example Study's data
+    "charts_distributions.py",                          # 23 graphs of distributions
+    "charts_findings.py",                               # 24 graphs of findings
+    "guide.py", "guide.html",                           # 25 the Statistics guide (generated)
+    "suite_tests.py",                                   # 26 the test grid
+    "suite_models.py",                                  # 27 always-run, 35 proposed models
+    "segments.py",                                      # 28 Segments
+    "period_tests.py",                                  # 29 testing Periods
+    "effects_models.py",                                # 30 each Node's effect
+    "run_plan.py",                                      # 31 the Run plan
+    "study.py",                                         # 32 the Study
+    # 33 Cleaning scripts: the template is a Toolbox file `new_study` copies (gap G2).
+    "cleaning.py", "cleaning_template.py",
+    "dashboard.py", "dashboard.html",                   # 34, 39 the Dashboard (generated)
+    "leads.py",                                         # 36 Leads
+    "run.py",                                           # 37 the runner
+    "report.py",                                        # 38 the Report's shell
+    "steps_prepare.py", "steps_explore.py",             # 40, 41 the Workflows' steps
+    "steps_periods.py", "steps_effects.py",             # 42, 43
+    "report_prepare.py", "report_explore.py",           # 44, 45 the Workflows' Reports
+    "report_periods.py", "report_effects.py",           # 46, 47
+    # 48 the Workflow notebooks, written from code by `new_run`; no .ipynb ships (gap G1).
+    "notebooks.py",
+)
 
 # The libraries every Toolbox file may import besides the standard library and its own folder,
 # each by the name it is imported as, with the name pip installs it by (ticket 01: the

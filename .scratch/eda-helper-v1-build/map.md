@@ -328,3 +328,5 @@ Settled with the user, 2026-12-03 (Q132-Q140, "All as you said").
 ## Decisions so far
 
 <!-- one line per resolved ticket, as the v1 map keeps -->
+
+- [The package skeleton, every registry row, and the shared records](issues/01-the-package-skeleton.md): 56 registered files, three in full (`__init__` sets thread variables before numpy and warns if it came first; `records.py`; `refusals.refuse`), the rest stubs with their signatures; eleven public names held with their signatures; each Workflow's steps named in order; `synthetic.py`, the guide template, 22 recurring-task rows; open: G1's notebook writer (48) comes after `new_run` (32).

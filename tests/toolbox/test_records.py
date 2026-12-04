@@ -1,0 +1,143 @@
+"""The shared records, `eda_helper/records.py`: the shapes every step and writer shares.
+
+Twenty-one build tickets code against these shapes at once, so each record's fields are held
+here, by name and in order: changing one is a change to every ticket's contract. Each record is
+a plain dataclass, built by keyword, with nothing in its class body but its fields.
+"""
+
+from __future__ import annotations
+
+import ast
+import dataclasses
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from eda_helper import records
+
+ROOT = Path(__file__).resolve().parents[2]
+
+# Each record's fields, in order, from v1-13 Q49, v1-14 Q96 and Q98, v1-16 Q102 to Q105, v1-31
+# Q129 and gap G2, as build ticket 01 lists them.
+FIELDS = {
+    "Proposal": ["id", "step", "columns", "change", "evidence", "artifact_ids", "refuse",
+                 "warn"],
+    "Decision": ["proposal_id", "answer", "reason", "date", "new_value", "made_in_bulk",
+                 "stale"],
+    "ChangeRecord": ["column", "raw_columns", "reason", "artifact_id", "proposal_id"],
+    "LineageEntry": ["column", "step", "reason", "raw_columns", "artifact_id", "decision_id",
+                     "left_as_it_was", "accepted_in_bulk"],
+    "CleaningScriptRecord": ["file_name", "script_hash", "raw_source", "rows_in", "rows_out",
+                             "columns_added", "columns_removed", "columns_changed"],
+    "ArtifactData": ["id", "kind", "title", "caption", "n", "data", "svg"],
+    "Sample": ["rows", "population", "size", "method", "seed"],
+    "LedgerEntry": ["method", "family", "shown", "target", "columns", "n", "estimate",
+                    "interval", "p_value", "adjusted_p_value", "artifact_id", "note"],
+    "Claim": ["text", "n", "primary", "citations", "target", "estimate", "interval",
+              "effect_in_units", "units", "effect_standardized", "standardized_measure",
+              "guide_entries", "assumptions", "greyed_reason"],
+    "StepInputs": ["columns", "run_file", "earlier", "study_folder"],
+    "StepResult": ["proposals", "artifacts", "change_records", "lineage_entries",
+                   "ledger_entries", "claims", "cleaning_scripts", "samples"],
+}
+
+
+def test_records_holds_exactly_these_records_with_these_fields_in_order() -> None:
+    found = {name: [field.name for field in dataclasses.fields(value)]
+             for name, value in vars(records).items()
+             if isinstance(value, type) and dataclasses.is_dataclass(value)}
+    assert found == FIELDS
+
+
+def test_a_record_s_class_body_holds_only_its_docstring_and_its_fields() -> None:
+    # No methods, properties or class variables beyond what a dataclass gives.
+    tree = ast.parse((ROOT / "eda_helper" / "records.py").read_text(encoding="utf-8"))
+    for record in [node for node in tree.body if isinstance(node, ast.ClassDef)]:
+        docstring, *fields = record.body
+        assert isinstance(docstring, ast.Expr), record.name
+        assert isinstance(docstring.value, ast.Constant), record.name
+        assert all(isinstance(field, ast.AnnAssign) for field in fields), record.name
+
+
+def test_a_record_lists_the_fields_it_needs_before_those_with_a_default() -> None:
+    # So a reader sees at a glance what building one takes.
+    for name in FIELDS:
+        has_default = [field.default is not dataclasses.MISSING
+                       or field.default_factory is not dataclasses.MISSING
+                       for field in dataclasses.fields(getattr(records, name))]
+        assert has_default == sorted(has_default), name
+
+
+def test_a_record_is_built_by_keyword_only() -> None:
+    # A record of eight fields built by position is a record whose fields a reader can't see.
+    for name in FIELDS:
+        assert all(field.kw_only for field in dataclasses.fields(getattr(records, name))), name
+
+
+def test_a_step_that_finds_nothing_returns_an_empty_result_whose_lists_are_its_own() -> None:
+    first = records.StepResult()
+    second = records.StepResult()
+    assert first == second
+    assert all(value == [] for value in dataclasses.asdict(first).values())
+    first.proposals.append(records.Proposal(
+        id="type:order_date", step="type_proposals", columns=["order_date"],
+        change={"type": "date", "format": "%Y-%m-%d"},
+        evidence="99.8% of 7,300 values parse as dates written year-month-day."))
+    assert second.proposals == []
+
+
+def test_a_proposal_carries_no_checks_unless_it_is_a_run_plan_with_some() -> None:
+    proposal = records.Proposal(id="drop:notes", step="column_proposals", columns=["notes"],
+                                change={"drop": True}, evidence="Every value is empty.")
+    assert (proposal.artifact_ids, proposal.refuse, proposal.warn) == ([], [], [])
+    run_plan = records.Proposal(
+        id="run-plan", step="run_plan", columns=["site", "order_id"], change={},
+        evidence="The Report's contents by Target and Grouping column.",
+        refuse=["order_id is an identifier, so it can't be a Grouping column."],
+        warn=["site has 64 levels: the top 49 and 'Other' are offered."])
+    assert len(run_plan.refuse) == 1 and len(run_plan.warn) == 1
+
+
+def test_a_decision_is_neither_bulk_nor_stale_unless_marked() -> None:
+    decision = records.Decision(proposal_id="type:order_date", answer="accept",
+                                reason="Dates are written year-month-day.", date="2026-12-03")
+    assert decision.new_value is None
+    assert not decision.made_in_bulk
+    assert not decision.stale
+
+
+def test_step_inputs_carry_columns_run_file_sections_and_earlier_results() -> None:
+    earlier = records.StepResult()
+    inputs = records.StepInputs(
+        columns={"revenue": pd.Series(np.array([12.5, 80.0, 3.25]), name="revenue")},
+        run_file={"objective": {"question": "What relates to revenue?"}},
+        earlier={"raw_data_profile": earlier})
+    assert inputs.study_folder is None
+    assert inputs.earlier["raw_data_profile"] is earlier
+    assert inputs.columns["revenue"].tolist() == [12.5, 80.0, 3.25]
+
+
+def test_an_artifact_holds_a_table_or_a_test_result_and_a_graph_also_its_svg() -> None:
+    table = records.ArtifactData(id="table:revenue-quantiles", kind="table",
+                                 title="Quantiles of revenue", caption="n = 3", n=3,
+                                 data=pd.DataFrame({"quantile": [0.5], "revenue": [12.5]}))
+    test_result = records.ArtifactData(id="test:revenue-by-site", kind="test result",
+                                       title="Welch's ANOVA", caption="n = 3", n=3,
+                                       data={"statistic": 4.2, "p_value": 0.03})
+    assert table.svg is None and test_result.svg is None
+
+
+def test_a_claim_and_a_ledger_entry_keep_what_the_report_must_show() -> None:
+    claim = records.Claim(
+        text="Revenue at site B is higher than at site A.", target="revenue", n=1200,
+        estimate=18.0, interval=(9.5, 26.5), effect_in_units=18.0, units="dollars",
+        effect_standardized=0.31, standardized_measure="Hedges' g", primary=False,
+        citations=["test:revenue-by-site"], guide_entries=["guide-welch-t"],
+        assumptions={"variances equal (Levene)": False})
+    assert claim.greyed_reason is None
+    entry = records.LedgerEntry(method="welch_t", target="revenue", columns=["site"], n=1200,
+                                estimate=18.0, interval=(9.5, 26.5), p_value=0.004,
+                                adjusted_p_value=0.02, family="exploratory", shown=True,
+                                artifact_id="test:revenue-by-site")
+    assert entry.note == ""

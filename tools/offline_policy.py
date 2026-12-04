@@ -253,6 +253,13 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed("tools/export_main.py", "run_in_fresh_python", "process", "subprocess.run",
             "runs this same Python, isolated, to import the exported Toolbox, whose files the "
             "offline policy and the code audit have read first"),
+    # Both reviewed with the user, 2026-12-03 (build ticket 01).
+    Allowed("tests/toolbox/test_threads.py", "<module>", "process", "subprocess",
+            IMPORTS_PYTHON),
+    Allowed("tests/toolbox/test_threads.py", "output_of_a_fresh_python", "process",
+            "subprocess.run",
+            "runs this same Python on the test's own script, which imports the Toolbox and "
+            "numpy, so the thread variables are read in a Python that hasn't loaded numpy"),
 )
 
 

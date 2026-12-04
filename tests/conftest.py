@@ -1,7 +1,7 @@
 """The test setup every test shares.
 
-A run collects the Toolbox's tests directly in `tests/`, and the repo's own checks in
-`tests/repo/`.
+A run collects the Toolbox's tests in `tests/toolbox/`, the offline trap's in `tests/`, and the
+repo's own checks in `tests/repo/`.
 
 Every test runs under the offline trap, `offline_trap`, installed as this file loads: its Python
 refuses any lookup or connection that would leave this computer. pytest-xdist's workers each
@@ -17,6 +17,10 @@ from __future__ import annotations
 import os
 import sys
 
+# The Toolbox first, before any test or library imports numpy, as a notebook imports it: its
+# import sets numpy's thread variables, and warns (an error in a test run) when numpy came
+# first. tests/toolbox/test_threads.py holds both in a fresh Python.
+import eda_helper  # noqa: F401 - imported for what its import does
 import pytest
 from xdist.workermanage import WorkerController
 

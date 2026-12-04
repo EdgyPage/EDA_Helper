@@ -29,10 +29,33 @@ What follows here is what only a reader can judge.
 ## One function per recurring task
 
 Each recurring task of the Toolbox has one function, and every place that does the task calls
-it. The table is empty until the Toolbox's first code lands:
+it. Build ticket 01 seeded the table with every recurring task the v1 build plan knows of, each
+function stubbed with its signature in its file until the ticket in brackets writes it:
 
 | Task | The one function |
 |---|---|
+| Refusing | `refusals.refuse` |
+| Escaping text a page shows | `page.escaped_text` (08) |
+| Escaping JSON inside a page's `<script>` | `page.json_in_script` (08) |
+| Writing an Artifact into the Data packet | `artifacts.write_artifact` (06) |
+| Adding a Lineage entry | `lineage.add_lineage_entry` (06) |
+| Reading and writing the Run file | `run_file.read_run_file`, `run_file.write_run_file` (05) |
+| A Run file's hash | `run_file.hash_of` (05) |
+| A step's fingerprint | `checkpoints.fingerprint_of` (07) |
+| Streaming Raw data in chunks | `read.raw_chunks` (02) |
+| Opening a Clean dataset or a Derived set | `clean_dataset.open_clean_dataset` (04) |
+| Opening a cached column | `cache.cached_column` (04) |
+| Exact quantiles | `cache.exact_quantiles` (04) |
+| A seeded, stated sample | `cache.stated_sample` (04) |
+| A bootstrap interval | `intervals.bootstrap_interval` (11) |
+| A block-bootstrap interval | `intervals.block_bootstrap_interval` (11) |
+| An interval that resamples whole Units | `intervals.unit_resampled_interval` (11) |
+| Holm's adjustment | `intervals.holm_adjusted` (11) |
+| The Benjamini–Hochberg adjustment | `intervals.benjamini_hochberg_adjusted` (11) |
+| Finding banned wording | `wording.banned_phrases_in` (21) |
+| A run's Run plan, the first step of explore, effects and periods | `run_plan.run_plan_result` (31) |
+| The next version name in a Study | `study.next_version_name` (32) |
+| A Segment's error measures | `segments.error_measures_of` (28) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.
