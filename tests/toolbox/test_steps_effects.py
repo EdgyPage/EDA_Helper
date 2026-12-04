@@ -462,6 +462,8 @@ def test_each_estimate_has_a_claim_and_a_ledger_entry(finished: Finished) -> Non
     assert {entry.family for entry in result.ledger_entries} == {"exploratory"}
     assert all(claim.text.startswith("If the drawn graph is right and complete, ")
                for claim in result.claims)
+    assert {claim.units for claim in result.claims} == {
+        "units of delivery_days", "percentage points"}
 
 
 def test_robustness_lists_each_estimate_s_e_value_or_robustness_value(
@@ -471,7 +473,9 @@ def test_robustness_lists_each_estimate_s_e_value_or_robustness_value(
     assert ("delivery_days", "robustness value") in measures
     assert ("late", "E-value") in measures
     assert table["sensitivity"].notna().all()
-    assert not table["formulas_checked"].any()
+    assert table["formulas_checked"].all()
+    caption = finished.results["robustness"].artifacts[0].caption
+    assert "not yet checked" not in caption
 
 
 def test_confirmation_estimates_each_effect_again_on_the_confirmation_part(
@@ -482,7 +486,13 @@ def test_confirmation_estimates_each_effect_again_on_the_confirmation_part(
     assert row["n"] < 0.3 * row["earlier_n"]
     assert row["low"] < ITEMS_SLOPE * (row["contrast_high"] - row["contrast_low"]) < row["high"]
     assert "on the Confirmation part" in row["sentence"]
-    assert f"items {row['contrast']}" in row["sentence"]
+    earlier = one_row(effects_table(finished, "delivery_days"), graph=TRUE_GRAPH,
+                      exposure="items", target="delivery_days", segment=EVERY_UNIT)
+    assert (row["contrast_low"], row["contrast_high"]) == (
+        earlier["contrast_low"], earlier["contrast_high"])
+    assert ("over the same step of items as before "
+            f"({earlier['contrast']}, on the Training and Validation parts)") in row["sentence"]
+    assert "(its 25th to 75th percentile in the earlier estimate)" in row["claim"]
     assert set(table["segment"]) == {EVERY_UNIT}
     record = json.loads((finished.run_folder / "run-record.json").read_text("utf-8"))
     openings = [opening["piece"] for opening in record["confirmation_openings"]]

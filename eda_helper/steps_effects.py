@@ -46,7 +46,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -54,14 +53,15 @@ import numpy as np
 import pandas as pd
 
 from . import graph_data, study
+from .artifacts import id_name_of as _id_name_of  # one id-name rule; report_effects reads it
 from .cache import DATE_TYPES, read_column_index
-from .charts_distributions import number_text
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .effects_models import (
     EVERY_UNIT,
     SENSITIVITY_FORMULAS_CHECKED,
     NodeEffect,
     effects_table_of,
+    estimate_text,
     node_effects_of,
 )
 from .graph import (
@@ -88,7 +88,14 @@ from .records import (
 from .refusals import Refused, refuse
 from .run_plan import run_plan_result
 from .steps_prepare import LEFT_OUT_COLUMN
-from .units import REACHED_THE_END, NodeEvents, UnitTable, unit_table_of
+from .units import (
+    MADE_AS_LAST_VALUE,
+    MADE_AS_VALUE_ON_THE_DAY,
+    REACHED_THE_END,
+    NodeEvents,
+    UnitTable,
+    unit_table_of,
+)
 from .units import STEP as UNITS_STEP
 from .wording import (
     count_of,
@@ -115,7 +122,7 @@ LEFT_OUT_PART = "left out"
 # How a graph the search found opens its notes (graph_data's Proposal writes them so).
 SEARCHED_GRAPH_NOTES = "Found by the tiered PC-stable search"
 # The units' Proposals whose columns are the graph's own, named as the graph names them.
-GRAPH_COLUMN_KINDS = ("last value", "value on the day")
+GRAPH_COLUMN_KINDS = (MADE_AS_LAST_VALUE, MADE_AS_VALUE_ON_THE_DAY)
 # A keyless Node's per-day table's day column, named so no Clean dataset column can share it.
 DAY = "(day)"
 # The Statistics guide entries each effect links.
@@ -373,15 +380,12 @@ def robustness(inputs: StepInputs) -> StepResult:
         table = pd.concat(held, ignore_index=True)
     table = table[table["sensitivity_measure"] != ""].reset_index(drop=True)
     table["formulas_checked"] = SENSITIVITY_FORMULAS_CHECKED
-    caption = ("How strong something unmeasured would have to be to explain each estimate "
-               "away: for a yes/no Target, the E-value, the risk ratio it would need with "
-               "both the exposure and the Target; for a numeric Target, the robustness value, "
-               "the share of what is left unexplained in both that it would need to account "
-               "for. Each is given for the estimate and for its interval to reach no change. "
-               "Larger is sturdier.")
-    if not SENSITIVITY_FORMULAS_CHECKED:
-        caption += (" The Toolbox's formulas are not yet checked against their published "
-                    "sources, so read them as a rough guide.")
+    caption = ("How strong something not measured would have to be to explain each estimate "
+               "away: for a yes/no Target, the E-value, how many times as likely it would "
+               "have to make the Target yes, and as strongly go with the exposure; for a "
+               "numeric Target, the robustness value, the share of what the model leaves "
+               "unexplained in both that it would have to explain. Each is given for the "
+               "estimate and for its interval to reach no change. Larger is sturdier.")
     return StepResult(artifacts=[ArtifactData(
         id=ROBUSTNESS_ID, kind="table", title="How sturdy each estimate is",
         caption=caption, n=len(table), data=table)])
@@ -390,16 +394,19 @@ def robustness(inputs: StepInputs) -> StepResult:
 def confirmation(inputs: StepInputs) -> StepResult:
     """The effects confirmed on the Confirmation part, opened once per Target: every
     exposure under every graph, for every Unit, beside its estimate on the Training and
-    Validation parts. Under a graph the search found, this is its only estimate."""
+    Validation parts and over that estimate's contrast, so the two measure the same step of
+    the exposure. Under a graph the search found, this is its only estimate."""
     target = _target_of(inputs)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
     built = _units_of(inputs.study_folder, graphs, read.effects)
     rows = built.parts == CONFIRMATION
     targets = _targets_estimated(inputs, target, built, rows)
-    effects = _effects_of(built, _modelled_graphs_of(inputs.study_folder, graphs), targets,
-                          rows, [])
     earlier = _earlier_estimates_of(inputs.earlier, target)
+    contrasts = {key: (float(row["contrast_low"]), float(row["contrast_high"]))
+                 for key, row in earlier.items() if row["note"] == ""}
+    effects = _effects_of(built, _modelled_graphs_of(inputs.study_folder, graphs), targets,
+                          rows, [], contrasts)
     searched = {graph.version for graph in graphs if _is_searched(graph)}
     sentences = [_confirmation_sentence(effect, earlier, searched) for effect in effects]
     table = _effects_table_of(effects)
@@ -413,8 +420,9 @@ def confirmation(inputs: StepInputs) -> StepResult:
                "on the Target, estimated again on the Confirmation part for every Unit, "
                "beside its estimate on the Training and Validation parts (earlier_estimate, "
                "earlier_low and earlier_high, on earlier_n Units; 0 where a graph the search "
-               "found has no earlier estimate). The Confirmation part is opened once, so it is "
-               "a fair check of the estimates made before it.")
+               "found has no earlier estimate). Each moves the exposure between the same two "
+               "values as its earlier estimate did. The Confirmation part is opened once, so "
+               "it is a fair check of the estimates made before it.")
     claims = []
     ledger = []
     for effect, sentence in zip(effects, sentences, strict=True):
@@ -1092,13 +1100,17 @@ def _segments_caption(table: pd.DataFrame, columns: list[str]) -> str:
 
 
 def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
-                rows: np.ndarray, segment_columns: list[str]) -> list[NodeEffect]:
+                rows: np.ndarray, segment_columns: list[str],
+                earlier_contrasts: dict[tuple[str, str, str, str], tuple[float, float]]
+                | None = None) -> list[NodeEffect]:
     """Every exposure's effect on each of `targets` under each of `graphs`, on the Units
-    `rows` marks, for every Unit and each named Segment of `segment_columns`."""
+    `rows` marks, for every Unit and each named Segment of `segment_columns`, over
+    `earlier_contrasts` where given (as `effects_models.node_effects_of` reads them)."""
     table = built.table[rows]
     effects = node_effects_of(table, graphs, targets=targets, day_columns=built.day_columns,
                               dropped_out_share=built.unit_table.dropped_out_share,
-                              segments=_segments_of(table, segment_columns))
+                              segments=_segments_of(table, segment_columns),
+                              earlier_contrasts=earlier_contrasts)
     unreached = table[table[REACHED_THE_END].to_numpy() == 0]
     return [_with_reached_note(effect, unreached, graphs) for effect in effects]
 
@@ -1144,8 +1156,16 @@ def _claim_of(effect: NodeEffect, artifact_id: str, after: str) -> Claim:
         text = f"{text} {after}"
     return Claim(text=text, n=effect.n, primary=False, citations=[artifact_id],
                  target=effect.target, estimate=effect.estimate, interval=effect.interval,
-                 effect_in_units=effect.estimate, units=effect.units,
+                 effect_in_units=effect.estimate, units=_claim_units_of(effect),
                  guide_entries=list(EFFECT_GUIDE_ENTRIES))
+
+
+def _claim_units_of(effect: NodeEffect) -> str:
+    """The units a claim's effect is given in: the effect's own (percentage points for a
+    yes/no Target), else the Target's units, named by the Target."""
+    if effect.units:
+        return effect.units
+    return f"units of {effect.target}"
 
 
 def _effect_ledger_entry(effect: NodeEffect, artifact_id: str, part: str) -> LedgerEntry:
@@ -1188,11 +1208,10 @@ def _confirmation_sentence(effect: NodeEffect, earlier: dict[tuple[str, str, str
                                                              pd.Series],
                            searched: set[str]) -> str:
     """How `effect` reads on the Confirmation part, beside its estimate on the Training and
-    Validation parts."""
+    Validation parts, over the same contrast."""
     if effect.why_not_estimated:
         return effect.why_not_estimated
-    here = (f"{number_text(effect.estimate)} (95% CI {number_text(effect.interval[0])} to "
-            f"{number_text(effect.interval[1])}; n = {count_of(effect.n, 'Unit')})")
+    here = estimate_text(effect.estimate, effect.interval, n=effect.n, units=effect.units)
     if effect.graph in searched:
         return (f"Estimated on the Confirmation part only, since the graph search found "
                 f"{effect.graph} on the Training and Validation parts: {here}.")
@@ -1201,17 +1220,8 @@ def _confirmation_sentence(effect: NodeEffect, earlier: dict[tuple[str, str, str
         return (f"Estimated on the Confirmation part: {here}; it has no estimate on the "
                 "Training and Validation parts to set beside it.")
     row = earlier[key]
-    before = (f"{number_text(row['estimate'])} (95% CI {number_text(row['low'])} to "
-              f"{number_text(row['high'])}; n = {count_of(int(row['n']), 'Unit')})")
-    sentence = (f"Estimated again on the Confirmation part, {effect.exposure} "
-                f"{effect.contrast}: {here}, against {before} on the Training and Validation "
-                f"parts, {effect.exposure} {row['contrast']}.")
-    if effect.contrast != row["contrast"]:
-        sentence += (" The two parts' percentiles differ, so the two estimates measure "
-                     "different steps of the exposure.")
-    return sentence
-
-
-def _id_name_of(text: str) -> str:
-    """`text` as an Artifact id's name holds it: letters, digits, "_", "." and "-"."""
-    return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")
+    before = estimate_text(float(row["estimate"]), (float(row["low"]), float(row["high"])),
+                           n=int(row["n"]), units=effect.units)
+    return (f"Estimated again on the Confirmation part, over the same step of "
+            f"{effect.exposure} as before ({row['contrast']}, on the Training and Validation "
+            f"parts): {here}, against {before} there.")

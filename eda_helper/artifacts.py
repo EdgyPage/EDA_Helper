@@ -25,6 +25,7 @@ paths a page links them by, as a figure's caption does.
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 
@@ -76,10 +77,10 @@ def write_artifact(artifact: ArtifactData, packet_folder: Path, *,
     # The file a Citation opens: a graph's SVG, or anything else's data file.
     cited_file = data_file
     if svg_text is not None:
-        cited_file = stem.with_suffix(".svg")
+        cited_file = _file_of(stem, ".svg")
         cited_file.write_text(svg_text, encoding="utf-8", newline="\n")
     for suffix in SUFFIXES:
-        old_file = stem.with_suffix(suffix)
+        old_file = _file_of(stem, suffix)
         if old_file not in (data_file, cited_file):
             old_file.unlink(missing_ok=True)
     return cited_file
@@ -109,15 +110,22 @@ def _file_stem_of(artifact_id: str) -> Path | None:
     return Path(match["prefix"]) / match["name"]
 
 
+def _file_of(stem: Path, suffix: str) -> Path:
+    """The file `stem` names with `suffix` added. Not `Path.with_suffix`, which would replace
+    whatever follows a `.` in an Artifact's name, so `table:a.b` and `table:a.c` would write
+    one file."""
+    return stem.parent / f"{stem.name}{suffix}"
+
+
 def _write_data(data: pd.DataFrame | dict[str, object], stem: Path) -> Path:
     """Write an Artifact's `data` beside `stem`: a table as CSV, with its index only where
     the index names its rows, and values as JSON. Return the file written."""
     if isinstance(data, pd.DataFrame):
-        data_file = stem.with_suffix(".csv")
+        data_file = _file_of(stem, ".csv")
         keeps_index = not isinstance(data.index, pd.RangeIndex)
         data.to_csv(data_file, index=keeps_index, encoding="utf-8", lineterminator="\n")
         return data_file
-    data_file = stem.with_suffix(".json")
+    data_file = _file_of(stem, ".json")
     text = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     data_file.write_text(text, encoding="utf-8", newline="\n")
     return data_file
@@ -135,6 +143,21 @@ def _check_no_case_twin(stem: Path) -> None:
                    "in the Data packet. Their names come from what they show, such as two "
                    "columns named Revenue and revenue: rename one of those columns in the data "
                    "so that the two names differ in more than case.")
+
+
+def id_name_of(text: str) -> str:
+    """`text`, such as a column's or a Clean dataset's name, as an Artifact id's name holds
+    it: each run of anything but letters, digits, `_`, `.` and `-` made one `-`, and none at
+    either end. "order value (£)" is `order-value`."""
+    return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")
+
+
+def json_number_of(value: float | None) -> float | None:
+    """A number as an Artifact's JSON holds it: None where it is missing or endless (None,
+    NaN or an infinity), else a float."""
+    if value is None or not math.isfinite(value):
+        return None
+    return float(value)
 
 
 def standalone_svg_of(svg: str, css: list[str]) -> str:
@@ -183,8 +206,7 @@ def packet_files_of(artifact_id: str, packet_folder: Path) -> list[Path]:
     if stem_in_packet is None:
         return []
     stem = packet_folder / stem_in_packet
-    return [stem.with_suffix(suffix) for suffix in SUFFIXES
-            if stem.with_suffix(suffix).is_file()]
+    return [_file_of(stem, suffix) for suffix in SUFFIXES if _file_of(stem, suffix).is_file()]
 
 
 def citation_file_of(artifact_id: str, packet_folder: Path) -> Path:

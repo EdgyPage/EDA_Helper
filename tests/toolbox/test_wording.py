@@ -71,7 +71,7 @@ ALLOWED_SENTENCES = [
     "The mean delay is 3.1 days and the median 2 days.",
     "Delay improved at harbour, and staffing was approved.",
     "Staffing may affect delay, or something unmeasured affects both.",
-    "No column we have explains the gap.",
+    "No column checked explains the gap.",
     "It has no column whose effect can be estimated.",
 ]
 
@@ -145,11 +145,19 @@ def test_not_detected_names_the_estimate_its_interval_and_n() -> None:
         "any value in that interval.")
 
 
+@pytest.mark.parametrize(("items", "joining", "expected"), [
+    (["a"], "and", "a"), (["a", "b"], "and", "a and b"), (["a", "b", "c"], "and", "a, b and c"),
+    (["a", "b", "c"], "or", "a, b or c")])
+def test_a_list_is_joined_as_a_sentence_lists_it(items: list[str], joining: str,
+                                                 expected: str) -> None:
+    assert wording.joined_as_list(items, joining) == expected
+
+
 def test_the_lead_is_worded_as_v1_25_decided() -> None:
     sentence = wording.lead_sentence("harbour", "4.2 days", "2.1 days")
     assert sentence == (
         "Lead for qualitative research, not a finding: at harbour, every model misses by more "
-        "(90th-percentile error 4.2 days here, against 2.1 days overall). No column we have "
+        "(90th-percentile error 4.2 days here, against 2.1 days overall). No column checked "
         "explains the gap, it persisted into later data, and the data checks are clean. "
         "Something here may not be measured.")
 
@@ -159,8 +167,8 @@ def test_a_partial_lead_with_two_years_names_the_check_it_could_not_make() -> No
                                              ["persistence_not_testable"])
     assert sentence == (
         "Partial Lead for qualitative research, not a finding: at harbour, every model misses "
-        "by more (90th-percentile error 4.2 days here, against 2.1 days overall). No column we "
-        "have explains the gap and the data checks are clean, but whether the gap persisted "
+        "by more (90th-percentile error 4.2 days here, against 2.1 days overall). No column "
+        "checked explains the gap and the data checks are clean, but whether the gap persisted "
         "into later data is not testable with this much history (under 3 years). Something "
         "here may not be measured.")
 
@@ -168,14 +176,14 @@ def test_a_partial_lead_with_two_years_names_the_check_it_could_not_make() -> No
 def test_a_partial_lead_names_every_check_it_failed_in_the_lead_s_order() -> None:
     sentence = wording.partial_lead_sentence("harbour", "4.2 days", "2.1 days",
                                              ["data_checks", "not_persisted"])
-    assert ("No column we have explains the gap, but the gap did not persist into later data "
+    assert ("No column checked explains the gap, but the gap did not persist into later data "
             "and the data checks found a problem here.") in sentence
 
 
 def test_a_partial_lead_that_failed_every_check_lists_them_alone() -> None:
     sentence = wording.partial_lead_sentence("harbour", "4.2 days", "2.1 days",
                                              ["columns", "not_persisted", "data_checks"])
-    assert ("overall). A column we have may explain the gap, the gap did not persist into "
+    assert ("overall). A column checked may explain the gap, the gap did not persist into "
             "later data and the data checks found a problem here. Something") in sentence
 
 
@@ -268,7 +276,7 @@ def test_a_graph_with_nothing_to_check_is_never_called_not_contradicted() -> Non
 def test_a_found_edge_may_affect_or_share_something_unmeasured() -> None:
     assert wording.found_edge_sentence("staffing", "delay", "0.05", ("0.04", "0.06")) == (
         "Found in the data: staffing may affect delay, or something unmeasured affects both "
-        "(partial correlation r = 0.05, 95% CI 0.04 to 0.06, the weakest it fell to over every "
+        "(strength 0.05, 95% CI 0.04 to 0.06, the weakest it fell to over every "
         "set of other Nodes held fixed).")
 
 

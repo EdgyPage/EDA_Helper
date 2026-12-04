@@ -212,6 +212,7 @@ def test_glm_with_robust_errors_matches_statsmodels(family: str, standard_errors
     np.testing.assert_allclose(fit.p_values, full.pvalues, rtol=1e-6, atol=1e-300)
     interval = full.conf_int(0.05)
     np.testing.assert_allclose(fit.interval_high, interval[:, 1], rtol=1e-8, atol=1e-12)
+    np.testing.assert_allclose(fit.covariance, full.cov_params(), rtol=1e-8, atol=1e-18)
     assert fit.standard_error_kind == standard_errors
 
 
@@ -225,6 +226,34 @@ def test_a_glm_gives_the_same_fit_for_any_chunk_size(family: str) -> None:
     for fit in fits[1:]:
         np.testing.assert_allclose(fit.coefficients, fits[0].coefficients, rtol=1e-9)
         np.testing.assert_allclose(fit.standard_errors, fits[0].standard_errors, rtol=1e-9)
+
+
+@pytest.mark.parametrize("standard_errors", ["classical", "HC3", "clustered"])
+def test_an_ols_fit_gives_its_coefficients_covariance(standard_errors: str) -> None:
+    table = _table(4000, seed=12)
+    clusters = None
+    if standard_errors == "clustered":
+        clusters = table["day"]
+    fit = streamed_fits.ols_fit(table["numeric"], _predictors(table),
+                                levels={"site": SITE_LEVELS}, standard_errors=standard_errors,
+                                clusters=clusters, chunk_rows=900)
+    np.testing.assert_allclose(np.sqrt(np.diag(fit.covariance)), fit.standard_errors,
+                               rtol=1e-12)
+    np.testing.assert_allclose(fit.covariance, fit.covariance.T, rtol=1e-12, atol=1e-18)
+    if standard_errors == "clustered":
+        assert fit.clusters == 60
+    else:
+        assert fit.clusters is None
+
+
+def test_design_chunks_are_the_design_a_fit_reads_its_incomplete_rows_left_out() -> None:
+    table = _table(2500, seed=13)
+    table["x1"][[3, 1200]] = np.nan
+    chunks = list(streamed_fits.design_chunks(table["numeric"], _predictors(table),
+                                              levels={"site": SITE_LEVELS}, chunk_rows=1000))
+    complete = ~np.isnan(table["x1"])
+    assert [len(chunk) for chunk in chunks] == [999, 999, 500]
+    np.testing.assert_array_equal(np.vstack(chunks), _design(table)[complete])
 
 
 def _ols_of(table: dict[str, np.ndarray], **settings: object) -> streamed_fits.StreamedFit:

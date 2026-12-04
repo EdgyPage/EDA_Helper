@@ -132,7 +132,7 @@ LEAD_CLOSING = "Something here may not be measured."
 # The checks a Lead needs beyond its gap (v1-24), in the order its sentence names them, each
 # as the sentence words it when the check passed.
 LEAD_CHECKS = {
-    "columns": "no column we have explains the gap",
+    "columns": "no column checked explains the gap",
     "persisted": "the gap persisted into later data",
     "data_checks": "the data checks are clean",
 }
@@ -140,7 +140,7 @@ LEAD_CHECKS = {
 # the sentence words it. With under 3 years of history, whether the gap persisted can't be
 # tested (v1-14 Q95).
 LEAD_CHECKS_NOT_PASSED = {
-    "columns": ("columns", "a column we have may explain the gap"),
+    "columns": ("columns", "a column checked may explain the gap"),
     "not_persisted": ("persisted", "the gap did not persist into later data"),
     "persistence_not_testable": ("persisted", "whether the gap persisted into later data is "
                                               "not testable with this much history (under "
@@ -150,11 +150,12 @@ LEAD_CHECKS_NOT_PASSED = {
 
 
 def lead_sentence(segment: str, error_here: str, error_overall: str) -> str:
-    """A Lead's sentence, word for word as v1-25 Q77 decided: the Segment, and its
+    """A Lead's sentence, word for word as v1-25 Q77 decided but for "no column checked", where
+    Q77 said "no column we have", more than the check covers: the Segment, and its
     90th-percentile error against the error overall, each written in the Target's units. A
     Lead passed every check; one that didn't is `partial_lead_sentence`'s."""
     opening = _lead_opening(segment, error_here, error_overall)
-    return (f"Lead {opening} No column we have explains the gap, it persisted into later data, "
+    return (f"Lead {opening} No column checked explains the gap, it persisted into later data, "
             f"and the data checks are clean. {LEAD_CLOSING}")
 
 
@@ -173,9 +174,9 @@ def partial_lead_sentence(segment: str, error_here: str, error_overall: str,
             short_of.append(words)
     passed = [words for check, words in LEAD_CHECKS.items() if check not in failed_checks]
     if passed:
-        checks = f"{_joined_as_list(passed)}, but {_joined_as_list(short_of)}"
+        checks = f"{joined_as_list(passed)}, but {joined_as_list(short_of)}"
     else:
-        checks = _joined_as_list(short_of)
+        checks = joined_as_list(short_of)
     opening = _lead_opening(segment, error_here, error_overall)
     return f"Partial Lead {opening} {checks[0].upper()}{checks[1:]}. {LEAD_CLOSING}"
 
@@ -226,7 +227,7 @@ def unsupported_edge_sentence(earlier: str, later: str, strength: str,
     low, high = interval
     if given:
         measure = (f"the partial correlation r = {strength} (95% CI {low} to {high}) given "
-                   f"{_joined_as_list(given)}")
+                   f"{joined_as_list(given)}")
     else:
         measure = f"the correlation r = {strength} (95% CI {low} to {high})"
     return (f"Not supported by the data: the drawn edge from {earlier} to {later}. Its "
@@ -271,12 +272,12 @@ def not_contradicted_sentence(graph: str, checks: int) -> str:
 def found_edge_sentence(earlier: str, later: str, strength: str,
                         interval: tuple[str, str]) -> str:
     """The sentence for an edge the graph search found, from the Node `earlier` to `later`,
-    with its partial correlation at its weakest over the sets of other Nodes held fixed, and
-    its 95% CI: the earlier Node
+    with its strength (a partial correlation, as the graph check names it) at its weakest over
+    the sets of other Nodes held fixed, and its 95% CI: the earlier Node
     may affect the later one, or something unmeasured affects both (v1-27)."""
     low, high = interval
     return (f"Found in the data: {earlier} may affect {later}, or something unmeasured affects "
-            f"both (partial correlation r = {strength}, 95% CI {low} to {high}, the weakest it "
+            f"both (strength {strength}, 95% CI {low} to {high}, the weakest it "
             f"fell to over every set of other Nodes held fixed).")
 
 
@@ -289,8 +290,9 @@ def count_of(count: int, noun: str) -> str:
     return f"{count:,} {noun}s"
 
 
-def _joined_as_list(items: list[str]) -> str:
-    """`items` joined as a sentence lists them: "a", "a and b", "a, b and c"."""
+def joined_as_list(items: list[str], joining: str = "and") -> str:
+    """`items` joined as a sentence lists them, `joining` ("and" or "or") before the last:
+    "a", "a and b", "a, b and c". The one function that writes a list in words."""
     if len(items) == 1:
         return items[0]
-    return f"{', '.join(items[:-1])} and {items[-1]}"
+    return f"{', '.join(items[:-1])} {joining} {items[-1]}"

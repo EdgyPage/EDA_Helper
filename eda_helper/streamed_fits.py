@@ -6,6 +6,8 @@ to +1,783 MiB on a 168 MiB design).
   errors, the robust ones from a second pass over the rows.
 - `glm_fit`: Logit, Poisson, negative binomial and Gamma models by iteratively reweighted least
   squares, one pass over the rows per iteration.
+- `design_chunks`: the design a fit reads, chunk by chunk, for predictions made from its
+  coefficients, such as a standardized share.
 - `sample_for_fit`: the seeded 200,000-row sample a fit that can't stream is given instead,
   such as a multinomial, ordered or quantile model or HistGradientBoosting.
 
@@ -69,11 +71,13 @@ class StreamedFit:
 
     `terms` names each coefficient in order, "constant" first; `coefficients`,
     `standard_errors`, `statistics` (each coefficient over its standard error), `p_values`
-    and the 95% interval from `interval_low` to `interval_high` follow that order.
-    `standard_error_kind` is "classical", "HC3", "HC0" or "clustered". Each p-value and
-    interval comes from the t distribution with `t_df` degrees of freedom, or from the normal
-    distribution where `t_df` is None. `residual_df` is the rows used less the terms;
-    `clusters` the number of clusters for clustered standard errors, else None.
+    and the 95% interval from `interval_low` to `interval_high` follow that order, and so do
+    the rows and columns of `covariance`, the coefficients' covariance, whose diagonal's
+    square roots are the standard errors. `standard_error_kind` is "classical", "HC3", "HC0"
+    or "clustered". Each p-value and interval comes from the t distribution with `t_df`
+    degrees of freedom, or from the normal distribution where `t_df` is None. `residual_df` is
+    the rows used less the terms; `clusters` the number of clusters for clustered standard
+    errors, else None.
 
     The rows: `population` (N) rows were offered, `size` (n) of them read, chosen as `method`
     says with `seed` (None when every row was read); `rows_used` had every value the model
@@ -87,6 +91,7 @@ class StreamedFit:
     terms: list[str]
     coefficients: np.ndarray
     standard_errors: np.ndarray
+    covariance: np.ndarray
     statistics: np.ndarray
     p_values: np.ndarray
     interval_low: np.ndarray
@@ -594,12 +599,12 @@ def _fit_of(*, model: str, terms: list[str], coefficients: np.ndarray,
     reach = distribution.ppf(0.975) * standard_errors
     return StreamedFit(
         model=model, terms=terms, coefficients=coefficients, standard_errors=standard_errors,
-        statistics=statistics, p_values=p_values, interval_low=coefficients - reach,
-        interval_high=coefficients + reach, standard_error_kind=standard_error_kind,
-        t_df=t_df, residual_df=residual_df, clusters=clusters, population=population,
-        size=population, method="every row", seed=None, rows_used=rows_used,
-        rows_left_out=rows_left_out, dispersion=dispersion, alpha=alpha,
-        r_squared=r_squared, passes=passes)
+        covariance=covariance, statistics=statistics, p_values=p_values,
+        interval_low=coefficients - reach, interval_high=coefficients + reach,
+        standard_error_kind=standard_error_kind, t_df=t_df, residual_df=residual_df,
+        clusters=clusters, population=population, size=population, method="every row",
+        seed=None, rows_used=rows_used, rows_left_out=rows_left_out, dispersion=dispersion,
+        alpha=alpha, r_squared=r_squared, passes=passes)
 
 
 def _check_fit_request(standard_errors: str, kinds: tuple[str, ...], target: np.ndarray,
@@ -643,6 +648,21 @@ def _terms_of(predictors: dict[str, np.ndarray], levels: dict[str, list[str]]) -
         else:
             terms.append(name)
     return terms
+
+
+def design_chunks(target: np.ndarray, predictors: dict[str, np.ndarray], *,
+                  levels: dict[str, list[str]] | None = None,
+                  chunk_rows: int | None = None) -> Iterator[np.ndarray]:
+    """Each chunk's design, as `ols_fit` and `glm_fit` read it from the same arguments: a
+    constant, then each term in the fit's `terms` order, on the chunk's complete rows only. A
+    fit's coefficients times a chunk's design give that chunk's predictions on the linear
+    scale, so a caller can predict every row a chunk at a time, such as with one column set
+    to a value of its own."""
+    if levels is None:
+        levels = {}
+    rows_per_chunk = _chunk_rows_of(len(_terms_of(predictors, levels)), chunk_rows)
+    for chunk in _chunks_of(target, predictors, levels, None, rows_per_chunk):
+        yield chunk.design
 
 
 def _chunk_rows_of(term_count: int, chunk_rows: int | None) -> int:

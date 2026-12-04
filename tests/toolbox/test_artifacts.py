@@ -191,6 +191,32 @@ def test_an_id_that_can_t_be_a_file_name_is_a_bug(tmp_path: Path, artifact_id: s
         artifacts.write_artifact(graph, tmp_path)
 
 
+def test_two_ids_that_differ_after_a_dot_write_two_files(tmp_path: Path) -> None:
+    first = a_table()
+    first.id = "table:revenue.by-site"
+    second = a_table()
+    second.id = "table:revenue.by-week"
+    artifacts.write_artifact(first, tmp_path)
+    artifacts.write_artifact(second, tmp_path)
+    assert sorted(path.name for path in (tmp_path / "table").iterdir()) == [
+        "revenue.by-site.csv", "revenue.by-week.csv"]
+    assert artifacts.citation_file_of("table:revenue.by-site", tmp_path) == (
+        tmp_path / "table" / "revenue.by-site.csv")
+    assert artifacts.packet_path_of(first, "packet") == ["packet/table/revenue.by-site.csv"]
+
+
+def test_an_id_name_keeps_letters_digits_and_the_three_marks() -> None:
+    assert artifacts.id_name_of("order value (£)") == "order-value"
+    assert artifacts.id_name_of("clean-orders-3/site.name") == "clean-orders-3-site.name"
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    (2.5, 2.5), (3, 3.0), (None, None), (float("nan"), None), (float("inf"), None)])
+def test_a_json_number_is_none_where_it_is_missing_or_endless(
+        value: float | None, expected: float | None) -> None:
+    assert artifacts.json_number_of(value) == expected
+
+
 def test_two_ids_that_differ_only_in_letter_case_are_refused(tmp_path: Path) -> None:
     artifacts.write_artifact(a_graph(), tmp_path)
     twin = a_graph()

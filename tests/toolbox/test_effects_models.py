@@ -21,7 +21,7 @@ from scipy import special, stats
 
 from eda_helper import effects_models, wording
 from eda_helper.charts_findings import effects_chart
-from eda_helper.graph import AttachedDataset, CausalGraph, Node
+from eda_helper.graph import AttachedDataset, CausalGraph, Node, adjustment_set
 from eda_helper.intervals import benjamini_hochberg_adjusted
 from eda_helper.refusals import Refused
 from eda_helper.units import REACHED_THE_END
@@ -569,12 +569,12 @@ def test_the_share_of_units_that_dropped_out_is_said_but_not_for_reaching_the_en
     assert not says_dropped_out(effects[1])
 
 
-def test_the_sensitivity_sentence_says_its_formula_is_not_yet_checked() -> None:
+def test_the_formulas_are_checked_so_no_sensitivity_sentence_says_otherwise() -> None:
     effect = _one(_effects_of(_delivery_table(), [_true_graph()], ["delivery days"]))
 
-    assert not effects_models.SENSITIVITY_FORMULAS_CHECKED
-    assert any("robustness value" in sentence for sentence in effect.sentences)
-    assert any("not yet checked" in sentence for sentence in effect.sentences)
+    assert effects_models.SENSITIVITY_FORMULAS_CHECKED
+    assert any("(its robustness value)" in sentence for sentence in effect.sentences)
+    assert not any("not yet checked" in sentence for sentence in effect.sentences)
 
 
 def test_a_segment_s_claim_names_it() -> None:
@@ -629,6 +629,9 @@ def test_a_keyless_node_held_fixed_clusters_the_model_by_day() -> None:
     assert effect.adjustment == ["staff"]
     assert effect.standard_error_kind == "clustered"
     assert effect.days == 60
+    # rushed's own Node has a Unit key, so its claim speaks of Units, not of days.
+    assert "moving rushed from no to yes, with staff held fixed, changes" in effect.claim
+    assert "passing on days" not in effect.claim
 
 
 def test_a_yes_no_target_s_ratio_of_shares_and_its_interval_are_given() -> None:
@@ -640,7 +643,8 @@ def test_a_yes_no_target_s_ratio_of_shares_and_its_interval_are_given() -> None:
     assert effect.risk_ratio_interval[0] < effect.risk_ratio < effect.risk_ratio_interval[1]
     assert effect.interval_sensitivity == pytest.approx(
         effects_models.interval_e_value_of(effect.risk_ratio_interval))
-    assert any("As a ratio" in sentence for sentence in effect.sentences)
+    assert any(sentence.startswith("At the high end of the contrast, the share where on time")
+               for sentence in effect.sentences)
 
 
 def test_the_first_sentence_gives_the_p_value_and_its_adjusted_value() -> None:
@@ -673,5 +677,88 @@ def test_a_target_s_only_estimate_says_adjusting_leaves_its_p_value_as_it_is() -
 def test_the_e_value_sentence_closes_its_held_fixed_clause_with_a_comma() -> None:
     effect = _one(_effects_of(_delivery_table(), [_true_graph()], ["on time"]))
 
-    assert "and on time, beyond distance and site, would need a risk ratio" in " ".join(
-        effect.sentences)
+    assert "something not measured, beyond distance and site, would have to make on time" in (
+        " ".join(effect.sentences))
+
+
+# --- Added by the cleanup after build 43 ------------------------------------------------------
+
+def test_an_earlier_contrast_is_moved_across_on_new_rows_and_the_claim_says_so() -> None:
+    table = _delivery_table()
+    earlier = _one(_effects_of(table, [_true_graph()], ["delivery days"]))
+    new_rows = _delivery_table(seed=11, units=1_000)
+    key = ("causal-graph-1", "pick", "pick hours", "delivery days")
+    again = effects_models.node_effects_of(
+        new_rows, [_true_graph()], targets=["delivery days"], day_columns={},
+        dropped_out_share=0.0, segments={"north": (new_rows["site"] == "north").to_numpy()},
+        earlier_contrasts={key: earlier.contrast_values})
+    found_here = _one(_effects_of(new_rows, [_true_graph()], ["delivery days"]))
+
+    assert [effect.contrast_values for effect in again] == [earlier.contrast_values] * 2
+    assert found_here.contrast_values != earlier.contrast_values
+    assert "(its 25th to 75th percentile in the earlier estimate)" in again[0].claim
+    assert again[0].contrast.endswith("its 25th to 75th percentile in the earlier estimate")
+
+
+def test_an_earlier_contrast_for_another_target_is_not_used() -> None:
+    table = _delivery_table()
+    key = ("causal-graph-1", "pick", "pick hours", "on time")
+    effect = _one(effects_models.node_effects_of(
+        table, [_true_graph()], targets=["delivery days"], day_columns={},
+        dropped_out_share=0.0, segments={}, earlier_contrasts={key: (0.0, 100.0)}))
+
+    quartiles = _quartiles_of(table["pick hours"].to_numpy())
+    assert effect.contrast_values == pytest.approx(quartiles)
+    assert "in the earlier estimate" not in effect.claim
+
+
+def test_an_estimate_under_a_graph_with_no_path_is_worded_as_a_check_of_the_graph() -> None:
+    graph = CausalGraph(version="causal-graph-7",
+                        nodes=[_region(), _pick(), _node("complaint", ["complaints"]),
+                               _delivery()],
+                        edges=[("region", "pick"), ("region", "delivery"),
+                               ("pick", "complaint")])
+    effect = _one(_effects_of(_delivery_table(), [graph], ["delivery days"]))
+
+    assert effect.claim.startswith(f"{wording.GRAPH_CONDITIONAL}, moving pick hours from ")
+    assert ('leaves delivery days as it is, since causal-graph-7 draws no path from "pick" '
+            in effect.claim)
+    assert "as a check of that graph, with distance and site held fixed, delivery days " in (
+        effect.claim)
+    assert effect.claim.endswith("where it should stay near 0.")
+    assert wording.banned_phrases_in(effect.claim, is_effects=True,
+                                     inside_conditional=False) == []
+
+
+def test_an_estimate_rounds_to_its_interval_and_never_shows_minus_zero() -> None:
+    assert effects_models.estimate_text(-0.04, (-1.0, 0.9), n=500) == (
+        "0.0 (95% CI −1.0 to 0.9; n = 500 Units)")
+    assert effects_models.estimate_text(
+        -3.14159, (-4.2, -2.1), n=1_200, units="percentage points", days=40) == (
+        "−3.1 percentage points (95% CI −4.2 to −2.1; n = 1,200 Units on 40 days, standard "
+        "errors clustered by day)")
+
+
+def test_the_robustness_sentence_says_what_something_unmeasured_would_have_to_explain() -> None:
+    effect = _one(_effects_of(_delivery_table(), [_true_graph()], ["delivery days"]))
+
+    assert any(sentence.startswith(
+        "To bring this estimate to zero, something not measured, beyond distance and site, "
+        f"would have to explain at least {effect.sensitivity:.1%} of what the model leaves "
+        "unexplained in pick hours, and as much in delivery days (its robustness value).")
+        for sentence in effect.sentences)
+
+
+def test_held_within_a_segment_leaves_out_a_column_with_one_value_there() -> None:
+    table = _delivery_table()
+    table.loc[table.index[:5], "distance"] = np.nan
+    adjustment = adjustment_set(_true_graph(), "pick", "pick hours")
+    north = table[table["site"] == "north"]
+
+    held = effects_models._held_within(adjustment, north, "north")
+    every_unit = effects_models._held_within(adjustment, north, effects_models.EVERY_UNIT)
+
+    assert adjustment.columns == ["distance", "site"]
+    assert held.columns == ["distance"]
+    assert held.minimal_columns == ["distance"]
+    assert every_unit is adjustment

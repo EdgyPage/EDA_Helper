@@ -239,6 +239,11 @@ def test_same_Node_columns_are_left_out_unless_recorded_before_the_exposure() ->
     assert found.columns == ["site_size", "site_age", "picker_tenure"]
     assert found.minimal_columns == ["site_size", "site_age", "picker_tenure"]
     assert found.same_node_columns_left_out == ["items_picked"]
+    assert found.notes == [
+        '"Picking" also holds items_picked, beside pick_hours. causal-graph-1 doesn\'t mark '
+        "it as recorded before pick_hours, so it is left out of the effect model rather than "
+        "held fixed in it beside pick_hours: if pick_hours changed it, holding it fixed could "
+        "hide part of how pick_hours affects the Target."]
 
 
 def test_the_exposure_is_never_its_own_adjustment() -> None:

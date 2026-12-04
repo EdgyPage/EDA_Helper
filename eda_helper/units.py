@@ -52,6 +52,13 @@ SHARE_AGAINST_WARNED = 0.01
 # The Artifacts this module makes, which its Proposals and change records cite.
 NODES_ARTIFACT_ID = "table:units-by-node"
 EDGES_ARTIFACT_ID = "table:units-edge-order"
+# How each Unit-table column was made from a Node's events, as its Proposal's
+# change["made_as"] says, and as effects' steps read it (ticket 17).
+MADE_AS_COUNT = "count"
+MADE_AS_HAPPENED = "happened"
+MADE_AS_LAST_VALUE = "last value"
+MADE_AS_DURATION = "duration"
+MADE_AS_VALUE_ON_THE_DAY = "value on the day"
 # Every time here is held at one-second resolution, as a Clean dataset holds it.
 SECONDS = "datetime64[s]"
 NO_TIME = np.datetime64("NaT", "s")
@@ -474,20 +481,22 @@ def _add_node_predictors(parts: _UnitTableParts, node: _KeyedNode, counted: np.n
     raw = [column for column in (events.unit_key, events.time_column, events.end_column)
            if column is not None]
     counts = np.bincount(node.codes[counted], minlength=units_count)
-    _add_predictor(parts, column=f"{name}: count", values=counts, node=name, made_as="count",
+    _add_predictor(parts, column=f"{name}: count", values=counts, node=name,
+                   made_as=MADE_AS_COUNT,
                    evidence=f"How many {name} events each Unit had{before}, 0 for a Unit never "
                             f"at {name}, offered as a Predictor.",
                    reason=f"How many {name} events each Unit had{before}. {left_out_text}",
                    raw_columns=raw)
     _add_predictor(parts, column=f"{name}: happened", values=counts > 0, node=name,
-                   made_as="happened",
+                   made_as=MADE_AS_HAPPENED,
                    evidence=f"Whether each Unit had any {name} event{before} (yes or no), "
                             f"offered as a Predictor.",
                    reason=f"Whether each Unit had any {name} event{before}. {left_out_text}",
                    raw_columns=raw)
     rows, codes = _last_event_rows(node.codes, node.times, counted)
     for column in events.columns:
-        _add_predictor(parts, column=f"{name}: last {column}", node=name, made_as="last value",
+        _add_predictor(parts, column=f"{name}: last {column}", node=name,
+                       made_as=MADE_AS_LAST_VALUE,
                        values=_values_by_unit(events.events[column], rows, codes, units_count),
                        evidence=f"Each Unit's last {column} at {name}{before}, offered as a "
                                 f"Predictor.",
@@ -497,7 +506,7 @@ def _add_node_predictors(parts: _UnitTableParts, node: _KeyedNode, counted: np.n
     if events.start_column is not None and events.end_column is not None:
         hours = _hours_at_node(node, counted)
         _add_predictor(parts, column=f"{name}: duration in hours", node=name,
-                       made_as="duration", values=hours,
+                       made_as=MADE_AS_DURATION, values=hours,
                        evidence=f"The hours from each Unit's first start to its last end at "
                                 f"{name}{before}, offered as a Predictor.",
                        reason=f"The hours from each Unit's first {events.start_column} to its "
@@ -589,8 +598,8 @@ def _add_keyless_predictors(parts: _UnitTableParts, keyless: NodeEvents, into: s
         values = keyless.events[column].iloc[rows].set_axis(value_days).reindex(
             pd.DatetimeIndex(unit_days)).set_axis(pd.RangeIndex(units_count))
         predictor = f"{name}: {column} {_day_read_text(lag_days)} at {into}"
-        _add_predictor(parts, column=predictor, node=name, made_as="value on the day",
-                       values=values,
+        _add_predictor(parts, column=predictor, node=name,
+                       made_as=MADE_AS_VALUE_ON_THE_DAY, values=values,
                        evidence=f"{name}'s {column} {on_the_day}, offered as a Predictor. "
                                 f"{name} has no Unit key, so every Unit first at {into} on "
                                 f"the same day shares one value.",

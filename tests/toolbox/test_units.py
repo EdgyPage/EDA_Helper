@@ -103,6 +103,18 @@ def test_the_last_value_of_each_measured_column_is_proposed() -> None:
     assert _column(result, "pick: last weight") == [1.5, 2.0, 3.0, None]
 
 
+def test_each_proposal_says_how_its_column_was_made_by_the_module_s_constants() -> None:
+    made_as = {proposal.columns[0]: proposal.change["made_as"]
+               for proposal in _unit_table().step_result.proposals
+               if "made_as" in proposal.change}
+    assert made_as["order: count"] == units.MADE_AS_COUNT
+    assert made_as["pick: happened"] == units.MADE_AS_HAPPENED
+    assert made_as["pick: last weight"] == units.MADE_AS_LAST_VALUE == "last value"
+    assert made_as["pick: duration in hours"] == units.MADE_AS_DURATION
+    assert made_as["staffing: staff on the day at pick"] == (
+        units.MADE_AS_VALUE_ON_THE_DAY) == "value on the day"
+
+
 def test_the_duration_is_proposed_where_start_and_end_times_exist() -> None:
     result = _unit_table()
     # u1: first start 10:00, last end 12:30; u2: 11:00 to 13:00; u3: 06:00 to 07:30.

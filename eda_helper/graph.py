@@ -59,6 +59,7 @@ from pathlib import Path
 
 from .records import Proposal
 from .refusals import refuse
+from .wording import joined_as_list
 
 # A Causal graph's version name, such as "causal-graph-2", whose file is causal-graph-2.json.
 VERSION_PATTERN = re.compile(r"causal-graph-[1-9][0-9]*")
@@ -650,10 +651,9 @@ def _columns_of_nodes(graph: CausalGraph, names: set[str]) -> list[str]:
 def _quoted(names: list[str]) -> str:
     """Node names in quotes, joined as a sentence lists them: "A", "A" and "B", or
     "A", "B" and "C"."""
-    quoted = [f'"{name}"' for name in names]
-    if len(quoted) < 2:
-        return "".join(quoted)
-    return f"{', '.join(quoted[:-1])} and {quoted[-1]}"
+    if not names:
+        return ""
+    return joined_as_list([f'"{name}"' for name in names])
 
 
 def _adjustment_notes(graph: CausalGraph, exposure_node: str, exposure_column: str,
@@ -662,12 +662,12 @@ def _adjustment_notes(graph: CausalGraph, exposure_node: str, exposure_column: s
     if not left_out:
         return []
     it = _agreeing_word(left_out, "it", "them")
-    return [f"{', '.join(left_out)} also {_agreeing_word(left_out, 'measures', 'measure')} "
-            f'"{exposure_node}". {graph.version} doesn\'t mark {it} as recorded before '
-            f"{exposure_column}, so {_agreeing_word(left_out, 'it is', 'they are')} not "
-            f"held fixed (put in the effect model beside {exposure_column}): if "
-            f"{exposure_column} changed {it}, holding {it} fixed could hide part of the "
-            f"how {exposure_column} affects the Target."]
+    return [f'"{exposure_node}" also holds {joined_as_list(left_out)}, beside '
+            f"{exposure_column}. {graph.version} doesn't mark {it} as recorded before "
+            f"{exposure_column}, so {_agreeing_word(left_out, 'it is', 'they are')} left out "
+            f"of the effect model rather than held fixed in it beside {exposure_column}: if "
+            f"{exposure_column} changed {it}, holding {it} fixed could hide part of how "
+            f"{exposure_column} affects the Target."]
 
 
 def _stand_in_note(graph: CausalGraph, exposure_column: str, unmeasured: set[str],

@@ -84,7 +84,7 @@ from .suite_control_charts import (
     ChartPanel,
     ControlChart,
 )
-from .wording import _joined_as_list, count_of, graph_conditional_sentence
+from .wording import joined_as_list, count_of, graph_conditional_sentence
 
 # A dots graph's row, in px, and the least width of one measure's column of rows.
 DOT_ROW_HEIGHT = 22
@@ -522,7 +522,7 @@ def _as_a_heading(words: str) -> str:
 
 def _headings_text(panels: list[_DotPanel]) -> str:
     """The panels' names as a caption lists them: "median miss and 90th-percentile miss"."""
-    return _joined_as_list([panel.name for panel in panels])
+    return joined_as_list([panel.name for panel in panels])
 
 
 def _dots_svg(kind: str, artifact_id: str, title: str, blocks: list[_DotBlock], *,
