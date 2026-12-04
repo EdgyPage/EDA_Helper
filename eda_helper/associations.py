@@ -1,5 +1,320 @@
 """One association matrix across column types, each cell labelled with its measure and its
-interval, computed column by column from the column cache.
+interval, computed a pair of columns at a time from the columns `open_clean_dataset` gives.
 
-Written by build ticket 13 (associations and collinearity); until then a stub.
+How strongly two columns go together is measured by what their types allow, so the measures
+are not on one scale and each cell names its own:
+
+- two numbers: Pearson's r (a straight-line association) and Spearman's rho (one that only
+  rises or falls), each with Fisher's z interval;
+- a number and a category: the correlation ratio eta, the square root of the share of the
+  number's spread that goes with the category, with eta squared's interval;
+- a number and a yes/no column: the point-biserial r, Pearson's r of the number against 0 for
+  no and 1 for yes;
+- two categories, or a category and a yes/no or ordered column: Cramér's V with Bergsma's
+  correction, which takes out the association chance alone puts in, with a bootstrap
+  interval;
+- an ordered column against a number, a yes/no column or another ordered column: Spearman's
+  rho, which reads the ordered column's levels in their order.
+
+Each pair reads only the rows where both columns have a value, two whole columns in memory
+at a time (8 bytes a row each, and a few such copies while Spearman's rho ranks them). Each
+measure's Statistics guide entry names its source and how its interval is made. Cramér's V
+as the effect size of Mood's median test is `effect_sizes.py`'s, on that test's own table;
+here it is the association between two columns.
 """
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from .effect_sizes import Z_975, eta_squared
+from .intervals import RESAMPLES
+from .refusals import refuse
+
+# The fewest rows both columns must have: Fisher's z interval divides by n - 3.
+FEWEST_ROWS = 4
+# Fisher's z of Spearman's rho has a variance of about 1.06 / (n - 3) (Fieller, Hartley and
+# Pearson 1957).
+SPEARMAN_VARIANCE = 1.06
+# The columns of the matrix's table, one row per pair of columns and measure.
+MATRIX_COLUMNS = ["first", "second", "measure", "estimate", "low", "high", "interval method",
+                  "n", "note"]
+NO_INTERVAL = (math.nan, math.nan)
+
+
+@dataclass(kw_only=True)
+class Association:
+    """How strongly two columns go together, by one measure, with its 95% interval.
+    `measure` names it, such as "Pearson r"; `interval_method` says how the interval was
+    made, as the Report states it; `n` is the rows it was measured on: those where both
+    columns have a value, less any the note says were left out. When the measure can't be
+    taken, its estimate and interval are NaN and `note` says why."""
+
+    first: str
+    second: str
+    measure: str
+    estimate: float
+    interval: tuple[float, float]
+    interval_method: str
+    n: int
+    note: str = ""
+
+
+def pearson(first: pd.Series, second: pd.Series) -> Association:
+    """Pearson's r between two number columns, with Fisher's z interval (SciPy's)."""
+    return _pearson_as("Pearson r", first, second)
+
+
+def spearman(first: pd.Series, second: pd.Series) -> Association:
+    """Spearman's rho between two number or ordered columns (an ordered column by its
+    levels' order), with Fisher's z interval at Fieller, Hartley and Pearson's (1957)
+    variance, 1.06 / (n - 3)."""
+    x, y = _values_both_have(first, second)
+    reason = _why_unmeasurable(first.name, x, second.name, y)
+    if reason is not None:
+        return _unmeasurable_association(first, second, "Spearman rho", len(x), reason)
+    rho = float(stats.spearmanr(x, y).statistic)
+    margin = Z_975 * math.sqrt(SPEARMAN_VARIANCE / (len(x) - 3))
+    return Association(first=first.name, second=second.name, measure="Spearman rho",
+                       estimate=rho, interval=_fisher_z_interval(rho, margin),
+                       interval_method="Fisher's z, variance 1.06 / (n - 3)", n=len(x))
+
+
+def point_biserial(yes_no: pd.Series, number: pd.Series) -> Association:
+    """The point-biserial r between a yes/no column and a number column: Pearson's r with no
+    as 0 and yes as 1, with Fisher's z interval (SciPy's)."""
+    if kind_of(yes_no) != "yes/no":
+        refuse(f"The point-biserial r reads a yes/no column first, and {yes_no.name} isn't "
+               "one.")
+    return _pearson_as("point-biserial r", yes_no, number)
+
+
+def correlation_ratio(category: pd.Series, number: pd.Series, seed: int) -> Association:
+    """The correlation ratio eta between a category column and a number column: the square
+    root of eta squared, the share of the number's sum of squares that lies between the
+    category's levels. Its interval is the square root of eta squared's
+    (`effect_sizes.eta_squared`), seeded for when that is a bootstrap one. A level with one
+    row is left out, and the note says so."""
+    codes, values = _values_both_have(category, number)
+    reason = _why_unmeasurable(category.name, codes, number.name, values)
+    if reason is not None:
+        return _unmeasurable_association(category, number, "correlation ratio eta",
+                                         len(codes), reason)
+    groups = _groups_of(codes, values)
+    kept = [group for group in groups if len(group) >= 2]
+    note = ""
+    if len(kept) < len(groups):
+        note = f"{len(groups) - len(kept)} level(s) with one row left out."
+    if len(kept) < 2 or all(np.ptp(group) == 0 for group in kept):
+        reason = (f"{number.name} doesn't vary within the levels of {category.name} that "
+                  "have two or more rows, so eta would be 1 but no interval can be made.")
+        return _unmeasurable_association(category, number, "correlation ratio eta",
+                                         len(codes), reason)
+    share = eta_squared(kept, seed)
+    low, high = share.interval
+    return Association(first=category.name, second=number.name,
+                       measure="correlation ratio eta", estimate=math.sqrt(share.estimate),
+                       interval=(math.sqrt(low), math.sqrt(high)),
+                       interval_method=share.interval_method, n=share.n, note=note)
+
+
+def cramers_v(first: pd.Series, second: pd.Series, seed: int) -> Association:
+    """Cramér's V between two category columns, with Bergsma's (2013) correction for the
+    association chance alone puts in, and a percentile bootstrap interval, seeded.
+
+    Each resample draws as many rows as the table holds, each falling in a cell with the
+    cell's share: the same as resampling the rows, at the cost of the table's cells rather
+    than of every row, which is why it doesn't call `intervals.bootstrap_interval`."""
+    x, y = _values_both_have(first, second)
+    reason = _why_unmeasurable(first.name, x, second.name, y)
+    if reason is not None:
+        return _unmeasurable_association(first, second, "Cramér's V, bias-corrected", len(x),
+                                         reason)
+    table = _table_of(x.astype(np.int64), y.astype(np.int64))
+    return Association(first=first.name, second=second.name,
+                       measure="Cramér's V, bias-corrected",
+                       estimate=_corrected_v_of(table),
+                       interval=_table_bootstrap_interval(table, seed),
+                       interval_method=(f"percentile bootstrap of the table, {RESAMPLES:,} "
+                                        f"resamples, seed {seed}, since no analytic interval "
+                                        "exists"),
+                       n=len(x))
+
+
+def association_matrix(columns: dict[str, pd.Series], seed: int) -> pd.DataFrame:
+    """Every pair of `columns`, each measured as its two types call for (see the module's
+    docstring), as one table: a row per pair and measure, the pair in the order given, with
+    its measure, estimate, 95% interval, how the interval was made, its rows and any note.
+    Two number columns get two rows, Pearson's r then Spearman's rho. The bootstrap
+    intervals are seeded with `seed`. A date or any column that isn't a number, a category,
+    an ordered category or a yes/no column is refused."""
+    # Every column's kind first, so a date is refused before any pair is measured.
+    for series in columns.values():
+        kind_of(series)
+    names = list(columns)
+    rows = []
+    for position, first in enumerate(names):
+        for second in names[position + 1:]:
+            for association in _associations_of_pair(columns[first], columns[second], seed):
+                rows.append([first, second, association.measure, association.estimate,
+                             association.interval[0], association.interval[1],
+                             association.interval_method, association.n, association.note])
+    return pd.DataFrame(rows, columns=MATRIX_COLUMNS)
+
+
+def kind_of(series: pd.Series) -> str:
+    """What a column is, as the matrix reads it: "number" (a float or integer column),
+    "yes/no" (a category of False and True), "ordinal" (an ordered category) or "category".
+    Refused for anything else, such as a date."""
+    dtype = series.dtype
+    if isinstance(dtype, pd.CategoricalDtype):
+        if list(dtype.categories) == [False, True]:
+            return "yes/no"
+        if dtype.ordered:
+            return "ordinal"
+        return "category"
+    if pd.api.types.is_numeric_dtype(dtype) and not pd.api.types.is_bool_dtype(dtype):
+        return "number"
+    if pd.api.types.is_datetime64_any_dtype(dtype):
+        refuse(f"{series.name} is a date, and an association is measured between numbers "
+               "and categories. Use the columns prepare makes from a date instead, such as "
+               "its day of the week or its days since the first date.")
+    refuse(f"{series.name} is neither a number nor a category (it is {dtype}), so it has no "
+           "association measure.")
+
+
+def _associations_of_pair(first: pd.Series, second: pd.Series, seed: int
+                          ) -> list[Association]:
+    """The association measures of one pair of columns, as their two types call for."""
+    kinds = (kind_of(first), kind_of(second))
+    if kinds == ("number", "number"):
+        return [pearson(first, second), spearman(first, second)]
+    if "number" in kinds:
+        number, other = first, second
+        if kinds[1] == "number":
+            number, other = second, first
+        return [_association_with_number(other, number, seed)]
+    if "category" in kinds or kinds == ("yes/no", "yes/no"):
+        return [cramers_v(first, second, seed)]
+    return [spearman(first, second)]
+
+
+def _association_with_number(other: pd.Series, number: pd.Series, seed: int
+                             ) -> Association:
+    """The measure of a number column against a column that isn't one."""
+    kind = kind_of(other)
+    if kind == "yes/no":
+        return point_biserial(other, number)
+    if kind == "ordinal":
+        return spearman(other, number)
+    return correlation_ratio(other, number, seed)
+
+
+def _values_of(series: pd.Series) -> np.ndarray:
+    """A column's values as floats, a category's as its codes, a missing value NaN."""
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        codes = series.cat.codes.to_numpy().astype(np.float64)
+        codes[codes < 0] = np.nan
+        return codes
+    return series.to_numpy(dtype=np.float64)
+
+
+def _pearson_as(measure: str, first: pd.Series, second: pd.Series) -> Association:
+    """Pearson's r between two columns, named `measure`, with Fisher's z interval (SciPy's)."""
+    x, y = _values_both_have(first, second)
+    reason = _why_unmeasurable(first.name, x, second.name, y)
+    if reason is not None:
+        return _unmeasurable_association(first, second, measure, len(x), reason)
+    result = stats.pearsonr(x, y)
+    interval = result.confidence_interval(0.95)
+    return Association(first=first.name, second=second.name, measure=measure,
+                       estimate=float(result.statistic),
+                       interval=(float(interval.low), float(interval.high)),
+                       interval_method="Fisher's z", n=len(x))
+
+
+def _values_both_have(first: pd.Series, second: pd.Series) -> tuple[np.ndarray, np.ndarray]:
+    """The two columns' values in the rows where both have one."""
+    x = _values_of(first)
+    y = _values_of(second)
+    both = ~np.isnan(x) & ~np.isnan(y)
+    return x[both], y[both]
+
+
+def _why_unmeasurable(first_name: str, x: np.ndarray, second_name: str,
+                      y: np.ndarray) -> str | None:
+    """Why no measure can be taken of these two columns' values, or None when one can."""
+    if len(x) < FEWEST_ROWS:
+        return (f"Only {len(x)} rows have both columns, and a measure with its interval "
+                f"needs {FEWEST_ROWS}.")
+    for name, values in ((first_name, x), (second_name, y)):
+        if np.ptp(values) == 0:
+            return f"{name} holds only one value in the rows both columns have."
+    return None
+
+
+def _unmeasurable_association(first: pd.Series, second: pd.Series, measure: str, n: int,
+                  reason: str) -> Association:
+    """An association that couldn't be measured, NaN, with the reason in its note."""
+    return Association(first=first.name, second=second.name, measure=measure,
+                       estimate=math.nan, interval=NO_INTERVAL, interval_method="", n=n,
+                       note=reason)
+
+
+def _fisher_z_interval(estimate: float, margin: float) -> tuple[float, float]:
+    """A correlation's interval: `margin` either side of its Fisher's z, turned back."""
+    centre = math.atanh(estimate)
+    return (math.tanh(centre - margin), math.tanh(centre + margin))
+
+
+def _groups_of(codes: np.ndarray, values: np.ndarray) -> list[np.ndarray]:
+    """The values of each level present in `codes`, in the levels' order."""
+    order = np.argsort(codes, kind="stable")
+    sorted_codes = codes[order]
+    starts = np.flatnonzero(np.diff(sorted_codes)) + 1
+    return np.split(values[order], starts)
+
+
+def _table_of(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """The cross-table of two columns' codes: rows by `x`'s levels, columns by `y`'s."""
+    width = int(y.max()) + 1
+    counts = np.bincount(x * width + y, minlength=(int(x.max()) + 1) * width)
+    return counts.reshape(-1, width)
+
+
+def _corrected_v_of(table: np.ndarray) -> float:
+    """Cramér's V of a table of counts with Bergsma's (2013) correction, its empty rows and
+    columns left out; NaN when fewer than two rows or columns hold a count."""
+    occupied = table[table.sum(axis=1) > 0][:, table.sum(axis=0) > 0]
+    rows, columns = occupied.shape
+    n = occupied.sum()
+    if rows < 2 or columns < 2:
+        return math.nan
+    expected = np.outer(occupied.sum(axis=1), occupied.sum(axis=0)) / n
+    phi_squared = ((occupied - expected) ** 2 / expected).sum() / n
+    corrected = max(0.0, phi_squared - (rows - 1) * (columns - 1) / (n - 1))
+    corrected_rows = rows - (rows - 1) ** 2 / (n - 1)
+    corrected_columns = columns - (columns - 1) ** 2 / (n - 1)
+    return math.sqrt(corrected / min(corrected_rows - 1, corrected_columns - 1))
+
+
+def _table_bootstrap_interval(table: np.ndarray, seed: int) -> tuple[float, float]:
+    """The 95% percentile bootstrap interval of the corrected Cramér's V of `table`, from
+    `RESAMPLES` tables each drawn with the table's own shares and size; NaN when some
+    resample's V can't be taken, as `intervals.bootstrap_interval` does."""
+    rng = np.random.default_rng(seed)
+    rows = int(table.sum())
+    shares = table.ravel() / rows
+    replicates = np.empty(RESAMPLES)
+    for resample in range(RESAMPLES):
+        drawn = rng.multinomial(rows, shares).reshape(table.shape)
+        replicates[resample] = _corrected_v_of(drawn)
+    if not np.isfinite(replicates).all():
+        return NO_INTERVAL
+    low, high = np.quantile(replicates, [0.025, 0.975])
+    return (float(low), float(high))
