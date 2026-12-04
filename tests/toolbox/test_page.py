@@ -1,0 +1,387 @@
+"""The page module, `eda_helper/page.py`: every page the Toolbox writes is built from its colour
+table, base CSS, page shell, the article's parts, the Causal graph's CSS, figure captions, the
+Citation chip and its preview, and its two escapes. The tests read pages the module builds."""
+
+from __future__ import annotations
+
+import json
+import re
+from html.parser import HTMLParser
+
+import pandas as pd
+import pytest
+
+import offline_policy
+from eda_helper import page
+from eda_helper.records import ArtifactData
+
+# Text from the person's data that would break a page if written as it is: it ends a script,
+# opens a tag with a handler, and opens a comment.
+HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
+OKABE_ITO = {"#000000", "#e69f00", "#56b4e9", "#009e73", "#f0e442", "#0072b2", "#d55e00",
+             "#cc79a7"}
+# R's viridis(7), dark to light.
+VIRIDIS_7 = ["#440154", "#443a83", "#31688e", "#21908c", "#35b779", "#8fd744", "#fde725"]
+
+
+def graph_artifact(artifact_id: str, title: str) -> ArtifactData:
+    """A graph Artifact as a chart file would make one: its SVG names its caption."""
+    svg = (f'<svg viewBox="0 0 100 50" class="chart" role="img" '
+           f'aria-labelledby="{page.escaped_text(page.caption_id_of(artifact_id))}">'
+           f'<rect class="bar" x="0" y="10" width="20" height="40"><title>'
+           f'{page.escaped_text(title)}</title></rect></svg>')
+    return ArtifactData(id=artifact_id, kind="graph", title=title,
+                        caption=f"Bars start at zero. {title}", n=12345,
+                        data=pd.DataFrame({"bin_start": [0.0], "rows": [12345]}), svg=svg)
+
+
+def sample_page(text: str) -> str:
+    """A page that uses every part of the module, with `text` in every slot that takes text
+    from the person's data or Run file."""
+    artifact = graph_artifact(f"graph:{text}", f"Histogram of {text}")
+    packet_file = f"packet/{text}.csv"
+    chip = page.citation_chip(artifact, packet_file)
+    figure = page.figure(artifact, f"Freedman-Diaconis bins of {text}",
+                         [f"packet/{text}.svg", packet_file],
+                         f"<table><tr><td>{page.escaped_text(text)}</td></tr></table>")
+    sections = [
+        ("summary", f"Summary of {text}", f"<p>A claim {chip}</p>"),
+        ("data", f"Data: {text}",
+         figure + page.collapsed(f"Lineage of {text}", "<p>steps</p>")),
+    ]
+    body = (page.article(sections)
+            + page.artifact_previews([artifact])
+            + f'<script type="application/json" id="data">{page.json_in_script([text])}'
+              "</script>")
+    return page.page(f"Report on {text}", body, [page.CAUSAL_GRAPH_CSS],
+                     [page.CITATION_SCRIPT])
+
+
+class Elements(HTMLParser):
+    """Every start tag of a page, with its attributes and whether it sits inside a
+    `<template>`, which a browser never shows or runs."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[tuple[str, dict[str, str], bool]] = []
+        self.templates_open = 0
+        self.texts: dict[int, str] = {}
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = {}
+        for name, value in attrs:
+            values[name] = value or ""
+        self.found.append((tag, values, self.templates_open > 0))
+        if tag == "template":
+            self.templates_open += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "template":
+            self.templates_open -= 1
+
+    def handle_data(self, data: str) -> None:
+        index = len(self.found) - 1
+        self.texts[index] = self.texts.get(index, "") + data
+
+
+def elements_of(text: str) -> Elements:
+    """The page `text`, parsed."""
+    parser = Elements()
+    parser.feed(text)
+    return parser
+
+
+# --- The colour table -----------------------------------------------------------------------
+
+
+def test_every_colour_is_a_hex_value_written_once_in_the_table() -> None:
+    for name, value in page.COLOURS.items():
+        assert re.fullmatch(r"[a-z0-9-]+", name), name
+        assert re.fullmatch(r"#[0-9a-f]{6}", value), f"{name}: {value}"
+    tokens = page.tokens_css()
+    for name, value in page.COLOURS.items():
+        assert f"--{name}:{value}" in tokens
+
+
+def test_categories_take_the_okabe_ito_set_and_scales_viridis_from_dark_to_light() -> None:
+    series = [value for name, value in page.COLOURS.items() if name.startswith("series-")]
+    assert set(series) == OKABE_ITO
+    assert len(series) == 8
+    scale = [value for name, value in page.COLOURS.items() if name.startswith("scale-")]
+    assert scale == VIRIDIS_7
+
+
+def test_no_text_colour_shares_a_series_or_scale_colour_s_value() -> None:
+    series_and_scale_colours = set()
+    for name, value in page.COLOURS.items():
+        if name.startswith(("series-", "scale-")):
+            series_and_scale_colours.add(value)
+    for name, value in page.COLOURS.items():
+        if name.startswith("text"):
+            assert value not in series_and_scale_colours, name
+
+
+def test_the_module_s_own_css_names_each_colour_only_as_a_token() -> None:
+    for css in (page.BASE_CSS, page.CAUSAL_GRAPH_CSS):
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", css)
+        for name in re.findall(r"var\(--([\w-]+)\)", css):
+            assert name in page.COLOURS, name
+
+
+# --- The checks a page passes ---------------------------------------------------------------
+
+
+def test_a_page_the_module_builds_has_no_problem() -> None:
+    assert page.problems_in_page(sample_page("orders")) == []
+
+
+def test_a_page_the_module_builds_loads_nothing_from_outside_its_own_file() -> None:
+    assert offline_policy.external_references(sample_page("orders")) == []
+    for piece in (page.BASE_CSS, page.CAUSAL_GRAPH_CSS, page.CITATION_SCRIPT,
+                  page.tokens_css()):
+        assert offline_policy.external_references(piece) == []
+
+
+@pytest.mark.parametrize(("css", "body", "script", "problem"), [
+    ("", '<p style="margin:0">x</p>', "", "style="),
+    (".a{background:#fff}", "", "", "#fff"),
+    (".a{color:red}", "", "", "red"),
+    (".a{border:1px solid rgb(0,0,0)}", "", "", "rgb"),
+    (".a{fill:var(--no-such-token)}", "", "", "no-such-token"),
+    (".a{--mine:var(--page)}", "", "", "--mine"),
+    (".a{color:var(--series-1)}", "", "", "series-1"),
+    ("text.a{fill:var(--scale-3)}", "", "", "scale-3"),
+    ("", '<svg><rect fill="#ff0000"/></svg>', "", "fill="),
+    ("", "", "box.style.color = 'red';", "style.color"),
+    ("", "", "box.setAttribute('fill', 'red');", "setAttribute"),
+    ("", "", "box.innerHTML = '<i style=\"x\">';", "style="),
+])
+def test_each_break_of_the_page_rules_is_a_problem(css: str, body: str, script: str,
+                                                   problem: str) -> None:
+    scripts = []
+    if script:
+        scripts = [script]
+    problems = page.problems_in_page(page.page("t", body, [css], scripts))
+    assert len(problems) == 1, problems
+    assert problem in problems[0]
+
+
+def test_a_script_may_set_a_size_or_a_place_it_works_out() -> None:
+    script = "box.style.left = '10px'; box.style.width = width + 'px';"
+    assert page.problems_in_page(page.page("t", "", [], [script])) == []
+
+
+def test_a_hex_value_in_the_page_s_text_is_not_a_colour() -> None:
+    # An order number such as #abc123 is the person's data, not a colour.
+    assert page.problems_in_page(page.page("t", "<p>Order #abc123</p>", [], [])) == []
+
+
+# --- Escaping -------------------------------------------------------------------------------
+
+
+def test_escaped_text_escapes_markup_and_both_quotes() -> None:
+    assert page.escaped_text('<a href="x">\'&') == "&lt;a href=&quot;x&quot;&gt;&#x27;&amp;"
+
+
+def test_json_in_script_holds_no_character_that_could_end_the_script() -> None:
+    value = {"name": HOSTILE, "line": "a\u2028b\u2029c", "n": [1, 2.5, None, True]}
+    written = page.json_in_script(value)
+    for character in "<>&\u2028\u2029":
+        assert character not in written
+    assert json.loads(written) == value
+
+
+def test_json_in_script_refuses_a_value_json_cannot_hold() -> None:
+    with pytest.raises(ValueError):
+        page.json_in_script({"skew": float("nan")})
+
+
+def test_text_from_the_person_s_data_is_escaped_in_every_part() -> None:
+    written = sample_page(HOSTILE)
+    assert HOSTILE not in written
+    assert "<b onmouseover" not in written
+    assert "<!--" not in written
+    assert 'alert("x")' not in written
+    # Only the page's own scripts open and close: the data's </script> never ends one.
+    assert written.count("<script") == written.count("</script>") == 2
+    assert page.escaped_text(HOSTILE) in written
+    for tag, attributes, _ in elements_of(written).found:
+        for name in attributes:
+            assert not name.startswith("on"), f"{tag} has {name}"
+
+
+def test_the_data_in_a_script_reads_back_as_it_was_given() -> None:
+    written = sample_page(HOSTILE)
+    data_script = re.search(r'<script type="application/json" id="data">(.*?)</script>',
+                            written, re.DOTALL)
+    assert data_script is not None
+    assert json.loads(data_script.group(1)) == [HOSTILE]
+
+
+# --- The page shell -------------------------------------------------------------------------
+
+
+def test_the_shell_puts_the_page_s_pieces_after_the_module_s_and_its_scripts_last() -> None:
+    written = page.page("Report", "<p>body</p>", [".first{margin:0}", ".second{margin:1px}"],
+                        ["// one", "// two"])
+    assert written.startswith("<!doctype html>")
+    assert '<html lang="en">' in written
+    assert '<meta charset="utf-8">' in written
+    tokens = written.index(page.tokens_css())
+    base = written.index(page.BASE_CSS)
+    first = written.index(".first{margin:0}")
+    assert tokens < base < first < written.index(".second{margin:1px}")
+    assert written.index("<p>body</p>") < written.index("// one") < written.index("// two")
+    assert written.count("<script>") == 1
+    assert written.rstrip().endswith("</script></body></html>")
+
+
+def test_a_page_with_no_script_piece_has_no_script() -> None:
+    assert "<script" not in page.page("Report", "<p>body</p>", [], [])
+
+
+def test_the_title_is_escaped() -> None:
+    written = page.page("<i>orders</i>", "", [], [])
+    assert "<title>&lt;i&gt;orders&lt;/i&gt;</title>" in written
+
+
+# --- The article's parts --------------------------------------------------------------------
+
+
+def test_the_contents_rail_links_each_section_by_its_anchor() -> None:
+    written = page.article([("summary", "Summary", "<p>a</p>"),
+                            ("data", "Data & Split", "<p>b</p>")])
+    elements = elements_of(written)
+    links = [attributes["href"] for tag, attributes, _ in elements.found if tag == "a"]
+    anchors = [attributes["id"] for tag, attributes, _ in elements.found if tag == "section"]
+    assert links == ["#summary", "#data"]
+    assert anchors == ["summary", "data"]
+    assert "Data &amp; Split" in written
+    assert '<nav class="contents" aria-label="Contents">' in written
+
+
+def test_the_rail_sticks_and_the_page_is_one_column_below_about_900_px() -> None:
+    assert re.search(r"\.contents\{[^}]*position:sticky", page.BASE_CSS)
+    narrow = re.search(r"@media \(max-width:900px\)\{(.*?\})\}", page.BASE_CSS, re.DOTALL)
+    assert narrow is not None
+    assert ".article-grid{grid-template-columns:minmax(0,1fr)}" in narrow.group(1)
+    assert ".contents{position:static}" in narrow.group(1)
+
+
+def test_each_section_of_the_article_skips_its_layout_until_it_is_near() -> None:
+    assert re.search(r"article>section\{[^}]*content-visibility:auto", page.BASE_CSS)
+    assert re.search(r"article>section\{[^}]*contain-intrinsic-size:auto", page.BASE_CSS)
+
+
+def test_a_collapsed_section_starts_closed() -> None:
+    written = page.collapsed("How this was computed", "<p>OLS</p>")
+    assert written.startswith('<details class="collapsed"><summary>How this was computed')
+    assert " open" not in written
+
+
+# --- Figures --------------------------------------------------------------------------------
+
+
+def test_a_figure_s_caption_carries_its_id_n_method_and_data_packet_files() -> None:
+    artifact = graph_artifact("graph:distance", "Histogram of distance_km")
+    written = page.figure(artifact, "Freedman-Diaconis bins of 0.25 km",
+                          ["packet/graph-distance.svg", "packet/graph-distance.csv"],
+                          "<table><tr><td>0.0</td><td>12345</td></tr></table>")
+    caption = re.search(r"<figcaption[^>]*>(.*?)</figcaption>", written, re.DOTALL)
+    assert caption is not None
+    assert f'id="{page.caption_id_of("graph:distance")}"' in written
+    for part in ("graph:distance", "Histogram of distance_km", "n = 12,345",
+                 "Freedman-Diaconis bins of 0.25 km", 'href="packet/graph-distance.svg"',
+                 'href="packet/graph-distance.csv"', "Bars start at zero."):
+        assert part in caption.group(1), part
+    assert artifact.svg in written
+    assert re.search(r"<details[^>]*><summary>[^<]+</summary><table>", written)
+
+
+def test_a_figure_needs_its_graph() -> None:
+    artifact = graph_artifact("graph:distance", "Histogram")
+    artifact.svg = None
+    with pytest.raises(ValueError):
+        page.figure(artifact, "bins", ["packet/graph-distance.csv"], "<table></table>")
+
+
+# --- The Citation chip ----------------------------------------------------------------------
+
+
+def test_a_citation_chip_is_a_working_link_with_scripts_off() -> None:
+    written = sample_page("orders")
+    elements = elements_of(written)
+    chips = [(attributes, inside) for tag, attributes, inside in elements.found
+             if tag == "a" and "cite" in attributes.get("class", "").split()]
+    chips_on_page = [attributes for attributes, inside in chips if not inside]
+    assert len(chips_on_page) == 1
+    assert chips_on_page[0]["href"] == "packet/orders.csv"
+    assert chips_on_page[0]["data-artifact"] == "graph:orders"
+    assert chips_on_page[0]["data-preview"] == page.preview_id_of("graph:orders")
+    # The preview it opens sits in a <template>, which a page without scripts never shows.
+    templates = [attributes["id"] for tag, attributes, _ in elements.found
+                 if tag == "template"]
+    assert templates == [page.preview_id_of("graph:orders")]
+
+
+def test_a_preview_holds_the_artifact_s_title_graph_and_caption() -> None:
+    artifact = graph_artifact("graph:distance", "Histogram of distance_km")
+    written = page.artifact_previews([artifact])
+    assert written.startswith(f'<template id="{page.preview_id_of("graph:distance")}">')
+    for part in ("Histogram of distance_km", artifact.svg, "Bars start at zero."):
+        assert part in written
+
+
+def test_the_chip_s_script_opens_the_preview_on_hover_and_on_keyboard_focus() -> None:
+    script = page.CITATION_SCRIPT
+    for event in ("mouseenter", "focus", "mouseleave", "blur", "keydown"):
+        assert f"'{event}'" in script, event
+    assert "Escape" in script
+    assert "role" in script and "tooltip" in script
+    assert "aria-describedby" in script
+    # It writes no markup from text: it copies the escaped <template> the page holds.
+    assert "innerHTML" not in script
+    assert "content.cloneNode(true)" in script
+
+
+# --- The Causal graph -----------------------------------------------------------------------
+
+
+def test_the_causal_graph_s_css_draws_nodes_and_edges_from_the_tokens() -> None:
+    css = page.CAUSAL_GRAPH_CSS
+    for selector in (".node rect", ".node text", ".edge", ".arrowhead"):
+        assert selector in css, selector
+    for name in ("node-fill", "node-edge", "edge"):
+        assert f"var(--{name})" in css
+
+
+# --- What the module refuses to write -------------------------------------------------------
+
+
+@pytest.mark.parametrize(("css", "script"), [
+    ([".a{margin:0}</style><p>x</p>"], []),
+    ([], ["const a = 1;</script><p>x</p>"]),
+    ([], ["const a = '</SCRIPT >';"]),
+])
+def test_a_piece_that_would_end_its_own_block_is_refused(css: list[str],
+                                                         script: list[str]) -> None:
+    with pytest.raises(ValueError):
+        page.page("t", "", css, script)
+
+
+@pytest.mark.parametrize("packet_file", [
+    "javascript:alert(1)", "https://example.invalid/a.csv", "//elsewhere/a.csv", "/a.csv",
+    "graph:distance.csv", "C:/packet/a.csv",
+])
+def test_a_link_into_the_data_packet_must_be_a_path_beside_the_page(packet_file: str) -> None:
+    artifact = graph_artifact("graph:distance", "Histogram")
+    with pytest.raises(ValueError):
+        page.citation_chip(artifact, packet_file)
+    with pytest.raises(ValueError):
+        page.figure(artifact, "bins", [packet_file], "<table></table>")
+
+
+def test_a_packet_path_may_hold_a_colon_after_its_first_folder() -> None:
+    artifact = graph_artifact("graph:distance", "Histogram")
+    assert 'href="packet/graph:distance.csv"' in page.citation_chip(
+        artifact, "packet/graph:distance.csv")

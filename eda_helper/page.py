@@ -1,21 +1,485 @@
-"""The page module: every page the Toolbox writes (the Report, the Dashboard, the
-Statistics guide, the Study overview) is built from its colour table, base CSS, page
-shell, shared parts, Citation chip, and its two escapes. Nothing a page loads comes from
-outside its own file.
+"""The page module: every page the Toolbox writes (the Report, the Dashboard, the Statistics
+guide, the Study overview) is built from here. Ported from SQL-Composer's `html_page.py`; the
+standard each page keeps is "HTML pages" in `docs/agents/standards.md`.
 
-Written by build ticket 08 (the page module); until then a stub.
+A page is `page(title, body, css, script)`: the head, the colour tokens and the base CSS come
+from here, and `css` and `script` are the page's own pieces after them, in order: its own,
+each graph kind's CSS from the chart files, and those it takes from here, such as
+CAUSAL_GRAPH_CSS and CITATION_SCRIPT.
+
+- **Colours:** COLOURS is the one place a colour is written: Okabe–Ito for categories,
+  viridis for scales, never jet or a rainbow. CSS names each as `var(--name)`, so a palette
+  change is an edit to COLOURS alone. Text takes only the `text` tokens, never a series or
+  scale colour, and colour is never the only cue: a mark also differs by shape, line or
+  label.
+- **The article's parts**, which every page may use: `article` (a sticky contents rail, one
+  column below about 900 px, each section laid out only when it nears the screen),
+  `collapsed` (a closed `<details>`), `figure` (a graph with its caption and data table) and
+  `citation_chip` with `artifact_previews` (a link to the Artifact's Data packet file, which
+  previews the Artifact on hover or keyboard focus when scripts run).
+- **Escapes:** `escaped_text` is the one function that escapes text a page shows, and
+  `json_in_script` the one that writes JSON inside a `<script>`.
+- **Checks:** `problems_in_page` lists where a page breaks the colour and `style=` rules. The
+  offline rule has its own reader, `tools/offline_policy.py`, which a test runs on each page.
+
+Nothing a page loads comes from outside its own file: no font, script, stylesheet or image.
 """
 
 from __future__ import annotations
 
+import html
+import json
+import re
+from pathlib import PurePosixPath
+
+from .records import ArtifactData
+
+# Every colour a page uses, by its name: the one place a colour is written. The CSS names each
+# as var(--name). Two names may hold the same colour, each for its own job.
+COLOURS: dict[str, str] = {
+    # Text: the only colours text takes, none of them a series or scale colour.
+    "text": "#1a1a1a",
+    "text-muted": "#595959",  # quieter text: a caption, a note
+    "text-link": "#1d4e89",
+    "text-on-dark": "#ffffff",  # text on a dark fill, such as a scale's darker steps
+    # The page
+    "page": "#f7f7f7",  # the page's background
+    "surface": "#ffffff",  # behind a figure, a table, a collapsed section, a preview
+    "rule": "#d9d9d9",  # a border, the header's line
+    "rule-faint": "#ececec",  # a table's lines, a figure's border
+    "code-fill": "#f0f0f0",  # behind a block of code
+    "focus": "#1a1a1a",  # the ring round what the keyboard is on
+    "shadow": "#c4c4c4",  # under a preview
+    "chip-fill": "#e3ebf5",  # behind a Citation chip under the mouse or the keyboard
+    # A claim's badge, a greyed claim, and a Proposal's edge (each also says so in words)
+    "primary-fill": "#dbe8f6",
+    "exploratory-fill": "#ececec",
+    "greyed-fill": "#f2f2f2",
+    "proposal-edge": "#8a8a8a",
+    "open-edge": "#1a1a1a",  # an open Proposal, waiting for its Decision
+    # A graph's frame and its plain marks
+    "grid": "#e6e6e6",
+    "axis": "#9e9e9e",
+    "reference": "#595959",  # a zero line, a no-effect line, a control chart's centre line
+    "limit": "#7a7a7a",  # a control chart's limits, drawn dashed
+    "band": "#cfe3f3",  # a quantile band or an interval's area
+    "flagged": "#d55e00",  # a point a rule flags, also drawn in its own shape
+    # Categories: the Okabe–Ito set, told apart with colour blindness, in the order a graph
+    # takes them. Past eight, a graph labels each mark directly.
+    "series-1": "#0072b2",  # blue
+    "series-2": "#e69f00",  # orange
+    "series-3": "#009e73",  # bluish green
+    "series-4": "#cc79a7",  # reddish purple
+    "series-5": "#56b4e9",  # sky blue
+    "series-6": "#d55e00",  # vermillion
+    "series-7": "#f0e442",  # yellow
+    "series-8": "#000000",  # black
+    # Scales: viridis in seven steps, dark to light, its lightness rising evenly. Text on
+    # steps 1 to 3 takes text-on-dark.
+    "scale-1": "#440154",
+    "scale-2": "#443a83",
+    "scale-3": "#31688e",
+    "scale-4": "#21908c",
+    "scale-5": "#35b779",
+    "scale-6": "#8fd744",
+    "scale-7": "#fde725",
+    # The Causal graph: a Node and the edges between them
+    "node-fill": "#eef4fa",
+    "node-edge": "#4d4d4d",
+    "edge": "#7a7a7a",
+    "edge-lit": "#1a1a1a",  # an edge on the path the person picked
+}
+
+# The CSS every page starts with, after its tokens: the page, and the article's parts.
+BASE_CSS = """\
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--text);background:var(--page)}
+header{padding:14px 24px;background:var(--surface);border-bottom:1px solid var(--rule)}
+h1{font-size:20px;margin:0} h2{font-size:18px;margin:0 0 8px} h3{font-size:16px}
+main{padding:16px 24px 64px}
+a{color:var(--text-link)}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.muted{color:var(--text-muted)} .num{text-align:right;font-variant-numeric:tabular-nums}
+code,pre{font-family:ui-monospace,monospace} pre{background:var(--code-fill);padding:8px;\
+overflow:auto}
+table{border-collapse:collapse;background:var(--surface);font-size:13px}
+th,td{border-bottom:1px solid var(--rule-faint);padding:4px 8px;text-align:left}
+.article-grid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px}
+.contents{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);\
+overflow:auto;font-size:14px}
+.contents ol{padding-left:18px;margin:6px 0}
+article>section{margin-bottom:32px;content-visibility:auto;contain-intrinsic-size:auto 600px}
+details.collapsed{margin:8px 0;padding:4px 10px;background:var(--surface);\
+border:1px solid var(--rule-faint);border-radius:6px}
+details.collapsed>summary{cursor:pointer;color:var(--text-muted)}
+.figure{margin:12px 0;padding:10px;background:var(--surface);\
+border:1px solid var(--rule-faint);border-radius:8px}
+.chart{display:block;width:100%;max-width:560px;height:auto}
+figcaption{font-size:12px;color:var(--text-muted)} .figure-files{display:block}
+.cite{display:inline-block;margin:0 1px;padding:0 6px;font-size:12px;text-decoration:none;\
+border:1px solid var(--text-link);border-radius:10px}
+.cite:hover,.cite:focus{background:var(--chip-fill)}
+.preview{position:absolute;z-index:10;width:400px;max-width:calc(100vw - 16px);padding:8px;\
+font-size:12px;background:var(--surface);border:1px solid var(--rule);border-radius:8px;\
+box-shadow:0 4px 16px var(--shadow)}
+.preview .chart{max-width:100%} .preview-caption{color:var(--text-muted)}
+@media (max-width:900px){.article-grid{grid-template-columns:minmax(0,1fr)}\
+.contents{position:static}}"""
+
+# The Causal graph's CSS, for the Report and the Dashboard, which both draw it: each Node a
+# <g class="node"> holding its <rect> and its <text>, the last Node also "target", one with no
+# Unit key also "keyless"; each edge a <path class="edge"> and its arrowhead a
+# <path class="arrowhead">, drawn as a path of its own (an SVG marker would need url(), which
+# the offline policy refuses); an edge the search found, not drawn by the person, also
+# "found". A Node or edge on the path the person picked is "lit", the rest "dim".
+CAUSAL_GRAPH_CSS = """\
+.causal-graph{display:block;width:100%;height:auto}
+.node rect{fill:var(--node-fill);stroke:var(--node-edge);stroke-width:1.5}
+.node.target rect{stroke-width:3} .node.keyless rect{stroke-dasharray:5 3}
+.node text{fill:var(--text);font-size:13px}
+.node .findings{fill:var(--text-muted);font-size:11px}
+.node:focus{outline:none} .node:focus-visible rect{stroke:var(--focus);stroke-width:3}
+.edge{fill:none;stroke:var(--edge);stroke-width:1.5} .edge.found{stroke-dasharray:6 4}
+.arrowhead{fill:var(--edge)}
+.dim{opacity:.2} .node.lit rect,.edge.lit{stroke:var(--edge-lit);stroke-width:2.5}
+.arrowhead.lit{fill:var(--edge-lit)}"""
+
+# The Citation chips' script. A chip is <a class="cite" data-preview="<id>">, where <id> is
+# the id of the <template> holding its Artifact's preview, as preview_id_of names it.
+CITATION_SCRIPT = """\
+// The Citation chips' script: a chip previews its Artifact (its title, graph and caption)
+// while the mouse is over it or the keyboard is on it, and Escape closes the preview. With
+// scripts off, a chip is a plain link to the Artifact's file in the Data packet. Plain
+// JavaScript that any browser runs, with nothing to install or download.
+
+// The one box every preview shows in, made the first time a preview opens.
+function previewBox() {
+  let box = document.getElementById('artifact-preview');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'artifact-preview';
+    box.className = 'preview';
+    box.setAttribute('role', 'tooltip');
+    box.hidden = true;
+    document.body.appendChild(box);
+  }
+  return box;
+}
+
+// Show the chip's preview just under it, kept inside the window's width. The preview is a
+// copy of its <template>, whose text Python escaped, so no text becomes markup here.
+function showPreview(chip) {
+  const template = document.getElementById(chip.dataset.preview);
+  if (!template) {
+    return;
+  }
+  const box = previewBox();
+  box.replaceChildren(template.content.cloneNode(true));
+  box.hidden = false;
+  const chipBounds = chip.getBoundingClientRect();
+  const leftmost = window.scrollX + 8;
+  const rightmost = window.scrollX + document.documentElement.clientWidth - box.offsetWidth - 8;
+  const left = Math.max(leftmost, Math.min(window.scrollX + chipBounds.left, rightmost));
+  box.style.left = left + 'px';
+  box.style.top = (window.scrollY + chipBounds.bottom + 6) + 'px';
+  chip.setAttribute('aria-describedby', box.id);
+}
+
+function hidePreview(chip) {
+  chip.removeAttribute('aria-describedby');
+  const box = document.getElementById('artifact-preview');
+  if (!box) {
+    return;
+  }
+  box.hidden = true;
+  box.replaceChildren();
+}
+
+document.querySelectorAll('a.cite[data-preview]').forEach(chip => {
+  // The chip's title is for a page without scripts: here the preview shows it.
+  chip.removeAttribute('title');
+  chip.addEventListener('mouseenter', () => showPreview(chip));
+  chip.addEventListener('focus', () => showPreview(chip));
+  chip.addEventListener('mouseleave', () => hidePreview(chip));
+  chip.addEventListener('blur', () => hidePreview(chip));
+  chip.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      hidePreview(chip);
+    }
+  });
+});
+"""
+
+# What would end a page's <style> or <script> before its end tag.
+END_OF_STYLE = re.compile(r"</style", re.IGNORECASE)
+END_OF_SCRIPT = re.compile(r"</script", re.IGNORECASE)
+# The start of a link that leaves the page's folder: a scheme such as javascript: or C:, or
+# a path from the top of a drive or a site.
+LEAVES_THE_FOLDER = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|[/\\]")
+
+# What json_in_script writes in place of each character that could end a <script> or a line
+# of JavaScript.
+SCRIPT_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u2028",
+                  "\u2029": "\\u2029"}
+
+
+def page(title: str, body: str, css: list[str], script: list[str]) -> str:
+    """An HTML page, whole: titled `title`, its CSS the colour tokens and BASE_CSS, then the
+    pieces of `css` in order; `body` inside its <body>; then, if `script` has any piece, one
+    <script> holding each in order. `body` and each piece are written as given, so any text
+    in them is escaped already; a piece that would end its own <style> or <script> early is
+    a ValueError."""
+    for piece in css:
+        if END_OF_STYLE.search(piece):
+            raise ValueError(f"A CSS piece would end the page's <style> early: {piece[:80]}")
+    for piece in script:
+        if END_OF_SCRIPT.search(piece):
+            raise ValueError(f"A script piece would end the page's <script> early: "
+                             f"{piece[:80]}")
+    head = ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            f"<title>{escaped_text(title)}</title><style>\n"
+            + "\n".join([tokens_css(), BASE_CSS, *css])
+            + "\n</style></head><body>\n")
+    if not script:
+        return f"{head}{body}\n</body></html>\n"
+    return f"{head}{body}\n<script>\n" + "\n".join(script) + "\n</script></body></html>\n"
+
+
+def tokens_css() -> str:
+    """The CSS that defines each colour token, as var(--name) names it."""
+    return ":root{" + ";".join(f"--{name}:{value}" for name, value in COLOURS.items()) + "}"
+
 
 def escaped_text(text: str) -> str:
-    """`text`, from the person's data or Run file, escaped to show as text in a page. The
-    one function that escapes page text."""
-    raise NotImplementedError("build ticket 08 writes escaped_text")
+    """`text`, from the person's data or Run file, escaped to show as text in a page, or as
+    an attribute's value: & < > and both quotes become their HTML codes. The one function
+    that escapes page text."""
+    return html.escape(text, quote=True)
 
 
 def json_in_script(value: object) -> str:
-    """`value`, any JSON value, written as JSON that is safe inside a page's `<script>`.
-    The one function that escapes JSON in a script."""
-    raise NotImplementedError("build ticket 08 writes json_in_script")
+    """`value`, any JSON value, written as JSON that is safe inside a page's `<script>`: each
+    < > and & written as its code, so no text in it can end the script, and each line or
+    paragraph separator too. The one function that escapes JSON in a script.
+
+    NaN and infinity aren't JSON, so a value holding one is a ValueError: write None."""
+    text = json.dumps(value, ensure_ascii=False, allow_nan=False)
+    for character, code in SCRIPT_ESCAPES.items():
+        text = text.replace(character, code)
+    return text
+
+
+# --- The article's parts ----------------------------------------------------------------------
+
+
+def article(sections: list[tuple[str, str, str]]) -> str:
+    """The article layout: a contents rail that links each section, beside the sections,
+    one under another. Each section is (its anchor, its heading, its body's HTML); the
+    heading is text, escaped here. The rail stays in sight as the page scrolls; below about
+    900 px wide the page is one column, with the rail above."""
+    links = []
+    shown = []
+    for anchor, heading, body in sections:
+        anchor_html = escaped_text(anchor)
+        heading_html = escaped_text(heading)
+        links.append(f'<li><a href="#{anchor_html}">{heading_html}</a></li>')
+        shown.append(f'<section id="{anchor_html}"><h2>{heading_html}</h2>\n{body}\n</section>')
+    return ('<div class="article-grid"><nav class="contents" aria-label="Contents">'
+            "<b>Contents</b><ol>" + "".join(links) + "</ol></nav>\n<article>\n"
+            + "\n".join(shown) + "\n</article></div>")
+
+
+def collapsed(summary: str, body: str) -> str:
+    """A section that starts closed, such as "How this was computed" or a Predictor's
+    Lineage: `summary`, text escaped here, is the line a click opens it by; `body` is
+    HTML."""
+    return (f'<details class="collapsed"><summary>{escaped_text(summary)}</summary>{body}'
+            "</details>")
+
+
+def caption_id_of(artifact_id: str) -> str:
+    """The id of the caption of the figure showing the Artifact `artifact_id`, which its
+    graph's `aria-labelledby` names."""
+    return f"caption-{artifact_id}"
+
+
+def preview_id_of(artifact_id: str) -> str:
+    """The id of the <template> holding the Artifact `artifact_id`'s preview, which
+    CITATION_SCRIPT opens from a Citation chip."""
+    return f"preview-{artifact_id}"
+
+
+def figure(artifact: ArtifactData, method: str, packet_files: list[str],
+           data_table: str) -> str:
+    """A graph Artifact as a figure: its graph, then its caption, carrying the Artifact's id,
+    title, caption and n, `method` (its bin or interval method, such as "Freedman–Diaconis
+    bins of 0.25 km") and a link to each of `packet_files`, its files in the Data packet as
+    the page links them; then `data_table`, the HTML <table> of the data the graph draws, in
+    a closed section. The text is escaped here; the graph and the table are written as
+    given, so the chart file that drew them escaped their text."""
+    if artifact.svg is None:
+        raise ValueError(f"The Artifact {artifact.id} has no graph to show in a figure.")
+    links = []
+    for packet_file in packet_files:
+        name = PurePosixPath(packet_file).name
+        links.append(f'<a href="{packet_link(packet_file)}">{escaped_text(name)}</a>')
+    caption = (f'<figcaption id="{escaped_text(caption_id_of(artifact.id))}">'
+               f'<b>{escaped_text(artifact.id)}</b> {escaped_text(artifact.title)}. '
+               f"{escaped_text(artifact.caption)} "
+               f'<span class="figure-n">n = {artifact.n:,}</span>. '
+               f'<span class="figure-method">{escaped_text(method)}</span>. '
+               f'<span class="figure-files">Data packet: {" · ".join(links)}</span>'
+               "</figcaption>")
+    return (f'<figure class="figure">{artifact.svg}{caption}'
+            '<details class="collapsed"><summary>The data behind this graph</summary>'
+            f"{data_table}</details></figure>")
+
+
+def packet_link(packet_file: str) -> str:
+    """`packet_file`, a path to a file in the Data packet from the page's folder, escaped to
+    be a link's href. A path that would leave that folder (a scheme such as `javascript:`,
+    a drive, or a path from the top, `/`) is a ValueError: a Data packet file sits beside
+    its page, and a first folder or file name with a colon would read as a scheme."""
+    if LEAVES_THE_FOLDER.match(packet_file):
+        raise ValueError(f"{packet_file} isn't a path from the page's folder.")
+    return escaped_text(packet_file)
+
+
+def citation_chip(artifact: ArtifactData, packet_file: str) -> str:
+    """A Citation chip: a link, named by the Artifact's id, to its file in the Data packet,
+    `packet_file`, as the page links it. With scripts off it is a plain link whose title is
+    the Artifact's; with CITATION_SCRIPT it previews the Artifact on hover or keyboard focus,
+    from the page's `artifact_previews`."""
+    return (f'<a class="cite" href="{packet_link(packet_file)}" '
+            f'data-artifact="{escaped_text(artifact.id)}" '
+            f'data-preview="{escaped_text(preview_id_of(artifact.id))}" '
+            f'title="{escaped_text(artifact.title)}">{escaped_text(artifact.id)}</a>')
+
+
+def artifact_previews(artifacts: list[ArtifactData]) -> str:
+    """The preview of each of `artifacts` that a Citation chip opens: its id and title, its
+    graph if it has one, and its caption, each in a <template>, which a browser never shows
+    by itself. A page holds one per Artifact its chips cite."""
+    templates = []
+    for artifact in artifacts:
+        graph = ""
+        if artifact.svg is not None:
+            graph = artifact.svg
+        templates.append(
+            f'<template id="{escaped_text(preview_id_of(artifact.id))}">'
+            f'<div class="preview-title"><b>{escaped_text(artifact.id)}</b> '
+            f"{escaped_text(artifact.title)}</div>{graph}"
+            f'<div class="preview-caption">{escaped_text(artifact.caption)}</div></template>')
+    return "\n".join(templates)
+
+
+# --- The checks a page passes ---------------------------------------------------------------
+
+# The CSS properties that take a colour.
+COLOUR_PROPERTIES = frozenset({
+    "color", "background", "background-color", "fill", "stroke", "border", "border-top",
+    "border-right", "border-bottom", "border-left", "border-color", "border-top-color",
+    "border-right-color", "border-bottom-color", "border-left-color", "outline",
+    "outline-color", "box-shadow", "text-shadow", "stop-color", "flood-color",
+    "lighting-color", "caret-color", "accent-color", "text-decoration-color", "column-rule",
+    "column-rule-color",
+})
+# The words a colour property's value may hold besides its tokens and its sizes.
+NOT_COLOURS = frozenset({
+    "none", "transparent", "currentcolor", "inherit", "initial", "unset", "solid", "dashed",
+    "dotted", "double", "inset", "thin", "medium", "thick", "auto", "!important",
+})
+CSS_SIZE = re.compile(r"-?\d*\.?\d+(?:px|em|rem|%|pt|ex|ch|vw|vh)?")
+WRITTEN_COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch"
+                            r"|color)\(", re.IGNORECASE)
+TOKEN_USE = re.compile(r"var\(\s*--([\w-]+)\s*\)")
+STYLE_BLOCK = re.compile(r"<style[^>]*>(.*?)</style>", re.DOTALL | re.IGNORECASE)
+CSS_RULE = re.compile(r"([^{}]*)\{([^{}]*)\}")
+CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+# Markup a page or its script writes: a style= attribute, and a colour given as an
+# attribute, such as fill="#f00", rather than by a class.
+STYLE_ATTRIBUTE = re.compile(r"<[^<>]*?\sstyle\s*=", re.IGNORECASE)
+COLOUR_ATTRIBUTE = re.compile(
+    r"<[^<>]*?\s(?:fill|stroke|color|stop-color|flood-color|lighting-color|bgcolor)\s*=\s*"
+    r"[\"']?(?!none\b|currentcolor\b|transparent\b)[^\s\"'>]*", re.IGNORECASE)
+# A script setting a colour: through element.style, or as an attribute.
+SCRIPT_COLOUR = re.compile(
+    r"\.style\.(?:color|background|fill|stroke|border|outline)\w*\s*=(?!=)"
+    r"|setAttribute\(\s*[\"'](?:fill|stroke|color|style)[\"']", re.IGNORECASE)
+# The last part of a CSS selector that picks SVG text, whose fill is its text's colour.
+SVG_TEXT = re.compile(r"(?:^|[\s>+~])(?:text|tspan)\b[^\s>+~]*$")
+
+
+def problems_in_page(text: str) -> list[str]:
+    """Each place the page `text` breaks the page rules a reader can't be trusted to see: a
+    style= attribute; a colour written anywhere but the colour table, as CSS or as an
+    attribute, or set by a script; a colour token the table doesn't hold, or one defined
+    outside it; and text wearing a colour that isn't a `text` token. A page the module
+    builds has none. Each is a sentence naming what it found; an empty list is a page that
+    keeps the rules.
+
+    SVG text takes its colour from `fill`, which the check reads as text's only under a
+    selector naming the `text` or `tspan` element, so a chart's CSS writes `text.tick`, not
+    `.tick`, for its labels. The offline rule is not read here: `tools/offline_policy.py`'s
+    `external_references` reads a page for it."""
+    problems = []
+    tokens = tokens_css()
+    if tokens not in text:
+        problems.append("The page doesn't hold the colour table: build it with page.page.")
+    for match in STYLE_ATTRIBUTE.finditer(text):
+        problems.append(f"A style= attribute, where a class should be: {match.group()}")
+    for match in COLOUR_ATTRIBUTE.finditer(text):
+        problems.append(f"A colour given as an attribute, where a class should be: "
+                        f"{match.group()}")
+    for match in SCRIPT_COLOUR.finditer(text):
+        problems.append(f"A script sets a colour: {match.group()}")
+    for name in TOKEN_USE.findall(text):
+        if name not in COLOURS:
+            problems.append(f"var(--{name}) names no colour in the table.")
+    for style in STYLE_BLOCK.findall(text):
+        problems += problems_in_css(CSS_COMMENT.sub("", style.replace(tokens, "", 1)))
+    return problems
+
+
+def problems_in_css(css: str) -> list[str]:
+    """Each declaration in `css`, the colour table taken out, that writes a colour or
+    defines a token of its own, or gives text a colour that isn't a `text` token."""
+    problems = []
+    for selector, declarations in CSS_RULE.findall(css):
+        for declaration in declarations.split(";"):
+            name, _, value = declaration.partition(":")
+            problem = problem_in_declaration(selector.strip(), name.strip().lower(),
+                                             value.strip())
+            if problem is not None:
+                problems.append(problem)
+    return problems
+
+
+def problem_in_declaration(selector: str, name: str, value: str) -> str | None:
+    """What is wrong with the CSS declaration `name: value` under `selector`, or None."""
+    written = f"{selector}{{{name}:{value}}}"
+    if name.startswith("--"):
+        return f"A colour token defined outside the colour table: {written}"
+    if WRITTEN_COLOUR.search(value):
+        return f"A colour written outside the colour table: {written}"
+    if name not in COLOUR_PROPERTIES:
+        return None
+    for word in re.split(r"[\s,()/]+", TOKEN_USE.sub(" ", value)):
+        if word and word.lower() not in NOT_COLOURS and not CSS_SIZE.fullmatch(word):
+            return f"A colour written outside the colour table: {written}"
+    if is_text_colour(selector, name):
+        for token in TOKEN_USE.findall(value):
+            if not token.startswith("text"):
+                return f"Text wearing a colour that isn't a text colour: {written}"
+    return None
+
+
+def is_text_colour(selector: str, name: str) -> bool:
+    """Whether the declaration `name` under `selector` sets the colour of text: `color`, or
+    the fill of SVG text."""
+    if name == "color":
+        return True
+    if name != "fill":
+        return False
+    return any(SVG_TEXT.search(part.strip()) for part in selector.split(","))
