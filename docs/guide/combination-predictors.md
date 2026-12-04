@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_transforms: combination`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -43,5 +43,6 @@ transform Proposal of its own, made from the new column alone.
 
 ## Sources
 
-- Wikipedia, "Spurious correlation of ratios": why two ratios that share a denominator can
-  correlate when their parts don't.
+- Wikipedia, "Spurious correlation of ratios",
+  en.wikipedia.org/wiki/Spurious_correlation_of_ratios: Pearson's finding that ratios sharing a
+  denominator correlate even when their parts don't, more so the more the denominator varies.

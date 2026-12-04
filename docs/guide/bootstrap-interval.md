@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `intervals.bootstrap_interval`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -19,8 +19,9 @@ For every effect size with no analytic interval (the difference in medians, epsi
 Cramer's V for Mood's median), and in place of an analytic interval that leans on the mean being
 close to normal (the difference in means, Cohen's d, Hedges' g, eta and omega squared) when a
 group has fewer than 30 rows or is too skewed for its size: Cochran's rule asks for more than 25
-times the skew squared in rows. The Report says beside each interval that it is a bootstrap one,
-with its 2,000 resamples, its seed and why.
+times the skew squared in rows, so that a 95% interval for a mean holds the truth at least 94
+times in 100. The Report says beside each interval that it is a bootstrap one, with its 2,000
+resamples, its seed and why.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -37,21 +38,30 @@ It is an interval, read like any other: "Orders at the south site take a median 
 
 ## What it can't tell you
 
-More than the sample holds: with very small groups it is too narrow, since a resample can't hold
-values the sample never saw.
+More than the sample holds: with small groups it tends to be too narrow, since a resample can't
+hold values the sample never saw.
 
 ## Going further
 
 This is the percentile interval: the 2.5th and 97.5th percentiles of the resampled measures
-(Efron and Tibshirani 1993, ch. 13). The bias-corrected (BCa) interval is better in small
-samples, but needs the measure recomputed once per row, too slow on large groups. The Toolbox's
-own software checks hold its coverage: on skewed (exponential) samples of 40 it holds the true
-mean about 91 times in 100, against the 95 it aims at, as percentile intervals do in samples
-this small.
+(Efron and Tibshirani 1993, ch. 13). The bias-corrected and accelerated (BCa) interval is more
+accurate, but its acceleration is estimated by a jackknife, the measure recomputed once with
+each row left out, too slow on large groups. The Toolbox's own software checks hold its
+coverage: on skewed (exponential) samples of 40 it holds the true mean about 91 times in 100,
+against the 95 it aims at, as percentile intervals do in samples this small.
 
 ## Sources
 
-- Efron, B., & Tibshirani, R. J. (1993). An Introduction to the Bootstrap. Chapman and Hall, ch.
-  6 and 13. The method and the percentile interval.
-- Cochran, W. G. (1977). Sampling Techniques, 3rd ed., Wiley, section 2.15. When it is used in
-  place of an analytic interval.
+- Wikipedia, "Bootstrapping (statistics)",
+  en.wikipedia.org/wiki/Bootstrapping_(statistics). The method: resamples of the data's own size
+  drawn with replacement, the percentile interval, the block bootstrap for rows that move together
+  in time, and resampling whole groups for clustered rows.
+- Helwig, N. E. (2017). Bootstrap Confidence Intervals. Course notes, University of Minnesota,
+  users.stat.umn.edu/~helwig/notes/bootci-Notes.pdf. The percentile interval, that it tends to be
+  too narrow for small samples, and the BCa interval, more accurate, with its acceleration
+  estimated by the jackknife.
+- Qing, C., & Valliant, R. (2024). Extending Cochran's Sample Size Rule to Stratified Simple
+  Random Sampling. Slides, Federal Committee on Statistical Methodology conference,
+  www.statspolicy.gov/assets/fcsm/files/docs/2024-conference-docs/H/H1.2_Qing.pdf, slide 5.
+  Cochran's rule (Cochran 1977, p. 42): more than 25 times the squared skew in rows, so that a
+  nominal 95% interval for a mean covers at least 94 times in 100.

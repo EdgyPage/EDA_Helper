@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `effect_sizes.odds_ratio`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -41,11 +41,18 @@ How many more yeses to expect: that is the difference in shares.
 With a and b the first group's yes and no, and c and d the second's, the sample odds ratio is
 `(a d) / (b c)`. The conditional estimate is a little closer to 1 in small tables, and its exact
 interval comes from Fisher's exact test. The Toolbox's own software checks hold it to Fisher's
-tea-tasting table, 3 and 1 against 1 and 3, where R's `fisher.test` gives 6.408309.
+tea-tasting table, 3 and 1 against 1 and 3, the example on R's `fisher.test` page: the
+conditional estimate is 6.408, against a sample odds ratio of 9.
 
 ## Sources
 
-- Fisher, R. A. (1935). The Design of Experiments. Oliver and Boyd. The tea-tasting table.
-- Agresti, A. (2013). Categorical Data Analysis, 3rd ed., Wiley, sections 2.3 and 3.5. The
-  measure and its conditional estimate.
-- SciPy's `scipy.stats.contingency.odds_ratio`, which the Toolbox calls.
+- Wikipedia, "Odds ratio", en.wikipedia.org/wiki/Odds_ratio. The measure, the sample odds ratio
+  `(a d) / (b c)`, the conditional maximum likelihood estimate that conditions on the table's
+  margins as Fisher's exact test does, and that the odds ratio reads larger than the ratio of
+  shares when yes is common.
+- R's manual page for `fisher.test`, search.r-project.org/R/refmans/stats/html/fisher.test.html.
+  The conditional maximum likelihood estimate in place of the sample odds ratio, its interval,
+  and the tea-tasting table, 3 and 1 against 1 and 3.
+- SciPy's documentation of `scipy.stats.contingency.odds_ratio`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.contingency.odds_ratio.html. The
+  conditional estimate and its interval, which the Toolbox calls.

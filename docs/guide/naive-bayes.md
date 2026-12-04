@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: naive_bayes`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -17,7 +17,7 @@ themselves are often too close to 0 and 1.
 
 explore runs it only when the Run file's suite names it (`"add": ["naive_bayes"]`), for a yes/no,
 category or ordered-category Target, beside the always-run models, never in place of one. It reads
-every complete row of the Training part a few thousand rows at a time, so it needs no sample. A
+every complete row of the Training part up to 100,000 rows at a time, so it needs no sample. A
 category Predictor is read as one 0/1 column for each level after the first.
 
 ## What it assumes, and how the Toolbox checks
@@ -44,10 +44,15 @@ its chances with care even where it ranks rows well.
 For a row x, the chance of class c is proportional to the class's share times the product, over
 the design's columns, of the bell-curve density of that column's value within class c (Gaussian
 naive Bayes). Treating the columns as unrelated makes the product easy to learn from running sums,
-which is why it can read a million rows a few thousand rows at a time.
+which is why it can read a million rows a chunk at a time.
 
 ## Sources
 
-- Wikipedia, "Naive Bayes classifier": the model and why its chances are poorly calibrated.
-- scikit-learn's documentation, "Naive Bayes": GaussianNB and its `partial_fit`, which the Toolbox
-  reads the rows through.
+- Wikipedia, "Naive Bayes classifier", en.wikipedia.org/wiki/Naive_Bayes_classifier: lead and
+  "Introduction", the Predictors read as unrelated within a class, an unrealistic assumption,
+  and chances often wildly overconfident; "Discussion", it can still pick the right class;
+  "Gaussian naive Bayes", each column a bell curve within each class.
+- scikit-learn's user guide, "Naive Bayes" (section 1.9),
+  scikit-learn.org/stable/modules/naive_bayes.html: the rule, the class's share times the
+  product of each column's density (1.9.1, GaussianNB); a decent classifier but a bad
+  estimator of chances; and `partial_fit` for rows read a chunk at a time (1.9.6).

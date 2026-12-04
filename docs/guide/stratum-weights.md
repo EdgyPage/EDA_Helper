@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `split.split_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -42,15 +42,13 @@ score on purpose. Read each stratum's own score for that, from its own rows.
 ## Going further
 
 A row's weight is its stratum's share of all kept rows divided by its stratum's share of the
-row's part, so the weighted shares of each part equal the whole data's. This is the weighting of
-stratified sampling (Cochran), the same as post-stratification in a survey: sample some groups
-more heavily so each is measured well, then weight back to estimate the whole.
+row's part, so the weighted shares of each part equal the whole data's, and a part's weighted
+mean is each stratum's mean weighted by its share of the whole. This is the weighting of
+stratified sampling: sample some groups more heavily so each is measured well, then weight each
+by its share of the whole to estimate the whole.
 
 ## Sources
 
-- Cochran, W. G. (1977). Sampling Techniques, 3rd ed. Wiley, chapter 5. Stratified sampling and
-  its weights.
-- Penn State STAT 506, "Stratified Sampling", online.stat.psu.edu/stat506/lesson/6, freely
-  readable: estimating a whole from strata sampled at different rates.
-- Wikipedia, "Stratified sampling", en.wikipedia.org/wiki/Stratified_sampling: strata, their
-  shares, and weighting back to the whole.
+- Wikipedia, "Stratified sampling", en.wikipedia.org/wiki/Stratified_sampling: strata, a larger
+  sampling fraction where a stratum is sparse, and the stratified mean, each stratum's mean
+  weighted by its share of the whole.

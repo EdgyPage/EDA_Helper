@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_tests: mann_whitney`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -37,7 +37,7 @@ plots is it fair to read it as a shift of one group's values against the other's
 The difference in medians first, in the Target's units, with its bootstrap interval; then the
 rank-biserial correlation, from -1 to 1. "Delivery days, weekend less weekday: difference in
 medians 1.0 day (95% CI 0.5 to 1.5); rank-biserial correlation 0.18 (0.11 to 0.25).
-Mann-Whitney's test: U = 412,000, p = 0.0002, n = 1,800." For an ordered Target only the
+Mann-Whitney's test: U = 412,000, p = 9e-10, n = 1,800." For an ordered Target only the
 rank-biserial correlation is given, since the gap between two levels' codes has no units.
 
 ## What it can't tell you
@@ -56,7 +56,10 @@ second level, and its own software checks hold U and p to SciPy's.
 ## Sources
 
 - Wikipedia, "Mann-Whitney U test", en.wikipedia.org/wiki/Mann%E2%80%93Whitney_U_test. The
-  test, U as a count of pairs, its link to the rank-biserial correlation, and that it is a test
-  of medians only when the shapes are alike.
-- SciPy's documentation of `scipy.stats.mannwhitneyu`, docs.scipy.org. Its hypothesis of the
-  same distribution, its exact and approximate p-values.
+  test and its other name, U as a count of pairs with ties counted a half, U over the number
+  of pairs as the chance one group's value is larger, its link to the rank-biserial
+  correlation, and that it is a test of medians only when the shapes and spreads are alike.
+- SciPy's documentation of `scipy.stats.mannwhitneyu`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.mannwhitneyu.html. Its hypothesis
+  of the same distribution, U for the first sample given, and its exact p-value (a group of 8
+  or fewer, no ties) and tie-corrected normal approximation.

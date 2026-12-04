@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_tests: f_two_variances`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -48,6 +48,12 @@ so the Toolbox writes it on SciPy's F distribution.
   Variances, www.itl.nist.gov/div898/handbook/eda/section3/eda359.htm. The statistic, its
   degrees of freedom, and its two-sided test.
 - Wikipedia, "F-test of equality of variances",
-  en.wikipedia.org/wiki/F-test_of_equality_of_variances. That it is sensitive to departures
-  from the normal distribution.
-- SciPy's documentation of `scipy.stats.f`, docs.scipy.org. The distribution the Toolbox reads.
+  en.wikipedia.org/wiki/F-test_of_equality_of_variances. That it is extremely sensitive to
+  departures from the normal distribution.
+- NIST Dataplot Reference Manual, "Ratio of Standard Deviations Confidence Limits",
+  www.itl.nist.gov/div898/software/dataplot/refman1/auxillar/ratio_sd.htm. The interval for the
+  ratio of variances from the F distribution, its square root for the ratio of standard
+  deviations, and its sensitivity to departures from the normal distribution.
+- SciPy's documentation of `scipy.stats.f`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.f.html. The distribution the Toolbox
+  reads.

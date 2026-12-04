@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: uncapped_random_forest`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -14,7 +14,7 @@ or a few, scikit-learn's default.
 
 Never: it is out of the suite. Naming it in the Run file's suite is refused, with what to run
 instead. A tree grown to single rows has about as many leaves as rows, so a hundred of them at a
-million rows hold hundreds of millions of nodes: past 2 GB, the work computer's peak. The
+million rows hold over a hundred million nodes: past 2 GB, the work computer's peak. The
 size-capped random forest, proposed where the data bends, or named in the suite, caps each tree at
 1,000 leaves and 20,000 rows; gradient boosting always runs.
 
@@ -35,10 +35,13 @@ cap's larger leaves smooth.
 
 A tree grown until its leaves hold a few rows has about as many leaves as rows, so a forest's size
 grows with its trees times the rows. Capping the leaves and the rows each tree is grown on fixes
-it: a hundred trees of 1,000 leaves are a few megabytes at any number of rows, at the cost of some
-fine detail that gradient boosting, beside it, picks up.
+it: a hundred trees of 1,000 leaves are about 15 megabytes at any number of rows, at the cost of
+some fine detail that gradient boosting, beside it, picks up.
 
 ## Sources
 
-- Wikipedia, "Random forest": the model and its fully grown trees.
-- scikit-learn's documentation, "Ensembles": a forest's size with its default settings.
+- Wikipedia, "Random forest", en.wikipedia.org/wiki/Random_forest: the model, the mean of many
+  deep trees, each grown on a draw of rows.
+- scikit-learn's user guide, "Ensembles", scikit-learn.org/stable/modules/ensemble.html: with the
+  default settings the trees are grown fully, and a forest's size grows as its trees times its
+  rows (times the log of the rows); `max_leaf_nodes` and the like shrink it.

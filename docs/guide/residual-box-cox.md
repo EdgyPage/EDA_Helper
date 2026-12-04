@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `suite_transforms.residual_box_cox_lambda`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -43,7 +43,8 @@ that (see that entry).
 
 ## Going further
 
-Box and Cox's profile log-likelihood is `-(n / 2) log(RSS(λ) / n) + (λ - 1) Σ log(value)`, where
+Box and Cox's profile log-likelihood is, up to a constant,
+`-(n / 2) log(RSS(λ) / n) + (λ - 1) Σ log(value)`, where
 RSS(λ) is the residual sum of squares of the transformed Target on the model's columns. The
 Toolbox works it out on a grid of λ from -5 to 5, refines the best, and takes every λ within
 1.92 (half the 95% point of chi-squared on 1 degree of freedom) of it as the interval. A test
@@ -52,7 +53,9 @@ square root for one whose square root is.
 
 ## Sources
 
-- Wikipedia, "Power transform", the section "Box–Cox transformation": the likelihood, with the
-  transformed values' fit to a linear model.
-- Box and Cox, "An analysis of transformations" (1964), as the research for this Toolbox read
-  it: the profile likelihood for a regression; read second-hand here.
+- Wikipedia, "Power transform", en.wikipedia.org/wiki/Power_transform, the sections
+  "Definition" and "Box–Cox transformation": the formula; the log-likelihood at its best,
+  -(n / 2)(log(2π σ²) + 1) + n (λ - 1) log of the values' geometric mean, which is the formula
+  above up to a constant, with σ² estimated from the residuals; that maximizing it is minimizing
+  the residual sum of squares of the rescaled transform in a regression; and the interval of
+  every λ within half chi-squared's 95% point of the best.

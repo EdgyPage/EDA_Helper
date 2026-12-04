@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_tests: fisher_exact`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -54,8 +54,15 @@ table on R's help page to R's p-value, 0.7827, within 0.01.
   www.itl.nist.gov/div898/handbook/prc/section3/prc33.htm. Fisher's exact test for small
   samples.
 - Wikipedia, "Fisher's exact test", en.wikipedia.org/wiki/Fisher%27s_exact_test. The test, the
-  hypergeometric chance of a table, and its extension beyond 2 by 2.
-- SciPy's documentation of `scipy.stats.fisher_exact`, docs.scipy.org. The 2-by-2 test the
-  Toolbox calls, and larger tables from version 1.15.
-- R's manual page for `fisher.test`, in the stats package's pages under stat.ethz.ch/R-manual.
-  Simulated p-values, and the job satisfaction example's p-value.
+  hypergeometric chance of a 2-by-2 table, the two-sided p-value as the sum over tables no more
+  likely than the one seen, and its extension beyond 2 by 2, with Monte Carlo estimates.
+- Weisstein, E. W., "Fisher's Exact Test", MathWorld, mathworld.wolfram.com/FishersExactTest.html.
+  The chance of a table of any size with its row and column totals.
+- SciPy's documentation of `scipy.stats.fisher_exact`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.fisher_exact.html. The 2-by-2 test
+  the Toolbox calls.
+- SciPy 1.15.0 Release Notes, docs.scipy.org/doc/scipy/release/1.15.0-notes.html. That
+  `fisher_exact` takes tables other than 2 by 2 from version 1.15.
+- R's manual page for `fisher.test`, on the R project's site at
+  search.r-project.org/R/refmans/stats/html/fisher.test.html. Simulated p-values,
+  conditional on the row and column totals, and the job satisfaction example's p-value, 0.7827.

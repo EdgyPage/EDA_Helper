@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `effect_sizes.epsilon_squared`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -39,14 +39,17 @@ medians.
 ## Going further
 
 `epsilon squared = H / ((n^2 - 1) / (n + 1))`, which is `H / (n - 1)`, with H the Kruskal-Wallis
-statistic (Kelley 1935; Tomczak and Tomczak 2014). With ranks 1 to 3 in one group and 4 to 6 in
-the other, H = 27 / 7 and epsilon squared is 0.77.
+statistic (Tomczak and Tomczak 2014). H is `n - 1` times the ranks' sum of squares between the
+groups over their total sum of squares, so epsilon squared is that share itself. With ranks 1 to
+3 in one group and 4 to 6 in the other, H = 27 / 7 and epsilon squared is 0.77.
 
 ## Sources
 
-- Kelley, T. L. (1935). An unbiased correlation ratio measure. Proceedings of the National
-  Academy of Sciences, 21(9), 554-559. The measure.
-- Tomczak, M., & Tomczak, E. (2014). The need to report effect size estimates revisited. Trends
-  in Sport Sciences, 1(21), 19-25. The form for Kruskal-Wallis.
-- Kruskal, W. H., & Wallis, W. A. (1952). Use of ranks in one-criterion variance analysis.
-  Journal of the American Statistical Association, 47(260), 583-621. The test.
+- Tomczak, M., & Tomczak, E. (2014). The need to report effect size estimates revisited. An
+  overview of some recommended measures of effect size. Trends in Sport Sciences, 1(21), 19-25.
+  Freely readable at tss.awf.poznan.pl/pdf-188960-110189?filename=The-need-to-report-effect.pdf,
+  page 24. Epsilon squared for Kruskal-Wallis, `H / ((n^2 - 1) / (n + 1))`, from 0 to 1.
+- Wikipedia, "Kruskal-Wallis test", en.wikipedia.org/wiki/Kruskal%E2%80%93Wallis_test. The test
+  (Kruskal and Wallis 1952), H as `n - 1` times the ranks' sum of squares between the groups over
+  their total, and that it compares whole distributions, reading as a test of medians only when
+  the groups' shapes and spreads are alike.

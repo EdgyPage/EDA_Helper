@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `intervals.benjamini_hochberg_adjusted`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -23,8 +23,8 @@ Objective's findings. It always runs.
 
 That the tests are independent, or that they rise and fall together (positive dependence). The
 Toolbox doesn't check this; Benjamini and Yekutieli (2001) show the procedure keeps its promise
-under positive dependence, which is the usual case when one Target is screened against many
-Predictors. The Toolbox refuses a p-value outside 0 to 1.
+under positive dependence, though not under every kind of dependence. The Toolbox refuses a
+p-value outside 0 to 1.
 
 ## Its effect size, and how to read it
 
@@ -48,7 +48,13 @@ four under 0.05 where Holm's adjustment keeps three.
 
 - Benjamini, Y., & Hochberg, Y. (1995). Controlling the false discovery rate: a practical and
   powerful approach to multiple testing. Journal of the Royal Statistical Society B, 57(1),
-  289-300. The procedure, and the example the tests hold.
-- Benjamini, Y., & Yekutieli, D. (2001). The control of the false discovery rate in multiple
-  testing under dependency. Annals of Statistics, 29(4), 1165-1188. Positive dependence.
-- statsmodels' `multipletests` with `method="fdr_bh"`, which the Toolbox calls.
+  289-300. Freely readable from the first author's university page at
+  www.math.tau.ac.il/~ybenja/MyPapers/benjamini_hochberg1995.pdf. The procedure (section
+  3.1), and the example of 15 p-values the tests hold (section 3.2: four kept at 0.05, three
+  by Bonferroni's).
+- Wikipedia, "False discovery rate", en.wikipedia.org/wiki/False_discovery_rate. The false
+  discovery rate, the procedure, and its control under positive dependence (Benjamini and
+  Yekutieli 2001) but not under every dependence.
+- statsmodels' documentation of `statsmodels.stats.multitest.multipletests`,
+  www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html. The
+  `method="fdr_bh"` the Toolbox calls.

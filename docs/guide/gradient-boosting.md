@@ -3,15 +3,16 @@
 Level: Beyond
 Kind: Method
 Runs as: `suite_models: gradient_boosting`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
 A model that predicts by adding up many small trees, each fitted to what the trees before it
 still missed. It finds bends, thresholds and Predictors that matter only together, which a
-straight-line model can't, so on business data it often predicts better than they do. It gives
-no coefficients: it predicts, and the explanatory model beside it (OLS, Logit, Poisson, or the
-multinomial or ordered Logit, by the Target's type, each giving coefficients) explains.
+straight-line model can't, so where the data hold such shapes it can predict better than they
+do. It gives no coefficients: it predicts, and the explanatory model beside it (OLS, Logit,
+Poisson, or the multinomial or ordered Logit, by the Target's type, each giving coefficients)
+explains.
 
 ## When the Toolbox runs or proposes it
 
@@ -25,9 +26,9 @@ read as a category.
 
 ## What it assumes, and how the Toolbox checks
 
-Little about the data's shape. It can fit the Training rows too closely; scikit-learn holds out
-a tenth of them to stop adding trees once they stop helping, and the Toolbox judges it only on
-the Validation part, which it never saw.
+Little about the data's shape. It can fit the Training rows too closely; on more than 10,000
+rows scikit-learn holds out a tenth of them to stop adding trees once they stop helping, and the
+Toolbox judges it only on the Validation part, which it never saw.
 
 ## Its effect size, and how to read it
 
@@ -46,11 +47,21 @@ chosen on them; the chosen model is scored once on the Confirmation part for tha
 ## Going further
 
 Each new tree is fitted to the gradient of the loss at the current predictions, and added with a
-small weight (the learning rate). The histogram version bins each Predictor into at most 255
-values first, which keeps memory at about a byte per value.
+small weight (the learning rate, 0.1 by default). The histogram version bins each Predictor into
+at most 255 values first, plus one for missing, so each binned value fits in a byte.
 
 ## Sources
 
-- Wikipedia, "Gradient boosting": the method.
-- scikit-learn's user guide, "Histogram-Based Gradient Boosting": the fit the Toolbox runs, its
-  losses, categories and early stopping.
+- Wikipedia, "Gradient boosting", en.wikipedia.org/wiki/Gradient_boosting: lead and "Algorithm",
+  an ensemble of small trees built in stages, each fitted to the pseudo-residuals (the negative
+  gradient); section "Shrinkage", the learning rate.
+- scikit-learn's user guide, "Histogram-Based Gradient Boosting" (section 1.11.1),
+  scikit-learn.org/stable/modules/ensemble.html#histogram-based-gradient-boosting: the binning,
+  its losses (absolute error, Poisson), native categories, and early stopping by default above
+  10,000 rows.
+- scikit-learn's API reference, "sklearn.ensemble.HistGradientBoostingRegressor",
+  scikit-learn.org/stable/modules/generated/sklearn.ensemble.HistGradientBoostingRegressor.html:
+  `validation_fraction` 0.1, `early_stopping` "auto", `max_bins` at most 255 plus one for
+  missing, and `learning_rate` 0.1.
+- Wikipedia, "Median", en.wikipedia.org/wiki/Median: section "Optimality property", the median
+  is the value the absolute error is smallest around.

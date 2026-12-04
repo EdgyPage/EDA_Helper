@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `collinearity.pruning_proposals`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -24,10 +24,9 @@ it, which the Report cites) records the Decision either way.
 
 It reads the Predictors alone, never a Target. Choosing by the Target ("keep the one that
 predicts better", stepwise selection by p-values) makes noise look like findings unless the
-later tests run on rows the choice never saw; a choice made without the Target avoids that, which
-is one of the conditions for those tests to be valid. The Toolbox never does stepwise selection.
-Your own Decision is yours: if you choose which member to keep by looking at its association
-with the Target, the later tests on it lose that protection.
+later tests run on rows the choice never saw; a choice made without the Target avoids that. The
+Toolbox never does stepwise selection. Your own Decision is yours: if you choose which member to
+keep by looking at its association with the Target, the later tests on it lose that protection.
 
 A group holds Predictors flagged over 5 that overlap with each other: two are in one group when,
 on their own together, they would have VIFs over 5 (a correlation above about 0.89), or when
@@ -46,10 +45,10 @@ that overlap multiplies the variance of each one's estimated effect, are price_u
 price_eur 32.95, list_price 9.09. Proposed: drop price_usd, the highest VIF. That leaves
 price_eur 8.15, list_price 8.14."
 
-Both thresholds come from a rule of thumb (James, Witten, Hastie and Tibshirani, 2021): 10 or
-more is taken as serious, over 5 is flagged. The two left at 8 are still flagged: their
-intervals are wider than alone, but within the rule, and the Proposal leaves them in. When two
-VIFs tie, the Predictor listed first in the Run file goes.
+Both thresholds come from a common rule of thumb: 10 or more is taken as serious, over 5 is
+flagged. The two left at 8 are still flagged: their intervals are wider than alone, but within
+the rule, and the Proposal leaves them in. When two VIFs tie, the Predictor listed first in the
+Run file goes.
 
 ## What it can't tell you
 
@@ -65,11 +64,17 @@ forced, and the full model stays beside the pruned one.
 
 ## Sources
 
-- James, Witten, Hastie and Tibshirani, An Introduction to Statistical Learning, 2nd ed. (2021),
-  freely readable from the authors' site: section 3.3.3 for the VIF and its thresholds of 5 and
-  10, and chapter 6 on choosing Predictors.
-- Wikipedia, "Freedman's paradox": Predictors unrelated to the outcome pass t-tests and the
-  F-test once they are chosen from the same data, which is why the choice here never reads a
-  Target.
-- Wikipedia, "Stepwise regression", its criticism section: why the Toolbox doesn't select that
-  way.
+- Wikipedia, "Variance inflation factor", en.wikipedia.org/wiki/Variance_inflation_factor. The
+  measure and the thresholds of 10 and 5.
+- Wikipedia, "Ordinary least squares", en.wikipedia.org/wiki/Ordinary_least_squares. That least
+  squares is unbiased with any overlap short of an exact one, and that overlap widens the
+  standard errors.
+- Wikipedia, "Freedman's paradox", en.wikipedia.org/wiki/Freedman%27s_paradox. That in choosing
+  a model, Predictors with no relationship to the outcome can pass t-tests and the F-test, which
+  is why the choice here never reads a Target.
+- Wikipedia, "Stepwise regression", en.wikipedia.org/wiki/Stepwise_regression, "Criticism".
+  That tests run on the same data the choice was made on are biased, and that the usual remedy
+  is checking on independent data: why the Toolbox doesn't select that way.
+- Wikipedia, "Multicollinearity", en.wikipedia.org/wiki/Multicollinearity, "Misuse". A view
+  against pruning by VIF, which a reader should weigh: that dropping Predictors for a high VIF
+  lacks a logical basis, and that it makes the later standard errors and p-values post hoc.

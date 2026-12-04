@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `intervals.holm_adjusted`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -42,6 +42,15 @@ of 15 p-values, Holm's adjustment keeps the three smallest under 0.05.
 
 ## Sources
 
-- Holm, S. (1979). A simple sequentially rejective multiple test procedure. Scandinavian Journal
-  of Statistics, 6(2), 65-70. The procedure.
-- statsmodels' `multipletests` with `method="holm"`, which the Toolbox calls.
+- Wikipedia, "Holm-Bonferroni method", en.wikipedia.org/wiki/Holm%E2%80%93Bonferroni_method.
+  Holm's (1979) procedure, its adjusted p-values, its control of the chance of any false alarm
+  with no assumption about how the tests depend, and that it is always at least as powerful as
+  Bonferroni's.
+- Benjamini, Y., & Hochberg, Y. (1995). Controlling the false discovery rate: a practical and
+  powerful approach to multiple testing. Journal of the Royal Statistical Society B, 57(1),
+  289-300. Freely readable from the first author's university page at
+  www.math.tau.ac.il/~ybenja/MyPapers/benjamini_hochberg1995.pdf, section 3.2. The example of 15
+  p-values.
+- statsmodels' documentation of `statsmodels.stats.multitest.multipletests`,
+  www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html. The
+  `method="holm"` the Toolbox calls.

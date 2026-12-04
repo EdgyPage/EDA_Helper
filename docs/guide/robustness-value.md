@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `effects_models.robustness_value_of`, `effects_models.interval_robustness_value_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -31,9 +31,6 @@ table also holds a second one, for the 95% interval to reach zero.
   doesn't adjust for this, and where the standard errors are clustered by day, its Report
   sentence says so.
 
-The formula is not yet checked against its published source, and each Report sentence says so
-until it is.
-
 ## Its effect size, and how to read it
 
 It sits beside its estimate: "Something unmeasured that went equally strongly with both would
@@ -57,14 +54,16 @@ The robustness value is 2 / (1 + √(1 + 4 / f²)), the same as (√(f⁴ + 4f²
 interval, f is first reduced by the critical f, |t*| / √(df − 1), where t* is the t
 distribution's 97.5th percentile on df − 1; a result below zero gives 0, and where f is above
 1 / f* the "extreme" value (f² − f*²) / (1 + f²) is used. Example: t = 4.18 on 783 degrees of
-freedom gives 13.9%, and 7.6% for the interval (Cinelli and Hazlett's Darfur example).
+freedom gives 13.9%, and 7.6% for the interval (the Darfur example of Cinelli and Hazlett,
+2020, as their sensemakr package's vignette prints it).
 
 ## Sources
 
-- Cinelli, C., & Hazlett, C. (2020). Making sense of sensitivity: extending omitted variable
-  bias. Journal of the Royal Statistical Society, Series B, 82(1), 39-67. The robustness value's
-  definition, as the package below restates it.
-- The sensemakr package for R, by Cinelli, Ferwerda and Hazlett: its vignette, freely readable
-  at cran.r-project.org/package=sensemakr, and its source on github.com/carloscinelli/sensemakr.
-  The Darfur example's 13.9% and 7.6%, and the formulas for the interval and the extreme
-  value.
+- The sensemakr package for R, by Cinelli, Ferwerda and Hazlett, which carries out Cinelli and
+  Hazlett's (2020) method: its vignette, freely readable at
+  cran.r-project.org/web/packages/sensemakr/vignettes/sensemakr.html, for what the robustness
+  value means (the share of the residual variation of both the exposure and the Target that
+  something unmeasured would need to explain) and the Darfur example's t of 4.18 on 783
+  degrees of freedom, 13.9% and 7.6%; and its source,
+  github.com/carloscinelli/sensemakr/blob/master/R/sensitivity_stats.R, for the formula in its
+  stable form, the interval's critical f on df - 1, the 0 below it and the extreme value.

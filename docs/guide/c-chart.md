@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_control_charts: c`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -47,7 +47,9 @@ events cluster, not that something out of the ordinary happened in each of those
 
 ## Sources
 
-- NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.3.1, "Counts Control Charts":
-  the limits c-bar plus or minus 3 sqrt(c-bar), no lower limit when it falls below zero, the
-  normal approximation's need for a mean of about 5, and the 25-wafer example the Toolbox's
-  tests reproduce (centre line 16, limits 4 and 28).
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.3.1, "Counts Control Charts",
+  www.itl.nist.gov/div898/handbook/pmc/section3/pmc331.htm: defects arising as a Poisson count,
+  whose mean and variance are both c; the limits c-bar plus or minus 3 sqrt(c-bar); no lower
+  limit when it falls below zero; the normal approximation's need for a mean of at least 5;
+  and the 25-wafer example the Toolbox's tests reproduce (400 defects, centre line 16, limits
+  4 and 28, wafer 24's 31 beyond the upper limit).

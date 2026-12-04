@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: lda`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -41,12 +41,19 @@ gives that. Where its bell-curve picture is far off, its chances are too.
 ## Going further
 
 LDA puts a row in the class whose centre is nearest once distances are measured in the shared
-spread's units (the Mahalanobis distance); with a shared spread, the boundary between two classes
-is where the two distances are equal, a straight line. When its picture holds it needs fewer rows
-than the Logit for the same accuracy; when it doesn't, the Logit, which assumes less, is safer.
+spread's units (the Mahalanobis distance), allowing for how common each class is; with a shared
+spread, the boundary between two classes is a straight line. When its picture holds it is the
+stronger of the two and works on fewer rows than the Logit; when it doesn't, the Logit, which
+assumes less, is safer.
 
 ## Sources
 
-- Wikipedia, "Linear discriminant analysis": the model, its shared spread and straight boundaries.
-- scikit-learn's documentation, "Linear and Quadratic Discriminant Analysis": the fit the Toolbox
-  runs.
+- Wikipedia, "Linear discriminant analysis",
+  en.wikipedia.org/wiki/Linear_discriminant_analysis: sections "LDA for two classes" and
+  "Assumptions", each class a bell curve with one shared spread, giving a straight boundary, and
+  QDA where the spreads differ; section "Comparison to logistic regression", logistic regression
+  assumes less, and LDA is the stronger where its assumptions hold.
+- scikit-learn's user guide, "Linear and Quadratic Discriminant Analysis" (section 1.2),
+  scikit-learn.org/stable/modules/lda_qda.html: section 1.2.2.2, the shared spread's linear
+  boundary and LDA as the nearest class centre in Mahalanobis distance, allowing for each
+  class's share; the fit the Toolbox runs.

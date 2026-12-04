@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_control_charts: xbar_s`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -51,9 +51,14 @@ the chart.
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.2.1, "Shewhart X-bar and R and
-  S Control Charts": the s and X-bar limits in s-bar and c4, and the advice to use standard
-  deviations above about 10 values.
-- Wikipedia, "Unbiased estimation of standard deviation": c4 in closed form,
+  S Control Charts", www.itl.nist.gov/div898/handbook/pmc/section3/pmc321.htm: the s and
+  X-bar limits in s-bar and c4, and the advice to use standard deviations above about 10
+  values.
+- Wikipedia, "Unbiased estimation of standard deviation",
+  en.wikipedia.org/wiki/Unbiased_estimation_of_standard_deviation: c4 in closed form,
   sqrt(2 / (n - 1)) Gamma(n / 2) / Gamma((n - 1) / 2), and the table the Toolbox's computed
   c4 is tested against.
-- NIST/SEMATECH e-Handbook, section 6.3.2: Shewhart's 25 subgroups before limits are trusted.
+- NIST/SEMATECH e-Handbook, section 6.3.2, "What are Variables Control Charts?",
+  www.itl.nist.gov/div898/handbook/pmc/section3/pmc32.htm: c4 for values from a normal
+  distribution (0.9727 for 10 values), and Shewhart's advice of not fewer than 25 subgroups
+  in control before a process is judged in control.

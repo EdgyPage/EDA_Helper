@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `split.split_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -43,14 +43,17 @@ tails give 0. The KS statistic and the energy distance catch those.
 
 With means m1 and m2 and standard deviations s1 and s2, it is (m1 - m2) / √((s1² + s2²) / 2),
 Austin's form for checking that two groups match, the same idea as Cohen's d with a pooled
-spread that gives each part equal weight whatever its size. The 0.1 line is the convention in
-that literature for a difference small enough to ignore.
+spread that gives each part equal weight whatever its size. Some in that literature take a
+difference of 0.1 or more as a meaningful imbalance, though Austin notes there is no clear
+consensus on the line.
 
 ## Sources
 
 - Austin, P. C. (2009). Balance diagnostics for comparing the distribution of baseline
   covariates between treatment groups in propensity-score matched samples. Statistics in
-  Medicine, 28(25), 3083-3107. Freely readable at
-  www.ncbi.nlm.nih.gov/pmc/articles/PMC3472075. The formula, and the 0.1 line.
-- Wikipedia, "Effect size", en.wikipedia.org/wiki/Effect_size: standardized mean differences
-  and Cohen's d.
+  Medicine, 28(25), 3083-3107. Freely readable at pmc.ncbi.nlm.nih.gov/articles/PMC3472075,
+  section 3.2. The formula (equation 1), that unlike a test it isn't swayed by the number of
+  rows, the 0.1 line some researchers use, and that matching means can hide differences in
+  spread.
+- Wikipedia, "Effect size", en.wikipedia.org/wiki/Effect_size, section "Cohen's d". The
+  standardized mean difference with a pooled standard deviation.

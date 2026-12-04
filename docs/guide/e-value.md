@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `effects_models.e_value_of`, `effects_models.interval_e_value_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -33,9 +33,6 @@ equal.
 - That the risk ratio is read on the share of yes. The Toolbox computes it straight from the
   model's standardized shares, so no conversion from an odds ratio is needed.
 
-The formula is not yet checked against its published source, and each Report sentence says so
-until it is.
-
 ## Its effect size, and how to read it
 
 It sits beside its estimate: "Something unmeasured that went equally strongly with both pick
@@ -57,15 +54,16 @@ not how much there is. A large E-value doesn't make the drawn graph right.
 For a risk ratio RR above 1, the E-value is RR + √(RR × (RR − 1)). A ratio below 1 is
 turned over first (1/RR), since a factor that lowers the share is read the same way. For the
 interval, the same formula takes the interval's end nearer 1; where the interval holds 1, the
-E-value is 1. Example: RR = 3.9 gives 3.9 + √(3.9 × 2.9) = 7.26, and an interval's nearer end of
-1.8 gives 3.0 (VanderWeele and Ding's example).
+E-value is 1, since nothing unmeasured is needed to bring it there. Example: RR = 3.9 gives
+3.9 + √(3.9 × 2.9) = 7.26, and an interval's nearer end of 1.8 gives 1.8 + √(1.8 × 0.8) = 3.0.
+The E-value is VanderWeele and Ding's (2017); its authors' later paper, below, restates it.
 
 ## Sources
 
 - Mathur, M. B., Ding, P., Riddell, C. A., & VanderWeele, T. J. (2018). Website and R package
   for computing E-values. Epidemiology, 29(5), e45-e47. Freely readable at
-  pmc.ncbi.nlm.nih.gov/articles/PMC6066405. The formula, a ratio below 1 inverted first, and
-  the interval's end nearer the null.
-- VanderWeele, T. J., & Ding, P. (2017). Sensitivity analysis in observational research:
-  introducing the E-value. Annals of Internal Medicine, 167(4), 268-274. The E-value's
-  definition and its worked example, as the paper above restates them.
+  pmc.ncbi.nlm.nih.gov/articles/PMC6066405. The E-value's definition (the least risk ratio
+  something unmeasured would need with both the exposure and the outcome, beyond the measured
+  columns, to explain the estimate away), its formula, a ratio below 1 inverted first, the
+  E-value of the interval's limit nearer the null, and that two strengths, one with each side,
+  together set how much bias there could be.

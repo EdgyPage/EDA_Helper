@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_control_charts: i_mr`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -48,8 +48,13 @@ nothing changed; the optional run rules look for smaller, longer shifts.
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.2.2, "Individuals Control
-  Charts": the limits, mean plus or minus 3 times the mean moving range over 1.128, and the
-  flow-rate example the Toolbox's tests reproduce (centre line 50.81, limits 45.82 and 55.80).
-- NIST/SEMATECH e-Handbook, section 6.3.2.1: D4 = 3.267 for two values, the moving range
-  chart's upper limit.
-- NIST/SEMATECH e-Handbook, section 6.3.2: Shewhart's 25 subgroups before limits are trusted.
+  Charts", www.itl.nist.gov/div898/handbook/pmc/section3/pmc322.htm: the moving range of two
+  values in a row; the limits, mean plus or minus 3 times the mean moving range over 1.128, the
+  d2 for two values; and the 10-batch flow-rate example the Toolbox's tests reproduce (centre
+  line 50.81, mean moving range 1.8778, limits 45.82 and 55.80, no point outside).
+- NIST/SEMATECH e-Handbook, section 6.3.2.1, "Shewhart X-bar and R and S Control Charts",
+  www.itl.nist.gov/div898/handbook/pmc/section3/pmc321.htm: a range chart's upper limit D4
+  times the mean range, with D4 = 3.267 for two values, which the moving range chart uses.
+- NIST/SEMATECH e-Handbook, section 6.3.2, "What are Variables Control Charts?",
+  www.itl.nist.gov/div898/handbook/pmc/section3/pmc32.htm: Shewhart's advice of not fewer than
+  25 subgroups in control before a process is judged in control.

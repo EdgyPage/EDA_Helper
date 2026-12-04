@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `effect_sizes.median_difference`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -34,5 +34,9 @@ a week. The Report shows each group's spread beside it.
 
 ## Sources
 
-- Efron, B., & Tibshirani, R. J. (1993). An Introduction to the Bootstrap. Chapman and Hall, ch.
-  13. The percentile interval.
+- Wikipedia, "Bootstrapping (statistics)",
+  en.wikipedia.org/wiki/Bootstrapping_(statistics). The bootstrap, for a measure with no
+  analytic form for its spread, and the percentile interval.
+- Helwig, N. E. (2017). Bootstrap Confidence Intervals. Course notes, University of Minnesota,
+  users.stat.umn.edu/~helwig/notes/bootci-Notes.pdf. The percentile interval, from the
+  resampled measures' percentiles.

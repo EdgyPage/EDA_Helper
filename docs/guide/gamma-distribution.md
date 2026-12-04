@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `suite_distributions: gamma`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -49,7 +49,7 @@ mainly in the far right tail, where the data is thinnest.
 
 The density is `f(x) = x^(k-1) e^(-x/θ) / (Γ(k) θ^k)` for x above zero, with shape k and scale
 θ. Its mean is k × θ and its variance k × θ². The most likely k has no closed form; SciPy finds
-it by solving one equation, and θ then follows as the mean over k. A gamma with k = 1 is the
+it numerically, and θ then follows as the mean over k. A gamma with k = 1 is the
 exponential, so a column drawn from an exponential often fits a gamma almost as well, and AIC's
 penalty for the extra parameter decides between them. In SciPy the fit is
 `scipy.stats.gamma(a=k, scale=θ)`.
@@ -58,9 +58,13 @@ penalty for the extra parameter decides between them. In SciPy the fit is
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.6.6.11 Gamma Distribution,
   www.itl.nist.gov/div898/handbook/eda/section3/eda366b.htm. The distribution and its
-  maximum likelihood estimates.
+  maximum likelihood equations, solved numerically, with the scale the mean over the shape.
 - Wikipedia, "Gamma distribution", en.wikipedia.org/wiki/Gamma_distribution. The density, mean
-  and variance in the shape and scale form.
+  and variance in the shape and scale form, the shape's estimate having no closed form, and
+  the exponential as the gamma with shape 1.
 - SciPy, `scipy.stats.gamma`,
   docs.scipy.org/doc/scipy/reference/generated/scipy.stats.gamma.html. The parameters as SciPy
-  names them, and its fit with the start fixed at zero.
+  names them: the shape `a` and the `scale`.
+- SciPy, `scipy.stats.rv_continuous.fit`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.rv_continuous.fit.html. The fit by
+  maximum likelihood, with the start fixed at zero (`floc`).

@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `graph_data.partial_correlation`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -116,13 +116,15 @@ columns were truly unrelated.
   largest correlation between mixes of two sets of columns.
 - Harris, N., & Drton, M. (2013). PC algorithm for nonparanormal graphical models. Journal of
   Machine Learning Research, 14, 3365-3383. Freely readable at
-  jmlr.org/papers/v14/harris13a.html. Rank-based correlations in the search.
+  jmlr.org/papers/v14/harris13a.html. That the PC algorithm's consistency carries over to
+  Gaussian copula (nonparanormal) data when the correlations are rank-based.
 - Kalisch, M., & Bühlmann, P. (2007). Estimating high-dimensional directed acyclic graphs with
   the PC-algorithm. Journal of Machine Learning Research, 8, 613-636. Freely readable at
   jmlr.org/papers/v8/kalisch07a.html. Why a fixed threshold on the strength, not a
-  p-value, at this many rows (their assumption that every real partial correlation stays above
-  a floor).
+  p-value, at this many rows: their assumption (A4) that every partial correlation that isn't
+  zero stays above a floor.
 - Wikipedia, "Marchenko–Pastur distribution"
   (en.wikipedia.org/wiki/Marchenko%E2%80%93Pastur_distribution): the edge of a random
-  matrix's singular values, behind the noise-floor approximation, which was made for the
-  Toolbox and isn't from a source; hence "Source checked: no".
+  matrix's eigenvalues, σ²(1 + √(m / n))², from which the noise floor's form was borrowed. The
+  floor itself is an approximation made for the Toolbox, as said above, not a source's
+  result.

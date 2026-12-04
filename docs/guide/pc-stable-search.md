@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `graph_data.graph_search`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -58,22 +58,22 @@ kept: "Ship → Deliver is not supported by the data: strength 0.006 (95% interv
 ## What it can't tell you
 
 - **Not which one affects the other.** A link from an earlier Node to a later one means the
-  earlier may affect the later, or something unmeasured affects both. Something unmeasured
-  affecting both is common in business data.
+  earlier may affect the later, or something unmeasured affects both, and the data can't
+  rule the second out.
 - **Not "no relationship".** A removed link was below the threshold given one set, by this
   test; a real but weak relationship is missed by design.
 - **Not the last word on a kept link.** A link is kept only for the sets tried: a set the search
   doesn't try (more than 4 columns, or one holding a later Node's columns) might still remove
   it. Where the search stopped early, kept links weren't tried against larger sets at all.
-- **No guarantee from the row count.** No amount of data guarantees a search finds the true
-  graph.
+- **No guarantee from the row count.** No finite amount of data can be guaranteed to bring
+  the search near its large-sample promise (Robins and others, 2003).
 - **Not an honest interval for effects found under it.** Effects estimated on the same rows
   that chose the graph look more precise than they are, so effects under an accepted searched
   graph read only the Confirmation part.
 
 ## Going further
 
-The PC algorithm (named for its authors, Peter Spirtes and Clark Glymour) learns which pairs are
+The PC algorithm (Spirtes, Glymour and Scheines) learns which pairs are
 linked by removing a link as soon as some set of the pair's other neighbours makes them
 independent. Its order-independent version, PC-stable, fixes each round's neighbours before
 the round starts. Tiers add what the time order knows: if two columns are unlinked and the
@@ -91,17 +91,22 @@ direction.
 
 - Colombo, D., & Maathuis, M. H. (2014). Order-independent constraint-based causal structure
   learning. Journal of Machine Learning Research, 15, 3921-3962. Freely readable at
-  jmlr.org/papers/v15/colombo14a.html. PC-stable.
+  jmlr.org/papers/v15/colombo14a.html and arxiv.org/abs/1211.3295. PC-stable: each round's
+  neighbour sets stored before the round, so a link removed in it doesn't change which tests
+  the other pairs get, and the result doesn't depend on the order of the columns (section 4.1,
+  Theorem 3).
 - Kalisch, M., & Bühlmann, P. (2007). Estimating high-dimensional directed acyclic graphs with
   the PC-algorithm. Journal of Machine Learning Research, 8, 613-636. Freely readable at
-  jmlr.org/papers/v8/kalisch07a.html. The PC algorithm's skeleton step, its cost, and
-  the floor its results assume every real partial correlation stays above.
+  jmlr.org/papers/v8/kalisch07a.html. The PC algorithm's skeleton step, its cost (section
+  4.5), and the floor its results assume every partial correlation that isn't zero stays
+  above (assumption A4).
 - Andrews, B., Spirtes, P., & Cooper, G. F. (2020). On the completeness of causal discovery in
   the presence of latent confounding with tiered background knowledge. AISTATS, PMLR 108,
   4002-4011. Freely readable at proceedings.mlr.press/v108/andrews20a.html. Tiers as
-  background knowledge.
-- Wikipedia, "Causal graph" (en.wikipedia.org/wiki/Causal_graph): what a causal graph
-  claims, and why graphs that imply the same independences can't be told apart from data.
+  background knowledge a search can use.
+- Wikipedia, "Bayesian network" (en.wikipedia.org/wiki/Bayesian_network): graphs that imply
+  the same independences (a chain and a fork) can't be told apart from data.
 - Robins, J. M., Scheines, R., Spirtes, P., & Wasserman, L. (2003). Uniform consistency in
-  causal inference. Biometrika, 90(3), 491-515. No sample size guarantees the result; read
-  second-hand, hence "Source checked: no".
+  causal inference. Biometrika, 90(3), 491-515. Its abstract freely readable at
+  www.stat.cmu.edu/tr/tr725/tr725.html: such searches are consistent only pointwise, so no
+  finite sample size can be guaranteed to come near their large-sample results.

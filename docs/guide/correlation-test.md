@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_tests: correlation`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -49,11 +49,23 @@ spread grows with the Predictor. The Toolbox's own software checks hold r and p 
 ## Sources
 
 - Wikipedia, "Pearson correlation coefficient",
-  en.wikipedia.org/wiki/Pearson_correlation_coefficient. The test of r and its t statistic.
-- NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.3.26 Scatter Plot and 4.4.4 How can I
-  tell if a model fits my data?, www.itl.nist.gov/div898/handbook/pmd/section4/pmd44.htm. Why
-  the plot comes before the number.
+  en.wikipedia.org/wiki/Pearson_correlation_coefficient. The test of r, its t statistic on
+  n - 2 degrees of freedom, and Fisher's z interval.
+- Wikipedia, "Student's t-test", section "Slope of a regression line",
+  en.wikipedia.org/wiki/Student%27s_t-test. The slope's t-test, and that r gives the same t.
+- NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.3.26 Scatter Plot,
+  www.itl.nist.gov/div898/handbook/eda/section3/scatterp.htm, and 4.4.4 How can I tell if a
+  model fits my data?, www.itl.nist.gov/div898/handbook/pmd/section4/pmd44.htm. What the plot
+  shows (a straight or bending pattern, a spread that changes), and why the plot comes before
+  the number.
 - Wikipedia, "Heteroskedasticity-consistent standard errors",
-  en.wikipedia.org/wiki/Heteroskedasticity-consistent_standard_errors. HC3.
-- SciPy's documentation of `scipy.stats.pearsonr`, docs.scipy.org. The function the Toolbox
-  calls.
+  en.wikipedia.org/wiki/Heteroskedasticity-consistent_standard_errors. Standard errors for
+  errors of differing variances, as a sandwich of matrices, and HC3 among them.
+- SciPy's documentation of `scipy.stats.pearsonr`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.pearsonr.html. The function the
+  Toolbox calls.
+- Qing, C., & Valliant, R. (2024). Extending Cochran's Sample Size Rule to Stratified Simple
+  Random Sampling. Slides, Federal Committee on Statistical Methodology conference,
+  www.statspolicy.gov/assets/fcsm/files/docs/2024-conference-docs/H/H1.2_Qing.pdf, slide 5.
+  Cochran's rule (Cochran 1977, p. 42), more than 25 times the squared skew in rows, so that a
+  nominal 95% interval for a mean covers at least 94 times in 100.

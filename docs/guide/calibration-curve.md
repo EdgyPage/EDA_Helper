@@ -3,15 +3,15 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models.calibration_curve_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
 A check of whether a model's chances can be read as they stand. The Validation rows are sorted
-by the chance of a yes the model gave them and cut into 10 bins of equal rows. In each bin, the
-mean chance the model gave is set beside the share of rows that were yes. A model whose chances
-mean what they say has the two close in every bin: of the rows given about 30%, about 30% were
-yes.
+by the chance of a yes the model gave them and cut into 10 bins of about equal rows. In each
+bin, the mean chance the model gave is set beside the share of rows that were yes. A model whose
+chances mean what they say has the two close in every bin: of the rows given about 30%, about
+30% were yes.
 
 ## When the Toolbox runs or proposes it
 
@@ -22,7 +22,9 @@ calibration measure.
 ## What it assumes, and how the Toolbox checks
 
 Enough rows in each bin for its share to settle: with a few hundred Validation rows, each bin's
-share moves by several points by chance alone. The Report shows each bin's rows.
+share moves by several points by chance alone. The Report's chart shows each bin's rows and its
+share's 95% Wilson score interval, which treats the rows as independent, so it may be narrower
+than an interval resampling whole Units.
 
 ## Its effect size, and how to read it
 
@@ -41,6 +43,17 @@ the Segment measures, is the overall share of yes less the mean chance.
 
 ## Sources
 
-- Wikipedia, "Calibration (statistics)": calibration of probability forecasts.
-- scikit-learn's user guide, "Probability calibration": calibration curves with equal-count
-  bins.
+- Wikipedia, "Calibration (statistics)", en.wikipedia.org/wiki/Calibration_(statistics): lead
+  and section "In probability prediction and forecasting", a forecaster is well calibrated when
+  of the events given 30%, about 30% happen; and section "In classification", a classifier can
+  separate the classes well and still be poorly calibrated.
+- scikit-learn's user guide, "Probability calibration" (section 1.16.1, "Calibration curves"),
+  scikit-learn.org/stable/modules/calibration.html: calibration curves, also called reliability
+  diagrams, plot each bin's fraction of positives against its mean predicted chance.
+- scikit-learn's API reference, "sklearn.calibration.calibration_curve",
+  scikit-learn.org/stable/modules/generated/sklearn.calibration.calibration_curve.html: its
+  `quantile` strategy, bins with the same number of rows.
+- Wikipedia, "Binomial proportion confidence interval",
+  en.wikipedia.org/wiki/Binomial_proportion_confidence_interval: section "Wilson score
+  interval", closer to its stated coverage than the normal-approximation interval, and usable
+  with small samples and shares near 0 or 1.

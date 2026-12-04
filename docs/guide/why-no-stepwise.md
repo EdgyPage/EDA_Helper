@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Idea
 Runs as: an Idea
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -11,8 +11,8 @@ Stepwise selection fits a model, drops (or adds) the Predictor with the weakest 
 p-value, and repeats until every Predictor left passes a threshold. It is quick, and the final
 model's p-values and intervals look clean. They are not honest: the same data picked the
 Predictors and then tested them, so each p-value left is too small, each interval too narrow,
-and each kept coefficient further from zero than it should be. Run on a fresh sample, stepwise
-often keeps a different set. The Toolbox never runs it.
+and each kept coefficient biased. Run on fresh data, the model it picked often fits much worse
+than it did on the data that picked it. The Toolbox never runs it.
 
 ## When the Toolbox runs or proposes it
 
@@ -56,10 +56,15 @@ leaves them out of explanation and keeps held-out scores for prediction.
 ## Sources
 
 - Wikipedia, "Stepwise regression", en.wikipedia.org/wiki/Stepwise_regression: the method, and
-  its criticisms: biased coefficients, too-narrow intervals, too-small p-values.
-- Smith, G. (2018). Step away from stepwise. Journal of Big Data, 5, 32. Freely readable at
-  journalofbigdata.springeropen.com/articles/10.1186/s40537-018-0143-6. Stepwise selection
+  its criticisms: tests biased since they are based on the same data, a fit that looks better
+  than it is, and a fit much better in the sample than on new data.
+- Harrell, F. E., Regression Modeling Strategies, course notes, section 4.3 Variable Selection,
+  freely readable on the author's site at hbiostat.org/rmsc/multivar.html: after stepwise
+  selection the coefficients and R-squared are biased, standard errors and p-values too small,
+  and the intervals no longer mean what they say.
+- Smith, G. (2018). Step away from stepwise. Journal of Big Data, 5, 32. Freely readable from
+  the author's college at scholarship.claremont.edu/pomona_fac_econ/13. Stepwise selection
   keeps chance relationships, more so with many candidate Predictors.
-- James, Witten, Hastie and Tibshirani, An Introduction to Statistical Learning, 2nd ed.
-  (2021), sections 5.1 and 6.1, freely readable from the authors' site, statlearning.com:
-  stepwise selection, and why a model chosen on the data is judged on data held out.
+- Wikipedia, "Training, validation, and test data sets",
+  en.wikipedia.org/wiki/Training,_validation,_and_test_data_sets: a model is tuned on a
+  validation set and judged once on held-out data that played no part in choosing it.

@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_tests.two_way_anova`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -49,10 +49,13 @@ df and p to statsmodels' `anova_lm(..., typ=2)`.
 
 ## Sources
 
-- statsmodels' documentation of `statsmodels.stats.anova.anova_lm`, www.statsmodels.org. Types
-  I, II and III, and Type III's dependence on the coding.
-- NIST/SEMATECH e-Handbook of Statistical Methods, 7.4.3 Are the means equal? (two-way),
-  www.itl.nist.gov/div898/handbook/prc/section4/prc43.htm. Main effects and the interaction.
+- statsmodels' documentation of `statsmodels.stats.anova.anova_lm`,
+  www.statsmodels.org/stable/generated/statsmodels.stats.anova.anova_lm.html. Types I, II and
+  III: Type I's dependence on the terms' order in unbalanced data, Type II for when the
+  interaction is absent or not of first interest, and Type III's dependence on the coding.
+- NIST/SEMATECH e-Handbook of Statistical Methods, 7.4.3 Are the means equal?,
+  www.itl.nist.gov/div898/handbook/prc/section4/prc43.htm. The two-way ANOVA's questions: each
+  factor's means, and their interaction.
 - Wikipedia, "Two-way analysis of variance",
-  en.wikipedia.org/wiki/Two-way_analysis_of_variance. Unbalanced designs and the types of sums
-  of squares.
+  en.wikipedia.org/wiki/Two-way_analysis_of_variance. Unbalanced designs, the types of sums of
+  squares, and the interaction.

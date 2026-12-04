@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_tests: chi_square`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -44,12 +44,18 @@ Which cells differ most (read the table), or why the columns go together.
 
 ## Sources
 
-- NIST/SEMATECH e-Handbook of Statistical Methods, 7.4.5 How can we test whether two
-  classifications are independent?, www.itl.nist.gov/div898/handbook/prc/section4/prc45.htm.
-  The test of independence and its degrees of freedom.
-- SciPy's documentation of `scipy.stats.chi2_contingency`, docs.scipy.org. The function the
-  Toolbox calls, Yates' correction, and the expected count of 5.
+- NIST/SEMATECH e-Handbook of Statistical Methods, 7.4.5 How can we compare the results of
+  classifying according to several categories?,
+  www.itl.nist.gov/div898/handbook/prc/section4/prc45.htm. The test of independence, its
+  expected counts and its degrees of freedom.
+- SciPy's documentation of `scipy.stats.chi2_contingency`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.chi2_contingency.html. The function
+  the Toolbox calls, Yates' correction, and the often quoted guideline of 5 in each cell.
 - Wikipedia, "Pearson's chi-squared test",
-  en.wikipedia.org/wiki/Pearson%27s_chi-squared_test. The statistic.
+  en.wikipedia.org/wiki/Pearson%27s_chi-squared_test. The statistic, the rule of 5 or more in
+  each cell, and the 2-by-2 test's match with the z-test of two proportions.
+- statsmodels' documentation of `statsmodels.stats.proportion.confint_proportions_2indep`,
+  www.statsmodels.org/stable/generated/statsmodels.stats.proportion.confint_proportions_2indep.html.
+  Newcombe's interval for the gap between two shares, which the Toolbox calls.
 - Wikipedia, "Bonferroni correction", en.wikipedia.org/wiki/Bonferroni_correction. Widening an
   interval for every pair it could have been picked from.

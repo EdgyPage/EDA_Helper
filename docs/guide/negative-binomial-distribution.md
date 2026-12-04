@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `suite_distributions: negative_binomial`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -59,7 +59,11 @@ value (see that entry).
 
 - Wikipedia, "Negative binomial distribution",
   en.wikipedia.org/wiki/Negative_binomial_distribution. The failures-before-successes form, its
-  mean and variance, and its use for counts more spread out than a Poisson's.
+  mean and variance (μ + μ² / size), its use for counts more spread out than a Poisson's, the
+  Poisson as its limit as the size grows, the most likely p for a known size, and a most
+  likely size that exists only when the counts' variance is above their mean and has no closed
+  form.
 - SciPy, `scipy.stats.nbinom`,
   docs.scipy.org/doc/scipy/reference/generated/scipy.stats.nbinom.html. The parameters as SciPy
-  names them.
+  names them, `n` successes and the probability `p`, the count of failures, and p = n / (n +
+  mean).

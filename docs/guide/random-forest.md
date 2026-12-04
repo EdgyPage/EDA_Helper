@@ -3,17 +3,17 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: random_forest`, `suite_models.bend_check_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
 A hundred decision trees, each grown on its own random draw of rows (and, for a Target of classes,
 offered a random few Predictors at each split); the forest's prediction is the trees' mean, or
-their share of votes for each class. Like gradient boosting it follows bends and pairs of
-Predictors working together without being told, but it is built another way: trees grown side by
-side, not one correcting the last. Here each tree is capped at 1,000 leaves and grown on its own
-draw of 20,000 of the sample's rows, so its memory is the same at a million rows as at ten
-thousand.
+for classes the mean of the trees' chances of each class. Like gradient boosting it follows
+bends and pairs of Predictors working together without being told, but it is built another way:
+trees grown side by side, not one correcting the last. Here each tree is capped at 1,000 leaves
+and grown on its own draw of 20,000 of the sample's rows, so its memory is the same at a million
+rows as at ten thousand.
 
 ## When the Toolbox runs or proposes it
 
@@ -48,12 +48,21 @@ Whether its shape holds on new data: only the Confirmation part, opened once, sa
 
 Each tree is grown on a draw with replacement of 20,000 rows, splitting at each step on the best
 Predictor offered (every one for a number Target; for classes, a random few, as many as the square
-root of their count: scikit-learn's defaults), until it has 1,000 leaves. Taking the mean of many
-trees that differ cancels much of each tree's own noise. An uncapped forest grows each tree until
-its leaves hold a few rows, and is out of the suite (see that entry).
+root of their count: scikit-learn's defaults), best split first, until it has 1,000 leaves or
+no split is left. Taking the mean of many trees that differ cancels much of each tree's own
+noise. An uncapped forest grows each tree until its leaves hold a few rows, and is out of the
+suite (see that entry).
 
 ## Sources
 
-- Wikipedia, "Random forest": bagging, random subsets of Predictors, and the mean of the trees.
-- scikit-learn's documentation, "RandomForestRegressor" and "RandomForestClassifier": the settings
-  the cap uses, `max_leaf_nodes` and `max_samples`.
+- Wikipedia, "Random forest", en.wikipedia.org/wiki/Random_forest: bagging (each tree on a draw
+  of rows with replacement), random subsets of Predictors at each split, and the mean of the trees
+  lowering the spread of the prediction.
+- scikit-learn's documentation, "RandomForestRegressor",
+  scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestRegressor.html: every
+  Predictor offered at each split by default, the trees' mean, and the settings the cap uses,
+  `max_leaf_nodes` (grown best split first) and `max_samples`.
+- scikit-learn's documentation, "RandomForestClassifier",
+  scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestClassifier.html: the
+  square root of the Predictors' count offered at each split by default, and the chances as the
+  mean of the trees' chances.

@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: logit`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -16,8 +16,8 @@ unit of its Predictor, the others held fixed.
 
 explore always fits it for a yes/no Target, on the full and the pruned lists of Predictors (the
 pruned list is what is left once the collinearity step has dropped Predictors that repeat each
-other; see the entry on VIF pruning). It reads every complete row of the Training part a few
-thousand at a time, and is scored on the Validation part by AUC and calibration, with a
+other; see the entry on VIF pruning). It reads every complete row of the Training part a chunk
+of rows at a time, and is scored on the Validation part by AUC and calibration, with a
 calibration curve.
 
 ## What it assumes, and how the Toolbox checks
@@ -30,10 +30,10 @@ calibration curve.
   fit for the same reason (see the entry on pooled rare levels).
 - Rows independent of each other; the scores' intervals resample whole Units.
 
-Its standard errors are HC0's, the sandwich form, which stay close to right in large samples
-even when the rows spread more or less than the model expects, as when rows of one site move
-together. OLS uses HC3, a small-sample refinement made for least squares; for Logit and Poisson
-the libraries give HC0.
+Its standard errors are HC0's, the sandwich form, which don't lean on the model's own formula
+for each row's spread. They assume independent rows, so they don't fix rows that move together,
+as rows of one site may; and they don't rescue a model whose shape is wrong. OLS uses HC3, a
+small-sample refinement made for least squares; for Logit and Poisson the libraries give HC0.
 
 ## Its effect size, and how to read it
 
@@ -55,5 +55,13 @@ reweighted least squares, one pass over the rows per iteration.
 
 ## Sources
 
-- Wikipedia, "Logistic regression": the model, odds ratios and maximum likelihood.
-- Wikipedia, "Separation (statistics)": why a Predictor that sorts yes from no stops the fit.
+- Wikipedia, "Logistic regression", en.wikipedia.org/wiki/Logistic_regression: sections 3.5 and
+  3.6, the model on the log of the odds and exp(coefficient) as the odds' multiple for one more
+  unit; section 6, maximum likelihood by iteratively reweighted least squares.
+- Wikipedia, "Separation (statistics)", en.wikipedia.org/wiki/Separation_(statistics): sections
+  "The phenomenon" and "The problem", a Predictor that sorts yes from no sends the estimates off
+  to infinity, with huge standard errors.
+- Wikipedia, "Heteroskedasticity-consistent standard errors",
+  en.wikipedia.org/wiki/Heteroskedasticity-consistent_standard_errors: sections "Problem" and
+  "Solution", the sandwich for independent rows, clustered standard errors as a separate
+  extension, and that a robust covariance doesn't redeem a wrong logit model.

@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `collinearity.vif_table`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -48,7 +48,15 @@ pseudo-inverse, which leaves the exact dependency out.
 
 ## Sources
 
-- The R package car's reference manual, its `vif` topic (on CRAN and RDocumentation, freely
-  readable): generalized VIFs (Fox and Monette, 1992) for terms of more than one df, and
-  GVIF^(1/(2 df)) as the column comparable across terms.
+- R's car manual page for `vif`, search.r-project.org/CRAN/refmans/car/html/vif.html.
+  Generalized VIFs (Fox and Monette 1992) for terms of more than one df, read as the inflation in
+  size of the confidence region for the term's coefficients, and GVIF^(1/(2 df)) to adjust for
+  the number of coefficients in the term.
+- The car package's source, R/vif.R, as CRAN's read-only mirror on GitHub holds it,
+  raw.githubusercontent.com/cran/car/master/R/vif.R. The GVIF computed as
+  `det(R[subs, subs]) det(R[-subs, -subs]) / det(R)`, from the correlations of the coefficients,
+  which gives the same number as the formula below from the Predictors' correlations.
+- R's glmtoolbox manual page for `gvif.lm`,
+  search.r-project.org/CRAN/refmans/glmtoolbox/html/gvif.lm.html. That the GVIF of a term of
+  one df is the VIF.
 - The Statistics guide's VIF entry, for the thresholds and their source.

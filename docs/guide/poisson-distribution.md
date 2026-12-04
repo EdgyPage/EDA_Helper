@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_distributions: poisson`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -59,9 +59,12 @@ entry). In SciPy the fit is `scipy.stats.poisson(mu=μ)`.
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.6.6.19 Poisson Distribution,
   www.itl.nist.gov/div898/handbook/eda/section3/eda366j.htm. The distribution and its
-  maximum likelihood estimate.
+  maximum likelihood estimate, the sample mean.
 - Wikipedia, "Poisson distribution", en.wikipedia.org/wiki/Poisson_distribution. The chance of
-  each count, and the variance equal to the mean.
+  each count, events at a constant rate and independent, and the variance equal to the mean.
+- Wikipedia, "Negative binomial distribution",
+  en.wikipedia.org/wiki/Negative_binomial_distribution. The Poisson as the negative binomial's
+  limit as its size grows.
 - SciPy, `scipy.stats.poisson`,
   docs.scipy.org/doc/scipy/reference/generated/scipy.stats.poisson.html. The parameter as SciPy
-  names it.
+  names it, `mu`.

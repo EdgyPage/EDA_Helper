@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_control_charts: np`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -41,7 +41,11 @@ of the counts beyond what the limits allow.
 
 ## Sources
 
-- NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.3.2: the binomial count's mean
-  np and variance np(1 - p), from which the np chart's limits follow.
-- Wikipedia, "np-chart": the limits n p-bar plus or minus 3 sqrt(n p-bar (1 - p-bar)), and the
-  need for subgroups of one size.
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.3.2, "Proportions Control
+  Charts", www.itl.nist.gov/div898/handbook/pmc/section3/pmc332.htm: the binomial count's mean
+  np and variance np(1 - p), from which the np chart's limits follow, and the 30-wafer data
+  (50 chips a wafer) whose numbers the example above borrows: worked out from them, p-bar is
+  0.2313, the centre line 11.6 and the upper limit 20.5, and wafer 23's 24 of 50 lies beyond it.
+- Wikipedia, "np-chart", en.wikipedia.org/wiki/Np-chart: the limits n p-bar plus or minus
+  3 sqrt(n p-bar (1 - p-bar)), the binomial behind them, and the need for subgroups of one
+  size.

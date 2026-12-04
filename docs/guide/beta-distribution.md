@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `suite_distributions: beta`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -54,9 +54,11 @@ solves for them with the curve held between 0 and 1. In SciPy the fit is
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.6.6.17 Beta Distribution,
-  www.itl.nist.gov/div898/handbook/eda/section3/eda366h.htm. The distribution and its
-  maximum likelihood estimates.
+  www.itl.nist.gov/div898/handbook/eda/section3/eda366h.htm. The density, the mean
+  p / (p + q), and the maximum likelihood equations, which have no closed form.
 - Wikipedia, "Beta distribution", en.wikipedia.org/wiki/Beta_distribution. The shapes a and b
-  take, and the mean.
+  give (a U when both are below 1, leaning towards 1 when a is above b), the variance that
+  narrows as both grow, and the mean.
 - SciPy, `scipy.stats.beta`, docs.scipy.org/doc/scipy/reference/generated/scipy.stats.beta.html.
-  The parameters as SciPy names them, and its fit with the curve fixed between 0 and 1.
+  The parameters as SciPy names them, and its maximum likelihood fit with the curve fixed
+  between 0 and 1 (`floc` and `fscale`).

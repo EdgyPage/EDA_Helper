@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_distributions: normal`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -57,9 +57,10 @@ plot, which a Green Belt knows, is this fit's Q-Q plot.
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.6.6.1 Normal Distribution,
-  www.itl.nist.gov/div898/handbook/eda/section3/eda3661.htm. The distribution and its
-  maximum likelihood estimates.
-- Wikipedia, "Normal distribution", en.wikipedia.org/wiki/Normal_distribution. The density and
-  its parameters.
+  www.itl.nist.gov/div898/handbook/eda/section3/eda3661.htm. The density, and its location
+  and scale estimated by the sample mean and standard deviation.
+- Wikipedia, "Normal distribution", en.wikipedia.org/wiki/Normal_distribution. The density,
+  its parameters, and their maximum likelihood estimates: the mean, and the variance dividing
+  by n rather than n - 1.
 - SciPy, `scipy.stats.norm`, docs.scipy.org/doc/scipy/reference/generated/scipy.stats.norm.html.
-  The parameters as SciPy names them.
+  The parameters as SciPy names them: `loc` the mean, `scale` the standard deviation.

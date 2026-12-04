@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `associations.pearson`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -39,8 +39,15 @@ an r near 1.
 
 ## Sources
 
-- Wikipedia, "Pearson correlation coefficient": the measure, and its interval by Fisher's
-  transformation.
-- Wikipedia, "Fisher transformation": the interval, `tanh(atanh(r) ± 1.96 / sqrt(n - 3))`.
-- SciPy's documentation of `scipy.stats.pearsonr`, which the Toolbox calls for r and its
-  interval.
+- Wikipedia, "Pearson correlation coefficient",
+  en.wikipedia.org/wiki/Pearson_correlation_coefficient. The measure and its range, r squared as
+  the share a straight line accounts for, that outliers can mislead it, that it sees only a
+  straight-line pattern and says nothing of the slope, and its interval by Fisher's
+  transformation with a standard error of `1 / sqrt(n - 3)`.
+- Wikipedia, "Fisher transformation", en.wikipedia.org/wiki/Fisher_transformation. `atanh(r)`,
+  close to normal with a standard deviation of `1 / sqrt(n - 3)` when the two columns are
+  bivariate normal, which gives the interval `tanh(atanh(r) ± 1.96 / sqrt(n - 3))`.
+- SciPy's documentation of `scipy.stats.pearsonr`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.pearsonr.html. The function the
+  Toolbox calls for r and its interval, by Fisher's transformation by default, and r undefined
+  for a column that holds one value.

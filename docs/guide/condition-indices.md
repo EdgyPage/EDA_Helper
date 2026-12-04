@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `collinearity.condition_indices`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -32,10 +32,12 @@ arithmetic shows it as about 10^8.
 ## Its effect size, and how to read it
 
 A row is marked a near-dependency when its index is over 30 and two or more coefficients, the
-intercept counted as one, hold over half their variance on it (Belsley, Kuh and Welsch's rule).
-"Index 41, with weight_kg 0.98 and weight_lb 0.97": the two weights nearly cancel, and a model
-can hardly tell their effects apart. A near-dependency of the intercept and one Predictor means
-that Predictor barely varies around its mean.
+intercept counted as one, hold over half their variance on it: the rule SAS's guide gives after
+Belsley, Kuh and Welsch, with 30 the cutoff many authors use (Belsley, Kuh and Welsch take an
+index around 10 as where weak dependencies may start to matter). "Index 41, with weight_kg 0.98
+and weight_lb 0.97": the two weights nearly cancel, and a model can hardly tell their effects
+apart. A near-dependency of the intercept and one Predictor means that Predictor barely varies
+around its mean.
 
 An index over 30 is a much higher bar than a VIF of 10: two Predictors with VIFs of 30 or so can
 sit beside no near-dependency at all. The two checks answer different questions. Read the VIFs
@@ -56,7 +58,15 @@ cross-product matrix X'X, built a chunk of rows at a time, whose eigenvalues are
 
 ## Sources
 
-- SAS/STAT User's Guide, the REG procedure, "Collinearity Diagnostics" (freely readable): the
-  scaling with the intercept, the condition indices and the variance shares, after Belsley, Kuh
-  and Welsch (1980).
-- Wikipedia, "Multicollinearity": what collinearity does and doesn't do to a model's estimates.
+- SAS/STAT 14.1 User's Guide, the REG procedure, "Collinearity Diagnostics",
+  support.sas.com/documentation/cdl/en/statug/68162/HTML/default/statug_reg_details24.htm. The
+  scaling of X'X to 1s on the diagonal with the intercept kept in, the eigenvalues as the
+  squares of X's singular values, the condition indices, the variance shares, the rule of a high
+  index with shares over about 0.5 for two or more variables, and Belsley, Kuh and Welsch's
+  (1980) index of around 10 for weak dependencies.
+- Wicklin, R. (2020). Collinearity in regression: the COLLIN option in PROC REG. The DO Loop,
+  SAS blogs, blogs.sas.com/content/iml/2020/01/23/collinearity-regression-collin-option.html.
+  The cutoff of 30 many authors use, and the intercept counted among the variables.
+- Wikipedia, "Multicollinearity", en.wikipedia.org/wiki/Multicollinearity. That overlap makes a
+  model's estimates less precise, with larger standard errors, and the condition number as the
+  largest singular value over the smallest.

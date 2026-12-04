@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `effect_sizes.mean_difference`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -38,9 +38,16 @@ pulled by a few large values, so for a skewed Target read it beside the differen
 
 ## Sources
 
-- Welch, B. L. (1947). The generalization of "Student's" problem when several different
-  population variances are involved. Biometrika, 34(1-2), 28-35. The interval.
-- Cochran, W. G. (1977). Sampling Techniques, 3rd ed., Wiley, section 2.15. The rule of 25 times
-  the squared skew.
-- SciPy's `scipy.stats.ttest_ind` with `equal_var=False`, whose `confidence_interval` the
-  Toolbox reports, as its own software checks confirm.
+- Wikipedia, "Welch's t-test", en.wikipedia.org/wiki/Welch%27s_t-test. The test and its
+  interval for the difference in means (Welch 1947), which drop the assumption that the groups
+  vary alike but keep the one that their means are close to normal.
+- Qing, C., & Valliant, R. (2024). Extending Cochran's Sample Size Rule to Stratified Simple
+  Random Sampling. Slides, Federal Committee on Statistical Methodology conference,
+  www.statspolicy.gov/assets/fcsm/files/docs/2024-conference-docs/H/H1.2_Qing.pdf, slide 5.
+  Cochran's rule (Cochran 1977, p. 42), more than 25 times the squared skew in rows, so that a
+  nominal 95% interval for a mean covers at least 94 times in 100, and that it is the reason
+  behind the textbooks' 30 rows when the skew is small.
+- SciPy's documentation of `scipy.stats.ttest_ind`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_ind.html. `equal_var=False`
+  for Welch's test, and the `confidence_interval` for the difference in means that the Toolbox
+  reports, as its own software checks confirm.

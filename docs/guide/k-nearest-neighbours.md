@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: knn`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -26,7 +26,7 @@ states that sample's size, how many rows it was drawn from, and its seed.
   differs from any other in one column, two other levels differ in two, and scaling stretches a
   rare level's column most.
 - Few Predictors: with many, every row is far from every other, and the nearest rows are hardly
-  nearer than the rest. Gradient boosting copes far better.
+  nearer than the rest. Gradient boosting, which always runs, measures no distances.
 - Rows independent of each other; the scores' intervals resample whole Units.
 
 ## Its effect size, and how to read it
@@ -42,11 +42,22 @@ kept.
 ## Going further
 
 Distances are Euclidean on the scaled design. Finding the nearest rows reads every kept row for
-each prediction unless a search tree can prune them, which works for a few Predictors only; the
-Toolbox lets scikit-learn hold at most 64 MB of distances at once, in place of its 1 GB default.
+each prediction unless a search tree can prune them, which scikit-learn tries only for 15
+design columns or fewer; the Toolbox lets scikit-learn hold at most 64 MB of distances at once,
+in place of its 1 GB default.
 
 ## Sources
 
-- Wikipedia, "K-nearest neighbors algorithm": the method, scaling, and the many-Predictors
-  problem.
-- scikit-learn's documentation, "Nearest Neighbors": the fit and the search the Toolbox runs.
+- Wikipedia, "K-nearest neighbors algorithm",
+  en.wikipedia.org/wiki/K-nearest_neighbors_algorithm: lead and "k-NN regression", the mean of
+  the k nearest rows or a vote among them; "Parameter selection", scaling the columns first;
+  "Dimension reduction", with many columns every row is almost equally far from every other.
+- scikit-learn's user guide, "Nearest Neighbors" (section 1.6),
+  scikit-learn.org/stable/modules/neighbors.html: the regressor's mean of the neighbours'
+  values, and the brute-force search chosen over a tree above 15 columns.
+- scikit-learn's API reference, "sklearn.neighbors.KNeighborsRegressor",
+  scikit-learn.org/stable/modules/generated/sklearn.neighbors.KNeighborsRegressor.html: uniform
+  weights and Euclidean distance by default.
+- scikit-learn's API reference, "sklearn.config_context",
+  scikit-learn.org/stable/modules/generated/sklearn.config_context.html: `working_memory`, the
+  MiB of temporary arrays, 1,024 by default.

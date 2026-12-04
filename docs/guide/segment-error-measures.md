@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `segments.error_measures_of`, `segments.segment_table_of`, `segments.best_models_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -95,9 +95,9 @@ performed.
 ## Going further
 
 The median error, the 90th-percentile error and the bias are chosen so a few huge misses can't
-decide them. The mean squared error follows the mean, so one Unit's enormous miss can move a
-Segment's rank; the median and the 90th percentile of the misses barely move with it (Gneiting
-2011). Skill sums the misses and calibration compares means, so a few rows can move those two;
+decide them. The mean squared error follows the mean (Gneiting 2011), so one Unit's enormous
+miss can move a Segment's rank; the median and the 90th percentile of the misses barely move
+with it. Skill sums the misses and calibration compares means, so a few rows can move those two;
 they are read beside the others, never alone. Skill is scikit-learn's D² of the absolute error,
 worked out inside the Segment, so its baseline is the Segment's own median, not the overall
 one.
@@ -113,22 +113,29 @@ there is no spread to read: the p-value is 1 at or below the overall share, and 
 
 ## Sources
 
-- scikit-learn's user guide, "Metrics and scoring: quantifying the quality of predictions"
-  (scikit-learn.org/stable/modules/model_evaluation.html): the median absolute error, the D²
-  of the absolute error with its median baseline, and which measure follows which summary of
-  the data.
-- Gneiting, T. (2011). Making and evaluating point forecasts, the free version at
-  arxiv.org/abs/0912.0902: why a measure of misses must match the summary it judges, and why
-  the mean squared error follows the mean.
-- Wikipedia, "Receiver operating characteristic"
-  (en.wikipedia.org/wiki/Receiver_operating_characteristic): the AUC as the chance that a yes
-  is given a higher score than a no.
-- scikit-learn's user guide, "Probability calibration"
-  (scikit-learn.org/stable/modules/calibration.html): what it means for a model's chances to be
+- scikit-learn's user guide, "Metrics and scoring: quantifying the quality of predictions",
+  scikit-learn.org/stable/modules/model_evaluation.html, section "Which scoring function should I
+  use?": which measure follows which summary of the data (the squared error the mean, the absolute
+  error the median), and the median absolute error.
+- scikit-learn's documentation, "d2_absolute_error_score",
+  scikit-learn.org/stable/modules/generated/sklearn.metrics.d2_absolute_error_score.html: the D²
+  of the absolute error, set against the median of the rows scored.
+- Gneiting, T. (2011). Making and evaluating point forecasts. Journal of the American Statistical
+  Association. Freely readable at arxiv.org/abs/0912.0902, section 1. A measure of misses must
+  match the summary it judges: under the squared error the best forecast is the mean, under the
+  absolute error the median.
+- Wikipedia, "Receiver operating characteristic",
+  en.wikipedia.org/wiki/Receiver_operating_characteristic: the AUC as the chance that a yes is
+  given a higher score than a no.
+- scikit-learn's user guide, "Probability calibration",
+  scikit-learn.org/stable/modules/calibration.html: what it means for a model's chances to be
   calibrated.
-- Cameron, A. C., and Miller, D. L. (2015). A practitioner's guide to cluster-robust inference,
-  the authors' free version at
-  cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015_February.pdf: why rows of one Unit
-  need a standard error and an interval that treat them together.
-- Wikipedia, "Regression toward the mean" (en.wikipedia.org/wiki/Regression_toward_the_mean):
+- Cameron, A. C., and Miller, D. L. (2015). A practitioner's guide to cluster-robust inference.
+  Journal of Human Resources. Freely readable at
+  cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015_February.pdf. Rows of one Unit need a
+  standard error that treats them together, or it overstates the precision.
+- Wikipedia, "Clustered standard errors", en.wikipedia.org/wiki/Clustered_standard_errors: the
+  cluster-robust variance, summed over the Units, and its factor of the Units over one fewer
+  (with one term, a share, the other factor is 1).
+- Wikipedia, "Regression toward the mean", en.wikipedia.org/wiki/Regression_toward_the_mean:
   why the most extreme of many groups tends to look less extreme the next time.

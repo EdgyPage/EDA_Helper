@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `period_search.distances_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -60,21 +60,28 @@ weeks is more than chance: that is for the periods Workflow's own tests on held-
 
 For distributions on a number line the Wasserstein-1 distance is the area between the two
 quantile functions, the integral from 0 to 1 of `|F1⁻¹(q) − F2⁻¹(q)|`, which equals the area
-between the two cumulative distribution functions. The Toolbox keeps each week's 100 quantiles at
-the middles of 100 equal slices (the 0.5th, 1.5th, ... 99.5th percentiles), and takes the mean of
-their absolute differences: the area, read at 100 points. Its own checks hold it within 3% of
-SciPy's exact `wasserstein_distance` on weeks of 560 values. Keeping 100 quantiles per week, not
-every row, is what lets a search over millions of rows fit in memory. The exact distance is a
-metric: it is zero only for the same distribution, symmetric, and obeys the triangle inequality,
-and read from 100 quantiles it stays close to that. A category's distance, half the summed
-differences in level shares, is the Wasserstein distance when every two different levels are one
-apart (also known as the total variation distance).
+between the two cumulative distribution functions. The Toolbox keeps each week's 100 quantiles
+at the middles of 100 equal slices (the 0.5th, 1.5th, ... 99.5th percentiles), and takes the
+mean of their absolute differences: the area, read at 100 points. Its own checks hold it within
+3% of SciPy's exact `wasserstein_distance` on weeks of 560 values. Keeping 100 quantiles per
+week, not every row, is what lets a search over millions of rows fit in memory. The exact
+distance is a metric: it is zero only for the same distribution, symmetric, and obeys the
+triangle inequality, and read from 100 quantiles it stays close to that. A category's distance,
+half the summed differences in level shares, is the total variation distance, which is the cost
+of the cheapest move when every two different levels are one apart: the Wasserstein distance
+with that distance between levels.
 
 ## Sources
 
-- Wikipedia, "Wasserstein metric" (en.wikipedia.org/wiki/Wasserstein_metric): the
-  earth mover's picture (the lead), the one-dimensional formulas by quantile and by cumulative
-  distribution functions ("One-dimensional distributions"), and that it is a metric ("Metric
-  structure").
-- SciPy's `scipy.stats.wasserstein_distance`, the exact one-dimensional distance the Toolbox's
-  own checks compare against.
+- Wikipedia, "Wasserstein metric", en.wikipedia.org/wiki/Wasserstein_metric. The earth mover's
+  picture (the lead), the one-dimensional formulas by quantile and by cumulative distribution
+  functions ("One-dimensional distributions"), and that it is a metric ("Metric structure").
+- Wikipedia, "Total variation distance of probability measures",
+  en.wikipedia.org/wiki/Total_variation_distance_of_probability_measures. That it is half the
+  summed differences between two sets of shares ("Relation to other distances"), and that it is
+  the cost of the cheapest move when two different values are one apart ("Connection to
+  transportation theory").
+- SciPy's documentation of `scipy.stats.wasserstein_distance`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.wasserstein_distance.html. The exact
+  one-dimensional distance, the area between the two cumulative distribution functions, which
+  the Toolbox's own checks compare against.

@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: log_ols`, `suite_models.skew_checks_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -21,7 +21,7 @@ zero, when Box–Cox on OLS's residuals (see "Box–Cox from a model's residuals
 interval wholly below 1, so the misses grow with the Target's level. It is a Proposal citing the
 model checks' table, never a silent switch: once a Decision accepts it, it is fitted on the full
 and pruned lists of Predictors beside OLS, and the Validation part scores both in the Target's
-units. It reads every complete row of the Training part, a few thousand at a time, with HC3
+units. It reads every complete row of the Training part, a chunk of rows at a time, with HC3
 standard errors, as OLS does.
 
 ## What it assumes, and how the Toolbox checks
@@ -48,13 +48,23 @@ part's scores against OLS and the Gamma model say which reads the Target best.
 
 ## Going further
 
-The model is log(y) = b₀ + b₁x₁ + … + e. exp of the predicted log estimates the median of y; the
-mean is that times the mean of exp(e), which Duan's smearing estimate takes from the residuals
-themselves, whatever their shape. The Toolbox keeps the Training residuals and multiplies every
-prediction by that one factor.
+The model is log(y) = b₀ + b₁x₁ + … + e. Where e is symmetric, exp of the predicted log
+estimates the median of y (for a log-normal y, the median is exp(μ) and the mean exp(μ + σ²/2));
+the mean is exp of the predicted log times the mean of exp(e), which Duan's smearing estimate
+takes from the residuals themselves, whatever their shape. The Toolbox keeps the Training
+residuals and multiplies every prediction by that one factor.
 
 ## Sources
 
-- Wikipedia, "Ordinary least squares": the fit.
-- Wikipedia, "Log-normal distribution": why exp of a mean log is the median, not the mean.
-- Wikipedia, "Smearing retransformation": Duan's correction back to the Target's units.
+- Wikipedia, "Ordinary least squares", en.wikipedia.org/wiki/Ordinary_least_squares: lead, the
+  fit; section "Assumptions", fitting the log of the Target where its spread grows.
+- Wikipedia, "Log-normal distribution", en.wikipedia.org/wiki/Log-normal_distribution: sections
+  "Mode, median, quantiles" and "Arithmetic moments", median exp(μ) below the mean
+  exp(μ + σ²/2), why exp of a mean log is the median, not the mean.
+- Wikipedia, "Smearing retransformation", en.wikipedia.org/wiki/Smearing_retransformation:
+  the correction a logged model needs back on the Target's scale, one factor from one spread,
+  and Duan's (1983) smearing estimate.
+- R documentation (CRAN), Hmisc's "transace" page, which documents `smearingEst`,
+  search.r-project.org/CRAN/refmans/Hmisc/html/transace.html: Duan's smearing estimate of the
+  mean, the mean of the back-transformed prediction plus each residual, with no shape assumed
+  for the residuals.

@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: quantile_median`, `suite_models: quantile_p90`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -47,5 +47,10 @@ below, where q is the percentile (0.5 or 0.9): the pinball loss.
 
 ## Sources
 
-- Wikipedia, "Quantile regression": the model and its loss.
-- statsmodels' documentation, "Quantile regression" (QuantReg): the fit the Toolbox runs.
+- Wikipedia, "Quantile regression", en.wikipedia.org/wiki/Quantile_regression: the model of a
+  percentile instead of the mean, its use where the spread changes, and its loss (the pinball
+  loss), weighting a miss above the line by q and one below by 1 − q.
+- statsmodels' documentation, "QuantReg.fit",
+  www.statsmodels.org/stable/generated/statsmodels.regression.quantile_regression.QuantReg.fit.html:
+  the fit the Toolbox runs, and its default standard errors, robust to a spread that changes from
+  row to row.

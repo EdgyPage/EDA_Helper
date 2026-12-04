@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: shallow_tree`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -46,6 +46,13 @@ or the Gini impurity (yes/no and classes) of its two sides as small as it can.
 
 ## Sources
 
-- Wikipedia, "Decision tree learning": trees, splits and impurity.
-- Hastie, Tibshirani and Friedman, "The Elements of Statistical Learning", section 9.2.4, a free
-  book from its authors: ordering a category's levels by the Target's mean to split it.
+- Wikipedia, "Decision tree learning", en.wikipedia.org/wiki/Decision_tree_learning: trees and
+  splits, and CART's Gini impurity for classes and variance reduction for a number.
+- scikit-learn's user guide, "Decision Trees", scikit-learn.org/stable/modules/tree.html: its trees
+  are CART, splitting on the Gini impurity or the squared misses.
+- Bacallado, S. and Taylor, J., Stanford STATS 202 notes, "Some details",
+  web.stanford.edu/class/stats202/notes/Tree/Some-details.html: ordering a category's levels by the
+  Target's mean among their rows, then splitting it as a number, finds the best split.
+- Therneau, T. and Atkinson, E., "An Introduction to Recursive Partitioning Using the RPART
+  Routines", section 6.2, cran.r-project.org/web/packages/rpart/vignettes/longintro.pdf: the same
+  shortcut finds a category's best split for two classes and for a number Target.

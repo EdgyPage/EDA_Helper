@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_control_charts: u`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -43,7 +43,9 @@ beyond what the limits allow.
 
 ## Sources
 
-- Wikipedia, "u-chart": the count per unit, the limits u-bar plus or minus 3 sqrt(u-bar / n)
-  that change with each subgroup's size, and its use when subgroup sizes vary.
-- NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.3.1: the Poisson count's equal
-  mean and variance that both the c and u charts rest on.
+- Wikipedia, "u-chart", en.wikipedia.org/wiki/U-chart: the count per unit, the limits u-bar
+  plus or minus 3 sqrt(u-bar / n) that change with each subgroup's size, its use when subgroup
+  sizes vary, and its resting on the Poisson as the c chart does.
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.3.1, "Counts Control Charts",
+  www.itl.nist.gov/div898/handbook/pmc/section3/pmc331.htm: the Poisson count's equal mean and
+  variance that both the c and u charts rest on.

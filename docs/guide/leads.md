@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Idea
 Runs as: an Idea
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -25,27 +25,42 @@ are clean. Something here may not be measured."
 explore's Segments and Leads step, after the models are fitted on the Training part. It forms
 Segments three ways: each Grouping column's values crossed with time (naive Segments, each with
 its size); a shallow tree fitted to the models' errors, with a scan of single columns and
-pairs; and clusters of Units on the Predictors, which only describe and never find a Lead. Each
+pairs; and clusters of rows alike in their Predictors, which only describe and never find a
+Lead. Each
 Segment's errors are measured on the Validation part, and only a Segment with at least 100
 Validation rows and 5 Units is ranked.
 
 ## What it assumes, and how the Toolbox checks
 
-A Segment becomes a Lead only when four checks pass:
+A Segment can be a Lead only when **every model shares the gap**, so it isn't one model's
+weakness. A model's gap counts as measurably worse when the Segment is ranked, misses more than
+overall (its 90th-percentile error above the overall one; for a yes-or-no Target, its AUC
+below), and its share of large misses (those beyond the overall 90th percentile, so 10% of all
+rows) is above that 10% with a p-value under 0.05 once adjusted across the ranked Segments
+(Benjamini-Hochberg). For a yes-or-no Target, a row's miss is how far its chance of a yes lies
+from its 0 or 1. The p-value's standard error treats each Unit's rows as moving together.
+Then three checks, the ones its sentence names:
 
-- **every model shares the gap**, so it isn't one model's weakness;
-- **no column we have explains it**: no column predicts the errors there;
-- **it persisted**: the gap holds in later data than the data it was found on;
-- **the data checks are clean**: nothing wrong with the data there, such as a run of missing
-  values, accounts for the gap instead.
+- **no column we have explains it**: boosted trees try to predict the misses of the model
+  chosen best overall from the Predictors, each fifth of the Segment's Units predicted by trees
+  fitted on the other fifths. The gap is the Segment's 90th-percentile miss, once its own
+  median miss is taken off, less the overall one (a shift of the whole Segment is what being in
+  it says, not what a column says); if the trees close at least half of it, a
+  column we have may explain it, and a better model might close it;
+- **it persisted**: the gap shows again, in every model and by the same rule, in later data
+  than the data it was found on;
+- **the data checks are clean**: no Predictor's missing values, and no rows that repeat an
+  earlier row exactly, are at least 5 percentage points more common in the Segment than in
+  the other Validation rows, since either can make a gap that is really how the data were
+  recorded.
 
 A Segment that passes some checks is a partial Lead, and its sentence names the checks it
 didn't pass. A gap persists when it holds later in time, which only a forward Split shows:
 with three or more years, its Confirmation part is the latest year. With under three years of
 data, the parts share the same months, so whether a gap persisted can't be tested, so every
-Lead there is partial and says so. Many Segments are looked at, so the Toolbox adjusts across
-them (Benjamini-Hochberg) and warns that the worst-looking one is likely to look a little better
-on new data.
+Lead there is partial and says so. Many Segments are looked at, so the p-values are adjusted
+together, and the Report warns that the worst-looking one is likely to look a little better on
+new data.
 
 ## Its effect size, and how to read it
 
@@ -54,8 +69,9 @@ For a measured Target, for each Segment, beside the whole data's: the median err
 with their signs, so a model that runs high shows above zero) and the skill (how much smaller
 the model's errors are than always guessing the Segment's own median), each with an interval that resamples whole
 Units. They are drawn as dots with intervals, sorted by the gap in 90th-percentile error, never
-as bars and never as a mean error alone. Read the gap's interval: one that stays clear of zero
-says the gap is more than noise among Units. For a yes-or-no Target, each Segment gets its AUC
+as bars and never as a mean error alone. Each interval shows how far that measure could move
+with other Units; whether the gap counts as measurable is decided by the adjusted p-value
+above, not by an interval. For a yes-or-no Target, each Segment gets its AUC
 and its calibration instead, never its accuracy alone. A Segment too small to rank is scored with
 the overall model, and the Report says so.
 
@@ -68,22 +84,28 @@ explains today is relative to today's Predictors.
 
 Segments found and scored on the same rows look worse than they are, so they are found on the
 Validation part and confirmed only on the Confirmation part, once. The intervals resample whole
-Units, not rows, since a site's rows are not independent of each other. Clusters of Units are
-kept to description: a test of a difference on the columns that made the clusters finds one
-every time, even on new data.
+Units, not rows, since a site's rows are not independent of each other. Clusters are kept to
+description: a test of a difference on the columns that made the clusters finds one far too
+often, even when the clusters are tested on a second, separate dataset (Gao, Bien and
+Witten), since the clusters are drawn to differ on those very columns. Segments are different:
+the tree and the scan pick them by their misses, which fresh rows don't share.
 
 ## Sources
 
 - Athey, S., & Imbens, G. (2016). Recursive partitioning for heterogeneous causal effects.
   Proceedings of the National Academy of Sciences, 113(27), 7353-7360. Freely readable at
-  www.pnas.org/doi/10.1073/pnas.1510489113. Finding groups on one sample and measuring them on
-  another.
-- Efron, B. (2011). Tweedie's formula and selection bias. Journal of the American Statistical
-  Association, 106(496), 1602-1614. The worst-looking of many groups looks worse than it is.
+  arxiv.org/abs/1504.01132. "Honest" estimation: one sample to find the groups and another to
+  measure them, for intervals that hold.
+- Wikipedia, "Regression toward the mean", en.wikipedia.org/wiki/Regression_toward_the_mean:
+  when the most extreme of many groups is picked out, it tends to look less extreme the next
+  time.
+- Wikipedia, "False discovery rate", en.wikipedia.org/wiki/False_discovery_rate: the share of
+  findings expected to be chance, and Benjamini and Hochberg's adjustment.
 - Gao, L. L., Bien, J., & Witten, D. (2022). Selective inference for hierarchical clustering.
   Journal of the American Statistical Association. Freely readable at arxiv.org/abs/2012.02936.
-  Why a difference on the clustering columns is no evidence.
+  Why a test of a difference between clusters found on the same data falsely finds one far too
+  often.
 - Hüllermeier, E., & Waegeman, W. (2021). Aleatoric and epistemic uncertainty in machine
   learning: an introduction to concepts and methods. Machine Learning, 110, 457-506. Freely
-  readable at link.springer.com/article/10.1007/s10994-021-05946-3. Error that can't be removed
-  is so only relative to the Predictors at hand.
+  readable at arxiv.org/abs/1910.09457. Error that can't be removed is so only relative to the
+  Predictors at hand: adding a column can resolve it (section 2, Figure 5).

@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_distributions: lognormal`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -56,10 +56,12 @@ In SciPy the fit is `scipy.stats.lognorm(s=σ, scale=e^μ)`.
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.6.6.9 Lognormal Distribution,
-  www.itl.nist.gov/div898/handbook/eda/section3/eda3669.htm. The distribution and its
-  maximum likelihood estimates.
+  www.itl.nist.gov/div898/handbook/eda/section3/eda3669.htm. The distribution, its scale as
+  the median, and the maximum likelihood estimates: the mean and standard deviation (dividing
+  by N) of the values' logs.
 - Wikipedia, "Log-normal distribution", en.wikipedia.org/wiki/Log-normal_distribution. The
-  median and mean in terms of μ and σ.
+  median and mean in terms of μ and σ, and the lognormal as the product of many independent
+  factors.
 - SciPy, `scipy.stats.lognorm`,
   docs.scipy.org/doc/scipy/reference/generated/scipy.stats.lognorm.html. The parameters as SciPy
-  names them.
+  names them: `s` = σ and `scale` = e^μ.

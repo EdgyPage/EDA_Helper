@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: poisson`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -16,8 +16,8 @@ fixed. It never predicts a negative count.
 
 explore always fits it for a whole-number Target, on the full and the pruned lists of Predictors
 (the pruned list is what is left once the collinearity step has dropped Predictors that repeat
-each other; see the entry on VIF pruning), reading every complete row of the Training part a few
-thousand at a time.
+each other; see the entry on VIF pruning), reading every complete row of the Training part a
+chunk of rows at a time.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -47,6 +47,12 @@ least squares.
 
 ## Sources
 
-- Wikipedia, "Poisson regression": the model, rate ratios and overdispersion.
-- Wikipedia, "Heteroskedasticity-consistent standard errors": HC0, robust to a variance the
-  model gets wrong.
+- Wikipedia, "Poisson regression", en.wikipedia.org/wiki/Poisson_regression: sections
+  "Regression models" and "Interpretation of coefficients", the log link and exp(coefficient)
+  as a multiple of the expected count; "Maximum likelihood-based parameter estimation"; and
+  "Overdispersion and zero inflation", the mean equal to the variance, and the negative
+  binomial where the counts spread wider.
+- UCLA Statistical Methods and Data Analytics, "Poisson Regression | R Data Analysis Examples",
+  stats.oarc.ucla.edu/r/dae/poisson-regression/: robust (HC0) standard errors for a mild
+  breach of the mean equal to the variance (after Cameron and Trivedi, 2009), results read as
+  incidence rate ratios, and negative binomial regression for counts spread wider.

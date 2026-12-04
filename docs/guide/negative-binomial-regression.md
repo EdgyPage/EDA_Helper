@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: negative_binomial`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -20,7 +20,7 @@ the counts spread wider than Poisson's: α's 95% interval above 0 and the varian
 times what Poisson's allows. It is a Proposal citing the model checks' table; once a Decision
 accepts it, it is fitted on the full and pruned lists of Predictors beside Poisson regression,
 never in its place, and the Validation part scores both. It reads every complete row of the
-Training part, a few thousand at a time.
+Training part, a chunk of rows at a time.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -52,8 +52,13 @@ both settle together. Poisson regression is the case α = 0.
 
 ## Sources
 
-- Wikipedia, "Negative binomial distribution": the distribution and its variance, the mean plus α
-  times its square.
-- Wikipedia, "Poisson regression": the log link, rate ratios and overdispersion.
-- statsmodels' documentation, "Generalized Linear Models": the negative binomial family, its α
-  taken as known.
+- Wikipedia, "Negative binomial distribution",
+  en.wikipedia.org/wiki/Negative_binomial_distribution: section "Alternative formulations", in
+  regression the variance is the mean m plus m²/r, written m + α × m² with α = 1/r; section
+  "Overdispersed Poisson", its use for counts spread wider than Poisson's.
+- Wikipedia, "Poisson regression", en.wikipedia.org/wiki/Poisson_regression: the log link,
+  exp(coefficient) as a multiple of the expected count, and section "Overdispersion and zero
+  inflation", the negative binomial for counts whose variance passes their mean.
+- statsmodels' documentation, "statsmodels.genmod.families.family.NegativeBinomial",
+  www.statsmodels.org/stable/generated/statsmodels.genmod.families.family.NegativeBinomial.html:
+  the family's variance μ + αμ², the log link, and α given to it as a fixed number.

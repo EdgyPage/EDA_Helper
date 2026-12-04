@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_tests: moods_median`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -48,12 +48,17 @@ checks hold the statistic and p to SciPy's `median_test`.
 
 ## Sources
 
-- SciPy's documentation of `scipy.stats.median_test`, docs.scipy.org. The test, its table, its
-  ties and Yates' correction.
-- Wikipedia, "Median test", en.wikipedia.org/wiki/Median_test. The test as a chi-square test of
-  counts above and below the grand median.
-- NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.3.7 Box Plot,
-  www.itl.nist.gov/div898/handbook/eda/section3/boxplot.htm. Inner and outer fences, and
+- SciPy's documentation of `scipy.stats.median_test`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.median_test.html. The test, its
+  table of counts above and below the grand median, ties counted below by default, and Yates'
+  correction with two groups.
+- Wikipedia, "Median test", en.wikipedia.org/wiki/Median_test. The test as a Pearson's
+  chi-square test of counts above, and at or below, the grand median.
+- NIST/SEMATECH e-Handbook of Statistical Methods, 7.1.6 What are outliers in the data?,
+  www.itl.nist.gov/div898/handbook/prc/section1/prc16.htm. Inner and outer fences, and
   values beyond the outer fences as extreme outliers.
-- Minitab's help, "Overview for Mood's Median Test", support.minitab.com. Kruskal-Wallis's
-  test when there are no outliers, Mood's median test when there are.
+- Minitab's help, "Overview for Mood's Median Test",
+  support.minitab.com/en-us/minitab/help-and-how-to/statistics/nonparametrics/how-to/mood-s-median-test/before-you-start/overview,
+  and "Data considerations for Kruskal-Wallis Test",
+  support.minitab.com/en-us/minitab/help-and-how-to/statistics/nonparametrics/how-to/kruskal-wallis-test/before-you-start/data-considerations.
+  Kruskal-Wallis's test when there are no outliers, Mood's median test when there are.

@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: linear_svm`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -43,13 +43,26 @@ kind of boundary.
 ## Going further
 
 The SVM minimizes the hinge loss, max(0, 1 − margin) per row, plus a penalty on the size of its
-coefficients, so rows well inside their side of the boundary cost nothing. Platt's method fits a
-logistic curve to its distances on folds it wasn't fitted on, giving chances. A kernel SVM bends
-the boundary and is out of the suite (see that entry).
+coefficients, so rows well inside their side of the boundary cost nothing. scikit-learn's
+LinearSVC, which the Toolbox runs, squares the hinge loss by default, which still leaves those
+rows at nothing. Platt's method fits a logistic curve to its distances on the fold it wasn't
+fitted on, giving chances: three SVMs, each fitted on two folds and calibrated on the third,
+whose chances are taken as their mean. A kernel SVM bends the boundary and is out of the suite
+(see that entry).
 
 ## Sources
 
-- Wikipedia, "Support vector machine": the margin, the hinge loss and the linear case.
-- Wikipedia, "Platt scaling": turning the distances into chances.
-- scikit-learn's documentation, "LinearSVC" and "Probability calibration": the fit and its
-  calibration.
+- Wikipedia, "Support vector machine", en.wikipedia.org/wiki/Support_vector_machine: sections
+  "Linear SVM" and "Soft-margin", the widest margin set by the rows nearest the boundary, and the
+  hinge loss plus a penalty on the coefficients' size.
+- Wikipedia, "Platt scaling", en.wikipedia.org/wiki/Platt_scaling: a logistic curve
+  1 / (1 + exp(A·f(x) + B)) fitted to the SVM's distances, on held-out rows to avoid bias.
+- scikit-learn's API reference, "sklearn.svm.LinearSVC",
+  scikit-learn.org/stable/modules/generated/sklearn.svm.LinearSVC.html: the squared hinge loss
+  by default, one boundary per class against the rest, and no chances of its own.
+- scikit-learn's API reference, "sklearn.calibration.CalibratedClassifierCV",
+  scikit-learn.org/stable/modules/generated/sklearn.calibration.CalibratedClassifierCV.html:
+  the sigmoid (Platt's) method by default, each fold's model fitted on the others and calibrated
+  on it, the chances taken as their mean, and one class against the rest for several classes.
+- scikit-learn's user guide, "Probability calibration",
+  scikit-learn.org/stable/modules/calibration.html: calibrating a model's scores into chances.

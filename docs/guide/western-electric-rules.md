@@ -4,7 +4,7 @@ Level: Green Belt
 Kind: Method
 Runs as: `suite_control_charts: western_electric_1`, `suite_control_charts: western_electric_2`,
 `suite_control_charts: western_electric_3`, `suite_control_charts: western_electric_4`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -50,6 +50,10 @@ Periods the periods Workflow finds.
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.2, "What are Variables Control
-  Charts?": the Western Electric rules, and the false alarms rising from 1 point in 371 to 1 in
-  91.75 when they are added.
-- Wikipedia, "Western Electric rules": the four zone rules and their history.
+  Charts?", www.itl.nist.gov/div898/handbook/pmc/section3/pmc32.htm: the Western Electric
+  rules, and the false alarms rising from 1 point in 371 with the 3-sigma rule alone to about
+  1 in 91.75 when the rules are added.
+- Wikipedia, "Western Electric rules", en.wikipedia.org/wiki/Western_Electric_rules: the four
+  zone rules, their history (a 1956 Western Electric handbook), and the false alarms (about 1
+  in 370 for rule 1, 1 in 91.75 for all four) worked out for values from a normal
+  distribution.

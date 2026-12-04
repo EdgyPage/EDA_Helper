@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_tests: one_variance`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -19,8 +19,9 @@ from the business, never from the data. It doesn't run by default.
 ## What it assumes, and how the Toolbox checks
 
 Rows independent, and the values following a normal distribution. It leans on that last one
-heavily, more than a test of a mean does, and no check here shows it: read the measure's
-distribution fits and Q-Q plot before trusting it.
+heavily: how far it goes wrong depends on how heavy the values' tails are (their kurtosis), even
+with many rows, and no check here shows it: read the measure's distribution fits and Q-Q plot
+before trusting it.
 
 ## Its effect size, and how to read it
 
@@ -44,6 +45,12 @@ writes it on SciPy's chi-square distribution.
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.8 Chi-Square Test for the Variance,
   www.itl.nist.gov/div898/handbook/eda/section3/eda358.htm. The statistic, its degrees of
-  freedom and its interval.
-- SciPy's documentation of `scipy.stats.chi2`, docs.scipy.org. The distribution the Toolbox
-  reads.
+  freedom, its two-sided test and its interval.
+- Coeurjolly, J.-F., Drouilhet, R., Lafaye de Micheaux, P., & Robineau, J.-F. (2009).
+  asympTest: an R package for performing parametric statistical tests and confidence intervals
+  based on the central limit theorem. Freely readable at arxiv.org/abs/0902.0506. That the
+  classical tests of a variance hold up, even in large samples, only as far as the data's
+  kurtosis allows.
+- SciPy's documentation of `scipy.stats.chi2`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.chi2.html. The distribution the
+  Toolbox reads.

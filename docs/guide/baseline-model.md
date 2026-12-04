@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_models: baseline`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -24,9 +24,10 @@ baseline (see that entry) compares the two on the same rows.
 ## What it assumes, and how the Toolbox checks
 
 Nothing about the data's shape. The median is used for a number Target because the models are
-judged by how far they miss, and the median is the single value whose misses are smallest in
-total. It reads only complete rows, as every model does, so it is fitted and scored on the same
-rows as the models it is set against.
+judged by how far they miss, and the median is a value whose misses are smallest in total (with
+an even number of rows, any value between the middle two does as well). It reads only complete
+rows, as every model does, so it is fitted and scored on the same rows as the models it is set
+against.
 
 ## Its effect size, and how to read it
 
@@ -42,6 +43,9 @@ small to use. Read the skill against the baseline, and the misses in business un
 
 ## Sources
 
-- Wikipedia, "Median": the median as the value whose summed distances to the data are smallest.
-- scikit-learn's user guide, "Dummy estimators": a baseline that ignores the Predictors, used to
-  judge other models.
+- Wikipedia, "Median", en.wikipedia.org/wiki/Median: section "Optimality property", a sample
+  median minimizes the mean of the absolute deviations.
+- scikit-learn's user guide, "Dummy estimators" (section 3.4.8),
+  scikit-learn.org/stable/modules/model_evaluation.html#dummy-estimators: a model that ignores
+  the Predictors (the Training median, or each class's share) as a check other models are
+  compared against.

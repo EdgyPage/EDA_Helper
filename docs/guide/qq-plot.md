@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_distributions.fits_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -47,9 +47,13 @@ about its errors.
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.3.24 Quantile-Quantile Plot,
-  www.itl.nist.gov/div898/handbook/eda/section3/qqplot.htm. What the plot shows and how to read
-  it.
+  www.itl.nist.gov/div898/handbook/eda/section3/qqplot.htm. One set of quantiles against
+  another, the diagonal the points follow when the two match, and how location, spread, shape
+  and tails show as departures from it (a probability plot being the same against a
+  theoretical distribution).
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.3.23 Probability Plot Correlation
   Coefficient Plot, www.itl.nist.gov/div898/handbook/eda/section3/ppccplot.htm. The correlation
-  of a probability plot as a measure of fit.
-- Wikipedia, "Q-Q plot", en.wikipedia.org/wiki/Q-Q_plot: the plot, and reading its bends.
+  of a probability plot as a measure of fit, and that several fits can give close values.
+- Wikipedia, "Q–Q plot", en.wikipedia.org/wiki/Q%E2%80%93Q_plot: the plot against a
+  theoretical distribution, reading its bends (spread, skew, tails, a shift), points on a
+  straight line other than the diagonal, and the plot's correlation.

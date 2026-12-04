@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_distributions: exponential`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -56,10 +56,12 @@ standard deviation is far from its mean is a poor fit. In SciPy the fit is
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.6.6.7 Exponential Distribution,
-  www.itl.nist.gov/div898/handbook/eda/section3/eda3667.htm. The distribution and its
-  maximum likelihood estimate.
+  www.itl.nist.gov/div898/handbook/eda/section3/eda3667.htm. The cumulative curve, the
+  standard deviation equal to the scale, and the scale's maximum likelihood estimate, the
+  sample mean.
 - Wikipedia, "Exponential distribution", en.wikipedia.org/wiki/Exponential_distribution. The
-  constant chance of the next event, and the mean equal to the standard deviation.
+  waits between events that come independently at a constant rate, and the mean equal to the
+  standard deviation.
 - SciPy, `scipy.stats.expon`,
   docs.scipy.org/doc/scipy/reference/generated/scipy.stats.expon.html. The parameter as SciPy
-  names it.
+  names it, scale = 1 / rate.

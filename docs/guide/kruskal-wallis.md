@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_tests: kruskal_wallis`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -48,10 +48,13 @@ SciPy corrects it for ties. The Toolbox's own software checks hold H and p to Sc
 
 ## Sources
 
-- NIST/SEMATECH e-Handbook of Statistical Methods, 7.4.1 Kruskal-Wallis,
-  www.itl.nist.gov/div898/handbook/prc/section4/prc41.htm. The test, its statistic, and the
-  rule of more than 4 rows a group.
+- NIST/SEMATECH e-Handbook of Statistical Methods, 7.4.1 How can we compare several
+  populations with unknown distributions (the Kruskal-Wallis test)?,
+  www.itl.nist.gov/div898/handbook/prc/section4/prc41.htm. The test, its statistic, its
+  chi-square on k - 1 degrees of freedom, and the rule of more than 4 rows a group.
 - Wikipedia, "Kruskal-Wallis test", en.wikipedia.org/wiki/Kruskal%E2%80%93Wallis_test. The
-  test, and that it reads as a test of medians only when the shapes are alike.
-- SciPy's documentation of `scipy.stats.kruskal`, docs.scipy.org. The function the Toolbox
-  calls, and its tie correction.
+  test as one-way ANOVA on ranks, H from the groups' mean ranks, and that it reads as a test of
+  medians only when the shapes and spreads are alike.
+- SciPy's documentation of `scipy.stats.kruskal`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kruskal.html. The function the
+  Toolbox calls, and its H corrected for ties.

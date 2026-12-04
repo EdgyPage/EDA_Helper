@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `associations.cramers_v`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -55,6 +55,7 @@ table stays at 1.
 
 ## Sources
 
-- Wikipedia, "Cramér's V": the measure, its upward bias, and, under "Bias correction",
-  Bergsma's (2013) corrected V as written above. Bergsma's paper itself has not been checked
-  against it (this entry stays "Source checked: no" until it is).
+- Wikipedia, "Cramér's V", en.wikipedia.org/wiki/Cram%C3%A9r%27s_V: the measure, that
+  uncorrected it overstates the association, and, under "Bias correction", Bergsma's (2013)
+  corrected V, Journal of the Korean Statistical Society, 42(3), 323-328, as written above. The
+  worked example was recomputed with SciPy's `chi2_contingency`.

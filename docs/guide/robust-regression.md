@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: robust_regression`, `suite_models.outlier_check_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -53,7 +53,19 @@ Huber's H1, RLM's default.
 
 ## Sources
 
-- Wikipedia, "Robust regression": M-estimation and why squared misses give outliers pull.
-- Wikipedia, "Huber loss": the weight function and its 1.345.
-- statsmodels' documentation, "Robust Linear Models": RLM with HuberT, its scale and its H1
-  standard errors, which the Toolbox's fit matches.
+- Wikipedia, "Robust regression", en.wikipedia.org/wiki/Robust_regression: least squares'
+  sensitivity to rows far off the line, since squaring gives a large miss outsized pull, and
+  Huber's M-estimation.
+- Wikipedia, "Huber loss", en.wikipedia.org/wiki/Huber_loss: the loss, a square for small misses
+  and the miss's size for large ones.
+- statsmodels' documentation, "HuberT" and "HuberT.weights",
+  www.statsmodels.org/stable/generated/statsmodels.robust.norms.HuberT.html and
+  www.statsmodels.org/stable/generated/statsmodels.robust.norms.HuberT.weights.html: the constant
+  1.345 and the weight, 1 up to it and 1.345 over the miss's size beyond.
+- statsmodels' documentation, "RLM.fit",
+  www.statsmodels.org/stable/generated/statsmodels.robust.robust_linear_model.RLM.fit.html: the
+  start from OLS, the scale by median absolute deviation, the stop on the change in deviance, and
+  H1 standard errors by default, which the Toolbox's fit matches.
+- statsmodels' documentation, "mad",
+  www.statsmodels.org/stable/generated/statsmodels.robust.scale.mad.html: the median absolute
+  size over 0.6745, so it matches the standard deviation for bell-curve misses.

@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_tests: two_proportions`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -48,6 +48,19 @@ formula worked by hand.
   www.itl.nist.gov/div898/handbook/prc/section3/prc33.htm. The pooled z-test, and Fisher's
   exact test for small samples.
 - Wikipedia, "Two-proportion Z-test", en.wikipedia.org/wiki/Two-proportion_Z-test. The
-  statistic and the expected-count rule.
+  statistic, its match with the chi-square test of the 2-by-2 table, and exact tests for small
+  counts (its own rule of thumb asks for more than 10 yes and 10 no in each group).
+- SciPy's documentation of `scipy.stats.chi2_contingency`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.chi2_contingency.html. The often
+  quoted guideline of an expected count of 5 in each cell, the rule the Toolbox checks.
 - statsmodels' documentation of `statsmodels.stats.proportion.proportions_ztest`,
-  www.statsmodels.org. The function the Toolbox calls.
+  www.statsmodels.org/stable/generated/statsmodels.stats.proportion.proportions_ztest.html. The
+  function the Toolbox calls, and its same p-value as the chi-square test.
+- statsmodels' documentation of `statsmodels.stats.proportion.confint_proportions_2indep`,
+  www.statsmodels.org/stable/generated/statsmodels.stats.proportion.confint_proportions_2indep.html.
+  Newcombe's interval for the difference in shares.
+- SciPy's documentation of `scipy.stats.contingency.odds_ratio`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.contingency.odds_ratio.html, and of
+  its `confidence_interval`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats._result_classes.OddsRatioResult.confidence_interval.html.
+  The conditional odds ratio, and its exact interval.

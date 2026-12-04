@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `suite_transforms: yeo_johnson`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -27,9 +27,11 @@ Nothing about the sign of the values. It is not the same at every scale: the bes
 in dollars differs from the best for the same column in cents, so λ belongs to the column in the
 units it has, and the Proposal says which λ it fitted. log(1 + value) has the same weakness
 without that fit: its added 1 is a fixed, arbitrary amount (a dollar, or a cent, depending on
-the units), nothing in the data chose it, and with enough zeros its results can come out as
-almost anything (Chen and Roth). So the Toolbox never offers it by default. λ is worked out on a seeded sample of at most 200,000 of the
-column's values, which the Proposal states with its seed.
+the units), nothing in the data chose it, and where values move between zero and above it, a
+difference measured on it can be made almost any size just by changing the units, dollars to
+cents say (Chen and Roth). So the Toolbox never offers it by default. λ is worked out on a
+seeded sample of at most 200,000 of the column's values, which the Proposal states with its
+seed.
 
 ## Its effect size, and how to read it
 
@@ -55,8 +57,18 @@ that this interval holds the true λ about 95 times in 100 on samples drawn with
 
 ## Sources
 
-- Wikipedia, "Power transform", the section "Yeo–Johnson transformation": the formula.
-- SciPy's documentation of `scipy.stats.yeojohnson`, `yeojohnson_normmax` and `yeojohnson_llf`,
-  which the Toolbox calls for λ and the log-likelihood its interval is read from.
-- Chen and Roth, "Logs with zeros? Some problems and solutions", freely readable on arXiv
-  (2212.06080): why log(1 + value) depends on the units, read second-hand here.
+- Wikipedia, "Power transform", en.wikipedia.org/wiki/Power_transform, the section
+  "Yeo–Johnson transformation": the formula, which takes zeros and negatives, and λ 1 as no
+  change.
+- SciPy, `scipy.stats.yeojohnson`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.yeojohnson.html,
+  `scipy.stats.yeojohnson_normmax`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.yeojohnson_normmax.html, and
+  `scipy.stats.yeojohnson_llf`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.yeojohnson_llf.html, which the
+  Toolbox calls: the formula, λ by maximum likelihood with no interval, and the profile
+  log-likelihood the Toolbox's interval is read from.
+- Chen, J., & Roth, J. (2022). Logs with zeros? Some problems and solutions. Freely readable at
+  arxiv.org/abs/2212.06080. A difference measured on log(1 + value), or any log-like transform
+  defined at zero, can be made almost any size by changing the units of the value when some
+  values move between zero and above it.

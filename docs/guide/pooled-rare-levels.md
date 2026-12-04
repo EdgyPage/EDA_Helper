@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_models.model_rows_of`, `suite_models.pooling_lineage_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -44,5 +44,9 @@ rows, or merge it with a level it belongs beside, in prepare.
 
 ## Sources
 
-- Wikipedia, "Listwise deletion": complete rows, and what leaving rows out assumes.
-- Wikipedia, "Separation (statistics)": why a rare level can stop a Logit from settling.
+- Wikipedia, "Listwise deletion", en.wikipedia.org/wiki/Listwise_deletion: a row left out
+  whole when any one value is missing, and section "Problems with listwise deletion", fewer
+  rows, and a bias where the rows left out differ from those kept.
+- Wikipedia, "Separation (statistics)", en.wikipedia.org/wiki/Separation_(statistics): section
+  "The phenomenon", a 2 × 2 table with an empty cell (a level all yes or all no) separates, and
+  section "The problem", the estimate then runs off without end.

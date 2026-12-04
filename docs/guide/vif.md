@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `collinearity.vif_table`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -30,8 +30,8 @@ that is an exact copy or exact sum of others has an endless VIF, which the table
 
 "price_usd's VIF is 35.7 (n = 2,000)": its estimated effect's interval would be about six times
 (the square root of 35.7) as wide as without the overlap. The thresholds, 5 to flag and 10 for
-serious, are a rule of thumb (James, Witten, Hastie and Tibshirani, 2021), not a law: whether an
-overlap matters depends on how many rows there are and how large the effect is.
+serious, are a common rule of thumb, not a law: whether an overlap matters depends on how many
+rows there are and how large the effect is.
 
 ## What it can't tell you
 
@@ -49,9 +49,17 @@ small matrix, built a chunk of rows at a time, whatever the number of rows.
 
 ## Sources
 
-- James, Witten, Hastie and Tibshirani, An Introduction to Statistical Learning, 2nd ed. (2021),
-  section 3.3.3, "Collinearity", freely readable from the authors' site: the measure, and the
-  rule of thumb that a VIF over 5 or 10 shows a problem.
-- Wikipedia, "Variance inflation factor": `VIF = 1 / (1 - R²)`, and the thresholds of 10 and 5.
-- statsmodels' documentation of `variance_inflation_factor`, which the Toolbox's own software
-  checks compare it with.
+- Wikipedia, "Variance inflation factor", en.wikipedia.org/wiki/Variance_inflation_factor.
+  `VIF = 1 / (1 - R²)` from a regression of the Predictor on the others, that its square root is
+  how many times wider the standard error is, and the thresholds of 10 (Kutner and colleagues)
+  and 5 (Sheather).
+- Wikipedia, "Ordinary least squares", en.wikipedia.org/wiki/Ordinary_least_squares. That least
+  squares is unbiased under strict exogeneity, with only exact overlap ruled out, and that as the
+  overlap grows the standard errors grow, reducing precision.
+- Wikipedia, "Multicollinearity", en.wikipedia.org/wiki/Multicollinearity. That overlap widens
+  standard errors without necessarily reducing predictive performance, and that predicting
+  outside the narrow band the overlapping Predictors lie in is extrapolation.
+- statsmodels' documentation of `variance_inflation_factor`,
+  www.statsmodels.org/stable/generated/statsmodels.stats.outliers_influence.variance_inflation_factor.html.
+  The measure, with its advice that over 5 is highly collinear; the Toolbox's own software
+  checks compare it with this function.

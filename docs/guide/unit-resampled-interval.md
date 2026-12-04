@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `intervals.unit_resampled_interval`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -37,7 +37,7 @@ another.
 
 ## Going further
 
-The literature calls this the cluster bootstrap (Cameron and Miller 2015, section VI.C),
+The literature calls this the pairs cluster bootstrap (Cameron and Miller 2015, section II.F),
 "cluster" there meaning a Unit or a location: each resample draws as many Units as there are,
 with replacement, and takes every row of each Unit drawn, so a Unit drawn twice counts twice.
 The Toolbox's own software checks hold its coverage where resampling rows fails: with 30 Units
@@ -47,6 +47,13 @@ true mean about half the time, and resampling Units about 9 times in 10.
 ## Sources
 
 - Cameron, A. C., & Miller, D. L. (2015). A practitioner's guide to cluster-robust inference.
-  Journal of Human Resources, 50(2), 317-372. Why rows of one Unit need it, and the method.
-- Efron, B., & Tibshirani, R. J. (1993). An Introduction to the Bootstrap. Chapman and Hall, ch.
-  13. The percentile interval.
+  Journal of Human Resources, 50(2), 317-372. Freely readable from the University of
+  California's eScholarship at escholarship.org/content/qt1jq5d0pq/qt1jq5d0pq.pdf. Why rows of
+  one Unit need it (section II: treating them as independent makes intervals too narrow), and
+  the method (section II.F: resample whole clusters with replacement, as many as there are, some
+  drawn twice and some not at all).
+- Wikipedia, "Bootstrapping (statistics)",
+  en.wikipedia.org/wiki/Bootstrapping_(statistics). Resampling only the groups, leaving the rows
+  within each group as they are, for clustered data.
+- Helwig, N. E. (2017). Bootstrap Confidence Intervals. Course notes, University of Minnesota,
+  users.stat.umn.edu/~helwig/notes/bootci-Notes.pdf. The percentile interval.

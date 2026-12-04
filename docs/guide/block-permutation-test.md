@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `period_tests.timeline_test`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -98,18 +98,20 @@ are neither, so the Toolbox doesn't use them.
 
 ## Sources
 
-- Wikipedia, "Permutation test" (en.wikipedia.org/wiki/Permutation_test): the p-value as the
-  share of rearrangements whose statistic is at least as large as the one observed ("Method"),
-  and the test's reliance on the values being exchangeable when nothing is there
-  ("Limitations").
+- Wikipedia, "Permutation test", en.wikipedia.org/wiki/Permutation_test: the p-value as the
+  share of rearrangements whose statistic is greater than the one observed, counting the data
+  as one of them so it is never zero ("Method"), and the test's reliance on the values being
+  exchangeable when nothing is there ("Limitations").
 - Matteson, D. S., & James, N. A. (2014). A nonparametric approach for multiple change point
   analysis of multivariate data. Journal of the American Statistical Association, 109(505).
   Freely readable at arxiv.org/abs/1306.4933. The permutation test that re-runs the estimation
-  on each shuffle, and its warning about values that depend on their neighbours (section 2.4).
+  on each shuffle, and its warning that it doesn't suit values that depend on their neighbours
+  (section 2.4).
 - Phipson, B., & Smyth, G. K. (2010). Permutation p-values should never be zero: calculating
   exact p-values when permutations are randomly drawn. Statistical Applications in Genetics and
   Molecular Biology, 9(1). Freely readable at arxiv.org/abs/1603.05766. The (b + 1) / (m + 1)
-  form of the p-value (sections 5 and 6.2).
-- Wikipedia, "Bootstrapping (statistics)" (en.wikipedia.org/wiki/Bootstrapping_(statistics)):
+  form of the p-value, exact without replacement and valid, a little conservative, for shuffles
+  drawn at random (sections 5 and 6.2).
+- Wikipedia, "Bootstrapping (statistics)", en.wikipedia.org/wiki/Bootstrapping_(statistics):
   resampling values in time order in blocks of neighbours ("Block bootstrap"), the idea the
   shuffle borrows.

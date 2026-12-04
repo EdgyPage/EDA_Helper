@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `associations.point_biserial`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -42,7 +42,10 @@ deviations, shrunk by how unevenly the rows split.
 
 ## Sources
 
-- Wikipedia, "Point-biserial correlation coefficient": the measure, and that it equals Pearson's
-  r with the yes/no column given two values.
-- SciPy's documentation of `scipy.stats.pointbiserialr`, which the Toolbox's own software checks
-  compare it with.
+- Wikipedia, "Point-biserial correlation coefficient",
+  en.wikipedia.org/wiki/Point-biserial_correlation_coefficient. The measure, its formula with the
+  standard deviation divided by n, that it equals Pearson's r with the yes/no column given two
+  values, and that the further the split is from half and half, the narrower its range.
+- SciPy's documentation of `scipy.stats.pointbiserialr`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.pointbiserialr.html. The function the
+  Toolbox's own software checks compare it with, which gives the same result as `pearsonr`.

@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_transforms: box_cox`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -58,15 +58,24 @@ For λ not 0 the transform is `(value^λ - 1) / λ`, and for λ 0 it is `log(val
 writes the plain log, square root and reciprocal for the standard values, and the formula for
 any other. λ is chosen by maximum likelihood: the λ under which the transformed values are most
 likely to have come from one bell curve. Its 95% interval holds every λ whose log-likelihood is
-within 1.92 (half the 95% point of chi-squared on 1 degree of freedom) of the best. Box and Cox
-advised rounding λ to a value that is easy to read and treating it as fixed, which is what the
-Toolbox does; a λ treated as estimated from the same data would widen every later interval.
+within 1.92 (half the 95% point of chi-squared on 1 degree of freedom) of the best. NIST's
+handbook advises using a common transform, such as the log or the square root, when it is
+near the best λ, giving up a little of the fit for a simpler model, which is what the Toolbox
+does.
 
 ## Sources
 
-- Wikipedia, "Power transform", the section "Box–Cox transformation": the formula, and λ chosen
-  by maximum likelihood.
-- NIST/SEMATECH e-Handbook of Statistical Methods, section 1.3.3.6, "Box-Cox Normality Plot":
+- Wikipedia, "Power transform", en.wikipedia.org/wiki/Power_transform, the sections
+  "Definition" and "Box–Cox transformation": the formula for values above zero, λ chosen by
+  maximum likelihood, and the interval of every λ within half chi-squared's 95% point of the
+  best.
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 1.3.3.6, "Box-Cox Normality Plot",
+  www.itl.nist.gov/div898/handbook/eda/section3/boxcoxno.htm: the formula, the log at λ 0, and
   choosing λ so the transformed data look most like a normal distribution.
-- SciPy's documentation of `scipy.stats.boxcox`, which the Toolbox calls for λ and its interval
-  (with `alpha`), and which gives the interval as the profile likelihood's.
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 4.6.2.4, "Transformations to
+  Improve Fit and Equalize Variances", www.itl.nist.gov/div898/handbook/pmd/section6/pmd624.htm:
+  preferring a common transform, such as the log or square root, near the best λ.
+- SciPy, `scipy.stats.boxcox`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.boxcox.html, which the Toolbox calls
+  for λ and its interval (with `alpha`): λ by maximum likelihood, values above zero only, and
+  the interval as the profile likelihood's, read from chi-squared.

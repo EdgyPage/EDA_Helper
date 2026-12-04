@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_tests: paired_t`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -48,8 +48,16 @@ the two measurements moved with it.
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 7.3.1.1 Analysis of paired observations,
   www.itl.nist.gov/div898/handbook/prc/section3/prc311.htm. The test as a t-test of the
-  differences, and when observations are paired.
+  differences on N - 1 degrees of freedom, and when observations are paired (before and after,
+  two devices on the same parts).
 - Wikipedia, "Student's t-test", section "Dependent t-test for paired samples",
-  en.wikipedia.org/wiki/Student%27s_t-test. The statistic and its degrees of freedom.
-- SciPy's documentation of `scipy.stats.ttest_rel`, docs.scipy.org. The function the Toolbox
-  calls, and its interval.
+  en.wikipedia.org/wiki/Student%27s_t-test. The statistic, its degrees of freedom, and that
+  pairing takes out the variation between subjects.
+- SciPy's documentation of `scipy.stats.ttest_rel`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_rel.html. The function the
+  Toolbox calls, and its interval for the mean difference.
+- Qing, C., & Valliant, R. (2024). Extending Cochran's Sample Size Rule to Stratified Simple
+  Random Sampling. Slides, Federal Committee on Statistical Methodology conference,
+  www.statspolicy.gov/assets/fcsm/files/docs/2024-conference-docs/H/H1.2_Qing.pdf, slide 5.
+  Cochran's rule (Cochran 1977, p. 42), more than 25 times the squared skew in rows, so that a
+  nominal 95% interval for a mean covers at least 94 times in 100.

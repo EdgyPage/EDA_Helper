@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Idea
 Runs as: an Idea
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -50,10 +50,12 @@ the total is what matters.
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.1 Measures of Location,
   www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm. The mean, the median and the mode,
-  and how they part in skewed data.
+  and how they part in skewed data: the mean pulled in the direction of the skew, the median
+  the better estimate of location when the tails hold extreme values.
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.11 Measures of Skewness and Kurtosis,
-  www.itl.nist.gov/div898/handbook/eda/section3/eda35b.htm. Skew and what it says.
+  www.itl.nist.gov/div898/handbook/eda/section3/eda35b.htm. Skew and what it says: positive
+  for a long right tail, negative for a long left one, near zero for symmetric data.
 - Gneiting, T. (2011). Making and evaluating point forecasts. Journal of the American
   Statistical Association, 106(494), 746-762. Freely readable at arxiv.org/abs/0912.0902. Each
-  score rewards one summary: a mean squared error rewards forecasting the mean, an absolute
-  error the median, so a skewed measure is scored by more than one.
+  score rewards one summary: the squared error is consistent for the mean, the absolute error
+  for the median, so the score must be chosen with the summary it rewards.

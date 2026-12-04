@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `split.split_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -51,7 +51,14 @@ why it suits a check across every kind of number column.
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.16 Kolmogorov-Smirnov Goodness-of-Fit
   Test, www.itl.nist.gov/div898/handbook/eda/section3/eda35g.htm. The statistic as the largest
-  gap between cumulative curves.
-- Wikipedia, "Kolmogorov-Smirnov test", en.wikipedia.org/wiki/Kolmogorov-Smirnov_test: the
-  two-sample statistic.
-- SciPy's documentation of `scipy.stats.ks_2samp`, which the Toolbox calls.
+  gap between two cumulative curves, there in its one-sample form, a sample against a stated
+  distribution.
+- Wikipedia, "Kolmogorov-Smirnov test", en.wikipedia.org/wiki/Kolmogorov%E2%80%93Smirnov_test.
+  The two-sample statistic, the largest gap between the two samples' cumulative curves, each the
+  share of rows at or below a value; that the two-sample test is a general nonparametric method,
+  sensitive to differences in both the centre and the shape; that larger samples make it more
+  sensitive; and that it applies with tied values.
+- SciPy's documentation of `scipy.stats.ks_2samp`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ks_2samp.html. The function the
+  Toolbox calls, whose statistic is the largest absolute gap between the two samples' cumulative
+  curves.

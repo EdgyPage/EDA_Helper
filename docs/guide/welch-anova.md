@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_tests: welch_anova`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -55,10 +55,25 @@ and p to statsmodels', and to SciPy's where SciPy has it.
 
 ## Sources
 
-- Wikipedia, "Welch's t-test" and "One-way analysis of variance",
-  en.wikipedia.org/wiki/One-way_analysis_of_variance. The F-test of means, and its unequal
-  spread form.
+- Wikipedia, "One-way analysis of variance",
+  en.wikipedia.org/wiki/One-way_analysis_of_variance, and "Welch's t-test",
+  en.wikipedia.org/wiki/Welch%27s_t-test. The F-test of means, and Welch's generalization of
+  his t-test to more than two groups for when the spreads may differ.
+- Wang, B., Fang, Y., & Jin, M. (2024). Statistical inference for chi-square statistics or
+  F-statistics based on multiple imputation. Freely readable at arxiv.org/abs/2409.10812,
+  section 2.3.1. Welch's test with weights `n / s^2` and its corrected denominator degrees of
+  freedom.
 - statsmodels' documentation of `statsmodels.stats.oneway.anova_oneway`,
-  www.statsmodels.org. Welch's ANOVA as its default, and the warning about strong skew.
+  www.statsmodels.org/stable/generated/statsmodels.stats.oneway.anova_oneway.html. Welch's
+  ANOVA as its default, `use_var="unequal"`, and that it can become liberal on strongly
+  skewed data.
+- SciPy's documentation of `scipy.stats.f_oneway`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.f_oneway.html. Welch's ANOVA by
+  `equal_var=False`, added in version 1.16.0.
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.4 One-Factor ANOVA,
   www.itl.nist.gov/div898/handbook/eda/section3/eda354.htm. The question one-way ANOVA answers.
+- Qing, C., & Valliant, R. (2024). Extending Cochran's Sample Size Rule to Stratified Simple
+  Random Sampling. Slides, Federal Committee on Statistical Methodology conference,
+  www.statspolicy.gov/assets/fcsm/files/docs/2024-conference-docs/H/H1.2_Qing.pdf, slide 5.
+  Cochran's rule (Cochran 1977, p. 42), more than 25 times the squared skew in rows, so that a
+  nominal 95% interval for a mean covers at least 94 times in 100.

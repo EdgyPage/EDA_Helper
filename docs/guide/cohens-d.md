@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `effect_sizes.cohens_d`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -22,10 +22,10 @@ entry is for readers who meet d elsewhere and want to know how it relates.
 The pooled standard deviation assumes the two groups vary about alike. The Toolbox doesn't check
 this for d; where the spreads differ, read the difference in means in business units. Its
 analytic interval is a normal approximation that leans on each group's mean being close to
-normal. When a group has fewer than 30 rows, or is too skewed for its size by Cochran's rule (a
-rule made for means, borrowed here), the Toolbox uses the percentile bootstrap interval instead
-and says so. It refuses two groups that hold no spread within them, since there is nothing to
-divide by.
+normal. When a group has fewer than 30 rows, or is too skewed for its size by Cochran's rule
+(more than 25 times its squared skew in rows, a rule made for means, borrowed here), the Toolbox
+uses the percentile bootstrap interval instead and says so. It refuses two groups that hold no
+spread within them, since there is nothing to divide by.
 
 ## Its effect size, and how to read it
 
@@ -43,18 +43,23 @@ very different spreads describes neither group well.
 
 `d = (mean1 - mean2) / s`, with `s` the square root of `((n1 - 1) s1^2 + (n2 - 1) s2^2) / (n1 +
 n2 - 2)`. Its standard error is the square root of `(n1 + n2) / (n1 n2) + d^2 / (2 (n1 + n2))`,
-and the interval is d plus or minus 1.96 standard errors (Hedges and Olkin 1985). The Toolbox's
-own software checks hold both to Borenstein and colleagues' worked example: means 103 and 100,
-SDs 5.5 and 4.5, 50 in each group, give d = 0.5970 with a standard error of 0.2044.
+and the interval is d plus or minus 1.96 standard errors (the large-sample form Lin and Aloe
+give as Borenstein and colleagues'). The Toolbox's own software checks hold both to a worked
+example: means 103 and 100, SDs 5.5 and 4.5, 50 in each group, give d = 0.5970 with a standard
+error of 0.2044, as the formulas above give.
 
 ## Sources
 
-- Cohen, J. (1988). Statistical Power Analysis for the Behavioral Sciences, 2nd ed., Erlbaum,
-  ch. 2. The measure.
-- Hedges, L. V., & Olkin, I. (1985). Statistical Methods for Meta-Analysis. Academic Press. The
-  standard error.
-- Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). Introduction to
-  Meta-Analysis. Wiley, ch. 4, equations 4.18 to 4.20. The formulas and the worked example the
-  tests hold.
-- Cochran, W. G. (1977). Sampling Techniques, 3rd ed., Wiley, section 2.15. When the bootstrap
-  is used instead.
+- Wikipedia, "Effect size", en.wikipedia.org/wiki/Effect_size, section "Cohen's d". The measure,
+  with the pooled standard deviation on n1 + n2 - 2, and Cohen's small, medium and large values,
+  which the Toolbox doesn't use.
+- Lin, L., & Aloe, A. M. (2021). Evaluation of various estimators for standardized mean
+  difference in meta-analysis. Statistics in Medicine, 40(2), 403-426. Freely readable at
+  pmc.ncbi.nlm.nih.gov/articles/PMC7770064, section 2.2. d's standard error, equation 6, the
+  large-sample form cited to Borenstein and colleagues. The worked example is the Toolbox's
+  tests', recomputed from these formulas.
+- Qing, C., & Valliant, R. (2024). Extending Cochran's Sample Size Rule to Stratified Simple
+  Random Sampling. Slides, Federal Committee on Statistical Methodology conference,
+  www.statspolicy.gov/assets/fcsm/files/docs/2024-conference-docs/H/H1.2_Qing.pdf, slide 5.
+  Cochran's rule, more than 25 times the squared skew in rows for a mean's 95% interval, which
+  sets when the bootstrap is used instead.

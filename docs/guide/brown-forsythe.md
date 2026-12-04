@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_tests: brown_forsythe`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -22,8 +22,9 @@ means runs. It is also the test of equal spreads beside the box plots per level.
 
 ## What it assumes, and how the Toolbox checks
 
-Rows independent of each other. It holds up well whatever the shape of each group's values,
-which is why NIST recommends it over Levene's mean-centred form and over Bartlett's test.
+Rows independent of each other. It holds up well for many shapes of each group's values,
+skewed ones included, which is why NIST recommends it over Levene's mean-centred form; NIST also
+finds Levene's test less sensitive than Bartlett's to departures from the normal distribution.
 
 ## Its effect size, and how to read it
 
@@ -45,8 +46,10 @@ with `center="median"`.
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.10 Levene Test for Equality of
   Variances, www.itl.nist.gov/div898/handbook/eda/section3/eda35a.htm. The median-centred form
-  as Brown and Forsythe's, and why NIST prefers it.
+  as Brown and Forsythe's, why NIST recommends it, its degrees of freedom, and Levene's against
+  Bartlett's.
 - Wikipedia, "Brown-Forsythe test", en.wikipedia.org/wiki/Brown%E2%80%93Forsythe_test. The test
   and why the median makes it hold up for skewed data.
-- SciPy's documentation of `scipy.stats.levene`, docs.scipy.org. The `center="median"` setting
-  the Toolbox calls.
+- SciPy's documentation of `scipy.stats.levene`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.levene.html. The `center="median"`
+  setting the Toolbox calls, recommended for skewed data and named Brown-Forsythe's.

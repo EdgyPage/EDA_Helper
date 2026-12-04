@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `associations.correlation_ratio`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -48,6 +48,9 @@ category. eta is asymmetric: it measures the number from the category, not the r
 
 ## Sources
 
-- Wikipedia, "Correlation ratio": the measure, as the groups' sum of squares over the total, and
-  its range of 0 to 1.
-- The Statistics guide's eta squared entry, for the interval.
+- Wikipedia, "Correlation ratio", en.wikipedia.org/wiki/Correlation_ratio. The measure, eta
+  squared as the groups' sum of squares over the total, its range of 0 (no spread among the
+  levels' means) to 1 (no spread within the levels).
+- Wikipedia, "Effect size", en.wikipedia.org/wiki/Effect_size, section "Eta-squared". That eta
+  squared overstates the population's share, less so in larger samples.
+- The Statistics guide's eta squared entry, for the interval and its sources.

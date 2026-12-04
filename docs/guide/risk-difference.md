@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `effect_sizes.risk_difference`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -19,10 +19,10 @@ Predictor with two levels, beside the chi-square or Fisher's exact test.
 ## What it assumes, and how the Toolbox checks
 
 Each group's rows are independent of each other. Its interval is Newcombe's hybrid score
-interval, which holds for small groups and for shares near 0% or 100%, where the textbook "plus
-or minus 1.96 standard errors" interval fails; so the Toolbox's rule for small groups doesn't
-apply, and it is always this interval, never the bootstrap. Each value must be yes or no (True
-or False, or 1 or 0), or the Toolbox refuses.
+interval, built from each group's Wilson score interval, which holds up for small groups and for
+shares near 0% or 100%, where the textbook "plus or minus 1.96 standard errors" interval fails;
+so the Toolbox's rule for small groups doesn't apply, and it is always this interval, never the
+bootstrap. Each value must be yes or no (True or False, or 1 or 0), or the Toolbox refuses.
 
 ## Its effect size, and how to read it
 
@@ -37,12 +37,21 @@ Read the two shares beside it, and the odds ratio.
 ## Going further
 
 The interval joins each group's Wilson score interval (Newcombe 1998, method 10). The Toolbox's
-own software checks hold it to Newcombe's example (a): 56 of 70 against 48 of 80, a difference
-of 0.2, with an interval of 0.0524 to 0.3339.
+own software checks hold it to a worked example the tests take as Newcombe's: 56 of 70 against
+48 of 80, a difference of 0.2, with an interval of 0.0524 to 0.3339, as statsmodels computes it.
+The same counts are an example on R's DescTools page below.
 
 ## Sources
 
-- Newcombe, R. G. (1998). Interval estimation for the difference between independent
-  proportions: comparison of eleven methods. Statistics in Medicine, 17(8), 873-890. The
-  interval, and the worked example the tests hold.
-- statsmodels' `confint_proportions_2indep` with `method="newcomb"`, which the Toolbox calls.
+- R's DescTools manual page for `BinomDiffCI`,
+  search.r-project.org/CRAN/refmans/DescTools/html/BinomDiffCI.html. Newcombe's interval for a
+  difference in shares, built on the Wilson score interval (Newcombe 1998, method 10, "Score, no
+  CC"), that the Wald interval does poorly unless the groups are large, and the example of 56 of
+  70 against 48 of 80.
+- Wikipedia, "Binomial proportion confidence interval",
+  en.wikipedia.org/wiki/Binomial_proportion_confidence_interval. That the normal-approximation
+  (Wald) interval fails in small samples and near 0% or 100%, and that the Wilson score interval
+  holds up there.
+- statsmodels' documentation of `confint_proportions_2indep`,
+  www.statsmodels.org/stable/generated/statsmodels.stats.proportion.confint_proportions_2indep.html.
+  `method="newcomb"`, the default for a difference, which the Toolbox calls.

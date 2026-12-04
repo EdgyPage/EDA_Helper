@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_tests: welch_t`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -44,8 +44,8 @@ for a failed assumption: where Welch's fails, read Mann-Whitney's.
 
 The difference in means first, in the Target's units, the second level less the first ("yes
 less no"), with Welch's interval; then Hedges' g. "Revenue on weekends is $18 higher a day (95%
-CI $9.50 to $26.50, n = 1,200); Hedges' g 0.24 (0.13 to 0.35). Welch's t-test: t = 3.9, df =
-1,050, p = 0.0001." Against a yes/no Target, the effect in its units is the change in its share
+CI $9.50 to $26.50, n = 1,200); Hedges' g 0.24 (0.13 to 0.35). Welch's t-test: t = 4.2, df =
+1,050, p = 0.00004." Against a yes/no Target, the effect in its units is the change in its share
 of yes as the Predictor goes from its 25th to its 75th percentile (see the percentile contrast
 entry).
 
@@ -71,7 +71,19 @@ freedom and p-value to SciPy's.
   www.itl.nist.gov/div898/handbook/eda/section3/eda353.htm. The statistic and the
   Welch-Satterthwaite degrees of freedom, "robust for unequal sample sizes and/or unequal
   variances".
-- Wikipedia, "Welch's t-test", en.wikipedia.org/wiki/Welch%27s_t-test. The test, and that it
-  is preferred over the pooled test when the spreads may differ.
-- SciPy's documentation of `scipy.stats.ttest_ind`, docs.scipy.org. The `equal_var=False`
-  setting, which the Toolbox calls.
+- Wikipedia, "Welch's t-test", en.wikipedia.org/wiki/Welch%27s_t-test. The test, that it is
+  more reliable than the pooled test when the spreads and sizes differ and close to it when
+  they are alike, and that a pre-test of the spreads to choose between them is not recommended.
+- Delacre, M., Lakens, D., & Leys, C. (2017). Why psychologists should by default use Welch's
+  t-test instead of Student's t-test. International Review of Social Psychology, 30(1), 92-101.
+  Freely readable at rips-irsp.com/articles/10.5334/irsp.82. That the pooled test finds gaps
+  by chance too often when the smaller group has the larger spread, and that choosing the test
+  by a check of the spreads makes its error rates depend on that check.
+- SciPy's documentation of `scipy.stats.ttest_ind`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ttest_ind.html. The
+  `equal_var=False` setting, which the Toolbox calls, and its interval of the difference.
+- Qing, C., & Valliant, R. (2024). Extending Cochran's Sample Size Rule to Stratified Simple
+  Random Sampling. Slides, Federal Committee on Statistical Methodology conference,
+  www.statspolicy.gov/assets/fcsm/files/docs/2024-conference-docs/H/H1.2_Qing.pdf, slide 5.
+  Cochran's rule (Cochran 1977, p. 42), more than 25 times the squared skew in rows, so that a
+  nominal 95% interval for a mean covers at least 94 times in 100.

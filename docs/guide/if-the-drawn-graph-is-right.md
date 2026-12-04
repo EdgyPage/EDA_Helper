@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Idea
 Runs as: an Idea
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -44,14 +44,17 @@ can:
 
 ## Its effect size, and how to read it
 
-The estimate is in the Target's units per unit of the Node's column, with its interval, read
-inside the clause: "If the drawn graph is right and complete, each extra courier on shift
-shortens delivery by 0.3 days (95% interval 0.2 to 0.4 days, n = 180,000 orders on 400 days)."
-Read the robustness measure beside it. The E-value is 1 or more: 1 means anything unmeasured
-could explain the estimate away, and 2 means it would have to go with both the Node and the
-Target at least twice as strongly. The robustness value is a share from 0% to 100%: the share of
-the Node's and the Target's spread something unmeasured would have to account for. The smaller
-either is, the less it would take.
+The estimate is the Target's change, in its own units, as the Node's column moves from its 25th
+to its 75th percentile, with its interval, read inside the clause: "If the drawn graph is right
+and complete, moving pick hours from 4.331 to 6.222 (its 25th to 75th percentile), with
+distance and site held fixed, changes delivery days by 0.96 (95% CI 0.90 to 1.02; n = 4,000
+Units)."
+Read the robustness measure beside it. The E-value is 1 or more: near 1 means something
+unmeasured only weakly tied to both the Node and the Target could explain the estimate away,
+and 2 means it would have to go with each at least twice as strongly. The robustness value is a
+share from 0% to 100%: the share of the variation left unexplained in the Node's column and in
+the Target that something unmeasured would have to account for. The smaller either is, the less
+it would take.
 
 ## What it can't tell you
 
@@ -67,18 +70,22 @@ one would see by moving that column only when the columns held fixed close every
 between the two. Which routes exist is what the graph says. The E-value (VanderWeele and Ding)
 and the robustness value (Cinelli and Hazlett) put a number on how far the graph may be wrong,
 in one direction: how strongly something left out would have to go with both the Node and the
-Target to move the estimate to zero.
+Target to explain the estimate away (see their entries).
 
 ## Sources
 
-- Hernán, M. A., & Robins, J. M. (2020). Causal Inference: What If. Chapman & Hall/CRC. Freely
-  readable from the authors' site, hsph.harvard.edu/miguel-hernan/causal-inference-book. Why
-  an estimate from data that weren't randomized rests on what the analyst assumes, drawn as a
-  graph.
-- VanderWeele, T. J., & Ding, P. (2017). Sensitivity analysis in observational research:
-  introducing the E-value. Annals of Internal Medicine, 167(4), 268-274. The E-value.
-- Cinelli, C., & Hazlett, C. (2020). Making sense of sensitivity: extending omitted variable
-  bias. Journal of the Royal Statistical Society, Series B, 82(1), 39-67. The robustness value.
 - Wikipedia, "Correlation does not imply causation",
   en.wikipedia.org/wiki/Correlation_does_not_imply_causation: why going together doesn't show
-  which one moves the other.
+  which one moves the other, or rule out a third thing behind both, and that assumptions are
+  always needed to draw a causal conclusion.
+- Wikipedia, "Causal graph", en.wikipedia.org/wiki/Causal_graph: a causal graph as a drawing of
+  the assumptions about how the data came about, and the independences it implies as its
+  testable claims.
+- Wikipedia, "Bayesian network", en.wikipedia.org/wiki/Bayesian_network: different graphs (a
+  chain and a fork) that imply the same independences, so data can't tell them apart.
+- Mathur, M. B., Ding, P., Riddell, C. A., & VanderWeele, T. J. (2018). Website and R package
+  for computing E-values. Epidemiology, 29(5), e45-e47. Freely readable at
+  pmc.ncbi.nlm.nih.gov/articles/PMC6066405. The E-value (VanderWeele and Ding, 2017).
+- The sensemakr package for R's vignette, freely readable at
+  cran.r-project.org/web/packages/sensemakr/vignettes/sensemakr.html. The robustness value
+  (Cinelli and Hazlett, 2020).

@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `graph_data.graph_check`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -47,8 +47,9 @@ implies", or "The drawn graph is not contradicted by the data."
 
 No p-value is given, and none is combined across the claims. Shipley combines them as Fisher's
 C, C = -2 times the sum of the logs of the claims' p-values, compared with a chi-square of twice
-as many degrees of freedom as claims. At a million rows every real claim's p-value is tiny, so
-that combination would reject almost any graph anyone could draw.
+as many degrees of freedom as claims. At a million rows even a dependence too slight to matter
+gives a tiny p-value, so that combination would reject a graph for departures no one would act
+on.
 
 ## What it can't tell you
 
@@ -75,15 +76,18 @@ partial correlation's entry).
 
 ## Sources
 
-- Shipley, B. (2000). A new inferential test for path models based on directed acyclic graphs.
-  Structural Equation Modeling, 7(2), 206-218. The basis set and Fisher's C; read second-hand,
-  as restated in the documentation of the R packages ggm and piecewiseSEM, hence "Source
-  checked: no".
+- The R package ggm's reference manual, freely readable at
+  search.r-project.org/CRAN/refmans/ggm/html/basiSet.html and
+  search.r-project.org/CRAN/refmans/ggm/html/shipley.test.html: Shipley's (2000) basis set,
+  each pair of Nodes with no link given the union of the parents of both, whose tests are
+  independent of each other; and his Fisher's C, -2 times the sum of the logs of their
+  p-values, chi-square on twice as many degrees of freedom as claims.
 - Wikipedia, "Bayesian network", section "d-separation"
-  (en.wikipedia.org/wiki/Bayesian_network): what a graph claims about which variables
-  are independent given which.
+  (en.wikipedia.org/wiki/Bayesian_network): what a graph claims about which variables are
+  independent given which, and graphs (a chain and a fork) that make the same claims.
 - Wikipedia, "Fisher's method" (en.wikipedia.org/wiki/Fisher%27s_method): combining
   independent p-values as -2 times the sum of their logs, chi-square with 2k degrees of
   freedom.
-- dagitty, `localTests` documentation (rdrr.io/cran/dagitty/man/localTests.html): the
-  same check, one test per implied independence, with an estimate and interval for each.
+- dagitty, `localTests` documentation (rdrr.io/cran/dagitty/man/localTests.html): the same
+  kind of check, deriving each claim a graph makes and testing it against the data, with
+  intervals for the statistics.

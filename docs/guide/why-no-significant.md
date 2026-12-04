@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Idea
 Runs as: an Idea
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -50,13 +50,17 @@ delivery or a point of returns is worth to you; the Report gives the numbers to 
 
 ## Sources
 
-- Wasserstein, R. L., & Lazar, N. A. (2016). The ASA statement on p-values: context, process,
-  and purpose. The American Statistician, 70(2), 129-133. Freely readable at
-  tandfonline.com/doi/full/10.1080/00031305.2016.1154108. A p-value doesn't measure the size of
-  an effect, and a conclusion shouldn't rest on whether it passes a threshold.
+- American Statistical Association (2016). News release of the ASA's statement on p-values,
+  March 7, 2016. Freely readable on the ASA's own site at
+  www.amstat.org/asa/files/pdfs/p-valuestatement.pdf. The statement's six principles, among
+  them that a p-value doesn't measure the size of an effect, and that a conclusion shouldn't
+  rest only on whether it passes a threshold.
 - Wasserstein, R. L., Schirm, A. L., & Lazar, N. A. (2019). Moving to a world beyond "p <
-  0.05". The American Statistician, 73(sup1), 1-19. Freely readable at
-  tandfonline.com/doi/full/10.1080/00031305.2019.1583913. Report the estimate and its
-  uncertainty in place of the word.
+  0.05". The American Statistician, 73(sup1), 1-19. Open access, at
+  tandfonline.com/doi/full/10.1080/00031305.2019.1583913. Section 2, which asks that
+  "statistically significant" be said no more, and section 3.1: give every estimate with its
+  uncertainty, such as an interval, in place of the word.
 - Wikipedia, "Statistical significance", en.wikipedia.org/wiki/Statistical_significance: the
-  word's meaning, and that with a large sample a tiny effect passes the threshold.
+  word's meaning, and that a result can pass the threshold and still not matter in practice.
+- Wikipedia, "Effect size", en.wikipedia.org/wiki/Effect_size: that any effect that isn't
+  exactly zero can be detected with a large enough sample.

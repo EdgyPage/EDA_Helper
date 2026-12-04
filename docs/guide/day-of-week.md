@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_transforms: day_of_week`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -42,7 +42,12 @@ the category is not ordered for the tests, since Sunday is no "more" than Monday
 
 ## Sources
 
-- pandas' documentation of `Series.dt.dayofweek`, which numbers Monday 0 and Sunday 6, the order
-  the levels keep.
-- Wikipedia, "Dummy variable (statistics)": how a model reads a category, one 0/1 column per
-  level but the first.
+- pandas' documentation, "pandas.Series.dt.day_name",
+  pandas.pydata.org/docs/reference/api/pandas.Series.dt.day_name.html: each date's day name,
+  "Monday" to "Sunday", which the Toolbox makes the levels from.
+- pandas' documentation, "pandas.Series.dt.day_of_week",
+  pandas.pydata.org/docs/reference/api/pandas.Series.dt.day_of_week.html: the week starts on
+  Monday (0) and ends on Sunday (6), the order the levels keep.
+- Wikipedia, "Dummy variable (statistics)", en.wikipedia.org/wiki/Dummy_variable_(statistics):
+  section "Function and use", a model reads a category as 0/1 columns with one level left out as
+  the base category.

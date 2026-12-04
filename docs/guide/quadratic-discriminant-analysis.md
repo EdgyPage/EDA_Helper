@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: qda`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -40,11 +40,16 @@ Training part may not hold: the Validation scores say whether it does.
 ## Going further
 
 With each class's own spread, the distance to each centre is a quadratic in the Predictors, so the
-boundary where two classes' chances are equal curves. It learns a spread table per class, which
-needs many more rows than LDA's one; with few rows per class, LDA's shared spread is steadier.
+boundary where two classes' chances are equal curves. It learns a spread table per class where
+LDA learns one shared by all, so each table rests on that class's rows alone; discriminant
+analysis asks that the smallest class hold more rows than there are Predictors.
 
 ## Sources
 
-- Wikipedia, "Quadratic classifier": the model and its curved boundaries.
-- scikit-learn's documentation, "Linear and Quadratic Discriminant Analysis": the fit the Toolbox
-  runs.
+- Wikipedia, "Quadratic classifier", en.wikipedia.org/wiki/Quadratic_classifier: QDA drops LDA's
+  shared spread, and the boundary between classes is a quadratic surface.
+- Wikipedia, "Linear discriminant analysis", en.wikipedia.org/wiki/Linear_discriminant_analysis:
+  the smallest class must hold more rows than there are Predictors.
+- scikit-learn's documentation, "Linear and Quadratic Discriminant Analysis",
+  scikit-learn.org/stable/modules/lda_qda.html: each class a bell curve with its own spread, the
+  chance of a class from the distance to its centre in that spread, and the fit the Toolbox runs.

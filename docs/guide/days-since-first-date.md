@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_transforms: days_since_first_date`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -42,5 +42,9 @@ and the drift after the days of the week.
 
 ## Sources
 
-- pandas' documentation of `Series.dt.normalize` and `Timedelta.days`, which the Toolbox uses to
-  count whole calendar days.
+- pandas' documentation, "pandas.Series.dt.normalize",
+  pandas.pydata.org/docs/reference/api/pandas.Series.dt.normalize.html: each timestamp's time
+  set to midnight, so it counts by its calendar day.
+- pandas' documentation, "pandas.Series.dt.days",
+  pandas.pydata.org/docs/reference/api/pandas.Series.dt.days.html: the whole days in each
+  span of time, which the Toolbox counts from the first date.

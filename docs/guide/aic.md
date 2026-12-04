@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_distributions.fits_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -32,8 +32,10 @@ check.
 
 The Report gives each fit's rank and how far its AIC sits above the best of its kind. "Order
 value: the lognormal fits best by AIC; the gamma is 41 behind, the normal 9,400 behind." A
-difference under about 2 points is close to a tie: read the Q-Q plot to choose. A
-difference of tens or more says the better fit is clearly closer, though not that it is close.
+difference of 2 points or less is close to a tie: the weaker fit is then at least e^(-1), about
+0.37 times, as likely as the better one to be the closer to the source, so read the Q-Q plot to
+choose. At 10 points that falls to under 0.01, and a difference of tens or more says the
+better fit is clearly closer, though not that it is close.
 
 ## What it can't tell you
 
@@ -52,9 +54,12 @@ fit with more parameters from winning by them alone.
 ## Sources
 
 - Wikipedia, "Akaike information criterion", en.wikipedia.org/wiki/Akaike_information_criterion:
-  AIC = 2k - 2 ln L, compared only between fits of the same data, and how to read differences.
-- Burnham, K. P., & Anderson, D. R. (2004). Multimodel inference: understanding AIC and BIC in
-  model selection. Sociological Methods & Research, 33(2), 261-304. Differences under about 2
-  as close to a tie.
-- SciPy's documentation of `scipy.stats` distributions' `fit` and `logpdf`, which the Toolbox
-  calls for each fit's likelihood.
+  AIC = 2k - 2 ln L; compared only between fits of the same data, and likelihoods on different
+  scales not compared directly; the relative likelihood exp((AIC_min - AIC_i) / 2) by which
+  differences are read (0.37 at 2 points, 0.007 at 10); AIC as an estimate of the information
+  lost in the Kullback-Leibler sense; and that it says nothing of a fit's absolute quality.
+- SciPy, `scipy.stats.rv_continuous.fit`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.rv_continuous.fit.html: the fit by
+  maximum likelihood, with parameters held fixed where asked, which the Toolbox calls for the
+  gamma, Weibull and beta; each fit's likelihood is the sum of SciPy's `logpdf` or `logpmf`
+  over the values.

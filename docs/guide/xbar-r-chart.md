@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_control_charts: xbar_r`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -51,10 +51,13 @@ explain, which is a finding about the weeks, not a fault in the chart.
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.2.1, "Shewhart X-bar and R and
-  S Control Charts": the limits, the table of A2, D3 and D4 for 2 to 10 values that the
-  Toolbox's computed constants are tested against, and "the range approach is quite
+  S Control Charts", www.itl.nist.gov/div898/handbook/pmc/section3/pmc321.htm: the limits,
+  with A2 = 3 / (d2 sqrt(n)), D3 = 1 - 3 d3 / d2 and D4 = 1 + 3 d3 / d2; the table of A2, D3
+  and D4 for 2 to 10 values that the Toolbox's computed constants are tested against; for
+  values from a normal distribution, the mean range d2 sigma and its standard deviation d3
+  sigma, d2 and d3 known functions of the subgroup's size, which the Toolbox computes by
+  numerical integration rather than reading from a table; and "the range approach is quite
   satisfactory for sample sizes up to around 10".
-- Tippett, L. H. C. (1925). On the extreme individuals and the range of samples taken from a
-  normal population. Biometrika, 17(3-4), 364-387. The mean range d2, which the Toolbox
-  computes by numerical integration rather than reading from a table, as it does d3.
-- NIST/SEMATECH e-Handbook, section 6.3.2: Shewhart's 25 subgroups before limits are trusted.
+- NIST/SEMATECH e-Handbook, section 6.3.2, "What are Variables Control Charts?",
+  www.itl.nist.gov/div898/handbook/pmc/section3/pmc32.htm: Shewhart's advice of not fewer than
+  25 subgroups in control before a process is judged in control.

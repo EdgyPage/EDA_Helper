@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `suite_models: multinomial_logit`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -50,6 +50,10 @@ these exponentiated and scaled to sum to 1 (the softmax).
 
 ## Sources
 
-- Wikipedia, "Multinomial logistic regression": the model and its assumption about other classes
-  (independence of irrelevant alternatives).
-- statsmodels' documentation, "MNLogit": the fit the Toolbox runs.
+- Wikipedia, "Multinomial logistic regression",
+  en.wikipedia.org/wiki/Multinomial_logistic_regression: section "Assumptions", independence of
+  irrelevant alternatives; section "Model", each class's log-odds against one pivot class, and
+  the chances as the softmax of the classes' scores.
+- statsmodels' documentation, "statsmodels.discrete.discrete_model.MNLogit",
+  www.statsmodels.org/stable/generated/statsmodels.discrete.discrete_model.MNLogit.html: the fit
+  the Toolbox runs, each distinct value of the Target a class.

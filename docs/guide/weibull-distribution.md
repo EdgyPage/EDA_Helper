@@ -3,17 +3,16 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_distributions: weibull`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
 A family of curves for positive values, best known from reliability work: the time until
 something fails or finishes. Its shape says how the chance of finishing next, among those not
 yet finished, changes with time: below 1 it falls (early failures), at 1 it stays the same (the
-exponential), above 1 it rises (wear out); near 3.5 the curve looks like a bell curve. Its
-scale, in the column's own units, is the value below which about 63% of values fall. The Toolbox
-finds the shape and scale that make a column's values most likely and measures how far the
-values' shape is from that curve.
+exponential), above 1 it rises (wear out). Its scale, in the column's own units, is the value
+below which about 63% of values fall. The Toolbox finds the shape and scale that make a
+column's values most likely and measures how far the values' shape is from that curve.
 
 ## When the Toolbox runs or proposes it
 
@@ -55,10 +54,14 @@ with the start fixed at zero. A Weibull with k = 1 is the exponential. In SciPy 
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.6.6.8 Weibull Distribution,
-  www.itl.nist.gov/div898/handbook/eda/section3/eda3668.htm. The distribution and its
-  maximum likelihood estimates.
-- Wikipedia, "Weibull distribution", en.wikipedia.org/wiki/Weibull_distribution. The shape's
-  reading as a failure rate that falls, holds or rises.
+  www.itl.nist.gov/div898/handbook/eda/section3/eda3668.htm. The distribution, with its shape
+  and scale.
+- Wikipedia, "Weibull distribution", en.wikipedia.org/wiki/Weibull_distribution. The cumulative
+  curve, the shape's reading as a failure rate that falls, holds or rises, F(λ) = 1 - 1/e for
+  every shape, the exponential at k = 1, and the most likely k found only numerically.
 - SciPy, `scipy.stats.weibull_min`,
   docs.scipy.org/doc/scipy/reference/generated/scipy.stats.weibull_min.html. The parameters as
-  SciPy names them.
+  SciPy names them: the shape `c` and the `scale`.
+- SciPy, `scipy.stats.rv_continuous.fit`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.rv_continuous.fit.html. The fit by
+  maximum likelihood, with the start fixed at zero (`floc`).

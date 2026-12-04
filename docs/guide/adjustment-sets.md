@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Idea
 Runs as: an Idea
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -44,8 +44,9 @@ the same routes; where none can, it says the Node's estimate can't be made, and 
 ## Its effect size, and how to read it
 
 None of its own: it decides what the Node's model holds fixed. Read the set beside the estimate:
-"If the drawn graph is right and complete, each extra courier on shift shortens delivery by
-0.3 days (95% interval 0.2 to 0.4 days), holding fixed Calendar and Order volume." A Node you
+"If the drawn graph is right and complete, moving pick hours from 4.331 to 6.222 (its 25th to
+75th percentile), with distance and site held fixed, changes delivery days by 0.96 (95% CI 0.90
+to 1.02; n = 4,000 Units)." A Node you
 expected in the set and don't see is a sign the graph doesn't draw it as you think.
 
 ## What it can't tell you
@@ -57,8 +58,11 @@ a drawn Causal graph can find the drawing wrong, never show it right.
 
 Of all the sets that pass the backdoor rule, the Toolbox takes the O-set of Henckel, Perković
 and Maathuis (2022): the Nodes drawn as pointing into the Target, or into a Node on a route
-from the exposure to the Target, leaving out the exposure's Node and every Node after it. It
-gives, for a linear model, the narrowest interval any valid set allows. It is cross-checked by a minimal set, pruned
+from the exposure to the Target, leaving out the exposure's Node and every Node after it. Their
+theorem holds where every Node is a straight-line sum of the Nodes pointing into it plus its own
+independent noise: there, of all valid sets, it gives the least-squares estimate with the
+smallest variance in large samples. Where relations curve, or the model is a Logit, it is a
+sound choice but not one their theorem covers. It is cross-checked by a minimal set, pruned
 from it one Node at a time while it still passes. Whether a route is closed is read by d-separation (Pearl): a route is closed by holding
 fixed a Node along it that passes the change on, and opened by holding fixed a collider on it or
 anything a collider leads to. The Toolbox reads all of this from the graph in pure Python, and its
@@ -66,14 +70,21 @@ tests check it against textbook graphs.
 
 ## Sources
 
-- Hernán, M. A., & Robins, J. M. (2020). Causal Inference: What If. Chapman & Hall/CRC. Freely
-  readable from the authors' site, hsph.harvard.edu/miguel-hernan/causal-inference-book.
-  Chapters 6 and 7: graphs, the backdoor rule and choosing what to hold fixed.
 - Henckel, L., Perković, E., & Maathuis, M. H. (2022). Graphical criteria for efficient total
   effect estimation via adjustment in causal linear models. Journal of the Royal Statistical
-  Society, Series B, 84(2), 579-599. Freely readable at arxiv.org/abs/1907.02435. The O-set.
+  Society, Series B, 84(2), 579-599. Freely readable at arxiv.org/abs/1907.02435. The O-set
+  (Definition 3.12 there: the parents of the Nodes on causal routes to the Target, less the
+  forbidden Nodes, the exposure and those after the routes' Nodes), and its smallest
+  large-sample variance among valid sets in a causal linear model, errors not required to
+  follow a normal distribution (Theorem 3.13).
 - Westreich, D., & Greenland, S. (2013). The Table 2 fallacy: presenting and interpreting
-  confounder and modifier coefficients. American Journal of Epidemiology, 177(4), 292-298. Why
-  one regression's coefficients are not each Node's estimate.
-- Wikipedia, "Confounding", en.wikipedia.org/wiki/Confounding: what holding fixed a shared
-  influence does, and the backdoor rule.
+  confounder and modifier coefficients. American Journal of Epidemiology, 177(4), 292-298.
+  Freely readable at pmc.ncbi.nlm.nih.gov/articles/PMC3626058. Why one regression's other
+  coefficients are not each column's estimate: each is adjusted for a different set, and one
+  held fixed downstream gives only the part that bypasses it.
+- Wikipedia, "Confounding", en.wikipedia.org/wiki/Confounding: holding fixed a shared
+  influence, the back-door rule (blocking every route with an arrow into the exposure), and
+  the bias from holding fixed a common result of the two (collider bias).
+- Wikipedia, "Bayesian network", en.wikipedia.org/wiki/Bayesian_network: d-separation (a route
+  closed by holding fixed the middle of a chain or fork, opened by holding fixed a collider or
+  anything after it), and the back-door criterion.

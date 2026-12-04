@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_tests: wilcoxon`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -31,7 +31,7 @@ whether their median does.
 The median of the paired differences, in the Target's units, with a percentile bootstrap
 interval (2,000 resamples, seeded). "Handling minutes, after less before: median of the paired
 differences 2.0 minutes (95% CI 1.0 to 3.0), 40 Units. Wilcoxon's signed-rank test: W = 150,
-p = 0.0004." A standardized effect isn't given.
+p = 0.0003." A standardized effect isn't given.
 
 ## What it can't tell you
 
@@ -39,13 +39,17 @@ Why the two measurements differ, or where in the distribution they differ most.
 
 ## Going further
 
-W is the sum of the ranks of the differences on one side of zero. With few pairs and no ties
-SciPy gives an exact p-value; otherwise a normal approximation. The Toolbox's own software
+W is the sum of the ranks of the differences on one side of zero, the smaller of the two sums.
+With 50 pairs or fewer and no ties or zeros SciPy gives an exact p-value; otherwise a normal
+approximation. The Toolbox's own software
 checks hold W and p to SciPy's `wilcoxon`.
 
 ## Sources
 
 - Wikipedia, "Wilcoxon signed-rank test",
-  en.wikipedia.org/wiki/Wilcoxon_signed-rank_test. The test and its statistic.
-- SciPy's documentation of `scipy.stats.wilcoxon`, docs.scipy.org. Its hypothesis, its handling
-  of zero differences, and its exact and approximate p-values.
+  en.wikipedia.org/wiki/Wilcoxon_signed-rank_test. The test, its statistic, its hypothesis of
+  differences symmetric about zero, and dropping zero differences.
+- SciPy's documentation of `scipy.stats.wilcoxon`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.wilcoxon.html. Its hypothesis, zero
+  differences discarded by default, the smaller rank sum as its statistic, and its exact
+  p-value for 50 differences or fewer, approximate otherwise.

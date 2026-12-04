@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `period_tests.recurring_test`, `period_tests.day_groups_test`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -87,7 +87,7 @@ why.
 
 ## Going further
 
-Finding on some data and testing on other data is the oldest remedy for testing a hypothesis the
+Finding on some data and testing on other data is the plain remedy for testing a hypothesis the
 data suggested: the hypothesis is chosen without the data that judge it. The held-out year is the
 held-out part of that split, by time, so the test runs forward as the business does. The
 statistic is G = 1 − cost(frozen Periods) / cost(one Period) on the held-out year's distances,
@@ -99,16 +99,18 @@ some order, recur.
 
 ## Sources
 
-- Wikipedia, "Cross-validation (statistics)"
-  (en.wikipedia.org/wiki/Cross-validation_(statistics)): judging what was chosen on one part of
-  the data against a part it wasn't chosen on ("Holdout method"), and the caution that a single
-  such split can mislead.
-- Wikipedia, "Permutation test" (en.wikipedia.org/wiki/Permutation_test): the p-value as the
-  share of rearrangements at least as extreme ("Method"), and exchangeability ("Limitations").
+- Wikipedia, "Testing hypotheses suggested by the data",
+  en.wikipedia.org/wiki/Testing_hypotheses_suggested_by_the_data: test a hypothesis on data that
+  weren't used to suggest it, such as a confirmation sample.
+- Wikipedia, "Cross-validation (statistics)", en.wikipedia.org/wiki/Cross-validation_(statistics):
+  judging what was chosen on one part of the data against a part it wasn't chosen on ("Holdout
+  method"), and the caution that a single such split can mislead.
+- Wikipedia, "Permutation test", en.wikipedia.org/wiki/Permutation_test: the p-value as the
+  share of rearrangements whose statistic is greater than the one observed ("Method"), and
+  exchangeability ("Limitations").
 - Phipson, B., & Smyth, G. K. (2010). Permutation p-values should never be zero: calculating
   exact p-values when permutations are randomly drawn. Statistical Applications in Genetics and
   Molecular Biology, 9(1). Freely readable at arxiv.org/abs/1603.05766. The (b + 1) / (m + 1)
-  form of the p-value.
-- Wikipedia, "Multiple comparisons problem"
-  (en.wikipedia.org/wiki/Multiple_comparisons_problem): why many p-values tested at once are
-  adjusted together.
+  form of the p-value (sections 5 and 6.2).
+- Wikipedia, "Multiple comparisons problem", en.wikipedia.org/wiki/Multiple_comparisons_problem:
+  why many p-values tested at once are adjusted together, as Benjamini-Hochberg does.

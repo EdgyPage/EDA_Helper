@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `period_search.timeline_periods`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -100,18 +100,20 @@ it is only a marker.
 
 - Truong, C., Oudre, L., & Vayatis, N. (2020). Selective review of offline change point detection
   methods. Signal Processing, 167. Freely readable at arxiv.org/abs/1801.00718. The exact
-  search and its cost in time (section 5.1.1), and the modified BIC penalty (section 6.3).
-- Wikipedia, "Energy distance" (en.wikipedia.org/wiki/Energy_distance): the energy
-  statistic, built from the mean distances between and within two samples, whose within part
-  the Period search's cost uses.
-- Wikipedia, "Elbow method (clustering)"
-  (en.wikipedia.org/wiki/Elbow_method_(clustering)): the bend in the cost curve, and its
-  criticism ("Criticism"): it is subjective, and the curve takes its shape even on random data
-  with no groups in it.
-- Wikipedia, "Bayesian information criterion"
-  (en.wikipedia.org/wiki/Bayesian_information_criterion): BIC, its form in terms of the
-  residual sum of squares, and its assumption of independent errors drawn from a normal distribution
+  search and its cost in time, of the order of k × T² (section 5.1.1), and the modified BIC
+  penalty, 3 times the boundaries times log T plus the sum of log(length / T), derived for a
+  shift in the mean with squared costs (section 6.3).
+- Wikipedia, "Energy distance", en.wikipedia.org/wiki/Energy_distance: the energy statistic,
+  built from the mean distances between and within two samples, whose within part the Period
+  search's cost uses.
+- Wikipedia, "Elbow method (clustering)", en.wikipedia.org/wiki/Elbow_method_(clustering): the
+  bend in the cost curve, and its criticism: it is subjective, and the curve takes its shape even
+  on random data with no groups in it.
+- Wikipedia, "Bayesian information criterion",
+  en.wikipedia.org/wiki/Bayesian_information_criterion: BIC, its form in terms of the residual
+  sum of squares, and its assumption of independent errors drawn from a normal distribution
   ("Gaussian special case").
-- scikit-learn's `AgglomerativeClustering`, with a connectivity that joins only neighbouring
-  weeks, for the cross-check, and with mean-distance (UPGMA) linkage for the day-of-week
-  groups.
+- scikit-learn's documentation, "AgglomerativeClustering",
+  scikit-learn.org/stable/modules/generated/sklearn.cluster.AgglomerativeClustering.html: Ward's
+  linkage with a connectivity that joins only neighbouring weeks, for the cross-check, and
+  mean-distance (UPGMA) linkage on the distances for the day-of-week groups.

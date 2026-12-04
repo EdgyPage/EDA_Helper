@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Idea
 Runs as: an Idea
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -85,16 +85,19 @@ better scores didn't mean better models.
 ## Sources
 
 - Roberts, D. R., et al. (2017). Cross-validation strategies for data with temporal, spatial,
-  hierarchical, or phylogenetic structure. Ecography, 40(8), 913-929. Freely readable at
-  onlinelibrary.wiley.com/doi/10.1111/ecog.02881. Why random splits flatter a model when
-  neighbouring rows are alike, and blocking by time or group.
+  hierarchical, or phylogenetic structure. Ecography, 40(8), 913-929. A coauthor's free copy at
+  www.biometrie.uni-freiburg.de/mitarbeiter/dormann/roberts-et-al-2017-ecography.pdf. Random
+  splits underestimate a model's error when neighbouring rows are alike; block by time or group
+  wherever the data have such structure.
 - Kapoor, S., & Narayanan, A. (2023). Leakage and the reproducibility crisis in machine-
-  learning-based science. Patterns, 4(9). Freely readable at
-  www.cell.com/patterns/fulltext/S2666-3899(23)00159-9. Scores inflated when held-out rows
-  share time or Units with training rows.
+  learning-based science. Patterns, 4(9). Freely readable at arxiv.org/abs/2207.07048. Leakage
+  inflates scores, including temporal leakage (held-out rows dated before training rows) and
+  held-out rows from the same Units as training rows.
 - Morgan, K. L., & Rubin, D. B. (2012). Rerandomization to improve covariate balance in
   experiments. The Annals of Statistics, 40(2), 1263-1282. Freely readable at
   arxiv.org/abs/1207.5625. Drawing again only under a rule fixed beforehand.
 - scikit-learn's user guide, "Cross-validation: evaluating estimator performance",
-  scikit-learn.org/stable/modules/cross_validation.html: group and time-series splits.
-- Cochran, W. G. (1977). Sampling Techniques, 3rd ed. Wiley. Stratum weights.
+  scikit-learn.org/stable/modules/cross_validation.html: group and time-series splits, and why
+  random folds give poor estimates on rows near in time.
+- Wikipedia, "Stratified sampling", en.wikipedia.org/wiki/Stratified_sampling: stratum weights,
+  each stratum weighted by its share of the whole.

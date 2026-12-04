@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: ols`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -18,9 +18,9 @@ row to row, as it usually does in business data (bigger orders vary more).
 explore always fits it for a Target typed as a decimal number (a whole-number count gets Poisson
 regression instead), on the full and the pruned lists of Predictors (the pruned list is what is
 left once the collinearity step has dropped Predictors that repeat each other; see the entry on
-VIF pruning), both shown. It reads every complete row of the Training part, a few thousand at a
-time, so a million rows fit in a few megabytes, and it is scored on the Validation part beside
-the other models.
+VIF pruning), both shown. It reads every complete row of the Training part, a chunk of rows at a
+time (about 8 MB of values each), so it never holds a million rows at once, and it is scored on
+the Validation part beside the other models.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -60,8 +60,14 @@ fixes a coefficient alone, and the Toolbox refuses HC3 there.
 
 ## Sources
 
-- Wikipedia, "Ordinary least squares": the fit and its coefficients.
-- Wikipedia, "Heteroskedasticity-consistent standard errors": HC0 to HC3 and the (1 − h)²
-  correction.
-- statsmodels' documentation, "Linear Regression": the OLS results with `cov_type="HC3"` that
-  the Toolbox's streamed fit matches.
+- Wikipedia, "Ordinary least squares", en.wikipedia.org/wiki/Ordinary_least_squares: lead, the
+  fit that makes the sum of squared misses smallest.
+- Wikipedia, "Heteroskedasticity-consistent standard errors",
+  en.wikipedia.org/wiki/Heteroskedasticity-consistent_standard_errors: sections "Problem" and
+  "Solution", White's sandwich for misses of different spread but independent rows, HC0 to HC3,
+  HC3 the one that works best in small samples, and clustered standard errors as a separate
+  extension.
+- statsmodels' documentation, "statsmodels.regression.linear_model.RegressionResults.HC3_se",
+  www.statsmodels.org/stable/generated/statsmodels.regression.linear_model.RegressionResults.HC3_se.html:
+  HC3 as (XᵀX)⁻¹ Xᵀ diag(eᵢ² / (1 − hᵢᵢ)²) X (XᵀX)⁻¹, hᵢᵢ the row's leverage, which the
+  Toolbox's streamed fit matches.

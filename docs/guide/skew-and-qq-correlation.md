@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_transforms.power_transform_table`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -34,8 +34,8 @@ its seed.
 
 Both are sizes. "revenue's skew is 2.31 and its Q–Q correlation 0.912" says a long right tail;
 after the log, "skew 0.05, Q–Q correlation 0.998" says nearly symmetric and nearly a straight
-line. A skew beyond ±1 is a common rule of thumb for a highly skewed spread (Bulmer); between
-0.5 and 1 is moderately skewed, and the Toolbox leaves it be.
+line. A skew beyond ±1 is a common rule of thumb for a highly skewed spread; between 0.5 and 1
+is moderately skewed, and the Toolbox leaves it be.
 
 ## What it can't tell you
 
@@ -46,18 +46,26 @@ are right: a skew can come from a data error as easily as from the business.
 ## Going further
 
 The skew here is the adjusted Fisher–Pearson coefficient, the third moment about the mean
-divided by the cube of the standard deviation, corrected for the sample's size (SciPy's `skew`
-with `bias=False`). The Q–Q correlation is the probability plot correlation coefficient, which
-Filliben turned into a test of normality; the Toolbox reads it as a size, not a test.
+divided by the cube of the standard deviation (both dividing by n), times sqrt(n (n - 1)) /
+(n - 2) to correct for the sample's size (SciPy's `skew` with `bias=False`). The Q–Q
+correlation is the probability plot correlation coefficient (the plot's positions are
+Filliben's), which can be compared with a table of critical values as a test of normality;
+the Toolbox reads it as a size, not a test.
 
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, section 1.3.5.11, "Measures of Skewness and
-  Kurtosis": the skew and its adjusted form.
+  Kurtosis", www.itl.nist.gov/div898/handbook/eda/section3/eda35b.htm: the skew g1 and its
+  adjusted form G1, with the factor sqrt(N (N - 1)) / (N - 2).
 - NIST/SEMATECH e-Handbook of Statistical Methods, section 1.3.3.21, "Normal Probability Plot",
-  and section 1.3.3.23, "Probability Plot Correlation Coefficient Plot": the plot and its
-  correlation.
-- Bulmer, Principles of Statistics (1979), as widely quoted: skew beyond ±1 as highly skewed,
-  read second-hand here.
-- SciPy's documentation of `scipy.stats.skew` and `scipy.stats.probplot`, which the Toolbox
-  calls.
+  www.itl.nist.gov/div898/handbook/eda/section3/normprpl.htm, and section 1.3.3.23,
+  "Probability Plot Correlation Coefficient Plot",
+  www.itl.nist.gov/div898/handbook/eda/section3/ppccplot.htm: the plot, its straightness, and
+  its correlation as a measure of fit and, against critical values, a test.
+- Oracle's documentation, "Skewness",
+  docs.oracle.com/cd/E36352_01/epm.1112/cb_statistical/ch02s02s03s01.html: a skew above 1 or
+  below -1 as highly skewed, and between 0.5 and 1 either way as moderately skewed.
+- SciPy, `scipy.stats.skew`, docs.scipy.org/doc/scipy/reference/generated/scipy.stats.skew.html,
+  and `scipy.stats.probplot`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.probplot.html, which the Toolbox
+  calls: G1 with `bias=False`, and the plot's correlation r with `fit=True`.

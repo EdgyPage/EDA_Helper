@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `effect_sizes.percentile_contrast`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -39,13 +39,20 @@ drawn graph allows.
 
 ## Going further
 
-Standardized coefficients rank Predictors by how much they vary in this sample, not by how much
-they matter, and so mislead when compared across Predictors (Greenland, Schlesselman and Criqui
-1986). A contrast between two named values of each Predictor, in the Target's units, avoids
-that. The epidemiology literature calls such a Predictor an exposure.
+Standardized coefficients rescale each slope by the Predictor's spread in this sample, so they
+reflect how much it varies here as well as how much it matters, and can mislead when compared
+across Predictors (Greenland, Schlesselman and Criqui 1986). A contrast between two named values
+of each Predictor, in the Target's units, avoids that; the 25th to 75th percentile is the
+contrast R's rms package gives by default for a numeric Predictor. The epidemiology literature
+calls such a Predictor an exposure.
 
 ## Sources
 
-- Greenland, S., Schlesselman, J. J., & Criqui, M. H. (1986). The fallacy of employing
-  standardized regression coefficients and correlations as measures of effect. American Journal
-  of Epidemiology, 123(2), 203-208. Why a contrast in natural units.
+- Wikipedia, "Standardized coefficient", en.wikipedia.org/wiki/Standardized_coefficient,
+  "Advantages and disadvantages". That standardizing by the sample's standard deviations can
+  mislead, since a coefficient then carries the particularities of the sample, with Greenland,
+  Schlesselman and Criqui (1986) among the critics it cites.
+- R's rms manual page for `summary.rms`,
+  search.r-project.org/CRAN/refmans/rms/html/summary.rms.html. Effects over the inter-quartile
+  range, from a numeric Predictor's 25th to its 75th percentile, as the default, with their
+  intervals.

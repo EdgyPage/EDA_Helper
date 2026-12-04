@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_tests: levene`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -45,8 +45,10 @@ degrees of freedom. The Toolbox's own software checks hold W and p to SciPy's `l
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.10 Levene Test for Equality of
   Variances, www.itl.nist.gov/div898/handbook/eda/section3/eda35a.htm. The test, its centring
-  choices, and that it is less sensitive than Bartlett's to departures from normality.
+  choices, the median-centred form as the one NIST recommends, and that it is less sensitive
+  than Bartlett's to departures from normality.
 - Wikipedia, "Levene's test", en.wikipedia.org/wiki/Levene%27s_test. The test as an ANOVA of
-  distances from the group's centre.
-- SciPy's documentation of `scipy.stats.levene`, docs.scipy.org. The `center="mean"` setting
-  the Toolbox calls.
+  distances from the group's centre, on k - 1 and N - k degrees of freedom.
+- SciPy's documentation of `scipy.stats.levene`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.levene.html. The `center="mean"`
+  setting the Toolbox calls, and the median for skewed data.

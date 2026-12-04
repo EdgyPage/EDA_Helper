@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: kernel_svm`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -14,8 +14,9 @@ straight boundary misses.
 ## When the Toolbox runs or proposes it
 
 Never: it is out of the suite. Naming it in the Run file's suite is refused, with what to run
-instead. Its fit compares every row with every other, so its time and memory grow with the square
-of the rows or faster: at a million rows that is far past the work computer's memory. Gradient
+instead. Its fit compares every row with every other, so its time grows with the square of the
+rows or faster, and the table of those comparisons at a million rows is far past the work
+computer's memory, so the fit could only work through it a piece at a time. Gradient
 boosting, which always runs, follows bent shapes in memory that grows with the rows, not their
 square, and the linear SVM runs when named.
 
@@ -37,10 +38,16 @@ folds and can disagree with its own class calls.
 
 The kernel trick lets the SVM work as if the rows were mapped into many more columns, through the
 table of every two rows' likeness: n rows make n² entries, a million million at a million rows, 8
-TB at 8 bytes each, which its solver works through piece by piece in time between n² and n³.
+TB at 8 bytes each. scikit-learn's solver holds a part of it in a cache (200 MB by default) and
+works out the rest as it goes, in time between n² and n³ times the columns.
 
 ## Sources
 
-- Wikipedia, "Support vector machine": kernels and their cost.
-- scikit-learn's documentation, "Support Vector Machines": the fit's time growing between the
-  square and the cube of the rows.
+- Wikipedia, "Support vector machine", en.wikipedia.org/wiki/Support_vector_machine: sections
+  "Nonlinear kernels" and "Kernel trick", a kernel k(xᵢ, xⱼ) for every two rows standing for a
+  map into many more columns; section "Issues", its chances are not calibrated.
+- scikit-learn's user guide, "Support Vector Machines" (section 1.4),
+  scikit-learn.org/stable/modules/svm.html: "Complexity" (1.4.4), the solver's time between
+  n_features × n² and n_features × n³; "Tips on Practical Use" (1.4.5), scaling the columns,
+  the 200 MB kernel cache, and C and the kernel's width chosen by a grid search on folds; and
+  (1.4.1.2) its chances from an extra five-fold fit, which may disagree with its class calls.

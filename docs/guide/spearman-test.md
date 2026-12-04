@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_tests: spearman`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -21,8 +21,8 @@ rating) against a number or an ordered Predictor, the ordered column read by its
 ## What it assumes, and how the Toolbox checks
 
 Rows independent of each other, and a pattern that only rises or only falls. SciPy's p-value
-comes from the t distribution, which its documentation calls reasonable for large samples,
-naming about 500 rows; with fewer, read the p-value as near, not exact.
+is an approximation that its documentation calls accurate only for very large samples, over
+500 rows; with fewer, read the p-value as near, not exact.
 
 ## Its effect size, and how to read it
 
@@ -44,6 +44,8 @@ software checks hold rho and p to SciPy's `spearmanr`.
 ## Sources
 
 - Wikipedia, "Spearman's rank correlation coefficient",
-  en.wikipedia.org/wiki/Spearman%27s_rank_correlation_coefficient. The measure and its test.
-- SciPy's documentation of `scipy.stats.spearmanr`, docs.scipy.org. The function the Toolbox
-  calls, and its note on the p-value's accuracy.
+  en.wikipedia.org/wiki/Spearman%27s_rank_correlation_coefficient. The measure as Pearson's r
+  of the ranks, ties given their mean rank, and its t test on n - 2 degrees of freedom.
+- SciPy's documentation of `scipy.stats.spearmanr`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html. The function the
+  Toolbox calls, and its note that the p-value is accurate only for over 500 rows.

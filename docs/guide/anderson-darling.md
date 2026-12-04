@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_distributions.fits_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -12,8 +12,8 @@ attention to the tails. It compares two curves: the share of values at or below 
 (the values' own cumulative curve) and the fitted distribution's chance of a value at or below
 that point. The statistic, written A², adds up the squared gaps between the two curves, with
 the gaps in the tails weighted most. A² of 0 would mean the two curves match exactly; the larger
-A², the worse the fit. Minitab uses the same statistic for its normality test. The Toolbox
-reads it as a size of the misfit and never turns it into a p-value.
+A², the worse the fit. The Toolbox reads it as a size of the misfit and never turns it into a
+p-value.
 
 ## When the Toolbox runs or proposes it
 
@@ -29,9 +29,11 @@ after it.
 It compares the values with a distribution whose parameters were fitted to those same values,
 which makes A² smaller than it would be against a distribution fixed in advance. A test would
 have to correct its critical values for that, differently for each distribution, which is one
-reason the Toolbox shows no p-value. Read as a size, the shrinking matters little: it is about
-one unit of A², small beside the hundreds or thousands a poor fit on many rows gives, and it
-matters only between fits that are close anyway, where the Q-Q plot and AIC decide. The rows
+reason the Toolbox shows no p-value. Read as a size, the shrinking matters little: even a
+correct fit with its parameters known in advance gives an A² above about 2.5 only 1 time in
+20, so the shrinking is a matter of a unit or two, small beside the hundreds or thousands a
+poor fit on many rows gives. It matters only between fits that are close anyway, where the
+Q-Q plot and AIC decide. The rows
 are taken as independent of one another, which the Toolbox can't check.
 
 ## Its effect size, and how to read it
@@ -43,7 +45,8 @@ The Report gives two numbers for each fit:
   fits of one column on one sample, where the rows are the same: the lower, the closer.
 - **A² per row**, A² divided by n. It doesn't grow with the rows, so it can be set beside the
   same measure on another column, or before and after a transform, once both have thousands of
-  rows: even a perfect fit gives about 1 / n per row, so a short column looks a little worse.
+  rows: even a correct fit gives an A² of a unit or two, so a short column's A² per row looks a
+  little worse.
 
 Read A² with the other two judges, never alone:
 
@@ -91,21 +94,28 @@ a computer holds, about e^-708, so a far-off value gives a large A² rather than
 For counts (Poisson, negative binomial), the integral becomes a sum over the counts 0 to the
 largest value, each weighted by its fitted chance p_j:
 `A² = n Σ (S_j - F_j)² p_j / (F_j (1 - F_j))`. A count whose F_j (1 - F_j) is too small to hold
-adds nothing. Choulakian, Lockhart and Stephens (1994) developed this family of statistics for
-counts.
+adds nothing. The sum stops at the largest value seen: the counts beyond it would add a little
+more, about n q² / 2 for q the fitted chance above the largest value, which is small wherever
+the fit reaches that far (a few hundredths of a percent of A² on 200,000 rows in the Toolbox's
+own trials, about 1.5% on 50 values). Choulakian, Lockhart and Stephens (1994) carried this
+family of statistics to counts, with the same integral.
 
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.14 Anderson-Darling Test,
-  www.itl.nist.gov/div898/handbook/eda/section3/eda35e.htm. The statistic, its formula, and
-  that its critical values depend on the distribution tested.
-- Wikipedia, "Anderson-Darling test", en.wikipedia.org/wiki/Anderson-Darling_test. The
-  definition as a weighted distance, and that fitted parameters need adjusted critical values.
+  www.itl.nist.gov/div898/handbook/eda/section3/eda35e.htm. The formula from the sorted
+  values, that its critical values depend on the distribution tested, and its weight on the
+  tails.
+- Wikipedia, "Anderson-Darling test", en.wikipedia.org/wiki/Anderson%E2%80%93Darling_test. The
+  definition as n times a distance between the curves weighted by 1 / (F (1 - F)), that a
+  family with fitted parameters needs its own critical values, and the 5% critical value of
+  about 2.5 with nothing fitted.
+- Arnold, T. B., & Emerson, J. W. (2011). Nonparametric goodness-of-fit tests for discrete null
+  distributions. The R Journal, 3(2), 34-39. Freely readable at
+  journal.r-project.org/articles/RJ-2011-016. The same integral form of A² for counts, after
+  Choulakian, Lockhart and Stephens (1994).
 - Wikipedia, "Akaike information criterion",
   en.wikipedia.org/wiki/Akaike_information_criterion. AIC = 2k - 2 ln L, compared only between
-  models of the same data.
+  fits of the same data, and how a difference is read.
 - NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.3.24 Quantile-Quantile Plot,
   www.itl.nist.gov/div898/handbook/eda/section3/qqplot.htm. Reading a Q-Q plot.
-- Arnold, T. B., & Emerson, J. W. (2011). Nonparametric goodness-of-fit tests for discrete null
-  distributions. The R Journal, 3(2), journal.r-project.org/articles/RJ-2011-016. That
-  Choulakian, Lockhart and Stephens (1994) carried the statistic to counts.

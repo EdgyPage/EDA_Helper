@@ -4,7 +4,7 @@ Level: Black Belt
 Kind: Method
 Runs as: `suite_models.skill_against_baseline_of`, `suite_models.validation_scores_of`,
 `suite_models.confirmation_scores_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -51,6 +51,11 @@ beyond knowing which Segment a row is in. A Report quotes this one when it compa
 
 ## Sources
 
-- Wikipedia, "Brier score": the Brier score and the Brier skill score.
-- Wikipedia, "Forecast skill": skill as the share of a reference forecast's error removed.
-- scikit-learn's user guide, "D² score": the absolute-error form.
+- Wikipedia, "Brier score", en.wikipedia.org/wiki/Brier_score: the Brier score, the squared
+  distance of a chance from what happened, and the Brier skill score, 1 less the score over a
+  reference's, with the reference predicting each class's share.
+- Wikipedia, "Forecast skill", en.wikipedia.org/wiki/Forecast_skill: skill as 1 less a forecast's
+  error over a reference forecast's; 1 is perfect, 0 no better than the reference, below 0 worse.
+- scikit-learn's documentation, "d2_absolute_error_score",
+  scikit-learn.org/stable/modules/generated/sklearn.metrics.d2_absolute_error_score.html: the
+  absolute-error form, set against the median of the rows scored.

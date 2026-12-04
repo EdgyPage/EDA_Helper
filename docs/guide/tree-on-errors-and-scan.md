@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `segments.large_misses_of`, `segments.tree_segments_of`, `segments.scan_segments_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -69,30 +69,41 @@ The tree is scikit-learn's regression tree, grown on 0 for a row that isn't a la
 for one that is, so each leaf's value is its share of large misses. A category column is put in
 order of each value's share of large misses before the tree sees it; for a 0-or-1 target, a
 split on that order finds the best way to divide the values into two groups, without trying
-every grouping (Hastie, Tibshirani and Friedman, section 9.2.4). A tree favours columns with
-many possible split points; the scan, which treats every column alike, is the check on it.
+every grouping (Bacallado and Taylor's notes; Therneau and Atkinson). A tree favours columns
+with many possible split points; the scan, which treats every column alike, is the check on it.
 
 The scan's score is the square root of the rows times the share's distance above the overall
-share, as subgroup discovery's searches score a group, so a group twice as far above the
-overall share needs a quarter of the rows to score the same. Pairs are scanned every way, so
-with 20 columns there are 20 single columns and 190 pairs, each one pass over the rows; only
-the pairs of values that occur are counted, so two columns of many values stay within memory.
+share, as subgroup discovery's searches score a group (Atzmueller 2015), so a group twice as
+far above the overall share needs a quarter of the rows to score the same. Pairs are scanned
+every way, so with 20 columns there are 20 single columns and 190 pairs, each one pass over the
+rows; only the pairs of values that occur are counted, so two columns of many values stay within
+memory.
 
 ## Sources
 
-- Wikipedia, "Decision tree learning" (en.wikipedia.org/wiki/Decision_tree_learning): how a
+- Wikipedia, "Decision tree learning", en.wikipedia.org/wiki/Decision_tree_learning: how a
   regression tree splits the rows and why its leaves read as rules.
-- scikit-learn's user guide, "Decision Trees" (scikit-learn.org/stable/modules/tree.html): the
-  tree the Toolbox grows, its depth and leaf-size limits, and its handling of missing values.
-- Hastie, T., Tibshirani, R., and Friedman, J. (2009). The Elements of Statistical Learning,
-  2nd edition, free from the authors at hastie.su.domains/ElemStatLearn/, section 9.2.4:
-  ordering a category's values by the outcome before splitting.
-- Chung, Y., Kraska, T., Polyzotis, N., Tae, K. H., and Whang, S. E. (2019). Slice Finder:
-  automated data slicing for model validation, arxiv.org/abs/1807.06068: searching for the
-  groups where a model does worst, by a tree and by a scan, and why each misses what the other
-  finds.
+- scikit-learn's user guide, "Decision Trees", scikit-learn.org/stable/modules/tree.html: the
+  tree the Toolbox grows, its depth and leaf-size limits, and its handling of missing values,
+  each split trying them on either side.
+- Bacallado, S. and Taylor, J., Stanford STATS 202 notes, "Some details",
+  web.stanford.edu/class/stats202/notes/Tree/Some-details.html: ordering a category's values by
+  the mean of the outcome, then splitting it as a number, finds the best split.
+- Therneau, T. and Atkinson, E., "An Introduction to Recursive Partitioning Using the RPART
+  Routines", section 6.2, cran.r-project.org/web/packages/rpart/vignettes/longintro.pdf: the same
+  shortcut holds for two classes and for a number outcome.
+- Chung, Y., Kraska, T., Polyzotis, N., Tae, K. H., and Whang, S. E. (2019). Automated data
+  slicing for model validation: a big data - AI integration approach. Freely readable at
+  arxiv.org/abs/1807.06068. Searching for the groups where a model does worst, by a decision
+  tree, which finds groups that don't overlap, and by a lattice search, which finds overlapping
+  ones.
 - Nushi, B., Kamar, E., and Horvitz, E. (2018). Towards accountable AI: hybrid human-machine
-  analyses for characterizing system failure, arxiv.org/abs/1809.07424: a decision tree on a
-  model's failures, read as rules.
-- Wikipedia, "Regression toward the mean" (en.wikipedia.org/wiki/Regression_toward_the_mean):
+  analyses for characterizing system failure. Freely readable at arxiv.org/abs/1809.07424.
+  Decision trees on a system's failures, chosen because their branches read as rules.
+- Atzmueller, M. (2015). Subgroup discovery: advanced review. WIREs Data Mining and Knowledge
+  Discovery. The author's free copy at
+  www.kde.cs.uni-kassel.de/atzmueller/paper/atzmueller-subgroup-discovery-advanced-review-wires-2015.pdf,
+  section "Quality functions": a group scored as its rows to a power times its share less the
+  overall share, the power one half giving the square root of the rows.
+- Wikipedia, "Regression toward the mean", en.wikipedia.org/wiki/Regression_toward_the_mean:
   why the worst-looking of many groups tends to look less bad the next time.

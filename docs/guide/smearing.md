@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `suite_transforms.smeared_means`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -23,8 +23,8 @@ on.
 Nothing about the residuals' shape: that is why it is used over the bell-curve correction, which
 multiplies by exp(half the residuals' variance) and is right only when the residuals follow a
 bell curve. It does lean on their spread being the same along the model; where it widens, the
-correction is off, and a Gamma model (a model for a positive, right-skewed Target that predicts
-its mean directly, without a log) is better there; explore proposes it beside log-OLS.
+correction is off. A Gamma model (a model for a positive, right-skewed Target that predicts its
+mean directly, without a log) needs no such correction; explore proposes it beside log-OLS.
 
 ## Its effect size, and how to read it
 
@@ -44,4 +44,16 @@ errors are far from a bell curve, where exp alone falls well short.
 
 ## Sources
 
-- Wikipedia, "Smearing retransformation": Duan's estimate and what it assumes.
+- Wikipedia, "Smearing retransformation", en.wikipedia.org/wiki/Smearing_retransformation: the
+  bell-curve correction, exp(half the residuals' variance), and that it rests on a bell curve.
+- Wikipedia, "Log-normal distribution", en.wikipedia.org/wiki/Log-normal_distribution: exp of the
+  log's mean is the median, below the mean, exp(μ + σ²/2).
+- Dagdoug, M. and Haziza, D. (2026). A Debiased Machine Learning Single-Imputation Framework for
+  Item Nonresponse in Surveys. arXiv 2611.01485, appendix F.2.2. Freely readable at
+  arxiv.org/abs/2611.01485. exp of a fitted log-mean does not recover the mean; Duan's factor is
+  the mean of the residuals' exps, and one factor serves only when the residuals' spread does not
+  change along the model.
+- Mihaylova, B., Briggs, A., O'Hagan, A. and Thompson, S. G. (2011). Review of Statistical Methods
+  for Analysing Healthcare Resources and Costs. Health Economics. Freely readable at
+  pmc.ncbi.nlm.nih.gov/articles/PMC3470917. Duan's smearing needs no bell curve but a steady
+  spread, and a Gamma model is fitted on the Target's own scale, with nothing to transform back.

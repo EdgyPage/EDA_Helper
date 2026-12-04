@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `suite_models: ordered_logit`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -47,6 +47,13 @@ difference between neighbouring cut points' chances.
 
 ## Sources
 
-- Wikipedia, "Ordered logit": the model and the proportional odds assumption.
-- statsmodels' documentation, "Ordinal Regression" (OrderedModel): the fit, and why it takes no
-  constant.
+- Wikipedia, "Ordered logit", en.wikipedia.org/wiki/Ordered_logit: section "The model and the
+  proportional odds assumption", a hidden score with logistic misses cut into levels at cut
+  points, and the same step in log-odds at every cut point.
+- statsmodels' documentation, "statsmodels.miscmodels.ordinal_model.OrderedModel",
+  www.statsmodels.org/stable/generated/statsmodels.miscmodels.ordinal_model.OrderedModel.html:
+  the hidden score X × β + u, each level's chance as the difference of F(cut − x × β) at neighbouring
+  cut points, and no constant, since it only shifts every cut point.
+- UCLA Statistical Methods and Data Analytics, "Ordinal Logistic Regression | R Data Analysis
+  Examples", stats.oarc.ucla.edu/r/dae/ordinal-logistic-regression/: exp(coefficient) as the
+  proportional odds ratio of a higher level, and the proportional odds assumption.

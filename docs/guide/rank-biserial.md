@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `effect_sizes.rank_biserial`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -47,11 +47,13 @@ pairs where its value is larger, ties counted half (Wendt 1972; Kerby 2014). Of 
 
 ## Sources
 
-- Wendt, H. W. (1972). Dealing with a common problem in social science: a simplified
-  rank-biserial coefficient of correlation based on the U statistic. European Journal of Social
-  Psychology, 2(4), 463-465. The measure.
-- Kerby, D. S. (2014). The simple difference formula: an approach to teaching nonparametric
-  correlation. Comprehensive Psychology, 3, 11.IT.3.1. The pairs reading.
-- Brunner, E., & Munzel, U. (2000). The nonparametric Behrens-Fisher problem: asymptotic theory
-  and a small-sample approximation. Biometrical Journal, 42(1), 17-25. The interval, as
-  statsmodels' `rank_compare_2indep` gives it.
+- Wikipedia, "Mann-Whitney U test", en.wikipedia.org/wiki/Mann%E2%80%93Whitney_U_test, section
+  "Rank-biserial correlation". The measure as Wendt's `2 U1 / (n1 n2) - 1` and as Kerby's share
+  of favourable pairs less the share of unfavourable ones, from -1 to 1; ties counted half in U;
+  and that the test compares whole distributions, reading as a test of medians only under strict
+  assumptions.
+- statsmodels' documentation of `rank_compare_2indep`,
+  www.statsmodels.org/stable/generated/statsmodels.stats.nonparametric.rank_compare_2indep.html.
+  The Brunner-Munzel method (Brunner and Munzel 2000) for the probability that a value from the
+  first group is larger, ties counted half, which allows unequal spreads, and its advice of a
+  permutation test below 10 rows a group.

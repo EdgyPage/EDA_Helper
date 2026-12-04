@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `segments.cluster_segments_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -52,17 +52,23 @@ scan's job.
 
 k-means makes the summed squared distances from each row to its centre as small as it can find,
 from a seeded start; scikit-learn's MiniBatchKMeans updates the centres from batches of rows,
-which keeps memory low, and the Toolbox keeps the best of 3 starts. A model's misses in each
+which takes less work than reading every row each time, and it runs from the best of 3 starting
+placements. A model's misses in each
 cluster could be tested in the ordinary way, since the misses played no part in making the
 clusters, while the Predictors that made them could not; the Toolbox still keeps clusters as
 description and gives them no p-value.
 
 ## Sources
 
-- Wikipedia, "k-means clustering" (en.wikipedia.org/wiki/K-means_clustering): the method, its
-  steps and what it makes as small as it can.
-- scikit-learn's user guide, "Clustering" (scikit-learn.org/stable/modules/clustering.html), its
-  sections on K-means and Mini Batch K-Means: the version the Toolbox runs.
-- Gao, L. L., Bien, J., and Witten, D. (2022). Selective inference for hierarchical
-  clustering, arxiv.org/abs/2012.02936: why testing the differences that made the clusters
-  tends to find them whether or not they are there.
+- Wikipedia, "k-means clustering", en.wikipedia.org/wiki/K-means_clustering: the method, its
+  steps, what it makes as small as it can, and that the result depends on the start.
+- scikit-learn's user guide, "Clustering", scikit-learn.org/stable/modules/clustering.html, its
+  sections on K-means and Mini Batch K-Means: the version the Toolbox runs, updating the centres
+  from batches of rows.
+- scikit-learn's documentation, "MiniBatchKMeans",
+  scikit-learn.org/stable/modules/generated/sklearn.cluster.MiniBatchKMeans.html: `n_init`, the
+  starting placements tried, the best of them run.
+- Gao, L. L., Bien, J., and Witten, D. (2022). Selective inference for hierarchical clustering.
+  Freely readable at arxiv.org/abs/2012.02936. Testing the differences between groups a
+  clustering made gives far too many false alarms, even when other data are used to make the
+  groups and to test them (shown there for hierarchical clustering).

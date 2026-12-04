@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `split.split_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -53,10 +53,11 @@ D² itself.
 
 ## Sources
 
-- Székely, G. J., & Rizzo, M. L. (2013). Energy statistics: a class of statistics based on
-  distances. Journal of Statistical Planning and Inference, 143(8), 1249-1272. The distance, and
-  that it is 0 only for the same distribution.
-- Wikipedia, "Energy distance", en.wikipedia.org/wiki/Energy_distance: the formula, and the
-  squared form D².
-- SciPy's documentation of `scipy.spatial.distance.cdist`, which the Toolbox calls for the
-  distances between rows.
+- Wikipedia, "Energy distance", en.wikipedia.org/wiki/Energy_distance. The formula
+  `2 E|X - Y| - E|X - X'| - E|Y - Y'|` as D², with the energy distance its square root (Székely
+  and Rizzo 2013), that it is 0 only when the two distributions are the same, its form for rows
+  of several columns with the straight-line distance, and the two-sample statistic from the
+  mean distances between and within the samples.
+- SciPy's documentation of `scipy.spatial.distance.cdist`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.distance.cdist.html. The distance
+  between each pair of rows from two sets, straight-line by default, which the Toolbox calls.

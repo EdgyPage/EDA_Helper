@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_control_charts: p`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -46,5 +46,11 @@ those weeks.
 ## Sources
 
 - NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.3.2, "Proportions Control
-  Charts": the limits in p-bar and n, and the 30-wafer example the Toolbox's tests use.
-- Wikipedia, "p-chart": limits that change with each subgroup's size.
+  Charts", www.itl.nist.gov/div898/handbook/pmc/section3/pmc332.htm: the binomial behind the
+  chart, the limits in p-bar and n, and the 30-wafer data (the share of 50 chips flagged on
+  each) the Toolbox's tests use and the example above borrows. NIST prints the shares but not
+  the limits; worked out from them, p-bar is 23.1% and the upper limit 41.0%, and wafer 23's
+  48% lies beyond it.
+- Wikipedia, "p-chart", en.wikipedia.org/wiki/P-chart: limits that change with each
+  subgroup's size, the binomial's assumptions (the same chance for every row, rows
+  independent), and that limits can be too narrow when those assumptions fail.

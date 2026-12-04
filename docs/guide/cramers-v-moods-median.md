@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `effect_sizes.moods_median_cramers_v`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -44,8 +44,13 @@ columns, with its bias correction, has its own entry.
 
 ## Sources
 
-- Cramer, H. (1946). Mathematical Methods of Statistics. Princeton University Press, section
-  21.9. The measure.
-- Mood, A. M. (1950). Introduction to the Theory of Statistics. McGraw-Hill. The test.
-- SciPy's `scipy.stats.median_test` and `scipy.stats.contingency.association`, whose table and V
-  the Toolbox's own software checks compare it with.
+- Wikipedia, "Cramer's V", en.wikipedia.org/wiki/Cram%C3%A9r%27s_V. The measure, its formula
+  and its range of 0 to 1, as Harald Cramer published it in 1946.
+- Wikipedia, "Median test", en.wikipedia.org/wiki/Median_test. The test, also called Mood's
+  median test: counts above, and at or below, the grand median, by Pearson's chi-square test.
+- SciPy's documentation of `scipy.stats.median_test`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.median_test.html, and of
+  `scipy.stats.contingency.association`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.contingency.association.html. The
+  table, with values at the grand median counted below, and Cramer's V without Yates'
+  correction, which the Toolbox's own software checks compare it with.

@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Idea
 Runs as: an Idea
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -72,8 +72,9 @@ cross-checks the boundaries.
 
 - Truong, C., Oudre, L., & Vayatis, N. (2020). Selective review of offline change point
   detection methods. Signal Processing, 167. Freely readable at arxiv.org/abs/1801.00718.
-  Finding boundaries in a sequence by an exact search over a cost.
-- Wikipedia, "Change detection", en.wikipedia.org/wiki/Change_detection: what finding a change
-  in a sequence means, and why a found boundary needs testing.
-- Wikipedia, "Seasonality", en.wikipedia.org/wiki/Seasonality: repeating patterns in business
-  data, which recurring Periods follow.
+  Finding boundaries in a sequence by an exact search over a cost, by dynamic programming
+  (section 5.1.1), and the modified BIC (section 6.3).
+- Wikipedia, "Change detection", en.wikipedia.org/wiki/Change_detection: finding the times
+  when a sequence's distribution changes, and testing whether a change occurred.
+- Wikipedia, "Seasonality", en.wikipedia.org/wiki/Seasonality: regular, repeating patterns tied
+  to the time of year in business data, which recurring Periods follow.

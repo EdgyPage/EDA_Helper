@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: gamma`, `suite_models.skew_checks_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -23,7 +23,7 @@ misses grow with the Target's level. Log-OLS is proposed beside it, from the sam
 is a Proposal citing the model checks' table; once a Decision accepts it, the model is fitted on
 the full and pruned lists of Predictors, beside OLS, never in its place, and the Validation part
 scores them all. A Target with a zero or a negative in the Training part gets neither, and the
-table says why. It reads every complete row of the Training part, a few thousand at a time.
+table says why. It reads every complete row of the Training part, a chunk of rows at a time.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -50,14 +50,26 @@ whether it beats OLS or log-OLS: only the Validation scores say that.
 ## Going further
 
 log(mean of the Target) = b₀ + b₁x₁ + …, and the variance is φ times the mean squared, φ the
-dispersion, estimated from the Pearson residuals. Fitted by maximum likelihood with iteratively
-reweighted least squares, one pass over the rows per step. OLS on the log and the Gamma model
-answer nearly the same question; they part where the log-scale misses are lopsided, which tilts
-the smearing correction log-OLS needs, and the Gamma model needs none.
+dispersion, estimated as Pearson's χ² over its degrees of freedom. Fitted by maximum likelihood
+with iteratively reweighted least squares, one pass over the rows per step. OLS on the log and
+the Gamma model answer nearly the same question; they part where the spread of the log-scale
+misses changes along the Predictors, which the one smearing factor log-OLS multiplies every
+prediction by can't follow, and the Gamma model needs no such factor.
 
 ## Sources
 
-- Wikipedia, "Gamma distribution": the shape, and a variance growing with the mean squared.
-- Wikipedia, "Generalized linear model": the log link, the Gamma family and IRLS.
-- statsmodels' documentation, "Generalized Linear Models": the Gamma family with the log link that
-  the Toolbox's streamed fit matches.
+- Wikipedia, "Gamma distribution", en.wikipedia.org/wiki/Gamma_distribution: sections
+  "Definitions" and "Properties", values above zero, a right skew, the mean αθ and the
+  variance αθ², so the variance grows with the mean squared at a fixed shape.
+- Wikipedia, "Generalized linear model", en.wikipedia.org/wiki/Generalized_linear_model:
+  sections "Overview" and "Model components", the link and the variance as a function of the
+  mean; section "Fitting", maximum likelihood by iteratively reweighted least squares.
+- statsmodels' documentation, "statsmodels.genmod.families.family.Gamma",
+  www.statsmodels.org/stable/generated/statsmodels.genmod.families.family.Gamma.html: the Gamma
+  family takes the log link, and its variance function is the mean squared.
+- statsmodels' documentation, "statsmodels.genmod.generalized_linear_model.GLM.fit",
+  www.statsmodels.org/stable/generated/statsmodels.genmod.generalized_linear_model.GLM.fit.html:
+  the Gamma family's scale (φ) is Pearson's χ² over the residual degrees of freedom, fitted by
+  IRLS, which the Toolbox's streamed fit matches.
+- Wikipedia, "Smearing retransformation", en.wikipedia.org/wiki/Smearing_retransformation: the
+  correction a logged model needs back on the Target's scale, one factor from one spread.
