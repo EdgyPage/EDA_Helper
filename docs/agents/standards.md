@@ -62,6 +62,7 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | The next version name in a Study | `study.next_version_name` (32) |
 | A run's step fingerprints | `study.step_fingerprints_of` (32) |
 | A Segment's error measures | `segments.error_measures_of` (28) |
+| Which Validation rows are large misses | `segments.large_misses_of` (28) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.
