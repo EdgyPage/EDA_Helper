@@ -65,6 +65,7 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
   probabilistic graphical models (Markov blankets, a Bayesian network, a Gaussian graphical
   model); and data augmentation and selection explored, to become standard where they help.
 - [Each method's stated cost](issues/06-each-method-s-stated-cost.md): big O for every model and heavy method in the Toolbox's sizes; the uncapped 2,000-resample intervals, not the models, look like the cost at size.
+- [Tabular data augmentation](issues/22-tabular-data-augmentation.md): class weights with a prior shift and rare-class-keeping samples by default, SMOTE only when named, synthetic rows out; balancing rarely helps a strong learner and breaks calibration.
 
 ## Not yet specified
 
