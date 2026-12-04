@@ -32,3 +32,7 @@ years, "not testable with this much history", partial).
   check named; the sentence passes the banned-wording check.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The Lead's sentence is what a
   user sees: the beginner reader reads it.
+
+## Comments
+
+- **From build 21 (wording, `6eb6189`):** `partial_lead_sentence` takes keys from `LEAD_CHECKS_NOT_PASSED`; every Lead in two years of data is partial, with "persistence_not_testable".

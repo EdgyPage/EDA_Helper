@@ -203,5 +203,14 @@ by the user unless it says so.
   is the usual answer when week-to-week variation is part of the process. Noted on 41 and 42;
   the build's lead recommends it. The table matches NIST's constants and its flow-rate and wafer
   examples; eight more guide entries are "Source checked: no".
+- **The banned list reads broadly** (build 21, `6eb6189`): "average" is banned in all text (the
+  check can't tell whether a measure is skewed); every form of the causal words is banned,
+  including "cause" as a noun ("root cause"); so the found-edge sentence reads "or something
+  unmeasured affects both" (v1-27), not the ticket's "a shared hidden cause". Confirm.
+- **Banned words in already-committed messages** (build 21): `column_types.py` ("on average"),
+  `graph.py` ("has no effect on the Target", "cause" in refusals), `units.py`, `workflows.py` and
+  `graph_data.py` ("effect of", "cause", "averaged"). A wording sweep by the build's lead rewords
+  them; 17 of 49 guide entries also use banned words, which the Report's check leaves out of the
+  Methods appendix (ticket 38).
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

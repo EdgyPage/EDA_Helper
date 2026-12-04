@@ -34,3 +34,7 @@ by the data"); v1-25 Q78; v1-18 (the Article).
   side.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The Report is what a user
   sees: the beginner reader reads it.
+
+## Comments
+
+- **From build 21 (wording, `6eb6189`):** use `wording`'s fixed sentences for "not supported", "not contradicted" and the found edge; the found-edge sentence reads "or something unmeasured affects both" (v1-27), since "cause" is banned in every form.

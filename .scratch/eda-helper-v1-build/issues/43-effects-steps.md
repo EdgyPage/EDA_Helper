@@ -45,3 +45,5 @@ v1-19 Q60 (the run's record keeps a copy of the graph it read); v1-25 Q78.
 ## Comments
 
 - **From build 17 (Units across Nodes, `ee96cba`):** `units.py` takes one events table per Node (`NodeEvents`). Where a Node has several datasets, join them before calling it, or extend `NodeEvents`. The step returns change records; the runner turns them into Lineage entries with `lineage.lineage_entry_of`.
+
+- **From build 21 (wording, `6eb6189`):** `graph_data.py` writes its own "not supported by the data" and "not contradicted" sentences; use `wording`'s fixed sentences instead. `graph.py`'s refusals use "cause" and "the effect of" outside the conditional; keep them out of a Report's checked text or reword them.

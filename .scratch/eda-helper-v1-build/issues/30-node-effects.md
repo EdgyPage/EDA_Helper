@@ -44,3 +44,7 @@ BH across).
   cluster warning fires under 30; every sentence passes the banned-wording check as effects'.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The wording and guide entries
   are what a user sees: the beginner reader reads them.
+
+## Comments
+
+- **From build 21 (wording, `6eb6189`):** an effect claim that runs past one sentence needs `inside_conditional=True` for its later sentences. Research 22's E-value sentence "For the CI to include no effect" is banned: write "to include zero".

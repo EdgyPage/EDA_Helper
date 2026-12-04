@@ -51,3 +51,7 @@ appendix); v1-30 Q123; the v1 map ("The Report computes nothing it doesn't need 
   word, a bar off zero, a stretched bar, a missing guide link, a Predictor with no Lineage link).
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The Report's fixed text is
   what a user sees: the beginner reader reads it.
+
+## Comments
+
+- **From build 21 (wording, `6eb6189`):** the Methods appendix carries guide entries, and 17 of the 49 committed ones use banned words to explain a method. `report_checks.py` should leave the appendix out of the banned scan, and leave out slot values that are the user's data names (a column named "Average wait"). See ticket 21's Comments.
