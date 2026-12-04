@@ -243,4 +243,19 @@ explain.
   `_add_result` are written in both `steps_explore.py` and `steps_periods.py`; one of each in a
   shared module (and a row in `docs/agents/standards.md`) once both steps have landed.
 
+- **From build 45 (explore Report, `fc08295`):**
+  emit graph data: histogram bins and Q–Q points per measure, box
+  whiskers per level, and the calibration curve's bins, so the Report draws the distributions
+  whole; make `_id` public, so the Report stops copying it; give the named tests' and
+  Confirmation scores' claims their guide entries; a control chart's data the chart takes,
+  so `_control_chart_of` needn't rebuild it from the table; and the Confirmation re-scoring
+  of the worst-looking Segment the text promises (late's table holds only "overall").
+
+- **From build 52 (README tutorial, `fb9e992`):**
+  the models step's Proposals (`model:<target>:<row>`) wait for no
+  Decision, so they are still open when the run is done, and answering one runs steps 6 to 8
+  again and opens the Confirmation part a second time (the runner warns). `model_proposals_of`
+  also ignores `suite.add`, so a model named there is still proposed. Make the models step a
+  ◆ step, or skip a model `suite.add` names; the README's step 21 then changes.
+
 - **Done in cleanup sweep 2 (`331eb72`):** `_mondays_of`, `_json_number`, `_artifact_of`, `_add_result` and the id-name helper are one function each.

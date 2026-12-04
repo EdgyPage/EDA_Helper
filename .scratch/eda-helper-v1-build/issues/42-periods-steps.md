@@ -175,4 +175,18 @@ a refusal, the wording check, and the example Study end to end within the memory
   `_add_result` are written in both `steps_explore.py` and `steps_periods.py`; one of each in a
   shared module (and a row in `docs/agents/standards.md`) once both steps have landed.
 
+- **From build 46 (periods Report, `09b0f43`):**
+  (1) `period_tests.recurring_test`'s `holds` is a numpy bool, and step
+  5 writes `"proposed": test.proposed` to JSON: a three-year Study with recurring Periods
+  crashes `held_out_tests` with "Object of type bool is not JSON serializable" (29 too); the
+  three-year test here uses non-recurring Periods to avoid it. (2) Put each search's fragile
+  boundaries and the weeks cut short into the Artifacts' data: 46 parses them out of the
+  period-search and bands captions. (3) The Period column Lineage says "kept by their test"
+  for a recurring Period not tested on a held-out year (the beginner reader's costliest stop).
+  (4) Recurring Periods are proposed even where every search's timeline test kept none (the
+  example Study). (5) The control charts table has no `rows_missing` or `notes`; its I-MR chart
+  plots week means of many rows, which the I-MR guide entry says the Toolbox refuses. (6) The
+  in-sample effects caption's n sums the rows column; `interval_method` counts both Periods'
+  weeks as "within each Period". (7) Day grain still says "weeks" in its sentences.
+
 - **Done in cleanup sweep 2 (`331eb72`):** helpers folded; build 46's (1) plain bools, tested on three years, (2) fragile steps and cut-short weeks in the data, (3) the Lineage wording, (6) the effects n and interval wording, (7) days at day grain. (4) and (5) are left.

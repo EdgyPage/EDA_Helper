@@ -163,4 +163,8 @@ glossary's word in Citation's definition and records' `Claim`).
   the last dot in its file name (`Path.with_suffix`), so `table:a.b` and `table:a.c` write one
   file; refuse a dot in a name, or name files without `with_suffix`.
 
+- **From build 46 (periods Report, `09b0f43`):**
+  run Lineage is built in three places
+  (`run._run_lineage_of`, `report_prepare`, `report_periods`): lift one shared function.
+
 - **Done in cleanup sweep 2 (`95f09aa`):** `lineage.run_lineage_of` (the runner and prepare's and periods' Reports), `lineage_json_of` and `decision_in`; an Artifact id with a dot writes its own file (`d922640`).
