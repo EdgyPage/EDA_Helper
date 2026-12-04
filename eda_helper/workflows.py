@@ -1,7 +1,331 @@
-"""The one place the four Workflows are defined (prepare, explore, effects, periods): each
-one's start materials, end goal and ordered steps, each step naming its function in a
-`steps_*.py` or `report_*.py` file, the Run file sections it reads, and whether it is a
-Decision; and the overview drawn from them, `docs/workflows.md`.
+"""The one place the four Workflows are defined (prepare, explore, effects, periods), and the
+overview drawn from them, `docs/workflows.md` (v1-23 Q44).
 
-Written by build ticket 09 (the Workflows); until then a stub.
+Each Workflow says what it starts from, its end goal, and its steps in order. Each step is one
+row of its Workflow's table: the plain function that does it, in the Workflow's
+`steps_<workflow>.py` (v1-16 Q102); its title, as the Report and the Workflow notebook show
+it; the Run file sections it reads; and whether it is a Decision (◆ on the overview): a step
+whose Proposals the run waits on, so no later step runs until each has a Decision. After the
+last step, the Workflow's Report function, in `report_<workflow>.py`, writes the Report.
+
+A Workflow always runs its full list (v1-23 Q26): nothing here switches a step off, and the
+Objective only frames the results. explore, effects and periods start with the Run plan, a
+Decision, so none of their suite runs before it is decided (v1-31 Q130, Q131). effects checks
+each drawn graph and searches the data for one on every run (v1-21 Q79, Q108); the searched
+graph is a Proposal of the next Causal graph version, for a later run, so this run doesn't
+wait on it.
 """
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from . import (
+    report_effects,
+    report_explore,
+    report_periods,
+    report_prepare,
+    steps_effects,
+    steps_explore,
+    steps_periods,
+    steps_prepare,
+)
+from .records import StepInputs, StepResult
+
+
+@dataclass(frozen=True, kw_only=True)
+class Step:
+    """One step of a Workflow: the function that does it, its title as the Report and the
+    Workflow notebook show it, the Run file sections it reads by section name, and whether it
+    is a Decision, whose Proposals the run waits on before the next step runs."""
+
+    function: Callable[[StepInputs], StepResult]
+    title: str
+    reads: tuple[str, ...]
+    decision: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class Workflow:
+    """A Workflow: its name, what it starts from, its end goal, its steps in order, and the
+    function that writes its Report after the last step, with the Run file sections the
+    Report reads."""
+
+    name: str
+    start_materials: tuple[str, ...]
+    end_goal: str
+    steps: tuple[Step, ...]
+    report: Callable[[StepInputs], str]
+    report_reads: tuple[str, ...]
+
+
+# The title of every Workflow's last step, the one that writes its Report.
+REPORT_TITLE = "Write the Report"
+
+# The first step of explore, effects and periods (v1-31 Q130): each Workflow's own function,
+# with the same title.
+RUN_PLAN_TITLE = ("Propose the Run plan: what the run will make for each Target, Grouping "
+                  "column and Period, with a check of each column's use, for your Decision "
+                  "before any of it runs")
+
+PREPARE = Workflow(
+    name="prepare",
+    start_materials=("Raw data: CSV files, or zips of them, every value a string",
+                     "a Cleaning script for each Raw data source that needs one"),
+    end_goal="a Clean dataset, with the record of every Decision that made it, and its Report",
+    steps=(
+        Step(function=steps_prepare.raw_data_profile,
+             title="Read each Raw data source as strings and profile it",
+             reads=("inputs",)),
+        Step(function=steps_prepare.cleaning_scripts,
+             title="Run each Raw data source's Cleaning script",
+             reads=("inputs", "cleaning_scripts")),
+        Step(function=steps_prepare.type_proposals,
+             title="Propose each column's type",
+             reads=("columns",), decision=True),
+        Step(function=steps_prepare.column_proposals,
+             title='Propose which values mean missing, a "was missing" column beside a '
+                   "column with gaps, columns to drop, and which columns are constant or "
+                   "identifiers",
+             reads=("decisions",), decision=True),
+        Step(function=steps_prepare.transform_proposals,
+             title="Propose transforms, each a new column beside its raw one, without "
+                   "looking at any Target",
+             reads=("decisions",), decision=True),
+        Step(function=steps_prepare.split_proposal,
+             title="Propose the Split into the Training, Validation and Confirmation parts",
+             reads=("split", "decisions"), decision=True),
+        Step(function=steps_prepare.clean_dataset_export,
+             title="Export the Clean dataset",
+             reads=("inputs", "decisions")),
+    ),
+    report=report_prepare.prepare_report,
+    report_reads=("inputs", "decisions"),
+)
+
+EXPLORE = Workflow(
+    name="explore",
+    start_materials=("a Clean dataset",
+                     "an Objective: its question, its Targets each with the Predictors offered "
+                     "for it, and any declared hypotheses"),
+    end_goal="what relates to each Target, and where the models of each Target predict "
+             "worse, in a Report",
+    steps=(
+        Step(function=steps_explore.run_plan_proposal,
+             title=RUN_PLAN_TITLE,
+             reads=("objective", "inputs", "columns"), decision=True),
+        Step(function=steps_explore.clean_dataset_and_objective,
+             title="Read the Clean dataset and the Objective",
+             reads=("objective", "inputs")),
+        Step(function=steps_explore.distributions,
+             title="Show each Predictor's whole distribution, with fits before and after its "
+                   "transform",
+             reads=("objective", "suite")),
+        Step(function=steps_explore.predictors_against_targets,
+             title="Test each Predictor against each Target, with its effect size",
+             reads=("objective", "suite")),
+        Step(function=steps_explore.collinearity_and_pruning,
+             title="Measure how much the Predictors overlap (collinearity), and propose which "
+                   "to prune by their variance inflation factor (VIF)",
+             reads=("objective",), decision=True),
+        Step(function=steps_explore.models,
+             title="Fit the models on every Predictor offered and on those kept after pruning, "
+                   "scored on the Validation part",
+             reads=("objective", "suite", "combinations", "decisions")),
+        Step(function=steps_explore.segments_and_leads,
+             title="Find the Segments, groups of Units the models predict worse than the "
+                   "rest, and the Leads: Segments where every model does, pointing to "
+                   "something the data doesn't measure",
+             reads=("objective", "columns")),
+        Step(function=steps_explore.confirmation,
+             title="Score the best models, chosen on the Validation part, once on the "
+                   "Confirmation part",
+             reads=("objective",)),
+    ),
+    report=report_explore.explore_report,
+    report_reads=("objective", "inputs", "decisions"),
+)
+
+EFFECTS = Workflow(
+    name="effects",
+    start_materials=("one or more Causal graphs, each named by its version",
+                     "the Clean dataset attached to each Node it measures",
+                     "an Objective naming the Target at the last Node"),
+    end_goal="each Node's effect on the Target under each graph, in a Report that opens on "
+             "the graph",
+    steps=(
+        Step(function=steps_effects.run_plan_proposal,
+             title=RUN_PLAN_TITLE,
+             reads=("objective", "inputs", "columns"), decision=True),
+        Step(function=steps_effects.graphs_and_units,
+             title="Read the Causal graphs and their datasets, built into one row per Unit",
+             reads=("objective", "inputs", "effects")),
+        Step(function=steps_effects.graph_checks,
+             title="Check each graph against the data: time order, Unit keys, coverage, and "
+                   "the pairs it says are unrelated once others are held fixed",
+             reads=("effects",)),
+        Step(function=steps_effects.graph_search,
+             title="Search the data for a graph, proposed as the next Causal graph version "
+                   "for a later run",
+             reads=("effects",)),
+        Step(function=steps_effects.adjustment_sets,
+             title="Find what each Node's effect must be adjusted for (its adjustment set), "
+                   "or why it can't be estimated",
+             reads=("objective",)),
+        Step(function=steps_effects.node_effects,
+             title="Fit one model per Node for its total effect on the Target: directly and "
+                   "through the Nodes after it",
+             reads=("objective", "effects")),
+        Step(function=steps_effects.robustness,
+             title="Measure how strong a hidden cause would have to be to explain each effect "
+                   "away (its E-value or robustness value)",
+             reads=()),
+        Step(function=steps_effects.confirmation,
+             title="Re-check the effects on the Confirmation part",
+             reads=("objective",)),
+    ),
+    report=report_effects.effects_report,
+    report_reads=("objective", "inputs", "decisions"),
+)
+
+PERIODS = Workflow(
+    name="periods",
+    start_materials=("a dated Clean dataset",
+                     "an Objective: its Targets each with the Predictors offered for it"),
+    end_goal="Periods found in the Predictors and tested on held-out time, in a Report, and "
+             "a Period column for later runs",
+    steps=(
+        Step(function=steps_periods.run_plan_proposal,
+             title=RUN_PLAN_TITLE,
+             reads=("objective", "inputs", "columns"), decision=True),
+        Step(function=steps_periods.dated_clean_dataset,
+             title="Read a dated Clean dataset",
+             reads=("objective", "inputs", "columns")),
+        Step(function=steps_periods.weekly_distances,
+             title="Measure how far apart the Predictors' distributions are, week by week (day "
+                   "by day when the Run file asks)",
+             reads=("objective", "periods")),
+        Step(function=steps_periods.found_periods,
+             title="Find Periods: one-off spans along the timeline, spans that recur from "
+                   "year to year, and day-of-week patterns",
+             reads=("periods",)),
+        Step(function=steps_periods.held_out_tests,
+             title="Test the Periods on held-out time",
+             reads=("periods",)),
+        Step(function=steps_periods.period_column_proposal,
+             title="Propose a Period column, written as a Derived set for later runs",
+             reads=(), decision=True),
+    ),
+    report=report_periods.periods_report,
+    report_reads=("objective", "inputs", "decisions"),
+)
+
+# Every Workflow, by name, in the order the overview draws them.
+WORKFLOWS = {workflow.name: workflow for workflow in (PREPARE, EXPLORE, EFFECTS, PERIODS)}
+
+# The top of `docs/workflows.md`, above the Workflows.
+OVERVIEW_HEAD = """\
+# Workflows
+
+The four Workflows, drawn from `eda_helper/workflows.py`, where each is defined once: what it
+starts from, its end goal, and its steps in order. **To change this page, change
+`workflows.py` and run the line below**, from the repo's top folder, which writes the page
+again. A test holds the page to what `workflows.py` draws.
+
+```
+.venv/Scripts/python -c "from pathlib import Path; from eda_helper.workflows import \
+overview_text; Path('docs/workflows.md').write_text(overview_text(), encoding='utf-8', \
+newline='\\n')"
+```
+
+- Each step is a plain function in its Workflow's `steps_<workflow>.py`, and the last, which
+  writes the Report, is in `report_<workflow>.py`. A step takes what it reads (columns, the
+  Run file sections in its row, which `eda_helper/run_file.py` defines, and the results of
+  the steps before it) and returns its results; it writes nothing, and the runner writes what
+  it returns.
+- A step marked ◆, drawn as a diamond, is a **Decision**: it makes Proposals, and the run waits
+  for a Decision on each before the next step runs.
+- explore, effects and periods start with the **Run plan**, a Decision, so none of their suite
+  runs before it is decided.
+- A Workflow always runs its full list of steps. The Objective frames the results, primary or
+  exploratory, and never switches a step off.
+"""
+
+
+def overview_text() -> str:
+    """`docs/workflows.md`, as drawn from the Workflows: for each, what it starts from, its
+    end goal, a flowchart of its steps, and a table of them."""
+    lines = [OVERVIEW_HEAD]
+    for workflow in WORKFLOWS.values():
+        lines += _workflow_overview_lines(workflow)
+    return "\n".join(lines)
+
+
+def _workflow_overview_lines(workflow: Workflow) -> list[str]:
+    """One Workflow's part of the overview, each line without its line end."""
+    lines = [f"## {workflow.name}", "", "Starts from:", ""]
+    lines += [f"- {material}" for material in workflow.start_materials]
+    lines += ["", f"End goal: {workflow.end_goal}.", ""]
+    lines += _flowchart_lines(workflow)
+    lines += [""]
+    lines += _table_lines(workflow)
+    lines += [""]
+    return lines
+
+
+def _flowchart_lines(workflow: Workflow) -> list[str]:
+    """A Workflow as a Mermaid flowchart: its start materials, each step in order, a Decision
+    as a diamond, the Report, and its end goal."""
+    report_number = len(workflow.steps) + 1
+    lines = ["```mermaid", "flowchart TD"]
+    for number, material in enumerate(workflow.start_materials):
+        lines.append(f"    m{number}([{_label(material)}])")
+    for number, step in enumerate(workflow.steps, start=1):
+        label = _label(f"{number}. {step.title}")
+        if step.decision:
+            lines.append(f"    s{number}{{{label}}}")
+        else:
+            lines.append(f"    s{number}[{label}]")
+    lines.append(f"    s{report_number}[{_label(f'{report_number}. {REPORT_TITLE}')}]")
+    lines.append(f"    goal([{_label(workflow.end_goal)}])")
+    lines += [f"    m{number} --> s1" for number in range(len(workflow.start_materials))]
+    lines += [f"    s{number} --> s{number + 1}" for number in range(1, report_number)]
+    lines += [f"    s{report_number} --> goal", "```"]
+    return lines
+
+
+def _table_lines(workflow: Workflow) -> list[str]:
+    """A Workflow's steps as a Markdown table: number, title, function, the Run file sections
+    it reads, and ◆ for a Decision. The Report is the last row."""
+    lines = ["| # | Step | Function | Reads from the Run file | Decision |",
+             "|---|---|---|---|---|"]
+    for number, step in enumerate(workflow.steps, start=1):
+        mark = ""
+        if step.decision:
+            mark = "◆"
+        lines.append(f"| {number} | {step.title} | `{_function_name(step.function)}` | "
+                     f"{_sections_text(step.reads)} | {mark} |")
+    report_number = len(workflow.steps) + 1
+    lines.append(f"| {report_number} | {REPORT_TITLE} | `{_function_name(workflow.report)}` | "
+                 f"{_sections_text(workflow.report_reads)} |  |")
+    return lines
+
+
+def _function_name(function: Callable[[StepInputs], object]) -> str:
+    """A step's function as its file names it, such as `steps_prepare.raw_data_profile`."""
+    file_name = function.__module__.rsplit(".", 1)[-1]
+    return f"{file_name}.{function.__name__}"
+
+
+def _sections_text(sections: tuple[str, ...]) -> str:
+    """The Run file sections a step reads, joined by commas, or "nothing"."""
+    if not sections:
+        return "nothing"
+    return ", ".join(sections)
+
+
+def _label(text: str) -> str:
+    """Text as a Mermaid label holds it: in double quotes, any of its own written as Mermaid's
+    code for one."""
+    return '"' + text.replace('"', "#quot;") + '"'

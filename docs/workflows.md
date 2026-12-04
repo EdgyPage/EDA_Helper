@@ -1,0 +1,208 @@
+# Workflows
+
+The four Workflows, drawn from `eda_helper/workflows.py`, where each is defined once: what it
+starts from, its end goal, and its steps in order. **To change this page, change
+`workflows.py` and run the line below**, from the repo's top folder, which writes the page
+again. A test holds the page to what `workflows.py` draws.
+
+```
+.venv/Scripts/python -c "from pathlib import Path; from eda_helper.workflows import overview_text; Path('docs/workflows.md').write_text(overview_text(), encoding='utf-8', newline='\n')"
+```
+
+- Each step is a plain function in its Workflow's `steps_<workflow>.py`, and the last, which
+  writes the Report, is in `report_<workflow>.py`. A step takes what it reads (columns, the
+  Run file sections in its row, which `eda_helper/run_file.py` defines, and the results of
+  the steps before it) and returns its results; it writes nothing, and the runner writes what
+  it returns.
+- A step marked ◆, drawn as a diamond, is a **Decision**: it makes Proposals, and the run waits
+  for a Decision on each before the next step runs.
+- explore, effects and periods start with the **Run plan**, a Decision, so none of their suite
+  runs before it is decided.
+- A Workflow always runs its full list of steps. The Objective frames the results, primary or
+  exploratory, and never switches a step off.
+
+## prepare
+
+Starts from:
+
+- Raw data: CSV files, or zips of them, every value a string
+- a Cleaning script for each Raw data source that needs one
+
+End goal: a Clean dataset, with the record of every Decision that made it, and its Report.
+
+```mermaid
+flowchart TD
+    m0(["Raw data: CSV files, or zips of them, every value a string"])
+    m1(["a Cleaning script for each Raw data source that needs one"])
+    s1["1. Read each Raw data source as strings and profile it"]
+    s2["2. Run each Raw data source's Cleaning script"]
+    s3{"3. Propose each column's type"}
+    s4{"4. Propose which values mean missing, a #quot;was missing#quot; column beside a column with gaps, columns to drop, and which columns are constant or identifiers"}
+    s5{"5. Propose transforms, each a new column beside its raw one, without looking at any Target"}
+    s6{"6. Propose the Split into the Training, Validation and Confirmation parts"}
+    s7["7. Export the Clean dataset"]
+    s8["8. Write the Report"]
+    goal(["a Clean dataset, with the record of every Decision that made it, and its Report"])
+    m0 --> s1
+    m1 --> s1
+    s1 --> s2
+    s2 --> s3
+    s3 --> s4
+    s4 --> s5
+    s5 --> s6
+    s6 --> s7
+    s7 --> s8
+    s8 --> goal
+```
+
+| # | Step | Function | Reads from the Run file | Decision |
+|---|---|---|---|---|
+| 1 | Read each Raw data source as strings and profile it | `steps_prepare.raw_data_profile` | inputs |  |
+| 2 | Run each Raw data source's Cleaning script | `steps_prepare.cleaning_scripts` | inputs, cleaning_scripts |  |
+| 3 | Propose each column's type | `steps_prepare.type_proposals` | columns | ◆ |
+| 4 | Propose which values mean missing, a "was missing" column beside a column with gaps, columns to drop, and which columns are constant or identifiers | `steps_prepare.column_proposals` | decisions | ◆ |
+| 5 | Propose transforms, each a new column beside its raw one, without looking at any Target | `steps_prepare.transform_proposals` | decisions | ◆ |
+| 6 | Propose the Split into the Training, Validation and Confirmation parts | `steps_prepare.split_proposal` | split, decisions | ◆ |
+| 7 | Export the Clean dataset | `steps_prepare.clean_dataset_export` | inputs, decisions |  |
+| 8 | Write the Report | `report_prepare.prepare_report` | inputs, decisions |  |
+
+## explore
+
+Starts from:
+
+- a Clean dataset
+- an Objective: its question, its Targets each with the Predictors offered for it, and any declared hypotheses
+
+End goal: what relates to each Target, and where the models of each Target predict worse, in a Report.
+
+```mermaid
+flowchart TD
+    m0(["a Clean dataset"])
+    m1(["an Objective: its question, its Targets each with the Predictors offered for it, and any declared hypotheses"])
+    s1{"1. Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs"}
+    s2["2. Read the Clean dataset and the Objective"]
+    s3["3. Show each Predictor's whole distribution, with fits before and after its transform"]
+    s4["4. Test each Predictor against each Target, with its effect size"]
+    s5{"5. Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF)"}
+    s6["6. Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part"]
+    s7["7. Find the Segments, groups of Units the models predict worse than the rest, and the Leads: Segments where every model does, pointing to something the data doesn't measure"]
+    s8["8. Score the best models, chosen on the Validation part, once on the Confirmation part"]
+    s9["9. Write the Report"]
+    goal(["what relates to each Target, and where the models of each Target predict worse, in a Report"])
+    m0 --> s1
+    m1 --> s1
+    s1 --> s2
+    s2 --> s3
+    s3 --> s4
+    s4 --> s5
+    s5 --> s6
+    s6 --> s7
+    s7 --> s8
+    s8 --> s9
+    s9 --> goal
+```
+
+| # | Step | Function | Reads from the Run file | Decision |
+|---|---|---|---|---|
+| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore.run_plan_proposal` | objective, inputs, columns | ◆ |
+| 2 | Read the Clean dataset and the Objective | `steps_explore.clean_dataset_and_objective` | objective, inputs |  |
+| 3 | Show each Predictor's whole distribution, with fits before and after its transform | `steps_explore.distributions` | objective, suite |  |
+| 4 | Test each Predictor against each Target, with its effect size | `steps_explore.predictors_against_targets` | objective, suite |  |
+| 5 | Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF) | `steps_explore.collinearity_and_pruning` | objective | ◆ |
+| 6 | Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part | `steps_explore.models` | objective, suite, combinations, decisions |  |
+| 7 | Find the Segments, groups of Units the models predict worse than the rest, and the Leads: Segments where every model does, pointing to something the data doesn't measure | `steps_explore.segments_and_leads` | objective, columns |  |
+| 8 | Score the best models, chosen on the Validation part, once on the Confirmation part | `steps_explore.confirmation` | objective |  |
+| 9 | Write the Report | `report_explore.explore_report` | objective, inputs, decisions |  |
+
+## effects
+
+Starts from:
+
+- one or more Causal graphs, each named by its version
+- the Clean dataset attached to each Node it measures
+- an Objective naming the Target at the last Node
+
+End goal: each Node's effect on the Target under each graph, in a Report that opens on the graph.
+
+```mermaid
+flowchart TD
+    m0(["one or more Causal graphs, each named by its version"])
+    m1(["the Clean dataset attached to each Node it measures"])
+    m2(["an Objective naming the Target at the last Node"])
+    s1{"1. Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs"}
+    s2["2. Read the Causal graphs and their datasets, built into one row per Unit"]
+    s3["3. Check each graph against the data: time order, Unit keys, coverage, and the pairs it says are unrelated once others are held fixed"]
+    s4["4. Search the data for a graph, proposed as the next Causal graph version for a later run"]
+    s5["5. Find what each Node's effect must be adjusted for (its adjustment set), or why it can't be estimated"]
+    s6["6. Fit one model per Node for its total effect on the Target: directly and through the Nodes after it"]
+    s7["7. Measure how strong a hidden cause would have to be to explain each effect away (its E-value or robustness value)"]
+    s8["8. Re-check the effects on the Confirmation part"]
+    s9["9. Write the Report"]
+    goal(["each Node's effect on the Target under each graph, in a Report that opens on the graph"])
+    m0 --> s1
+    m1 --> s1
+    m2 --> s1
+    s1 --> s2
+    s2 --> s3
+    s3 --> s4
+    s4 --> s5
+    s5 --> s6
+    s6 --> s7
+    s7 --> s8
+    s8 --> s9
+    s9 --> goal
+```
+
+| # | Step | Function | Reads from the Run file | Decision |
+|---|---|---|---|---|
+| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_effects.run_plan_proposal` | objective, inputs, columns | ◆ |
+| 2 | Read the Causal graphs and their datasets, built into one row per Unit | `steps_effects.graphs_and_units` | objective, inputs, effects |  |
+| 3 | Check each graph against the data: time order, Unit keys, coverage, and the pairs it says are unrelated once others are held fixed | `steps_effects.graph_checks` | effects |  |
+| 4 | Search the data for a graph, proposed as the next Causal graph version for a later run | `steps_effects.graph_search` | effects |  |
+| 5 | Find what each Node's effect must be adjusted for (its adjustment set), or why it can't be estimated | `steps_effects.adjustment_sets` | objective |  |
+| 6 | Fit one model per Node for its total effect on the Target: directly and through the Nodes after it | `steps_effects.node_effects` | objective, effects |  |
+| 7 | Measure how strong a hidden cause would have to be to explain each effect away (its E-value or robustness value) | `steps_effects.robustness` | nothing |  |
+| 8 | Re-check the effects on the Confirmation part | `steps_effects.confirmation` | objective |  |
+| 9 | Write the Report | `report_effects.effects_report` | objective, inputs, decisions |  |
+
+## periods
+
+Starts from:
+
+- a dated Clean dataset
+- an Objective: its Targets each with the Predictors offered for it
+
+End goal: Periods found in the Predictors and tested on held-out time, in a Report, and a Period column for later runs.
+
+```mermaid
+flowchart TD
+    m0(["a dated Clean dataset"])
+    m1(["an Objective: its Targets each with the Predictors offered for it"])
+    s1{"1. Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs"}
+    s2["2. Read a dated Clean dataset"]
+    s3["3. Measure how far apart the Predictors' distributions are, week by week (day by day when the Run file asks)"]
+    s4["4. Find Periods: one-off spans along the timeline, spans that recur from year to year, and day-of-week patterns"]
+    s5["5. Test the Periods on held-out time"]
+    s6{"6. Propose a Period column, written as a Derived set for later runs"}
+    s7["7. Write the Report"]
+    goal(["Periods found in the Predictors and tested on held-out time, in a Report, and a Period column for later runs"])
+    m0 --> s1
+    m1 --> s1
+    s1 --> s2
+    s2 --> s3
+    s3 --> s4
+    s4 --> s5
+    s5 --> s6
+    s6 --> s7
+    s7 --> goal
+```
+
+| # | Step | Function | Reads from the Run file | Decision |
+|---|---|---|---|---|
+| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_periods.run_plan_proposal` | objective, inputs, columns | ◆ |
+| 2 | Read a dated Clean dataset | `steps_periods.dated_clean_dataset` | objective, inputs, columns |  |
+| 3 | Measure how far apart the Predictors' distributions are, week by week (day by day when the Run file asks) | `steps_periods.weekly_distances` | objective, periods |  |
+| 4 | Find Periods: one-off spans along the timeline, spans that recur from year to year, and day-of-week patterns | `steps_periods.found_periods` | periods |  |
+| 5 | Test the Periods on held-out time | `steps_periods.held_out_tests` | periods |  |
+| 6 | Propose a Period column, written as a Derived set for later runs | `steps_periods.period_column_proposal` | nothing | ◆ |
+| 7 | Write the Report | `report_periods.periods_report` | objective, inputs, decisions |  |
