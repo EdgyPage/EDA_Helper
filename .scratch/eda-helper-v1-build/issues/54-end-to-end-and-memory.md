@@ -59,3 +59,7 @@ modest size); v1-29 Q117; the v1 map's standing preferences (memory first; check
 - **From build 43 (effects steps, `94a0a35`):**
   the keyless staffing has a row per site per day. Either key it by
   site or keep one row a day, so an effects run can read it.
+
+- **From build 42 (periods steps, `95910ab`):**
+  periods on the example with site as Grouping column takes
+  about 4 minutes, most in the Leads' segment tables (Unit-resampled intervals for six models).

@@ -237,3 +237,8 @@ explain.
 - **42 (periods' steps):** `_mondays_of`, `_json_number`, `_artifact_of` and
   `_add_result` are written in both `steps_explore.py` and `steps_periods.py`; one of each in a
   shared module (and a row in `docs/agents/standards.md`) once both steps have landed.
+
+- **From build 42 (periods steps, `95910ab`):**
+  `_mondays_of`, `_json_number`, `_artifact_of` and
+  `_add_result` are written in both `steps_explore.py` and `steps_periods.py`; one of each in a
+  shared module (and a row in `docs/agents/standards.md`) once both steps have landed.

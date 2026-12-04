@@ -157,3 +157,7 @@ Clean dataset, the partial close), the user's (Q77); naming the column that expl
   beginner reader was stuck on what to pass as `units`.
 - The Lead sentence's numbers are the best-overall model's, while it says "every model
   misses by more"; true for each model, but the other model's gap is smaller. Q77's wording.
+
+- **From build 42 (periods steps, `95910ab`):**
+  "Something here may not be measured" leans causal for a gap from one model
+  family with persistence untested; `gap_closed_by_columns` can be negative, unexplained.

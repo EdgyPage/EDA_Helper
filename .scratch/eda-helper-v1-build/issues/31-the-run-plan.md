@@ -159,3 +159,9 @@ section doesn't run), 16 (in a periods run the Period column is the date searche
 - **From build 43 (effects steps, `94a0a35`):**
   don't mention `test_grid_cells` in an effects run's caption, and name
   "reached the end" as an added Target.
+
+- **From build 42 (periods steps, `95910ab`):**
+  periods fits the always-run models of each number or yes/no Target
+  when the Run file names a Grouping column (for Leads); the plan's "A periods run fits no
+  models, so model_fits is 0" is then untrue, and its `test_grid_cells` line and memory note
+  read as noise in a periods run (beginner reader).

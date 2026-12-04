@@ -150,3 +150,7 @@ borrowed for unsquared distances, the metric claim holds for the exact distance 
 close at 100 quantiles, and BIC's over-cutting is reasoned from its independence assumption
 (cited) rather than asserted. Left: "Level" and "Source checked" are the template's headers,
 which 25's guide page explains.
+
+- **From build 42 (periods steps, `95910ab`):**
+  make `period_search._days_of` public; `steps_periods._day_numbers`
+  repeats it. Fold `_json_number` and `_mondays_of` with `steps_explore.py`'s copies.

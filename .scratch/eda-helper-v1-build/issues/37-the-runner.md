@@ -230,3 +230,7 @@ and the Run file's words, and no message says "piece".
 
 - **From build 44 (prepare Report, `6dc2183`):**
   a public path for a Run's folder; the tests reach `run._folder`.
+
+- **From build 42 (periods steps, `95910ab`):**
+  write a copy of the Run file beside each Derived set it writes, as it
+  does for a Clean dataset, so the Study overview traces it (build 32).

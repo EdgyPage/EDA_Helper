@@ -157,3 +157,8 @@ glossary's word in Citation's definition and records' `Claim`).
   move the run's Lineage into one public function the runner and the Report
   both call. `report_prepare._run_lineage_of` follows `run._run_lineage_of` by hand; a test
   holds the two equal on the example.
+
+- **From build 42 (periods steps, `95910ab`):**
+  an Artifact id whose name holds a `.` loses everything after
+  the last dot in its file name (`Path.with_suffix`), so `table:a.b` and `table:a.c` write one
+  file; refuse a dot in a name, or name files without `with_suffix`.

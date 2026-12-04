@@ -52,6 +52,12 @@ by the user unless it says so.
   for like until `node_effects_of` can take an earlier contrast (cleanup sweep 2 adds that); and
   the strong-chain fix from build 15 is still not applied.
 
+- **Periods' two questions** (build 42, `95910ab`): with three years or more of history,
+  periods raises no Leads, since a Lead's persistence needs the Confirmation part and periods
+  never opens it. Keep that, or open the Confirmation part for Leads? And should the runner keep
+  a copy of the Run file beside each Derived set (an edit to `run.py`), so a Derived set says
+  which Run made it?
+
 ## Open issues
 
 - **Library floor below some methods** (v1-04). At the floor, scipy lacks Welch's ANOVA and
@@ -371,5 +377,19 @@ by the user unless it says so.
   doesn't know them. Stratum weights aren't applied, since no model takes weights yet. Step 7's
   Segment tables cost about 0.9 s per Segment per model at 2,000 resamples, so a three-class
   Target could take about an hour in production; cleanup sweep 2 vectorizes `segment_table_of`.
+- **Periods' steps** (build 42, `95910ab`): periods' last step now re-runs after its Decisions
+  (`workflows.py` reads `("decisions",)` there) and writes the Period column's Derived set. The
+  example run takes about 4 minutes. Its beginner reader's wording notes for 29, 31 and 36 went
+  to cleanup sweep 2.
+- **The guide's sources** (build 53, `6451279`): all 126 entries are checked first-hand and read
+  "Source checked: yes". About 100 sources were replaced, using your rule of Wikipedia or a large
+  trusted site (NIST, PMC, arXiv, library docs, author copies). Others kept as trusted, among
+  them Minitab, MathWorld and statspolicy.gov, are listed in
+  `.scratch/eda-helper-v1-build/reports/53-sources.md` for you to glance over. No formula in the
+  Toolbox was wrong. The count Anderson–Darling A² stops its sum at the largest value seen, which
+  costs at most about 1.5% of A² on 50 values, and the entry now says so. Seven worked examples
+  in entries were wrong and were fixed. Three leftovers went to cleanup sweep 2: setting
+  `SENSITIVITY_FORMULAS_CHECKED` to True, `leads.md` as a Method, and two Report sentences that
+  said more than their checks.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).
