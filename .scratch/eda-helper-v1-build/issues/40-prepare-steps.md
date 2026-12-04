@@ -45,3 +45,12 @@ v1-16 Q38 (Split folders processed as batches).
   Types form holds no data rows beyond its examples; nothing reads a Target before the Split.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. Proposal wording is what a
   user sees: the beginner reader reads it.
+
+2026-12-03, from build 03 (`910974d`):
+- Merge an accepted `missing:` marker into that column's type Decision before the cache reads it.
+- An ambiguous date's type Proposal carries `format_choices` and no `format`. Today the cache
+  (04) would read every value as failed: refuse it with a plain message until a format is
+  chosen. `cache.py` is 04's file, and this ticket is blocked by 04, so change it here.
+- Add the standards-table row for `column_types.is_identifier`, which ticket 31 calls.
+- Build 03 put the `missing:` Proposal in the type step, not step 4, and added `unit_key:`,
+  `grouping:` and `top_levels:` Proposals.

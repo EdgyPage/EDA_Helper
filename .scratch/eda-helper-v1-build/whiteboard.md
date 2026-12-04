@@ -1,0 +1,154 @@
+# Whiteboard: the v1 build
+
+For the user's review when the build session ends. It lists what is still outstanding and the
+design decisions taken during the build, and it guides fixes in the next version. Each item names
+the ticket or commit it came from. Kept current as tickets land; nothing here has been decided
+by the user unless it says so.
+
+## Waiting on the user
+
+- **The user's answers, 2026-12-03:** the usage log's three guard entries approved and added;
+  dev is pushed at the end of the build, so CI first runs then; Statistics guide sources use
+  Wikipedia or another large trusted, freely readable site where it makes sense, never a
+  paywalled source the user would have to vet.
+
+- **Push dev so CI runs.** `.github/workflows/dev.yml` (ticket v1-04) has never run. Its four
+  jobs (Python 3.12 and 3.13, at the floor and the newest pins) must pass before any export.
+  This computer has no Python 3.12, so the 3.12 jobs have never run anywhere.
+- **The first real export to `main`.** `tools/export_main.py` (v1-05, `63c37fc`) is built and
+  its `--preview` makes EDA Helper 0.1.0's tree. The real export waits for CI, then for the
+  user to say so. Pushing `main` stays the user's step.
+- **Work's `pip list`.** The work computer's library versions are still assumed (v1-01). When
+  they can be pasted, check them against the floor in `requirements.txt`.
+
+- **`ALLOWED` for pandas reading and writing local files** (build 02). The user approved
+  every such site ("Add them all", 2026-12-03) and allowed the build's lead to edit
+  `tools/offline_policy.py`. The first entry, `pandas.read_csv` in `eda_helper/read.py`'s
+  `_chunks_of_one_csv`, is in the working tree and is committed with ticket 02's code.
+  Each later entry is listed here when it lands.
+
+## Open issues
+
+- **Library floor below some methods** (v1-04). At the floor, scipy lacks Welch's ANOVA and
+  Games–Howell (1.16), Fisher's exact test beyond 2×2 (1.15) and Anderson–Darling p-values
+  (1.17), and statsmodels lacks Games–Howell (0.15). The Toolbox writes these itself, or a
+  later version raises the floor with work's `pip list` in hand.
+- **A text hash recurs with no row in the standards' table** (build 01). A Run file's hash
+  (05), an input fingerprint (07) and a Cleaning script's hash (33) are each one `hashlib`
+  line. By reading R5, the first ticket blocked by two of them adds the row.
+- **`may_import(file_name)` ignores its argument** (v1-04). Every Toolbox file may import the
+  same libraries today. The seam stays because the rule may come to differ by file (for
+  example, setting numpy's thread variables first).
+- **Pins kept in three files** (`requirements.txt`, `requirements-newest.txt`,
+  `requirements-dev.txt`, v1-04), held in step by tests. A candidate to simplify.
+
+## Design decisions taken during the build
+
+- **The Run plan** (v1 ticket 31, user, Q126-Q131): checked in the Toolbox, drawn by the
+  Dashboard, gating the suite. Its warning thresholds (over 50 levels, one level over 95% of
+  rows) are first guesses to tune against real data.
+- **Gaps G1-G9** (user, Q132-Q140, build map "Gaps answered"): notebooks written by
+  `new_run`; the Cleaning script contract; `eh.to_csv(clean_folder, csv_path)`;
+  `example_study(folder)`; Methods entries naming functions; "was missing" indicators in
+  prepare; ε², rank-biserial, Cramér's V; Welch and the rank test always both; Report size 5
+  MB held, 10 MB warned.
+- **Readings R1-R7** (build map, confirmed by the user): the Dashboard and guide pages are
+  generated and committed; one ticket per suite table; explore proposes no transform; late
+  recurring-task rows; file names; who checks the guide's sources.
+- **Ticket 48 adds `new_run`'s notebook call** (`648803c`): ticket 32's `new_run` writes no
+  notebook, so no ticket calls a stub. Decided by the build's lead, not the user.
+- **First Toolbox version 0.1.0** (user, in ticket v1-05's session).
+- **`ALLOWED` entries so far, each approved by the user:** nine from ticket v1-03 (the drift
+  hook's git, the test network trap, the trap's own test, ruff's test), three from v1-05 (the
+  export's git and fresh Python), two from build 01 (the threads test's fresh Python).
+- **How the build runs.** Sessions could not be started over Remote Control except from the
+  user's own message, so from stage 1 on, each ticket is built by a background agent with a
+  fresh context. At most 6 run at once, sharing the dev checkout, each on its own files (the
+  build map's ownership rule). The user allowed merging and resolving code (2026-12-03).
+
+- **The usage log** (`633d635`): `tools/claude_usage.py` writes `usage/claude-usage.csv`,
+  `usage/output.csv` and `usage/report.html`. Dates are UTC, so late-evening work lands on the
+  next day. Ticket labels are matched by pattern, so the orchestrating session shows as `-`, and
+  a subagent whose prompt quotes an example ticket can be mislabelled. "Stage" means v1 versus
+  build, not the build map's numbered stages. `usage/baseline.json` (your estimate of the human
+  effort) is yours to write.
+
+## Questions for the next version
+
+- **"Article" and "Citation chip" aren't in `CONTEXT.md`** (build 08, `8f6bc4a`). Both are v1-18's
+  words for the Report's layout and its link to an Artifact. Add them to the glossary, or keep
+  writing "the article layout" in lower case?
+- **Two traps for ticket 06** (build 08): a Data packet path like `graph:...` reads as a URL
+  scheme (the chip refuses it), and a standalone SVG's `xmlns` is a URL the offline policy will
+  flag. 06 should name packet files without a colon and decide how SVG files carry `xmlns`.
+- **The glossary's Study entry doesn't mention `raw/`** (build 22, `bae904b`): the example
+  Study writes its Raw data under `raw/`, explained in docstrings only. Add it to the Study's
+  definition, or leave the layout to the README?
+- **The example data's shape** (build 22): 50,183 orders over 2024–2025 at six sites, a Lead
+  planted at `harbour`, keyless staffing files beside them, about 1 MB. Real data will be far
+  messier, so the example proves the plumbing, not the statistics.
+- **The glossary's Checkpoint says a run "resumes after the last step it finished"** (build 07,
+  `526a023`), but it resumes at the first step whose saved fingerprint no longer matches, and a
+  long step resumes after its last saved Target or model. A rewording is in ticket 07's
+  Comments. Change the glossary?
+- **Checkpoint fingerprints chain** (build 07): `fingerprint_of` takes the step before's
+  fingerprint, so a change upstream invalidates everything after it. Noted on ticket 37.
+- **pandas 3 untested locally** (build 07): the checkpoint round trip (dtypes, labels) runs on
+  the floor's pandas 2.2.3 here; only CI's newest job runs pandas 3.1.2.
+- **Rename the Run file's `split_folders`?** (build 05, `3b935bb`): it means a Study's data
+  splits processed as batches, and clashes with the Split's three parts. `batch_folders`?
+- **Proposal ids may not be digits alone** (build 05): a rule every Proposal-making ticket
+  inherits. Keep it?
+- **`suite.add` names go unchecked** (build 05) until the suite tables exist (18-20, 27, 35):
+  the Run file accepts an unknown method name. Ticket 37 or 41 should check it.
+- **The Run file's text matches `JSON.stringify(x, null, 2)` byte for byte** (build 05),
+  checked against Node 22, so the Dashboard computes the same hash. A design decision the
+  Dashboard (34) must keep.
+- **When the bootstrap replaces an analytic interval** (build 11, `05b4a11`): a group under 30
+  rows, or no more than 25 times its squared skew in rows (Cochran's rule). The 30 is a
+  convention with no primary source. Keep it?
+- **Percentile bootstrap, not BCa** (build 11): simpler and memory-light, but less accurate for
+  skewed statistics. Revisit if intervals look off on real data.
+- **Business units first** (build 11): a difference in means and a difference in medians sit
+  beside Hedges' g; ticket 26 shows both.
+- **17 guide entries marked "Source checked: no"** (build 11), for ticket 53 to check before the
+  first export.
+- **Readings in the Workflows** (build 09, `ae2a1bf`): the Report is `Workflow.report`, run
+  after the last step; every ◆ step stops the run until all its Proposals have a Decision (not
+  only the Run plan's); effects' graph search proposes a graph for a later run, not a Decision.
+- **Which Run file sections each step reads is build 09's reading** of the v1 Answers. If
+  tickets 40 to 43 need changes, they'd all edit `workflows.py`: route them through one ticket.
+- **Standalone SVG files carry the SVG namespace** (build 06, fixed in `0a83d71`): the user
+  approved an `ALLOWED` entry for the namespace in `artifacts.standalone_svg_of`, an XML name
+  nothing fetches. The page-reference test strips the namespace and checks everything else.
+- **Packet ids `prefix:name` are stored as `prefix/name.<ext>`** (build 06), so no packet path
+  holds a colon.
+- **A change record's `raw_columns` are the columns it was directly made from** (build 06), one
+  of three readings in ticket 06's Comments to confirm.
+- **"column cache" vs the glossary** (build 04, `14691ea`): the glossary says to avoid "cache";
+  no user-facing message uses it now. Add "column cache" to the glossary, or rename the module?
+- **Number storage** (build 04): integers stored as float64 so a missing value is NaN; booleans
+  as int8 codes; a type Decision's keys are `type`, `missing`, `strip`, `format`, `order`.
+  Confirm.
+- **pandas 2.2.3 reads some long numbers one digit off** (build 04): the cache uses
+  `pd.to_numeric` only to spot numbers and parses each with Python's `float`. A whole number
+  beyond 2**53 counts as failed rather than rounded silently.
+- **pandas `.str`/`.dt` accessors hold chunks in memory** through reference cycles (build 04), so
+  the read pass avoids them; a memory test holds memory flat as rows grow.
+- **A column at 98.9% parsing** (build 03, `910974d`): read as "gets no Proposal of that type".
+  It gets a categorical (text) type Proposal with a warning that its Decision needs a reason.
+  Confirm.
+- **Extra Proposals from type inference** (build 03): `unit_key:`, `grouping:` and
+  `top_levels:` beside `type:` and `missing:`; `missing:` sits in the type step.
+- **An ambiguous date isn't refused yet** (build 03 and 04): its Proposal has no `format`, and
+  the cache would read every value as failed. Ticket 40 fixes it.
+- **Streamed fits match statsmodels to 1e-8** (build 10, `5ccbf00`) for OLS, Logit, Poisson,
+  negative binomial and Gamma, at any chunk size, with memory flat: OLS peaked at 4.4 MB at ten
+  times the rows, where statsmodels' own OLS grew from 17 MB to 168 MB.
+- **"cluster" in its statistical sense** (build 10): clustered standard errors use the word the
+  glossary says to avoid. Add a line for that sense to `CONTEXT.md`?
+- **Three fitting choices to confirm** (build 10): Gamma uses the log link, not statsmodels'
+  default; GLM p-values use the normal distribution, but clustered ones use t with clusters
+  minus 1; the negative binomial's standard errors treat alpha as known.
+- **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
+  snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

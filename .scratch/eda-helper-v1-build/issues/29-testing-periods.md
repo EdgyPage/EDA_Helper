@@ -38,3 +38,7 @@ held-out year), Q111 (two years: seen in both, exploratory; day-of-week on held-
   says and never primary; the in-sample label appears.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The guide entries and labels
   are what a user sees: the beginner reader reads them.
+
+2026-12-03, from build 11 (`05b4a11`): `intervals.block_length_of` is a recurring task with no
+row in the standards' table. By R5, add its row here, as the next ticket blocked by 11 that uses
+it. `bootstrap_interval` and `block_bootstrap_interval` take a list of groups.

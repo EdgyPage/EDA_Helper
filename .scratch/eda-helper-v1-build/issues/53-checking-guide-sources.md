@@ -34,3 +34,10 @@ second-hand sources listed); v1-08, v1-10, v1-22 and v1-27's own "to check befor
   user with the reason.
 - The Definition of done in `CLAUDE.md`. Entries changed are what a user sees: the beginner reader
   reads them.
+
+2026-12-03, the user: "Use Wikipedia as a primary source where it makes sense or some other
+large trusted site. I don't want the job of vetting naughty urls in documentation." So no source
+goes to the user. Where a cited source is paywalled or unreachable, re-cite the entry to a
+freely readable page on Wikipedia or another large, trusted site (a standards body, a
+university, NIST, a library's documentation) that supports the claim, or trim the claim to what
+such a page supports. Then mark it checked. This replaces "listed for the user" above.

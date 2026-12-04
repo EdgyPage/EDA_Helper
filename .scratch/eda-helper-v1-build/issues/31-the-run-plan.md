@@ -42,3 +42,6 @@ v1-26 (the floors).
   Refuse.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The checks' messages and the
   plan's section names are what a user sees: the beginner reader reads them.
+
+2026-12-03, from build 03 (`910974d`): call `column_types.is_identifier` for the "identifier as
+a Grouping column" refusal, not a check of your own.

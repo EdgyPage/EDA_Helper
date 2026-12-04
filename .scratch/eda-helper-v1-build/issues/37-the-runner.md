@@ -46,3 +46,12 @@ openings, warn past one); v1-30 Q123 (step time and memory; progress prints).
   opening warns; an edit on a changed base is refused.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. Prints, warnings and refusals
   are what a user sees: the beginner reader reads them.
+
+2026-12-03, from build 07 (`526a023`): `checkpoints.fingerprint_of` takes `earlier_fingerprint`,
+the fingerprint of the step before, so a later step never reuses Targets saved before an
+earlier step changed. The runner calls it that way. The text hash now recurs (05's Run file
+hash, 07's fingerprint): by R5, add its row to the standards' table here or in 32.
+
+2026-12-03, from build 09 (`ae2a1bf`): add the test that every step's `reads` entry in
+`workflows.py` is a real Run file section (`run_file.SECTIONS`). Every ◆ step stops the run until
+all its Proposals have a Decision; the Report is `Workflow.report`, run after the last step.
