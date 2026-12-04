@@ -83,6 +83,9 @@ by the user unless it says so.
   the Confirmation part a second time. The README tutorial leaves them open for now. Make the
   models step wait for its Decisions before Segments and the Confirmation part, or keep it as is?
 
+- **"Something here may not be measured"** (cleanup sweep 2): the wording Q77 set is left as
+  it was. Keep it? Also, Period ids now keep a dot in a name rather than dropping it.
+
 ## Open issues
 
 - **Honesty bugs found by the README walk** (build 52), fixed before v1 ends, in the fix wave
@@ -461,5 +464,13 @@ by the user unless it says so.
   the folder through prepare and explore on `eh.example_study("practice")` (seed 2024) to the
   Report, the Data packet, periods and effects in brief, the guide and the Copilot files. Its
   test walks every block in order on the example in a temporary folder (about 2.5 minutes).
+- **Cleanup sweep 2** (`d922640` to `9faa6c8`, seven commits): Segment intervals vectorized (about
+  3.4 s where they took 35 to 61 s at the same resamples, each Segment keeping its rule); one
+  function each for ids, JSON numbers, lists, run Lineage, Decisions, column folders and a Period's
+  cost; `SENSITIVITY_FORMULAS_CHECKED` True after ticket 53's check; an earlier contrast for
+  Confirmation estimates; the three-year periods crash fixed; prepare's Report draws every number
+  and date column; `leads.md` a Method; 33 recurring-task rows. Not done: weights are carried
+  but no fit or score uses them (a new feature, for 0.2's fog); ticket 37's Run-file copy waits on
+  you. The rest went to the fix wave.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).
