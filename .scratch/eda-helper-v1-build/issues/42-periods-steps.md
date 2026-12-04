@@ -50,3 +50,5 @@ week grid with sizes and Leads); the v1 map ("Found, not imposed": by default on
 - **From build 31 (the Run plan, `af03a56`):** call `run_plan_result(inputs, "<workflow>")` as the Workflow's first step.
 
 - **From the build's lead:** a Derived set is handed to the runner through the `StepResult` field ticket 40 adds (build 37's open question, decided as option (a)); keep a copy of the Run file beside it (build 32).
+
+- **From build 36 (Leads, `636ab67`):** the same call for the Grouping column × week grid's Segments.

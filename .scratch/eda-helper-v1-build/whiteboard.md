@@ -264,5 +264,12 @@ by the user unless it says so.
 - **Loading a Cleaning script writes `__pycache__/`** (build 33, `908ccce`) inside the Study's
   `cleaning/` folder, as any Python import does. Harmless (Python checks the source's time), but
   it litters the Study; turning bytecode writing off around the load would avoid it.
+- **Leads' readings** (build 36, `636ab67`): a Segment a column explains (boosted trees on the
+  Predictors close half its gap) is a partial Lead with that check named, not dropped; two data
+  checks (missing values, repeated rows) at a 5-point margin, where the research also lists
+  out-of-range values and changed category codes; under 3 years persistence can't be tested,
+  so every Lead in two years is partial. Confirm each.
+- **The glossary's Unit "such as an order"** (build 36): Segments and Leads treat a Unit as
+  holding many rows (a customer, a site). Widen the example?
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

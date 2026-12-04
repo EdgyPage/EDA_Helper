@@ -34,3 +34,7 @@ the v1 map ("Distributions shown whole"; "No washing out by the mean").
   size is reported (gap G9).
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The Report is what a user
   sees: the beginner reader reads it.
+
+## Comments
+
+- **From build 36 (Leads, `636ab67`):** show `gap_closed_by_columns` beside a Lead and each data problem; the beginner reader wanted the share closed visible, since the sentence states "No column we have explains the gap" without it.
