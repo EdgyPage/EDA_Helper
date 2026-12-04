@@ -34,13 +34,10 @@ by the user unless it says so.
   to 0.0006–0.0013, a one-line change in `graph_data.py`. Not applied, because v1 decided the
   10-bin method. The build's lead recommends applying it.
 
-- **Running a Cleaning script** (build 33, `2d9d94c`): the user chose importlib over
-  compile/exec (2026-12-04). The offline policy flags `importlib.util.spec_from_file_location`
-  and `importlib.util.module_from_spec` in `cleaning.clean_function_of`, so those two `ALLOWED`
-  entries are put to the user. Ticket 33 stays open; 40, 49 and 50 wait on it.
-- **Node in the Dashboard's tests** (build 34, `f7ae09a`): an `ALLOWED` entry would let
-  `test_dashboard.py` run the page's script in Node live, instead of holding Node's printed
-  values as goldens. Not needed; offered.
+- **The user's answers, 2026-12-04:** a Cleaning script loads through importlib, not compile
+  and exec; its two `ALLOWED` entries (`spec_from_file_location`, `module_from_spec` in
+  `cleaning.clean_function_of`) approved and committed with ticket 33's loader. The Dashboard's
+  tests keep Node's printed values as fixed values; no entry for running Node.
 
 ## Open issues
 
