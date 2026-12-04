@@ -44,3 +44,5 @@ the v1 map ("Distributions shown whole"; "No washing out by the mean").
   target, id)` per model; `model_errors_chart(tables, baseline_name, target, id, yes_no=...)`
   with the full and pruned models named apart; `effect_sizes_chart`; `calibration_chart` for a
   yes/no Target; `control_chart` per charted column.
+
+- **From build 38 (the Report shell, `fef9fa3`):** build `method_entries` from the suite tables' `guide_entry`; a method missing from it shows unlinked and fails the checks. 46's timeline and 47's graph go in `report_page(opening=...)`. Pass each graph module's `CSS` whole; the shell writes each piece once.

@@ -32,3 +32,7 @@ Report says); v1-13 Q49 (always shown); v1-18 (the Article).
   sentence matches its shape.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The Report is what a user
   sees: the beginner reader reads it.
+
+## Comments
+
+- **From build 38 (the Report shell, `fef9fa3`):** Lineage evidence from the prepare run's own packet shows as plain id text, since only this run's Artifacts are linked.

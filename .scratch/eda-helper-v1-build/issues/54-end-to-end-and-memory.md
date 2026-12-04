@@ -40,3 +40,5 @@ modest size); v1-29 Q117; the v1 map's standing preferences (memory first; check
 - **From build 27 (always-run models, `fbe8a6a`):**
   about 7 s and 45 MB to fit a million-row number Target's six models. Validation
   scoring is ticket 28's cost: about 4 s per 20,000 rows per model.
+
+- **From build 38 (the Report shell, `fef9fa3`):** hold G9's 5 MB budget for the example Study's Reports; the shell only warns over 10 MiB.

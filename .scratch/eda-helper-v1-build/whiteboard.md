@@ -283,5 +283,22 @@ by the user unless it says so.
 - **Process slip by the build's lead** (`b249c6a`): staging the whole build folder swept in
   running agents' draft ticket edits (24's Answer). Harmless, since their own commits finished
   them; the lead now stages only the files it edited.
+- **The glossary's Primary contradicts itself** (build 38, `fef9fa3`): "Only declared hypotheses
+  can be primary" against "Findings that answer the Objective are primary". Which holds?
+- **`Claim` lacks two fields** (build 38): the test that ran instead (Q51), and the p-value that
+  the Holm and Benjamini–Hochberg guide entries say a claim shows. And are claims computed with
+  or without an open Proposal's change? Both need a `records.py` change.
+- **"Period set" isn't in the glossary** (build 39, `9539842`), though `run_plan`'s refusal uses it.
+- **The Dashboard can't list a folder** (build 39): opening no saved graph while the Study has one
+  still offers version 1; the help and save message warn, nothing stops it. Neighbouring Nodes
+  join by straight lines, arcs differ from the Report's; box sizes match. The run's own Run plan
+  is checked only by driving the page. The page's graph rules matched `graph.py` on 3,000 random
+  graphs; driving it found a drag bug and a version-reuse bug, both fixed.
+- **A cleanup sweep by the build's lead** gathers the shared-helper hand-ons from 23, 24, 31, 37,
+  38 and 39 (`wording.count_of` everywhere, one table writer and the guide's CSS in `page.py`,
+  `content-visibility:auto` breaking links into closed sections, `artifacts.packet_path_of`,
+  public `run_plan.counted_caption` and 23's frame helpers).
+- **The Report shell** (build 38): the chip's hover works in a real browser; links into closed
+  sections land; a phone-width page has no sideways scroll.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

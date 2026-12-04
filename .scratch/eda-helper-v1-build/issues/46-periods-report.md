@@ -41,3 +41,5 @@ v1-18 (the Article).
 
 - **From build 24 (findings graphs, `391f3ff`):**
   `period_timeline_chart` first, then `distance_heatmap_chart`.
+
+- **From build 38 (the Report shell, `fef9fa3`):** build `method_entries` from the suite tables' `guide_entry`; a method missing from it shows unlinked and fails the checks. 46's timeline and 47's graph go in `report_page(opening=...)`. Pass each graph module's `CSS` whole; the shell writes each piece once.
