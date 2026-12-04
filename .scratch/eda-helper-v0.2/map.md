@@ -59,6 +59,7 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
   grilling: test-held standards in a Python part and an HTML part, a row-loop rule, the Model
   library chosen by `suite.only`, Graph requests drawn from a `graphs` section, Analyst notes
   in `notes.md`, and a Run summary in UTC that names no computer.
+- [Each method's stated cost](issues/06-each-method-s-stated-cost.md): big O for every model and heavy method in the Toolbox's sizes; the uncapped 2,000-resample intervals, not the models, look like the cost at size.
 
 ## Not yet specified
 
