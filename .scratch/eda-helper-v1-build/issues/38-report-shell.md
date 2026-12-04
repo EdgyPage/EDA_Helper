@@ -55,3 +55,11 @@ appendix); v1-30 Q123; the v1 map ("The Report computes nothing it doesn't need 
 ## Comments
 
 - **From build 21 (wording, `6eb6189`):** the Methods appendix carries guide entries, and 17 of the 49 committed ones use banned words to explain a method. `report_checks.py` should leave the appendix out of the banned scan, and leave out slot values that are the user's data names (a column named "Average wait"). See ticket 21's Comments.
+- **From build 25 (the Statistics guide):** the appendix exclusion is no longer needed. Every
+  guide entry now passes `banned_phrases_in(..., is_effects=False, inside_conditional=False)`,
+  held by `tests/repo/test_build_guide.py`, with one narrow allowance: three Ideas
+  (why-no-significant, why-no-mean-for-skewed-data, if-the-drawn-graph-is-right) name a banned
+  word in double quotes, as the word itself (`QUOTED_MENTIONS` there). A Report that copies one
+  of those three into its appendix should drop those quoted mentions before its scan, the same
+  way, or leave those Ideas out of the appendix. Copy entries with `guide.entries_of(names)`;
+  link them as `#` + `guide.anchor_of(name)`.

@@ -1,0 +1,553 @@
+"""The Statistics guide's build, `tools/build_guide.py`, its coverage, and the export's two
+refusals of a guide.
+
+The builder's tests read synthetic entries written to a temporary folder; the coverage tests
+read the repo's own entries in `docs/guide/` against the suite's tables and the Toolbox's
+functions, and show each check failing on a planted entry or row.
+"""
+
+from __future__ import annotations
+
+import ast
+import dataclasses
+import datetime
+import re
+from pathlib import Path
+
+import pytest
+
+import build_guide
+import export_main
+import offline_policy
+import toolbox_registry
+from eda_helper import page, suite_control_charts, suite_distributions, suite_models
+from eda_helper import suite_tests, suite_transforms
+from eda_helper.wording import banned_phrases_in
+
+ROOT = Path(__file__).resolve().parents[2]
+HOSTILE = "</section><script>alert('x')</script> & \"quoted\" <!--"
+
+
+def entry_text(title: str = "Welch's t-test", *, level: str = "Black Belt",
+               kind: str = "Method", runs_as: str = "`suite_tests: welch_t`",
+               source_checked: str = "no", going_further: bool = True,
+               what_it_is: str = "A test of two means.") -> str:
+    """A synthetic entry's Markdown, in the template's shape, with each part one line."""
+    parts = [("What it is", what_it_is),
+             ("When the Toolbox runs or proposes it", "explore runs it."),
+             ("What it assumes, and how the Toolbox checks", "Independent rows."),
+             ("Its effect size, and how to read it", "The difference in means."),
+             ("What it can't tell you", "Why the means differ.")]
+    if going_further:
+        parts.append(("Going further", "Welch's degrees of freedom."))
+    parts.append(("Sources", "- NIST/SEMATECH e-Handbook, 1.3.5.3."))
+    body = "".join(f"## {heading}\n\n{text}\n\n" for heading, text in parts)
+    return (f"# {title}\n\nLevel: {level}\nKind: {kind}\nRuns as: {runs_as}\n"
+            f"Source checked: {source_checked}\n\n{body}")
+
+
+def write_entries(root: Path, entries: dict[str, str]) -> Path:
+    """Write each of `entries`, a name with its Markdown, into `root`'s docs/guide/, beside
+    the files the page is built by; return `root`."""
+    folder = root / build_guide.GUIDE_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in entries.items():
+        (folder / f"{name}.md").write_text(text, encoding="utf-8", newline="\n")
+    for path in build_guide.BUILT_BY:
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(f"# {path}\n", encoding="utf-8", newline="\n")
+    return root
+
+
+# --- Reading an entry -------------------------------------------------------------------------
+
+
+def test_an_entry_is_read_into_its_title_facts_and_parts() -> None:
+    entry = build_guide.entry_of("welch-t", entry_text())
+
+    assert entry.name == "welch-t"
+    assert entry.title == "Welch's t-test"
+    assert (entry.level, entry.kind, entry.source_checked) == ("Black Belt", "Method", False)
+    assert entry.runs_as == ["suite_tests: welch_t"]
+    assert [heading for heading, _ in entry.parts] == list(build_guide.PARTS)
+    assert entry.parts[0] == ("What it is", "A test of two means.")
+
+
+def test_runs_as_may_name_several_rows_and_functions_over_two_lines() -> None:
+    text = entry_text(runs_as="`suite_control_charts: i_mr`, `collinearity.vif_table`,\n"
+                              "`suite_control_charts: c`")
+
+    assert build_guide.entry_of("x", text).runs_as == [
+        "suite_control_charts: i_mr", "collinearity.vif_table", "suite_control_charts: c"]
+
+
+def test_an_idea_runs_as_an_idea_and_names_nothing() -> None:
+    entry = build_guide.entry_of("the-split", entry_text(kind="Idea", runs_as="an Idea"))
+
+    assert (entry.kind, entry.runs_as) == ("Idea", [])
+
+
+def test_a_green_belt_entry_may_leave_out_going_further() -> None:
+    entry = build_guide.entry_of("x", entry_text(level="Green Belt", going_further=False))
+
+    assert "Going further" not in [heading for heading, _ in entry.parts]
+
+
+def test_crlf_line_ends_read_the_same() -> None:
+    text = entry_text()
+
+    assert build_guide.entry_of("x", text.replace("\n", "\r\n")) == build_guide.entry_of(
+        "x", text)
+
+
+def refusal_of_entry(text: str) -> str:
+    """The message of the build's refusal of the entry `text`."""
+    with pytest.raises(ValueError, match=r"^docs/guide/x\.md") as refused:
+        build_guide.entry_of("x", text)
+    return str(refused.value)
+
+
+@pytest.mark.parametrize(("text", "says"), [
+    (entry_text().replace("# Welch's t-test", "Welch's t-test"), "# "),
+    (entry_text(level="Expert"), "Level"),
+    (entry_text(kind="Recipe"), "Kind"),
+    (entry_text(source_checked="maybe"), "Source checked"),
+    (entry_text().replace("Source checked: no\n", ""), "Source checked"),
+    (entry_text(kind="Idea"), "an Idea"),
+    (entry_text(runs_as="an Idea"), "Runs as"),
+    (entry_text(runs_as="`welch_t`"), "Runs as"),
+    (entry_text(runs_as="`suite_tests: welch_t` and more"), "Runs as"),
+    (entry_text(going_further=False), "Going further"),
+    (entry_text().replace("## What it can't tell you", "## Limits"), "What it can't tell you"),
+    (entry_text(what_it_is="See https://example.org for more."), "https://"),
+    (entry_text(what_it_is="### A heading of its own"), "### A heading"),
+    (entry_text(what_it_is="1. A numbered step"), "1. A numbered"),
+    (entry_text(what_it_is="```"), "```"),
+    (entry_text(what_it_is="* A starred item"), "* A starred"),
+    (entry_text(what_it_is="See [the page](en.wikipedia.org)."), "[the page]"),
+])
+def test_an_entry_the_template_does_not_shape_is_refused_saying_what(text: str,
+                                                                    says: str) -> None:
+    assert says in refusal_of_entry(text)
+
+
+def test_an_empty_part_is_refused() -> None:
+    assert "What it is" in refusal_of_entry(entry_text(what_it_is=""))
+
+
+# --- The Markdown an entry may use ------------------------------------------------------------
+
+
+def test_paragraphs_are_joined_lines_split_by_blank_lines() -> None:
+    assert build_guide.html_of("One line\nand the next.\n\nA second.") == (
+        "<p>One line and the next.</p>\n<p>A second.</p>")
+
+
+def test_a_list_keeps_each_item_s_continued_lines() -> None:
+    assert build_guide.html_of("Before:\n\n- **A**, the first\n  and more.\n- `b` second.") == (
+        "<p>Before:</p>\n<ul><li><strong>A</strong>, the first and more.</li>"
+        "<li><code>b</code> second.</li></ul>")
+
+
+def test_code_is_left_as_written_inside_it() -> None:
+    assert build_guide.html_of("Call `f(**kwargs)` and **bold**.") == (
+        "<p>Call <code>f(**kwargs)</code> and <strong>bold</strong>.</p>")
+
+
+def test_text_is_escaped_in_prose_and_in_code() -> None:
+    shown = build_guide.html_of(f"{HOSTILE} `{HOSTILE}`")
+
+    assert "<script>" not in shown
+    assert "</section>" not in shown
+    assert "<!--" not in shown
+    assert shown.count("&lt;script&gt;") == 2
+
+
+# --- The page ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def sources(tmp_path: Path) -> Path:
+    """A synthetic repo top holding two entries, a Method and an Idea."""
+    return write_entries(tmp_path / "repo", {
+        "welch-t": entry_text(),
+        "the-split": entry_text("The Split", level="Green Belt", kind="Idea",
+                                runs_as="an Idea", source_checked="yes",
+                                going_further=False),
+    })
+
+
+def test_the_page_has_an_entry_at_each_anchor_ideas_first(sources: Path) -> None:
+    shown = build_guide.guide_page(sources)
+
+    anchors = re.findall(r'<section id="([^"]+)">', shown)
+    assert anchors == ["about-this-guide", "guide-the-split", "guide-welch-t"]
+
+
+def test_the_page_passes_the_page_module_s_checks_and_reaches_nothing(sources: Path) -> None:
+    shown = build_guide.guide_page(sources)
+
+    assert page.problems_in_page(shown) == []
+    assert offline_policy.external_references(shown) == []
+
+
+def test_a_hostile_string_in_an_entry_is_shown_as_text(tmp_path: Path) -> None:
+    root = write_entries(tmp_path, {"welch-t": entry_text(HOSTILE, what_it_is=HOSTILE)})
+
+    shown = build_guide.guide_page(root)
+
+    assert "<script>" not in shown
+    assert shown.count("</section>") == len(re.findall(r"<section\b", shown))
+    assert page.problems_in_page(shown) == []
+
+
+def test_every_link_on_the_page_resolves_to_an_anchor_on_it(sources: Path) -> None:
+    shown = build_guide.guide_page(sources)
+
+    links = re.findall(r'href="#([^"]+)"', shown)
+    ids = set(re.findall(r'id="([^"]+)"', shown))
+    assert links
+    assert [link for link in links if link not in ids] == []
+
+
+def test_each_entry_shows_its_level_kind_what_it_runs_as_and_its_source_check(
+        sources: Path) -> None:
+    shown = build_guide.guide_page(sources)
+
+    assert "Black Belt" in shown
+    assert "<code>suite_tests: welch_t</code>" in shown
+    assert "Source checked: no" in shown
+    assert "Source checked: yes" in shown
+
+
+def test_the_page_says_which_entries_are_unchecked(sources: Path) -> None:
+    assert build_guide.unchecked_entries_in(build_guide.guide_page(sources)) == [
+        "guide-welch-t"]
+
+
+def test_the_template_and_other_files_in_the_folder_are_not_entries(sources: Path) -> None:
+    folder = sources / build_guide.GUIDE_FOLDER
+    (folder / "_template.md").write_text("# <Name>\n", encoding="utf-8")
+    (folder / "notes.txt").write_text("not an entry\n", encoding="utf-8")
+
+    assert [entry.name for entry in build_guide.entries_in(folder)] == ["the-split", "welch-t"]
+
+
+def test_the_build_writes_the_page(sources: Path) -> None:
+    build_guide.write_guide_page(sources)
+
+    written = (sources / build_guide.PAGE).read_text(encoding="utf-8")
+    assert written == build_guide.guide_page(sources)
+
+
+# --- The page's fingerprint of its sources ----------------------------------------------------
+
+
+def test_the_page_records_the_sources_fingerprint_of_its_sources(sources: Path) -> None:
+    shown = build_guide.guide_page(sources)
+
+    recorded = build_guide.sources_fingerprint_in(shown)
+
+    assert recorded == build_guide.sources_fingerprint_of(sources)
+
+
+@pytest.mark.parametrize("changed", ["docs/guide/welch-t.md", "docs/guide/new-entry.md",
+                                     *build_guide.BUILT_BY])
+def test_a_changed_source_changes_the_fingerprint(sources: Path, changed: str) -> None:
+    before = build_guide.sources_fingerprint_of(sources)
+    with (sources / changed).open("a", encoding="utf-8") as file:
+        file.write("One more line.\n")
+
+    assert build_guide.sources_fingerprint_of(sources) != before
+
+
+def test_the_fingerprint_reads_crlf_and_lf_the_same(sources: Path) -> None:
+    before = build_guide.sources_fingerprint_of(sources)
+    path = sources / "docs/guide/welch-t.md"
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+
+    assert build_guide.sources_fingerprint_of(sources) == before
+
+
+def test_a_page_without_a_fingerprint_has_none() -> None:
+    assert build_guide.sources_fingerprint_in("<!doctype html><p>Not built</p>") is None
+
+
+# --- The coverage test (v1-29 Q119, gap G5) ---------------------------------------------------
+
+# The suite's tables, one module each (ADR 0001); a table is any list of rows in one of them.
+TABLE_MODULES = (suite_tests, suite_models, suite_transforms, suite_distributions,
+                 suite_control_charts)
+
+
+def is_table(value: object) -> bool:
+    """Whether a module's `value` is one of the suite's tables: a list or tuple of rows,
+    each a dataclass instance with a `name`."""
+    if not isinstance(value, (list, tuple)) or not value:
+        return False
+    return all(dataclasses.is_dataclass(row) and hasattr(row, "name") for row in value)
+
+
+def guide_entry_of(row: object) -> str | None:
+    """The guide entry a suite row names as its own, as its `guide_entry` or `guide` field
+    does; None for a row that names none."""
+    if hasattr(row, "guide_entry"):
+        return getattr(row, "guide_entry")
+    if hasattr(row, "guide"):
+        return getattr(row, "guide")
+    return None
+
+
+def suite_rows() -> dict[str, str | None]:
+    """Each row of every suite table, as an entry's "Runs as" names it, such as
+    "suite_distributions: normal", with the guide entry the row names as its own."""
+    rows = {}
+    for module in TABLE_MODULES:
+        table_name = module.__name__.removeprefix("eda_helper.")
+        for value in vars(module).values():
+            if is_table(value):
+                rows |= {f"{table_name}: {row.name}": guide_entry_of(row) for row in value}
+    return rows
+
+
+def toolbox_functions() -> set[str]:
+    """Each function defined at the top of a Toolbox file, as an entry's "Runs as" names
+    one, such as "collinearity.vif_table", read from the files' text."""
+    functions = set()
+    for path in sorted((ROOT / "eda_helper").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        functions |= {f"{path.stem}.{node.name}" for node in tree.body
+                      if isinstance(node, ast.FunctionDef)}
+    return functions
+
+
+def coverage_problems(entries: list[build_guide.Entry], rows: dict[str, str | None],
+                      functions: set[str]) -> list[str]:
+    """Where the guide and the suite part: a row no entry names, a row naming as its own an
+    entry that doesn't name it, and an entry naming a row or function the Toolbox lacks.
+    Ideas name nothing, which the build holds."""
+    problems = []
+    for row, own_entry in rows.items():
+        naming = [entry.name for entry in entries if row in entry.runs_as]
+        if not naming:
+            problems.append(f"{row} has no guide entry naming it in its Runs as line.")
+        elif own_entry is not None and own_entry not in naming:
+            problems.append(f"{row} names the entry {own_entry}, but only {naming} name it.")
+    for entry in entries:
+        for named in entry.runs_as:
+            if named not in rows and named not in functions:
+                problems.append(f"docs/guide/{entry.name}.md runs as {named}, which no suite "
+                                "table has as a row and no Toolbox file defines.")
+    return problems
+
+
+@pytest.fixture(scope="module")
+def entries() -> list[build_guide.Entry]:
+    """The repo's own entries, each read by the build, which refuses one without its four
+    facts, its source check among them, or its parts."""
+    return build_guide.entries_in(ROOT / build_guide.GUIDE_FOLDER)
+
+
+def test_every_suite_row_has_an_entry_and_every_entry_names_a_row_a_function_or_is_an_idea(
+        entries: list[build_guide.Entry]) -> None:
+    assert coverage_problems(entries, suite_rows(), toolbox_functions()) == []
+
+
+def test_the_coverage_reads_the_tables_written_so_far() -> None:
+    rows = suite_rows()
+
+    assert rows["suite_distributions: normal"] == "normal-distribution"
+    assert rows["suite_control_charts: western_electric_2"] == "western-electric-rules"
+    assert rows["suite_transforms: box_cox"] == "box-cox"
+
+
+def test_a_planted_row_with_no_entry_is_found(entries: list[build_guide.Entry]) -> None:
+    rows = {**suite_rows(), "suite_tests: planted_test": None}
+
+    assert coverage_problems(entries, rows, toolbox_functions()) == [
+        "suite_tests: planted_test has no guide entry naming it in its Runs as line."]
+
+
+def test_a_row_naming_an_entry_that_does_not_name_it_is_found(
+        entries: list[build_guide.Entry]) -> None:
+    rows = {**suite_rows(), "suite_distributions: normal": "vif"}
+
+    assert coverage_problems(entries, rows, toolbox_functions()) == [
+        "suite_distributions: normal names the entry vif, but only ['normal-distribution'] "
+        "name it."]
+
+
+@pytest.mark.parametrize("named", ["`suite_tests: no_such_row`", "`collinearity.no_such`"])
+def test_a_planted_entry_naming_no_row_or_function_is_found(
+        entries: list[build_guide.Entry], named: str) -> None:
+    planted = build_guide.entry_of("planted", entry_text(runs_as=named))
+
+    assert coverage_problems([*entries, planted], suite_rows(), toolbox_functions()) == [
+        f"docs/guide/planted.md runs as {named.strip('`')}, which no suite table has as a "
+        "row and no Toolbox file defines."]
+
+
+IDEAS = ("the-split", "leads", "periods", "adjustment-sets", "why-no-significant",
+         "why-no-stepwise", "why-no-mean-for-skewed-data", "if-the-drawn-graph-is-right")
+
+
+def test_the_eight_ideas_have_their_entries(entries: list[build_guide.Entry]) -> None:
+    ideas = [entry.name for entry in entries if entry.kind == "Idea"]
+
+    assert sorted(ideas) == sorted(IDEAS)
+
+
+
+# --- The banned wording and the glossary's words, in every entry ------------------------------
+
+# The one allowance the banned check makes: an Idea that explains why a word is banned may name
+# that word, in double quotes, as the word itself. Anywhere else, and unquoted even there, the
+# word is found as usual.
+QUOTED_MENTIONS = {
+    "why-no-significant": ('"significant"', '"statistically significant"',
+                           '"Statistical significance"'),
+    "why-no-mean-for-skewed-data": ('"average"',),
+    "if-the-drawn-graph-is-right": ('"causes"', '"drives"', '"impact"', '"the effect of"'),
+}
+
+
+def banned_in_entry(name: str, text: str) -> list[str]:
+    """Each banned phrase in the entry `name`'s Markdown `text`, held as text outside an
+    effects run, the strictest reading, with only its own quoted mentions left out."""
+    for mention in QUOTED_MENTIONS.get(name, ()):
+        text = text.replace(mention, "")
+    return banned_phrases_in(text, is_effects=False, inside_conditional=False)
+
+
+def entry_files() -> list[Path]:
+    """Each entry's Markdown file in the repo."""
+    return [path for path in sorted((ROOT / build_guide.GUIDE_FOLDER).glob("*.md"))
+            if not path.name.startswith("_")]
+
+
+@pytest.mark.parametrize("path", entry_files(), ids=lambda path: path.stem)
+def test_no_entry_holds_banned_wording(path: Path) -> None:
+    assert banned_in_entry(path.stem, path.read_text(encoding="utf-8")) == []
+
+
+@pytest.mark.parametrize(("name", "text", "found"), [
+    ("why-no-significant", 'Never "significant".', []),
+    ("why-no-significant", "The gap was significant.", ["significant"]),
+    ("vif", 'Never "significant".', ["significant"]),
+    ("if-the-drawn-graph-is-right", "Distance causes delay.", ["causes"]),
+])
+def test_only_an_idea_s_own_quoted_mention_is_left_out(name: str, text: str,
+                                                       found: list[str]) -> None:
+    assert banned_in_entry(name, text) == found
+
+
+# Words the glossary avoids for one of its own things, which the guide uses in another,
+# ordinary sense it needs, so the check leaves them be. Every other word the glossary says to
+# avoid is held, as written there and in its case: a word added there is held here at once.
+ORDINARY_WORDS = frozenset({
+    # Statistics' own words: a log transform, x and y, a distribution's parameters, a control
+    # chart's process and subgroups, a reference distribution, a variable, a prediction, an
+    # assumption, an analysis of variance, a case of a rule, a choice among values.
+    "log", "x", "y", "parameters", "process", "subgroup", "reference", "variable",
+    "prediction", "assumption", "analysis", "case", "choice",
+    # Words inside the glossary's own: a Cleaning script; a Segment made by a cluster; the
+    # seasons a seasonal business has, which a Period may follow.
+    "script", "cluster", "season",
+    # Plain English: a job a column does, a project's history, a cache, a package of software,
+    # a setting of a dial, a slice of the data, a record of what ran, an entry's sources.
+    "job", "project", "purpose", "history", "cache", "package", "setting", "slice", "record",
+    "source",
+})
+
+
+def avoided_words() -> list[str]:
+    """Every word the glossary, CONTEXT.md, says to avoid, but the ordinary ones."""
+    words = []
+    for line in (ROOT / "CONTEXT.md").read_text(encoding="utf-8").splitlines():
+        if line.startswith("_Avoid_:"):
+            listed = re.sub(r"\([^)]*\)", "", line.removeprefix("_Avoid_:"))
+            words += [word.strip() for word in listed.split(",") if word.strip()]
+    return sorted(set(words) - ORDINARY_WORDS)
+
+
+def avoided_words_in(text: str) -> list[str]:
+    """Each word the glossary avoids that `text` uses, as a whole word, in its case."""
+    return [word for word in avoided_words() if re.search(rf"\b{re.escape(word)}\b", text)]
+
+
+@pytest.mark.parametrize("path", entry_files(), ids=lambda path: path.stem)
+def test_no_entry_uses_a_word_the_glossary_avoids(path: Path) -> None:
+    assert avoided_words_in(path.read_text(encoding="utf-8")) == []
+
+
+def test_a_planted_avoided_word_is_found() -> None:
+    assert avoided_words_in("Scores on the test set, and the features.") == [
+        "features", "test set"]
+
+
+# --- The export's two refusals (v1-29 Q120, reading R2) ---------------------------------------
+
+
+@pytest.fixture
+def main_tree(sources: Path, tmp_path: Path) -> Path:
+    """Main's tree, as the export builds it from `sources`, holding the guide built there,
+    with every entry's sources checked."""
+    for path in (sources / build_guide.GUIDE_FOLDER).glob("*.md"):
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            "Source checked: no", "Source checked: yes"), encoding="utf-8", newline="\n")
+    into = tmp_path / "main"
+    (into / "eda_helper").mkdir(parents=True)
+    (into / build_guide.PAGE).write_text(build_guide.guide_page(sources), encoding="utf-8")
+    return into
+
+
+def test_a_fresh_guide_whose_sources_are_all_checked_is_exported(sources: Path,
+                                                                 main_tree: Path) -> None:
+    export_main.check_guide(sources, main_tree)
+
+
+def test_a_tree_without_the_guide_is_left_to_the_registry_s_check(sources: Path,
+                                                                 tmp_path: Path) -> None:
+    export_main.check_guide(sources, tmp_path)
+
+
+def test_a_guide_holding_an_unchecked_source_is_refused(sources: Path, main_tree: Path) -> None:
+    path = sources / "docs/guide/welch-t.md"
+    path.write_text(entry_text(source_checked="no"), encoding="utf-8", newline="\n")
+    (main_tree / build_guide.PAGE).write_text(build_guide.guide_page(sources),
+                                              encoding="utf-8")
+
+    with pytest.raises(export_main.ExportRefused, match="Source checked: no") as refused:
+        export_main.check_guide(sources, main_tree)
+    assert "guide-welch-t" in str(refused.value)
+    assert "guide-the-split" not in str(refused.value)
+
+
+@pytest.mark.parametrize("changed", ["docs/guide/the-split.md", *build_guide.BUILT_BY])
+def test_a_guide_older_than_its_sources_is_refused(sources: Path, main_tree: Path,
+                                                   changed: str) -> None:
+    with (sources / changed).open("a", encoding="utf-8") as file:
+        file.write("One more line.\n")
+
+    with pytest.raises(export_main.ExportRefused, match="older than its sources") as refused:
+        export_main.check_guide(sources, main_tree)
+    assert "tools/build_guide.py" in str(refused.value)
+
+
+def test_the_build_of_main_s_tree_refuses_an_unchecked_guide(
+        sources: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(toolbox_registry, "FILES", ("__init__.py", "version.txt", "guide.html",
+                                                    "guide.py", "page.py"))
+    files = {"eda_helper/__init__.py": '"""A synthetic Toolbox."""\n',
+             "eda_helper/version.txt": "EDA Helper 0.1.0\n",
+             "eda_helper/guide.html": build_guide.guide_page(sources),
+             "docs/main-readme.md": "# EDA Helper\n\nThis is <!-- VERSION -->.\n",
+             "CHANGES.md": "# Changes\n", "LICENSE": "MIT No Attribution\n",
+             "requirements.txt": "numpy==2.1.3\n"}
+    for path, text in files.items():
+        (sources / path).parent.mkdir(parents=True, exist_ok=True)
+        (sources / path).write_text(text, encoding="utf-8", newline="\n")
+
+    with pytest.raises(export_main.ExportRefused, match="Source checked: no"):
+        export_main.build(sources, tmp_path / "main", datetime.datetime(2026, 12, 4, 9, 0),
+                          "0" * 40)

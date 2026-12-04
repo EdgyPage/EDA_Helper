@@ -8,9 +8,9 @@ Source checked: no
 ## What it is
 
 A measure of how differently a Predictor is distributed in two weeks, looking at the whole
-distribution, not only its average. Picture each week's values as a pile of sand along a number
+distribution, not only its mean. Picture each week's values as a pile of sand along a number
 line: the Wasserstein distance is the least work it takes to move one week's pile into the shape
-of the other's, each grain carried the distance it moves. Two weeks with the same average but
+of the other's, each grain carried the distance it moves. Two weeks with the same mean but
 different spreads are apart; two weeks alike in every quantile are not. It is also called the
 earth mover's distance. For a category, whose levels have no order, every two different levels
 count as one apart, so the work is the share of rows that would have to change level.
@@ -72,7 +72,7 @@ apart (also known as the total variation distance).
 
 ## Sources
 
-- Wikipedia, "Wasserstein metric" (https://en.wikipedia.org/wiki/Wasserstein_metric): the
+- Wikipedia, "Wasserstein metric" (en.wikipedia.org/wiki/Wasserstein_metric): the
   earth mover's picture (the lead), the one-dimensional formulas by quantile and by cumulative
   distribution functions ("One-dimensional distributions"), and that it is a metric ("Metric
   structure").

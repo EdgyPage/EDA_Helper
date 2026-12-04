@@ -11,7 +11,7 @@ A pair of control charts for a measure with a few values each week, in time orde
 chart plots each week's mean against a centre line at the mean of every row; the R chart plots
 each week's range, its largest value less its smallest. Sigma, the spread of one value within a
 week, is estimated from the ranges: each range over the constant d2 for its week's size,
-averaged. The X-bar limits sit 3 × sigma / √n (n the week's rows) either side of the centre
+then their mean. The X-bar limits sit 3 × sigma / √n (n the week's rows) either side of the centre
 line, the textbook "x-double-bar plus or minus A2 R-bar". It answers "does any week's level or
 spread stand apart from the spread within weeks?" A point beyond its limits is unusual against
 this process's own spread, not a verdict on the work.
@@ -38,7 +38,7 @@ measure with no spread.
 ## Its effect size, and how to read it
 
 A chart has no effect size; read each flagged week in the measure's own units: "The week of
-10 March averaged 4.6 days to ship, above the upper limit of 3.9 days (centre line 3.1 days,
+10 March had a mean of 4.6 days to ship, above the upper limit of 3.9 days (centre line 3.1 days,
 30 weeks): unusual against this process's own spread." Read the R chart first: if the spread
 within weeks itself jumps around, the X-bar limits, which are built on it, mean less.
 

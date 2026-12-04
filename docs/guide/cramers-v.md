@@ -38,7 +38,7 @@ which firm. V has no sign.
 
 ## What it can't tell you
 
-That one category causes the other, or which levels go together: read the table for that. V is
+That one category makes the other happen, or which levels go together: read the table for that. V is
 not on the same scale as Pearson's r or eta, so don't rank them against each other.
 
 ## Going further

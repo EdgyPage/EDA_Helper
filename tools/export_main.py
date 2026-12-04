@@ -22,7 +22,10 @@ run, it reads every file, and refuses on any finding:
 - anything that could reach the network, as `tools/offline_policy.py` reads it, every file it
   doesn't read as code (Markdown, plain text, the license) read as a page;
 - anything `tools/code_audit.py` finds: hidden text, encoded payloads, reaches for credentials;
-- a Toolbox import that the registry doesn't allow.
+- a Toolbox import that the registry doesn't allow;
+- a Statistics guide page, `eda_helper/guide.html`, older than its sources on dev (its
+  Markdown entries in `docs/guide/` and the files that build it), or holding an entry whose
+  sources weren't checked first-hand, "Source checked: no" (v1-29 Q120).
 
 Then `eda_helper` must import in a fresh Python, in main's tree and copied on its own, as a user
 pastes it.
@@ -53,6 +56,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+import build_guide
 import code_audit
 import local_paths
 import offline_policy
@@ -74,6 +78,9 @@ COPILOT = "copilot"
 # The files main holds at its root, each as dev holds it: the change notes, the license, and
 # what the Toolbox needs beyond the standard library.
 ROOT_FILES = ("CHANGES.md", "LICENSE", "requirements.txt")
+# What the export reads on dev, beside what main ships, to check the Statistics guide's page:
+# the page's sources (tools/build_guide.py).
+GUIDE_SOURCES = (build_guide.GUIDE_FOLDER, "tools/build_guide.py")
 # Dev's version.txt: one line, the Toolbox and its version, such as "EDA Helper 0.1.0".
 DEV_VERSION = re.compile(rf"{re.escape(PRODUCT)} (?P<version>\d+\.\d+\.\d+)\n?")
 
@@ -105,6 +112,7 @@ def build(source: Path, into: Path, when: datetime.datetime, commit: str) -> str
     template = shipped_text(source / README_TEMPLATE, README_TEMPLATE)
     write_file(into / README, readme_text(template, version, when))
     check_tree(into)
+    check_guide(source, into)
     check_imports(into)
     return f"{PRODUCT} {version}, {exported_on(when)}"
 
@@ -270,6 +278,29 @@ def check_offline(into: Path) -> None:
             "ALLOWED, in tools/offline_policy.py, with the user's OK.")
 
 
+def check_guide(source: Path, into: Path) -> None:
+    """Refuse main's tree, built in `into`, whose Statistics guide page is older than its
+    sources in the dev folder `source`, or holds an entry whose sources weren't checked
+    first-hand. A tree without the page is left to the registry's check."""
+    path = into / build_guide.PAGE
+    if not path.is_file():
+        return
+    page_text = path.read_text(encoding="utf-8")
+    recorded = build_guide.sources_fingerprint_in(page_text)
+    if recorded != build_guide.sources_fingerprint_of(source):
+        raise ExportRefused(
+            f"{build_guide.PAGE} is older than its sources: its Markdown entries in "
+            f"{build_guide.GUIDE_FOLDER}/ or the files that build it changed after it was "
+            "built. Run .venv/Scripts/python tools/build_guide.py on dev, and commit the page.")
+    unchecked = build_guide.unchecked_entries_in(page_text)
+    if unchecked:
+        raise ExportRefused(
+            "The Statistics guide holds entries whose sources weren't checked first-hand "
+            f"(Source checked: no): {', '.join(unchecked)}. Check each "
+            "entry against its sources on dev, set its line to yes, rebuild the page with "
+            "tools/build_guide.py, and commit both.")
+
+
 def findings_text(found: list[offline_policy.Finding]) -> str:
     """One indented line per finding, as the readers print them."""
     return "".join(f"  {finding}\n" for finding in found)
@@ -387,15 +418,15 @@ def open_drift_items(drift_text: str) -> list[str]:
 
 
 def extract_committed_files(repo: Path, commit: str, into: Path) -> Path:
-    """Write what `commit` holds of the files main ships, and of the README template, into
-    `into`, and return it.
+    """Write what `commit` holds of the files main ships, of the README template and of the
+    Statistics guide's sources, into `into`, and return it.
 
     The build reads these, not the checkout, so neither an uncommitted change nor a file git
     ignores can reach main. A file the commit lacks is left out, for the build to refuse.
     """
     into.mkdir()
     listed = git(repo, "ls-tree", "-r", "-z", "--name-only", commit, "--", FOLDER, COPILOT,
-                 README_TEMPLATE, *ROOT_FILES)
+                 README_TEMPLATE, *ROOT_FILES, *GUIDE_SOURCES)
     paths = [path for path in listed.split("\0") if path]
     if not paths:
         return into

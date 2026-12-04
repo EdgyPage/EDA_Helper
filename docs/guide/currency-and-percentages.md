@@ -20,13 +20,13 @@ second column is made beside it. Anything stranger, such as "1.234,50" or "USD 1
 ## What it assumes, and how the Toolbox checks
 
 That the column holds one currency, or percentages all on the same scale: "12%" becomes 12, not
-0.12. Each number is read into a 64-bit float, which holds about 15 significant digits, so
+0.12. Each number is read into a 64-bit float, which holds about 15 digits of precision, so
 money keeps its cents.
 
 ## Its effect size, and how to read it
 
 None of its own: the column is read in the units it was written in, dollars or percentage
-points, and every effect on it is given in those units.
+points, and every effect size measured on it is given in those units.
 
 ## What it can't tell you
 

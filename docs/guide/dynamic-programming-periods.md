@@ -75,7 +75,7 @@ Whether the Periods are real. The search always finds the best boundaries, even 
 Periods at all, and the bend in a cost curve shows even in random data. A Period found here is a
 candidate until the periods Workflow's own tests, on held-out time and by a block permutation that re-runs this
 search, say it is more than chance; by default a dataset is one Period. It also can't tell you why
-the Predictors changed: a Period says when, not what caused it.
+the Predictors changed: a Period says when, not what made it change.
 
 ## Going further
 
@@ -99,18 +99,19 @@ it is only a marker.
 ## Sources
 
 - Truong, C., Oudre, L., & Vayatis, N. (2020). Selective review of offline change point detection
-  methods. Signal Processing, 167. Freely readable at https://arxiv.org/abs/1801.00718. The exact
+  methods. Signal Processing, 167. Freely readable at arxiv.org/abs/1801.00718. The exact
   search and its cost in time (section 5.1.1), and the modified BIC penalty (section 6.3).
-- Wikipedia, "Energy distance" (https://en.wikipedia.org/wiki/Energy_distance): the energy
+- Wikipedia, "Energy distance" (en.wikipedia.org/wiki/Energy_distance): the energy
   statistic, built from the mean distances between and within two samples, whose within part
   the Period search's cost uses.
 - Wikipedia, "Elbow method (clustering)"
-  (https://en.wikipedia.org/wiki/Elbow_method_(clustering)): the bend in the cost curve, and its
+  (en.wikipedia.org/wiki/Elbow_method_(clustering)): the bend in the cost curve, and its
   criticism ("Criticism"): it is subjective, and the curve takes its shape even on random data
   with no groups in it.
 - Wikipedia, "Bayesian information criterion"
-  (https://en.wikipedia.org/wiki/Bayesian_information_criterion): BIC, its form in terms of the
-  residual sum of squares, and its assumption of independent, normally distributed errors
+  (en.wikipedia.org/wiki/Bayesian_information_criterion): BIC, its form in terms of the
+  residual sum of squares, and its assumption of independent errors drawn from a normal distribution
   ("Gaussian special case").
 - scikit-learn's `AgglomerativeClustering`, with a connectivity that joins only neighbouring
-  weeks, for the cross-check, and with average linkage for the day-of-week groups.
+  weeks, for the cross-check, and with mean-distance (UPGMA) linkage for the day-of-week
+  groups.

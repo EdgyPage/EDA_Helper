@@ -28,25 +28,25 @@ rows both columns have has no rho, and the matrix says so.
 
 ## Its effect size, and how to read it
 
-rho is itself the effect size. "Deliveries that drive farther tend to take longer (Spearman's
+rho is itself the effect size. "Deliveries that travel farther tend to take longer (Spearman's
 rho 0.38, 95% interval 0.33 to 0.43, n = 1,200)." When rho's interval lies above Pearson's r's,
 look at the scatter: the two may rise together along a curve, or a few extreme values may pull r
 down.
 
 ## What it can't tell you
 
-That one causes the other, or by how much one changes per unit of the other. A pattern that
+That one makes the other change, or by how much one changes per unit of the other. A pattern that
 rises and then falls can give a rho near 0.
 
 ## Going further
 
-The ranks replace each value by its place in order, ties sharing the average place. Fisher's z,
+The ranks replace each value by its place in order, ties sharing the mean of their places. Fisher's z,
 `atanh(rho)`, is close to normal with a variance of about 1.06 / (n - 3) (Fieller, Hartley and
 Pearson, 1957, as Wikipedia's article gives it), a little wider than Pearson's 1 / (n - 3); the
 interval is `tanh(atanh(rho) ± 1.96 sqrt(1.06 / (n - 3)))`.
 
 ## Sources
 
-- Wikipedia, "Spearman's rank correlation coefficient": the measure, and, under "Determining
-  significance", Fisher's z with the 1.06 factor.
+- Wikipedia, "Spearman's rank correlation coefficient": the measure, and, in its section on testing
+  rho against zero, Fisher's z with the 1.06 factor.
 - SciPy's documentation of `scipy.stats.spearmanr`, which the Toolbox calls for rho.

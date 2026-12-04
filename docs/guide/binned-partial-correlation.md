@@ -13,7 +13,7 @@ season; the partial correlation asks whether they are still related among days o
 season. It is the test underneath the check of a drawn Causal graph and the search for one.
 
 It answers "how strongly", as a size from 0 (unrelated once the others are held steady) to 1,
-never "is it significant": at a million rows a relationship far too weak to matter still gives a
+never "is it below 0.05": at a million rows a relationship far too weak to matter still gives a
 tiny p-value, so the Toolbox shows a strength and compares it with a threshold instead. Unlike a
 correlation, which runs from -1 to 1, the strength has no sign: whether the relationship runs up
 or down isn't shown, since a category's levels have no up or down.
@@ -39,7 +39,7 @@ Split, so a test takes a fraction of a millisecond however many rows there are.
   test with fewer than 30 rows left over, beyond the columns it reads, isn't measured, and says
   so.
 - **Units and days.** The rows are one per Unit. A test that involves a Node with no Unit key,
-  such as staffing per day, runs on one row per day instead, each Unit column averaged per day,
+  such as staffing per day, runs on one row per day instead, each Unit column's mean taken per day,
   and always holds steady the calendar: the trend over the dates (as a straight line and in 10
   bins), the season (the day of the year, in 10 bins) and the weekday. Otherwise 365 days of
   staffing would count as a million rows. A test that involves a later Node reads only the Units
@@ -69,7 +69,8 @@ units come from the effects Workflow's models.
 
 ## What it can't tell you
 
-- **Not a cause.** Two columns that stay related may both follow something nobody measured.
+- **Not which one affects the other.** Two columns that stay related may both follow
+  something nobody measured.
 - **Not "no relationship".** A strength below the threshold means "below the threshold given
   these columns, by this test". The test sees what a straight line through the tested columns'
   normal scores shows; a U-shaped relationship between the two can be missed.
@@ -104,24 +105,24 @@ columns were truly unrelated.
 
 ## Sources
 
-- Wikipedia, "Partial correlation" (https://en.wikipedia.org/wiki/Partial_correlation): the
+- Wikipedia, "Partial correlation" (en.wikipedia.org/wiki/Partial_correlation): the
   definition through regression residuals, and the test through Fisher's z with standard error
   1 / sqrt(n - |Z| - 3).
-- Wikipedia, "Fisher transformation" (https://en.wikipedia.org/wiki/Fisher_transformation): the
+- Wikipedia, "Fisher transformation" (en.wikipedia.org/wiki/Fisher_transformation): the
   interval on Fisher's scale.
-- Wikipedia, "Van der Waerden test" (https://en.wikipedia.org/wiki/Van_der_Waerden_test): normal
+- Wikipedia, "Van der Waerden test" (en.wikipedia.org/wiki/Van_der_Waerden_test): normal
   scores, the normal quantile of rank / (n + 1).
-- Wikipedia, "Canonical correlation" (https://en.wikipedia.org/wiki/Canonical_correlation): the
+- Wikipedia, "Canonical correlation" (en.wikipedia.org/wiki/Canonical_correlation): the
   largest correlation between mixes of two sets of columns.
 - Harris, N., & Drton, M. (2013). PC algorithm for nonparanormal graphical models. Journal of
   Machine Learning Research, 14, 3365-3383. Freely readable at
-  https://jmlr.org/papers/v14/harris13a.html. Rank-based correlations in the search.
+  jmlr.org/papers/v14/harris13a.html. Rank-based correlations in the search.
 - Kalisch, M., & Bühlmann, P. (2007). Estimating high-dimensional directed acyclic graphs with
   the PC-algorithm. Journal of Machine Learning Research, 8, 613-636. Freely readable at
-  https://jmlr.org/papers/v8/kalisch07a.html. Why a fixed threshold on the strength, not a
+  jmlr.org/papers/v8/kalisch07a.html. Why a fixed threshold on the strength, not a
   p-value, at this many rows (their assumption that every real partial correlation stays above
   a floor).
 - Wikipedia, "Marchenko–Pastur distribution"
-  (https://en.wikipedia.org/wiki/Marchenko%E2%80%93Pastur_distribution): the edge of a random
+  (en.wikipedia.org/wiki/Marchenko%E2%80%93Pastur_distribution): the edge of a random
   matrix's singular values, behind the noise-floor approximation, which was made for the
   Toolbox and isn't from a source; hence "Source checked: no".

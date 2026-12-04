@@ -9,11 +9,11 @@ Source checked: no
 
 A drawn Causal graph makes claims you can test, not only through the links it draws but
 through the ones it leaves out. Where no link joins two Nodes, the graph says they should be
-unrelated once each Node's drawn causes are known. If the data shows them still related, the
-drawing is missing something: a link, or a cause nobody drew.
+unrelated once the Nodes drawn as pointing into each are known. If the data shows them still
+related, the drawing is missing something: a link, or a Node nobody drew.
 
 The check lists every such claim (one for each pair of Nodes with no link between them, given
-the drawn causes of both: Shipley's basis set) and measures each with the partial correlation
+the Nodes drawn as pointing into either: Shipley's basis set) and measures each with the partial correlation
 with binned adjustment. A graph none of whose claims reaches its threshold is "not
 contradicted by the data". That is the most the data can say: it is never "confirmed".
 
@@ -25,8 +25,8 @@ and needs no Decision; its results sit beside each graph's effects in the Report
 
 ## What it assumes, and how the Toolbox checks
 
-- **The claims come from the drawing.** Each pair of Nodes with no link, given the Nodes that
-  cause either of them, as drawn. A claim that needs a Node that can't be measured (such as
+- **The claims come from the drawing.** Each pair of Nodes with no link, given the Nodes drawn
+  as pointing into either of them. A claim that needs a Node that can't be measured (such as
   market conditions) can't be tested, and the Report says so.
 - **The test can see the relationship.** Each claim is measured as the partial correlation with
   binned adjustment, whose entry says what it can and can't see. A claim that fails may mean a
@@ -56,7 +56,7 @@ that combination would reject almost any graph anyone could draw.
   independences), and the data can't tell them apart. A passing graph is one the data doesn't
   contradict, among others it wouldn't either.
 - **Not which link is missing.** A failed claim names the pair, not the path: the missing link
-  may run between them, or through a cause nobody drew.
+  may run between them, or through a Node nobody drew.
 - **Not the size of any effect.** The strength measures how related the pair stays, not how
   much one changes the other; effects in business units come from the effects Workflow's
   models, worded "if the drawn graph is right".
@@ -64,13 +64,13 @@ that combination would reject almost any graph anyone could draw.
 ## Going further
 
 Shipley's test rests on d-separation, the rule that reads a graph's claims: two Nodes with no
-link between them are d-separated by the drawn causes of both, so if the graph is right, they
-are independent given those causes. Shipley's basis set is the list of such claims, one per
+link between them are d-separated by the Nodes drawn as pointing into either, so if the graph
+is right, they are independent given those Nodes. Shipley's basis set is the list of such claims, one per
 unjoined pair; in his test the claims' p-values are independent of each other, which is what
 lets Fisher's C combine them. The Toolbox keeps the list and replaces the combination by one
 strength per claim against its threshold, which still means something at this many rows. It
 reads the claims at Node level: each claim tests every column of one Node against every column
-of the other, given every column of the causes (the largest canonical correlation, in the
+of the other, given every column of those Nodes (the largest canonical correlation, in the
 partial correlation's entry).
 
 ## Sources
@@ -80,10 +80,10 @@ partial correlation's entry).
   as restated in the documentation of the R packages ggm and piecewiseSEM, hence "Source
   checked: no".
 - Wikipedia, "Bayesian network", section "d-separation"
-  (https://en.wikipedia.org/wiki/Bayesian_network): what a graph claims about which variables
+  (en.wikipedia.org/wiki/Bayesian_network): what a graph claims about which variables
   are independent given which.
-- Wikipedia, "Fisher's method" (https://en.wikipedia.org/wiki/Fisher%27s_method): combining
+- Wikipedia, "Fisher's method" (en.wikipedia.org/wiki/Fisher%27s_method): combining
   independent p-values as -2 times the sum of their logs, chi-square with 2k degrees of
   freedom.
-- dagitty, `localTests` documentation (https://rdrr.io/cran/dagitty/man/localTests.html): the
+- dagitty, `localTests` documentation (rdrr.io/cran/dagitty/man/localTests.html): the
   same check, one test per implied independence, with an estimate and interval for each.

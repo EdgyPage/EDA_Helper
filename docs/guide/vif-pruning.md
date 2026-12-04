@@ -59,8 +59,8 @@ own: a kept near-copy carries the shared part, and a claim about it is about the
 
 ## Going further
 
-Overlap doesn't bias a model's estimates; it widens their intervals, and the joint effect of a
-group is usually well estimated even when each member's isn't. So pruning is offered, not
+Overlap doesn't bias a model's estimates; it widens their intervals, and what a group adds
+together is usually well estimated even when each member's isn't. So pruning is offered, not
 forced, and the full model stays beside the pruned one.
 
 ## Sources

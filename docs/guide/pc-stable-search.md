@@ -35,8 +35,8 @@ drawn ones, compared side by side, never merged with them.
 - **Time.** Before each round the search counts the tests it needs and times one of them, to
   estimate how long the round will take; it stops if the round would pass the time limit,
   saying how far it got. A round it starts runs to its end. If even the first round would, it
-  doesn't run: each drawn link is tested instead, given the other drawn causes of the Node it
-  points into.
+  doesn't run: each drawn link is tested instead, given the other Nodes drawn as pointing into
+  the Node it points into.
 - **Units and days.** Tests with a Node that has no Unit key run on one row per day, the
   calendar held steady; tests with a later Node read only the Units that reached it, and say
   so.
@@ -57,8 +57,9 @@ kept: "Ship → Deliver is not supported by the data: strength 0.006 (95% interv
 
 ## What it can't tell you
 
-- **Not a cause.** A link from an earlier Node to a later one means the earlier may affect the
-  later, or something unmeasured affects both. Unmeasured causes are common in business data.
+- **Not which one affects the other.** A link from an earlier Node to a later one means the
+  earlier may affect the later, or something unmeasured affects both. Something unmeasured
+  affecting both is common in business data.
 - **Not "no relationship".** A removed link was below the threshold given one set, by this
   test; a real but weak relationship is missed by design.
 - **Not the last word on a kept link.** A link is kept only for the sets tried: a set the search
@@ -76,8 +77,8 @@ The PC algorithm (named for its authors, Peter Spirtes and Clark Glymour) learns
 linked by removing a link as soon as some set of the pair's other neighbours makes them
 independent. Its order-independent version, PC-stable, fixes each round's neighbours before
 the round starts. Tiers add what the time order knows: if two columns are unlinked and the
-later doesn't cause the earlier, the earlier's causes separate them, and causes never sit in a
-later tier, so sets from later tiers are never needed. Its tests here are the partial
+later doesn't affect the earlier, what affects the earlier separates them, and what affects
+the earlier never sits in a later tier, so sets from later tiers are never needed. Its tests here are the partial
 correlation with binned adjustment, all read off one table of sums: in the measurements the
 Toolbox was designed on, 30 columns took about 14 seconds for the table at 800,000 rows and
 under half a second for the search.
@@ -90,16 +91,16 @@ direction.
 
 - Colombo, D., & Maathuis, M. H. (2014). Order-independent constraint-based causal structure
   learning. Journal of Machine Learning Research, 15, 3921-3962. Freely readable at
-  https://jmlr.org/papers/v15/colombo14a.html. PC-stable.
+  jmlr.org/papers/v15/colombo14a.html. PC-stable.
 - Kalisch, M., & Bühlmann, P. (2007). Estimating high-dimensional directed acyclic graphs with
   the PC-algorithm. Journal of Machine Learning Research, 8, 613-636. Freely readable at
-  https://jmlr.org/papers/v8/kalisch07a.html. The PC algorithm's skeleton step, its cost, and
+  jmlr.org/papers/v8/kalisch07a.html. The PC algorithm's skeleton step, its cost, and
   the floor its results assume every real partial correlation stays above.
 - Andrews, B., Spirtes, P., & Cooper, G. F. (2020). On the completeness of causal discovery in
   the presence of latent confounding with tiered background knowledge. AISTATS, PMLR 108,
-  4002-4011. Freely readable at https://proceedings.mlr.press/v108/andrews20a.html. Tiers as
+  4002-4011. Freely readable at proceedings.mlr.press/v108/andrews20a.html. Tiers as
   background knowledge.
-- Wikipedia, "Causal graph" (https://en.wikipedia.org/wiki/Causal_graph): what a causal graph
+- Wikipedia, "Causal graph" (en.wikipedia.org/wiki/Causal_graph): what a causal graph
   claims, and why graphs that imply the same independences can't be told apart from data.
 - Robins, J. M., Scheines, R., Spirtes, P., & Wasserman, L. (2003). Uniform consistency in
   causal inference. Biometrika, 90(3), 491-515. No sample size guarantees the result; read

@@ -11,7 +11,7 @@ A pair of control charts for a measure with many values each week, in time order
 chart plots each week's mean against a centre line at the mean of every row; the S chart plots
 each week's standard deviation. Sigma, the spread of one value within a week, is estimated from
 the standard deviations: each over the constant c4 for its week's size (which corrects a sample
-standard deviation's slight tendency to run low), averaged. The X-bar limits sit 3 × sigma / √n
+standard deviation's slight tendency to run low), then their mean. The X-bar limits sit 3 × sigma / √n
 (n the week's rows) either side of the centre line. It answers "does any week's level or spread
 stand apart from the spread within weeks?" A point beyond its limits is unusual against this
 process's own spread, not a verdict on the work.
@@ -36,7 +36,7 @@ with no spread.
 ## Its effect size, and how to read it
 
 A chart has no effect size; read each flagged week in the measure's own units: "The week of
-7 July averaged $48.10 an order, below the lower limit of $49.30 (centre line $52.00, 104
+7 July had a mean of $48.10 an order, below the lower limit of $49.30 (centre line $52.00, 104
 weeks, about 480 orders a week): unusual against this process's own spread." Read the S chart
 first: the X-bar limits are built on the spread within weeks.
 

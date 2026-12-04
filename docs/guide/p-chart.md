@@ -40,7 +40,8 @@ weeks): unusual against this process's own spread."
 
 Why a week stands apart. When the rows within a week are not independent (orders from one
 customer, one truck), the shares vary more than the binomial allows and many weeks fall outside;
-that says the rows cluster, not that every one of those weeks had a special cause.
+that says the rows cluster, not that something out of the ordinary happened in every one of
+those weeks.
 
 ## Sources
 

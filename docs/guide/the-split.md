@@ -1,0 +1,100 @@
+# The Split: three parts, never cut at plain random
+
+Level: Black Belt
+Kind: Idea
+Runs as: an Idea
+Source checked: no
+
+## What it is
+
+Before any Analysis, a Clean dataset is divided into three parts, once, and the same Split
+serves every Target of every later run:
+
+- the **Training part**, about 60% of the rows, which models are fitted on;
+- the **Validation part**, about 20%, which models, Segments and every other choice are judged
+  on;
+- the **Confirmation part**, about 20%, opened only by a run's last step, to confirm what the
+  other two found. The Report counts each time it was opened, and warns past one.
+
+A model judged on the rows it was fitted on, or chosen on, looks better than it is. Holding
+rows out is the plainest way to keep a score honest, and it also covers the choices made by eye
+while exploring, as long as those choices never looked at the held-out rows. How the rows are held out decides what the score means, so the Split is never
+cut at plain random: neighbouring days are alike, so a model scored on random days scores well
+on days much like the ones it was fitted on, and much worse on next year's.
+
+## When the Toolbox runs or proposes it
+
+prepare proposes the Split as its last step before the Clean dataset is exported, and your
+Decision accepts it or changes it in the Run file. With no choice of yours, it picks its shape
+from the data:
+
+- with three or more whole years, **forward by whole years**: the earliest years train, the
+  next validates, the latest confirms, with the 7 days before each cut left out. The
+  Confirmation score then answers "how will this do next year?";
+- with fewer years, usually two, **whole weeks held out within each month**, so every part sees
+  every month; a week is never cut, and the 2 days either side of a held-out week are left out
+  of the Training part, which costs about a quarter of its rows. The score answers "how does
+  this do on weeks it hasn't seen, in times of year it has", a kinder test than a true forecast,
+  so the score flatters the model a little;
+- with no date, **whole Units shuffled within each stratum**; with no Unit key either, rows
+  shuffled within each stratum.
+
+You may also name your own partition of one column's values.
+
+## What it assumes, and how the Toolbox checks
+
+- **Units stay whole.** A Unit (an order, a shipment, a customer: whatever the Unit key names)
+  sits in one part, placed by its first date, so no Unit is scored on rows it was fitted on.
+  The one exception: a Unit seen across at least half the data's dates, such as a customer who
+  orders all year, is seen in every part, and the Report says the score is for "known Units, later time".
+- **Every Segment is in every part.** The strata are your Grouping columns crossed. A stratum
+  too small for its own share is merged into "other", and each merge is listed. Each held-out
+  part gets at least 100 rows and 5 Units of each stratum that has at least 300 rows and 15
+  Units.
+- **The parts match.** Never reading a Target, the Toolbox measures how far apart the parts
+  lie on each check column: the standardized mean difference and the KS statistic for numbers,
+  the largest gap in a level's share for categories, and one energy distance for all number
+  columns at once. A Split drawn at random is drawn again only under a rule written in the Run
+  file beforehand, at most 20 times, and the count is kept. In a forward Split a difference is
+  drift over time, a finding, not a failed match.
+
+## Its effect size, and how to read it
+
+None of its own. The Report gives a coverage table (rows and Units in each part, per stratum),
+the match checks, each row's stratum weight, and one plain sentence on what the Confirmation
+score means. In the research behind the Split, on a synthetic seasonal business, random splits
+scored about 30% better on their held-out part than on the next year; whole weeks held out
+within each month about 12% better; the latest 20% of time within 5%.
+
+## What it can't tell you
+
+How a model will do on a kind of day the data never saw. With two years of data, no Split can
+show next year: the Report says how far its score stretches, and no further.
+
+## Going further
+
+Each row carries its stratum's weight, its stratum's share of all kept rows over its share of
+its part, so an overall score weighted by it estimates the real mix even where the floors gave small
+strata more than their share (see the stratum weights entry). The rule for drawing again (until
+every floor is met, every standardized mean difference is at most 0.1 and every stratum's share
+is within 0.01 of the whole's) is written before any draw is seen, so redrawing can't be steered
+toward a split that flatters a model. Methods that pick "the most representative" rows took
+hours to days at a million rows in the research, handled neither Units nor time, and their
+better scores didn't mean better models.
+
+## Sources
+
+- Roberts, D. R., et al. (2017). Cross-validation strategies for data with temporal, spatial,
+  hierarchical, or phylogenetic structure. Ecography, 40(8), 913-929. Freely readable at
+  onlinelibrary.wiley.com/doi/10.1111/ecog.02881. Why random splits flatter a model when
+  neighbouring rows are alike, and blocking by time or group.
+- Kapoor, S., & Narayanan, A. (2023). Leakage and the reproducibility crisis in machine-
+  learning-based science. Patterns, 4(9). Freely readable at
+  www.cell.com/patterns/fulltext/S2666-3899(23)00159-9. Scores inflated when held-out rows
+  share time or Units with training rows.
+- Morgan, K. L., & Rubin, D. B. (2012). Rerandomization to improve covariate balance in
+  experiments. The Annals of Statistics, 40(2), 1263-1282. Freely readable at
+  arxiv.org/abs/1207.5625. Drawing again only under a rule fixed beforehand.
+- scikit-learn's user guide, "Cross-validation: evaluating estimator performance",
+  scikit-learn.org/stable/modules/cross_validation.html: group and time-series splits.
+- Cochran, W. G. (1977). Sampling Techniques, 3rd ed. Wiley. Stratum weights.

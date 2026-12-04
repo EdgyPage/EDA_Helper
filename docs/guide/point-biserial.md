@@ -31,7 +31,7 @@ yes and no, which explore gives with Welch's t-test.
 
 ## What it can't tell you
 
-That the number causes the yes, or the other way. A rare yes keeps r small even when the gap
+That the number makes the yes happen, or the other way. A rare yes keeps r small even when the gap
 between the groups is large, so compare r only between columns with similar shares of yes.
 
 ## Going further

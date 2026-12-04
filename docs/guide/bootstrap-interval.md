@@ -8,7 +8,7 @@ Source checked: no
 ## What it is
 
 An interval made by resampling the data itself rather than from a formula. The Toolbox draws a
-new sample of the same size from the rows, with replacement, measures the effect on it, and does
+new sample of the same size from the rows, with replacement, measures the effect size on it, and does
 that 2,000 times; the middle 95% of those 2,000 measures is the interval. It needs no formula
 for the measure's spread, so it works for measures that have none, such as a difference in
 medians.

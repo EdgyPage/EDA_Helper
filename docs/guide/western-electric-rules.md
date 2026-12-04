@@ -38,7 +38,7 @@ and counts on neither side.
 ## Its effect size, and how to read it
 
 A rule has no effect size; read the weeks it flags in the measure's own units: "From the week of
-5 May, 8 weeks in a row averaged above the centre line of 3.1 days (rule 4), the latest at 3.4
+5 May, 8 weeks in a row had means above the centre line of 3.1 days (rule 4), the latest at 3.4
 days: a run unusual against this process's own spread."
 
 ## What it can't tell you

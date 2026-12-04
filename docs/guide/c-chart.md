@@ -43,7 +43,7 @@ process's own spread."
 
 Why a week stands apart. When events come in bunches (one customer returning many items), the
 counts vary more than a Poisson count, and many weeks fall outside the limits; that says the
-events cluster, not that each of those weeks had a special cause.
+events cluster, not that something out of the ordinary happened in each of those weeks.
 
 ## Sources
 
