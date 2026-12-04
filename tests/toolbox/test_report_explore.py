@@ -1,0 +1,386 @@
+"""explore's Report, `eda_helper/report_explore.py` (build ticket 45), written by the runner at
+the end of an explore run, as a person runs one: `go`, then `accept_all`, then `go` again,
+until the Report is written.
+
+The tests read the Report of one explore run of the example Study (`eh.example_study`),
+prepared to its Clean dataset and explored with three Targets (a number, a yes/no and an
+ordered category), as build ticket 41's tests run it: the same Targets, hypothesis, Grouping
+column and suite names, the suite's bootstraps drawn `RESAMPLES` times, made once for the
+file. A test that needs another shape of run writes the Report again from that run's step
+results, changed as its test says.
+"""
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+import html
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+import pytest
+
+import report_checks
+from eda_helper import page, report, report_explore, steps_explore, wording, workflows
+from eda_helper.records import Decision, StepInputs
+from eda_helper.run_plan import warning_ledger_entries
+from test_steps_explore import (
+    HYPOTHESIS,
+    SUITE_ADD,
+    TARGETS,
+    decide_warned,
+    fewer_resamples,
+    go_to_the_end,
+    new_explore_run,
+    prepared_study,
+)
+
+HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
+# G9: the example Study's Report stays under this many bytes.
+MOST_BYTES = 5 * 1024 * 1024
+# The Report's sections, in the article's order.
+SECTIONS = ["summary", "run-plan", "targets", "target-order_5f_value", "target-late",
+            "target-priority", "lineage", "what-it-read", "run-times-and-versions",
+            "test-ledger", "methods"]
+
+
+@dataclasses.dataclass
+class Written:
+    """An explore run's Report as the runner wrote it, its text, and the inputs it was
+    written from."""
+
+    report_file: Path
+    text: str
+    inputs: StepInputs
+
+
+@contextmanager
+def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
+    """explore's Workflow with its real Report, each StepInputs it is given kept in `kept`,
+    for as long as the block runs."""
+
+    def kept_and_written(inputs: StepInputs) -> str:
+        kept.append(inputs)
+        return report_explore.explore_report(inputs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(workflows.WORKFLOWS, "explore",
+                      dataclasses.replace(workflows.EXPLORE, report=kept_and_written))
+        yield
+
+
+@pytest.fixture(scope="module")
+def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
+    folder = prepared_study(tmp_path_factory.mktemp("example") / "study")
+    run = new_explore_run(folder, TARGETS, slug="first-look-explore", hypotheses=[HYPOTHESIS],
+                          grouping=["site"], suite_add=SUITE_ADD)
+    kept: list[StepInputs] = []
+    with inputs_kept(kept), fewer_resamples():
+        go_to_the_end(run, decide_warned)
+    report_file = run._folder / "report.html"
+    return Written(report_file=report_file, text=report_file.read_text(encoding="utf-8"),
+                   inputs=kept[-1])
+
+
+def written_again(example: Written, inputs: StepInputs, name: str) -> Written:
+    """The Report written again from `inputs`, beside the example's, so its Citations open
+    the same Data packet."""
+    report_file = example.report_file.with_name(name)
+    text = report_explore.explore_report(inputs)
+    report_file.write_text(text, encoding="utf-8")
+    return Written(report_file=report_file, text=text, inputs=inputs)
+
+
+def section_of(text: str, anchor: str) -> str:
+    """The HTML of the page's section at `anchor`."""
+    match = re.search(rf'<section id="{re.escape(anchor)}">(.*?)</section>', text, re.DOTALL)
+    assert match is not None, anchor
+    return match.group(1)
+
+
+def part_of(text: str, target: str, key: str) -> str:
+    """The HTML of one part of a Target's section, from its heading to the next part's."""
+    body = section_of(text, report.target_anchor_of(target))
+    anchor = f'id="{report.target_anchor_of(target)}-{key}"'
+    assert anchor in body, (target, key)
+    after = body[body.index(anchor):]
+    following = re.search(r'<h3 id="', after[len(anchor):])
+    if following is None:
+        return after
+    return after[:len(anchor) + following.start()]
+
+
+def artifact_of(inputs: StepInputs, artifact_id: str) -> object:
+    """The Artifact `artifact_id` some step of the run made."""
+    found = [item for result in inputs.earlier.values() for item in result.artifacts
+             if item.id == artifact_id]
+    assert len(found) == 1, artifact_id
+    return found[0]
+
+
+def shown(text: str) -> str:
+    """A page's HTML as its text reads, tags taken out and references read."""
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
+
+
+# --- The checks every Report passes -----------------------------------------------------------
+
+
+def test_the_example_report_passes_every_honesty_check(example: Written) -> None:
+    assert report_checks.problems_in_report(example.report_file, is_effects=False) == []
+
+
+def test_the_example_report_is_under_5_mb(example: Written) -> None:
+    assert len(example.text.encode("utf-8")) < MOST_BYTES
+
+
+def test_its_sections_come_in_the_article_s_order(example: Written) -> None:
+    anchors = re.findall(r'<section id="([^"]+)">', example.text)
+    assert [anchor for anchor in anchors if not anchor.startswith("guide-")] == SECTIONS
+
+
+def test_each_target_s_section_has_its_parts_in_order(example: Written) -> None:
+    for target in TARGETS:
+        body = section_of(example.text, report.target_anchor_of(target))
+        anchor = report.target_anchor_of(target)
+        keys = re.findall(rf'<h3 id="{re.escape(anchor)}-([a-z]+)">', body)
+        assert keys == [key for key, _ in report_explore.PARTS], target
+
+
+def test_an_artifact_id_is_written_as_the_steps_write_it() -> None:
+    for parts in (("table:segments", "priority", "High", "ols (full)"),
+                  ("table:leads", "order value", ""), ("test", "late", "site", "chi_square")):
+        assert report_explore._artifact_id_of(*parts) == steps_explore._id(*parts)
+
+
+# --- What explore read, and the Run plan ------------------------------------------------------
+
+
+def test_the_summary_names_the_clean_dataset_and_links_each_target(example: Written) -> None:
+    summary = section_of(example.text, "summary")
+    assert "clean-orders-1" in summary
+    for target in TARGETS:
+        assert f'href="#{report.target_anchor_of(target)}"' in summary
+
+
+def test_the_run_plan_shows_its_proposal_and_decision(example: Written) -> None:
+    run_plan = section_of(example.text, "run-plan")
+    assert 'id="proposal-run-plan"' in run_plan
+    assert "Accepted in bulk" in run_plan
+    assert "table:run-plan-groups" in run_plan
+
+
+def test_a_run_plan_warning_s_reason_shows_with_its_proposal_and_in_the_ledger(
+        example: Written) -> None:
+    inputs = copy.deepcopy(example.inputs)
+    (proposal,) = inputs.earlier["run_plan_proposal"].proposals
+    proposal.warn = ["site has one level over 95% of the rows."]
+    reason = "Checked with the sites' managers: one site does most of the work."
+    inputs.run_file["decisions"]["run-plan"].update(reason=reason, made_in_bulk=False)
+    decision = Decision(proposal_id="run-plan", **inputs.run_file["decisions"]["run-plan"])
+    inputs.earlier[report.RUN_RECORD].ledger_entries += warning_ledger_entries(proposal,
+                                                                               decision)
+    written = written_again(example, inputs, "warned.html")
+    assert "site has one level over 95% of the rows." in section_of(written.text, "run-plan")
+    assert html.escape(reason, quote=True) in section_of(written.text, "test-ledger")
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+
+
+def test_each_target_s_predictors_link_their_lineage_with_prepare_s_transforms(
+        example: Written) -> None:
+    read = part_of(example.text, "order_value", "read")
+    for predictor in TARGETS["order_value"]:
+        assert report.predictor_link(predictor) in read
+    lineage = section_of(example.text, "lineage")
+    log_lineage = lineage[lineage.index(f'id="{report.lineage_anchor_of("distance_km_log")}"'):]
+    assert "Made from distance_km" in log_lineage[:log_lineage.index("</details>")]
+
+
+# --- Distributions ----------------------------------------------------------------------------
+
+
+def test_each_category_s_levels_are_drawn_from_the_levels_table(example: Written) -> None:
+    distributions = part_of(example.text, "order_value", "distributions")
+    for column in ("site", "channel", "priority", "order_date_day_of_week"):
+        assert f"Rows at each level of {column}" in distributions
+    assert "Drawn from table:levels-order_value" in distributions
+    harbour = re.search(r"<title>harbour: ([\d,]+) rows", distributions)
+    assert harbour is not None
+    levels = artifact_of(example.inputs, "table:levels-order_value").data
+    rows = levels.loc[(levels["column"] == "site") & (levels["level"] == "harbour"), "rows"]
+    assert int(harbour.group(1).replace(",", "")) == int(rows.iloc[0])
+
+
+def test_each_measure_s_fits_come_as_read_then_transformed(example: Written) -> None:
+    distributions = part_of(example.text, "order_value", "distributions")
+    fitted = re.findall(r"<b>table:fits-order_value-([a-z_]+)</b>", distributions)
+    for column in ("order_value", "distance_km", "travel_minutes", "fuel_cost"):
+        assert fitted[fitted.index(column) + 1] == f"{column}_log", fitted
+    assert "<b>table:quantiles-order_value</b>" in distributions
+    assert "<b>table:box-order_value-site</b>" in distributions
+
+
+def test_each_weekly_control_chart_is_drawn_with_its_unusual_weeks_said(
+        example: Written) -> None:
+    distributions = part_of(example.text, "order_value", "distributions")
+    for chart_id in ("graph:control-chart-order_value",
+                     "graph:control-chart-order_value-distance_km"):
+        assert f"<b>{chart_id}</b>" in distributions
+    assert html.escape("Unusual against this process's own spread: the week of") in (
+        distributions)
+    assert "not from specification limits" in distributions
+
+
+# --- Predictors ranked, associations, collinearity --------------------------------------------
+
+
+def test_the_predictors_are_ranked_by_effect_size_each_opening_to_its_claim(
+        example: Written) -> None:
+    ranked = part_of(example.text, "order_value", "ranked")
+    assert "graph:effect-sizes-order_value" in ranked
+    ranking = artifact_of(example.inputs, "table:tests-ranked-order_value").data
+    lines = re.findall(r"<summary>(\d+)\. ([^:<]+):", ranked)
+    exploratory = [(rank, name) for rank, name in lines if name != "priority"]
+    assert exploratory == [(str(rank), name) for rank, name in zip(
+        ranking["rank"], ranking["predictor"], strict=True)]
+    assert "1. priority:" in ranked, "the declared hypothesis, ranked apart"
+    assert ranked.index("1. priority:") < ranked.index("1. items:")
+    assert "Assumptions checked" in ranked
+    late = part_of(example.text, "late", "ranked")
+    assert "one_proportion" in late
+    assert re.search(r"<summary>1\. site: [^<]* 13\.\d+ percentage points \(95% CI", late), (
+        "a yes/no Target's share is written in percentage points")
+
+
+def test_the_associations_are_drawn_and_collinearity_shows_its_pruning_decision(
+        example: Written) -> None:
+    assert "graph:associations-order_value" in part_of(example.text, "order_value",
+                                                       "associations")
+    collinearity = part_of(example.text, "order_value", "collinearity")
+    assert 'id="proposal-prune_3a_order_5f_value' in collinearity
+    assert "table:condition-indices-order_value" in collinearity
+
+
+# --- Models -----------------------------------------------------------------------------------
+
+
+def test_every_model_s_misses_are_drawn_against_the_baseline_full_and_pruned(
+        example: Written) -> None:
+    models = part_of(example.text, "order_value", "models")
+    assert "<b>graph:model-scores-order_value</b>" in models
+    assert "How far each model misses order_value on the Validation part" in models
+    for model in ("ols (full)", "ols (pruned)", "baseline (full)"):
+        assert f"<title>{model}" in models
+    assert "<title>quantile_p90" not in models
+    assert "The pruned models read" in models
+
+
+def test_no_model_is_ranked_by_a_mean_alone(example: Written) -> None:
+    for target, measures in (("order_value", ("Median miss", "90th-percentile miss")),
+                             ("late", ("AUC", "Calibration"))):
+        models = part_of(example.text, target, "models")
+        for measure in measures:
+            assert measure in models
+    # The Targets' sections, where models are compared; the Methods appendix's guide entries
+    # may name a mean error to say why it isn't used.
+    text = shown("".join(section_of(example.text, report.target_anchor_of(target))
+                         for target in TARGETS))
+    for mean in re.finditer(r"\bmean (absolute |squared )?error\b", text, re.I):
+        assert "never" in text[mean.start() - 12:mean.start()], text[mean.start() - 80:]
+
+
+def test_the_model_checks_show_their_reasons_and_open_proposals_inline(
+        example: Written) -> None:
+    models = part_of(example.text, "order_value", "models")
+    assert 'id="proposal-model_3a_order_5f_value_3a_gamma"' in models
+    assert "Open: waiting for its Decision" in models
+    assert "<b>elastic_net</b>, not proposed" in models
+    assert "<code>order_value</code>" in models
+
+
+# --- Segments, Leads and the Confirmation part ------------------------------------------------
+
+
+def test_segment_gaps_are_drawn_as_dots_for_every_view(example: Written) -> None:
+    for target, views in (("order_value", 1), ("late", 1), ("priority", 3)):
+        segments = part_of(example.text, target, "segments")
+        graphs = re.findall(r'<svg[^>]*class="chart dots segment-gaps"[^>]*>.*?</svg>',
+                            segments, re.DOTALL)
+        assert len(graphs) == views, target
+        for graph in graphs:
+            assert "<rect" not in graph
+            assert 'class="dot' in graph
+
+
+def test_segments_under_the_floors_are_named_as_using_the_overall_model(
+        example: Written) -> None:
+    segments = part_of(example.text, "order_value", "segments")
+    best = artifact_of(example.inputs, "table:best-models-order_value").data
+    overall = best.loc[best["segment"] == "overall", "best_model"].iloc[0]
+    assert f"use the overall model, {html.escape(overall)}" in segments
+    unranked = best.loc[~best["ranked"] & (best["segment"] != "overall"), "segment"]
+    assert html.escape(str(unranked.iloc[0]), quote=True) in segments
+
+
+def test_each_lead_reads_in_ticket_21_s_wording_with_the_share_its_columns_close(
+        example: Written) -> None:
+    leads_part = part_of(example.text, "order_value", "leads")
+    leads = artifact_of(example.inputs, "table:leads-order_value").data
+    assert len(leads) >= 1
+    opening = wording.LEAD_OPENING.split("{segment}")[0]
+    for row in leads.to_dict("records"):
+        assert row["sentence"].startswith(f"Partial Lead {opening}")
+        assert row["sentence"].endswith(wording.LEAD_CLOSING)
+        assert html.escape(row["sentence"], quote=True) in leads_part
+    blocks = re.findall(r'<div class="lead numbers">(.*?)</div>', leads_part, re.DOTALL)
+    assert len(blocks) == len(leads)
+    first = leads.iloc[0]
+    share = page.number_text(first["gap_closed_by_columns"])
+    assert f"Share of the gap the columns close: {share}" in blocks[0]
+    for block, problems in zip(blocks, leads["data_problems"], strict=True):
+        said = "The data checks found no problem here."
+        if isinstance(problems, str) and problems:
+            said = f"Data problems: {html.escape(problems, quote=True)}"
+        assert said in block
+    assert "No Lead for late" in part_of(example.text, "late", "leads")
+
+
+def test_the_confirmation_part_shows_its_openings_scores_and_claims(example: Written) -> None:
+    for target in TARGETS:
+        confirmation = part_of(example.text, target, "confirmation")
+        assert f"The Confirmation part was opened 1 time for {target}" in confirmation
+        assert f"graph:confirmation-scores-{target}" in confirmation
+        assert "On the Confirmation part, opened once" in confirmation
+        assert re.search(rf"misses {target}[^<]* on the Confirmation part", confirmation)
+        assert not re.search(rf"misses {target}[^<]* on the Validation part", confirmation)
+    assert "graph:segments-confirmation-order_value" in part_of(example.text, "order_value",
+                                                                "confirmation")
+
+
+# --- The Test ledger, numbers and escaping ----------------------------------------------------
+
+
+def test_every_ledger_method_links_its_guide_entry(example: Written) -> None:
+    ledger = section_of(example.text, "test-ledger")
+    for entry in ("two-way-anova", "one-proportion", "welch-anova", "games-howell"):
+        assert f'href="#guide-{entry}"' in ledger
+    assert '<td class="method">' in ledger
+    assert not re.search(r'<td class="method">[^<]', ledger)
+
+
+def test_the_report_writes_its_numbers_with_a_true_minus(example: Written) -> None:
+    models = part_of(example.text, "order_value", "models")
+    assert re.search(r'<td class="num">−\d', models)
+    assert not re.search(r'<td class="num">-\d', example.text)
+
+
+def test_a_level_built_to_break_a_page_is_escaped(example: Written) -> None:
+    inputs = copy.deepcopy(example.inputs)
+    levels = artifact_of(inputs, "table:levels-order_value").data
+    levels.loc[levels["level"] == "harbour", "level"] = HOSTILE
+    written = written_again(example, inputs, "hostile.html")
+    assert HOSTILE not in written.text
+    assert html.escape(HOSTILE, quote=True) in written.text
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []

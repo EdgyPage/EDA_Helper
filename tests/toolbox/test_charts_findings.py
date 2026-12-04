@@ -761,7 +761,7 @@ def test_the_heatmap_s_table_gives_the_median_distance_between_each_two_periods(
     chart = charts.distance_heatmap_chart(table, periods, "graph:distances")
     firsts = [*periods.starts[periods.count], len(table.starts)]
     expected = np.median(periods.distances[firsts[0]:firsts[1], firsts[1]:firsts[2]])
-    assert f"{expected:.6g}" in chart.data_table
+    assert page.number_text(expected) in chart.data_table
     assert "Data packet" in chart.data_table
     data = chart.artifact.data
     assert len(data) == len(table.starts) ** 2

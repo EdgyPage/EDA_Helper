@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 
 import offline_policy
-from eda_helper import page
+from eda_helper import charts_distributions, page
 from eda_helper.records import ArtifactData
 
 # Text from the person's data that would break a page if written as it is: it ends a script,
@@ -283,8 +283,21 @@ def test_a_table_is_written_with_its_text_escaped_and_its_numbers_right_aligned(
                                           "share": [0.123456789, np.float32(0.25)]}), "A note")
     assert "<caption>A note</caption>" in table
     assert "<td>&lt;b&gt;</td>" in table
-    assert '<td class="num">1,204</td>' in table and '<td class="num">0.123457</td>' in table
+    assert '<td class="num">1,204</td>' in table and '<td class="num">0.1235</td>' in table
     assert '<td class="num">0.25</td>' in table and table.count("<td></td>") == 2
+
+
+def test_a_number_is_written_as_every_report_number_is() -> None:
+    # Four significant figures, thousands with commas, and a true minus (U+2212), as the
+    # graphs' labels, the claims and the Test ledger write them.
+    assert page.number_text(12_345) == "12,345"
+    assert page.number_text(12_345.678) == "12,346"
+    assert page.number_text(-0.0123456) == "−0.01235"
+    assert page.number_text(3.14159) == "3.142"
+    assert page.number_text(float("nan")) == "no value"
+    table = page.data_table(pd.DataFrame({"gap": [-1.5]}))
+    assert '<td class="num">−1.5</td>' in table
+    assert charts_distributions.number_text(-0.0123456) == page.number_text(-0.0123456)
 
 
 def test_a_collapsed_section_starts_closed() -> None:

@@ -225,6 +225,9 @@ END_OF_SCRIPT = re.compile(r"</script", re.IGNORECASE)
 # a path from the top of a drive or a site.
 LEAVES_THE_FOLDER = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|[/\\]")
 
+# The minus sign a page writes before a negative number: a true minus, not a hyphen.
+MINUS = "\u2212"
+
 # What json_in_script writes in place of each character that could end a <script> or a line
 # of JavaScript.
 SCRIPT_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u2028",
@@ -300,8 +303,8 @@ def article(sections: list[tuple[str, str, str]]) -> str:
 
 def data_table(data: pd.DataFrame, note: str = "") -> str:
     """The HTML table of `data`, the one function that writes a table a page shows: its column
-    names as headers, its text escaped, its numbers right-aligned to six significant figures,
-    a missing value empty. `note`, where given, is its caption."""
+    names as headers, its text escaped, its numbers right-aligned as `number_text` writes
+    them, a missing value empty. `note`, where given, is its caption."""
     head = "".join(f"<th>{escaped_text(str(name))}</th>" for name in data.columns)
     caption = ""
     if note:
@@ -322,10 +325,28 @@ def _table_cell(value: object) -> str:
         number = float(value)
         if math.isnan(number):
             return "<td></td>"
-        if number == round(number) and abs(number) < 1e15:
-            return f'<td class="num">{round(number):,}</td>'
-        return f'<td class="num">{number:.6g}</td>'
+        return f'<td class="num">{number_text(number)}</td>'
     return f"<td>{escaped_text(str(value))}</td>"
+
+
+def number_text(value: float) -> str:
+    """`value` as a page's tables write it, the format of every number a Report shows: a
+    whole number with commas (12,345), one of 1,000 or more rounded to a whole number with
+    commas, any other to four significant figures (0.2500 is 0.25), a negative with a true
+    minus sign (U+2212), "no value" for NaN and "endless" for infinity. The format is
+    `charts_distributions.number_text`'s, which the graphs' labels and the Report's claims
+    and Test ledger use. The Data packet's files keep every digit."""
+    if math.isnan(value):
+        return "no value"
+    if math.isinf(value):
+        return "endless"
+    if value == round(value) and abs(value) < 1e15:
+        text = f"{round(value):,}"
+    elif abs(value) >= 1000:
+        text = f"{value:,.0f}"
+    else:
+        text = f"{value:.4g}"
+    return text.replace("-", MINUS)
 
 
 def collapsed(summary: str, body: str) -> str:
