@@ -1,0 +1,381 @@
+"""Units across Nodes, `eda_helper/units.py`: one row per Unit for an effects run, from each
+Node's dataset, on synthetic three-Node data with a keyless staffing Node.
+
+The small data, by hand: four orders, u1 to u4, placed at the order Node, picked at the pick
+Node (with a start and an end), and shipped at the ship Node, whose `on_time` is the Target.
+u2 has a pick event days after it shipped, which must not count; u3 was picked two hours
+before it was placed, against the edge order -> pick; u4 was never picked or shipped. The
+staffing Node has no Unit key: one row per day.
+"""
+
+from __future__ import annotations
+
+import tracemalloc
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from eda_helper import lineage, units
+from eda_helper.records import Decision
+from eda_helper.refusals import Refused
+
+EDGES = [("order", "pick"), ("pick", "ship"), ("staffing", "pick")]
+
+
+def _times(*texts: str) -> pd.Series:
+    """Timestamps as a Clean dataset holds them, at one-second resolution."""
+    return pd.Series(pd.to_datetime(list(texts))).astype("datetime64[s]")
+
+
+def _nodes() -> list[units.NodeEvents]:
+    """The four Nodes' datasets of the small data the module docstring describes."""
+    order = pd.DataFrame({
+        "order_id": ["u1", "u2", "u3", "u4"],
+        "placed_at": _times("2025-01-01 08:00", "2025-01-01 09:00", "2025-01-02 08:00",
+                            "2025-01-02 10:00"),
+        "amount": [10.0, 20.0, 30.0, 40.0]})
+    pick = pd.DataFrame({
+        "order_id": ["u1", "u2", "u1", "u3", "u2"],
+        "picked_at": _times("2025-01-01 10:00", "2025-01-01 11:00", "2025-01-01 12:00",
+                            "2025-01-02 06:00", "2025-01-05 09:00"),
+        "pick_end": _times("2025-01-01 11:00", "2025-01-01 13:00", "2025-01-01 12:30",
+                           "2025-01-02 07:30", "2025-01-05 10:00"),
+        "weight": [1.0, 2.0, 1.5, 3.0, 9.0]})
+    ship = pd.DataFrame({
+        "order_id": ["u1", "u2", "u3"],
+        "shipped_at": _times("2025-01-02 09:00", "2025-01-02 12:00", "2025-01-03 08:00"),
+        "on_time": [1.0, 0.0, 1.0]})
+    staffing = pd.DataFrame({
+        "day": _times("2024-12-31", "2025-01-01", "2025-01-02", "2025-01-03"),
+        "staff": [5.0, 7.0, 9.0, 11.0]})
+    return [
+        units.NodeEvents(node="order", events=order, unit_key="order_id",
+                         time_column="placed_at", columns=["amount"]),
+        units.NodeEvents(node="pick", events=pick, unit_key="order_id", time_column="picked_at",
+                         columns=["weight"], start_column="picked_at", end_column="pick_end"),
+        units.NodeEvents(node="ship", events=ship, unit_key="order_id",
+                         time_column="shipped_at", columns=["on_time"]),
+        units.NodeEvents(node="staffing", events=staffing, unit_key=None, time_column="day",
+                         columns=["staff"]),
+    ]
+
+
+def _unit_table(nodes: list[units.NodeEvents] | None = None, **changes: object
+                ) -> units.UnitTable:
+    """The Unit table of the small data, or of `nodes`, with the ship Node's `on_time` as the
+    Target and `shipped_at` as its outcome time, each argument in `changes` put in place of
+    the one given here."""
+    arguments: dict[str, object] = {"target_node": "ship", "targets": ["on_time"],
+                                    "outcome_time_column": "shipped_at"}
+    arguments.update(changes)
+    if nodes is None:
+        nodes = _nodes()
+    return units.unit_table_of(nodes, EDGES, **arguments)
+
+
+def _column(result: units.UnitTable, name: str) -> list[object]:
+    """One column of the Unit table, in u1 to u4's order, missing values as None."""
+    column = result.table[name].reindex(["u1", "u2", "u3", "u4"])
+    return [None if pd.isna(value) else value for value in column]
+
+
+# --- Each Node's events collapsed to one row per Unit -----------------------------------------
+
+
+def test_the_table_has_one_row_per_unit_named_by_its_unit_key() -> None:
+    result = _unit_table()
+    assert sorted(result.table.index) == ["u1", "u2", "u3", "u4"]
+    assert result.table.index.is_unique
+
+
+def test_count_and_whether_it_happened_are_always_proposed() -> None:
+    result = _unit_table()
+    assert _column(result, "order: count") == [1, 1, 1, 1]
+    assert _column(result, "pick: count") == [2, 1, 1, 0]
+    assert _column(result, "pick: happened") == [True, True, True, False]
+
+
+def test_the_last_value_of_each_measured_column_is_proposed() -> None:
+    result = _unit_table()
+    assert _column(result, "order: last amount") == [10.0, 20.0, 30.0, 40.0]
+    # u1's later pick weighed 1.5; u2's pick after it shipped (9.0) doesn't count.
+    assert _column(result, "pick: last weight") == [1.5, 2.0, 3.0, None]
+
+
+def test_the_duration_is_proposed_where_start_and_end_times_exist() -> None:
+    result = _unit_table()
+    # u1: first start 10:00, last end 12:30; u2: 11:00 to 13:00; u3: 06:00 to 07:30.
+    assert _column(result, "pick: duration in hours") == [2.5, 2.0, 1.5, None]
+    assert "order: duration in hours" not in result.table.columns
+
+
+def _decision(proposal_id: str) -> Decision:
+    """A Decision accepting the Proposal `proposal_id`."""
+    return Decision(proposal_id=proposal_id, answer="accept", reason="", date="2026-12-03")
+
+
+def test_each_predictor_is_a_proposal_with_a_change_record_that_becomes_its_lineage() -> None:
+    result = _unit_table()
+    step = result.step_result
+    assert step.lineage_entries == []  # the runner makes them, once a Decision accepts
+    for column in result.predictors:
+        proposal = next(proposal for proposal in step.proposals if proposal.columns == [column])
+        record = next(record for record in step.change_records if record.column == column)
+        entry = lineage.lineage_entry_of(record, units.STEP, _decision(proposal.id))
+        assert entry.decision_id == proposal.id
+        assert proposal.step == entry.step == "graphs_and_units"
+        assert entry.artifact_id in {artifact.id for artifact in step.artifacts}
+        assert entry.raw_columns and entry.reason and proposal.evidence
+
+
+def test_the_targets_node_gives_targets_not_predictors() -> None:
+    result = _unit_table()
+    assert result.targets == ["on_time", "reached the end"]
+    assert not [column for column in result.predictors if column.startswith("ship:")]
+    assert _column(result, "on_time") == [1.0, 0.0, 1.0, None]
+
+
+# --- Time order: only what precedes the outcome counts ----------------------------------------
+
+
+def test_an_event_after_the_outcome_is_dropped_and_counted() -> None:
+    result = _unit_table()
+    assert result.events_left_out == {"order": 0, "pick": 1}
+    record = next(record for record in result.step_result.change_records
+                  if record.column == "pick: count")
+    entry = lineage.lineage_entry_of(record, units.STEP, _decision(record.proposal_id))
+    assert "1 pick event that ended after its Unit's outcome is left out" in entry.reason
+
+
+def test_an_event_ending_after_the_outcome_is_dropped_though_it_started_before() -> None:
+    nodes = _nodes()
+    pick = nodes[1].events
+    # u3's pick now ends a day after u3 shipped: it didn't wholly precede the outcome.
+    pick.loc[3, "pick_end"] = pd.Timestamp("2025-01-04 07:30")
+    result = _unit_table(nodes)
+    assert result.events_left_out["pick"] == 2
+    assert _column(result, "pick: count")[2] == 0
+
+
+def test_with_no_outcome_time_the_order_could_not_be_checked() -> None:
+    result = _unit_table(outcome_time_column=None)
+    assert result.events_left_out == {}
+    assert _column(result, "pick: count") == [2, 2, 1, 0]
+    assert any("couldn't be checked against each Unit's outcome" in warning
+               for warning in result.warnings)
+
+
+def test_a_node_with_no_time_column_is_said_to_be_unchecked() -> None:
+    nodes = _nodes()
+    nodes[0].time_column = None
+    result = _unit_table(nodes)
+    assert any(warning.startswith("order has no time column") for warning in result.warnings)
+
+
+def test_a_follow_up_window_counts_only_outcomes_inside_it() -> None:
+    nodes = _nodes()
+    ship = nodes[2].events
+    # u3 now ships 8 days after it starts, outside a 2-day window.
+    ship.loc[2, "shipped_at"] = pd.Timestamp("2025-01-10 08:00")
+    order = nodes[0].events
+    nodes[0].events = pd.concat([order, pd.DataFrame({
+        "order_id": ["u5"], "placed_at": _times("2025-01-09 12:00"), "amount": [50.0]})],
+        ignore_index=True)
+    result = _unit_table(nodes, follow_up_days=2)
+    # u5 started a day before the data's last time: too late to follow for 2 days.
+    assert "u5" not in result.table.index
+    assert result.units_left_out == 1
+    assert _column(result, "reached the end") == [True, True, False, False]
+    assert _column(result, "on_time") == [1.0, 0.0, None, None]
+    assert result.dropped_out_share == pytest.approx(0.5)
+    assert any("1 Unit started less than 2 days" in warning for warning in result.warnings)
+
+
+def test_units_that_return_to_an_earlier_node_are_warned_about() -> None:
+    result = _unit_table()
+    pick_to_ship = next(edge for edge in result.edge_orders if edge.from_node == "pick")
+    # u2 was back at pick three days after it shipped.
+    assert pick_to_ship.units_returned == 1
+    assert any("came back to pick" in warning for warning in result.warnings)
+    # u3's one order event came after its pick: against the edge, not a loop back to order.
+    order_to_pick = next(edge for edge in result.edge_orders if edge.from_node == "order")
+    assert order_to_pick.units_returned == 0
+
+
+# --- Per edge, the share of Units whose times run against it ----------------------------------
+
+
+def test_the_share_of_units_against_an_edge_is_measured_and_warned_never_refused() -> None:
+    result = _unit_table()
+    order_to_pick = next(edge for edge in result.edge_orders if edge.from_node == "order")
+    assert order_to_pick.into_node == "pick"
+    assert order_to_pick.units_with_both_times == 3
+    assert order_to_pick.units_against == 1
+    assert order_to_pick.share_against == pytest.approx(1 / 3)
+    assert any("order -> pick" in warning for warning in result.warnings)
+
+
+def test_the_tolerance_forgives_small_gaps_against_an_edge() -> None:
+    # u3 was picked two hours before it was placed: three hours' tolerance forgives it.
+    result = _unit_table(tolerance=pd.Timedelta(hours=3))
+    order_to_pick = next(edge for edge in result.edge_orders if edge.from_node == "order")
+    assert order_to_pick.units_against == 0
+    assert not any("order -> pick" in warning for warning in result.warnings)
+
+
+def test_an_edge_from_a_keyless_node_is_not_checked_per_unit() -> None:
+    result = _unit_table()
+    staffing_to_pick = next(edge for edge in result.edge_orders if edge.from_node == "staffing")
+    assert staffing_to_pick.share_against is None
+    assert staffing_to_pick.note
+
+
+# --- Keyless Nodes join by day ----------------------------------------------------------------
+
+
+def test_a_keyless_node_gives_its_value_on_the_day_the_unit_passed_the_node_it_points_into(
+) -> None:
+    result = _unit_table()
+    # u1 and u2 were first picked on 1 January (7 staff), u3 on 2 January (9); u4 never.
+    assert _column(result, "staffing: staff on the day at pick") == [7.0, 7.0, 9.0, None]
+    assert "staffing: staff on the day at pick" in result.predictors
+
+
+def test_the_keyless_join_takes_the_run_files_lag() -> None:
+    result = _unit_table(keyless_lag_days=1)
+    assert _column(result, "staffing: staff 1 day before the day at pick") == [5.0, 5.0, 7.0,
+                                                                              None]
+
+
+def test_the_day_each_unit_took_is_kept_for_clustering() -> None:
+    result = _unit_table(keyless_lag_days=1)
+    assert result.day_columns == ["staffing: day read for pick"]
+    days = _column(result, "staffing: day read for pick")
+    assert days[:3] == [pd.Timestamp("2024-12-31"), pd.Timestamp("2024-12-31"),
+                        pd.Timestamp("2025-01-01")]
+    assert days[3] is None
+
+
+def test_units_whose_day_has_no_keyless_value_are_counted() -> None:
+    nodes = _nodes()
+    nodes[3].events = nodes[3].events.iloc[[0, 1]]  # staffing on 31 December and 1 January only
+    result = _unit_table(nodes)
+    assert _column(result, "staffing: staff on the day at pick") == [7.0, 7.0, None, None]
+    assert any("staffing had no staff on the day at pick for 1 of the 3 Units" in warning
+               for warning in result.warnings)
+
+
+def test_a_day_whose_keyless_value_is_missing_is_counted_too() -> None:
+    nodes = _nodes()
+    nodes[3].events.loc[2, "staff"] = float("nan")  # 2 January's staff wasn't recorded
+    result = _unit_table(nodes)
+    assert _column(result, "staffing: staff on the day at pick") == [7.0, 7.0, None, None]
+    assert any("staffing had no staff" in warning for warning in result.warnings)
+
+
+def test_an_edge_no_unit_has_both_times_for_is_said_to_be_unchecked() -> None:
+    nodes = _nodes()
+    nodes[1].events = nodes[1].events[nodes[1].events["order_id"] == "u9"]  # no pick events
+    result = _unit_table(nodes)
+    order_to_pick = next(edge for edge in result.edge_orders if edge.from_node == "order")
+    assert order_to_pick.share_against is None
+    assert order_to_pick.note == "No Unit has a time at both order and pick."
+
+
+# --- Units that never reach the end -----------------------------------------------------------
+
+
+def test_reached_the_end_is_a_second_target_proposed_with_the_share_that_dropped_out() -> None:
+    result = _unit_table()
+    assert _column(result, "reached the end") == [True, True, True, False]
+    assert result.dropped_out_share == pytest.approx(0.25)
+    proposal = next(proposal for proposal in result.step_result.proposals
+                    if proposal.columns == ["reached the end"])
+    assert proposal.change == {"target": "reached the end"}
+    assert "25%" in proposal.evidence
+
+
+# --- Refusals ---------------------------------------------------------------------------------
+
+
+def test_a_targets_node_with_no_unit_key_is_refused() -> None:
+    with pytest.raises(Refused, match="staffing, has no Unit key"):
+        _unit_table(target_node="staffing", targets=["staff"], outcome_time_column=None)
+
+
+def test_a_column_the_dataset_lacks_is_refused() -> None:
+    nodes = _nodes()
+    nodes[1].columns = ["weight", "height"]
+    with pytest.raises(Refused, match="height"):
+        _unit_table(nodes)
+
+
+def test_an_edge_naming_no_node_is_refused() -> None:
+    with pytest.raises(Refused, match="pack"):
+        units.unit_table_of(_nodes(), [*EDGES, ("pick", "pack")], target_node="ship",
+                            targets=["on_time"], outcome_time_column="shipped_at")
+
+
+def test_two_datasets_for_one_node_are_refused() -> None:
+    with pytest.raises(Refused, match="pick"):
+        _unit_table([*_nodes(), _nodes()[1]])
+
+
+# --- Joining in 2 GB --------------------------------------------------------------------------
+
+
+def _many_units(count: int, seed: int) -> list[units.NodeEvents]:
+    """Synthetic data of `count` Units: one order event each, three pick events each, a ship
+    event for nine in ten, and a staffing value for each of 400 days."""
+    rng = np.random.default_rng(seed)
+    keys = np.arange(count) + 1_000_000
+    placed = np.datetime64("2025-01-01", "s") + rng.integers(0, 365 * 86400, count).astype(
+        "timedelta64[s]")
+    pick_keys = np.repeat(keys, 3)
+    picked = np.repeat(placed, 3) + rng.integers(3600, 86400, 3 * count).astype(
+        "timedelta64[s]")
+    shipped_units = rng.uniform(size=count) < 0.9
+    shipped = placed[shipped_units] + np.timedelta64(2, "D")
+    days = np.datetime64("2025-01-01", "s") + (np.arange(400) * 86400).astype("timedelta64[s]")
+    return [
+        units.NodeEvents(node="order", events=pd.DataFrame({
+            "order_id": keys, "placed_at": placed, "amount": rng.normal(size=count)}),
+            unit_key="order_id", time_column="placed_at", columns=["amount"]),
+        units.NodeEvents(node="pick", events=pd.DataFrame({
+            "order_id": pick_keys, "picked_at": picked, "weight": rng.normal(size=3 * count)}),
+            unit_key="order_id", time_column="picked_at", columns=["weight"]),
+        units.NodeEvents(node="ship", events=pd.DataFrame({
+            "order_id": keys[shipped_units], "shipped_at": shipped,
+            "on_time": rng.integers(0, 2, int(shipped_units.sum())).astype(float)}),
+            unit_key="order_id", time_column="shipped_at", columns=["on_time"]),
+        units.NodeEvents(node="staffing", events=pd.DataFrame({
+            "day": days, "staff": rng.integers(5, 15, 400).astype(float)}),
+            unit_key=None, time_column="day", columns=["staff"]),
+    ]
+
+
+def _peak_bytes_per_unit(count: int) -> float:
+    """The most memory Python held at once while building the Unit table of `count` Units,
+    their datasets left out, per Unit."""
+    nodes = _many_units(count, seed=7)
+    tracemalloc.start()
+    try:
+        result = units.unit_table_of(nodes, EDGES, target_node="ship", targets=["on_time"],
+                                     outcome_time_column="shipped_at")
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert len(result.table) == count
+    return peak / count
+
+
+def test_memory_per_unit_stays_flat_as_units_grow() -> None:
+    fewer = _peak_bytes_per_unit(20_000)
+    more = _peak_bytes_per_unit(80_000)
+    # Four times the Units costs no more per Unit: the join is on integer codes, one column at
+    # a time, never a table of every Node's events side by side.
+    assert more < 1.25 * fewer, f"{more:.0f} bytes per Unit against {fewer:.0f}"
+    # Five events and eleven columns per Unit: the work holds a few dozen numbers per Unit at
+    # once (about 400 bytes), never hundreds.
+    assert more < 1_000, f"{more:.0f} bytes per Unit"
