@@ -19,7 +19,9 @@ public names imported from `eda_helper`.
 
 ## Files
 
-- the notebook file or files G1 decides (in `eda_helper/`), or the code that writes them
+- `eda_helper/notebooks.py` (G1: the code that writes each run's notebook)
+- `eda_helper/study.py`: only the call in `new_run` that writes the run's notebook (see
+  ticket 32's "Order with ticket 48")
 - `tests/toolbox/test_workflow_notebooks.py`
 
 ## Implements

@@ -23,6 +23,13 @@ name)` and `study.open_run(name)`, which prints how far the run got (ticket 07).
 - The end-to-end test of `eh.example_study()` (ticket 22's function makes a Study through
   `new_study`).
 
+## Order with ticket 48
+
+`new_run` makes the run's folder and Run file; it does not write the run's notebook. Ticket
+48, which runs later (it is blocked by 37, which is blocked by this ticket), adds that call
+to `new_run` in `study.py` with `notebooks.notebook_text` (G1, and ticket 01's gap on the
+build's order; decided 2026-12-03 so no ticket calls a stub).
+
 ## Files
 
 - `eda_helper/study.py`
