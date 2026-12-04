@@ -1,7 +1,7 @@
 # explore's steps
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 13, 18, 19, 26, 27, 28, 31, 36, 37
 
 ## What to build
@@ -46,6 +46,79 @@ fail is a finding").
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. Claim and Proposal wording is
   what a user sees: the beginner reader reads it.
 
+## Answer
+
+Done, 2026-12-04. The tests were written first (`tests/toolbox/test_steps_explore.py`), end to
+end through the runner on the example Study, prepared to its Clean dataset, then explored with
+three Targets (`order_value` a number, `late` yes/no, `priority` an ordered category), and on
+three years of small synthetic orders, with the real steps; the bootstraps draw 20 resamples
+there (`intervals.RESAMPLES` and `associations.RESAMPLES` patched), and explore's Report is a
+stub, being ticket 45's.
+
+- **Flow.** Each step but the Run plan and the pruning Decision runs once per Target (the
+  runner's pieces). Step 2 writes `profile:explore-<target>` (the Clean dataset holding the
+  Target and every Predictor, each column's type with the transform partners', the Unit key,
+  the Split's date, the years of history, the transforms, the top levels kept, the raw
+  columns, the rows by part), which every later step reads. Step 6 writes
+  `profile:models-<target>` (the Predictor lists and models added) and step 7
+  `profile:segments-<target>` (the Grouping columns, since step 8 reads only the Objective);
+  steps 7 and 8 fit the models again from those, as step 6 did (same rows, lists, seed).
+- **Rows.** Steps 2 to 7 read the Training and Validation parts only; step 8 opens the
+  Confirmation part once per Target through `confirmation_scores_of`. The models leave out
+  `split_left_out` rows (the Target is blanked there, so `complete_rows_sentence` counts them
+  as incomplete). A Predictor with an accepted `top_levels:` Decision is read with its other
+  levels as one, with a Lineage entry per Target (step 2). The Target's balance across the
+  Training and Validation parts is `table:target-by-part-<target>`.
+- **Step 3:** quantiles of every measure, levels of every category, distribution fits of each
+  measure and its transform partner on one seeded sample (`fits_of`, seed `SEED` = 41), the
+  box plot's five numbers per level, and a weekly control chart of a number or yes/no Target
+  with a date and of each `control_chart:<column>` Predictor. `CHART_EACH_WEEK_AS` is one
+  constant, set to `WEEK_MEANS` (each week's mean or share on I-MR, as build 19's lead
+  recommended); `WEEK_ROWS` charts each week's rows as a subgroup on `charts_for`'s chart.
+- **Step 4:** `grid_of` on the Predictors no declared hypothesis names (BH, "exploratory"),
+  and on those it names apart (`table:tests-ranked-<target>-declared`: Holm across the
+  Target's declared Predictors, ledger family "declared", claims primary with the hypothesis
+  quoted); the association matrix; the named tests (`one_proportion:<Target>:<share>`,
+  `one_variance:<Target>:<sd>`, `two_way_anova:<a>:<b>[:interaction]` for number Targets
+  offered both), exploratory and unadjusted, each with an Artifact, a ledger entry and a claim.
+- **Step 5:** VIFs, condition indices and pruning Proposals per Target, ids
+  `prune:<target>:<members>`.
+- **Step 6:** "full" and, where the Decisions drop any, "pruned" lists (pruning rerun with the
+  Decision's kept members); a Lineage entry per group member citing the Decision; added models
+  are `suite.add` model names and accepted `model:<target>:<row>` Proposals; scores, rows,
+  pooled levels (with `pooling_lineage_of`), `model_checks_of` and `model_proposals_of`,
+  warnings, coefficients, trees, combination candidates from `split_pairs` (marked where the
+  Run file combines them), calibration, `elastic_net_inference_of`, and each fit's Sample.
+- **Step 7:** per view (the Target, or each class against the rest), the best overall model
+  from step 6's scores by `best_models_of`'s rule, `quantile_p90` left out; naive, tree, scan
+  and cluster Segments (in that order, the date as the time column) on its large misses; each
+  compared model's `segment_table_of`; `best_models_of` with `winners_curse_sentence`; and,
+  under three years, `leads_of` and `table:leads-<target>[-class]` with `lead_sentence_of`.
+- **Step 8:** the chosen models (every best model of step 7) scored once on the Confirmation
+  part, a primary claim each; the found (tree and scan, ranked) and worst-looking Segments
+  re-formed there and scored with the best overall model; with three years or more, every
+  compared model is scored there and the Leads' persistence tested on the re-formable Segments.
+- **`suite.add`** is checked against the suite's tables (models, run rules) and the forms with
+  arguments; an unknown name is refused listing what it takes.
+- **R5:** `segments.p90_miss_of` (from `segments._p90_miss_of` and `leads._p90_miss_of`),
+  `intervals.estimate_with_unit_interval_of` (from `suite_models._with_interval` and the inline
+  code in `segments.error_measures_of`), and `run_plan.unit_keys_of` made public; three rows
+  added to `docs/agents/standards.md`.
+
+Readings the ticket didn't decide: the `suite.add` forms with arguments; Holm's family as one
+Target's declared Predictors; the Confirmation part's scores as primary claims; every compared
+model scored on the Confirmation part when three years let the Leads' persistence be tested;
+re-forming only naive Segments of a Grouping value and tree or scan Segments of categories (by
+the same values); a Lead's miss written as "41.2 in order_value's units" (a yes/no Target's
+"0.31 in chance of a yes"), since explore doesn't know the Target's units.
+
+Tests: 22 in `tests/toolbox/test_steps_explore.py`, on floor pins; the example explore run
+takes about 6 minutes at 20 resamples, and each piece's memory peak stays under 150 MiB. The
+ticket's Files grew by `eda_helper/intervals.py`, `segments.py`, `leads.py`,
+`suite_models.py` (R5, as the hand-ons said), `eda_helper/run_plan.py` (`unit_keys_of` made
+public, since explore reads a Clean dataset's Unit keys the way the Run plan does) and
+`docs/agents/standards.md` (three rows).
+
 ## Comments
 
 - **From build 19 (the control charts table, `8b97831`):** with hundreds of rows a week, X̄ limits from within-week spread are narrow and many weeks fall outside them. Whether the step charts each week's mean on an I-MR chart instead is open on the whiteboard; the build's lead leans to it.
@@ -79,3 +152,88 @@ fail is a finding").
   `one_variance(values, standard)`) and `two_way_anova(target, first, second,
   interaction=...)` only where the Run file names them, and give declared hypotheses Holm
   (11's `holm_adjusted`); the grid's family is "exploratory".
+
+- **From build 40 (prepare steps, `3fc6145`):** fit and score without `split_left_out` rows, weight by `split_stratum_weight`, read the `top_levels:` Decisions, and check the Split's balance again once Targets are known (prepare's checks compare the strata only, Target-blind).
+
+- **From build 35 (proposed and named models, `0281743`):**
+  after `validation_scores_of`, call `model_checks_of(rows, fits,
+  scores)`, write the table as an Artifact, and record `model_proposals_of(checks,
+  artifact_id)`. Pass accepted `add_model` rows and `suite.add` names as `added` to
+  `fitted_models_of`, then score them. For an accepted elastic net, call
+  `elastic_net_inference_of(fit, rows)` for its intervals. State each fit's `sample`: elastic
+  net's and kNN's are their own smaller Samples.
+
+**Code review** (2026-12-04, `review-standards` and `review-spec` on Sonnet, the change
+uncommitted against `b7fbbcf`).
+
+- Standards, fixed: `or` giving a default (the date refusal, the raw columns: now `if`s and
+  `_raw_columns_of`); names said for what they return (`_column_types_of`,
+  `_dataset_columns_of`, `_members_kept_of`, `_profile_of_target`, `_rows_and_fits_of`,
+  `_rows_and_fits_again_of`, `_reformed_segments_of`, `_found_segments_of`,
+  `_arguments_of`, `_table_artifact`; the captions made constants; `scores_six` is
+  `validation_scores`); the twice-written "whose" made `_whose_of`.
+- Standards, answered: `_mondays_of`, `_json_number`, `_artifact_of` and `_add_result` are
+  also in `steps_periods.py` (42's, uncommitted, not mine to change): a hand-on below. The
+  profile as a dict and the `(view, later)` and `(validation, confirmation)` tuples: the
+  profile crosses a Checkpoint as an Artifact's JSON, which a dataclass wouldn't; the tuples
+  stay, two functions deep. The module's size (about 1,650 lines) is the ticket's one file
+  for eight steps. `CHART_EACH_WEEK_AS` with its unused `WEEK_ROWS` is what build 19's
+  hand-on asked for ("make it one constant and say which").
+- Spec, fixed: the scores' caption says when there are no pruned models, and why; the box
+  plots' caption points to Brown-Forsythe in the test grid; a test now holds that
+  `quantile_p90` is never compared.
+- Spec, answered: `split_stratum_weight` isn't applied, since no model or score takes
+  weights (a hand-on to 27/35 below); the Target's balance across parts is shown, not judged
+  (a table, no Proposal: what a balance check would refuse or warn on is undecided); Holm's
+  family per Target, every compared model scored on the Confirmation part with three years,
+  and the Leads at three years limited to re-formable Segments are readings, listed above;
+  the named tests are exploratory, as build 26 said; `_as_declared` pairs claims with
+  Predictors in the grid's order, which `grid_of`'s docstring promises (one claim per
+  Predictor, in order) and `zip(strict=True)` holds.
+
+**Beginner reader** (2026-12-04, on Opus):
+[reports/41-beginner-reader.md](../reports/41-beginner-reader.md). Changed after it: the
+module docstring says why three years (the forward Split's latest year); a Lead's miss reads
+"41.2 in order_value's units", whole numbers past 1,000 written out; the VIF and condition
+captions say which group and what "over 30" means; the refusals give a next step (no Target,
+a hypothesis's Predictors, a pruning Decision's `run.decide`, a date with no Predictor made
+from it); the Confirmation claim gives skill's scale; the named tests' claim its interval;
+"parts drawn alike should hold it alike"; "tends to shrink". Left: the Lead sentence's fixed
+wording (v1-25 Q77, `wording.py`) and the guide's words (HC3, AIC), which the Report's links
+explain.
+
+### For other tickets
+
+- **28 (Segments):** `segment_table_of` costs about 0.9 s per Segment per model at 2,000
+  resamples (measured: 149 Segments, 120 s a model, on the example's 11,130 Validation rows),
+  most of it `np.quantile`'s overhead in each resample of `unit_resampled_interval`, five
+  measures a Segment. explore calls it once per compared model (about ten) per view, so a
+  Target of three classes takes about an hour. Vectorize the resamples (draw every resample's
+  Unit counts at once and weigh), or bound the Segments scored. Also: keep each tree and scan
+  Segment's rule as data, so the Confirmation part can re-form a Segment on a measured
+  Predictor's range; explore re-forms only category values now (`_reformed`).
+- **27 / 35 (models):** `model_rows_of` has no way to leave out rows other than a missing
+  Target, so explore blanks the Target on `split_left_out` rows and `complete_rows_sentence`
+  counts them as incomplete; a `left_out` argument would say it plainly. Build 40 asked to
+  weight by `split_stratum_weight`: no model or score takes weights, so explore doesn't; a
+  `weights` argument to `model_rows_of` (and the scores) is needed for it.
+- **45 (explore's Report):** the Artifacts to read, by id: `profile:explore-<t>`,
+  `table:target-by-part-<t>`, `table:quantiles-<t>`, `table:levels-<t>`,
+  `table:fits-<t>-<column>`, `table:box-<t>-<predictor>`, `table:control-chart-<t>[-<column>]`
+  (one row a week, each run rule's flag a column, for `unusual_point_sentence`),
+  `table:tests-ranked-<t>[-declared]`, `table:associations-<t>`, `test:named-...`,
+  `table:collinearity-<t>`, `table:condition-indices-<t>`, `profile:models-<t>`,
+  `table:model-scores-<t>`, `table:model-rows-<t>`, `table:pooled-levels-<t>`,
+  `table:model-checks-<t>`, `table:model-warnings-<t>`, `table:coefficients-<t>-<model>`,
+  `table:tree-<t>-<model>`, `table:combination-candidates-<t>`, `table:calibration-<t>-<curve>`,
+  `table:elastic-net-intervals-<t>-<model>`, `table:segments-<t>[-<class>]-<model>`,
+  `table:best-models-<t>[-<class>]`, `table:leads-<t>[-<class>]` (in step 7, or in step 8 with
+  three years), `table:confirmation-scores-<t>`, `table:confirmation-calibration-<t>-<curve>`,
+  `table:segments-confirmation-<t>[-<class>]`. A Lead's miss is written "41.2 in order_value's
+  units": the Report, knowing the Target's units, may write them.
+- **26 (test grid):** explore writes the named tests' Artifacts itself, since
+  `suite_tests._outcome_data` reads a `Pair` and the grid's rows; a public
+  `outcome_data_of(outcome)` would serve both.
+- **42 (periods' steps):** `_mondays_of`, `_json_number`, `_artifact_of` and
+  `_add_result` are written in both `steps_explore.py` and `steps_periods.py`; one of each in a
+  shared module (and a row in `docs/agents/standards.md`) once both steps have landed.

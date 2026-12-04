@@ -374,7 +374,7 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
     for derived in derived_sets:
         _add_derived_set(dataset, study_folder / derived)
     dataset.lineage = read_lineage(folder)[0]
-    dataset.unit_keys = _unit_keys_of(read_run_file(folder / "run.json"))
+    dataset.unit_keys = unit_keys_of(read_run_file(folder / "run.json"))
     held_unit_keys = [key for key in dataset.unit_keys if key in dataset.columns]
     if held_unit_keys:
         unit_codes, unit_names = _codes_of(dataset.columns[held_unit_keys[0]])
@@ -405,9 +405,10 @@ def _add_derived_set(dataset: _Dataset, folder: Path) -> None:
         dataset.period_set_columns.update(columns)
 
 
-def _unit_keys_of(prepare_run_file: dict[str, object]) -> list[str]:
-    """The Unit keys prepare marked: each column whose `unit_key:` Proposal was accepted, and
-    the Split's Unit key."""
+def unit_keys_of(prepare_run_file: dict[str, object]) -> list[str]:
+    """The Unit keys prepare marked in the Run file it copied into its Clean dataset,
+    `prepare_run_file`: each column whose `unit_key:` Proposal was accepted, and the Split's
+    Unit key. The one reader of a Clean dataset's Unit keys."""
     unit_keys = []
     for proposal_id, decision in prepare_run_file["decisions"].items():
         if proposal_id.startswith("unit_key:") and decision["answer"] == "accept":

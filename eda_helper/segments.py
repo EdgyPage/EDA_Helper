@@ -37,7 +37,7 @@ from sklearn.cluster import MiniBatchKMeans
 from sklearn.tree import DecisionTreeRegressor
 
 from .cache import exact_quantiles, stated_sample
-from .intervals import benjamini_hochberg_adjusted, unit_resampled_interval
+from .intervals import benjamini_hochberg_adjusted, estimate_with_unit_interval_of
 from .records import Sample
 from .wording import count_of
 from .refusals import refuse
@@ -91,9 +91,9 @@ def error_measures_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarr
                       seed: int, *, overall_p90: float | None = None,
                       yes_no: bool = False) -> dict[str, tuple[float, float, float]]:
     """A Segment's error measures, each by name as its estimate and its 95% interval
-    resampling whole Units (`intervals.unit_resampled_interval`, seeded by `seed`): the one
-    function for a Segment's error measures. `actual` and `predicted` are the Segment's
-    Validation rows, and `units` each row's Unit.
+    resampling whole Units (`intervals.estimate_with_unit_interval_of`, seeded by `seed`):
+    the one function for a Segment's error measures. `actual` and `predicted` are the
+    Segment's Validation rows, and `units` each row's Unit.
 
     For a number Target: `median_error`, the median of how far each prediction misses;
     `p90_error`, the 90th percentile of those misses; `large_miss_share`, the share of rows
@@ -109,17 +109,12 @@ def error_measures_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarr
     Rows of one Unit give each estimate with no interval, `(estimate, nan, nan)`."""
     _check_rows(actual, predicted, units, yes_no)
     if overall_p90 is None:
-        overall_p90 = _p90_miss_of(actual, predicted)
+        overall_p90 = p90_miss_of(actual - predicted)
     statistics = _statistics_of(overall_p90, yes_no)
     rows = np.column_stack([actual, predicted])
-    many_units = len(np.unique(units)) >= 2
     measures = {}
     for name, statistic in statistics.items():
-        estimate = statistic(rows)
-        low, high = (math.nan, math.nan)
-        if many_units:
-            low, high = unit_resampled_interval(rows, units, statistic, seed)
-        measures[name] = (estimate, low, high)
+        measures[name] = estimate_with_unit_interval_of(rows, units, statistic, seed)
     return measures
 
 
@@ -169,12 +164,13 @@ def _median_error_of(rows: np.ndarray) -> float:
 def _p90_error_of(rows: np.ndarray) -> float:
     """The 90th percentile of how far each prediction misses, over rows of [actual,
     predicted]."""
-    return _p90_miss_of(rows[:, 0], rows[:, 1])
+    return p90_miss_of(rows[:, 0] - rows[:, 1])
 
 
-def _p90_miss_of(actual: np.ndarray, predicted: np.ndarray) -> float:
-    """The 90th percentile of how far each prediction misses."""
-    return exact_quantiles(np.abs(actual - predicted), [LARGE_MISS_QUANTILE])[0]
+def p90_miss_of(misses: np.ndarray) -> float:
+    """The 90th percentile of how far each miss (actual less predicted) lies from 0: a
+    90th-percentile miss. The one function for it."""
+    return exact_quantiles(np.abs(misses), [LARGE_MISS_QUANTILE])[0]
 
 
 def _bias_of(rows: np.ndarray) -> float:
@@ -305,7 +301,7 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     `worst_looking` marks the ranked Segment with the largest gap, which
     `winners_curse_sentence` cautions about. The overall row comes first, then the ranked
     Segments by `gap`, largest first, then those under the floors, then the clusters."""
-    overall_p90 = _p90_miss_of(actual, predicted)
+    overall_p90 = p90_miss_of(actual - predicted)
     period_codes = None
     if periods is not None:
         period_codes = _codes_and_labels_of(periods)[0]
@@ -468,7 +464,7 @@ def _unit_codes_of(units: np.ndarray) -> np.ndarray:
 def large_misses_of(actual: np.ndarray, predicted: np.ndarray) -> np.ndarray:
     """Whether each Validation row is a large miss: missed by more than the 90th percentile of
     every row's miss. The scan and the tree look for where large misses gather."""
-    return np.abs(actual - predicted) > _p90_miss_of(actual, predicted)
+    return np.abs(actual - predicted) > p90_miss_of(actual - predicted)
 
 
 def scan_segments_of(table: pd.DataFrame, columns: list[str], is_large_miss: np.ndarray,

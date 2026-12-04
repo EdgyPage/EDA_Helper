@@ -71,6 +71,9 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | A run's step fingerprints | `study.step_fingerprints_of` (32) |
 | A Segment's error measures | `segments.error_measures_of` (28) |
 | Which Validation rows are large misses | `segments.large_misses_of` (28) |
+| A 90th-percentile miss | `segments.p90_miss_of` (41) |
+| A statistic with its Unit-resampled interval, the estimate alone with one Unit | `intervals.estimate_with_unit_interval_of` (41) |
+| The Unit keys a Clean dataset's prepare run marked | `run_plan.unit_keys_of` (31, 41) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.

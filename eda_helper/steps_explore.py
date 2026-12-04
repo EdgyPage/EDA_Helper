@@ -2,50 +2,1695 @@
 function from `StepInputs` to `StepResult` that writes nothing; the runner writes what it
 returns.
 
-Written by build ticket 41 (explore's steps), without renaming or adding a step;
-until then each raises NotImplementedError.
+**What flows from step to step.** Every step but the Run plan and the pruning Decision runs
+once for each Target (the runner's pieces), and each loops over the Targets it is given, so a
+Decision step, given every Target, is the same code.
+
+1. `run_plan_proposal`: the Run plan (`run_plan.run_plan_result`); no later step runs before
+   its Decision.
+2. `clean_dataset_and_objective` finds, for each Target, the Clean dataset that holds it and
+   its Predictors, and writes what the later steps read about it in its
+   `profile:explore-<target>` Artifact: the dataset, each column's type, the Unit key and the
+   date prepare's Split used, the transforms prepare made, the top levels prepare's Decisions
+   kept, and the years of history. The Target's spread in the Training and Validation parts
+   is shown, its balance across them once the Target is known.
+3. `distributions`: each Predictor's whole distribution, the Target's too: quantiles, the
+   distribution fits before and after its transform, box plots per level, and a weekly control
+   chart for each Target with a date and each Predictor the suite names.
+4. `predictors_against_targets`: the test grid, the association matrix, and the tests the
+   suite names.
+5. `collinearity_and_pruning` (a Decision): each Target's VIFs and condition indices, and its
+   pruning Proposals, `prune:<target>:<members>`.
+6. `models`: the models on every Predictor offered ("full") and on those the pruning
+   Decisions keep ("pruned"), scored on the Validation part, with the checks that propose more
+   models (`model:<target>:<row>`), whose accepted Decisions add them on the next run.
+7. `segments_and_leads`: the Segments on the large misses of the model chosen best overall,
+   every model's Segment table, the best model per Segment, and the Leads where the
+   Confirmation part can't test their persistence (under three years of history).
+8. `confirmation`: the chosen models scored once on the Confirmation part, the found and
+   worst-looking Segments scored there again, and, with three years or more, the Leads, whose
+   persistence the Confirmation part tests: with three whole years prepare's Split puts the
+   latest year in the Confirmation part, so a gap there is a gap that lasted (v1-14 Q95); with
+   fewer, the parts share the same months, and every Lead says its persistence wasn't
+   testable.
+
+Steps 7 and 8 fit the models again, as step 6 did, with the same rows, lists and seed, so they
+are the same models: a fit costs far less than a score, and no step hands another a model.
+
+**Rows.** No step before the last reads the Confirmation part: steps 2 to 7 read the
+Training and Validation parts only, and only `confirmation` opens the Confirmation part, once
+per Target, as the runner counts. The models leave out the rows the Split left out (its
+buffers and held-out Units' rows, `split_left_out`). A Predictor whose top levels prepare's
+`top_levels:` Decision kept is read with its other levels as one, as that Decision says, with
+a Lineage entry.
+
+**The suite's names.** The Run file's `suite.add` names what explore runs beyond its defaults,
+each name checked against the suite's tables:
+- a model's name, such as `naive_bayes`, fitted for every Target whose type it reads;
+- a run rule, such as `western_electric_2`, read on every control chart;
+- `control_chart:<column>`, a control chart of that Predictor;
+- `one_proportion:<Target>:<share>` or `one_variance:<Target>:<standard deviation>`, a
+  Target against a standard value;
+- `two_way_anova:<first>:<second>`, or with `:interaction` after them, the two-way ANOVA of
+  each number Target offered both Predictors.
+
+**Multiplicity.** The grid's claims are exploratory, with Benjamini–Hochberg across a
+Target's Predictors. A Predictor a declared hypothesis names is tested apart: its claim is
+primary, and its tests take Holm's adjustment across the Target's declared hypotheses. The
+Confirmation part's scores answer the Objective, so their claims are primary too.
+
+Decided in v1 tickets 13, 17, 23, 25, 31; written by build ticket 41.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import math
+import re
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import intervals
+from .associations import association_matrix
+from .cache import exact_quantiles, read_column_index
+from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
+from .collinearity import condition_indices, pruning_proposals, vif_table
+from .leads import Lead, lead_sentence_of, leads_of
+from .lineage import raw_columns_of, read_lineage
+from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, Proposal, Sample
 from .records import StepInputs, StepResult
+from .refusals import refuse
+from .run_file import read_run_file
+from .run_plan import run_plan_result, unit_keys_of
+from .segments import (
+    Segment,
+    best_models_of,
+    cluster_segments_of,
+    large_misses_of,
+    naive_segments_of,
+    scan_segments_of,
+    segment_table_of,
+    tree_segments_of,
+    winners_curse_sentence,
+)
+from .steps_prepare import LEFT_OUT_COLUMN
+from .suite_control_charts import CHARTS, RUN_RULES, ControlChart, charts_for, i_mr_chart
+from .suite_distributions import DistributionFits, fits_of
+from .suite_models import (
+    CLASS_TYPES,
+    MODELS,
+    NUMBER_TYPES,
+    TARGET_TYPES,
+    ModelFits,
+    ModelRows,
+    ModelScores,
+    complete_rows_sentence,
+    confirmation_scores_of,
+    elastic_net_inference_of,
+    fitted_models_of,
+    model_checks_of,
+    model_proposals_of,
+    model_rows_of,
+    pooling_lineage_of,
+    predictions_of,
+    validation_scores_of,
+)
+from .suite_tests import STANDARD_TESTS, Outcome, grid_of, two_way_anova
+from .wording import count_of, sample_size_text
+
+# The seed of every sample, bootstrap and model fit explore makes, stated with each.
+SEED = 41
+STEP_TWO = "clean_dataset_and_objective"
+PRUNING_STEP = "collinearity_and_pruning"
+# A Target's profile, which step 2 writes and every later step reads.
+PROFILE = "profile:explore"
+# A Target's lists of Predictors and the models added, which step 6 writes for 7 and 8.
+MODELS_PROFILE = "profile:models"
+# A Target's Grouping columns, which step 7 writes for 8 (step 8 reads only the Objective).
+SEGMENTS_PROFILE = "profile:segments"
+# The parts of the Split, as the Clean dataset's `part` column names them.
+TRAINING, VALIDATION, CONFIRMATION = "training", "validation", "confirmation"
+# The quantiles every measure is shown by: a skewed measure by its median and quantiles.
+QUANTILES = [0.0, 0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99, 1.0]
+QUANTILE_NAMES = ["minimum", "1st percentile", "5th percentile", "10th percentile",
+                  "lower quartile", "median", "upper quartile", "90th percentile",
+                  "95th percentile", "99th percentile", "maximum"]
+BOX_QUANTILES = [0.0, 0.25, 0.5, 0.75, 1.0]
+BOX_NAMES = ["minimum", "lower quartile", "median", "upper quartile", "maximum"]
+# How a weekly control chart charts a week of many rows: as one point, the week's mean (or
+# share of yes), on an I-MR chart, whose limits come from the spread between weeks
+# (WEEK_MEANS); or as a subgroup of its rows on the chart `charts_for` picks, whose limits
+# come from the spread within weeks, so narrow with hundreds of rows a week that many weeks
+# fall outside them (WEEK_ROWS). Build 19 recommended week means, and explore charts them.
+WEEK_MEANS = "week means"
+WEEK_ROWS = "week rows"
+CHART_EACH_WEEK_AS = WEEK_MEANS
+# The types each kind of column is read as.
+MEASURE_TYPES = ("numeric", "integer")
+YES_NO_TYPES = ("boolean",)
+CATEGORY_TYPES = ("boolean", "categorical", "ordinal")
+DATE_TYPES = ("date", "timestamp")
+PREDICTOR_TYPES = (*MEASURE_TYPES, *CATEGORY_TYPES)
+# The suite's names that take arguments after a colon.
+CONTROL_CHART = "control_chart"
+TWO_WAY_ANOVA = "two_way_anova"
+INTERACTION = "interaction"
+# The model left out of choosing the best: its 90th-percentile prediction misses the middle
+# on purpose, so its median miss isn't comparable (build 27).
+NOT_COMPARED_ROWS = ("quantile_p90",)
+# The years of history from which a Lead's persistence is tested on the Confirmation part.
+YEARS_TO_TEST_PERSISTENCE = 3
+DAYS_A_YEAR = 365.25
+GOING_AHEAD = ("accept", "change")
+# The captions of the collinearity tables.
+VIF_CAPTION = ("Each Predictor's variance inflation factor (VIF), from the Training and "
+               "Validation rows: how much its coefficient's variance grows because the other "
+               "Predictors overlap it. Over 5 is worth a look; where several overlap over 10, "
+               "the pruning Proposal drops one at a time from the pruned models until none "
+               "is, and the full models keep them all.")
+CONDITION_CAPTION = ("The condition indices of the Predictors' correlations: over 30, one "
+                     "Predictor is nearly a weighted sum of others, so their coefficients are "
+                     "imprecise and hard to tell apart.")
+# The Leads table's columns.
+LEAD_COLUMNS = ["segment", "sentence", "error_here", "error_overall", "gap_closed_by_columns",
+                "not_passed", "data_problems"]
+
+
+# --- The steps --------------------------------------------------------------------------------
 
 
 def run_plan_proposal(inputs: StepInputs) -> StepResult:
     """The Run plan (a Decision); no later step runs before its Decision."""
-    raise NotImplementedError("build ticket 41 writes run_plan_proposal")
+    return run_plan_result(inputs, "explore")
 
 
 def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
-    """Read the Clean dataset and the Objective."""
-    raise NotImplementedError("build ticket 41 writes clean_dataset_and_objective")
+    """Read the Clean dataset and the Objective: for each Target, the Clean dataset holding
+    it and its Predictors, each column's type, its Unit key, date and transforms, and the
+    Target's spread in the Training and Validation parts."""
+    clean_datasets = inputs.run_file["inputs"]["clean_datasets"]
+    if len(clean_datasets) == 0:
+        refuse("This explore run names no Clean dataset, so there is nothing to read. Name "
+               'one in the Run file\'s inputs.clean_datasets, such as "clean-orders-1", and '
+               "call run.go() again.")
+    result = StepResult()
+    for target in _targets_of(inputs):
+        profile = _profile_of_target(inputs, target)
+        _check_hypotheses(inputs.run_file["objective"], target, profile["predictors"])
+        result.artifacts.append(ArtifactData(
+            id=_id(PROFILE, target), kind="test result",
+            title=f"What explore reads for {target}",
+            caption=(f"The Clean dataset {profile['dataset']} holds {target} and its "
+                     "Predictors; each column's type, the Unit key, the date and the years of "
+                     "history the later steps read."),
+            n=profile["rows"], data=profile))
+        result.artifacts.append(_target_by_part_artifact(inputs.study_folder, profile))
+        result.lineage_entries += _top_levels_entries(profile)
+    return result
 
 
 def distributions(inputs: StepInputs) -> StepResult:
     """Each Predictor's whole distribution, with fits before and after its transform."""
-    raise NotImplementedError("build ticket 41 writes distributions")
+    _check_suite_names(inputs.run_file["suite"]["add"])
+    result = StepResult()
+    for target in _targets_of(inputs):
+        _add_result(result, _distributions_of(inputs, target))
+    return result
 
 
 def predictors_against_targets(inputs: StepInputs) -> StepResult:
     """Each Predictor against each Target: the test grid and the association matrix."""
-    raise NotImplementedError("build ticket 41 writes predictors_against_targets")
+    _check_suite_names(inputs.run_file["suite"]["add"])
+    result = StepResult()
+    for target in _targets_of(inputs):
+        profile = _profile_of(inputs.earlier, target)
+        predictors = profile["predictors"]
+        names = [target, *predictors]
+        if profile["unit_key"] is not None:
+            names.append(profile["unit_key"])
+        columns = _analysis_columns(inputs.study_folder, profile, names)
+        declared = _declared_predictors(inputs.run_file["objective"], target)
+        rest = [name for name in predictors if name not in declared]
+        if rest:
+            _add_result(result, grid_of(columns, {target: rest}, SEED, profile["unit_key"]))
+        if declared:
+            tested = grid_of(columns, {target: declared}, SEED, profile["unit_key"])
+            _add_result(result, _as_declared(tested, inputs.run_file["objective"], target))
+        result.artifacts.append(_associations_artifact(columns, target, predictors))
+        _add_result(result, _named_tests_of(inputs.run_file["suite"]["add"], profile,
+                                            columns))
+    return result
 
 
 def collinearity_and_pruning(inputs: StepInputs) -> StepResult:
     """Collinearity, and the VIF pruning Proposal (a Decision)."""
-    raise NotImplementedError("build ticket 41 writes collinearity_and_pruning")
+    result = StepResult()
+    for target in _targets_of(inputs):
+        profile = _profile_of(inputs.earlier, target)
+        predictors = profile["predictors"]
+        if len(predictors) < 2:
+            continue
+        columns = _analysis_columns(inputs.study_folder, profile, predictors)
+        vif_id = _id("table:collinearity", target)
+        result.artifacts += [
+            ArtifactData(id=vif_id, kind="table",
+                         title=f"How much {target}'s Predictors overlap",
+                         caption=VIF_CAPTION, n=len(columns[predictors[0]]),
+                         data=vif_table(columns, predictors)),
+            ArtifactData(id=_id("table:condition-indices", target), kind="table",
+                         title=f"{target}'s Predictors: combinations that nearly cancel out",
+                         caption=CONDITION_CAPTION, n=len(columns[predictors[0]]),
+                         data=condition_indices(columns, predictors))]
+        for proposal in pruning_proposals(columns, predictors, [], vif_id):
+            result.proposals.append(dataclasses.replace(
+                proposal, id=_pruning_id(target, proposal.id)))
+    return result
 
 
 def models(inputs: StepInputs) -> StepResult:
     """The naive and pruned models, scored on the Validation part."""
-    raise NotImplementedError("build ticket 41 writes models")
+    _check_suite_names(inputs.run_file["suite"]["add"])
+    result = StepResult()
+    for target in _targets_of(inputs):
+        _add_result(result, _models_of(inputs, target))
+    return result
 
 
 def segments_and_leads(inputs: StepInputs) -> StepResult:
     """Segments and Leads, with the best model per Segment."""
-    raise NotImplementedError("build ticket 41 writes segments_and_leads")
+    result = StepResult()
+    for target in _targets_of(inputs):
+        _add_result(result, _segments_of(inputs, target))
+    return result
 
 
 def confirmation(inputs: StepInputs) -> StepResult:
     """The chosen models scored once on the Confirmation part."""
-    raise NotImplementedError("build ticket 41 writes confirmation")
+    result = StepResult()
+    for target in _targets_of(inputs):
+        _add_result(result, _confirmation_of(inputs, target))
+    return result
+
+
+# --- Reading the Objective and the Clean dataset ----------------------------------------------
+
+
+def _targets_of(inputs: StepInputs) -> list[str]:
+    """The Targets this call of a step reads: one for a piece, every one for a Decision
+    step."""
+    return [entry["target"] for entry in inputs.run_file["objective"]["targets"]]
+
+
+def _predictors_named(objective: dict[str, object], target: str) -> list[str]:
+    """The Predictors the Objective offers `target`."""
+    for entry in objective["targets"]:
+        if entry["target"] == target:
+            return list(entry["predictors"])
+    refuse(f"The Objective has no Target named {target!r}. Check the Target's name in the Run "
+           "file's objective.targets.")
+
+
+def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
+    """What explore reads for `target`: the first Clean dataset named that holds it and every
+    Predictor offered, each column's type, its Unit key, date, transforms, top levels and raw
+    columns, its rows by part, and its years of history; refused where no dataset holds them
+    all, or where a column's type can't take its role."""
+    predictors = _predictors_named(inputs.run_file["objective"], target)
+    names = [target, *predictors]
+    named = inputs.run_file["inputs"]
+    for dataset in named["clean_datasets"]:
+        types, derived = _column_types_of(inputs.study_folder, dataset, named["derived_sets"])
+        if all(name in types for name in names):
+            _check_types(target, predictors, types)
+            return _profile_of_dataset(inputs.study_folder, dataset, derived, target,
+                                       predictors, types)
+    refuse(f"No Clean dataset named in the Run file holds {target} and every Predictor offered "
+           f"for it ({', '.join(predictors)}). Check their names against the Clean dataset's "
+           "columns, or name the Clean dataset that holds them in inputs.clean_datasets.")
+
+
+def _column_types_of(study_folder: Path, dataset: str,
+                     derived_sets: list[str]) -> tuple[dict[str, str], list[str]]:
+    """Each column's type in the Clean dataset `dataset` and the Derived sets named that were
+    made from it, and the names of those Derived sets."""
+    types = {}
+    for entry in read_column_index(study_folder / dataset)["columns"]:
+        types[entry["name"]] = entry["type"]
+    derived = []
+    for name in derived_sets:
+        index = read_column_index(study_folder / name)
+        if index.get("clean_dataset") == dataset:
+            derived.append(name)
+            for entry in index["columns"]:
+                types[entry["name"]] = entry["type"]
+    return types, derived
+
+
+def _check_types(target: str, predictors: list[str], types: dict[str, str]) -> None:
+    """Refuse a Target or a Predictor whose type explore can't read in that role: a date, an
+    identifier or free text."""
+    if types[target] not in TARGET_TYPES:
+        refuse(f"{target} is a {types[target]} column, and a Target must be a number, yes/no, "
+               "a category or an ordered category. Offer a column of one of those types as "
+               "the Target.")
+    for name in predictors:
+        if types[name] in DATE_TYPES:
+            made = ", ".join(column for column in types if column.startswith(f"{name}_"))
+            instead = f"Offer the Predictors prepare made from it instead: {made}."
+            if not made:
+                instead = ("prepare made no Predictor from it: propose its day of the week or "
+                           "its days since the first date in prepare, then offer those.")
+            refuse(f"{name} is a date, which the tests and models don't read as a Predictor. "
+                   f"{instead}")
+        if types[name] not in PREDICTOR_TYPES:
+            refuse(f"{name} is a {types[name]} column, which the tests and models don't read "
+                   "as a Predictor. Take it out of the Predictors offered.")
+
+
+def _profile_of_dataset(study_folder: Path, dataset: str, derived: list[str], target: str,
+                        predictors: list[str], types: dict[str, str]) -> dict[str, object]:
+    """`_profile_made`'s profile, from the Clean dataset `dataset` that holds the Target."""
+    folder = study_folder / dataset
+    prepare_run_file = read_run_file(folder / "run.json")
+    lineage, _ = read_lineage(folder)
+    columns = open_clean_dataset(folder)
+    unit_keys = [key for key in unit_keys_of(prepare_run_file) if key in columns]
+    unit_key = None
+    if unit_keys:
+        unit_key = unit_keys[0]
+    date_column = _date_column_of(prepare_run_file, types)
+    names = [target, *predictors]
+    transforms = _transforms_of(lineage, names)
+    parts = pd.Series(columns[PART_COLUMN]).value_counts()
+    return {"target": target, "dataset": dataset, "derived_sets": derived,
+            "target_type": types[target], "predictors": predictors,
+            "types": {name: types[name] for name in [*names, *transforms] if name in types},
+            "unit_key": unit_key, "date_column": date_column,
+            "years_of_history": _years_of(columns, date_column),
+            "transforms": {name: other for name, other in transforms.items()
+                           if other in types},
+            "top_levels": _top_levels_of(prepare_run_file, predictors),
+            "raw_columns": {name: _raw_columns_of(lineage, name) for name in names},
+            "rows": len(columns[PART_COLUMN]),
+            "rows_by_part": {part: int(parts.get(part, 0))
+                             for part in (TRAINING, VALIDATION, CONFIRMATION)}}
+
+
+def _raw_columns_of(lineage: list[LineageEntry], name: str) -> list[str]:
+    """The Raw data columns `name` was made from, or the column itself where it is one."""
+    raw = raw_columns_of(lineage, name)
+    if not raw:
+        return [name]
+    return raw
+
+
+def _date_column_of(prepare_run_file: dict[str, object], types: dict[str, str]) -> str | None:
+    """The date the Clean dataset's Split cut on, or else its first date column, or None."""
+    date_column = prepare_run_file["split"]["date_column"]
+    if date_column in types:
+        return date_column
+    dates = [name for name, column_type in types.items() if column_type in DATE_TYPES]
+    if dates:
+        return dates[0]
+    return None
+
+
+def _years_of(columns: dict[str, pd.Series], date_column: str | None) -> float:
+    """The years the date column spans, from its first day to its last; 0 without one."""
+    if date_column is None:
+        return 0.0
+    days = columns[date_column].to_numpy().astype("datetime64[D]")
+    days = days[~np.isnat(days)]
+    if len(days) == 0:
+        return 0.0
+    return round(float((days.max() - days.min()).astype(int) + 1) / DAYS_A_YEAR, 3)
+
+
+def _transforms_of(lineage: list[LineageEntry], names: list[str]) -> dict[str, str]:
+    """For each of `names` that is a transform prepare made, or that prepare transformed, the
+    other column of the pair: the before beside the after."""
+    pairs = {}
+    for entry in lineage:
+        if entry.decision_id is not None and entry.decision_id.startswith("transform:"):
+            raw = entry.decision_id.removeprefix("transform:")
+            if entry.column in names or raw in names:
+                pairs[entry.column] = raw
+                pairs[raw] = entry.column
+    return pairs
+
+
+def _top_levels_of(prepare_run_file: dict[str, object],
+                   predictors: list[str]) -> dict[str, dict[str, object]]:
+    """Each Predictor whose `top_levels:` Proposal prepare's Decision accepted or changed: the
+    levels kept, and the level the rest are read as."""
+    proposals = {entry["id"]: entry for entry in prepare_run_file["proposals"]}
+    kept = {}
+    for name in predictors:
+        proposal_id = f"top_levels:{name}"
+        decision = prepare_run_file["decisions"].get(proposal_id)
+        if proposal_id not in proposals or decision is None:
+            continue
+        if decision["answer"] not in GOING_AHEAD or decision["stale"]:
+            continue
+        change = proposals[proposal_id]["change"]
+        if decision["answer"] == "change" and isinstance(decision["new_value"], dict):
+            change = change | decision["new_value"]
+        if decision["answer"] == "change" and isinstance(decision["new_value"], list):
+            change = change | {"top_levels": decision["new_value"]}
+        kept[name] = {"levels": [str(level) for level in change["top_levels"]],
+                      "other": str(change["other"]), "decision": proposal_id,
+                      "in_bulk": bool(decision["made_in_bulk"])}
+    return kept
+
+
+def _top_levels_entries(profile: dict[str, object]) -> list[LineageEntry]:
+    """A Lineage entry for each Predictor read with only its top levels, for this Target."""
+    entries = []
+    for name, kept in profile["top_levels"].items():
+        entries.append(LineageEntry(
+            column=name, step=STEP_TWO,
+            reason=(f"Read with its {count_of(len(kept['levels']), 'most common level')} and "
+                    f"the rest as \"{kept['other']}\" in {profile['target']}'s tests and "
+                    f"models, as prepare's Decision on {kept['decision']} kept them; the Clean "
+                    "dataset keeps every level."),
+            raw_columns=profile["raw_columns"][name],
+            artifact_id=_id(PROFILE, profile["target"]), decision_id=kept["decision"],
+            accepted_in_bulk=kept["in_bulk"]))
+    return entries
+
+
+def _check_hypotheses(objective: dict[str, object], target: str,
+                      predictors: list[str]) -> None:
+    """Refuse a declared hypothesis on `target` naming a Predictor it isn't offered."""
+    for hypothesis in objective["hypotheses"]:
+        if hypothesis["target"] != target:
+            continue
+        absent = [name for name in hypothesis["predictors"] if name not in predictors]
+        if absent:
+            refuse(f"The declared hypothesis \"{hypothesis['claim']}\" names Predictors "
+                   f"{target} isn't offered: {', '.join(absent)}. Offer them for {target}, "
+                   "or take them out of the hypothesis.")
+
+
+def _profile_of(earlier: dict[str, StepResult], target: str) -> dict[str, object]:
+    """What step 2 wrote about `target`."""
+    return _artifact_of(earlier[STEP_TWO], _id(PROFILE, target)).data
+
+
+def _artifact_of(result: StepResult, artifact_id: str) -> ArtifactData:
+    """The Artifact `artifact_id` of a step's result."""
+    for artifact in result.artifacts:
+        if artifact.id == artifact_id:
+            return artifact
+    raise ValueError(f"No Artifact {artifact_id} in the step's result: a fault in the step "
+                     "that should have made it.")
+
+
+def _opened_columns(study_folder: Path, profile: dict[str, object],
+                    names: list[str]) -> dict[str, pd.Series]:
+    """The columns `names` of the Target's Clean dataset and its Derived sets, mapped from
+    their files, each Predictor with top levels read as its Decision kept them."""
+    names = list(dict.fromkeys(names))
+    folder = study_folder / profile["dataset"]
+    held = [entry["name"] for entry in read_column_index(folder)["columns"]]
+    columns = open_clean_dataset(folder, [name for name in names if name in held])
+    for derived in profile["derived_sets"]:
+        derived_folder = study_folder / derived
+        in_set = [entry["name"] for entry in read_column_index(derived_folder)["columns"]]
+        columns |= open_clean_dataset(derived_folder,
+                                      [name for name in names if name in in_set])
+    for name, kept in profile["top_levels"].items():
+        if name in columns:
+            columns[name] = _with_top_levels(columns[name], kept["levels"], kept["other"])
+    return columns
+
+
+def _with_top_levels(series: pd.Series, levels: list[str], other: str) -> pd.Series:
+    """`series`, a category, with every level but `levels` read as one level, `other`."""
+    old_levels = [str(level) for level in series.dtype.categories]
+    new_levels = [level for level in old_levels if level in levels] + [other]
+    position = {level: number for number, level in enumerate(new_levels)}
+    mapping = np.array([position.get(level, len(new_levels) - 1) for level in old_levels],
+                       dtype=np.int64)
+    codes = np.asarray(series.array.codes)
+    new_codes = np.full(len(codes), -1, dtype=np.int64)
+    present = codes >= 0
+    new_codes[present] = mapping[codes[present]]
+    return pd.Series(pd.Categorical.from_codes(new_codes, new_levels), name=series.name)
+
+
+def _columns_at(study_folder: Path, profile: dict[str, object], names: list[str],
+                positions: np.ndarray) -> dict[str, pd.Series]:
+    """The columns `names` on the Clean dataset's rows at `positions` only, renumbered from
+    0."""
+    columns = _opened_columns(study_folder, profile, names)
+    return {name: series.iloc[positions].reset_index(drop=True)
+            for name, series in columns.items()}
+
+
+def _analysis_columns(study_folder: Path, profile: dict[str, object],
+                      names: list[str]) -> dict[str, pd.Series]:
+    """The columns `names` on the Training and Validation parts' rows only: what every step
+    before the last reads, so the Confirmation part stays unopened."""
+    part = open_clean_dataset(study_folder / profile["dataset"], [PART_COLUMN])[PART_COLUMN]
+    positions = np.flatnonzero(np.isin(np.asarray(part.astype(str)), [TRAINING, VALIDATION]))
+    return _columns_at(study_folder, profile, names, positions)
+
+
+def _target_by_part_artifact(study_folder: Path, profile: dict[str, object]) -> ArtifactData:
+    """The Target's spread in the Training and Validation parts, side by side: the Split's
+    balance on the Target, once it is known (prepare's checks never read a Target)."""
+    target = profile["target"]
+    columns = _analysis_columns(study_folder, profile, [target, PART_COLUMN])
+    part = np.asarray(columns[PART_COLUMN].astype(str))
+    rows = []
+    for name in (TRAINING, VALIDATION):
+        in_part = columns[target][part == name]
+        rows.append({"part": name} | _summary_of(in_part, profile["target_type"]))
+    return ArtifactData(
+        id=_id("table:target-by-part", target), kind="table",
+        title=f"{target} in the Training and Validation parts",
+        caption=(f"{target}'s quantiles (or each level's share) in the Training and the "
+                 "Validation part: parts drawn alike should hold it alike, so compare them. "
+                 "The Confirmation part "
+                 "stays unopened until the last step."),
+        n=len(part), data=pd.DataFrame(rows))
+
+
+def _summary_of(series: pd.Series, column_type: str) -> dict[str, object]:
+    """A column's rows, missing values, and its five quantiles (a measure) or each level's
+    share of the rows with a value (any other type)."""
+    summary = {"rows": len(series), "missing": int(series.isna().sum())}
+    if column_type in MEASURE_TYPES:
+        quantiles = exact_quantiles(_numbers_of(series), BOX_QUANTILES)
+        return summary | dict(zip(BOX_NAMES, quantiles, strict=True))
+    shares = series.value_counts(normalize=True, sort=False)
+    return summary | {f"share {level}": float(share) for level, share in shares.items()}
+
+
+def _numbers_of(series: pd.Series) -> np.ndarray:
+    """A measure's values as floats, a missing value NaN; a yes/no column's as 0 and 1."""
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        codes = np.asarray(series.array.codes).astype(np.float64)
+        codes[codes < 0] = np.nan
+        return codes
+    return series.to_numpy(dtype=np.float64, na_value=np.nan)
+
+
+# --- Small shared pieces ----------------------------------------------------------------------
+
+
+def _id(prefix: str, *parts: str) -> str:
+    """An Artifact's id: `prefix`, then each of `parts` that isn't empty as an id can hold it,
+    joined by "-", such as `table:fits-late-distance_km_log`."""
+    return "-".join([prefix, *[_id_part_of(part) for part in parts if part]])
+
+
+def _id_part_of(text: str) -> str:
+    """`text` as an Artifact id's part: each run of anything but letters, digits, `_`, `.` and
+    `-` made one `-`, such as "ols (full)" as "ols-full"."""
+    return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")
+
+
+def _pruning_id(target: str, proposal_id: str) -> str:
+    """A pruning Proposal's id for one Target, `prune:<target>:<members>`, since each Target
+    has its own Predictors and its own pruning Decision."""
+    return f"prune:{target}:{proposal_id.removeprefix('prune:')}"
+
+
+def _add_result(result: StepResult, other: StepResult) -> None:
+    """Add everything `other` holds to `result`."""
+    for field in dataclasses.fields(StepResult):
+        getattr(result, field.name).extend(getattr(other, field.name))
+
+
+def _json_number(value: float) -> float | None:
+    """A number as JSON holds it: None where it is missing or endless."""
+    if value is None or not math.isfinite(value):
+        return None
+    return float(value)
+
+
+def _interval_of(low: float, high: float) -> tuple[float, float] | None:
+    """A 95% interval, or None where either end is missing."""
+    if _json_number(low) is None or _json_number(high) is None:
+        return None
+    return (float(low), float(high))
+
+
+def _check_suite_names(names: list[str]) -> None:
+    """Refuse a name in `suite.add` the suite's tables don't hold, saying what it takes."""
+    plain = [row.name for row in MODELS] + [rule.name for rule in RUN_RULES]
+    for name in names:
+        if name in plain or _is_named_with_arguments(name.split(":")):
+            continue
+        refuse(f"The Run file's suite.add names {name!r}, which the suite doesn't hold. It "
+               f"takes a model ({', '.join(row.name for row in MODELS)}), a run rule "
+               f"({', '.join(rule.name for rule in RUN_RULES)}), control_chart:<column>, "
+               "one_proportion:<Target>:<share>, one_variance:<Target>:<standard deviation>, "
+               "or two_way_anova:<first>:<second>, with :interaction after them to test it "
+               "too. Correct the name in suite.add.")
+
+
+def _is_named_with_arguments(parts: list[str]) -> bool:
+    """Whether a `suite.add` name's colon-separated `parts` are one of the forms that take
+    arguments: a control chart's column, a standard test's Target and value, or a two-way
+    ANOVA's two Predictors."""
+    standard = [row.name for row in STANDARD_TESTS]
+    if parts[0] == CONTROL_CHART:
+        return len(parts) == 2 and bool(parts[1])
+    if parts[0] in standard:
+        return len(parts) == 3 and _is_number_text(parts[2])
+    if parts[0] == TWO_WAY_ANOVA:
+        return len(parts) == 3 or (len(parts) == 4 and parts[3] == INTERACTION)
+    return False
+
+
+def _is_number_text(text: str) -> bool:
+    """Whether `text` reads as a finite number."""
+    try:
+        return math.isfinite(float(text))
+    except ValueError:
+        return False
+
+
+def _arguments_of(names: list[str], kind: str) -> list[list[str]]:
+    """The `suite.add` names of `kind` that take arguments, each split at its colons."""
+    return [name.split(":") for name in names if name.split(":")[0] == kind]
+
+
+# --- Step 3: distributions --------------------------------------------------------------------
+
+
+def _distributions_of(inputs: StepInputs, target: str) -> StepResult:
+    """One Target's distributions: its and its Predictors' quantiles or levels, the fits of
+    each measure and the column its transform pairs it with, box plots per level, and the
+    weekly control charts."""
+    profile = _profile_of(inputs.earlier, target)
+    shown = list(dict.fromkeys([target, *profile["predictors"], *_partners_of(profile)]))
+    measures = [name for name in shown if profile["types"][name] in MEASURE_TYPES]
+    categories = [name for name in shown if profile["types"][name] in CATEGORY_TYPES]
+    names = list(shown)
+    if profile["date_column"] is not None:
+        names.append(profile["date_column"])
+    columns = _analysis_columns(inputs.study_folder, profile, names)
+    result = StepResult()
+    result.artifacts.append(_quantiles_artifact(target, columns, measures))
+    if categories:
+        result.artifacts.append(_levels_artifact(target, columns, categories))
+    for name in measures:
+        fits = fits_of(_numbers_of(columns[name]), profile["types"][name], SEED)
+        result.artifacts.append(_fits_artifact(target, name, fits))
+        result.samples.append(fits.sample)
+    result.artifacts += _box_artifacts(profile, columns)
+    result.artifacts += _chart_artifacts(inputs.run_file["suite"]["add"], profile, columns)
+    return result
+
+
+def _partners_of(profile: dict[str, object]) -> list[str]:
+    """The column each offered column's transform pairs it with, the before or the after."""
+    offered = [profile["target"], *profile["predictors"]]
+    return [profile["transforms"][name] for name in offered if name in profile["transforms"]]
+
+
+def _quantiles_artifact(target: str, columns: dict[str, pd.Series],
+                        measures: list[str]) -> ArtifactData:
+    """Each measure's quantiles, from every Training and Validation row."""
+    rows = []
+    for name in measures:
+        values = _numbers_of(columns[name])
+        rows.append({"column": name, "rows": len(values),
+                     "missing": int(np.isnan(values).sum())}
+                    | dict(zip(QUANTILE_NAMES, exact_quantiles(values, QUANTILES),
+                               strict=True)))
+    return ArtifactData(
+        id=_id("table:quantiles", target), kind="table",
+        title=f"The quantiles of {target} and its measured Predictors",
+        caption=("Each measure's median and quantiles, exact, from every Training and "
+                 "Validation row: a skewed measure is read by these, not by its mean."),
+        n=len(next(iter(columns.values()))), data=pd.DataFrame(rows, columns=[
+            "column", "rows", "missing", *QUANTILE_NAMES]))
+
+
+def _levels_artifact(target: str, columns: dict[str, pd.Series],
+                     categories: list[str]) -> ArtifactData:
+    """Each category's levels, with their rows and share."""
+    rows = []
+    for name in categories:
+        counts = columns[name].value_counts(sort=False)
+        for level, count in counts.items():
+            rows.append({"column": name, "level": str(level), "rows": int(count),
+                         "share": float(count / max(int(counts.sum()), 1))})
+    return ArtifactData(
+        id=_id("table:levels", target), kind="table",
+        title=f"The levels of {target}'s category columns",
+        caption=("Each level's rows and share of the rows with a value, in the Training and "
+                 "Validation parts. A Predictor read with only its top levels shows them so."),
+        n=len(next(iter(columns.values()))), data=pd.DataFrame(rows))
+
+
+def _fits_artifact(target: str, name: str, fits: DistributionFits) -> ArtifactData:
+    """One measure's distribution fits, each with its AIC and Anderson-Darling misfit, and
+    why each distribution not fitted wasn't."""
+    rows = []
+    for fit in fits.fits:
+        rows.append({"distribution": fit.distribution,
+                     "parameters": "; ".join(f"{key} {value:.4g}"
+                                             for key, value in fit.parameters.items()),
+                     "n": fit.n, "aic": fit.aic, "aic_rank": fits.aic_ranks[fit.distribution],
+                     "aic_difference": fits.aic_differences[fit.distribution],
+                     "anderson_darling": fit.anderson_darling,
+                     "anderson_darling_per_row": fit.anderson_darling_per_row,
+                     "qq_correlation": fit.qq_correlation, "not_fitted": ""})
+    for distribution, reason in fits.not_fitted.items():
+        rows.append({"distribution": distribution, "not_fitted": reason})
+    return ArtifactData(
+        id=_id("table:fits", target, name), kind="table",
+        title=f"Distributions fitted to {name}",
+        caption=(f"Each distribution fitted to {name} by maximum likelihood, on "
+                 f"{sample_size_text(fits.sample)}; its skew is {fits.skew:.3g}. The lower a "
+                 "fit's AIC, the better it fits among fits of its kind; a column and its "
+                 "transform are fitted on the same rows."),
+        n=fits.sample.size, data=pd.DataFrame(rows))
+
+
+def _box_artifacts(profile: dict[str, object],
+                   columns: dict[str, pd.Series]) -> list[ArtifactData]:
+    """A box plot's five numbers per level: the Target's by each category Predictor, or each
+    measured Predictor's by each level of a category Target."""
+    target = profile["target"]
+    target_is_measure = profile["types"][target] in MEASURE_TYPES
+    artifacts = []
+    for name in profile["predictors"]:
+        predictor_is_measure = profile["types"][name] in MEASURE_TYPES
+        if target_is_measure == predictor_is_measure:
+            continue
+        measure, groups = name, target
+        if target_is_measure:
+            measure, groups = target, name
+        artifacts.append(ArtifactData(
+            id=_id("table:box", target, name), kind="table",
+            title=f"{measure} by each level of {groups}",
+            caption=(f"A box plot's five numbers of {measure} at each level of {groups}: "
+                     "minimum, quartiles, median and maximum, exact, from the Training and "
+                     "Validation rows. Brown-Forsythe's test of their spreads is in the test "
+                     "grid."),
+            n=len(columns[measure]), data=_box_table(columns[measure], columns[groups])))
+    return artifacts
+
+
+def _box_table(measure: pd.Series, groups: pd.Series) -> pd.DataFrame:
+    """`measure`'s rows and five numbers at each level of the category `groups`."""
+    values = _numbers_of(measure)
+    codes = np.asarray(groups.array.codes)
+    rows = []
+    for code, level in enumerate(groups.dtype.categories):
+        here = values[codes == code]
+        rows.append({"level": str(level), "n": int((~np.isnan(here)).sum())}
+                    | dict(zip(BOX_NAMES, exact_quantiles(here, BOX_QUANTILES), strict=True)))
+    return pd.DataFrame(rows)
+
+
+def _chart_artifacts(added: list[str], profile: dict[str, object],
+                     columns: dict[str, pd.Series]) -> list[ArtifactData]:
+    """The weekly control chart of a number or yes/no Target, and of each Predictor
+    `control_chart:` names, where the Target has a date; none without one."""
+    date = profile["date_column"]
+    if date is None:
+        return []
+    target = profile["target"]
+    chartable = (*MEASURE_TYPES, *YES_NO_TYPES)
+    rule_names = [rule.name for rule in RUN_RULES]
+    rules = [name for name in added if name in rule_names]
+    charted = []
+    if profile["types"][target] in chartable:
+        charted.append((target, _id("table:control-chart", target)))
+    for parts in _arguments_of(added, CONTROL_CHART):
+        if parts[1] in profile["predictors"]:
+            charted.append((parts[1], _id("table:control-chart", target, parts[1])))
+    artifacts = []
+    for name, artifact_id in charted:
+        if profile["types"][name] not in chartable:
+            refuse(f"A control chart charts a number or yes/no column, and {name} is a "
+                   f"{profile['types'][name]} column. Take control_chart:{name} out of "
+                   "suite.add.")
+        weekly = _weekly_chart_of(columns[name], profile["types"][name], columns[date], rules)
+        if weekly is not None:
+            artifacts.append(_chart_artifact(artifact_id, name, *weekly))
+    return artifacts
+
+
+def _weekly_chart_of(values: pd.Series, column_type: str, dates: pd.Series,
+                     rules: list[str]) -> tuple[ControlChart, np.ndarray] | None:
+    """`values` charted week by week (weeks starting Monday), as `CHART_EACH_WEEK_AS` says,
+    with the rows behind each week; None with fewer than 2 weeks."""
+    days = dates.to_numpy().astype("datetime64[D]")
+    dated = ~np.isnat(days)
+    numbers = _numbers_of(values)[dated]
+    weeks = _mondays_of(days[dated]).astype(str)
+    present = ~np.isnan(numbers)
+    labels, positions = np.unique(weeks[present], return_inverse=True)
+    if len(labels) < 2:
+        return None
+    rows = np.bincount(positions)
+    if CHART_EACH_WEEK_AS == WEEK_ROWS:
+        chart_name = charts_for(column_type, numbers, weeks)[0]
+        chart = next(row.function for row in CHARTS if row.name == chart_name)
+        return chart(numbers, weeks, rules), rows
+    means = np.bincount(positions, weights=numbers[present]) / rows
+    return i_mr_chart(means, labels, rules), rows
+
+
+def _mondays_of(days: np.ndarray) -> np.ndarray:
+    """The Monday starting each day's week (1 January 1970 was a Thursday)."""
+    weekday = (days.astype(np.int64) + 3) % 7
+    return days - weekday.astype("timedelta64[D]")
+
+
+def _chart_artifact(artifact_id: str, name: str, chart: ControlChart,
+                    rows: np.ndarray) -> ArtifactData:
+    """A weekly control chart as a table: each week's rows and points, each panel's centre
+    line and limits, and whether each run rule flags the week."""
+    table = pd.DataFrame({"week": chart.subgroups, "rows": rows})
+    for panel in chart.panels:
+        table[panel.statistic] = panel.points
+        table[f"{panel.statistic} centre"] = panel.center
+        table[f"{panel.statistic} lower limit"] = panel.lower
+        table[f"{panel.statistic} upper limit"] = panel.upper
+    for rule, flagged in chart.panels[0].signals.items():
+        table[rule] = np.isin(np.arange(len(table)), flagged)
+    each_week = {WEEK_MEANS: "the week's mean (for yes/no, its share of yes) as one point",
+                 WEEK_ROWS: "the week's rows as one subgroup"}[CHART_EACH_WEEK_AS]
+    return ArtifactData(
+        id=artifact_id, kind="table", title=f"{name} week by week",
+        caption=" ".join([f"{name} each week on the {chart.chart} chart, {each_week}, from the "
+                          "Training and Validation rows, with limits at 3 sigma.",
+                          *chart.notes]),
+        n=chart.n, data=table)
+
+
+# --- Step 4: Predictors against Targets -------------------------------------------------------
+
+
+def _declared_predictors(objective: dict[str, object], target: str) -> list[str]:
+    """The Predictors of `target` a declared hypothesis names, in the order named."""
+    named = []
+    for hypothesis in objective["hypotheses"]:
+        if hypothesis["target"] == target:
+            named += hypothesis["predictors"]
+    return list(dict.fromkeys(named))
+
+
+def _as_declared(tested: StepResult, objective: dict[str, object], target: str) -> StepResult:
+    """The grid's result on the Predictors declared hypotheses name, made the declared family:
+    its ranking table's p-values adjusted by Holm across them, its ledger entries "declared",
+    and its claims primary, each saying the hypothesis it answers."""
+    ranked_id = _id("table:tests-ranked", target)
+    holm = {}
+    for artifact in tested.artifacts:
+        if artifact.id == ranked_id:
+            artifact.id = f"{ranked_id}-declared"
+            artifact.caption = (f"Each Predictor a declared hypothesis on {target} names, "
+                                "ranked by the size of its effect, with Holm's adjusted "
+                                "p-value across the declared hypotheses' tests.")
+            holm = _holm_column(artifact.data)
+    for entry in tested.ledger_entries:
+        entry.family = "declared"
+        if entry.adjusted_p_value is not None:
+            entry.adjusted_p_value = holm[entry.columns[0]]
+    declared = _declared_predictors(objective, target)
+    for claim, predictor in zip(tested.claims, declared, strict=True):
+        claim.primary = True
+        for hypothesis in objective["hypotheses"]:
+            if hypothesis["target"] == target and predictor in hypothesis["predictors"]:
+                claim.text += f" Declared before the run as: \"{hypothesis['claim']}\""
+    return tested
+
+
+def _holm_column(ranking: pd.DataFrame) -> dict[str, float | None]:
+    """Set the ranking's adjusted p-values to Holm's across its tested Predictors, and give
+    each Predictor's."""
+    tested = ranking["p-value"].notna()
+    ranking.loc[tested, "adjusted p-value"] = intervals.holm_adjusted(
+        ranking.loc[tested, "p-value"].to_list())
+    return {str(predictor): _json_number(adjusted) for predictor, adjusted in zip(
+        ranking["predictor"], ranking["adjusted p-value"], strict=True)}
+
+
+def _associations_artifact(columns: dict[str, pd.Series], target: str,
+                           predictors: list[str]) -> ArtifactData:
+    """The association matrix of the Target and its Predictors, every pair measured."""
+    names = [target, *predictors]
+    matrix = association_matrix({name: columns[name] for name in names}, SEED)
+    return ArtifactData(
+        id=_id("table:associations", target), kind="table",
+        title=f"How {target} and its Predictors go together, pair by pair",
+        caption=(f"Every pair of {target} and its Predictors, each measured as its two types "
+                 f"call for, with a 95% interval (seed {SEED}), on the Training and "
+                 "Validation rows."),
+        n=len(columns[target]), data=matrix)
+
+
+def _named_tests_of(added: list[str], profile: dict[str, object],
+                    columns: dict[str, pd.Series]) -> StepResult:
+    """The tests `suite.add` names for this Target: a standard value's test, or the two-way
+    ANOVA of a number Target offered both its Predictors."""
+    target = profile["target"]
+    outcomes = []
+    for row in STANDARD_TESTS:
+        for parts in _arguments_of(added, row.name):
+            if parts[1] == target:
+                outcomes.append((row.function(columns[target], float(parts[2])), []))
+    for parts in _arguments_of(added, TWO_WAY_ANOVA):
+        if _takes_two_way_anova(profile, parts[1:3]):
+            terms = two_way_anova(columns[target], columns[parts[1]], columns[parts[2]],
+                                  interaction=len(parts) == 4)
+            outcomes += [(outcome, parts[1:3]) for outcome in terms]
+    result = StepResult()
+    for outcome, read in outcomes:
+        _add_result(result, _named_test_result(outcome, read))
+    return result
+
+
+def _takes_two_way_anova(profile: dict[str, object], pair: list[str]) -> bool:
+    """Whether the Target is a number offered both of `pair` as category Predictors."""
+    if profile["types"][profile["target"]] not in MEASURE_TYPES:
+        return False
+    return all(name in profile["predictors"] and profile["types"][name] in CATEGORY_TYPES
+               for name in pair)
+
+
+def _named_test_result(outcome: Outcome, read: list[str]) -> StepResult:
+    """A named test's outcome as an Artifact, a Test ledger entry and an exploratory claim,
+    not adjusted with the grid's tests."""
+    artifact_id = _id("test:named", outcome.target, outcome.test, outcome.predictor)
+    effect = outcome.in_units
+    if effect is None:
+        effect = outcome.standardized
+    data = {"test": outcome.test, "target": outcome.target, "predictor": outcome.predictor,
+            "statistic": _json_number(outcome.statistic),
+            "df": [_json_number(df) for df in outcome.df],
+            "p-value": _json_number(outcome.p_value), "n": outcome.n,
+            "measure": effect.measure, "estimate": _json_number(effect.estimate),
+            "95% interval": [_json_number(bound) for bound in effect.interval],
+            "note": outcome.note}
+    interval = _interval_of(*effect.interval)
+    note = "Named in the Run file's suite.add; not adjusted with the grid's tests."
+    between = "no interval is made for it"
+    if interval is not None:
+        between = f"95% interval {interval[0]:.3g} to {interval[1]:.3g}"
+    text = (f"{outcome.test} of {outcome.target} against {outcome.predictor}: "
+            f"{effect.measure} {effect.estimate:.3g} ({between}), p-value "
+            f"{outcome.p_value:.3g}, over {count_of(outcome.n, 'row')}. {note}")
+    return StepResult(
+        artifacts=[ArtifactData(id=artifact_id, kind="test result",
+                                title=f"{outcome.test}: {outcome.target}, {outcome.predictor}",
+                                caption=note, n=outcome.n, data=data)],
+        ledger_entries=[LedgerEntry(
+            method=outcome.test, family="exploratory", shown=True, target=outcome.target,
+            columns=read, n=outcome.n, estimate=_json_number(effect.estimate),
+            interval=interval, p_value=_json_number(outcome.p_value),
+            artifact_id=artifact_id, note=note)],
+        claims=[Claim(text=text, n=outcome.n, primary=False, citations=[artifact_id],
+                      target=outcome.target, estimate=_json_number(effect.estimate),
+                      interval=interval)])
+
+
+# --- Step 6: the models -----------------------------------------------------------------------
+
+
+def _models_of(inputs: StepInputs, target: str) -> StepResult:
+    """One Target's models, on every Predictor offered and on those its pruning Decisions
+    keep, scored on the Validation part, with their checks and Proposals."""
+    profile = _profile_of(inputs.earlier, target)
+    pruning = [proposal for proposal in inputs.earlier[PRUNING_STEP].proposals
+               if proposal.id.startswith(f"prune:{target}:")]
+    sets, entries = _predictor_sets_of(inputs, profile, pruning)
+    added = _added_models_of(inputs.run_file, target)
+    rows, fits = _rows_and_fits_of(inputs.study_folder, profile, sets, added)
+    scores = validation_scores_of(fits.fits, rows, SEED)
+    result = StepResult(lineage_entries=entries)
+    result.artifacts.append(ArtifactData(
+        id=_id(MODELS_PROFILE, target), kind="test result",
+        title=f"The models of {target}: their Predictors and the models added",
+        caption=("The lists of Predictors the models read and the models added beyond those "
+                 "always run, which the later steps fit again."),
+        n=int((rows.part >= 0).sum()),
+        data={"target": target, "predictor_sets": sets, "added": added}))
+    result.artifacts.append(ArtifactData(
+        id=_id("table:model-scores", target), kind="table",
+        title=f"Each model of {target}, scored on the Validation part",
+        caption=(f"Each model scored on the Validation part's complete rows, with 95% "
+                 f"intervals resampling whole Units ({intervals.RESAMPLES:,} resamples, seed "
+                 f"{SEED}). {complete_rows_sentence(rows)} Rows the Split left out are left "
+                 f"out. {_pruned_sentence_of(sets)}"),
+        n=len(scores.positions), data=scores.table))
+    _add_result(result, _model_details_of(inputs.run_file, rows, fits, scores))
+    return result
+
+
+def _pruned_sentence_of(sets: dict[str, list[str]]) -> str:
+    """What the pruned models are, for the scores' caption."""
+    if "pruned" in sets:
+        return ("The pruned models leave out what the pruning Decisions drop: "
+                f"{', '.join(name for name in sets['full'] if name not in sets['pruned'])}.")
+    return ("No pruning Decision drops a Predictor, so the pruned models would be the full "
+            "ones, and only the full ones are fitted.")
+
+
+def _predictor_sets_of(inputs: StepInputs, profile: dict[str, object],
+                       pruning: list[Proposal]) -> tuple[dict[str, list[str]],
+                                                         list[LineageEntry]]:
+    """The lists of Predictors: "full", every one offered, and "pruned", without those the
+    pruning Decisions drop, where they drop any; and a Lineage entry for each Predictor of a
+    group a Decision went ahead on."""
+    predictors = profile["predictors"]
+    keep = []
+    entries = []
+    for proposal in pruning:
+        decision = inputs.run_file["decisions"][proposal.id]
+        kept = _members_kept_of(proposal, decision)
+        keep += kept
+        if decision["answer"] in GOING_AHEAD and not decision["stale"]:
+            entries += _pruning_entries(profile, proposal, decision, kept)
+    sets = {"full": predictors}
+    if pruning:
+        columns = _analysis_columns(inputs.study_folder, profile, predictors)
+        vif_id = _id("table:collinearity", profile["target"])
+        dropped = []
+        for proposal in pruning_proposals(columns, predictors, keep, vif_id):
+            dropped += proposal.change["drop"]
+        if dropped:
+            sets["pruned"] = [name for name in predictors if name not in dropped]
+    return sets, entries
+
+
+def _members_kept_of(proposal: Proposal, decision: dict[str, object]) -> list[str]:
+    """The members of a pruning Proposal's group its Decision keeps: those its change keeps
+    when accepted, those named when changed, and every member otherwise."""
+    if decision["stale"] or decision["answer"] not in GOING_AHEAD:
+        return list(proposal.columns)
+    if decision["answer"] == "accept":
+        return list(proposal.change["keep"])
+    kept = decision["new_value"]
+    if isinstance(kept, dict):
+        kept = kept.get("keep", [])
+    if not isinstance(kept, list) or not set(kept) <= set(proposal.columns):
+        refuse(f"The Decision on {proposal.id} keeps {kept!r}, and a pruning Decision keeps "
+               f"members of its group: {', '.join(proposal.columns)}. Decide again with "
+               f'run.decide("{proposal.id}", [...]), listing those to keep, such as '
+               '["fuel_cost"].')
+    return list(kept)
+
+
+def _pruning_entries(profile: dict[str, object], proposal: Proposal,
+                     decision: dict[str, object], kept: list[str]) -> list[LineageEntry]:
+    """A Lineage entry for each member of a pruning group whose Decision went ahead."""
+    entries = []
+    for name in proposal.columns:
+        reason = (f"Left out of {profile['target']}'s pruned models, as the Decision on "
+                  f"{proposal.id} drops it; the full models keep it.")
+        if name in kept:
+            reason = (f"Kept in {profile['target']}'s pruned models, as the Decision on "
+                      f"{proposal.id} keeps it.")
+        entries.append(LineageEntry(
+            column=name, step="models", reason=reason, raw_columns=profile["raw_columns"][name],
+            artifact_id=_id("table:collinearity", profile["target"]), decision_id=proposal.id,
+            accepted_in_bulk=bool(decision["made_in_bulk"])))
+    return entries
+
+
+def _added_models_of(run_file: dict[str, object], target: str) -> list[str]:
+    """The models added beyond those always run: each model `suite.add` names, and each model
+    Proposal of this Target a Decision accepted."""
+    names = [row.name for row in MODELS]
+    added = [name for name in run_file["suite"]["add"] if name in names]
+    prefix = f"model:{target}:"
+    for proposal_id, decision in run_file["decisions"].items():
+        if proposal_id.startswith(prefix) and decision["answer"] == "accept" and not (
+                decision["stale"]):
+            added.append(proposal_id.removeprefix(prefix))
+    return list(dict.fromkeys(added))
+
+
+def _rows_and_fits_of(study_folder: Path, profile: dict[str, object],
+                      sets: dict[str, list[str]],
+                      added: list[str]) -> tuple[ModelRows, ModelFits]:
+    """The rows the Target's models read, every part's, with the rows the Split left out
+    taken out, and the models fitted on them: the same each time, given the same lists."""
+    target = profile["target"]
+    names = [target, *_every_predictor_in(sets), PART_COLUMN, LEFT_OUT_COLUMN]
+    if profile["unit_key"] is not None:
+        names.append(profile["unit_key"])
+    columns = _opened_columns(study_folder, profile, names)
+    left_out = columns.pop(LEFT_OUT_COLUMN, None)
+    if left_out is not None:
+        columns[target] = _without_left_out(columns[target], left_out)
+    rows = model_rows_of(columns, target, profile["target_type"], sets,
+                         unit_key=profile["unit_key"], seed=SEED)
+    return rows, fitted_models_of(rows, added)
+
+
+def _every_predictor_in(sets: dict[str, list[str]]) -> list[str]:
+    """Every Predictor of any of the lists `sets`, once, in the order first listed."""
+    names = []
+    for listed in sets.values():
+        names += listed
+    return list(dict.fromkeys(names))
+
+
+def _without_left_out(target: pd.Series, left_out: pd.Series) -> pd.Series:
+    """The Target with no value on the rows the Split left out, so no model reads them."""
+    out = np.asarray(left_out.array.codes) == 1
+    if isinstance(target.dtype, pd.CategoricalDtype):
+        codes = np.asarray(target.array.codes).copy()
+        codes[out] = -1
+        return pd.Series(pd.Categorical.from_codes(codes, dtype=target.dtype), name=target.name)
+    values = target.to_numpy(dtype=np.float64, copy=True)
+    values[out] = np.nan
+    return pd.Series(values, name=target.name)
+
+
+def _model_details_of(run_file: dict[str, object], rows: ModelRows, fits: ModelFits,
+                      scores: ModelScores) -> StepResult:
+    """What the models show beside their scores: the rows read, the levels pooled, the checks
+    and their Proposals, the warnings, each model's coefficients or tree, the combinations
+    the trees suggest, the calibration curves, and the samples fitted on."""
+    target = rows.target
+    result = StepResult(samples=_samples_of(rows, fits))
+    result.artifacts.append(_table_artifact(
+            _id("table:model-rows", target),
+            f"The rows {target}'s models read", rows.counts,
+            complete_rows_sentence(rows)))
+    if len(rows.pooled):
+        pooled_id = _id("table:pooled-levels", target)
+        result.artifacts.append(_table_artifact(
+                pooled_id, f"Levels pooled for {target}'s models",
+                rows.pooled, "Rare levels read as one for the models "
+                "alone; the Clean dataset keeps every level."))
+        result.lineage_entries += pooling_lineage_of(rows, pooled_id)
+    checks_id = _id("table:model-checks", target)
+    result.artifacts.append(_table_artifact(
+            checks_id,
+            f"The checks that propose more models of {target}",
+            model_checks_of(rows, fits, scores),
+            "Each proposed model's check, its measure and why it was "
+            "or wasn't proposed."))
+    result.proposals += model_proposals_of(result.artifacts[-1].data, checks_id)
+    if fits.warnings:
+        result.artifacts.append(_table_artifact(
+                _id("table:model-warnings", target),
+                f"Warnings from fitting {target}'s models",
+                pd.DataFrame({"warning": fits.warnings}),
+                "Each fit refused or warned about, with what to do "
+                "instead."))
+    result.artifacts += _fit_tables_of(rows, fits)
+    result.artifacts += _combination_artifacts(run_file, target, fits)
+    for name, curve in scores.calibration.items():
+        result.artifacts.append(_table_artifact(
+                _id("table:calibration", target, name),
+                f"Calibration of {name}", curve,
+                "Each band of predicted chances against the share of "
+                "yes in it, on the Validation part."))
+    return result
+
+
+def _table_artifact(artifact_id: str, title: str, data: pd.DataFrame,
+                    caption: str) -> ArtifactData:
+    """A table Artifact."""
+    return ArtifactData(id=artifact_id, kind="table", title=title, caption=caption,
+                        n=len(data), data=data)
+
+
+def _samples_of(rows: ModelRows, fits: ModelFits) -> list[Sample]:
+    """The samples the models were fitted on, each stated once: the Training rows' sample and
+    each fit's own."""
+    samples = {}
+    for sample in [rows.sample, *[fit.sample for fit in fits.fits]]:
+        if sample is not None:
+            samples.setdefault((sample.population, sample.size, sample.method, sample.seed),
+                               sample)
+    return list(samples.values())
+
+
+def _fit_tables_of(rows: ModelRows, fits: ModelFits) -> list[ArtifactData]:
+    """Each explanatory model's coefficients, each shallow tree's nodes, and the elastic
+    net's intervals from the Validation part."""
+    target = rows.target
+    artifacts = []
+    for fit in fits.fits:
+        if fit.coefficients is not None:
+            artifacts.append(_table_artifact(
+                    _id("table:coefficients", target, fit.name),
+                    f"{fit.name}'s coefficients for {target}", fit.coefficients,
+                    "Each term's coefficient with its standard error, p-value "
+                    "and 95% interval, fitted on the Training part."))
+        if fit.tree is not None:
+            artifacts.append(_table_artifact(
+                    _id("table:tree", target, fit.name),
+                    f"{fit.name}'s splits for {target}", fit.tree,
+                    "Each node of the shallow tree, fitted on the Training "
+                    "part."))
+        if fit.row == "elastic_net":
+            artifacts.append(_table_artifact(
+                    _id("table:elastic-net-intervals", target, fit.name),
+                    f"Intervals for the terms {fit.name} kept",
+                    elastic_net_inference_of(fit, rows),
+                    "The terms elastic net kept, refitted by least squares on "
+                    "the Validation part, which played no part in picking "
+                    "them, with HC3 standard errors."))
+    return artifacts
+
+
+def _combination_artifacts(run_file: dict[str, object], target: str,
+                           fits: ModelFits) -> list[ArtifactData]:
+    """The pairs of columns a shallow tree splits on one below the other, as candidates for a
+    combination, each marked where the Run file already combines them."""
+    combined = [set(entry["columns"]) for entry in run_file["combinations"]]
+    rows = []
+    for fit in fits.fits:
+        for first, second in fit.split_pairs:
+            rows.append({"model": fit.name, "first": first, "second": second,
+                         "already_combined": {first, second} in combined})
+    if not rows:
+        return []
+    return [_table_artifact(
+            _id("table:combination-candidates", target),
+            f"Pairs of {target}'s Predictors a tree splits on together",
+            pd.DataFrame(rows),
+            "Each pair a shallow tree splits on one below the other: a candidate for a "
+            "combination in the Run file's combinations.")]
+
+
+# --- Step 7: Segments and Leads ---------------------------------------------------------------
+
+
+@dataclasses.dataclass
+class _View:
+    """What one best model is chosen for: the whole Target, or one class against the rest.
+    `label` is the class, or "" for the whole Target; `actual` each row's Target (0 or 1 for
+    a class); `predicted` each compared model's predictions on the same rows; `yes_no` whether
+    they are chances of a yes."""
+
+    label: str
+    actual: np.ndarray
+    predicted: dict[str, np.ndarray]
+    yes_no: bool
+
+
+@dataclasses.dataclass
+class _PartRows:
+    """One part's complete rows, as the Segments read them: `table` holds the Predictors, the
+    Grouping columns and the date; `positions` are the rows' positions in the Clean dataset,
+    `units` each row's Unit, `periods` each row's date (or None), and `time_column` the date's
+    name."""
+
+    table: pd.DataFrame
+    positions: np.ndarray
+    units: np.ndarray
+    periods: np.ndarray | None
+    time_column: str | None
+
+
+def _segments_of(inputs: StepInputs, target: str) -> StepResult:
+    """One Target's Segments, every compared model's Segment table, the best model in each,
+    and, with under three years of history, its Leads."""
+    profile = _profile_of(inputs.earlier, target)
+    rows, fits = _rows_and_fits_again_of(inputs, profile)
+    grouping = inputs.run_file["columns"]["grouping_columns"]
+    validation = _part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping)
+    scores = _artifact_of(inputs.earlier["models"], _id("table:model-scores", target)).data
+    result = StepResult(artifacts=[ArtifactData(
+        id=_id(SEGMENTS_PROFILE, target), kind="test result",
+        title=f"The Grouping columns {target}'s Segments read",
+        caption="The Grouping columns the naive Segments were formed on, which the last step "
+                "reads to form them again.",
+        n=len(validation.positions), data={"target": target, "grouping": grouping})])
+    for view in _views_of(rows, fits, validation.positions):
+        best = _best_overall_of(scores, view)
+        found, sample = _found_segments_of(validation, view, best, profile, grouping)
+        if sample is not None:
+            result.samples.append(sample)
+        tables = {name: segment_table_of(found, view.actual, predicted, validation.units,
+                                         validation.periods, yes_no=view.yes_no, seed=SEED)
+                  for name, predicted in view.predicted.items()}
+        result.artifacts += _segment_artifacts(target, view, tables)
+        if profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE:
+            leads = leads_of(found, tables, validation.table, view.actual,
+                             view.predicted[best], validation.units, profile["predictors"],
+                             years_of_history=profile["years_of_history"], later_tables=None,
+                             seed=SEED)
+            result.artifacts.append(_leads_artifact(target, view, leads, "Validation"))
+    return result
+
+
+def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> tuple[ModelRows,
+                                                                           ModelFits]:
+    """The Target's models fitted again as step 6 fitted them, from its lists and models
+    added."""
+    setup = _artifact_of(inputs.earlier["models"], _id(MODELS_PROFILE, profile["target"])).data
+    return _rows_and_fits_of(inputs.study_folder, profile, setup["predictor_sets"],
+                             setup["added"])
+
+
+def _part_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRows,
+                  part: str, grouping: list[str]) -> _PartRows:
+    """The complete rows of one part of the Split, with the columns the Segments read."""
+    held = _dataset_columns_of(study_folder, profile)
+    absent = [name for name in grouping if name not in held]
+    if absent:
+        refuse(f"The Run file's grouping columns name {', '.join(absent)}, which the Clean "
+               f"dataset {profile['dataset']} doesn't hold. Name its columns in "
+               "columns.grouping_columns.")
+    positions = np.flatnonzero(rows.part == PARTS.index(part))
+    date = profile["date_column"]
+    names = [*profile["predictors"], *grouping]
+    if date is not None:
+        names.append(date)
+    table = pd.DataFrame(_columns_at(study_folder, profile, names, positions))
+    units = positions
+    if rows.units is not None:
+        units = rows.units[positions]
+    periods = None
+    if date is not None:
+        periods = table[date].to_numpy()
+    return _PartRows(table=table, positions=positions, units=units, periods=periods,
+                     time_column=date)
+
+
+def _dataset_columns_of(study_folder: Path, profile: dict[str, object]) -> list[str]:
+    """Every column of the Target's Clean dataset and its Derived sets."""
+    names = []
+    for folder in [profile["dataset"], *profile["derived_sets"]]:
+        index = read_column_index(study_folder / folder)
+        names += [entry["name"] for entry in index["columns"]]
+    return names
+
+
+def _views_of(rows: ModelRows, fits: ModelFits, positions: np.ndarray) -> list[_View]:
+    """What a best model is chosen for, on the rows at `positions`: the whole Target, or for
+    a Target of several classes each class against the rest. Every model is compared but the
+    90th-percentile quantile regression."""
+    predicted = {fit.name: predictions_of(fit, rows, positions) for fit in fits.fits
+                 if fit.row not in NOT_COMPARED_ROWS}
+    actual = rows.values[positions]
+    if rows.target_type not in CLASS_TYPES:
+        return [_View(label="", actual=actual, predicted=predicted,
+                      yes_no=rows.target_type not in NUMBER_TYPES)]
+    return _class_views_of(rows, actual, predicted)
+
+
+def _class_views_of(rows: ModelRows, actual: np.ndarray,
+                    predicted: dict[str, np.ndarray]) -> list[_View]:
+    """One view for each class of the Target against the rest, from each model's chances of
+    every class."""
+    views = []
+    for code, name in enumerate(rows.classes):
+        views.append(_View(label=name, actual=(actual == code).astype(np.float64),
+                           predicted={model: chances[:, code]
+                                      for model, chances in predicted.items()},
+                           yes_no=True))
+    return views
+
+
+def _best_overall_of(scores: pd.DataFrame, view: _View) -> str:
+    """The model chosen best overall on the Validation part, from step 6's scores, by
+    `best_models_of`'s rule."""
+    classes = scores["class"].fillna("").astype(str)
+    tables = {}
+    for name in view.predicted:
+        scored = scores[(scores["model"] == name) & (classes == view.label)]
+        tables[name] = scored.assign(segment="overall", ranked=True, note="")
+    return str(best_models_of(tables, yes_no=view.yes_no)["best_model"].iloc[0])
+
+
+def _found_segments_of(validation: _PartRows, view: _View, best: str,
+                       profile: dict[str, object],
+                       grouping: list[str]) -> tuple[list[Segment], Sample | None]:
+    """The Segments of the Validation rows: the naive ones first, then the tree's and the
+    scan's on the large misses of the model chosen best overall, then the clusters of the
+    measured Predictors, with the sample they were found on."""
+    is_large = large_misses_of(view.actual, view.predicted[best])
+    columns = list(dict.fromkeys([*profile["predictors"], *grouping]))
+    found = naive_segments_of(validation.table, grouping, validation.time_column)
+    found += tree_segments_of(validation.table, columns, is_large, SEED)
+    found += scan_segments_of(validation.table, columns, is_large, validation.units)
+    measured = [name for name in profile["predictors"]
+                if profile["types"][name] in MEASURE_TYPES]
+    if not measured:
+        return found, None
+    clusters, sample = cluster_segments_of(validation.table, measured, SEED)
+    return found + clusters, sample
+
+
+def _segment_artifacts(target: str, view: _View,
+                       tables: dict[str, pd.DataFrame]) -> list[ArtifactData]:
+    """Each model's Segment table, and the best model in each Segment."""
+    whose = _whose_of(target, view.label)
+    artifacts = []
+    for name, table in tables.items():
+        artifacts.append(_table_artifact(
+                _id("table:segments", target, view.label, name),
+                f"Where {name} misses {whose}", table,
+                f"{name}'s error measures in each Segment of the Validation "
+                f"rows, with 95% intervals resampling whole Units (seed "
+                f"{SEED})."))
+    best = best_models_of(tables, yes_no=view.yes_no)
+    caution = winners_curse_sentence(next(iter(tables.values())))
+    artifacts.append(_table_artifact(
+            _id("table:best-models", target, view.label),
+            f"The best model of {whose} overall and in each Segment", best,
+            " ".join(["The model chosen best overall and in each ranked "
+            "Segment, on the Validation part.", caution]).strip()))
+    return artifacts
+
+
+def _leads_artifact(target: str, view: _View, leads: list[Lead], part: str) -> ArtifactData:
+    """The Leads as a table, each with its sentence, for qualitative research."""
+    rows = []
+    for lead in leads:
+        rows.append({"segment": lead.segment,
+                     "sentence": lead_sentence_of(
+                         lead, _in_units(lead.error_here, target, view.yes_no),
+                         _in_units(lead.error_overall, target, view.yes_no)),
+                     "error_here": lead.error_here, "error_overall": lead.error_overall,
+                     "gap_closed_by_columns": lead.gap_closed_by_columns,
+                     "not_passed": "; ".join(lead.not_passed),
+                     "data_problems": " ".join(lead.data_problems)})
+    whose = _whose_of(target, view.label)
+    return _table_artifact(
+            _id("table:leads", target, view.label), f"Leads for {whose}",
+            pd.DataFrame(rows, columns=LEAD_COLUMNS),
+            f"Segments where every model misses {whose} by more than overall, found on "
+            f"the {part} part, for qualitative research: each sentence names the checks "
+            "a Lead didn't pass.")
+
+
+def _whose_of(target: str, label: str) -> str:
+    """What a view predicts, for a sentence: the Target, or one class of it, "priority =
+    High"."""
+    if not label:
+        return target
+    return f"{target} = {label}"
+
+
+def _in_units(value: float, target: str, yes_no: bool) -> str:
+    """A miss written in the Target's units, which explore knows only by the Target's name,
+    such as "41.2 in order_value's units", or for a yes/no Target as a chance."""
+    number = f"{value:.3g}"
+    if abs(value) >= 1000:
+        number = f"{value:,.0f}"
+    if yes_no:
+        return f"{number} in chance of a yes"
+    return f"{number} in {target}'s units"
+
+
+# --- Step 8: the Confirmation part ------------------------------------------------------------
+
+
+def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
+    """The chosen models scored once on the Confirmation part, the found and worst-looking
+    Segments scored there again, and, with three years or more, the Leads."""
+    profile = _profile_of(inputs.earlier, target)
+    rows, fits = _rows_and_fits_again_of(inputs, profile)
+    earlier = inputs.earlier["segments_and_leads"]
+    labels = [""]
+    if rows.target_type in CLASS_TYPES:
+        labels = list(rows.classes)
+    chosen = []
+    for label in labels:
+        best = _artifact_of(earlier, _id("table:best-models", target, label)).data
+        chosen += [str(name) for name in best["best_model"]]
+    chosen = list(dict.fromkeys(chosen))
+    persistence = profile["years_of_history"] >= YEARS_TO_TEST_PERSISTENCE
+    scored = chosen
+    if persistence:
+        scored = [fit.name for fit in fits.fits if fit.row not in NOT_COMPARED_ROWS]
+    scores = confirmation_scores_of(fits.fits, scored, rows, SEED)
+    result = _confirmation_scores_result(target, rows, scores, chosen, persistence)
+    grouping = _artifact_of(earlier, _id(SEGMENTS_PROFILE, target)).data["grouping"]
+    parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping),
+             _part_rows_of(inputs.study_folder, profile, rows, CONFIRMATION, grouping))
+    validation_scores = _artifact_of(inputs.earlier["models"],
+                                     _id("table:model-scores", target)).data
+    later_views = {view.label: view for view in _later_views_of(rows, scores)}
+    for view in _views_of(rows, fits, parts[0].positions):
+        best = _best_overall_of(validation_scores, view)
+        found, _ = _found_segments_of(parts[0], view, best, profile, grouping)
+        _add_result(result, _segments_again(earlier, profile, parts, found,
+                                            (view, later_views[view.label]), best, grouping))
+    return result
+
+
+def _later_views_of(rows: ModelRows, scores: ModelScores) -> list[_View]:
+    """`_views_of` on the Confirmation part, from the models scored there."""
+    actual = rows.values[scores.positions]
+    if rows.target_type not in CLASS_TYPES:
+        return [_View(label="", actual=actual, predicted=scores.predictions,
+                      yes_no=rows.target_type not in NUMBER_TYPES)]
+    return _class_views_of(rows, actual, scores.predictions)
+
+
+def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScores,
+                                chosen: list[str], every_model: bool) -> StepResult:
+    """The Confirmation part's scores as an Artifact, its calibration curves, and a primary
+    claim for each chosen model, which answers the Objective. `every_model` says every
+    compared model was scored, for the Leads' persistence."""
+    scores_id = _id("table:confirmation-scores", target)
+    caption = (f"The models chosen on the Validation part ({', '.join(chosen)}), scored "
+               f"together on the Confirmation part, opened once for {target} (this run has "
+               f"opened it {count_of(rows.confirmation_openings, 'time')} for it), with the "
+               f"baseline for their skill and 95% intervals resampling whole Units (seed "
+               f"{SEED}). "
+               f"{complete_rows_sentence(rows)}")
+    if every_model:
+        caption += (" Every compared model is scored here, since three years of history let "
+                    "the Confirmation part test whether each Lead's gap persisted.")
+    result = StepResult(artifacts=[_table_artifact(
+            scores_id, f"{target}'s chosen models on the "
+            "Confirmation part", scores.table, caption)])
+    for name, curve in scores.calibration.items():
+        result.artifacts.append(_table_artifact(
+                _id("table:confirmation-calibration", target, name),
+                f"Calibration of {name} on the Confirmation part",
+                curve, "Each band of predicted chances against the "
+                "share of yes in it, on the Confirmation part."))
+    for row in scores.table.to_dict("records"):
+        if row["model"] in chosen:
+            result.claims.append(_confirmation_claim(target, row, scores_id))
+    return result
+
+
+def _confirmation_claim(target: str, row: dict[str, object], scores_id: str) -> Claim:
+    """A chosen model's score on the Confirmation part, as a primary claim."""
+    measure = "median_error"
+    if "auc" in row and _json_number(row["auc"]) is not None:
+        measure = "auc"
+    whose = _whose_of(target, row["class"])
+    text = (f"On the Confirmation part, opened once, {row['model']} predicts {whose} with "
+            f"{measure.replace('_', ' ')} {row[measure]:.3g} (95% interval "
+            f"{row[f'{measure}_low']:.3g} to {row[f'{measure}_high']:.3g}) over "
+            f"{count_of(int(row['rows']), 'row')}, and skill against the baseline model "
+            f"{row['skill_against_baseline']:.3g} (0 is no better than the baseline, 1 is no "
+            "miss at all).")
+    return Claim(text=text, n=int(row["rows"]), primary=True, citations=[scores_id],
+                 target=target, estimate=_json_number(row[measure]),
+                 interval=_interval_of(row[f"{measure}_low"], row[f"{measure}_high"]))
+
+
+def _segments_again(earlier: StepResult, profile: dict[str, object],
+                    parts: tuple[_PartRows, _PartRows], found: list[Segment],
+                    views: tuple[_View, _View], best: str, grouping: list[str]) -> StepResult:
+    """The found Segments (the tree's and the scan's, ranked) and the worst-looking one,
+    re-formed on the Confirmation part and scored there with the best overall model; with
+    three years of history, the Leads, their persistence tested there."""
+    view, later = views
+    target = profile["target"]
+    tables = {name: _artifact_of(earlier, _id("table:segments", target, view.label, name)).data
+              for name in view.predicted}
+    best_table = tables[best]
+    picked = best_table[best_table["ranked"] & (best_table["kind"].isin(["tree", "scan"])
+                                                | best_table["worst_looking"])]
+    reformed = _reformed_segments_of(found, set(picked["segment"]), parts, grouping)
+    scored = segment_table_of(reformed, later.actual, later.predicted[best], parts[1].units,
+                              parts[1].periods, yes_no=view.yes_no, seed=SEED)
+    result = StepResult(artifacts=[_table_artifact(
+            _id("table:segments-confirmation", target, view.label),
+            f"The found Segments of {target}, scored again on the Confirmation part", scored,
+            f"The Segments the tree and the scan found and the worst-looking one, re-formed on "
+            f"the Confirmation part's rows and scored there with {best}, the best model "
+            "overall: a found Segment's gap tends to shrink on fresh rows. A Segment on a "
+            "measured Predictor's range, or by month, isn't re-formed.")])
+    if profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE:
+        return result
+    _add_result(result, _persisting_leads(found, tables, parts, views, best, profile, grouping))
+    return result
+
+
+def _persisting_leads(found: list[Segment], tables: dict[str, pd.DataFrame],
+                      parts: tuple[_PartRows, _PartRows], views: tuple[_View, _View],
+                      best: str, profile: dict[str, object],
+                      grouping: list[str]) -> StepResult:
+    """The Leads among the Segments that can be re-formed on the Confirmation part, the
+    latest year, where their persistence is tested."""
+    view, later = views
+    every_name = {segment.name for segment in found}
+    reformable = _reformed_segments_of(found, every_name, parts, grouping)
+    names = {segment.name for segment in reformable} | {"overall"}
+    kept = [segment for segment in found if segment.name in names]
+    shown = {model: table[table["segment"].isin(names)] for model, table in tables.items()}
+    later_tables = {model: segment_table_of(reformable, later.actual, predicted,
+                                            parts[1].units, parts[1].periods,
+                                            yes_no=view.yes_no, seed=SEED)
+                    for model, predicted in later.predicted.items() if model in tables}
+    leads = leads_of(kept, shown, parts[0].table, view.actual, view.predicted[best],
+                     parts[0].units, profile["predictors"],
+                     years_of_history=profile["years_of_history"], later_tables=later_tables,
+                     seed=SEED)
+    return StepResult(artifacts=[_leads_artifact(profile["target"], view, leads,
+                                                 "Validation, and tested on the Confirmation")])
+
+
+def _reformed_segments_of(found: list[Segment], names: set[str],
+                          parts: tuple[_PartRows, _PartRows],
+                          grouping: list[str]) -> list[Segment]:
+    """Each Segment of `found` named in `names` that can be re-formed on the Confirmation
+    part's rows, as a Segment of those rows by the same name: a naive Segment of a Grouping
+    column's value, and a tree's or scan's Segment of category columns, by the same values.
+    A Segment by month, on a measured Predictor's range, or a cluster can't be."""
+    earlier, later = parts
+    naive = {segment.name: segment for segment in naive_segments_of(later.table, grouping,
+                                                                     None)}
+    reformed = []
+    seen = set()
+    for segment in found:
+        if segment.name not in names or segment.name in seen:
+            continue
+        seen.add(segment.name)
+        if segment.kind == "naive" and segment.name in naive:
+            reformed.append(naive[segment.name])
+        elif segment.kind in ("tree", "scan") and _is_of_categories(earlier.table,
+                                                                    segment.columns):
+            reformed.append(dataclasses.replace(segment, rows=_same_values_rows(
+                earlier.table, later.table, segment)))
+    return reformed
+
+
+def _is_of_categories(table: pd.DataFrame, columns: list[str]) -> bool:
+    """Whether every one of `columns` is a category in `table`."""
+    return all(isinstance(table[name].dtype, pd.CategoricalDtype) for name in columns)
+
+
+def _same_values_rows(earlier: pd.DataFrame, later: pd.DataFrame,
+                      segment: Segment) -> np.ndarray:
+    """The rows of `later` whose values of the Segment's columns are those of some row of
+    the Segment in `earlier`."""
+    kept = set(_value_keys_of(earlier.iloc[segment.rows], segment.columns))
+    return np.flatnonzero(_value_keys_of(later, segment.columns).isin(kept).to_numpy())
+
+
+def _value_keys_of(table: pd.DataFrame, columns: list[str]) -> pd.Series:
+    """Each row's values of `columns`, written as one text, a missing value as "nan"."""
+    return table[columns].astype(str).agg(" | ".join, axis=1)

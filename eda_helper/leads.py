@@ -43,7 +43,7 @@ from sklearn.model_selection import GroupKFold
 from . import wording
 from .cache import exact_quantiles
 from .refusals import refuse
-from .segments import Segment
+from .segments import Segment, p90_miss_of
 
 # A model's gap in a Segment is measurable when the Segment is ranked, misses more than
 # overall, and the p-value for its share of large misses (misses beyond the overall 90th
@@ -116,7 +116,7 @@ def leads_of(segments_found: list[Segment], tables: dict[str, pd.DataFrame],
     by_name = {}
     for segment in segments_found:
         by_name.setdefault(segment.name, segment)
-    overall_p90 = _p90_miss_of(actual - predicted)
+    overall_p90 = p90_miss_of(actual - predicted)
     missing = {column: validation[column].isna().to_numpy() for column in predictors}
     repeated = _repeated_rows_of(validation, predictors, actual)
     found = []
@@ -143,7 +143,7 @@ def leads_of(segments_found: list[Segment], tables: dict[str, pd.DataFrame],
         if problems:
             not_passed.append("data_checks")
         found.append(Lead(segment=name,
-                          error_here=_p90_miss_of(misses),
+                          error_here=p90_miss_of(misses),
                           error_overall=overall_p90, gap_closed_by_columns=closed,
                           not_passed=not_passed, data_problems=problems))
     return found
@@ -240,8 +240,8 @@ def _gap_closed_by_columns(design: pd.DataFrame, misses: np.ndarray, units: np.n
         trees.fit(features[fitted_on], misses[fitted_on])
         by_columns[scored_on] = trees.predict(features[scored_on])
         by_median[scored_on] = exact_quantiles(misses[fitted_on], [0.5])[0]
-    p90_after_median = _p90_miss_of(misses - by_median)
-    p90_after_columns = _p90_miss_of(misses - by_columns)
+    p90_after_median = p90_miss_of(misses - by_median)
+    p90_after_columns = p90_miss_of(misses - by_columns)
     gap_left = p90_after_median - overall_p90
     if gap_left <= 0:
         return 0.0
@@ -283,11 +283,6 @@ def _category_codes_of(values: pd.Series) -> np.ndarray:
         rank[np.argsort(-counts, kind="stable")] = np.arange(len(found))
         codes = np.where(codes >= 0, np.minimum(rank[codes], CATEGORY_VALUES), -1)
     return np.where(codes >= 0, codes, np.nan)
-
-
-def _p90_miss_of(misses: np.ndarray) -> float:
-    """The 90th percentile of how far each miss lies from 0."""
-    return exact_quantiles(np.abs(misses), [0.9])[0]
 
 
 def _repeated_rows_of(validation: pd.DataFrame, predictors: list[str],

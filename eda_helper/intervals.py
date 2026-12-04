@@ -151,6 +151,20 @@ def unit_resampled_interval(values: np.ndarray, units: np.ndarray,
     return _percentile_interval(replicates)
 
 
+def estimate_with_unit_interval_of(values: np.ndarray, units: np.ndarray,
+                                   statistic: Callable[[np.ndarray], float],
+                                   seed: int) -> tuple[float, float, float]:
+    """`statistic` over `values`, as its estimate and its 95% interval resampling whole Units
+    (`unit_resampled_interval`, seeded by `seed`); with one Unit, which can't be resampled,
+    the estimate alone, `(estimate, nan, nan)`. The one function for a statistic with its
+    Unit-resampled interval."""
+    estimate = statistic(values)
+    if len(np.unique(units)) < 2:
+        return estimate, math.nan, math.nan
+    low, high = unit_resampled_interval(values, units, statistic, seed)
+    return estimate, low, high
+
+
 def _runs_of_rows(starts: np.ndarray, sizes: np.ndarray) -> np.ndarray:
     """The positions `starts[0]` to `starts[0] + sizes[0] - 1`, then the same for each run
     after it, end to end: `starts` [5, 0] and `sizes` [2, 3] give [5, 6, 0, 1, 2]."""

@@ -89,7 +89,7 @@ from statsmodels.robust.scale import mad
 from .cache import exact_quantiles, stated_sample
 from .clean_dataset import PART_COLUMN, PARTS
 from .column_types import MANY_LEVELS
-from .intervals import unit_resampled_interval
+from .intervals import estimate_with_unit_interval_of
 from .records import LineageEntry, Proposal, Sample
 from .refusals import Refused, refuse
 from .segments import error_measures_of
@@ -1490,8 +1490,8 @@ def _measures_of(fit: FittedModel, rows: ModelRows, actual: np.ndarray, predicte
     if is_number:
         measures["share_at_or_below"] = (math.nan, math.nan, math.nan)
     if fit.row in ("quantile_median", "quantile_p90"):
-        measures["share_at_or_below"] = _with_interval(
-            np.column_stack([actual, predicted]), units, seed, _share_at_or_below)
+        measures["share_at_or_below"] = estimate_with_unit_interval_of(
+            np.column_stack([actual, predicted]), units, _share_at_or_below, seed)
     flat = {}
     for name, (estimate, low, high) in measures.items():
         flat |= {name: estimate, f"{name}_low": low, f"{name}_high": high}
@@ -1509,19 +1509,8 @@ def skill_against_baseline_of(actual: np.ndarray, predicted: np.ndarray, baselin
     statistic = _absolute_skill_of
     if chances:
         statistic = _brier_skill_of
-    return _with_interval(np.column_stack([actual, predicted, baseline]), units, seed,
-                          statistic)
-
-
-def _with_interval(values: np.ndarray, units: np.ndarray, seed: int,
-                   statistic: Callable[[np.ndarray], float]) -> tuple[float, float, float]:
-    """A statistic's estimate and its interval resampling whole Units; with one Unit, the
-    estimate alone."""
-    estimate = statistic(values)
-    if len(np.unique(units)) < 2:
-        return estimate, math.nan, math.nan
-    low, high = unit_resampled_interval(values, units, statistic, seed)
-    return estimate, low, high
+    return estimate_with_unit_interval_of(np.column_stack([actual, predicted, baseline]),
+                                          units, statistic, seed)
 
 
 def _absolute_skill_of(values: np.ndarray) -> float:

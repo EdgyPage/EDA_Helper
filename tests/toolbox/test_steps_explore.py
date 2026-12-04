@@ -1,0 +1,545 @@
+"""explore's steps, `eda_helper/steps_explore.py` (build ticket 41), run through the runner
+(ticket 37) as a person runs them: `go`, then `accept_all` or `decide`, then `go` again, until
+the Report is written.
+
+Most tests read one explore run of the example Study (`eh.example_study`), prepared to its
+Clean dataset and then explored with three Targets (a number, a yes/no and an ordered
+category), made once for the file. explore's Report is ticket 45's, so each run here writes a
+stub Report in its place, which keeps every step's result for the tests to read. The suite's
+bootstraps draw `RESAMPLES` resamples here rather than 2,000, so the file runs in minutes; the
+steps are the real ones. One test explores three years of small synthetic orders, where a
+Lead's persistence can be tested on the Confirmation part.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import io
+import json
+import shutil
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import eda_helper as eh
+from eda_helper import associations, intervals, run_file, steps_explore, workflows, wording
+from eda_helper.records import StepInputs, StepResult
+from eda_helper.refusals import Refused
+from eda_helper.run import Run
+
+# The bootstraps' resamples in this file: enough for an interval, few enough to run fast.
+RESAMPLES = 20
+STUB_REPORT = "<!DOCTYPE html><title>explore's stub Report</title>"
+TARGETS = {
+    "order_value": ["site", "channel", "priority", "items", "distance_km", "travel_minutes",
+                    "fuel_cost", "order_date_day_of_week"],
+    "late": ["site", "channel", "priority", "items", "distance_km_log"],
+    "priority": ["site", "channel", "items"],
+}
+HYPOTHESIS = {"target": "order_value", "predictors": ["priority"],
+              "claim": "Orders of higher priority are worth more.", "notes": ""}
+SUITE_ADD = ["western_electric_2", "two_way_anova:site:channel", "one_proportion:late:0.1",
+             "control_chart:distance_km", "naive_bayes"]
+# Each stop of the explore run, in order: the Run plan, then the pruning Proposals.
+STOPS = ["Step 1 of 8: Propose the Run plan", "Step 5 of 8: Measure how much the Predictors"]
+
+
+@contextlib.contextmanager
+def fewer_resamples() -> Iterator[None]:
+    """The suite's bootstraps at RESAMPLES resamples, for as long as the block runs."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(intervals, "RESAMPLES", RESAMPLES)
+        patch.setattr(associations, "RESAMPLES", RESAMPLES)
+        yield
+
+
+@contextlib.contextmanager
+def stub_report_in_place(results: list[dict[str, StepResult]]) -> Iterator[None]:
+    """The prepare and explore Workflows with a stub Report, which keeps the results it is
+    given in `results`, for as long as the block runs."""
+
+    def stub_report(inputs: StepInputs) -> str:
+        results.append(inputs.earlier)
+        return STUB_REPORT
+
+    with pytest.MonkeyPatch.context() as patch:
+        for name, workflow in (("prepare", workflows.PREPARE), ("explore", workflows.EXPLORE)):
+            patch.setitem(workflows.WORKFLOWS, name,
+                          dataclasses.replace(workflow, report=stub_report))
+        yield
+
+
+def printed_by(call: Callable[[], None]) -> str:
+    """What `call` prints."""
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        call()
+    return printed.getvalue()
+
+
+def edit_run_file(run_folder: Path, change: Callable[[dict[str, object]], None]) -> None:
+    """Change the run's Run file by hand, as a text editor would."""
+    content = run_file.read_run_file(run_folder / "run.json")
+    change(content)
+    run_file.write_run_file(content, run_folder / "run.json")
+
+
+def read_content(run_folder: Path) -> dict[str, object]:
+    """The run's Run file."""
+    return run_file.read_run_file(run_folder / "run.json")
+
+
+def go_to_the_end(run: Run, decide: Callable[[Run], None] | None = None) -> list[str]:
+    """Call `go`, and after each stop `accept_all` (and `decide`, where given), until the run
+    is done; return what each `go` printed."""
+    printed = []
+    for _ in range(8):
+        printed.append(printed_by(run.go))
+        if "The run is done" in printed[-1]:
+            return printed
+        printed_by(run.accept_all)
+        if decide is not None:
+            printed_by(lambda: decide(run))
+    raise AssertionError("The run never finished:\n" + "\n".join(printed))
+
+
+def decide_warned(run: Run) -> None:
+    """Accept, with a reason, each open Proposal that warns (accept_all leaves those)."""
+    content = read_content(run._folder)
+    for proposal in content["proposals"]:
+        if proposal["warn"] and proposal["id"] not in content["decisions"]:
+            run.decide(proposal["id"], "accept", reason="Checked; the numbers are as expected.")
+
+
+def prepared_study(folder: Path, raw: dict[str, pd.DataFrame] | None = None,
+                   date_column: str = "order_date") -> Path:
+    """A Study in `folder` whose prepare run has written its Clean dataset: the example
+    Study's, or one from the Raw data `raw` names, by file name. Return its folder."""
+    if raw is None:
+        study = eh.example_study(folder)
+        sources = ["orders.zip"]
+    else:
+        study = eh.new_study(folder)
+        for name, table in raw.items():
+            table.to_csv(folder / "raw" / name, index=False)
+        sources = list(raw)
+    printed_by(lambda: study.new_run("prepare", "first-look"))
+
+    def name_the_data(content: dict[str, object]) -> None:
+        content["inputs"]["raw_data_sources"] = sources
+        content["split"]["date_column"] = date_column
+
+    run_folder = folder / "run-prepare-first-look-1"
+    edit_run_file(run_folder, name_the_data)
+    run = _opened_run(folder, "first-look")
+
+    def decide_dates(run: Run) -> None:
+        content = read_content(run._folder)
+        if "type:billing_date" in [p["id"] for p in content["proposals"]] and (
+                "type:billing_date" not in content["decisions"]):
+            run.decide("type:billing_date", {"type": "date", "format": "%d/%m/%Y"},
+                       reason="Billing is on the first of each month.")
+        decide_warned(run)
+
+    with stub_report_in_place([]):
+        go_to_the_end(run, decide_dates)
+    return folder
+
+
+def _opened_run(folder: Path, slug: str) -> Run:
+    """The run `slug` of the Study in `folder`, opened quietly."""
+    opened = []
+    printed_by(lambda: opened.append(eh.open_study(folder).open_run(slug)))
+    return opened[0]
+
+
+def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = "explore",
+                    hypotheses: list[dict[str, object]] | None = None,
+                    grouping: list[str] | None = None,
+                    suite_add: list[str] | None = None) -> Run:
+    """A new explore run of the Study in `folder`, reading its Clean dataset, with `targets`
+    and their Predictors."""
+    printed_by(lambda: _study(folder).new_run("explore", slug))
+    (run_folder,) = folder.glob(f"run-explore-{slug}-*")
+    (clean_folder,) = folder.glob("clean-*")
+
+    def write_objective(content: dict[str, object]) -> None:
+        content["objective"]["question"] = ("What goes with each Target, and where do models "
+                                            "miss?")
+        content["objective"]["targets"] = [
+            {"target": target, "predictors": predictors, "notes": ""}
+            for target, predictors in targets.items()]
+        content["objective"]["hypotheses"] = hypotheses or []
+        content["inputs"]["clean_datasets"] = [clean_folder.name]
+        content["columns"]["grouping_columns"] = grouping or []
+        content["suite"]["add"] = suite_add or []
+
+    edit_run_file(run_folder, write_objective)
+    return _opened_run(folder, slug)
+
+
+def _study(folder: Path) -> eh.study.Study:
+    """The Study in `folder`, opened quietly."""
+    opened = []
+    printed_by(lambda: opened.append(eh.open_study(folder)))
+    return opened[0]
+
+
+@dataclasses.dataclass
+class Explored:
+    """The example Study's explore run, run to its end: the Study's and run's folders, what
+    each `go` printed, what the packet held at each stop, and every step's result."""
+
+    study_folder: Path
+    run_folder: Path
+    printed: list[str]
+    packet_at_stops: list[list[str]]
+    results: dict[str, StepResult]
+
+
+def packet_files(run_folder: Path) -> list[str]:
+    """Every file of the run's Data packet, by its path in the packet."""
+    packet = run_folder / "packet"
+    if not packet.is_dir():
+        return []
+    return sorted(path.relative_to(packet).as_posix() for path in packet.rglob("*.*"))
+
+
+@pytest.fixture(scope="module")
+def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
+    folder = prepared_study(tmp_path_factory.mktemp("example") / "study")
+    run = new_explore_run(folder, TARGETS, slug="first-look-explore", hypotheses=[HYPOTHESIS],
+                          grouping=["site"], suite_add=SUITE_ADD)
+    results: list[dict[str, StepResult]] = []
+    printed = []
+    packet_at_stops = []
+    with stub_report_in_place(results), fewer_resamples():
+        for _ in range(8):
+            printed.append(printed_by(run.go))
+            packet_at_stops.append(packet_files(run._folder))
+            if "The run is done" in printed[-1]:
+                break
+            printed_by(run.accept_all)
+            printed_by(lambda: decide_warned(run))
+    return Explored(study_folder=folder, run_folder=run._folder, printed=printed,
+                    packet_at_stops=packet_at_stops, results=results[-1])
+
+
+# --- The Run plan gates the suite, and the pruning waits on its Decision ----------------------
+
+
+def test_go_stops_at_the_run_plan_then_at_pruning_then_runs_to_the_end(
+        explored: Explored) -> None:
+    assert len(explored.printed) == 3
+    for printed, stop in zip(explored.printed, STOPS, strict=False):
+        assert stop in printed
+        assert "the run waits here for your Decision" in printed
+    assert "Step 2 of 8" not in explored.printed[0]
+    assert "Step 6 of 8" not in explored.printed[1]
+    assert "The run is done" in explored.printed[2]
+    assert (explored.run_folder / "report.html").read_text(encoding="utf-8") == STUB_REPORT
+
+
+def test_nothing_of_the_suite_runs_before_the_run_plan_s_decision(explored: Explored) -> None:
+    first_stop = explored.packet_at_stops[0]
+    assert "table/run-plan.csv" in first_stop
+    assert all(path.startswith("table/run-plan") for path in first_stop), first_stop
+
+
+def test_the_models_wait_for_the_pruning_decision(explored: Explored) -> None:
+    second_stop = explored.packet_at_stops[1]
+    assert any(path.startswith("table/collinearity-order_value") for path in second_stop)
+    assert not any(path.startswith("table/model-scores") for path in second_stop)
+    proposals = [p for p in read_content(explored.run_folder)["proposals"]
+                 if p["step"] == "collinearity_and_pruning"]
+    pruning = [p for p in proposals if p["id"].startswith("prune:order_value:")]
+    assert len(pruning) == 1
+    assert set(pruning[0]["columns"]) == {"distance_km", "travel_minutes", "fuel_cost"}
+
+
+def test_the_pruned_models_leave_out_what_the_accepted_pruning_drops(
+        explored: Explored) -> None:
+    proposal = [p for p in read_content(explored.run_folder)["proposals"]
+                if p["id"].startswith("prune:order_value:")][0]
+    sets = artifact(explored, "profile:models-order_value").data["predictor_sets"]
+    assert sets["full"] == TARGETS["order_value"]
+    assert sets["pruned"] == [name for name in TARGETS["order_value"]
+                              if name not in proposal["change"]["drop"]]
+    scores = artifact(explored, "table:model-scores-order_value").data
+    assert {"ols (full)", "ols (pruned)"} <= set(scores["model"])
+    dropped = [entry for entry in explored.results["models"].lineage_entries
+               if entry.decision_id == proposal["id"]]
+    assert {entry.column for entry in dropped} == set(proposal["columns"])
+    assert all(entry.accepted_in_bulk for entry in dropped)
+
+
+# --- Every Target x Predictor pair, and the declared hypothesis ------------------------------
+
+
+def test_every_target_and_predictor_pair_is_in_the_test_ledger(explored: Explored) -> None:
+    ledger = explored.results["predictors_against_targets"].ledger_entries
+    for target, predictors in TARGETS.items():
+        for predictor in predictors:
+            assert any(entry.target == target and entry.columns == [predictor]
+                       for entry in ledger), (target, predictor)
+
+
+def test_a_declared_hypothesis_is_primary_with_holm_and_the_rest_exploratory(
+        explored: Explored) -> None:
+    result = explored.results["predictors_against_targets"]
+    declared = [entry for entry in result.ledger_entries if entry.family == "declared"]
+    assert declared
+    assert {entry.columns[0] for entry in declared} == {"priority"}
+    assert all(entry.target == "order_value" for entry in declared)
+    assert [entry for entry in declared if entry.adjusted_p_value is not None]
+    primary = [claim for claim in result.claims if claim.primary]
+    assert len(primary) == 1
+    assert HYPOTHESIS["claim"] in primary[0].text
+    assert "table:tests-ranked-order_value-declared" in artifact_ids(explored)
+
+
+def test_the_named_tests_run_where_the_run_file_names_them(explored: Explored) -> None:
+    ledger = explored.results["predictors_against_targets"].ledger_entries
+    methods = {(entry.method, entry.target) for entry in ledger}
+    assert ("one_proportion", "late") in methods
+    assert ("two_way_anova", "order_value") in methods
+    assert ("two_way_anova", "late") not in methods, "a yes/no Target takes no two-way ANOVA"
+
+
+def test_the_association_matrix_measures_each_target_with_its_predictors(
+        explored: Explored) -> None:
+    matrix = artifact(explored, "table:associations-order_value").data
+    assert {"order_value", *TARGETS["order_value"]} == set(matrix["first"]) | set(
+        matrix["second"])
+
+
+# --- Distributions and control charts ---------------------------------------------------------
+
+
+def test_each_measure_is_fitted_before_and_after_its_transform_on_one_sample(
+        explored: Explored) -> None:
+    ids = artifact_ids(explored)
+    assert "table:fits-late-distance_km_log" in ids
+    assert "table:fits-late-distance_km" in ids, "the column its transform was made from"
+    samples = explored.results["distributions"].samples
+    assert samples
+    assert all(sample.seed == steps_explore.SEED for sample in samples)
+
+
+def test_box_plots_per_level_and_quantiles_are_shown(explored: Explored) -> None:
+    boxes = artifact(explored, "table:box-order_value-site").data
+    assert set(boxes["level"]) == {"north", "south", "east", "west", "central", "harbour"}
+    assert {"n", "minimum", "lower quartile", "median", "upper quartile", "maximum"} <= set(
+        boxes.columns)
+    quantiles = artifact(explored, "table:quantiles-order_value").data
+    assert "order_value" in set(quantiles["column"])
+
+
+def test_each_target_with_a_date_gets_a_weekly_control_chart(explored: Explored) -> None:
+    chart = artifact(explored, "table:control-chart-order_value").data
+    # Two years of weeks, less the Confirmation part's.
+    assert 60 <= len(chart) <= 106
+    assert steps_explore.CHART_EACH_WEEK_AS == steps_explore.WEEK_MEANS
+    assert "western_electric_2" in chart.columns
+    assert "table:control-chart-order_value-distance_km" in artifact_ids(explored), (
+        "named in suite.add")
+
+
+# --- Models, Segments, Leads and the Confirmation part ----------------------------------------
+
+
+def test_the_models_are_scored_on_the_validation_part_with_their_checks(
+        explored: Explored) -> None:
+    scores = artifact(explored, "table:model-scores-late").data
+    assert "naive_bayes (full)" in set(scores["model"]), "named in suite.add"
+    assert "table:model-checks-order_value" in artifact_ids(explored)
+    best = artifact(explored, "table:best-models-order_value").data
+    assert not best["best_model"].str.startswith("quantile_p90").any(), (
+        "the 90th-percentile model misses the middle on purpose, so it isn't compared")
+    assert not [name for name in artifact_ids(explored)
+                if name.startswith("table:segments-order_value-quantile_p90")]
+    samples = explored.results["models"].samples
+    assert samples
+
+
+def test_a_target_of_several_classes_gets_a_best_model_for_each_class(
+        explored: Explored) -> None:
+    ids = artifact_ids(explored)
+    for level in ("Low", "Medium", "High"):
+        assert f"table:best-models-priority-{level}" in ids
+
+
+def test_the_planted_lead_at_harbour_appears(explored: Explored) -> None:
+    leads = artifact(explored, "table:leads-order_value").data
+    assert any("harbour" in segment for segment in leads["segment"])
+    harbour = leads[leads["segment"].str.contains("harbour")].iloc[0]
+    assert "for qualitative research, not a finding" in harbour["sentence"]
+    assert "persistence_not_testable" in harbour["not_passed"]
+
+
+def test_the_confirmation_part_is_opened_once_per_target(explored: Explored) -> None:
+    record = json.loads((explored.run_folder / "run-record.json").read_text(encoding="utf-8"))
+    pieces = [opening["piece"] for opening in record["confirmation_openings"]]
+    assert sorted(pieces) == sorted(TARGETS)
+    scores = artifact(explored, "table:confirmation-scores-order_value")
+    assert "opened once" in scores.caption
+    assert set(scores.data["model"]) >= {"baseline (full)"}
+    primary = [claim for claim in explored.results["confirmation"].claims if claim.primary]
+    assert primary
+
+
+def test_found_segments_are_scored_again_on_the_confirmation_part(explored: Explored) -> None:
+    table = artifact(explored, "table:segments-confirmation-order_value").data
+    assert "overall" in set(table["segment"])
+    assert len(table) >= 2
+
+
+# --- Resuming, refusals, wording and memory ---------------------------------------------------
+
+
+def test_a_stop_inside_a_step_resumes_at_the_target_it_stopped_on(explored: Explored,
+                                                                   tmp_path: Path) -> None:
+    folder = tmp_path / "study"
+    shutil.copytree(explored.study_folder, folder)
+    run = _opened_run(folder, "first-look-explore")
+    # The suite's notes change, so every step that reads the suite runs again.
+    edit_run_file(run._folder, lambda content: content["suite"].update(notes="again"))
+    real_distributions_of = steps_explore._distributions_of
+
+    def stops_at_late(inputs: StepInputs, target: str) -> StepResult:
+        if target == "late":
+            raise RuntimeError("stopped while showing late's distributions")
+        return real_distributions_of(inputs, target)
+
+    with stub_report_in_place([]), fewer_resamples(), pytest.MonkeyPatch.context() as patch:
+        patch.setattr(steps_explore, "_distributions_of", stops_at_late)
+        with pytest.raises(RuntimeError, match="stopped while showing"):
+            printed_by(run.go)
+        patch.setattr(steps_explore, "_distributions_of", real_distributions_of)
+        patch.setattr(steps_explore, "grid_of", stop_here)
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), pytest.raises(RuntimeError, match="stop"):
+            run.go()
+    text = printed.getvalue()
+    step_three = text[text.index("Step 3 of 8"):text.index("Step 4 of 8")]
+    assert "order_value: done before, kept from its Checkpoint." in step_three
+    assert "late: done in" in step_three
+
+
+def stop_here(*args: object, **kwargs: object) -> StepResult:
+    """A step's call that stops the run where it is."""
+    raise RuntimeError("stop")
+
+
+def test_a_name_the_suite_lacks_is_refused_with_the_names_it_takes(explored: Explored,
+                                                                  tmp_path: Path) -> None:
+    folder = tmp_path / "study"
+    shutil.copytree(explored.study_folder, folder)
+    run = new_explore_run(folder, {"order_value": ["site", "items"]}, slug="misnamed",
+                          suite_add=["western_electric_9"])
+    with stub_report_in_place([]), fewer_resamples():
+        printed_by(run.go)
+        printed_by(run.accept_all)
+        with pytest.raises(Refused, match="western_electric_9") as refused:
+            printed_by(run.go)
+    assert "western_electric_2" in str(refused.value)
+
+
+def test_a_date_offered_as_a_predictor_is_refused_with_the_columns_made_from_it(
+        explored: Explored, tmp_path: Path) -> None:
+    folder = tmp_path / "study"
+    shutil.copytree(explored.study_folder, folder)
+    run = new_explore_run(folder, {"order_value": ["site", "order_date"]}, slug="dated")
+    with stub_report_in_place([]), fewer_resamples():
+        printed_by(run.go)
+        printed_by(run.accept_all)
+        with pytest.raises(Refused, match="order_date_day_of_week"):
+            printed_by(run.go)
+
+
+def test_every_proposal_claim_and_print_passes_the_banned_wording_check(
+        explored: Explored) -> None:
+    texts = list(explored.printed)
+    proposals = read_content(explored.run_folder)["proposals"]
+    texts += [proposal["evidence"] for proposal in proposals]
+    for result in explored.results.values():
+        texts += [claim.text for claim in result.claims]
+        texts += [entry.note for entry in result.ledger_entries]
+        texts += [item.caption for item in result.artifacts]
+    leads = artifact(explored, "table:leads-order_value").data
+    texts += list(leads["sentence"])
+    for text in texts:
+        found = wording.banned_phrases_in(text, is_effects=False, inside_conditional=False)
+        assert found == [], text
+
+
+def test_each_piece_stays_within_the_memory_budget(explored: Explored) -> None:
+    record = json.loads((explored.run_folder / "run-record.json").read_text(encoding="utf-8"))
+    peaks = {(time["step"], time["piece"]): time["memory_peak_mib"]
+             for time in record["step_times"]}
+    assert peaks
+    # 50,183 rows: far inside the work computer's 1 GB, with room for ten times the rows.
+    assert max(peaks.values()) < 150, peaks
+
+
+# --- Three years: a Lead's persistence is tested on the Confirmation part ---------------------
+
+
+def test_with_three_years_a_lead_s_persistence_is_tested_on_the_confirmation_part(
+        tmp_path: Path) -> None:
+    folder = prepared_study(tmp_path / "study", {"orders.csv": three_years_of_orders()})
+    run = new_explore_run(folder, {"order_value": ["site", "items", "distance_km"]},
+                          grouping=["site"])
+    results: list[dict[str, StepResult]] = []
+    with stub_report_in_place(results), fewer_resamples():
+        go_to_the_end(run, decide_warned)
+    leads = [item for item in results[-1]["confirmation"].artifacts
+             if item.id == "table:leads-order_value"]
+    assert len(leads) == 1, "made where the Confirmation part can test persistence"
+    harbour = leads[0].data[leads[0].data["segment"].str.contains("harbour")]
+    assert len(harbour) >= 1
+    assert "persistence_not_testable" not in harbour.iloc[0]["not_passed"]
+    assert not [item for item in results[-1]["segments_and_leads"].artifacts
+                if item.id.startswith("table:leads-")]
+
+
+def three_years_of_orders(rows: int = 9_000, seed: int = 3) -> pd.DataFrame:
+    """Small synthetic orders over three years at five sites, each order its own Unit, with
+    harbour's order values missed far more widely than anywhere else, every year, by
+    something no column measures."""
+    rng = np.random.default_rng(seed)
+    sites = rng.choice(["north", "south", "east", "west", "harbour"], rows)
+    # Every day of 2023 to 2025 can be drawn, the first and the last are: three whole years.
+    day_numbers = rng.integers(0, 1096, rows)
+    day_numbers[:2] = [0, 1095]
+    days = pd.Timestamp("2023-01-01") + pd.to_timedelta(day_numbers, "D")
+    items = rng.integers(1, 10, rows)
+    distance = rng.gamma(4.0, 5.0, rows)
+    noise = rng.normal(0, 5, rows)
+    noise[sites == "harbour"] *= 8
+    value = 20 + 6 * items + 0.8 * distance + noise
+    return pd.DataFrame({
+        "order_id": [f"o{number}" for number in range(rows)],
+        "order_date": days.strftime("%Y-%m-%d"), "site": sites,
+        "items": items.astype(str), "distance_km": np.round(distance, 2).astype(str),
+        "order_value": np.round(value, 2).astype(str)})
+
+
+# --- Helpers ----------------------------------------------------------------------------------
+
+
+def artifact_ids(explored: Explored) -> set[str]:
+    """Every Artifact id the run's steps made."""
+    return {item.id for result in explored.results.values() for item in result.artifacts}
+
+
+def artifact(explored: Explored, artifact_id: str) -> object:
+    """The Artifact `artifact_id` some step of the run made."""
+    found = [item for result in explored.results.values() for item in result.artifacts
+             if item.id == artifact_id]
+    assert len(found) == 1, (artifact_id, len(found))
+    return found[0]
