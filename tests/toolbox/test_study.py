@@ -108,7 +108,8 @@ def test_a_new_run_gets_its_folder_and_a_starting_run_file(tmp_path: Path) -> No
     run = study.new_run("explore", "first-look")
     assert isinstance(run, Run)
     run_folder = tmp_path / "run-explore-first-look-1"
-    assert [path.name for path in run_folder.iterdir()] == ["run.json"]
+    assert sorted(path.name for path in run_folder.iterdir()) == [
+        "run-explore-first-look-1.ipynb", "run.json"]
     assert run_file.read_run_file(run_folder / "run.json") == run_file.starting_run_file(
         "explore")
 

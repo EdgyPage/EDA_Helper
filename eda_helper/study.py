@@ -28,6 +28,7 @@ from pathlib import Path
 from . import page
 from .checkpoints import fingerprint_of, progress_text
 from .lineage import script_hash_of
+from .notebooks import notebook_text
 from .refusals import Refused, refuse
 from .run import Run
 from .run_file import (HISTORY_FOLDER, INPUT_KEYS, read_run_file, starting_run_file,
@@ -99,7 +100,9 @@ class Study:
         version ("2025-review" is a name, "review-2025" isn't). The run gets its own folder
         in the Study, such as `run-explore-first-look-1`, with a starting Run file,
         `run.json`, where you write the run's Objective (its question, its Targets and the
-        Predictors offered for each) and which data it reads.
+        Predictors offered for each) and which data it reads; and its Workflow notebook,
+        such as `run-explore-first-look-1.ipynb`, the Jupyter notebook you run it from,
+        whose steps say what to write in the Run file and which cell to run next.
 
         Each call starts a new run: a second `new_run("explore", "first-look")` makes
         `run-explore-first-look-2` and leaves the first as it was. To come back to a run you
@@ -119,11 +122,16 @@ class Study:
         run_folder = self._folder / folder_name
         run_folder.mkdir()
         write_run_file(starting_run_file(workflow), run_folder / RUN_FILE)
+        notebook_path = run_folder / f"{folder_name}.ipynb"
+        study_name = self._folder.resolve().name
+        notebook_path.write_text(notebook_text(workflow, folder_name, study_name),
+                                 encoding="utf-8", newline="\n")
         write_overview(self._folder)
         print(f"Started the run {folder_name}. Write its Objective, and the data it reads, in "
               f"its Run file, {run_folder / RUN_FILE}: in the Dashboard (open "
-              f"{self._folder / DASHBOARD} in a browser) or in a text editor. Then call "
-              "run.go().")
+              f"{self._folder / DASHBOARD} in a browser) or in a text editor. Then run it "
+              f"from its Workflow notebook, {notebook_path}: open it in Jupyter and follow "
+              "its steps.")
         return _run_in(run_folder)
 
     def open_run(self, name: str) -> Run:
