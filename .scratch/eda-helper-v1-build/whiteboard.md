@@ -170,5 +170,9 @@ by the user unless it says so.
   sources the research named. Cramér's V takes its interval from its own fast bootstrap, not
   `intervals.bootstrap_interval`. Nine more guide entries are "Source checked: no", for ticket 53.
 - **A percentile helper in `intervals.py`** (build 13) could become a recurring-task row (R5).
+- **Units' edge tolerance and warning share are constants** (build 17, `ee96cba`): 1 hour of
+  tolerance on an edge's times and a 1% share that triggers a warning, from research v1-22. The
+  Run file has no setting for either; making them settings means changing `run_file.py`. Keep
+  them as constants?
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

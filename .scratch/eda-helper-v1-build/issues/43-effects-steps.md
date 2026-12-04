@@ -41,3 +41,7 @@ v1-19 Q60 (the run's record keeps a copy of the graph it read); v1-25 Q78.
   side by side; the search stops at its time limit and says how deep it got.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. Claim wording is what a user
   sees: the beginner reader reads it.
+
+## Comments
+
+- **From build 17 (Units across Nodes, `ee96cba`):** `units.py` takes one events table per Node (`NodeEvents`). Where a Node has several datasets, join them before calling it, or extend `NodeEvents`. The step returns change records; the runner turns them into Lineage entries with `lineage.lineage_entry_of`.
