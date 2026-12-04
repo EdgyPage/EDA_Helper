@@ -1,0 +1,62 @@
+# Yeo–Johnson transform
+
+Level: Beyond
+Kind: Method
+Runs as: `suite_transforms: yeo_johnson`
+Source checked: no
+
+## What it is
+
+A cousin of the Box–Cox transform (see that entry) that takes any number, zeros and negatives
+included. Like Box–Cox it is set by one number, λ (lambda), chosen so the column's values look
+most like a bell curve, and it draws in a long tail. It answers "can this column, which has
+zeros, be made less skewed without adding an arbitrary 1 before taking its log?"
+
+## When the Toolbox runs or proposes it
+
+prepare's transform step proposes it for a number Predictor with a zero or a negative and a skew
+beyond ±1 (see the "Skew and the Q–Q correlation" entry), when λ 1, which changes nothing, lies
+outside λ's 95% interval and the transform straightens the column's normal Q–Q plot. It reads
+that Predictor alone, never a Target. Accepted, it makes `<column>_yeo_johnson` beside the old
+column, which stays. Your Decision may change λ or reject the Proposal; the Lineage records
+either.
+
+## What it assumes, and how the Toolbox checks
+
+Nothing about the sign of the values. It is not the same at every scale: the best λ for a column
+in dollars differs from the best for the same column in cents, so λ belongs to the column in the
+units it has, and the Proposal says which λ it fitted. log(1 + value) has the same weakness
+without that fit: its added 1 is a fixed, arbitrary amount (a dollar, or a cent, depending on
+the units), nothing in the data chose it, and with enough zeros its results can come out as
+almost anything (Chen and Roth). So the Toolbox never offers it by default. λ is worked out on a seeded sample of at most 200,000 of the
+column's values, which the Proposal states with its seed.
+
+## Its effect size, and how to read it
+
+The Proposal gives λ's best value and its 95% interval, which it proposes as it is (never
+rounded, since λ 0 would be log(1 + value) for the values at or above zero), and the skew and
+Q–Q correlation before and after: "refunds has zeros or negatives, so Yeo–Johnson is used ...
+Its best λ is 0.21 (95% interval 0.18 to 0.24), which is proposed: it brings the skew to 0.40".
+
+## What it can't tell you
+
+Whether a model does better with it: explore's models, on the Validation part, say that. Its
+coefficients are hard to read in business units, since no simple unit belongs to the new column;
+for an easy reading, keep the raw column, or name a better-behaved one yourself.
+
+## Going further
+
+For a value at or above zero it is `((value + 1)^λ - 1) / λ` (or `log(value + 1)` when λ is 0);
+for a negative value it is `-((1 - value)^(2 - λ) - 1) / (2 - λ)` (or `-log(1 - value)` when λ
+is 2). SciPy gives λ's best value by maximum likelihood but no interval, so the Toolbox writes
+its own: every λ whose log-likelihood is within 1.92 (half the 95% point of chi-squared on 1
+degree of freedom) of the best, found each side by a root search. A test in the Toolbox checks
+that this interval holds the true λ about 95 times in 100 on samples drawn with a known λ.
+
+## Sources
+
+- Wikipedia, "Power transform", the section "Yeo–Johnson transformation": the formula.
+- SciPy's documentation of `scipy.stats.yeojohnson`, `yeojohnson_normmax` and `yeojohnson_llf`,
+  which the Toolbox calls for λ and the log-likelihood its interval is read from.
+- Chen and Roth, "Logs with zeros? Some problems and solutions", freely readable on arXiv
+  (2212.06080): why log(1 + value) depends on the units, read second-hand here.

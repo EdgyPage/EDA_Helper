@@ -1,0 +1,63 @@
+# Skew and the Q–Q correlation
+
+Level: Green Belt
+Kind: Method
+Runs as: `suite_transforms.power_transform_table`
+Source checked: no
+
+## What it is
+
+Two measures of a number column's shape, which together decide whether prepare proposes a power
+transform. The **skew** measures how lopsided the values are: 0 for a symmetric spread, above 0
+for a long tail to the right (a few very large values, as revenue often has), below 0 for one to
+the left. The **Q–Q correlation** is the correlation of the column's normal Q–Q plot, its sorted
+values against where a bell curve would put them: 1 when the plot is a straight line, lower the
+more it bends.
+
+## When the Toolbox runs or proposes it
+
+prepare's transform step measures both for every number Predictor, reading that Predictor alone,
+never a Target, and shows them in one table. A transform is proposed when the skew is beyond ±1
+and the transform's λ changes something and raises the Q–Q correlation; the table shows both
+before and after, and why a Predictor got no Proposal.
+
+## What it assumes, and how the Toolbox checks
+
+Nothing: both are descriptions, not tests. The Toolbox uses them rather than a normality test's
+p-value on purpose. With hundreds of thousands of rows, a normality test calls almost every
+column not normal, however slight the departure, so its p-value says more about the number of
+rows than about the shape. The size of the skew and the straightness of the plot don't grow
+with the rows. Both are worked out on a seeded sample of at most 200,000 values, stated with
+its seed.
+
+## Its effect size, and how to read it
+
+Both are sizes. "revenue's skew is 2.31 and its Q–Q correlation 0.912" says a long right tail;
+after the log, "skew 0.05, Q–Q correlation 0.998" says nearly symmetric and nearly a straight
+line. A skew beyond ±1 is a common rule of thumb for a highly skewed spread (Bulmer); between
+0.5 and 1 is moderately skewed, and the Toolbox leaves it be.
+
+## What it can't tell you
+
+Whether a model needs the transform: a Predictor's shape matters to a straight-line model only
+through leverage and curvature, which explore's models and plots show. Nor whether the values
+are right: a skew can come from a data error as easily as from the business.
+
+## Going further
+
+The skew here is the adjusted Fisher–Pearson coefficient, the third moment about the mean
+divided by the cube of the standard deviation, corrected for the sample's size (SciPy's `skew`
+with `bias=False`). The Q–Q correlation is the probability plot correlation coefficient, which
+Filliben turned into a test of normality; the Toolbox reads it as a size, not a test.
+
+## Sources
+
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 1.3.5.11, "Measures of Skewness and
+  Kurtosis": the skew and its adjusted form.
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 1.3.3.21, "Normal Probability Plot",
+  and section 1.3.3.23, "Probability Plot Correlation Coefficient Plot": the plot and its
+  correlation.
+- Bulmer, Principles of Statistics (1979), as widely quoted: skew beyond ±1 as highly skewed,
+  read second-hand here.
+- SciPy's documentation of `scipy.stats.skew` and `scipy.stats.probplot`, which the Toolbox
+  calls.

@@ -1,0 +1,72 @@
+# Box–Cox transform
+
+Level: Black Belt
+Kind: Method
+Runs as: `suite_transforms: box_cox`
+Source checked: no
+
+## What it is
+
+A family of transforms for a number column whose values are all above zero, each set by one
+number, λ (lambda): λ 0 is the log, 0.5 the square root, -1 the reciprocal (1 / value), and 1
+leaves the column as it is. The Toolbox picks the λ that makes the column's values look most
+like a bell curve, then rounds it to the simplest of those standard values that the data can't
+tell apart from the best one, trying them in turn: none, the log, the square root, the
+reciprocal. It answers "would a log or a square root draw in this column's
+long tail?"
+
+## When the Toolbox runs or proposes it
+
+prepare's transform step proposes it for a number Predictor whose values are all above zero and
+whose skew is beyond ±1 (see the "Skew and the Q–Q correlation" entry), when the λ it would use
+changes something and straightens the column's normal Q–Q plot. It reads that Predictor alone,
+never a Target. Accepted, it makes a new column beside the old one, which stays: `revenue_log`,
+`revenue_sqrt`, `revenue_reciprocal`, or `revenue_box_cox` for any other λ. Your Decision may
+change λ, or reject the Proposal and keep the column as it was; either way the Lineage records
+it. explore shows both columns and uses what the Decision kept.
+
+## What it assumes, and how the Toolbox checks
+
+Every value is above zero: a column with a zero or a negative gets Yeo–Johnson instead (see that
+entry), never log(1 + value). The bell curve is only the yardstick λ is measured against, a
+plain way to say "the tail drawn in": a Predictor needs no particular shape for a straight-line model, so
+the transform isn't proposed to make the column "normal": a long tail lets a few extreme values
+pull hard on a fit (they have high leverage), and a curved relationship may straighten once the
+tail is drawn in. λ is worked out on a seeded sample of at most 200,000 of the column's values,
+which the Proposal states with its seed.
+
+## Its effect size, and how to read it
+
+The Proposal gives λ's best value with its 95% interval, the λ proposed, and the skew and Q–Q
+correlation before and after: "revenue is skewed: its skew is 2.31 ... Box–Cox's best λ is 0.04
+(95% interval -0.01 to 0.09), so the log, a standard λ inside it, is proposed: it brings the
+skew to 0.05 and the Q–Q correlation to 0.998". With many rows the interval is narrow and may
+hold no standard value; the nearest is then proposed, the Proposal says so, and your Decision
+may use the best λ itself. On the log scale, a model's coefficient reads per percent: a
+coefficient of 20 on `revenue_log` means rows whose revenue is 1% higher have a Target about 0.2
+higher (20 × 0.01), whatever the revenue's size.
+
+## What it can't tell you
+
+Whether the transform makes a model better: that is judged by the models in explore, on the
+Validation part. Nor anything about a Target, which it never reads. A reciprocal turns the
+column's order round, so its coefficient's sign flips.
+
+## Going further
+
+For λ not 0 the transform is `(value^λ - 1) / λ`, and for λ 0 it is `log(value)`; the Toolbox
+writes the plain log, square root and reciprocal for the standard values, and the formula for
+any other. λ is chosen by maximum likelihood: the λ under which the transformed values are most
+likely to have come from one bell curve. Its 95% interval holds every λ whose log-likelihood is
+within 1.92 (half the 95% point of chi-squared on 1 degree of freedom) of the best. Box and Cox
+advised rounding λ to a value that is easy to read and treating it as fixed, which is what the
+Toolbox does; a λ treated as estimated from the same data would widen every later interval.
+
+## Sources
+
+- Wikipedia, "Power transform", the section "Box–Cox transformation": the formula, and λ chosen
+  by maximum likelihood.
+- NIST/SEMATECH e-Handbook of Statistical Methods, section 1.3.3.6, "Box-Cox Normality Plot":
+  choosing λ so the transformed data look most like a normal distribution.
+- SciPy's documentation of `scipy.stats.boxcox`, which the Toolbox calls for λ and its interval
+  (with `alpha`), and which gives the interval as the profile likelihood's.

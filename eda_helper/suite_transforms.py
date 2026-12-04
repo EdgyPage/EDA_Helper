@@ -1,5 +1,714 @@
-"""The transforms table: one row per transform prepare can propose, Target-blind, each with
-its function, the column types it applies to and its tier (ADR 0001).
+"""The transforms table: one row per transform prepare can make, each with its function, the
+column types it applies to and its tier (ADR 0001), and the Proposals prepare makes from it.
 
-Written by build ticket 20 (the transforms table); until then a stub.
+Every transform reads Predictors alone, never a Target, and makes a new column beside its raw
+one, which stays, with the change record the runner needs for it (`NewColumn`). Each row's
+function has one shape: the columns, the Proposal, the change its Decision kept, and the id
+of the Artifact that is its evidence.
+
+- **Box–Cox** for a number column above zero: λ by maximum likelihood with its 95% interval
+  (`scipy.stats.boxcox`), rounded to the simplest standard value inside it (none, the log,
+  the square root, the reciprocal).
+- **Yeo–Johnson** for a number column with zeros or negatives, with a 95% interval for λ
+  written here, since SciPy gives none; never log(1 + x), whose added 1 is arbitrary, so its
+  results swing with the column's units.
+- A date's two Predictors, and nothing more: its **day of the week** and its **days since the
+  first date**.
+- The **combination** Predictors the Run file names: ratio, difference, product, sum.
+- **Currency and percentages**, read as numbers once $ , % are removed.
+
+A power transform is proposed for a Predictor whose skew is beyond ±1, when its λ changes
+something and straightens its normal Q–Q plot: judged by sizes, never a normality test's
+p-value. Two helpers serve explore's proposed log-OLS model (ticket 35), which reads a Target
+and so is never prepare's: the Box–Cox λ from a model's residuals, and Duan's smearing
+estimate of a logged Target's means. Each method's Statistics guide entry names its source.
 """
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
+
+import numpy as np
+import pandas as pd
+from scipy import optimize, special, stats
+
+# The column cache's reader of a number column's text, so stripping $ , % reads numbers
+# exactly as the cast does: a private name, until cache.py makes it public (build ticket 20's
+# Comments hand that to ticket 40, which may change cache.py).
+from .cache import DATE_TYPES, MEASURE_TYPES, SLICE_ROWS, _measure_values, stated_sample
+from .records import ChangeRecord, Proposal
+from .run_file import OPERATIONS, TWO_COLUMN_OPERATIONS
+from .refusals import Refused, refuse
+
+# The λ values a Box–Cox λ is rounded to, simplest first, each with the name a Proposal gives
+# it: λ 1 changes nothing; 0 is the log, 0.5 the square root, -1 the reciprocal.
+STANDARD_LAMBDAS = {1.0: "none", 0.0: "log", 0.5: "square root", -1.0: "reciprocal"}
+# The interval around a λ is 95%.
+CONFIDENCE = 0.95
+# How far from its estimate an end of λ's interval is looked for before giving up.
+MOST_REACH = 64.0
+# The step of the grid of λ from -5 to 5 the residual Box–Cox searches before refining.
+GRID_STEP = 0.25
+GRID_END = 5.0
+# The new column's name ends in these for a standard Box–Cox λ, and in "box_cox" for any other:
+# short names for column names, where STANDARD_LAMBDAS holds the words a Proposal says.
+BOX_COX_SUFFIXES = {0.0: "log", 0.5: "sqrt", -1.0: "reciprocal"}
+# A transform is proposed for a Predictor whose skew is beyond ±1, a rule of thumb for a
+# highly skewed spread (the Statistics guide's "Skew and the Q–Q correlation" entry).
+SKEW_LIMIT = 1.0
+# The most values λ and the skew are worked out on: a seeded, stated sample beyond that.
+MOST_ROWS = 200_000
+# A Predictor with fewer values present than this gets no transform.
+FEWEST_VALUES = 20
+# The step every Proposal here comes from.
+STEP = "transform_proposals"
+TABLE_COLUMNS = ("predictor", "rows", "rows_sampled", "seed", "skew", "qq_correlation",
+                 "transform", "lambda_estimate", "interval_low", "interval_high",
+                 "lambda_proposed", "proposed_as", "standard_inside", "skew_after",
+                 "qq_correlation_after", "proposed", "reason")
+# How a combination's evidence joins its columns: "revenue divided by orders".
+OPERATION_WORDS = {"ratio": " divided by ", "difference": " less ", "product": " times ",
+                   "sum": " plus "}
+# A day of the week's levels, Monday first, as pandas numbers them.
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+@dataclass(kw_only=True)
+class PowerLambda:
+    """A power transform's λ, chosen by maximum likelihood (the Statistics guide's "Box–Cox"
+    entry): `estimate` is the λ that fits best, `interval` its 95% interval, and `proposed`
+    the λ a Proposal offers, named `proposed_as` ("log", "square root", "none" or
+    "reciprocal" for Box–Cox, "Yeo–Johnson λ 0.37" for Yeo–Johnson). `standard_inside` says
+    whether `proposed` is a standard Box–Cox value inside the interval; when none lies
+    inside, the nearest is offered, and the Proposal says so."""
+
+    estimate: float
+    interval: tuple[float, float]
+    proposed: float
+    proposed_as: str
+    standard_inside: bool
+
+
+@dataclass(kw_only=True)
+class NewColumn:
+    """What every transform returns: its new column, `values`, a Series named for it, made
+    beside its raw one, and the change record the runner needs for it."""
+
+    values: pd.Series
+    change_record: ChangeRecord
+
+
+@dataclass(frozen=True, kw_only=True)
+class TransformRow:
+    """One row of the transforms table: the transform's `name`, as a Proposal's change
+    names it; its `function`, which takes the columns, the Proposal, the change its Decision
+    kept and the id of the Artifact that is its evidence, and returns the new column; the
+    `column_types` it applies to; its `tier` ("proposed", or "run when named" in the Run
+    file); and its Statistics guide entry's file name in docs/guide/, without `.md`."""
+
+    name: str
+    function: Callable[[dict[str, pd.Series], Proposal, dict[str, object], str], NewColumn]
+    column_types: tuple[str, ...]
+    tier: str
+    guide_entry: str
+
+
+def box_cox_lambda(values: np.ndarray) -> PowerLambda:
+    """The Box–Cox λ of `values`, every one above zero, by maximum likelihood with its 95%
+    interval (`scipy.stats.boxcox`), rounded to the simplest standard value inside the
+    interval: none, then the log, the square root and the reciprocal. When none lies inside,
+    the one nearest the estimate is proposed, and `standard_inside` is False."""
+    _check_above_zero(values, "The column")
+    _, estimate, (low, high) = stats.boxcox(values, alpha=1 - CONFIDENCE)
+    return _rounded_lambda(float(estimate), (float(low), float(high)))
+
+
+def yeo_johnson_lambda(values: np.ndarray) -> PowerLambda:
+    """The Yeo–Johnson λ of `values`, any numbers, zeros and negatives included, by maximum
+    likelihood (`scipy.stats.yeojohnson_normmax`), with its 95% profile-likelihood interval,
+    which SciPy doesn't give: every λ whose log-likelihood is within half the 95% point of
+    chi-squared on 1 df of the best (the Statistics guide's "Yeo–Johnson" entry). The
+    estimate itself is proposed, never rounded: rounded to 0, Yeo–Johnson would be
+    log(1 + x), whose added 1 is arbitrary, so its results swing with the column's units."""
+    estimate = float(stats.yeojohnson_normmax(values))
+    interval = _profile_interval(partial(stats.yeojohnson_llf, data=values), estimate)
+    return PowerLambda(estimate=estimate, interval=interval, proposed=estimate,
+                       proposed_as=f"Yeo–Johnson λ {estimate:.2f}", standard_inside=False)
+
+
+def residual_box_cox_lambda(target: np.ndarray, design: np.ndarray) -> PowerLambda:
+    """The Box–Cox λ of a Target, every value above zero, that best fits a straight-line
+    model on `design` (rows by model columns, its intercept column included): the λ whose
+    model leaves the most normal, even residuals, not the λ of the Target's own spread
+    (the Statistics guide's "Box–Cox from a model's residuals" entry). For ticket 35's
+    log-OLS model, chosen from its residuals; prepare never calls it, since it reads a
+    Target.
+
+    By maximum likelihood, Box and Cox's profile log-likelihood
+    `-(n / 2) log(RSS(λ) / n) + (λ - 1) Σ log y`, RSS(λ) the residual sum of squares of the
+    transformed Target on the design; with its 95% profile-likelihood interval, rounded as
+    `box_cox_lambda` rounds. The design is read a slice of rows at a time."""
+    if not np.all(np.asarray(target) > 0):
+        refuse("The Target has zeros or negatives, and a Box–Cox transform (a log, a square "
+               "root or another power) takes only values above zero, so no log-OLS model is "
+               "proposed for it.")
+    if not np.any(np.all(design == 1.0, axis=0)):
+        refuse("The design has no intercept column, a column of 1s, so the residuals can't be "
+               "measured around a model's level. Add one.")
+    log_likelihood = partial(_residual_log_likelihood, target=target, design=design,
+                             products=_cross_products(design),
+                             sum_of_logs=float(np.sum(np.log(target))))
+    grid = np.arange(-GRID_END, GRID_END + GRID_STEP / 2, GRID_STEP)
+    best = grid[int(np.argmax([log_likelihood(lam) for lam in grid]))]
+    refined = optimize.minimize_scalar(_below_best, args=(log_likelihood,), method="bounded",
+                                       bounds=(best - GRID_STEP, best + GRID_STEP))
+    estimate = float(refined.x)
+    return _rounded_lambda(estimate, _profile_interval(log_likelihood, estimate))
+
+
+def smeared_means(log_predictions: np.ndarray, residuals: np.ndarray) -> np.ndarray:
+    """A logged Target's predicted means back on its own scale, by Duan's smearing estimate
+    (the Statistics guide's "Smearing" entry): each prediction's exp, times the mean of the
+    model's residuals' exps. exp of a log prediction alone gives a value nearer the median,
+    below the mean; smearing corrects it whatever the residuals' shape, so long as their
+    spread is the same along the model. `log_predictions` are the model's predictions of the
+    Target's log; `residuals` its residuals on the rows it was fitted on."""
+    return np.exp(log_predictions) * float(np.mean(np.exp(residuals)))
+
+
+def _residual_log_likelihood(lam: float, *, target: np.ndarray, design: np.ndarray,
+                             products: np.ndarray, sum_of_logs: float) -> float:
+    """Box and Cox's profile log-likelihood of λ `lam` for `target` on `design`, whose
+    cross-products are `products`, and the sum of the Target's logs, `sum_of_logs`."""
+    rows = len(target)
+    columns = design.shape[1]
+    design_by_target = np.zeros(columns)
+    squares = 0.0
+    for start in range(0, rows, SLICE_ROWS):
+        transformed = special.boxcox(target[start:start + SLICE_ROWS], lam)
+        design_by_target += design[start:start + SLICE_ROWS].T @ transformed
+        squares += float(transformed @ transformed)
+    coefficients = np.linalg.lstsq(products, design_by_target, rcond=None)[0]
+    residual_squares = squares - float(coefficients @ design_by_target)
+    if not np.isfinite(residual_squares) or residual_squares <= 0:
+        return -np.inf
+    return -rows / 2 * np.log(residual_squares / rows) + (lam - 1) * sum_of_logs
+
+
+def _cross_products(design: np.ndarray) -> np.ndarray:
+    """The design's columns' sums of products, X'X, a slice of rows at a time."""
+    products = np.zeros((design.shape[1], design.shape[1]))
+    for start in range(0, len(design), SLICE_ROWS):
+        block = design[start:start + SLICE_ROWS]
+        products += block.T @ block
+    return products
+
+
+def _below_best(lam: float, log_likelihood: Callable[[float], float]) -> float:
+    """The log-likelihood at `lam`, turned round so that the best λ is the smallest."""
+    return -log_likelihood(lam)
+
+
+def _check_above_zero(values: np.ndarray, what: str) -> None:
+    """Refuse `values` unless every one is above zero, as Box–Cox needs."""
+    if not np.all(values > 0):
+        refuse(f"{what} has zeros or negatives, and a Box–Cox transform (a log, a square "
+               "root or another power that draws in a long tail) takes only values above zero. "
+               "Use Yeo–Johnson, which takes any number (see the Statistics guide's entries).")
+
+
+def _profile_interval(log_likelihood: Callable[[float], float],
+                      estimate: float) -> tuple[float, float]:
+    """The λ values either side of `estimate` where `log_likelihood` falls half the 95% point
+    of chi-squared on 1 df below its best: the ends of λ's 95% profile-likelihood interval.
+    Each end is looked for within 1 of the estimate, then 2, 4 and so on, up to 64."""
+    cut = log_likelihood(estimate) - stats.chi2.ppf(CONFIDENCE, 1) / 2
+    ends = []
+    for side in (-1.0, 1.0):
+        reach = 1.0
+        while log_likelihood(estimate + side * reach) > cut:
+            reach *= 2
+            if reach > MOST_REACH:
+                refuse("The data can't pin down the power λ to raise these values to: even λ "
+                       f"{MOST_REACH:g} away from the best fits them almost as well. The "
+                       "values are too few, or too even, for a power transform.")
+        far = estimate + side * reach
+        ends.append(optimize.brentq(_above_cut, min(estimate, far), max(estimate, far),
+                                    args=(log_likelihood, cut)))
+    return float(ends[0]), float(ends[1])
+
+
+def _above_cut(lam: float, log_likelihood: Callable[[float], float], cut: float) -> float:
+    """How far `log_likelihood` at `lam` lies above `cut`: zero at an end of the interval."""
+    return float(log_likelihood(lam)) - cut
+
+
+def _rounded_lambda(estimate: float, interval: tuple[float, float]) -> PowerLambda:
+    """The simplest standard λ inside `interval`, or the nearest to `estimate` when none is."""
+    low, high = interval
+    for value, name in STANDARD_LAMBDAS.items():
+        if low <= value <= high:
+            return PowerLambda(estimate=estimate, interval=interval, proposed=value,
+                               proposed_as=name, standard_inside=True)
+    nearest = min(STANDARD_LAMBDAS, key=lambda value: abs(value - estimate))
+    return PowerLambda(estimate=estimate, interval=interval, proposed=nearest,
+                       proposed_as=STANDARD_LAMBDAS[nearest], standard_inside=False)
+
+
+def box_cox(columns: dict[str, pd.Series], proposal: Proposal, change: dict[str, object],
+            artifact_id: str) -> NewColumn:
+    """The Box–Cox transform of the column `proposal` names, with the λ `change` holds, as a
+    new column beside it (the Statistics guide's "Box–Cox" entry): λ 0 is its log, named
+    `<column>_log`; 0.5 its square root, `<column>_sqrt`; -1 its reciprocal, 1 / x,
+    `<column>_reciprocal`, whose order is turned round; any other λ is (x^λ - 1) / λ,
+    `<column>_box_cox`. Every value present must be above zero."""
+    raw = proposal.columns[0]
+    values = _numbers_of(columns, raw)
+    _check_above_zero(values[~np.isnan(values)], raw)
+    lam = float(change["lambda"])
+    if lam == 1.0:
+        refuse(f"A Box–Cox λ of 1 leaves {raw} as it is, so it makes no new column. Reject the "
+               "Proposal to keep the column as it was.")
+    if lam == 0.0:
+        made = np.log(values)
+    elif lam == 0.5:
+        made = np.sqrt(values)
+    elif lam == -1.0:
+        made = 1 / values
+    else:
+        made = special.boxcox(values, lam)
+    suffix = BOX_COX_SUFFIXES.get(lam, "box_cox")
+    reason = (f"{raw} by Box–Cox with λ {lam:g} ({_power_text(lam)}), so its long tail pulls "
+              "less on a straight-line fit.")
+    return _new_column(columns, f"{raw}_{suffix}", made, proposal, artifact_id, reason)
+
+
+def yeo_johnson(columns: dict[str, pd.Series], proposal: Proposal, change: dict[str, object],
+                artifact_id: str) -> NewColumn:
+    """The Yeo–Johnson transform of the column `proposal` names, with the λ `change` holds,
+    as a new column beside it, `<column>_yeo_johnson` (the Statistics guide's "Yeo–Johnson"
+    entry). It takes any number, zeros and negatives included; a missing value stays
+    missing."""
+    raw = proposal.columns[0]
+    values = _numbers_of(columns, raw)
+    lam = float(change["lambda"])
+    present = ~np.isnan(values)
+    made = np.full(len(values), np.nan)
+    made[present] = stats.yeojohnson(values[present], lmbda=lam)
+    reason = (f"{raw} by Yeo–Johnson with λ {lam:.2f}, since it has zeros or negatives, so "
+              "its long tail pulls less on a straight-line fit.")
+    return _new_column(columns, f"{raw}_yeo_johnson", made, proposal, artifact_id, reason)
+
+
+def day_of_week(columns: dict[str, pd.Series], proposal: Proposal, change: dict[str, object],
+                artifact_id: str) -> NewColumn:
+    """The day of the week of the date column `proposal` names, as a new category column
+    beside it, `<column>_day_of_week`, its levels Monday to Sunday (the Statistics guide's
+    "Day of the week" entry). A missing date gives a missing day."""
+    raw = proposal.columns[0]
+    dates = _dates_of(columns, raw)
+    made = pd.Categorical(dates.dt.day_name(), categories=list(DAYS))
+    reason = (f"The day of the week of {raw}, so a model can tell days of the week apart: "
+              "one of the two Predictors prepare makes from a date.")
+    return _new_column(columns, f"{raw}_day_of_week", made, proposal, artifact_id, reason)
+
+
+def days_since_first_date(columns: dict[str, pd.Series], proposal: Proposal,
+                          change: dict[str, object], artifact_id: str) -> NewColumn:
+    """The whole days from the first date, which `change` holds as `first_date` (such as
+    "2024-01-01"), to each date of the column `proposal` names, as a new number column
+    beside it, `<column>_days_since_first` (the Statistics guide's "Days since the first
+    date" entry). A timestamp counts by its calendar day; a missing date gives a missing
+    number."""
+    raw = proposal.columns[0]
+    dates = _dates_of(columns, raw)
+    first = pd.Timestamp(str(change["first_date"]))
+    made = (dates.dt.normalize() - first).dt.days.to_numpy(dtype=float, na_value=np.nan)
+    reason = (f"The days from {first:%Y-%m-%d}, the first date of {raw}, to each date, so a "
+              "model can follow a slow drift over time: one of the two Predictors prepare "
+              "makes from a date.")
+    return _new_column(columns, f"{raw}_days_since_first", made, proposal, artifact_id, reason)
+
+
+def combination(columns: dict[str, pd.Series], proposal: Proposal, change: dict[str, object],
+                artifact_id: str) -> NewColumn:
+    """The combination Predictor the Run file names, as a new column `change["name"]` beside
+    the columns `proposal` names, in their order (the Statistics guide's "Combination
+    Predictors" entry): a "ratio" or "difference" of two, or a "product" or "sum" of two or
+    more, as `change["operation"]` says. A row missing any of them is missing, and so is a
+    ratio whose second column is 0."""
+    operation = str(change["operation"])
+    _check_combination(str(change["name"]), operation, proposal.columns)
+    values = [_numbers_of(columns, name) for name in proposal.columns]
+    if operation == "ratio":
+        made = np.full(len(values[0]), np.nan)
+        divisible = values[1] != 0
+        made[divisible] = values[0][divisible] / values[1][divisible]
+    elif operation == "difference":
+        made = values[0] - values[1]
+    elif operation == "product":
+        made = np.prod(np.vstack(values), axis=0)
+    elif operation == "sum":
+        made = np.sum(np.vstack(values), axis=0)
+    reason = (f"The {operation} of {_listed(proposal.columns)}, a combination Predictor "
+              "named in the Run file.")
+    return _new_column(columns, str(change["name"]), made, proposal, artifact_id, reason)
+
+
+def strip_currency(columns: dict[str, pd.Series], proposal: Proposal,
+                   change: dict[str, object], artifact_id: str) -> NewColumn:
+    """The numbers in the text column `proposal` names once each of the characters `change`
+    lists under `strip` ($ , %) is removed, as a new number column beside it,
+    `<column>_number` (the Statistics guide's "Currency and percentages" entry): "$1,234.50"
+    is 1234.5 and "12%" is 12. It has no Proposal of its own here: prepare proposes it with
+    the column's type (`column_types.type_proposals`), and the column cache applies it as it
+    casts; this reads by the cache's own reader, so the two never part."""
+    raw = proposal.columns[0]
+    text = columns[raw].astype(object)
+    made = _measure_values(text, {"type": "numeric", "strip": list(change["strip"])})
+    reason = (f"{raw} as numbers, once {' '.join(change['strip'])} are removed from its "
+              "values, which every value fits.")
+    return _new_column(columns, f"{raw}_number", made, proposal, artifact_id, reason)
+
+
+def transform_row(name: str) -> TransformRow:
+    """The row of the transforms table named `name`, such as "box_cox"; refused for a name
+    the table doesn't hold."""
+    for row in TRANSFORMS:
+        if row.name == name:
+            return row
+    refuse(f"{name} isn't a transform the Toolbox makes. The transforms are "
+           f"{_listed([row.name for row in TRANSFORMS])}.")
+
+
+def power_transform_table(columns: dict[str, pd.Series], predictors: list[str],
+                          seed: int) -> pd.DataFrame:
+    """For each number Predictor `predictors` names, read from `columns` and never any other
+    column, so never a Target: how skewed it is, and the power transform that would make it
+    less so (the Statistics guide's "Skew and the Q–Q correlation" entry). The Artifact
+    prepare's transform Proposals cite.
+
+    One row per number Predictor, in their order: its `rows` present and `rows_sampled`, a
+    seeded sample of at most MOST_ROWS of them drawn with `seed`; its `skew` and
+    `qq_correlation`, the correlation of its normal Q–Q plot (1 for a straight line); the
+    `transform`, "box_cox" when every value is above zero and "yeo_johnson" otherwise; λ's
+    `lambda_estimate`, `interval_low` and `interval_high`, and the `lambda_proposed`, named
+    `proposed_as`; the `skew_after` and `qq_correlation_after` that λ gives; whether it is
+    `proposed`; and the `reason`. A transform is proposed when the skew is beyond ±1, the
+    λ proposed changes something, and the Q–Q correlation rises: judged by the size of the
+    skew and the straightness of the Q–Q plot, never a normality test's p-value, which at
+    this many rows calls almost every column not normal."""
+    rows = []
+    for name in predictors:
+        if _is_number(columns[name].dtype):
+            rows.append(_power_transform_row(name, _numbers_of(columns, name), seed))
+    return pd.DataFrame(rows, columns=list(TABLE_COLUMNS))
+
+
+def power_transform_proposals(table: pd.DataFrame, artifact_id: str) -> list[Proposal]:
+    """A `transform:<column>` Proposal for each row of `power_transform_table`'s `table`
+    that is proposed, citing the table's Artifact, `artifact_id`. Its change names the
+    transform and λ, such as {"transform": "box_cox", "lambda": 0.0}; a Decision may change
+    the λ."""
+    proposals = []
+    for row in table.to_dict("records"):
+        if row["proposed"]:
+            proposals.append(Proposal(
+                id=f"transform:{row['predictor']}", step=STEP, columns=[row["predictor"]],
+                change={"transform": row["transform"],
+                        "lambda": float(row["lambda_proposed"])},
+                evidence=_power_evidence(row), artifact_ids=[artifact_id]))
+    return proposals
+
+
+def date_proposals(columns: dict[str, pd.Series], predictors: list[str],
+                   artifact_id: str) -> list[Proposal]:
+    """For each date Predictor `predictors` names, read from `columns` and never any other
+    column, two Proposals, and nothing more: `day_of_week:<column>`, its day of the week,
+    and `days_since_first_date:<column>`, its days since its first date, which the change
+    holds. A date column with no date present gets neither."""
+    proposals = []
+    for name in predictors:
+        if not pd.api.types.is_datetime64_any_dtype(columns[name].dtype):
+            continue
+        first = columns[name].min()
+        if pd.isna(first):
+            continue
+        shared = (f"Prepare makes two Predictors from each date, its day of the week and its "
+                  f"days since its first date, {first:%Y-%m-%d}, and nothing more: month and "
+                  "holiday effects come from Periods, or from columns you name. Only "
+                  f"{name} was read, never a Target.")
+        proposals.append(Proposal(
+            id=f"day_of_week:{name}", step=STEP, columns=[name],
+            change={"transform": "day_of_week"}, artifact_ids=[artifact_id],
+            evidence=f"{name}'s day of the week, Monday to Sunday, as a category. {shared}"))
+        proposals.append(Proposal(
+            id=f"days_since_first_date:{name}", step=STEP, columns=[name],
+            change={"transform": "days_since_first_date", "first_date": f"{first:%Y-%m-%d}"},
+            artifact_ids=[artifact_id],
+            evidence=f"The whole days from {first:%Y-%m-%d} to each of {name}'s dates. "
+                     f"{shared}"))
+    return proposals
+
+
+def combination_proposals(columns: dict[str, pd.Series],
+                          combinations: list[dict[str, object]],
+                          artifact_id: str) -> list[Proposal]:
+    """A `combination:<name>` Proposal for each combination Predictor the Run file's
+    `combinations` section names (`name`, `operation`, `columns`, `notes`), reading only the
+    columns each names, with what it leaves missing in its evidence. Refused for a
+    combination of a column that isn't there."""
+    proposals = []
+    for named in combinations:
+        made_from = list(named["columns"])
+        _check_combination(str(named["name"]), str(named["operation"]), made_from)
+        for name in made_from:
+            if name not in columns:
+                refuse(f"The combination {named['name']} is made from {name}, which isn't a "
+                       "column here. Check its spelling in the Run file's combinations.")
+        proposals.append(Proposal(
+            id=f"combination:{named['name']}", step=STEP, columns=made_from,
+            change={"transform": "combination", "name": named["name"],
+                    "operation": named["operation"]},
+            evidence=_combination_evidence(columns, named), artifact_ids=[artifact_id]))
+    return proposals
+
+
+def _power_transform_row(name: str, values: np.ndarray, seed: int) -> dict[str, object]:
+    """One row of `power_transform_table`, for the number Predictor `name`."""
+    present = values[~np.isnan(values)]
+    if len(present) < FEWEST_VALUES or np.all(present == present[0]):
+        return {"predictor": name, "rows": len(present), "rows_sampled": 0, "seed": seed,
+                "proposed": False,
+                "reason": f"{name} has fewer than {FEWEST_VALUES} values, or only one value, "
+                          "so it has no shape to change."}
+    sample = stated_sample(len(present), MOST_ROWS, seed)
+    sampled = present[sample.rows]
+    transform = "yeo_johnson"
+    if np.all(present > 0):
+        transform = "box_cox"
+    try:
+        power = _power_lambda_of(transform, sampled)
+    except Refused as refusal:
+        return {"predictor": name, "rows": len(present), "rows_sampled": sample.size,
+                "seed": seed, "transform": transform, "proposed": False,
+                "reason": str(refusal)}
+    skew, qq = _shape_of(sampled)
+    skew_after, qq_after = _shape_after(sampled, transform, power.proposed)
+    reason_not_proposed = _reason_not_proposed(skew, qq, qq_after, transform, power)
+    reason = reason_not_proposed
+    if reason_not_proposed is None:
+        reason = (f"Its skew is beyond ±{SKEW_LIMIT:g}, and λ {power.proposed:.2f} straightens "
+                  "its Q–Q plot: proposed.")
+    return {"predictor": name, "rows": len(present), "rows_sampled": sample.size,
+            "seed": seed, "skew": skew, "qq_correlation": qq, "transform": transform,
+            "lambda_estimate": power.estimate, "interval_low": power.interval[0],
+            "interval_high": power.interval[1], "lambda_proposed": power.proposed,
+            "proposed_as": power.proposed_as, "standard_inside": power.standard_inside,
+            "skew_after": skew_after, "qq_correlation_after": qq_after,
+            "proposed": reason_not_proposed is None, "reason": reason}
+
+
+def _power_lambda_of(transform: str, values: np.ndarray) -> PowerLambda:
+    """The λ of `values` for the power transform named `transform`."""
+    if transform == "box_cox":
+        return box_cox_lambda(values)
+    return yeo_johnson_lambda(values)
+
+
+def _shape_of(values: np.ndarray) -> tuple[float, float]:
+    """The skew of `values`, adjusted for the sample's size, and the correlation of their
+    normal Q–Q plot."""
+    skew = float(stats.skew(values, bias=False))
+    _, (_, _, correlation) = stats.probplot(values, dist="norm", fit=True)
+    return skew, float(correlation)
+
+
+def _shape_after(values: np.ndarray, transform: str, lam: float) -> tuple[float, float]:
+    """The skew and Q–Q correlation of `values` once transformed with λ `lam`."""
+    if transform == "box_cox":
+        return _shape_of(special.boxcox(values, lam))
+    return _shape_of(stats.yeojohnson(values, lmbda=lam))
+
+
+def _reason_not_proposed(skew: float, qq: float, qq_after: float, transform: str,
+                         power: PowerLambda) -> str | None:
+    """Why a power transform isn't proposed, or None when it is."""
+    if abs(skew) <= SKEW_LIMIT:
+        return f"Its skew, {skew:.2f}, is within ±{SKEW_LIMIT:g}: left as it is."
+    low, high = power.interval
+    if transform == "box_cox" and power.proposed == 1.0:
+        return (f"The nearest standard λ to its best, {power.estimate:.2f}, is 1, which "
+                "changes nothing: only a power above 1 draws in a long left tail, and none is "
+                "a standard value. Name a transform in a Cleaning script if you need one.")
+    if transform == "yeo_johnson" and low <= 1.0 <= high:
+        return "λ 1, which changes nothing, lies inside λ's 95% interval."
+    if qq_after <= qq:
+        return (f"The λ proposed would not straighten its Q–Q plot (its correlation goes from "
+                f"{qq:.3f} to {qq_after:.3f}).")
+    return None
+
+
+def _power_evidence(row: dict[str, object]) -> str:
+    """A power transform Proposal's evidence, in plain sentences, from its table row."""
+    name = row["predictor"]
+    interval = (f"{row['lambda_estimate']:.2f} (95% interval {row['interval_low']:.2f} to "
+                f"{row['interval_high']:.2f})")
+    if row["transform"] == "yeo_johnson":
+        how = (f"It has zeros or negatives, so Yeo–Johnson is used rather than log(1 + x), "
+               "whose added 1 is arbitrary, so its results swing with the column's units; "
+               "Yeo–Johnson fits its λ to this column's own spread. It raises each value to a "
+               f"power, λ, to draw the tail in; the best λ is {interval}, which is proposed")
+    elif row["standard_inside"]:
+        how = (f"A Box–Cox transform raises each value to a power, λ, to draw the tail in; "
+               f"the best λ is {interval}, so λ {row['lambda_proposed']:g}, the "
+               f"{row['proposed_as']}, a standard value inside it, is proposed")
+    else:
+        how = (f"A Box–Cox transform raises each value to a power, λ, to draw the tail in; "
+               f"the best λ is {interval}, and no standard λ lies inside it, so the "
+               f"nearest, λ {row['lambda_proposed']:g}, the {row['proposed_as']}, is "
+               "proposed; your Decision may use λ "
+               f"{row['lambda_estimate']:.2f} itself")
+    return (f"{name} is skewed: its skew is {row['skew']:.2f}, and the correlation of its "
+            f"normal Q–Q plot is {row['qq_correlation']:.3f}, where 1 is a straight line. A "
+            "long tail lets a few extreme values pull hard on a straight-line fit, and a "
+            f"curved relationship may straighten once the tail is drawn in. {how}: it brings "
+            f"the skew to {row['skew_after']:.2f} and the Q–Q correlation to "
+            f"{row['qq_correlation_after']:.3f}, {_sample_text(row)}. The "
+            f"transform is a new column beside {name}, which stays. The Statistics guide's "
+            f"Box–Cox and Yeo–Johnson entries say more. Only {name} was read, never a Target.")
+
+
+def _sample_text(row: dict[str, object]) -> str:
+    """Which values λ and the shape were worked out on, as the evidence says it."""
+    if row["rows_sampled"] == row["rows"]:
+        return f"on all {row['rows']:,} of its values"
+    return (f"on a seeded sample of {row['rows_sampled']:,} of its {row['rows']:,} values "
+            f"(seed {row['seed']})")
+
+
+def _combination_evidence(columns: dict[str, pd.Series], named: dict[str, object]) -> str:
+    """A combination Proposal's evidence: what it is, and the rows it leaves missing."""
+    made_from = list(named["columns"])
+    values = [_numbers_of(columns, name) for name in made_from]
+    missing = int(np.sum(np.any(np.isnan(np.vstack(values)), axis=0)))
+    joiner = OPERATION_WORDS[str(named["operation"])]
+    text = (f"{named['name']}, {joiner.join(made_from)}, a combination Predictor named in "
+            "the Run file.")
+    if missing > 0:
+        text += (f" {_rows_text(missing)} a missing value in one of them, so {named['name']} "
+                 "is missing there.")
+    zeros = 0
+    if named["operation"] == "ratio":
+        zeros = int(np.sum(values[1] == 0))
+    if zeros > 0:
+        text += (f" In {_rows_counted(zeros)} {made_from[1]} is 0, where the ratio is missing "
+                 "too.")
+    if named.get("notes", "") != "":
+        text += f" Your note in the Run file: {named['notes']}"
+    return text
+
+
+def _check_combination(name: str, operation: str, made_from: list[str]) -> None:
+    """Refuse a combination whose operation the Run file doesn't know, or that has the wrong
+    number of columns for it."""
+    if operation not in OPERATIONS:
+        refuse(f"The combination {name} has the operation {operation}, which isn't one the "
+               f"Toolbox makes. The operations are {_listed(list(OPERATIONS))}.")
+    if operation in TWO_COLUMN_OPERATIONS and len(made_from) != 2:
+        refuse(f"The combination {name} is a {operation}, which takes exactly two columns, in "
+               f"order, not {len(made_from)}.")
+    if len(made_from) < 2:
+        refuse(f"The combination {name} is a {operation}, which takes two columns or more, not "
+               f"{len(made_from)}.")
+
+
+def _rows_text(count: int) -> str:
+    """"1 row has" or "12 rows have", as a sentence starts."""
+    if count == 1:
+        return "1 row has"
+    return f"{count:,} rows have"
+
+
+def _rows_counted(count: int) -> str:
+    """"1 row" or "12 rows"."""
+    if count == 1:
+        return "1 row"
+    return f"{count:,} rows"
+
+
+def _new_column(columns: dict[str, pd.Series], name: str, made: np.ndarray | pd.Categorical,
+                proposal: Proposal, artifact_id: str, reason: str) -> NewColumn:
+    """A transform's new column `name` and its change record; refused when `columns` already
+    holds a column of that name."""
+    if name in columns:
+        refuse(f"There is already a column named {name}, so the new column can't take that "
+               "name. Reject the Proposal, or rename the column that has it.")
+    record = ChangeRecord(column=name, raw_columns=list(proposal.columns), reason=reason,
+                          artifact_id=artifact_id, proposal_id=proposal.id)
+    return NewColumn(values=pd.Series(made, name=name), change_record=record)
+
+
+def _numbers_of(columns: dict[str, pd.Series], name: str) -> np.ndarray:
+    """The number column `name` as float64, a missing value NaN; refused for any other."""
+    series = columns[name]
+    if not _is_number(series.dtype):
+        refuse(f"{name} isn't a number column (it is {series.dtype}), so this transform can't "
+               "be made from it.")
+    return series.to_numpy(dtype=np.float64, na_value=np.nan)
+
+
+def _dates_of(columns: dict[str, pd.Series], name: str) -> pd.Series:
+    """The date column `name`; refused for any other."""
+    series = columns[name]
+    if not pd.api.types.is_datetime64_any_dtype(series.dtype):
+        refuse(f"{name} isn't a date column (it is {series.dtype}), so no day of the week or "
+               "days since the first date can be made from it.")
+    return series
+
+
+def _is_number(dtype: object) -> bool:
+    """Whether a column's dtype holds numbers, but not True and False."""
+    return pd.api.types.is_numeric_dtype(dtype) and not pd.api.types.is_bool_dtype(dtype)
+
+
+def _power_text(lam: float) -> str:
+    """What a Box–Cox λ does, in words: "its log", or "(x^0.25 - 1) / 0.25"."""
+    if lam == 0.0:
+        return "its log"
+    if lam == 0.5:
+        return "its square root"
+    if lam == -1.0:
+        return "its reciprocal, 1 / x, which turns its order round"
+    return f"(x^{lam:g} - 1) / {lam:g}"
+
+
+def _listed(names: list[str]) -> str:
+    """Names as a sentence lists them: "a", "a and b", "a, b and c"."""
+    if len(names) == 1:
+        return names[0]
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+# The table (ADR 0001): a transform is added with one function, one row, one Statistics guide
+# entry and one test. Every transform reads Predictors alone, never a Target, so a row names
+# only the column types it applies to.
+TRANSFORMS = (
+    TransformRow(name="box_cox", function=box_cox, column_types=MEASURE_TYPES,
+                 tier="proposed", guide_entry="box-cox"),
+    TransformRow(name="yeo_johnson", function=yeo_johnson, column_types=MEASURE_TYPES,
+                 tier="proposed", guide_entry="yeo-johnson"),
+    TransformRow(name="day_of_week", function=day_of_week, column_types=DATE_TYPES,
+                 tier="proposed", guide_entry="day-of-week"),
+    TransformRow(name="days_since_first_date", function=days_since_first_date,
+                 column_types=DATE_TYPES, tier="proposed",
+                 guide_entry="days-since-first-date"),
+    TransformRow(name="combination", function=combination, column_types=MEASURE_TYPES,
+                 tier="run when named", guide_entry="combination-predictors"),
+    # Proposed with the column's type by column_types.type_proposals (build ticket 03), as its
+    # change's "strip"; the raw column is Raw data text, and "numeric" the type it becomes.
+    TransformRow(name="strip_currency", function=strip_currency, column_types=("numeric",),
+                 tier="proposed", guide_entry="currency-and-percentages"),
+)
