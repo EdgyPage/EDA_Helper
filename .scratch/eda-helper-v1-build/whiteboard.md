@@ -195,5 +195,13 @@ by the user unless it says so.
   1,000,000; Q–Q at 100 probabilities; AIC ranked apart for continuous and count fits. The count
   version of A² is the agent's reading of a paywalled 1994 definition. Nine more guide entries
   are "Source checked: no", for ticket 53.
+- **"Subgroup" in control charts vs the glossary** (build 19, `8b97831`): `CONTEXT.md` says to
+  avoid "subgroup" (it means Segment), but v1-17 Q86 and the charts use it for a chart's
+  subgroups. A proposed glossary line is in ticket 19's Comments. Add it?
+- **Weekly X̄ charts with hundreds of rows a week** (build 19): limits from within-week spread
+  are narrow, so many weeks would fall outside them. Charting each week's mean on an I-MR chart
+  is the usual answer when week-to-week variation is part of the process. Noted on 41 and 42;
+  the build's lead recommends it. The table matches NIST's constants and its flow-rate and wafer
+  examples; eight more guide entries are "Source checked: no".
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

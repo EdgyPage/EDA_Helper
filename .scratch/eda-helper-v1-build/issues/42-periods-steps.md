@@ -40,3 +40,7 @@ week grid with sizes and Leads); the v1 map ("Found, not imposed": by default on
   set a later explore run can name; a named Segment is searched apart and an unnamed one is not.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. Claim and Proposal wording is
   what a user sees: the beginner reader reads it.
+
+## Comments
+
+- **From build 19 (the control charts table, `8b97831`):** with hundreds of rows a week, X̄ limits from within-week spread are narrow and many weeks fall outside them. Whether the step charts each week's mean on an I-MR chart instead is open on the whiteboard; the build's lead leans to it.
