@@ -260,6 +260,10 @@ ALLOWED: tuple[Allowed, ...] = (
             "subprocess.run",
             "runs this same Python on the test's own script, which imports the Toolbox and "
             "numpy, so the thread variables are read in a Python that hasn't loaded numpy"),
+    # Approved by the user, 2026-12-03 (build ticket 02): "Add them all".
+    Allowed("eda_helper/read.py", "_chunks_of_one_csv", "library fetcher", "pandas.read_csv",
+            "reads one CSV file or one zip member that read.py has already opened from a path "
+            "on this computer, as a file handle; never a URL"),
     # Approved by the user, 2026-12-03 (build ticket 06).
     Allowed("eda_helper/artifacts.py", "standalone_svg_of", "URL", "http://",
             "the SVG namespace, an XML name a standalone SVG file must carry to be drawn; "
