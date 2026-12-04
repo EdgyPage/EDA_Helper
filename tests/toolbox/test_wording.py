@@ -1,0 +1,293 @@
+"""The banned wording and the fixed sentences, `eda_helper/wording.py`: each banned phrase is
+found in a sentence and not in its allowed form, causal verbs are allowed only in effects'
+text inside "If the drawn graph is right", and each fixed sentence fills its slots and passes
+the banned check."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from eda_helper import wording
+from eda_helper.records import Sample
+
+
+def _found(text: str, *, is_effects: bool = False,
+           inside_conditional: bool = False) -> list[str]:
+    """The banned phrases in `text`, lower-cased, for a comparison that ignores case."""
+    return [phrase.lower() for phrase in wording.banned_phrases_in(
+        text, is_effects=is_effects, inside_conditional=inside_conditional)]
+
+
+# Each banned phrase of v1-13 Q50 in a sentence a Report might write, with what is found.
+BANNED_SENTENCES = [
+    ("The gap between sites is statistically significant.", "statistically significant"),
+    ("Delivery is significantly slower at harbour.", "significantly"),
+    ("The result was not significant.", "significant"),
+    ("A non-significant gap between sites.", "non-significant"),
+    ("The significance of the gap is low.", "significance"),
+    ("This proves that harbour is slower.", "proves"),
+    ("The model proved the site is slower.", "proved"),
+    ("We accept the null hypothesis.", "accept the null"),
+    ("There is no difference between the sites.", "no difference"),
+    ("No effect was seen at harbour.", "no effect"),
+    ("There is no real difference in delay.", "no real difference"),
+    ("The residuals are normal.", "are normal"),
+    ("Delay looks roughly normal.", "looks roughly normal"),
+    ("Delay is not normal.", "is not normal"),
+    ("Delay is normally distributed.", "normally distributed"),
+    ("Normality holds for the residuals.", "normality holds"),
+    ("The average delay is 3 days.", "average"),
+    ("Delay averaged 3 days.", "averaged"),
+    ("Staffing causes delay.", "causes"),
+    ("Delay was caused by staffing.", "caused"),
+    ("Staffing is the root cause of delay.", "cause"),
+    ("Weather drives returns.", "drives"),
+    ("Staffing is the main driver of delay.", "driver"),
+    ("Rain impacts delivery times.", "impacts"),
+    ("The impact of rain is large.", "impact"),
+    ("The effect of staffing is 2 days.", "effect of"),
+    ("Staffing has an effect on delay.", "effect on"),
+]
+
+
+@pytest.mark.parametrize(("sentence", "phrase"), BANNED_SENTENCES)
+def test_each_banned_phrase_is_found_in_a_sentence(sentence: str, phrase: str) -> None:
+    assert phrase in _found(sentence)
+
+
+# Each banned phrase's allowed form, or a word beside it that a Report needs.
+ALLOWED_SENTENCES = [
+    "A difference in delay between sites was not detected: 0.4 days (95% CI -0.2 to 1.0).",
+    "The normal distribution fits delay best by AIC, ahead of the lognormal.",
+    "A normal Q-Q plot of the residuals.",
+    "The effect size is 0.3 days, Hedges' g 0.12.",
+    "The effect sizes of each Predictor, largest first.",
+    "The Causal graph causal-graph-2 has four Nodes.",
+    "An effects run reads a list of Causal graphs.",
+    "The mean delay is 3.1 days and the median 2 days.",
+    "Delay improved at harbour, and staffing was approved.",
+    "Staffing may affect delay, or something unmeasured affects both.",
+    "No column we have explains the gap.",
+    "It has no column whose effect can be estimated.",
+]
+
+
+@pytest.mark.parametrize("sentence", ALLOWED_SENTENCES)
+def test_an_allowed_form_is_not_banned(sentence: str) -> None:
+    assert _found(sentence) == []
+
+
+def test_a_phrase_is_found_as_it_is_written_in_the_order_it_appears() -> None:
+    found = wording.banned_phrases_in(
+        "Statistically Significant, this PROVES it.", is_effects=False,
+        inside_conditional=False)
+    assert found == ["Statistically Significant", "PROVES"]
+
+
+def test_phrases_in_later_sentences_come_after_those_in_earlier_ones() -> None:
+    found = _found("Delay at harbour is long, as the data prove. Average delay is 3 days.")
+    assert found == ["prove", "average"]
+
+
+def test_a_phrase_across_a_line_break_is_found() -> None:
+    assert _found("The gap is statistically\nsignificant.") == ["statistically\nsignificant"]
+
+
+def test_a_causal_verb_in_effects_inside_the_conditional_is_allowed() -> None:
+    assert _found("staffing drives delay", is_effects=True, inside_conditional=True) == []
+
+
+def test_a_causal_verb_in_effects_outside_the_conditional_is_banned() -> None:
+    assert _found("Staffing drives delay.", is_effects=True, inside_conditional=False) == [
+        "drives"]
+
+
+def test_a_causal_verb_outside_effects_is_banned_even_inside_the_conditional() -> None:
+    assert _found("staffing drives delay", is_effects=False, inside_conditional=True) == [
+        "drives"]
+
+
+def test_an_effects_sentence_that_opens_with_the_conditional_is_inside_it() -> None:
+    text = ("If the drawn graph is right and complete, the effect of staffing is 2 days. "
+            "Staffing drives delay.")
+    assert _found(text, is_effects=True) == ["drives"]
+
+
+def test_a_sentence_opening_with_the_conditional_outside_effects_is_still_banned() -> None:
+    text = "If the drawn graph is right and complete, staffing drives delay."
+    assert _found(text, is_effects=False) == ["drives"]
+
+
+def test_wording_banned_everywhere_stays_banned_inside_the_conditional() -> None:
+    text = "If the drawn graph is right and complete, the effect of staffing is significant."
+    assert _found(text, is_effects=True, inside_conditional=True) == ["significant"]
+
+
+def test_text_with_no_banned_wording_finds_nothing() -> None:
+    assert _found("") == []
+    assert _found("Delay at harbour: median 3 days, 90th percentile 7 days, n = 1,200.") == []
+
+
+# Each fixed sentence, filled, with the text it must be exactly.
+
+
+def test_not_detected_names_the_estimate_its_interval_and_n() -> None:
+    sentence = wording.not_detected_sentence(
+        "a difference in delivery days between north and south", "0.4 days",
+        ("-0.2", "1.0 days"), 12400)
+    assert sentence == (
+        "Not detected: a difference in delivery days between north and south. The estimate is "
+        "0.4 days (95% CI -0.2 to 1.0 days, n = 12,400), and the data are consistent with "
+        "any value in that interval.")
+
+
+def test_the_lead_is_worded_as_v1_25_decided() -> None:
+    sentence = wording.lead_sentence("harbour", "4.2 days", "2.1 days")
+    assert sentence == (
+        "Lead for qualitative research, not a finding: at harbour, every model misses by more "
+        "(90th-percentile error 4.2 days here, against 2.1 days overall). No column we have "
+        "explains the gap, it persisted into later data, and the data checks are clean. "
+        "Something here may not be measured.")
+
+
+def test_a_partial_lead_with_two_years_names_the_check_it_could_not_make() -> None:
+    sentence = wording.partial_lead_sentence("harbour", "4.2 days", "2.1 days",
+                                             ["persistence_not_testable"])
+    assert sentence == (
+        "Partial Lead for qualitative research, not a finding: at harbour, every model misses "
+        "by more (90th-percentile error 4.2 days here, against 2.1 days overall). No column we "
+        "have explains the gap and the data checks are clean, but whether the gap persisted "
+        "into later data is not testable with this much history (under 3 years). Something "
+        "here may not be measured.")
+
+
+def test_a_partial_lead_names_every_check_it_failed_in_the_lead_s_order() -> None:
+    sentence = wording.partial_lead_sentence("harbour", "4.2 days", "2.1 days",
+                                             ["data_checks", "not_persisted"])
+    assert ("No column we have explains the gap, but the gap did not persist into later data "
+            "and the data checks found a problem here.") in sentence
+
+
+def test_a_partial_lead_that_failed_every_check_lists_them_alone() -> None:
+    sentence = wording.partial_lead_sentence("harbour", "4.2 days", "2.1 days",
+                                             ["columns", "not_persisted", "data_checks"])
+    assert ("overall). A column we have may explain the gap, the gap did not persist into "
+            "later data and the data checks found a problem here. Something") in sentence
+
+
+@pytest.mark.parametrize("not_passed", [[], ["persisted_twice"],
+                                        ["data_checks", "data_checks"],
+                                        ["not_persisted", "persistence_not_testable"]])
+def test_a_partial_lead_needs_known_checks_each_named_once(not_passed: list[str]) -> None:
+    with pytest.raises(ValueError, match="partial Lead"):
+        wording.partial_lead_sentence("harbour", "4.2 days", "2.1 days", not_passed)
+
+
+def test_the_graph_conditional_opens_a_claim() -> None:
+    sentence = wording.graph_conditional_sentence(
+        "moving staffing from 4 to 6 people drives delay down by 2 days (95% CI 1 to 3)")
+    assert sentence == (
+        "If the drawn graph is right and complete, moving staffing from 4 to 6 people drives "
+        "delay down by 2 days (95% CI 1 to 3).")
+    assert _found(sentence, is_effects=True) == []
+    assert _found(sentence, is_effects=False) == ["drives"]
+
+
+def test_an_unusual_point_is_against_its_own_spread_never_a_defect() -> None:
+    sentence = wording.unusual_point_sentence("the week of 10 March 2025", "41.2",
+                                              "individuals (I) chart", ("12.0", "38.9"))
+    assert sentence == (
+        "Unusual against this process's own spread: the week of 10 March 2025, at 41.2, is "
+        "outside the individuals (I) chart's limits of 12.0 to 38.9, which come from the data "
+        "itself, not from specification limits.")
+
+
+def test_an_unsupported_edge_gives_its_strength_the_set_and_the_threshold() -> None:
+    sentence = wording.unsupported_edge_sentence("staffing", "delay", "0.011",
+                                                 ("0.004", "0.018"), ["region", "weekday"],
+                                                 "0.02")
+    assert sentence == (
+        "Not supported by the data: the drawn edge from staffing to delay. Its strength, the "
+        "partial correlation r = 0.011 (95% CI 0.004 to 0.018) given region and weekday, is "
+        "below the threshold of 0.02, the smallest strength the search keeps as a link.")
+
+
+def test_an_unsupported_edge_given_nothing_is_a_plain_correlation() -> None:
+    sentence = wording.unsupported_edge_sentence("staffing", "delay", "0.011",
+                                                 ("0.004", "0.018"), [], "0.02")
+    assert ("Its strength, the correlation r = 0.011 (95% CI 0.004 to 0.018), is below"
+            in sentence)
+
+
+def test_a_set_of_three_is_listed_with_commas_and_a_last_and() -> None:
+    sentence = wording.unsupported_edge_sentence("staffing", "delay", "0.011",
+                                                 ("0.004", "0.018"),
+                                                 ["region", "weekday", "season"], "0.02")
+    assert "given region, weekday and season," in sentence
+
+
+def test_a_recurring_period_from_two_years_is_exploratory() -> None:
+    assert wording.recurring_period_sentence("weeks 48 to 52") == (
+        "Recurring Period weeks 48 to 52: seen in both years, not tested on a held-out year, "
+        "so it is exploratory only, never a primary finding.")
+
+
+def test_a_sample_states_n_of_n_its_method_and_seed() -> None:
+    sample = Sample(rows=np.arange(2000), population=1204311, size=2000,
+                    method="simple random sample of rows, without replacement", seed=7)
+    assert wording.sample_size_text(sample) == (
+        "n = 2,000 of 1,204,311 rows (simple random sample of rows, without replacement, "
+        "seed 7)")
+
+
+def test_a_sample_of_every_row_says_so() -> None:
+    sample = Sample(rows=np.arange(1500), population=1500, size=1500, method="every row",
+                    seed=7)
+    assert wording.sample_size_text(sample) == "n = 1,500 rows (every row, no sample drawn)"
+
+
+def test_a_passing_graph_is_not_contradicted_never_confirmed() -> None:
+    assert wording.not_contradicted_sentence("causal-graph-2", 7) == (
+        "Not contradicted by the data: causal-graph-2. It leaves 7 pairs of Nodes unjoined, "
+        "and for none of them do the data show a link as strong as the check's threshold, "
+        "holding fixed the Nodes drawn as pointing into either one. A check like this can "
+        "find a graph wrong but can't show it right.")
+    assert "leaves 1 pair of Nodes unjoined" in wording.not_contradicted_sentence(
+        "causal-graph-2", 1)
+
+
+def test_a_graph_with_nothing_to_check_is_never_called_not_contradicted() -> None:
+    with pytest.raises(ValueError, match="unjoined"):
+        wording.not_contradicted_sentence("causal-graph-2", 0)
+
+
+def test_a_found_edge_may_affect_or_share_something_unmeasured() -> None:
+    assert wording.found_edge_sentence("staffing", "delay", "0.05", ("0.04", "0.06")) == (
+        "Found in the data: staffing may affect delay, or something unmeasured affects both "
+        "(partial correlation r = 0.05, 95% CI 0.04 to 0.06, the weakest it fell to over every "
+        "set of other Nodes held fixed).")
+
+
+def _every_fixed_sentence() -> list[str]:
+    """Each fixed sentence, filled with plain slot values."""
+    every_row = Sample(rows=np.arange(10), population=10, size=10, method="every row", seed=1)
+    return [
+        wording.not_detected_sentence("a difference in delay", "0.4 days", ("-0.2", "1.0"),
+                                      100),
+        wording.lead_sentence("harbour", "4.2 days", "2.1 days"),
+        *[wording.partial_lead_sentence("harbour", "4.2 days", "2.1 days", [check])
+          for check in wording.LEAD_CHECKS_NOT_PASSED],
+        wording.graph_conditional_sentence("moving staffing from 4 to 6 changes delay"),
+        wording.unusual_point_sentence("week 10", "41.2", "I chart", ("12.0", "38.9")),
+        wording.unsupported_edge_sentence("a", "b", "0.01", ("0.0", "0.02"), ["c"], "0.02"),
+        wording.recurring_period_sentence("weeks 48 to 52"),
+        wording.sample_size_text(every_row),
+        wording.not_contradicted_sentence("causal-graph-2", 3),
+        wording.found_edge_sentence("a", "b", "0.05", ("0.04", "0.06")),
+    ]
+
+
+def test_every_fixed_sentence_passes_the_banned_check_outside_effects() -> None:
+    for sentence in _every_fixed_sentence():
+        assert _found(sentence) == [], sentence
