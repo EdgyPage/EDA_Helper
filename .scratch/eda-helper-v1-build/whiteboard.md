@@ -174,5 +174,10 @@ by the user unless it says so.
   tolerance on an edge's times and a 1% share that triggers a warning, from research v1-22. The
   Run file has no setting for either; making them settings means changing `run_file.py`. Keep
   them as constants?
+- **Finding Periods always finds some** (build 16, `430aa49`): on data with no Periods the elbow
+  still picks 3 to 5, so falling back to one Period rests on ticket 29's permutation test (noted
+  there). Weeks start on Monday only. v1-12's STL context panel is not built; left to the Report
+  (ticket 46). The planted Periods were found on 20 of 20 seeds; two years of 1.4M rows search
+  in about 2 seconds.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

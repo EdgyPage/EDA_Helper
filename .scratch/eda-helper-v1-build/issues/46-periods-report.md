@@ -32,3 +32,7 @@ v1-18 (the Article).
   year" and is never primary.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The Report is what a user
   sees: the beginner reader reads it.
+
+## Comments
+
+- **From build 16 (finding Periods, `430aa49`):** v1-12's "STL as context only" was not built; the trend is shown through `TimeTable.medians`. If the Report wants an STL panel, it is this ticket's choice (`statsmodels.tsa.seasonal.STL` exists at the floor).

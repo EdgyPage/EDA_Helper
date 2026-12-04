@@ -42,3 +42,7 @@ held-out year), Q111 (two years: seen in both, exploratory; day-of-week on held-
 2026-12-03, from build 11 (`05b4a11`): `intervals.block_length_of` is a recurring task with no
 row in the standards' table. By R5, add its row here, as the next ticket blocked by 11 that uses
 it. `bootstrap_interval` and `block_bootstrap_interval` take a list of groups.
+
+## Comments
+
+- **From build 16 (finding Periods, `430aa49`):** on data with no Periods the elbow still picks 3 to 5, so "one Period by default" rests on this ticket's permutation test: it must be the gate that falls back to one Period. The entry point to call is in ticket 16's Answer.
