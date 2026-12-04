@@ -175,3 +175,8 @@ Methods appendix. Each Report's test calls `report_checks.problems_in_report`.
   "4 Proposals still open, waiting for its Decision" (grammar, and it counts Proposals no step
   waits on); the Primary/Exploratory sentence should say no hypothesis was declared; the
   Summary's claims don't name their graph.
+
+- **From build 46 (periods Report, `09b0f43`):**
+  `figure_html` links `graph:` packet files the runner never writes;
+  the Run plan's acceptance reason reads "because The groups below the floors are expected.."
+  (the sweep may fix it).

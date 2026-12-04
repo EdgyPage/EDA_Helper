@@ -377,3 +377,4 @@ Settled with the user, 2026-12-03 (Q132-Q140, "All as you said").
 - [Checking guide sources](issues/53-checking-guide-sources.md): every Statistics guide entry's sources read first-hand and replaced where paywalled or dead (Wikipedia or a large trusted site); no Toolbox formula was wrong.
 - [Effects Report](issues/47-effects-report.md): effects' Report opens on each Causal graph with its Nodes' estimates side by side, the graph check's verdict per edge, and the Confirmation part's estimates under one heading per graph.
 - [Workflow notebooks](issues/48-workflow-notebooks.md): `new_run` writes each run's notebook from its Workflow's definition, calling only the public names after one `sys.path` line (a reading for the user).
+- [Periods Report](issues/46-periods-report.md): periods' Report opens on each search's timeline strip, then the Periods kept, their effects and recurring Periods, every claim cited.

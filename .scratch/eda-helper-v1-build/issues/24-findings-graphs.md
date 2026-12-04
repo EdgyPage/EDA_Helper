@@ -204,3 +204,7 @@ figure ids are `page.figure`'s; "odds ratio of which outcome" is the caller's la
   graphs follow the code. A line in the glossary for each (or new words) would settle it.
 
 - Cleanup sweep, commit 0280d7a: `_units_text` and the row count call `wording.count_of`; the frame helpers and `left_out_sentence` are read by their public names; the chart data tables use `page.data_table`.
+
+- **From build 46 (periods Report, `09b0f43`):**
+  a weekly quantile-bands chart, so 46 can draw each Predictor's bands
+  per Period rather than show them as a collapsed table.

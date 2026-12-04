@@ -415,5 +415,9 @@ by the user unless it says so.
   then `go`, `accept_all`, `decide`, and `to_csv` for prepare. The offline policy refuses `exec`,
   so the test reads each cell with `ast` and makes the same calls directly. Three step titles the
   beginner reader stopped on went to ticket 09's hand-ons.
+- **Periods' Report** (build 46, `09b0f43`): 2.4 MB on the example Study; each control chart
+  says how many of its weeks lie beyond its limits. It found a v1 bug, now with cleanup sweep 2:
+  a three-year Study with recurring Periods crashed periods' step 5 (a numpy bool written to
+  JSON). It also imported steps_periods' private names, which the sweep makes public.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

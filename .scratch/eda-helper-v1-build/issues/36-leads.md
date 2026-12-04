@@ -161,3 +161,7 @@ Clean dataset, the partial close), the user's (Q77); naming the column that expl
 - **From build 42 (periods steps, `95910ab`):**
   "Something here may not be measured" leans causal for a gap from one model
   family with persistence untested; `gap_closed_by_columns` can be negative, unexplained.
+
+- **From build 46 (periods Report, `09b0f43`):**
+  a Lead's n is both groups' rows, not the group's; its error has no unit or
+  interval; a negative `gap_closed_by_columns` is unexplained.
