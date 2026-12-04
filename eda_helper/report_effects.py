@@ -1,15 +1,649 @@
-"""effects's Report, built in the Report's shell from the results of effects's
-steps and their Artifacts.
+"""effects' Report, built in the Report's shell (`report.py`) from the results of effects'
+steps (`steps_effects.py`) and their Artifacts; it computes nothing they don't hold.
 
-Written by build ticket 47 (effects's Report); until then a stub.
+The page, in order:
+
+- **The Summary opens on the Causal graphs** the run read, each drawn as the Dashboard lays it
+  out (`charts_findings.causal_graph_chart`), each Node's box carrying its exposures' estimates
+  under that graph, beside the sentence that every number sits inside, "If the drawn graph is
+  right and complete, …", and the graph's check against the data. Then the shell's claims.
+- **The Run plan**, and **the Units** followed across the Nodes: the share that never reached
+  the last Node, and each edge whose times run against it.
+- **Each graph checked against the data**: a passing graph is "not contradicted", never
+  confirmed (`wording`'s sentence, written by the step); the Calendar Node Proposals.
+- **The graph the data suggest**: how deep the search got, each found edge in `wording`'s
+  words ("may affect …, or something unmeasured affects both"), links inside one Node with no
+  direction, each drawn edge the data don't support, and the proposed graph drawn.
+- **How each estimate is made**: the models' terms in plain words, the columns read, each
+  linking its Lineage, and each exposure's adjustment set.
+- **One section per Target**, "reached the end" among them: each Node's estimate under each
+  graph side by side for every Unit (`charts_findings.effects_chart`), each claim under its
+  graph with the sentences after it (its p-value adjusted by Benjamini-Hochberg, its
+  sensitivity, the Units that dropped out), each estimate that couldn't be made and why, each
+  named Segment's, and the Confirmation part's.
+- **How sturdy each estimate is**: the E-values and robustness values.
+
+Causal words stand only inside "If the drawn graph is right and complete": a claim opens with
+it, and the sentences after a claim use none. A step's reason why an effect wasn't estimated
+may be `graph.py`'s, which can describe the drawn graph in causal words; where it does, the
+page points to the table holding it instead (`_reason_text`).
+
+Written by build ticket 47 (effects' Report).
 """
 
 from __future__ import annotations
 
-from .records import StepInputs
+from dataclasses import dataclass, replace
+
+import pandas as pd
+
+from . import page
+from .charts_distributions import number_text
+from .charts_findings import CSS as CHART_CSS
+from .charts_findings import causal_graph_chart, effects_chart
+from .effects_models import EVERY_UNIT, YES_NO_UNITS, effects_table_of
+from .graph import CausalGraph, Node, columns_of, read_causal_graph
+from .graph_data import FLOORS_IN_A_THRESHOLD, THRESHOLD
+from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
+from .report import (
+    ReportLinks,
+    artifact_table_html,
+    citation_chips,
+    claim_html,
+    claims_of,
+    decision_of,
+    figure_html,
+    guide_link,
+    ledger_entries_of,
+    links_of,
+    predictor_link,
+    proposal_html,
+    report_page,
+    target_sections,
+)
+from .steps_effects import (
+    ADJUSTMENT_SETS_ID,
+    CHECK_METHOD,
+    CONFIRMATION_ID,
+    GRAPH_CHECKS_ID,
+    GRAPH_SEARCH_ID,
+    GRAPHS_READ_ID,
+    NODE_EFFECTS_ID,
+    ROBUSTNESS_ID,
+    SEARCH_LINKS_ID,
+    SEARCH_METHOD,
+)
+
+# One id-name rule for the effects Artifacts' names, steps_effects', until ticket 40's hand-on
+# makes one helper for every Workflow's steps (ticket 43's Comments).
+from .steps_effects import _id_name_of
+from .suite_models import model_row
+from .units import EDGES_ARTIFACT_ID, NODES_ARTIFACT_ID, REACHED_THE_END
+from .wording import banned_phrases_in, count_of, graph_conditional_sentence
+
+# The Workflow's own sections, by anchor and heading, in the page's order.
+RUN_PLAN = ("run-plan", "The Run plan")
+UNITS = ("units", "The Units, followed across the Nodes")
+CHECKS = ("graph-checks", "Each Causal graph checked against the data")
+SEARCH = ("graph-search", "The graph the data suggest")
+ESTIMATES = ("estimates", "How each estimate is made")
+ROBUSTNESS = ("robustness", "How sturdy each estimate is")
+# The Statistics guide entries the sections link, beyond those each claim carries.
+GRAPH_CHECK_ENTRY = "graph-check"
+STRENGTH_ENTRY = "binned-partial-correlation"
+SEARCH_ENTRY = "pc-stable-search"
+EFFECT_ENTRY = "total-effect-model"
+ADJUSTMENT_ENTRY = "adjustment-sets"
+CONTRAST_ENTRY = "percentile-contrast"
+CONDITIONAL_ENTRY = "if-the-drawn-graph-is-right"
+SENSITIVITY_ENTRIES = ("e-value", "robustness-value")
+# How the effects step's Test ledger methods open ("total-effect model (OLS)" and the rest).
+EFFECT_METHOD = "total-effect model"
+# The column of the Units table counting each Node's Units with an event.
+UNITS_COUNTED = "Units with an event counted"
+# units.py's table of each edge against the times: its columns of the Units first at the
+# edge's second Node, and their share.
+EDGE_AGAINST = "Units at 'to' first, beyond the leeway"
+EDGE_AGAINST_SHARE = "share at 'to' first, beyond the leeway"
+# How a graph check judges a pair, from graph_data's own numbers.
+THRESHOLD_TEXT = (f"<p>A pair counts as related when its strength reaches its threshold: "
+                  f"{THRESHOLD}, or {FLOORS_IN_A_THRESHOLD} times the noise floor (what chance "
+                  "alone reaches at that many rows) where that is higher. A strength below "
+                  "its threshold, even with an interval above 0, is too weak to tell from "
+                  "chance at that many rows, so it doesn't contradict the graph; it doesn't "
+                  "show the pair unrelated either.</p>")
+# How the Proposals no step waits on are acted on.
+GRAPH_PROPOSAL_NOTE = ("No step of this run waits on this Proposal: to take it, draw the "
+                       "graph's next version in the Dashboard and name it in a later run.")
 
 
 def effects_report(inputs: StepInputs) -> str:
     """effects's Report, as the text of its HTML page, from the earlier steps'
     results in `inputs`; the runner writes it."""
-    raise NotImplementedError("build ticket 47 writes effects_report")
+    read = _read_of(inputs)
+    lineage = _lineage_of(inputs)
+    links = links_of(inputs, _predictors_of(inputs, lineage))
+    bodies = [(target, _target_html(read, target, links)) for target in read.targets]
+    sections = [(*RUN_PLAN, _run_plan_html(inputs, links)),
+                (*UNITS, _units_html(read, links)),
+                (*CHECKS, _checks_html(read, inputs, links)),
+                (*SEARCH, _search_html(read, inputs, links)),
+                (*ESTIMATES, _estimates_html(read, links)),
+                *target_sections(bodies),
+                (*ROBUSTNESS, _robustness_html(links))]
+    return report_page(
+        title=f"effects: each Node's estimate on {', '.join(read.targets)}", inputs=inputs,
+        links=links, sections=sections, lineage=lineage,
+        method_entries=_method_entries_of(inputs), rows_dropped=_rows_dropped_of(read, links),
+        data_names=_data_names_of(read), css=list(CHART_CSS),
+        opening=_opening_html(read, links))
+
+
+# --- What the steps returned ------------------------------------------------------------------
+
+
+@dataclass(kw_only=True)
+class _Read:
+    """What the Report reads from the steps' results, gathered once.
+
+    - `artifacts`: every Artifact, by its id;
+    - `record`: what `graphs_and_units` read (`record:graphs-read`);
+    - `graphs`: each Causal graph the run read, in the Run file's order;
+    - `targets`: the Objective's Targets, then "reached the end" where it was estimated;
+    - `effects`: every row of node_effects' tables, one under another, each with its
+      Artifact's id in `artifact_id`; `confirmation`: the same of confirmation's;
+    - `claims`: every claim, by its Artifact's id and its text."""
+
+    artifacts: dict[str, ArtifactData]
+    record: dict[str, object]
+    graphs: list[CausalGraph]
+    targets: list[str]
+    effects: pd.DataFrame
+    confirmation: pd.DataFrame
+    claims: dict[tuple[str, str], Claim]
+
+
+def _read_of(inputs: StepInputs) -> _Read:
+    """What the Report reads from the steps' results in `inputs`."""
+    # The Artifacts by id; the predictors links_of also needs are read from them, below.
+    artifacts = links_of(inputs, []).artifacts
+    record = artifacts[GRAPHS_READ_ID].data
+    effects = _tables_of(artifacts, NODE_EFFECTS_ID)
+    targets = list(record["targets"])
+    if REACHED_THE_END in set(effects["target"]):
+        targets.append(REACHED_THE_END)
+    return _Read(artifacts=artifacts, record=record,
+                 graphs=[read_causal_graph(inputs.study_folder, version)
+                         for version in record["causal_graphs"]],
+                 targets=targets, effects=effects,
+                 confirmation=_tables_of(artifacts, CONFIRMATION_ID),
+                 claims={(claim.citations[0], claim.text): claim
+                         for claim in claims_of(inputs)})
+
+
+def _tables_of(artifacts: dict[str, ArtifactData], prefix: str) -> pd.DataFrame:
+    """Every table Artifact whose id opens with `prefix`, one under another, each row with its
+    Artifact's id in `artifact_id`; an empty table with the effects' columns where none is."""
+    tables = [artifact.data.assign(artifact_id=artifact_id)
+              for artifact_id, artifact in artifacts.items() if artifact_id.startswith(prefix)]
+    if not tables:
+        return effects_table_of([]).assign(artifact_id="", claim="", sentences="")
+    return pd.concat(tables, ignore_index=True)
+
+
+def _lineage_of(inputs: StepInputs) -> list[LineageEntry]:
+    """Every Lineage entry the steps returned, in step order."""
+    entries = []
+    for result in inputs.earlier.values():
+        entries += result.lineage_entries
+    return entries
+
+
+def _predictors_of(inputs: StepInputs, lineage: list[LineageEntry]) -> list[str]:
+    """The columns the estimates read, each with its Lineage on the page: each graph column
+    the Unit table made, then any Predictor the Objective names beyond them."""
+    predictors = [entry.column for entry in lineage]
+    for target in inputs.run_file["objective"]["targets"]:
+        predictors += target["predictors"]
+    return list(dict.fromkeys(predictors))
+
+
+def _method_entries_of(inputs: StepInputs) -> dict[str, str]:
+    """The Statistics guide entry of each Test ledger method the steps name."""
+    entries = {CHECK_METHOD: GRAPH_CHECK_ENTRY, SEARCH_METHOD: SEARCH_ENTRY}
+    for entry in ledger_entries_of(inputs):
+        if entry.method.startswith(EFFECT_METHOD):
+            entries[entry.method] = EFFECT_ENTRY
+    return entries
+
+
+def _rows_dropped_of(read: _Read, links: ReportLinks) -> list[tuple[str, int, int, str]]:
+    """The Units that never reached the last Node, which no estimate on a Target holds."""
+    last = read.graphs[0].nodes[-1].name
+    nodes = read.artifacts[NODES_ARTIFACT_ID].data
+    reached = int(nodes.loc[nodes["Node"] == last, UNITS_COUNTED].iloc[0])
+    step = links.step_titles.get("graphs_and_units", "graphs and units")
+    return [(step, int(read.record["units"]), reached,
+             f"Units that hadn't reached {last}, the last Node, have no Target value; "
+             f"{REACHED_THE_END} is estimated for every Unit")]
+
+
+def _data_names_of(read: _Read) -> list[str]:
+    """The names from the person's data and graphs the page shows: each graph's version, its
+    Nodes and their columns, and each named Segment."""
+    names = []
+    for graph in read.graphs:
+        names.append(graph.version)
+        for node in graph.nodes:
+            names += [node.name, *columns_of(node)]
+    names += list(read.effects["segment"])
+    return list(dict.fromkeys(names))
+
+
+# --- The opening: the Causal graphs -----------------------------------------------------------
+
+
+def _opening_html(read: _Read, links: ReportLinks) -> str:
+    """Each Causal graph the run read, each Node carrying its estimates under it, beside the
+    sentence every number sits inside and the graph's check."""
+    claim = ("each number in a Node's box is how much a Target would change as that Node's "
+             "exposure moves from its 25th to its 75th percentile (or from no to yes), for "
+             "every Unit, on the Training and Validation parts, in the Target's units, or in "
+             "percentage points for a yes/no Target")
+    shown = [f"<p>{page.escaped_text(graph_conditional_sentence(claim))} Each estimate is "
+             f"set out with its interval and n in its Target's section below; read it "
+             f"with {guide_link(CONDITIONAL_ENTRY, links)}.</p>"]
+    for graph in read.graphs:
+        findings = _findings_of(read.effects, graph)
+        chart = causal_graph_chart(graph, findings, f"graph:{graph.version}")
+        shown.append(figure_html(chart))
+        shown.append(f"<p>{_check_sentence_html(read, graph.version, links)}</p>")
+    return "\n".join(shown)
+
+
+def _findings_of(effects: pd.DataFrame, graph: CausalGraph) -> dict[str, list[str]]:
+    """Each Node's short lines under `graph`: each exposure's every-Unit estimate on each
+    Target, "no estimate" where none was made."""
+    rows = effects[(effects["graph"] == graph.version) & (effects["segment"] == EVERY_UNIT)]
+    findings = {}
+    for node in graph.nodes:
+        lines = []
+        for row in rows[rows["node"] == node.name].to_dict("records"):
+            label = row["target"]
+            if len(node.exposures) > 1:
+                label = f"{row['exposure']}, {row['target']}"
+            if row["note"]:
+                lines.append(f"{label}: no estimate")
+            else:
+                lines.append(f"{label}: {number_text(row['estimate'])}")
+        if lines:
+            findings[node.name] = lines
+    return findings
+
+
+def _check_sentence_html(read: _Read, version: str, links: ReportLinks) -> str:
+    """A graph's check against the data in its step's sentence, with its Citation chip."""
+    check_id = f"check:{version}"
+    sentence = read.artifacts[check_id].data["sentence"]
+    return f"{page.escaped_text(sentence)} {citation_chips([check_id], links)}"
+
+
+# --- The Run plan and the Units ---------------------------------------------------------------
+
+
+def _run_plan_html(inputs: StepInputs, links: ReportLinks) -> str:
+    """The Run plan's Proposal, with its Decision, and its tables."""
+    plan = inputs.earlier["run_plan_proposal"]
+    shown = [proposal_html(proposal, decision_of(proposal.id, inputs), links)
+             for proposal in plan.proposals]
+    tables = "".join(artifact_table_html(artifact) for artifact in plan.artifacts)
+    shown.append(page.collapsed("The Run plan's tables", tables))
+    return "\n".join(shown)
+
+
+def _units_html(read: _Read, links: ReportLinks) -> str:
+    """The Units followed from Node to Node: how many, the share that never reached the last
+    Node, those started too late to follow, each warning about the data's times, and each
+    edge's Units whose times run against it."""
+    record = read.record
+    units = int(record["units"])
+    last = read.graphs[0].nodes[-1].name
+    shown = [f"<p>The run followed {count_of(units, 'Unit')} across the Nodes. "
+             f"{record['dropped_out_share']:.1%} of the {units:,} Units hadn't reached "
+             f"{page.escaped_text(last)}, the last Node, by the data's last time, so they have "
+             f"no Target value: each estimate on a Target holds for the Units that reached it, "
+             f"and {REACHED_THE_END} is estimated as a Target of its own. "
+             f"{citation_chips([GRAPHS_READ_ID], links)}</p>"]
+    if record["units_left_out"]:
+        shown.append(f"<p>{count_of(int(record['units_left_out']), 'Unit')} started too late "
+                     "to be followed for the whole follow-up, and are left out.</p>")
+    warnings = "".join(f"<li>{page.escaped_text(warning)}</li>"
+                       for warning in record["warnings"])
+    if warnings:
+        shown.append(f"<p>Warnings about the data's times:</p><ul>{warnings}</ul>")
+    else:
+        shown.append("<p>No warning about the data's times.</p>")
+    shown.append(_edges_against_html(read.artifacts[EDGES_ARTIFACT_ID].data))
+    shown.append(artifact_table_html(read.artifacts[EDGES_ARTIFACT_ID]))
+    shown.append(artifact_table_html(read.artifacts[NODES_ARTIFACT_ID]))
+    return "\n".join(shown)
+
+
+def _edges_against_html(edge_orders: pd.DataFrame) -> str:
+    """Each edge whose Units' times run against it, or that none does, from units.py's table
+    of each edge against the times."""
+    against = edge_orders[edge_orders[EDGE_AGAINST] > 0]
+    sentences = [f"{count_of(int(row[EDGE_AGAINST]), 'Unit')} "
+                 f"({row[EDGE_AGAINST_SHARE]:.1%} of those with a time at both) were at "
+                 f"{page.escaped_text(row['to'])} first, before "
+                 f"{page.escaped_text(row['from'])}, beyond the leeway: their times run "
+                 f"against the edge {page.escaped_text(row['from'])} → "
+                 f"{page.escaped_text(row['to'])}."
+                 for row in against.to_dict("records")]
+    if not sentences:
+        sentences = ["No Unit's times run against an edge beyond the leeway, where an edge "
+                     "could be checked Unit by Unit."]
+    return (f"<p>Each edge runs forward in time: a Unit is at the edge's first Node before "
+            f"its second. {' '.join(sentences)} The table counts, for each edge, the Units "
+            f"whose times run against it.</p>")
+
+
+# --- The checks and the search ----------------------------------------------------------------
+
+
+def _checks_html(read: _Read, inputs: StepInputs, links: ReportLinks) -> str:
+    """Each graph's check on the Validation part: its sentence, each pair of Nodes it leaves
+    unjoined, and each it couldn't test; the table of every pair; each Calendar Node
+    Proposal."""
+    shown = [f'<p>Each graph says some pairs of Nodes are unrelated once the Nodes drawn into '
+             f"them are held fixed; the check measures each such pair on the Validation part. "
+             f'<span class="method">Method: {guide_link(GRAPH_CHECK_ENTRY, links)}, '
+             f"{guide_link(STRENGTH_ENTRY, links)}</span>.</p>", THRESHOLD_TEXT]
+    for graph in read.graphs:
+        check = read.artifacts[f"check:{graph.version}"].data
+        pairs = "".join(f"<li>{page.escaped_text(sentence)}</li>"
+                        for sentence in [*check["independences"], *check["untested"]])
+        shown.append(f"<h3>{page.escaped_text(graph.version)}</h3>"
+                     f"<p>{_check_sentence_html(read, graph.version, links)}</p>")
+        if pairs:
+            shown.append(f"<ul>{pairs}</ul>")
+    shown.append(artifact_table_html(read.artifacts[GRAPH_CHECKS_ID]))
+    shown += _proposals_html(inputs, "graph_checks", [GRAPHS_READ_ID], links)
+    return "\n".join(shown)
+
+
+def _proposals_html(inputs: StepInputs, step: str, evidence: list[str],
+                    links: ReportLinks) -> list[str]:
+    """Each Proposal of `step`, a graph's next version that no step waits on, as
+    `_proposal_for_page` shows it with the Artifacts of `evidence`, and how to take it."""
+    return [proposal_html(_proposal_for_page(proposal, evidence),
+                          decision_of(proposal.id, inputs), links)
+            + f'<p class="muted">{GRAPH_PROPOSAL_NOTE}</p>'
+            for proposal in inputs.earlier[step].proposals]
+
+
+def _proposal_for_page(proposal: Proposal, evidence: list[str]) -> Proposal:
+    """A graph's Proposal as the page shows it: each edge written "from → to", since the
+    graph file's own keys name its ends "cause" and "effect", words a Report keeps inside
+    "If the drawn graph is right"; and citing `evidence`, the Artifacts its step made it
+    from, where it cites none."""
+    change = dict(proposal.change)
+    if "edges" in change:
+        change["edges"] = [f"{edge['cause']} → {edge['effect']}" for edge in change["edges"]]
+    cited = list(proposal.artifact_ids)
+    if not cited:
+        cited = list(evidence)
+    return replace(proposal, change=change, artifact_ids=cited)
+
+
+def _search_html(read: _Read, inputs: StepInputs, links: ReportLinks) -> str:
+    """The search on the Training part: how deep it got, each edge found, each link inside one
+    Node, each drawn edge the data don't support, and the graph it proposes, drawn."""
+    record = read.artifacts[GRAPH_SEARCH_ID].data
+    shown = [f'<p>{_depth_text(record)} <span class="method">Method: '
+             f"{guide_link(SEARCH_ENTRY, links)}</span>. "
+             f"{citation_chips([GRAPH_SEARCH_ID], links)}</p>"]
+    shown += [f"<p>{page.escaped_text(sentence)}</p>" for sentence in record["sentences"]]
+    found = "".join(f"<li>{page.escaped_text(sentence)}</li>"
+                    for sentence in record["found_edges"])
+    if found:
+        shown.append(f"<ul>{found}</ul>")
+    else:
+        shown.append("<p>The search found no link between two Nodes.</p>")
+    shown += _inside_node_html(read.artifacts[SEARCH_LINKS_ID].data)
+    shown += _not_supported_html(record["not_supported"])
+    shown.append(artifact_table_html(read.artifacts[SEARCH_LINKS_ID]))
+    for proposal in inputs.earlier["graph_search"].proposals:
+        shown.append(_proposed_graph_html(read, proposal.change))
+    shown += _proposals_html(inputs, "graph_search", [GRAPH_SEARCH_ID, SEARCH_LINKS_ID], links)
+    return "\n".join(shown)
+
+
+def _depth_text(record: dict[str, object]) -> str:
+    """How deep the search got, where it ran to its end; its own sentences say where it
+    stopped early or didn't run."""
+    if not record["ran"] or record["stopped_early"]:
+        return "The search on the Training part didn't run to its end, as said below."
+    largest = int(record["largest_set_tested"])
+    fixed_phrase = f"sets of up to {largest} other columns held fixed"
+    if largest == 0:
+        fixed_phrase = "no other column held fixed"
+    return (f"The search ran to its end on the Training part, within its time limit: "
+            f"{count_of(int(record['tests']), 'test')}, trying {fixed_phrase}.")
+
+
+def _inside_node_html(search_links: pd.DataFrame) -> list[str]:
+    """Each link the search kept between two columns of one Node, which has no direction."""
+    inside = search_links[~search_links["between_nodes"].astype(bool)]
+    return [f"<p>{page.escaped_text(row['first'])} and {page.escaped_text(row['second'])}, "
+            f"both of {page.escaped_text(row['first_node'])}, are linked with no direction "
+            f"(strength {number_text(row['strength'])}): a link inside one Node has no time "
+            "order, so the search can't say which way it runs, and proposes no edge.</p>"
+            for row in inside.to_dict("records")]
+
+
+def _not_supported_html(not_supported: dict[str, list[str]]) -> list[str]:
+    """Each drawn edge the data don't support, under its graph; a sentence for a graph with
+    none."""
+    shown = []
+    for version, sentences in not_supported.items():
+        if not sentences:
+            shown.append(f"<p>Under {page.escaped_text(version)}, the search found no drawn "
+                         "edge that the data don't support.</p>")
+        for sentence in sentences:
+            shown.append(f"<p>Under {page.escaped_text(version)}: "
+                         f"{page.escaped_text(sentence)}</p>")
+    return shown
+
+
+def _proposed_graph_html(read: _Read, change: dict[str, object]) -> str:
+    """The graph the search proposes, drawn as a Causal graph, each Node carrying the strength
+    of each link found into it, beside what its numbers are."""
+    nodes = {}
+    for graph in read.graphs:
+        for node in graph.nodes:
+            nodes.setdefault(node.name, node)
+    edges = [(edge["cause"], edge["effect"]) for edge in change["edges"]]
+    proposed = CausalGraph(version=change["version"],
+                           nodes=[_node_without_exposures(nodes[name])
+                                  for name in change["nodes"]],
+                           edges=edges, notes=change["notes"])
+    findings: dict[str, list[str]] = {}
+    search_links = read.artifacts[SEARCH_LINKS_ID].data
+    for row in search_links[search_links["between_nodes"].astype(bool)].to_dict("records"):
+        findings.setdefault(row["second_node"], []).append(
+            f"from {row['first_node']}: {number_text(row['strength'])}")
+    chart = causal_graph_chart(proposed, findings, f"graph:proposed-{change['version']}")
+    return (f"<p>The graph the search proposes, {page.escaped_text(change['version'])}, is "
+            "not one of this run's drawn graphs: each arrow is a link found in the data, "
+            "which may run as drawn or come from something unmeasured. Each number in a box "
+            "is the strength of a link found into that Node, at its weakest over the sets "
+            "of other columns held fixed, on the Training part.</p>" + figure_html(chart))
+
+
+def _node_without_exposures(node: Node) -> Node:
+    """`node` as a proposed graph draws it: no exposure is estimated under it in this run."""
+    return Node(name=node.name, can_be_measured=node.can_be_measured,
+                datasets=list(node.datasets), notes=node.notes)
+
+
+# --- How each estimate is made ----------------------------------------------------------------
+
+
+def _estimates_html(read: _Read, links: ReportLinks) -> str:
+    """The models' terms in plain words, the columns the estimates read, and each exposure's
+    adjustment set."""
+    columns = ", ".join(predictor_link(column) for column in links.predictors)
+    return (f"<p>Each exposure's estimate comes from a model of its own, "
+            f"{guide_link(EFFECT_ENTRY, links)}, holding fixed its adjustment set "
+            f"({guide_link(ADJUSTMENT_ENTRY, links)}): the columns the graph says take out "
+            f"every other route linking the exposure and the Target. A numeric Target gets "
+            f"OLS, least squares regression ({guide_link(model_row('ols').guide_entry, links)}"
+            f"); a yes/no Target gets a Logit, logistic regression "
+            f"({guide_link(model_row('logit').guide_entry, links)}), whose estimate is the "
+            f"change in the share of Units with the Target yes, in {YES_NO_UNITS}. Their "
+            f"standard errors allow the spread of the misses to change from row to row: HC3 "
+            f"for OLS and HC0 for the Logit. Where a Node has no Unit key, every Unit on one "
+            f"day shares that day's values, so the standard errors are clustered by day: the "
+            f"Units of one day count together, and the interval rests on the number of days, "
+            f"not of Units. A numeric exposure moves from its 25th to its 75th percentile "
+            f"({guide_link(CONTRAST_ENTRY, links)}), a yes/no one from no to yes.</p>"
+            f"<p>The columns these estimates read, each linking its Lineage: {columns}.</p>"
+            + artifact_table_html(
+                _adjustment_sets_for_page(read.artifacts[ADJUSTMENT_SETS_ID])))
+
+
+# --- Each Target ------------------------------------------------------------------------------
+
+
+def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
+    """One Target's section: each Node's estimate under each graph side by side, each claim
+    under its graph, each named Segment's, and the Confirmation part's."""
+    rows = read.effects[read.effects["target"] == target]
+    every_unit = rows[rows["segment"] == EVERY_UNIT]
+    shown = []
+    if target == REACHED_THE_END:
+        last = read.graphs[0].nodes[-1].name
+        shown.append(f"<p>Every effects run also estimates {REACHED_THE_END}: whether a Unit "
+                     f"reached {page.escaped_text(last)}, the last Node, as a yes/no Target "
+                     "of its own, so the Units that dropped out are studied, not only left "
+                     "out.</p>")
+    if len(every_unit):
+        shown.append(_effects_figure_html(every_unit, target, links))
+    for graph in read.graphs:
+        shown.append(f"<h3>Under {page.escaped_text(graph.version)}</h3>")
+        shown += _contradicted_html(read, graph.version, links)
+        shown += _estimates_under(read, every_unit[every_unit["graph"] == graph.version], links)
+    segments = rows[rows["segment"] != EVERY_UNIT]
+    segment_parts = []
+    for graph in read.graphs:
+        under = _estimates_under(read, segments[segments["graph"] == graph.version], links)
+        if under:
+            segment_parts += [f"<h4>Under {page.escaped_text(graph.version)}</h4>",
+                              *_contradicted_html(read, graph.version, links), *under]
+    if not segment_parts:
+        segment_parts = ["<p>The Run plan names no Grouping or Period column a Node holds, so "
+                         "there is no named Segment here.</p>"]
+    shown.append(page.collapsed("Within each named Segment", "".join(segment_parts)))
+    shown.append("<h3>On the Confirmation part</h3>")
+    shown += _confirmation_html(read, target, links)
+    return "\n".join(shown)
+
+
+def _contradicted_html(read: _Read, version: str, links: ReportLinks) -> list[str]:
+    """Where the data contradict the graph `version`, that its estimates rest on it."""
+    if not read.artifacts[f"check:{version}"].data["contradicted"]:
+        return []
+    return [f'<p class="muted">The data contradict {page.escaped_text(version)} '
+            f"{citation_chips([f'check:{version}'], links)}, so each estimate under it rests "
+            "on a graph the data disagree with: read it as a check of the graph.</p>"]
+
+
+def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLinks) -> str:
+    """Each Node's every-Unit estimate on `target` under each graph, side by side on one axis,
+    with the Citation of the table it is read from."""
+    unit = f"the units of {target}"
+    if (every_unit["units"] == YES_NO_UNITS).any():
+        unit = YES_NO_UNITS
+    drawn = every_unit[list(effects_table_of([]).columns)].reset_index(drop=True)
+    drawn["note"] = [_reason_text(note, artifact_id) for note, artifact_id
+                     in zip(every_unit["note"], every_unit["artifact_id"], strict=True)]
+    chart = effects_chart(drawn, target, unit,
+                          f"graph:effects-{_id_name_of(target)}")
+    cited = list(dict.fromkeys(every_unit["artifact_id"]))
+    return (figure_html(chart) + f"<p>Read from {citation_chips(cited, links)}, which holds "
+            "every estimate with its model, its p-values and what it held fixed.</p>")
+
+
+def _estimates_under(read: _Read, rows: pd.DataFrame, links: ReportLinks) -> list[str]:
+    """Each estimate of `rows`, node_effects' rows: its claim with the sentences after it, or
+    that it wasn't estimated, and why."""
+    shown = []
+    for row in rows.to_dict("records"):
+        if row["note"]:
+            shown.append(f"<p>{_no_estimate_text(row)}</p>")
+            continue
+        claim = read.claims[(row["artifact_id"], row["claim"])]
+        shown.append(claim_html(claim, links))
+        if row["sentences"]:
+            shown.append(f'<p class="muted">{page.escaped_text(row["sentences"])}</p>')
+    return shown
+
+
+def _no_estimate_text(row: dict[str, object]) -> str:
+    """The sentence, escaped, for an estimate of a node_effects or confirmation row that
+    wasn't made, with its reason."""
+    return (f"No estimate for {page.escaped_text(row['exposure'])} at "
+            f"{page.escaped_text(row['node'])} ({page.escaped_text(row['segment'])}): "
+            f"{page.escaped_text(_reason_text(row['note'], row['artifact_id']))}")
+
+
+def _adjustment_sets_for_page(artifact: ArtifactData) -> ArtifactData:
+    """The adjustment sets' table as the page shows it: each reason and note as
+    `_reason_text` shows it. Its file in the Data packet keeps them as written."""
+    data = artifact.data.copy()
+    for column in ("why_not_estimated", "notes"):
+        data[column] = [_reason_text(text, artifact.id) for text in data[column]]
+    return replace(artifact, data=data)
+
+
+def _reason_text(reason: str, artifact_id: str) -> str:
+    """A step's reason why an effect wasn't estimated, as the page shows it: as written, or,
+    where it holds wording banned outside "If the drawn graph is right" (graph.py's
+    refusals may describe the drawn graph in causal words), where to read it instead."""
+    if banned_phrases_in(reason, is_effects=True, inside_conditional=False):
+        return f"its reason is in {artifact_id}, in the Data packet."
+    return reason
+
+
+def _confirmation_html(read: _Read, target: str, links: ReportLinks) -> list[str]:
+    """Each estimate made again on the Confirmation part, under its graph, beside its
+    estimate on the Training and Validation parts."""
+    rows = read.confirmation[read.confirmation["target"] == target]
+    if not len(rows):
+        return ["<p>No estimate on this Target was made on the Confirmation part.</p>"]
+    shown = []
+    for graph in read.graphs:
+        under = rows[rows["graph"] == graph.version].to_dict("records")
+        if under:
+            shown.append(f"<p>Under {page.escaped_text(graph.version)}:</p>")
+        for row in under:
+            if row["note"]:
+                shown.append(f"<p>{_no_estimate_text(row)}</p>")
+                continue
+            shown.append(claim_html(read.claims[(row["artifact_id"],
+                                                 f"{row['claim']} {row['sentence']}")], links))
+    cited = list(dict.fromkeys(rows["artifact_id"]))
+    shown.append(f"<p>Every estimate made again: {citation_chips(cited, links)}</p>")
+    return shown
+
+
+# --- How sturdy each estimate is ------------------------------------------------------------
+
+
+def _robustness_html(links: ReportLinks) -> str:
+    """Each estimate's E-value or robustness value, in one table, with their guide entries."""
+    entries = " and ".join(guide_link(entry, links) for entry in SENSITIVITY_ENTRIES)
+    return (f'<p>How strong something unmeasured would have to be to bring each estimate to '
+            f'zero: <span class="method">Method: {entries}</span>. Larger is sturdier.</p>'
+            + artifact_table_html(links.artifacts[ROBUSTNESS_ID]))

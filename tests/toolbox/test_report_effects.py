@@ -1,0 +1,334 @@
+"""effects' Report, `eda_helper/report_effects.py` (build ticket 47), written by the runner at
+the end of a real effects run (ticket 43's steps) over ticket 43's synthetic three-Node Study:
+`staffing` (no Unit key), `orders` and `deliveries` (the last Node, holding `delivery_days`
+and `late`).
+
+The run reads three graphs: the true one, `causal-graph-1`; `causal-graph-2`, which leaves
+out staffing's edge into deliveries, so the check contradicts it; and `causal-graph-3`, this
+file's, which also draws an edge from staffing to orders that the data don't support, and a
+Node that can't be measured, `weather`, into orders and deliveries, so the effect of items
+can't be estimated under it. Every check of `report_checks.py` passes on the Report, causal
+words stand only inside "If the drawn graph is right and complete", the Causal graphs open
+the page, and each Node's effect under each graph sits side by side.
+
+The Statistics guide's page is built afresh from `docs/guide/` for the run, as the export
+builds it before it ships: the committed `guide.html` waits on ticket 54's rebuild for the
+total-effect model, E-value and robustness value entries (ticket 30's Comments).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import html
+import importlib
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+import build_guide
+import eda_helper as eh
+import report_checks
+import test_steps_effects as effects_study
+from eda_helper import report, report_effects, run, wording, workflows
+from eda_helper.charts_distributions import number_text
+from eda_helper.effects_models import EVERY_UNIT, YES_NO_UNITS
+from eda_helper.graph import CausalGraph, Node, write_causal_graph
+from eda_helper.records import StepInputs, StepResult
+
+EXTRA_GRAPH = "causal-graph-3"
+GRAPHS = [effects_study.TRUE_GRAPH, effects_study.WRONG_GRAPH, EXTRA_GRAPH]
+# The entries ticket 30 asks every effects Report to link.
+EFFECT_ENTRIES = ["total-effect-model", "e-value", "robustness-value", "adjustment-sets",
+                  "if-the-drawn-graph-is-right", "percentile-contrast", "benjamini-hochberg"]
+# The guide's module: `eda_helper.guide` names the public function `guide` too.
+GUIDE_MODULE = importlib.import_module("eda_helper.guide")
+# G9: the Report's size budget.
+MOST_BYTES = 5 * 1024 * 1024
+
+
+@dataclasses.dataclass
+class Finished:
+    """The effects run, run to its end: its run folder, the Report's text, and the inputs the
+    runner gave the Report function."""
+
+    run_folder: Path
+    text: str
+    inputs: StepInputs
+
+
+def name_the_run(content: dict[str, object]) -> None:
+    """Ticket 43's Objective, inputs and options, with this file's third graph."""
+    effects_study.name_the_run(content)
+    content["inputs"]["causal_graphs"] = list(GRAPHS)
+
+
+@pytest.fixture(scope="module")
+def finished(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finished]:
+    """One effects run over the Study with its three graphs, its Report and the inputs the
+    Report was built from."""
+    base = tmp_path_factory.mktemp("effects-report")
+    folder = effects_study.make_study(base / "study")
+    nodes = effects_study.nodes_of()
+    nodes.insert(1, Node(name="weather", can_be_measured=False))
+    edges = [("staffing", "orders"), ("staffing", "deliveries"), ("weather", "orders"),
+             ("weather", "deliveries"), ("orders", "deliveries")]
+    write_causal_graph(CausalGraph(version=EXTRA_GRAPH, nodes=nodes, edges=edges), folder)
+    guide_page = base / "guide.html"
+    guide_page.write_text(build_guide.guide_page(build_guide.ROOT), encoding="utf-8")
+    given = []
+
+    def report_keeping_its_inputs(inputs: StepInputs) -> str:
+        given.append(inputs)
+        return report_effects.effects_report(inputs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(GUIDE_MODULE, "PAGE", guide_page)
+        patch.setattr(report, "PAGE", guide_page)
+        patch.setitem(workflows.WORKFLOWS, "effects",
+                      dataclasses.replace(workflows.EFFECTS, report=report_keeping_its_inputs))
+        effects_run = eh.open_study(folder).new_run("effects", "delivery")
+        run_folder = folder / "run-effects-delivery-1"
+        effects_study.edit_run_file(run_folder, name_the_run)
+        effects_study.printed_by(effects_run.go)
+        effects_run.decide("run-plan", "accept", reason=effects_study.PLAN_REASON)
+        effects_study.printed_by(effects_run.go)
+        text = (run_folder / run.REPORT_FILE).read_text(encoding="utf-8")
+        yield Finished(run_folder=run_folder, text=text, inputs=given[-1])
+
+
+def section_of(text: str, anchor: str) -> str:
+    """The HTML of the article's section at `anchor`."""
+    found = re.search(rf'<section id="{re.escape(anchor)}">.*?</section>\n', text, re.DOTALL)
+    assert found is not None, anchor
+    return found.group()
+
+
+def shown_text(fragment: str) -> str:
+    """The text a reader sees in an HTML fragment, its tags taken out and its spaces run
+    together."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
+
+
+def results_with(finished: Finished, step: str, result: StepResult) -> StepInputs:
+    """The Report's inputs with one step's result put in place of the run's."""
+    return dataclasses.replace(finished.inputs, earlier={**finished.inputs.earlier,
+                                                         step: result})
+
+
+# --- The honesty checks ----------------------------------------------------------------------
+
+
+def test_every_check_passes_on_the_effects_report(finished: Finished) -> None:
+    report_file = finished.run_folder / run.REPORT_FILE
+    assert report_checks.problems_in_report(report_file, is_effects=True) == []
+
+
+def test_causal_words_stand_only_inside_the_conditional(finished: Finished) -> None:
+    root = report_checks.tree_of(finished.text)
+    outside = []
+    for block, in_appendix in report_checks._blocks_of(root, in_appendix=False):
+        if in_appendix:
+            continue
+        for sentence in wording.SENTENCE_END.split(report_checks._own_text_of(block)):
+            causal = wording.banned_phrases_in(sentence, is_effects=False,
+                                               inside_conditional=False)
+            opens = wording.OPENS_WITH_THE_CONDITIONAL.match(sentence) is not None
+            if causal and not opens:
+                outside.append(sentence)
+    assert outside == []
+
+
+def test_the_report_keeps_within_its_size_budget(finished: Finished) -> None:
+    assert len(finished.text.encode("utf-8")) < MOST_BYTES
+
+
+# --- The Causal graphs open the page ---------------------------------------------------------
+
+
+def test_each_drawn_graph_opens_the_page_before_any_claim(finished: Finished) -> None:
+    summary = section_of(finished.text, report.SUMMARY[0])
+    figures = [summary.index(f'id="caption-graph:{version}"') for version in GRAPHS]
+    assert figures == sorted(figures)
+    assert max(figures) < summary.index('class="claim')
+    assert summary.index("<figure") < summary.index('class="claim')
+
+
+def test_the_graphs_sit_beside_the_conditional_and_each_check(finished: Finished) -> None:
+    opening = shown_text(section_of(finished.text, report.SUMMARY[0]).split('class="claim')[0])
+    assert "If the drawn graph is right and complete, each number in a Node's box" in opening
+    assert wording.not_contradicted_sentence(effects_study.TRUE_GRAPH, 1) in opening
+    assert f"The data contradict {effects_study.WRONG_GRAPH}" in opening
+    for version in GRAPHS:
+        check = finished.inputs.earlier["graph_checks"].artifacts
+        sentence = [artifact.data["sentence"] for artifact in check
+                    if artifact.id == f"check:{version}"]
+        assert sentence[0] in opening
+
+
+def test_each_node_s_box_carries_its_estimate_under_that_graph(finished: Finished) -> None:
+    summary = section_of(finished.text, report.SUMMARY[0])
+    table = node_effects(finished)
+    staff = table[(table["graph"] == effects_study.TRUE_GRAPH) & (table["exposure"] == "staff")
+                  & (table["segment"] == EVERY_UNIT) & (table["target"] == "delivery_days")]
+    shown = number_text(float(staff["estimate"].iloc[0]))
+    graph_svg = summary.split(f'id="caption-graph:{effects_study.TRUE_GRAPH}"')[0]
+    assert f"delivery_days: {shown}" in html.unescape(graph_svg)
+
+
+def node_effects(finished: Finished) -> pd.DataFrame:
+    """Every node_effects table of the run, one under another."""
+    tables = [artifact.data for artifact in finished.inputs.earlier["node_effects"].artifacts]
+    return pd.concat(tables, ignore_index=True)
+
+
+# --- Each Target's effects -------------------------------------------------------------------
+
+
+def test_each_graph_s_effects_sit_side_by_side_for_every_unit(finished: Finished) -> None:
+    section = section_of(finished.text, report.target_anchor_of("delivery_days"))
+    figure = section.split('id="caption-graph:effects-delivery_days"')[0]
+    svg = figure[figure.rindex("<svg"):]
+    for version in GRAPHS:
+        assert f"under {version}" in svg
+    data = section.split('id="caption-graph:effects-delivery_days"')[1].split("</details>")[0]
+    assert "site = east" not in data and EVERY_UNIT in data
+    assert "staff at staffing" in svg and "items at orders" in svg
+
+
+def test_each_target_and_reached_the_end_has_its_section(finished: Finished) -> None:
+    for target in ["delivery_days", "late", "reached the end"]:
+        section = section_of(finished.text, report.target_anchor_of(target))
+        assert "If the drawn graph is right and complete" in section
+    late = section_of(finished.text, report.target_anchor_of("late"))
+    assert YES_NO_UNITS in late
+
+
+def test_each_estimate_shows_under_its_graph_with_the_sentences_after_it(
+        finished: Finished) -> None:
+    section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
+    for version in GRAPHS:
+        assert f"Under {version}" in section
+    assert "Benjamini-Hochberg" in section
+    assert "robustness value" in section
+    assert "hadn't reached the end, so they aren't in this estimate" in section
+
+
+def test_a_contradicted_graph_s_estimates_say_so_under_its_heading(finished: Finished) -> None:
+    section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
+    under_wrong = section.split(f"Under {effects_study.WRONG_GRAPH}")[1]
+    assert under_wrong.startswith(f" The data contradict {effects_study.WRONG_GRAPH}")
+    under_true = section.split(f"Under {effects_study.TRUE_GRAPH}")[1]
+    assert not under_true.startswith(" The data contradict")
+
+
+def test_each_named_segment_has_its_estimate_adjusted_with_the_rest(finished: Finished) -> None:
+    section = section_of(finished.text, report.target_anchor_of("delivery_days"))
+    segments = section.split("Within each named Segment")[1]
+    for site in effects_study.SITES:
+        assert f"among Units in the Segment site = {site}" in segments
+    for version in GRAPHS:
+        assert f"<h4>Under {version}</h4>" in segments
+    assert "once adjusted across the run's" in shown_text(segments)
+
+
+def test_effects_that_could_not_be_estimated_say_why(finished: Finished) -> None:
+    section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
+    assert ("No estimate for items at orders (every Unit): How items (Node \"orders\") "
+            "affects the Target can't be estimated from causal-graph-3") in section
+
+
+def test_the_confirmation_part_s_estimates_sit_beside_the_earlier_ones(
+        finished: Finished) -> None:
+    section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
+    assert "Estimated again on the Confirmation part" in section
+    assert "table:confirmation-delivery_days" in section
+
+
+# --- The checks, the search and the Units ----------------------------------------------------
+
+
+def test_each_graph_s_check_is_shown_with_each_pair(finished: Finished) -> None:
+    section = shown_text(section_of(finished.text, report_effects.CHECKS[0]))
+    assert wording.not_contradicted_sentence(effects_study.TRUE_GRAPH, 1) in section
+    assert "staffing and deliveries stay related given orders" in section
+    assert "even with an interval above 0, is too weak to tell from chance" in section
+    assert "table:graph-checks" in section
+
+
+def test_the_search_s_graph_is_proposed_with_its_found_edges_and_depth(
+        finished: Finished) -> None:
+    section = section_of(finished.text, report_effects.SEARCH[0])
+    shown = shown_text(section)
+    assert "Found in the data: staffing may affect deliveries, or something unmeasured " \
+           "affects both" in shown
+    assert "sets of up to 2 other columns held fixed" in shown
+    assert "delivery_days and late, both of deliveries, are linked with no direction" in shown
+    assert 'id="caption-graph:proposed-causal-graph-4"' in section
+    assert report.proposal_anchor_of("graph_search:found-graph") in section
+
+
+def test_each_drawn_edge_the_data_do_not_support_is_said(finished: Finished) -> None:
+    section = shown_text(section_of(finished.text, report_effects.SEARCH[0]))
+    assert (f"Under {EXTRA_GRAPH}: Not supported by the data: the drawn edge from staffing to "
+            "orders.") in section
+
+
+def test_the_units_section_gives_the_drop_out_share_and_edges_against_time(
+        finished: Finished) -> None:
+    section = shown_text(section_of(finished.text, report_effects.UNITS[0]))
+    assert re.search(r"\d\.\d% of the 6,000 Units hadn't reached deliveries", section)
+    assert "No Unit's times run against an edge beyond the leeway" in section
+    assert "table:units-edge-order" in section
+
+
+def test_e_values_and_robustness_values_are_shown_with_their_entries(
+        finished: Finished) -> None:
+    section = section_of(finished.text, report_effects.ROBUSTNESS[0])
+    assert "table:robustness" in section
+    assert 'href="#guide-e-value"' in section and 'href="#guide-robustness-value"' in section
+
+
+def test_the_terms_of_the_models_are_glossed(finished: Finished) -> None:
+    section = shown_text(section_of(finished.text, report_effects.ESTIMATES[0]))
+    for term in ["OLS", "Logit", "HC3", "HC0", "clustered by day"]:
+        assert term in section
+
+
+def test_the_estimates_link_their_entries_in_the_text(finished: Finished) -> None:
+    section = section_of(finished.text, report_effects.ESTIMATES[0])
+    for entry in ["total-effect-model", "adjustment-sets", "percentile-contrast"]:
+        assert f'href="#guide-{entry}"' in section, entry
+
+
+def test_every_effects_entry_is_linked_and_in_the_methods_appendix(finished: Finished) -> None:
+    methods = finished.text.split(f'<section id="{report.METHODS[0]}">')[1]
+    for entry in [*EFFECT_ENTRIES, "graph-check", "pc-stable-search", "ols-hc3", "logit"]:
+        assert f'<section id="guide-{entry}">' in methods, entry
+
+
+def test_every_proposal_shows_where_its_evidence_is(finished: Finished) -> None:
+    for proposal in report.proposals_of(finished.inputs):
+        assert f'id="{report.proposal_anchor_of(proposal.id)}"' in finished.text, proposal.id
+
+
+# --- What a step wrote that a Report can't show as it is --------------------------------------
+
+
+def test_a_reason_with_causal_words_outside_the_conditional_points_to_its_table(
+        finished: Finished, tmp_path: Path) -> None:
+    result = finished.inputs.earlier["node_effects"]
+    planted = "A cause that can't be measured stands between them."
+    artifacts = []
+    for artifact in result.artifacts:
+        data = artifact.data.copy()
+        data.loc[data["note"] != "", "note"] = planted
+        artifacts.append(dataclasses.replace(artifact, data=data))
+    planted_result = dataclasses.replace(result, artifacts=artifacts)
+    text = report_effects.effects_report(results_with(finished, "node_effects", planted_result))
+    assert planted not in text
+    assert report_checks.banned_wording_in(text, is_effects=True) == []
+    section = shown_text(section_of(text, report.target_anchor_of("delivery_days")))
+    assert "its reason is in table:node-effects-delivery_days" in section
