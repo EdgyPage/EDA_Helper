@@ -1,0 +1,825 @@
+"""The runner, `eda_helper/run.py` (build ticket 37): a Run's `apply_edit`, `go`, `decide`
+and `accept_all`, and the one runner that writes what each step returns.
+
+Each test makes a Study in `tmp_path` and runs a made-up Workflow of stub steps on it, put in
+place of explore's for the test, so no Workflow's real steps run. The stubs make synthetic
+Proposals, Artifacts and columns, never real data.
+"""
+
+from __future__ import annotations
+
+import ast
+import dataclasses
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+import eda_helper as eh
+from eda_helper import run_file, workflows, wording
+from eda_helper.records import (
+    ArtifactData,
+    ChangeRecord,
+    LineageEntry,
+    Proposal,
+    StepInputs,
+    StepResult,
+)
+from eda_helper.refusals import Refused
+from eda_helper.run import Run
+from eda_helper.workflows import RUN_PLAN_TITLE, Step, Workflow
+
+TARGETS = [{"target": "revenue", "predictors": ["staff"], "notes": ""},
+           {"target": "late", "predictors": ["staff"], "notes": ""}]
+REPORT_TEXT = "<!DOCTYPE html><title>The stub Report</title>"
+
+
+# --- The made-up Workflow -------------------------------------------------------------------
+
+
+class Calls:
+    """Each call of a stub step, in order: the step's name and the Targets it was given."""
+
+    def __init__(self) -> None:
+        self.made: list[tuple[str, list[str]]] = []
+
+    def steps_called(self) -> list[str]:
+        """The names of the steps called, in order."""
+        return [name for name, _ in self.made]
+
+
+def stub_step(name: str, calls: Calls,
+              result_of: Callable[[StepInputs], StepResult] | None = None
+              ) -> Callable[[StepInputs], StepResult]:
+    """A step named `name` that notes each call in `calls` and returns `result_of(inputs)`,
+    or an empty result."""
+
+    def step(inputs: StepInputs) -> StepResult:
+        targets = []
+        if "objective" in inputs.run_file:
+            targets = [target["target"] for target in inputs.run_file["objective"]["targets"]]
+        calls.made.append((name, targets))
+        if result_of is None:
+            return StepResult()
+        return result_of(inputs)
+
+    step.__name__ = name
+    return step
+
+
+def stub_report(inputs: StepInputs) -> str:
+    """The stub Workflow's Report: fixed text."""
+    return REPORT_TEXT
+
+
+def proposal(proposal_id: str, step: str, *, change: dict[str, object] | None = None,
+             refuse: list[str] | None = None, warn: list[str] | None = None) -> Proposal:
+    """A Proposal of `step`, for a synthetic column."""
+    if change is None:
+        change = {"type": "numeric"}
+    return Proposal(id=proposal_id, step=step, columns=["staff"], change=change,
+                    evidence="99.8% of the values read as numbers.",
+                    refuse=refuse or [], warn=warn or [])
+
+
+def put_in_place(monkeypatch: pytest.MonkeyPatch, steps: list[Step]) -> None:
+    """Put a Workflow of `steps` in place of explore's for this test."""
+    workflow = Workflow(name="explore", start_materials=("synthetic data",),
+                        end_goal="a stub Report", steps=tuple(steps), report=stub_report,
+                        report_reads=("objective", "decisions"))
+    monkeypatch.setitem(workflows.WORKFLOWS, "explore", workflow)
+
+
+def started_run(tmp_path: Path, targets: list[dict[str, object]] | None = None
+                ) -> tuple[Run, Path]:
+    """A new explore run in a new Study, its Objective naming `targets` (both of TARGETS if
+    None), and the run's folder."""
+    study = eh.new_study(tmp_path / "study")
+    run = study.new_run("explore", "look")
+    run_folder = tmp_path / "study" / "run-explore-look-1"
+    edit_run_file(run_folder, lambda content: content["objective"].update(
+        question="What relates to revenue?", targets=TARGETS if targets is None else targets))
+    return run, run_folder
+
+
+def edit_run_file(run_folder: Path, change: Callable[[dict[str, object]], None]) -> None:
+    """Change the run's Run file by hand, as a text editor would."""
+    content = run_file.read_run_file(run_folder / "run.json")
+    change(content)
+    run_file.write_run_file(content, run_folder / "run.json")
+
+
+def read_content(run_folder: Path) -> dict[str, object]:
+    """The run's Run file."""
+    return run_file.read_run_file(run_folder / "run.json")
+
+
+# --- go: in order, per Target, to the Report --------------------------------------------------
+
+
+def test_go_runs_every_step_in_order_each_target_on_its_own_then_writes_the_report(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = Calls()
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("read_data", calls), title="Read the data", reads=("inputs",)),
+        Step(function=stub_step("per_target", calls), title="Look at each Target",
+             reads=("objective",)),
+    ])
+    run, run_folder = started_run(tmp_path)
+    capsys.readouterr()
+    run.go()
+    assert calls.made == [("read_data", []), ("per_target", ["revenue"]),
+                          ("per_target", ["late"])]
+    assert (run_folder / "report.html").read_text(encoding="utf-8") == REPORT_TEXT
+    printed = capsys.readouterr().out
+    assert "Step 1 of 2: Read the data" in printed
+    assert "Step 2 of 2: Look at each Target" in printed
+    assert "revenue: done in" in printed
+    assert "late: done in" in printed
+    assert "report.html" in printed
+
+
+def test_a_second_go_skips_every_step_done_and_writes_the_report_again(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("per_target", calls), title="Look at each Target",
+             reads=("objective",)),
+    ])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    (run_folder / "report.html").unlink()
+    run.go()
+    assert calls.steps_called() == ["per_target", "per_target"]
+    assert (run_folder / "report.html").is_file()
+
+
+def test_a_decision_step_sees_every_target_at_once(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("prune", calls), title="Propose pruning",
+             reads=("objective",), decision=True),
+    ])
+    run, _ = started_run(tmp_path)
+    run.go()
+    assert calls.made == [("prune", ["revenue", "late"])]
+
+
+def test_each_target_s_hypotheses_go_with_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[list[str]] = []
+
+    def hypotheses(inputs: StepInputs) -> StepResult:
+        seen.append([hypothesis["target"]
+                     for hypothesis in inputs.run_file["objective"]["hypotheses"]])
+        return StepResult()
+
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("per_target", Calls(), hypotheses), title="Look",
+             reads=("objective",)),
+    ])
+    run, run_folder = started_run(tmp_path)
+    edit_run_file(run_folder, lambda content: content["objective"].update(hypotheses=[
+        {"target": "late", "predictors": ["staff"], "claim": "More staff, fewer late.",
+         "notes": ""}]))
+    run.go()
+    assert seen == [[], ["late"]]
+
+
+def test_a_step_gets_its_run_file_sections_the_earlier_results_and_the_study_folder(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    given: list[StepInputs] = []
+    first_result = StepResult(ledger_entries=[])
+
+    def first(inputs: StepInputs) -> StepResult:
+        return first_result
+
+    def second(inputs: StepInputs) -> StepResult:
+        given.append(inputs)
+        return StepResult()
+
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("first", Calls(), first), title="First", reads=("inputs",)),
+        Step(function=stub_step("second", Calls(), second), title="Second",
+             reads=("split", "suite")),
+    ])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    assert list(given[0].run_file) == ["split", "suite"]
+    assert given[0].run_file["suite"] == read_content(run_folder)["suite"]
+    assert list(given[0].earlier) == ["first"]
+    assert given[0].study_folder == tmp_path / "study"
+
+
+def test_each_split_folder_is_its_own_batch(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    batches: list[list[str]] = []
+
+    def batch(inputs: StepInputs) -> StepResult:
+        batches.append(inputs.run_file["inputs"]["split_folders"])
+        return StepResult()
+
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("read_data", Calls(), batch), title="Read",
+             reads=("inputs",)),
+    ])
+    run, run_folder = started_run(tmp_path)
+    edit_run_file(run_folder, lambda content: content["inputs"].update(
+        split_folders=["batch-2024", "batch-2025"]))
+    run.go()
+    assert batches == [["batch-2024"], ["batch-2025"]]
+
+
+# --- Stopping at a Decision, and resuming ---------------------------------------------------
+
+
+def two_step_decision_workflow(monkeypatch: pytest.MonkeyPatch, calls: Calls,
+                               proposals: list[Proposal]) -> None:
+    """A Workflow whose first step, a Decision, makes `proposals`, and whose second step,
+    after it, reads the Decisions."""
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("types", calls, lambda inputs: StepResult(
+            proposals=proposals)), title="Propose each column's type", reads=("columns",),
+            decision=True),
+        Step(function=stub_step("after", calls), title="Use the types",
+             reads=("decisions",)),
+    ])
+
+
+def test_go_stops_at_a_decision_and_says_how_to_answer(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = Calls()
+    two_step_decision_workflow(monkeypatch, calls, [proposal("type:staff", "types")])
+    run, run_folder = started_run(tmp_path)
+    capsys.readouterr()
+    run.go()
+    assert calls.steps_called() == ["types"]
+    assert [entry["id"] for entry in read_content(run_folder)["proposals"]] == ["type:staff"]
+    assert not (run_folder / "report.html").exists()
+    printed = capsys.readouterr().out
+    assert "type:staff" in printed
+    assert "99.8% of the values read as numbers." in printed
+    assert 'proposes {"type": "numeric"}' in printed
+    assert 'run.decide("type:staff", "accept")' in printed
+    assert "run.accept_all()" in printed
+
+
+def test_go_without_a_decision_stops_there_again_without_running_the_step_again(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    two_step_decision_workflow(monkeypatch, calls, [proposal("type:staff", "types")])
+    run, _ = started_run(tmp_path)
+    run.go()
+    run.go()
+    assert calls.steps_called() == ["types"]
+
+
+def test_go_resumes_after_decide_at_the_step_after_the_decision(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    two_step_decision_workflow(monkeypatch, calls, [proposal("type:staff", "types")])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    run.decide("type:staff", "accept")
+    run.go()
+    assert calls.steps_called() == ["types", "after"]
+    assert (run_folder / "report.html").is_file()
+
+
+def test_a_crash_inside_a_step_resumes_at_the_target_it_stopped_on(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    crashes = ["late"]
+
+    def crash_once(inputs: StepInputs) -> StepResult:
+        target = inputs.run_file["objective"]["targets"][0]["target"]
+        if target in crashes:
+            crashes.remove(target)
+            raise MemoryError("the kernel ran out of memory")
+        return StepResult()
+
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("models", calls, crash_once), title="Fit the models",
+             reads=("objective",)),
+    ])
+    run, run_folder = started_run(tmp_path)
+    with pytest.raises(MemoryError):
+        run.go()
+    run.go()
+    assert calls.made == [("models", ["revenue"]), ("models", ["late"]),
+                          ("models", ["late"])]
+    assert (run_folder / "report.html").is_file()
+
+
+def test_a_proposal_whose_change_differs_marks_its_decision_stale_and_go_stops_again(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    changes = [{"type": "numeric"}, {"type": "integer"}]
+
+    def propose(inputs: StepInputs) -> StepResult:
+        return StepResult(proposals=[proposal("type:staff", "types", change=changes[0])])
+
+    calls = Calls()
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("types", calls, propose), title="Propose each column's type",
+             reads=("columns",), decision=True),
+        Step(function=stub_step("after", calls), title="Use the types", reads=("decisions",)),
+    ])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    run.decide("type:staff", "accept")
+    changes.pop(0)
+    edit_run_file(run_folder, lambda content: content["columns"].update(notes="look again"))
+    run.go()
+    assert read_content(run_folder)["decisions"]["type:staff"]["stale"] is True
+    assert calls.steps_called() == ["types", "types"]
+
+
+# --- decide and accept_all --------------------------------------------------------------------
+
+
+def test_decide_writes_accept_reject_or_a_changed_value_with_its_reason_and_date(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    two_step_decision_workflow(monkeypatch, Calls(), [
+        proposal("type:staff", "types"), proposal("type:site", "types"),
+        proposal("order:size", "types", change={"order": ["S", "M", "L"]})])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    run.decide("type:staff", "accept")
+    run.decide("type:site", "reject", reason="it is a label, not a number")
+    run.decide("order:size", ["Small", "Medium", "Large"])
+    decisions = read_content(run_folder)["decisions"]
+    assert decisions["type:staff"]["answer"] == "accept"
+    assert decisions["type:site"] == {
+        "answer": "reject", "reason": "it is a label, not a number",
+        "date": decisions["type:site"]["date"], "new_value": None, "made_in_bulk": False,
+        "stale": False}
+    assert decisions["order:size"]["answer"] == "change"
+    assert decisions["order:size"]["new_value"] == ["Small", "Medium", "Large"]
+    assert len(decisions["type:staff"]["date"]) == len("2026-12-03")
+
+
+def test_decide_refuses_an_id_no_proposal_has_and_lists_the_open_ones(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    two_step_decision_workflow(monkeypatch, Calls(), [proposal("type:staff", "types")])
+    run, _ = started_run(tmp_path)
+    run.go()
+    with pytest.raises(Refused, match="type:staff"):
+        run.decide("type:stafff", "accept")
+
+
+def test_decide_refuses_change_without_its_value(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    two_step_decision_workflow(monkeypatch, Calls(), [proposal("type:staff", "types")])
+    run, _ = started_run(tmp_path)
+    run.go()
+    with pytest.raises(Refused, match="value to use instead"):
+        run.decide("type:staff", "change")
+
+
+def test_a_warn_needs_a_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    warned = proposal("type:staff", "types", warn=["1.1% of the values don't read as numbers."])
+    two_step_decision_workflow(monkeypatch, Calls(), [warned])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    with pytest.raises(Refused, match="needs a reason"):
+        run.decide("type:staff", "accept")
+    run.decide("type:staff", "accept", reason="the failures are typing errors")
+    assert read_content(run_folder)["decisions"]["type:staff"]["answer"] == "accept"
+
+
+def test_a_refuse_can_be_rejected_but_never_accepted_or_changed(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    refused = proposal("role:unit_id", "types", refuse=["unit_id is an identifier."])
+    two_step_decision_workflow(monkeypatch, Calls(), [refused])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    for answer in ("accept", "categorical"):
+        with pytest.raises(Refused, match="unit_id is an identifier."):
+            run.decide("role:unit_id", answer, reason="I want it anyway")
+    run.decide("role:unit_id", "reject")
+    assert read_content(run_folder)["decisions"]["role:unit_id"]["answer"] == "reject"
+
+
+def test_accept_all_accepts_in_bulk_only_what_needs_no_reason(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    two_step_decision_workflow(monkeypatch, Calls(), [
+        proposal("type:staff", "types"), proposal("type:site", "types"),
+        proposal("type:late", "types", warn=["2% of the values don't read as yes or no."]),
+        proposal("role:unit_id", "types", refuse=["unit_id is an identifier."])])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    capsys.readouterr()
+    run.accept_all()
+    decisions = read_content(run_folder)["decisions"]
+    assert sorted(decisions) == ["type:site", "type:staff"]
+    assert all(decision["made_in_bulk"] for decision in decisions.values())
+    assert all(decision["answer"] == "accept" for decision in decisions.values())
+    printed = capsys.readouterr().out
+    assert "Proposals accepted in bulk: 2" in printed
+    assert "type:late" in printed
+    assert "role:unit_id" in printed
+    assert "unit_id is an identifier." in printed
+
+
+def test_accept_all_takes_a_stale_decision_again_but_leaves_a_made_one(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    two_step_decision_workflow(monkeypatch, Calls(), [
+        proposal("type:staff", "types"), proposal("type:site", "types")])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    run.decide("type:site", "reject", reason="a label")
+    edit_run_file(run_folder, lambda content: content["decisions"]["type:site"].update(
+        stale=True))
+    run.accept_all()
+    decisions = read_content(run_folder)["decisions"]
+    assert decisions["type:site"]["answer"] == "accept"
+    assert decisions["type:site"]["stale"] is False
+
+
+# --- The Run plan's gate ----------------------------------------------------------------------
+
+
+def run_plan_workflow(monkeypatch: pytest.MonkeyPatch, calls: Calls,
+                      plan: Proposal) -> None:
+    """A Workflow that opens with a Run plan proposing `plan`, then one suite step."""
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("run_plan_proposal", calls, lambda inputs: StepResult(
+            proposals=[plan])), title=RUN_PLAN_TITLE, reads=("objective", "columns"),
+            decision=True),
+        Step(function=stub_step("suite", calls), title="The suite", reads=("objective",)),
+    ])
+
+
+def test_no_suite_step_runs_before_the_run_plan_has_a_decision(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    run_plan_workflow(monkeypatch, calls, proposal("run-plan", "run_plan_proposal"))
+    run, _ = started_run(tmp_path)
+    run.go()
+    run.go()
+    assert calls.steps_called() == ["run_plan_proposal"]
+    run.accept_all()
+    run.go()
+    assert calls.steps_called() == ["run_plan_proposal", "suite", "suite"]
+
+
+def test_accept_all_never_accepts_a_run_plan_that_refuses(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    run_plan_workflow(monkeypatch, calls, proposal(
+        "run-plan", "run_plan_proposal", refuse=["unit_id is an identifier."]))
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    run.accept_all()
+    run.go()
+    assert read_content(run_folder)["decisions"] == {}
+    assert calls.steps_called() == ["run_plan_proposal"]
+
+
+def test_a_rejected_run_plan_stops_the_run_until_the_run_file_changes(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = Calls()
+    run_plan_workflow(monkeypatch, calls, proposal("run-plan", "run_plan_proposal"))
+    run, _ = started_run(tmp_path)
+    run.go()
+    run.decide("run-plan", "reject", reason="the wrong Grouping column")
+    capsys.readouterr()
+    run.go()
+    assert calls.steps_called() == ["run_plan_proposal"]
+    assert "rejected" in capsys.readouterr().out
+
+
+def test_a_decision_written_by_hand_on_a_refusing_proposal_is_refused_at_go(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    run_plan_workflow(monkeypatch, calls, proposal(
+        "run-plan", "run_plan_proposal", refuse=["unit_id is an identifier."]))
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    edit_run_file(run_folder, lambda content: content["decisions"].update({"run-plan": {
+        "answer": "accept", "reason": "", "date": "2026-12-03", "new_value": None,
+        "made_in_bulk": False, "stale": False}}))
+    with pytest.raises(Refused, match="unit_id is an identifier."):
+        run.go()
+    assert calls.steps_called() == ["run_plan_proposal"]
+
+
+# --- Columns and their Lineage ----------------------------------------------------------------
+
+
+def column_workflow(monkeypatch: pytest.MonkeyPatch, calls: Calls,
+                    records: list[ChangeRecord], seen: list[list[str]]) -> None:
+    """A Workflow whose Decision step proposes a transform, whose next step adds the new
+    column with `records`, and whose last step notes the columns it is given in `seen`."""
+
+    def add_column(inputs: StepInputs) -> StepResult:
+        inputs.columns["log_staff"] = pd.Series([0.0, 0.69, 1.1], name="log_staff")
+        return StepResult(change_records=records, artifacts=[ArtifactData(
+            id="table:log-staff", kind="table", title="log staff", caption="The new column.",
+            n=3, data=pd.DataFrame({"skew_before": [2.1], "skew_after": [0.1]}))])
+
+    def last(inputs: StepInputs) -> StepResult:
+        seen.append(sorted(inputs.columns))
+        return StepResult()
+
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("transforms", calls, lambda inputs: StepResult(proposals=[
+            proposal("transform:staff", "transforms", change={"transform": "log"})])),
+            title="Propose transforms", reads=("columns",), decision=True),
+        Step(function=stub_step("make_columns", calls, add_column), title="Make the columns",
+             reads=("decisions",)),
+        Step(function=stub_step("last", calls, last), title="Read the columns",
+             reads=("decisions",)),
+    ])
+
+
+LOG_STAFF_RECORD = ChangeRecord(column="log_staff", raw_columns=["staff"],
+                                reason="staff is skewed, and its log straightens it.",
+                                artifact_id="table:log-staff", proposal_id="transform:staff")
+
+
+def test_a_step_that_adds_a_column_without_a_change_record_is_refused(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    column_workflow(monkeypatch, calls, [], [])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    run.decide("transform:staff", "accept")
+    with pytest.raises(Refused, match="log_staff"):
+        run.go()
+    assert calls.steps_called() == ["transforms", "make_columns"]
+    assert not (run_folder / "checkpoints" / "make_columns.json").exists()
+    assert not (run_folder / "packet" / "table" / "log-staff.csv").exists()
+
+
+def test_a_column_needs_its_proposal_accepted_before_a_step_makes_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    column_workflow(monkeypatch, calls, [LOG_STAFF_RECORD], [])
+    run, _ = started_run(tmp_path)
+    run.go()
+    run.decide("transform:staff", "reject", reason="keep staff as it is")
+    with pytest.raises(Refused, match="transform:staff"):
+        run.go()
+
+
+def test_a_recorded_column_reaches_later_steps_and_its_lineage_is_written(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[list[str]] = []
+    column_workflow(monkeypatch, Calls(), [LOG_STAFF_RECORD], seen)
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    run.accept_all()
+    run.go()
+    assert seen == [["log_staff"]]
+    assert (run_folder / "packet" / "table" / "log-staff.csv").is_file()
+    lineage = json.loads((run_folder / "lineage.json").read_text(encoding="utf-8"))
+    assert [(entry["column"], entry["decision_id"], entry["accepted_in_bulk"])
+            for entry in lineage["entries"]] == [("log_staff", "transform:staff", True)]
+
+
+def test_a_rejected_proposal_leaves_its_columns_as_they_were_in_the_lineage(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("transforms", Calls(), lambda inputs: StepResult(proposals=[
+            proposal("transform:staff", "transforms", change={"transform": "log"})])),
+            title="Propose transforms", reads=("columns",), decision=True),
+    ])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    run.decide("transform:staff", "reject", reason="staff reads plainly as a count")
+    run.go()
+    lineage = json.loads((run_folder / "lineage.json").read_text(encoding="utf-8"))
+    assert [(entry["column"], entry["left_as_it_was"], entry["reason"])
+            for entry in lineage["entries"]] == [
+        ("staff", True, "staff reads plainly as a count")]
+
+
+def test_a_step_s_own_lineage_entries_are_written_too(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    entry = LineageEntry(column="staff", step="prune", reason="kept: its VIF is 1.2",
+                         raw_columns=["staff"], left_as_it_was=True)
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("prune", Calls(), lambda inputs: StepResult(
+            lineage_entries=[entry])), title="Prune", reads=()),
+    ])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    lineage = json.loads((run_folder / "lineage.json").read_text(encoding="utf-8"))
+    assert [item["reason"] for item in lineage["entries"]] == ["kept: its VIF is 1.2"]
+
+
+def test_a_step_that_made_columns_runs_again_to_make_them_when_a_later_step_runs(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    seen: list[list[str]] = []
+    column_workflow(monkeypatch, calls, [LOG_STAFF_RECORD], seen)
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    run.accept_all()
+    run.go()
+    (run_folder / "checkpoints" / "last.json").unlink()
+    run.go()
+    assert calls.steps_called() == ["transforms", "make_columns", "last", "make_columns",
+                                    "last"]
+    assert seen == [["log_staff"], ["log_staff"]]
+
+
+# --- Artifacts, run times and the Confirmation part -------------------------------------------
+
+
+def test_each_step_s_artifacts_and_its_run_time_and_memory_are_written(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    artifact = ArtifactData(id="test:welch-revenue-site", kind="test result",
+                            title="Welch's test", caption="revenue by site", n=300,
+                            data={"statistic": 2.5, "p_value": 0.013})
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("tests", Calls(), lambda inputs: StepResult(
+            artifacts=[artifact])), title="Test each Predictor", reads=("objective",)),
+    ])
+    run, run_folder = started_run(tmp_path, [TARGETS[0]])
+    run.go()
+    written = json.loads((run_folder / "packet" / "test" / "welch-revenue-site.json")
+                         .read_text(encoding="utf-8"))
+    assert written == {"statistic": 2.5, "p_value": 0.013}
+    times = (run_folder / "packet" / "table" / "step-run-times.csv").read_text(
+        encoding="utf-8").splitlines()
+    assert times[0] == "step,title,piece,seconds,memory_peak_mib"
+    assert times[1].startswith("tests,Test each Predictor,revenue,")
+
+
+def test_the_report_is_given_the_run_times_and_every_earlier_result(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    given: list[StepInputs] = []
+
+    def report(inputs: StepInputs) -> str:
+        given.append(inputs)
+        return REPORT_TEXT
+
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("tests", Calls()), title="Test", reads=("objective",)),
+    ])
+    monkeypatch.setitem(workflows.WORKFLOWS, "explore", Workflow(
+        name="explore", start_materials=("x",), end_goal="y",
+        steps=workflows.WORKFLOWS["explore"].steps, report=report,
+        report_reads=("objective", "decisions")))
+    run, _ = started_run(tmp_path)
+    run.go()
+    assert list(given[0].run_file) == ["objective", "decisions"]
+    assert list(given[0].earlier) == ["tests", "run_record"]
+    assert [artifact.id for artifact in given[0].earlier["run_record"].artifacts] == [
+        "table:step-run-times", "table:confirmation-openings"]
+
+
+def test_opening_the_confirmation_part_a_second_time_warns(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("confirmation", Calls()), title="Score once on the "
+             "Confirmation part", reads=("objective",)),
+    ])
+    run, run_folder = started_run(tmp_path, [TARGETS[0]])
+    run.go()
+    edit_run_file(run_folder, lambda content: content["objective"].update(notes="again"))
+    with pytest.warns(UserWarning, match="Confirmation part.*2 times.*revenue"):
+        run.go()
+    openings = (run_folder / "packet" / "table" / "confirmation-openings.csv").read_text(
+        encoding="utf-8").splitlines()
+    assert len(openings) == 3
+
+
+def test_the_study_overview_is_written_again_after_go(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, [Step(function=stub_step("look", Calls()), title="Look",
+                                    reads=())])
+    run, _ = started_run(tmp_path)
+    (tmp_path / "study" / "overview.html").unlink()
+    run.go()
+    assert (tmp_path / "study" / "overview.html").is_file()
+
+
+# --- apply_edit -----------------------------------------------------------------------------
+
+
+def saved_edit(run_folder: Path, change: Callable[[dict[str, object]], None],
+               base: dict[str, object] | None = None) -> Path:
+    """An edit the Dashboard would save for the run's Run file as it is now (or as `base`),
+    with `change` made to it."""
+    current = read_content(run_folder)
+    if base is None:
+        base = current
+    proposed = json.loads(json.dumps(current))
+    change(proposed)
+    edit_path = run_folder / "run.edit.json"
+    edit_path.write_text(json.dumps({"base_hash": run_file.hash_of(base),
+                                     "run_file": proposed}), encoding="utf-8")
+    return edit_path
+
+
+def test_apply_edit_shows_what_changes_writes_it_and_keeps_the_old_run_file(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    put_in_place(monkeypatch, [Step(function=stub_step("look", Calls()), title="Look",
+                                    reads=())])
+    run, run_folder = started_run(tmp_path)
+    before = (run_folder / "run.json").read_bytes()
+    edit_path = saved_edit(run_folder, lambda content: content["split"].update(seed=7))
+    capsys.readouterr()
+    run.apply_edit(edit_path)
+    assert read_content(run_folder)["split"]["seed"] == 7
+    assert before in [path.read_bytes() for path in (run_folder / "history").iterdir()]
+    printed = capsys.readouterr().out
+    assert "split" in printed
+    assert "seed: was null, now 7" in printed
+
+
+def test_apply_edit_takes_a_text_path_too(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, [Step(function=stub_step("look", Calls()), title="Look",
+                                    reads=())])
+    run, run_folder = started_run(tmp_path)
+    edit_path = saved_edit(run_folder, lambda content: content["split"].update(seed=7))
+    run.apply_edit(str(edit_path))
+    assert read_content(run_folder)["split"]["seed"] == 7
+
+
+def test_apply_edit_refuses_an_edit_on_a_changed_base(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, [Step(function=stub_step("look", Calls()), title="Look",
+                                    reads=())])
+    run, run_folder = started_run(tmp_path)
+    base = read_content(run_folder)
+    edit_run_file(run_folder, lambda content: content["objective"].update(notes="by hand"))
+    edit_path = saved_edit(run_folder, lambda content: content["split"].update(seed=7),
+                           base=base)
+    with pytest.raises(Refused, match="has changed since the Dashboard opened it"):
+        run.apply_edit(edit_path)
+    assert read_content(run_folder)["objective"]["notes"] == "by hand"
+
+
+def test_apply_edit_refuses_a_decision_that_accepts_a_refusing_proposal(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    two_step_decision_workflow(monkeypatch, Calls(), [
+        proposal("role:unit_id", "types", refuse=["unit_id is an identifier."])])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    edit_path = saved_edit(run_folder, lambda content: content["decisions"].update({
+        "role:unit_id": {"answer": "accept", "reason": "", "date": "2026-12-03",
+                         "new_value": None, "made_in_bulk": False, "stale": False}}))
+    with pytest.raises(Refused, match="unit_id is an identifier."):
+        run.apply_edit(edit_path)
+    assert read_content(run_folder)["decisions"] == {}
+
+
+# --- The Workflows the runner reads, and the words it writes ----------------------------------
+
+
+def test_every_section_a_workflow_s_step_or_report_reads_is_a_run_file_section() -> None:
+    for workflow in workflows.WORKFLOWS.values():
+        for step in workflow.steps:
+            assert set(step.reads) <= set(run_file.SECTIONS), step.title
+        assert set(workflow.report_reads) <= set(run_file.SECTIONS), workflow.name
+
+
+def test_the_runner_s_messages_pass_the_banned_wording_check() -> None:
+    source = (Path(eh.__file__).parent / "run.py").read_text(encoding="utf-8")
+    texts = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.JoinedStr):
+            texts.append("".join(part.value if isinstance(part, ast.Constant) else "X"
+                                 for part in node.values))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            texts.append(node.value)
+    for text in texts:
+        assert wording.banned_phrases_in(text, is_effects=False,
+                                         inside_conditional=False) == [], text
+
+
+def test_a_decided_run_plan_s_warnings_reach_the_report_s_test_ledger(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    given: list[StepInputs] = []
+
+    def report(inputs: StepInputs) -> str:
+        given.append(inputs)
+        return REPORT_TEXT
+
+    plan = proposal("run-plan", "run_plan_proposal", warn=["site east has 40 rows."])
+    run_plan_workflow(monkeypatch, Calls(), plan)
+    monkeypatch.setitem(workflows.WORKFLOWS, "explore", dataclasses.replace(
+        workflows.WORKFLOWS["explore"], report=report))
+    run, _ = started_run(tmp_path)
+    run.go()
+    run.accept_all()
+    with pytest.raises(Refused, match="needs a reason"):
+        run.decide("run-plan", "accept")
+    run.decide("run-plan", "accept", reason="east is still worth seeing")
+    run.go()
+    notes = [entry.note for entry in given[0].earlier["run_record"].ledger_entries]
+    assert notes == ["site east has 40 rows. Decision: accept, because east is still worth "
+                     "seeing"]
