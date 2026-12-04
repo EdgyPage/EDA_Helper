@@ -261,5 +261,8 @@ by the user unless it says so.
 - **"cluster" and "a group of Units" in the glossary's Segment** (build 28, `b70409c`): the
   Segment entry avoids "cluster" yet is made "by … a cluster", and calls a Segment "a group of
   Units" though naive Segments and clusters group rows. A line for each would settle both.
+- **Loading a Cleaning script writes `__pycache__/`** (build 33, `908ccce`) inside the Study's
+  `cleaning/` folder, as any Python import does. Harmless (Python checks the source's time), but
+  it litters the Study; turning bytecode writing off around the load would avoid it.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).
