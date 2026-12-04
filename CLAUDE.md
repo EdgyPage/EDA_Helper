@@ -12,12 +12,10 @@ EDA Helper v1 is charted through the wayfinder map at `.scratch/eda-helper-v1/ma
 its Notes before working any of its tickets. The rules here are ported from the sibling repo
 SQL-Composer (`../SQL-Composer`), adapted to this one.
 
-**Being ported.** The map's tickets 04 and 05 port the rest of SQL-Composer's guards. Until they
-land, these don't exist yet, and the rules they hold are kept by hand and by review:
-`tools/toolbox_registry.py`, `requirements.txt` and the test holding its pins to
-`requirements-dev.txt` and the registry (`requirements-dev.txt`'s pins are provisional until
-then), `tools/export_main.py`, and CI, wherever this file or `docs/agents/standards.md` names
-them. Drop this paragraph when ticket 05 is resolved.
+**Being ported.** The map's ticket 05 ports the last of SQL-Composer's guards. Until it
+lands, `tools/export_main.py` doesn't exist yet, and the rules it holds are kept by hand and by
+review wherever this file or `docs/agents/standards.md` names it. Drop this paragraph when
+ticket 05 is resolved.
 
 ## Checks
 
@@ -32,8 +30,10 @@ never a bare `python` (the hooks, which Claude Code runs, are the exception).
 
 The work computer is a managed Linux workspace that works in about 1 GB of RAM (2 GB at peak),
 Python 3.12 to 3.13 and the standard data science libraries, at versions not known: the
-Toolbox supports a stated minimum of each and the newest, and CI runs both. Export only a
-commit whose CI jobs passed.
+Toolbox supports a stated minimum of each and the newest, and CI runs both:
+`requirements.txt` holds the minimums, `requirements-newest.txt` the newest releases, and
+`.github/workflows/dev.yml` runs pytest at each on Python 3.12 and 3.13. Export only a commit
+whose CI jobs passed.
 
 What no test can hold is in `docs/agents/standards.md`, which the code reviewer reads; docs a
 person or Copilot follows are written to `docs/agents/instruction-rules.md`.

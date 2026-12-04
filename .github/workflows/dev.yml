@@ -1,0 +1,36 @@
+# Runs pytest on every push to `dev`, in four jobs: on each Python the work computer may run
+# (3.12 and 3.13, tools/toolbox_registry.py's PYTHONS), at the floor of each library the
+# Toolbox may import (requirements.txt, which dev tests on too) and at the newest release of
+# each (requirements-newest.txt, installed over the floor). CLAUDE.md: "CI runs both".
+# tests/repo/test_requirements.py holds this file to those lists.
+# `main` has no CI: export only a commit whose four jobs passed here.
+# Each action is pinned to the commit its tag named on 2026-12-03 (ticket 04), so a moved tag
+# runs nothing new, and the jobs may only read the repo.
+name: dev
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  eda-helper:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+        libraries: ["requirements.txt", "requirements-newest.txt"]
+    name: EDA Helper (Python ${{ matrix.python }}, ${{ matrix.libraries }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "${{ matrix.python }}"
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pip install -r ${{ matrix.libraries }}
+      - run: python -m pytest
