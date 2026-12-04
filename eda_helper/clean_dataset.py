@@ -1,28 +1,311 @@
 """The folder a Clean dataset or a Derived set is kept in, never changed once written, and
 `to_csv`, which writes a Clean dataset out for use elsewhere.
 
-Written by build ticket 04 (the column cache, the Clean dataset and Derived sets); until then
-a stub.
+A Clean dataset's folder, `clean-<dataset>-<n>`, holds what prepare exported: one `.npy`
+file per column, the cast columns and the transformed ones alike, with `<file>.levels.json`
+beside each column stored as codes; `part`, the Split's column, saying which part each row is
+in; `columns.json`, which lists the columns in order; `lineage.json`, `profile.json`, and
+`run.json`, a copy of the Run file that made it. A Derived set's folder, `<kind>-<name>-<n>`
+such as `periods-weekly-2`, sits beside its Clean dataset and holds columns a run made from
+it, row for row. `cache.py` says how each type of column is stored. Neither is ever written
+again under the same name: a change writes the next version. No Parquet.
 """
 
 from __future__ import annotations
 
+import json
+import re
+import shutil
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+
+from .cache import (BOOLEAN_LEVELS, CODED_TYPES, MEASURE_TYPES, SLICE_ROWS, cached_column,
+                    code_dtype_of, file_names_of, read_column_entry, read_column_index,
+                    read_levels, write_column_index, write_levels)
+from .refusals import refuse
+
+CLEAN_KIND = "Clean dataset"
+DERIVED_KIND = "Derived set"
+# The Split's column, and its parts in code order.
+PART_COLUMN = "part"
+PARTS = ["training", "validation", "confirmation"]
+# What each kind of folder is named: its version is the number at the end.
+CLEAN_NAME = re.compile(r"clean-.+-\d+")
+DERIVED_NAME = re.compile(r"(?!clean-).+-.+-\d+")
+# How to_csv writes a date and a timestamp: to the day, and to the second.
+CSV_DATE_FORMATS = {"date": "%Y-%m-%d", "timestamp": "%Y-%m-%d %H:%M:%S"}
 
 
 def to_csv(clean_folder: str | Path, csv_path: str | Path) -> None:
     """Write a Clean dataset out as one CSV file, to use outside the Toolbox.
 
     `clean_folder` is the Clean dataset's folder in the Study, such as
-    `my-study/clean-orders-3`; `csv_path` is the CSV file to write. The Clean dataset itself
-    is left as it was.
+    `my-study/clean-orders-3`; `csv_path` is the CSV file to write, which must not exist
+    yet. The file has a column for each of the Clean dataset's columns, in order, and its
+    `part` column last, saying which part of the Split each row is in (training, validation
+    or confirmation). Numbers are written at full precision, dates as 2024-03-01, times as
+    2024-03-01 08:15:42, yes/no columns as true and false, and a missing value as nothing.
+    The Clean dataset itself is left as it was.
+
+    >>> eh.to_csv("my-study/clean-orders-3", "orders.csv")
     """
-    raise NotImplementedError("build ticket 04 (the Clean dataset) writes to_csv")
+    clean_folder = Path(clean_folder)
+    csv_path = Path(csv_path)
+    index = read_column_index(clean_folder)
+    if index["kind"] != CLEAN_KIND:
+        refuse(f"{clean_folder.name} isn't a Clean dataset. Give to_csv the folder of a "
+               "Clean dataset, such as my-study/clean-orders-3.")
+    if csv_path.exists():
+        refuse(f"{csv_path.name} already exists, and to_csv doesn't write over a file. Give "
+               "it a new file name, or move the old file first.")
+    if clean_folder.resolve() in csv_path.resolve().parents:
+        refuse(f"{csv_path.name} would be written inside the Clean dataset "
+               f"{clean_folder.name}, which is never changed. Write it somewhere else.")
+    columns = [_column_to_write(clean_folder, entry) for entry in index["columns"]]
+    partial = csv_path.with_name(csv_path.name + ".partial")
+    for start in range(0, index["rows"], SLICE_ROWS):
+        frame = pd.DataFrame({name: _csv_values(values[start:start + SLICE_ROWS], kind, text)
+                              for name, values, kind, text in columns})
+        if start == 0:
+            frame.to_csv(partial, mode="w", header=True, index=False, lineterminator="\n")
+        else:
+            frame.to_csv(partial, mode="a", header=False, index=False, lineterminator="\n")
+    partial.replace(csv_path)
 
 
 def open_clean_dataset(folder: Path) -> dict[str, pd.Series]:
     """Each column of the Clean dataset or Derived set in `folder`, by name, mapped from its
-    file without being read into memory. The one function that opens one."""
-    raise NotImplementedError("build ticket 04 writes open_clean_dataset")
+    file without being read into memory, and read-only. A measure opens as float64, a date
+    as datetime64, and any other column as a pandas Categorical: an ordinal's ordered, a
+    yes/no column's levels False and True. A Derived set opens only while its Clean dataset
+    beside it has as many rows. The one function that opens one."""
+    index = read_column_index(folder)
+    if index["kind"] == DERIVED_KIND:
+        _check_beside_its_clean_dataset(folder, index)
+    elif index["kind"] != CLEAN_KIND:
+        refuse(f"{folder.name} isn't a Clean dataset or a Derived set: it is a "
+               f"{index['kind']}.")
+    columns = {}
+    for entry in index["columns"]:
+        columns[entry["name"]] = _series_of(folder, entry)
+    return columns
+
+
+def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: list[str],
+                        new_columns: dict[str, pd.Series], part: pd.Series,
+                        lineage: dict[str, object], profile: dict[str, object],
+                        run_file: Path) -> None:
+    """Write the Clean dataset `folder`, named `clean-<dataset>-<n>`, once: the
+    `cached_columns` kept from the column cache in `cache_folder`, copied file by file; the
+    `new_columns` prepare made, such as a transformed Predictor, each row for row with the
+    cache; `part`, each row's part of the Split ("training", "validation" or
+    "confirmation"); its `lineage` and `profile` as JSON; and a copy of `run_file`. A new
+    column's type comes from its dtype: float is numeric, integer is integer, bool is
+    boolean, datetime is a date where every value is a whole day and a timestamp otherwise,
+    a Categorical is categorical or, ordered, ordinal, and text is categorical. It is
+    written to a folder beside it first and renamed only once whole."""
+    _check_new_folder(folder, CLEAN_NAME, CLEAN_KIND, "clean-<dataset>-<n>",
+                      "clean-orders-3")
+    rows = read_column_index(cache_folder)["rows"]
+    names = cached_columns + list(new_columns)
+    _check_names(names)
+    _check_row_for_row(new_columns | {PART_COLUMN: part}, rows, "the Clean dataset")
+    part_codes = pd.Categorical(part, categories=PARTS).codes
+    if np.any(part_codes < 0):
+        refuse("The Split's part column holds a value that is missing or isn't one of "
+               f"{', '.join(PARTS)}: every row must be in one of those parts.")
+    partial = _empty_partial_folder(folder)
+    files = file_names_of(names + [PART_COLUMN])
+    entries = [_copy_cached_column(cache_folder, column, partial, files[column])
+               for column in cached_columns]
+    for column, series in new_columns.items():
+        entries.append(_write_series(partial, column, files[column], series))
+    np.save(partial / f"{files[PART_COLUMN]}.npy", part_codes.astype(code_dtype_of(3)))
+    write_levels(partial, files[PART_COLUMN], PARTS)
+    entries.append({"name": PART_COLUMN, "file": files[PART_COLUMN], "type": "categorical"})
+    write_column_index(partial, {"kind": CLEAN_KIND, "rows": rows, "columns": entries})
+    _write_json(partial / "lineage.json", lineage)
+    _write_json(partial / "profile.json", profile)
+    shutil.copyfile(run_file, partial / "run.json")
+    partial.rename(folder)
+
+
+def write_derived_set(folder: Path, clean_folder: Path, columns: dict[str, pd.Series],
+                      lineage: dict[str, object]) -> None:
+    """Write the Derived set `folder`, named `<kind>-<name>-<n>` such as
+    `periods-weekly-2`, once: `columns` a run made from the Clean dataset in
+    `clean_folder`, each row for row with it, typed by dtype as `write_clean_dataset`
+    types a new column, and their `lineage` as JSON. It records which Clean dataset it
+    belongs to, and sits beside it."""
+    _check_new_folder(folder, DERIVED_NAME, DERIVED_KIND, "<kind>-<name>-<n>",
+                      "periods-weekly-2")
+    clean_index = read_column_index(clean_folder)
+    if clean_index["kind"] != CLEAN_KIND:
+        refuse(f"A Derived set is made from a Clean dataset, and {clean_folder.name} is a "
+               f"{clean_index['kind']}.")
+    rows = clean_index["rows"]
+    _check_names(list(columns))
+    _check_row_for_row(columns, rows, f"the Clean dataset {clean_folder.name}")
+    partial = _empty_partial_folder(folder)
+    files = file_names_of(list(columns))
+    entries = [_write_series(partial, column, files[column], series)
+               for column, series in columns.items()]
+    write_column_index(partial, {"kind": DERIVED_KIND, "rows": rows,
+                                 "clean_dataset": clean_folder.name, "columns": entries})
+    _write_json(partial / "lineage.json", lineage)
+    partial.rename(folder)
+
+
+def _series_of(folder: Path, entry: dict[str, str]) -> pd.Series:
+    """One column of a column folder as a pandas Series over its mapped file."""
+    values = cached_column(folder, entry["name"])
+    if entry["type"] not in CODED_TYPES:
+        return pd.Series(values, name=entry["name"], copy=False)
+    levels = read_levels(folder, entry["name"])
+    if entry["type"] == "boolean":
+        levels = [False, True]
+    dtype = pd.CategoricalDtype(levels, ordered=entry["type"] == "ordinal")
+    categorical = pd.Categorical.from_codes(values, dtype=dtype, validate=False)
+    return pd.Series(categorical, name=entry["name"], copy=False)
+
+
+def _column_to_write(folder: Path, entry: dict[str, str]
+                     ) -> tuple[str, np.ndarray, str, np.ndarray | None]:
+    """What to_csv needs of one column: its name, its mapped values, its type, and for a
+    coded column the text of each code, with nothing for -1 (missing) at the end."""
+    values = cached_column(folder, entry["name"])
+    if values.dtype.kind != "i":
+        return entry["name"], values, entry["type"], None
+    text = np.array(read_levels(folder, entry["name"]) + [""], dtype=object)
+    return entry["name"], values, entry["type"], text
+
+
+def _csv_values(values: np.ndarray, kind: str, text: np.ndarray | None) -> object:
+    """A slice of one column as to_csv writes it."""
+    if text is not None:
+        return text[values]
+    if kind == "integer":
+        return pd.array(values, dtype="Int64")
+    if kind in MEASURE_TYPES:
+        return values
+    return pd.DatetimeIndex(values).strftime(CSV_DATE_FORMATS[kind])
+
+
+def _write_series(folder: Path, column: str, file: str, series: pd.Series) -> dict[str, str]:
+    """Write one column a run made, typed by its dtype, and return its index entry."""
+    dtype = series.dtype
+    levels = None
+    if isinstance(dtype, pd.CategoricalDtype):
+        levels = [str(level) for level in dtype.categories]
+        values = series.array.codes.astype(code_dtype_of(len(levels)))
+        kind = "categorical"
+        if dtype.ordered:
+            kind = "ordinal"
+    elif pd.api.types.is_bool_dtype(dtype):
+        levels = BOOLEAN_LEVELS
+        values = series.to_numpy(dtype=np.int8, na_value=-1)
+        kind = "boolean"
+    elif pd.api.types.is_datetime64_any_dtype(dtype):
+        values, kind = _date_values_of(series)
+    elif pd.api.types.is_integer_dtype(dtype):
+        values = series.to_numpy(dtype=np.float64, na_value=np.nan)
+        kind = "integer"
+    elif pd.api.types.is_float_dtype(dtype):
+        values = series.to_numpy(dtype=np.float64, na_value=np.nan)
+        kind = "numeric"
+    elif pd.api.types.is_string_dtype(dtype):
+        codes, uniques = pd.factorize(series)
+        levels = [str(level) for level in uniques]
+        values = codes.astype(code_dtype_of(len(levels)))
+        kind = "categorical"
+    else:
+        refuse(f"The column {column!r} has the dtype {dtype}, which a Clean dataset can't "
+               "hold: make it numbers, true and false, dates, or text.")
+    np.save(folder / f"{file}.npy", values)
+    if levels is not None:
+        write_levels(folder, file, levels)
+    return {"name": column, "file": file, "type": kind}
+
+
+def _date_values_of(series: pd.Series) -> tuple[np.ndarray, str]:
+    """A column of datetimes at one-second resolution, one with a time zone in UTC, and its
+    type: a date where every value is a whole day, a timestamp otherwise."""
+    stamps = pd.DatetimeIndex(series)
+    if stamps.tz is not None:
+        stamps = stamps.tz_convert(None)
+    present = stamps[stamps.notna()]
+    kind = "timestamp"
+    if np.all(present == present.normalize()):
+        kind = "date"
+    return stamps.to_numpy(dtype="datetime64[s]"), kind
+
+
+def _copy_cached_column(cache_folder: Path, column: str, folder: Path,
+                        file: str) -> dict[str, str]:
+    """Copy one column's files from the cache, as they are, and return its index entry."""
+    entry = read_column_entry(cache_folder, column)
+    shutil.copyfile(cache_folder / f"{entry['file']}.npy", folder / f"{file}.npy")
+    levels = cache_folder / f"{entry['file']}.levels.json"
+    if levels.exists():
+        shutil.copyfile(levels, folder / f"{file}.levels.json")
+    return {"name": column, "file": file, "type": entry["type"]}
+
+
+def _check_new_folder(folder: Path, name: re.Pattern[str], kind: str, shape: str,
+                      example: str) -> None:
+    """Refuse a folder not named as its kind is, or one already written."""
+    if not name.fullmatch(folder.name):
+        refuse(f"{folder.name} can't be a {kind}'s name: a {kind} is named {shape}, ending "
+               f"in its version number, such as {example}.")
+    if folder.exists():
+        refuse(f"{folder.name} already exists, and a {kind} is never changed once written. "
+               "Write it under the next version number instead.")
+
+
+def _check_names(names: list[str]) -> None:
+    """Refuse a column named twice, or named as the Split's column."""
+    for name in names:
+        if name == PART_COLUMN:
+            refuse(f"A column is named {PART_COLUMN!r}, which is the Split's column. Rename "
+                   "it: a Cleaning script can, for a column from the Raw data.")
+        if names.count(name) > 1:
+            refuse(f"Two columns are named {name!r}. Give each column its own name.")
+
+
+def _check_row_for_row(columns: dict[str, pd.Series], rows: int, whole: str) -> None:
+    """Refuse a column that hasn't the rows of the Clean dataset it belongs with."""
+    for column, series in columns.items():
+        if len(series) != rows:
+            refuse(f"The column {column!r} has {len(series)} rows, but {whole} has {rows}: "
+                   "every column needs one value for each of its rows. Check the step or "
+                   f"Decision that made {column!r}.")
+
+
+def _check_beside_its_clean_dataset(folder: Path, index: dict[str, object]) -> None:
+    """Refuse to open a Derived set whose Clean dataset isn't beside it with its rows."""
+    clean_folder = folder.parent / index["clean_dataset"]
+    if not (clean_folder / "columns.json").is_file():
+        refuse(f"The Derived set {folder.name} was made from the Clean dataset "
+               f"{clean_folder.name}, which isn't beside it. Keep the two in one Study.")
+    clean_rows = read_column_index(clean_folder)["rows"]
+    if clean_rows != index["rows"]:
+        refuse(f"The Derived set {folder.name} has {index['rows']} rows, but its Clean "
+               f"dataset {clean_folder.name} has {clean_rows}: it needs one value for each of "
+               "its rows. Make the Derived set again from the Clean dataset as it is.")
+
+
+def _empty_partial_folder(folder: Path) -> Path:
+    """The folder beside `folder` that a Clean dataset or a Derived set is written into
+    before it is renamed, emptied of anything a stopped write left."""
+    partial = folder.with_name(folder.name + ".partial")
+    if partial.exists():
+        shutil.rmtree(partial)
+    partial.mkdir(parents=True)
+    return partial
+
+
+def _write_json(path: Path, values: dict[str, object]) -> None:
+    """Write `values` as JSON at `path`."""
+    path.write_text(json.dumps(values, indent=1, ensure_ascii=False), encoding="utf-8")

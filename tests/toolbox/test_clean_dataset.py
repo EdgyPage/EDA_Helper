@@ -1,0 +1,201 @@
+"""The Clean dataset's folder, `eda_helper/clean_dataset.py`: written once from the column
+cache and the columns prepare made, never written again under the same name, opened with its
+columns mapped rather than read, written out by `to_csv`, and Derived sets kept row for row
+beside it."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import eda_helper as eh
+from eda_helper import cache, clean_dataset
+from eda_helper.refusals import Refused
+
+RAW = pd.DataFrame({
+    "order date": ["2024-01-05", "2024-02-29", None, "2024-12-31"],
+    "price": ["19999.99", "0.10", "N/A", "250"],
+    "site": ["north", "south", "north", None],
+    "size": ["S", "L", "M", "M"],
+    "late": ["yes", "no", None, "YES"],
+    "units": ["3", "", "12", "7"],
+    "note": ["call first", "x", "y", "z"],
+})
+TYPES = {
+    "order date": {"type": "date", "format": "%Y-%m-%d"},
+    "price": {"type": "numeric", "missing": ["N/A"]},
+    "site": {"type": "categorical"},
+    "size": {"type": "ordinal", "order": ["S", "M", "L"]},
+    "late": {"type": "boolean"},
+    "units": {"type": "integer"},
+    "note": {"type": "free text"},
+}
+KEPT = ["order date", "price", "site", "size", "late", "units"]
+PART = pd.Series(["training", "validation", "training", "confirmation"])
+
+
+def write_example(study: Path, name: str = "clean-orders-1") -> Path:
+    """A Clean dataset of RAW in `study`: every column but the dropped note, plus a
+    transformed price, its Split and its records."""
+    cache.write_column_cache([RAW.iloc[:2], RAW.iloc[2:]], TYPES, study / "cache-orders")
+    run_file = study / "run.json"
+    run_file.write_text('{"objective": "why orders run late"}', encoding="utf-8")
+    log_price = pd.Series(np.log([19999.99, 0.10, np.nan, 250.0]))
+    clean_dataset.write_clean_dataset(
+        study / name, cache_folder=study / "cache-orders", cached_columns=KEPT,
+        new_columns={"log price": log_price}, part=PART,
+        lineage={"log price": [{"step": "transform", "raw_columns": ["price"]}]},
+        profile={"rows": 4}, run_file=run_file)
+    return study / name
+
+
+def is_mapped(array: np.ndarray) -> bool:
+    """Whether `array` is a file mapped into memory, or a view of one."""
+    while array is not None:
+        if isinstance(array, np.memmap):
+            return True
+        array = array.base
+    return False
+
+
+def test_a_clean_dataset_holds_its_columns_split_and_records(tmp_path: Path) -> None:
+    folder = write_example(tmp_path)
+
+    columns = clean_dataset.open_clean_dataset(folder)
+    assert list(columns) == KEPT + ["log price", "part"]
+    assert columns["price"][0] == 19999.99 and np.isnan(columns["price"][2])
+    assert columns["order date"][1] == pd.Timestamp("2024-02-29")
+    assert columns["site"].tolist()[:3] == ["north", "south", "north"]
+    assert pd.isna(columns["site"][3])
+    assert columns["size"].array.ordered
+    assert list(columns["size"].array.categories) == ["S", "M", "L"]
+    assert columns["size"].min() == "S"
+    assert columns["late"].tolist()[:2] == [True, False] and columns["late"][3]
+    assert columns["units"].tolist()[0] == 3.0 and np.isnan(columns["units"][1])
+    assert columns["part"].tolist() == PART.tolist()
+    assert "note" not in columns
+
+    assert json.loads((folder / "lineage.json").read_text(encoding="utf-8")) == {
+        "log price": [{"step": "transform", "raw_columns": ["price"]}]}
+    assert json.loads((folder / "profile.json").read_text(encoding="utf-8")) == {"rows": 4}
+    assert "why orders run late" in (folder / "run.json").read_text(encoding="utf-8")
+    assert [path.name for path in tmp_path.iterdir() if "partial" in path.name] == []
+
+
+def test_opening_a_clean_dataset_maps_its_columns_without_reading_them(
+        tmp_path: Path) -> None:
+    folder = write_example(tmp_path)
+    columns = clean_dataset.open_clean_dataset(folder)
+    for name in ("price", "log price", "units"):
+        assert is_mapped(columns[name].to_numpy()), name
+    assert is_mapped(columns["order date"].array._ndarray)
+    assert is_mapped(columns["site"].array.codes)
+    assert is_mapped(columns["part"].array.codes)
+    with pytest.raises(ValueError, match="read-only"):
+        columns["price"].to_numpy()[0] = 1.0
+
+
+def test_a_clean_dataset_is_never_written_again_under_the_same_name(tmp_path: Path) -> None:
+    folder = write_example(tmp_path)
+    before = (folder / "price.npy").read_bytes()
+    with pytest.raises(Refused, match="clean-orders-1 already exists"):
+        write_example(tmp_path)
+    assert (folder / "price.npy").read_bytes() == before
+
+
+def test_a_clean_dataset_s_name_carries_its_version(tmp_path: Path) -> None:
+    with pytest.raises(Refused, match="clean-<dataset>-<n>"):
+        write_example(tmp_path, name="orders")
+
+
+def test_a_column_not_row_for_row_with_the_cache_is_refused(tmp_path: Path) -> None:
+    write_example(tmp_path)
+    with pytest.raises(Refused, match="3 rows, but the Clean dataset has 4"):
+        clean_dataset.write_clean_dataset(
+            tmp_path / "clean-orders-2", cache_folder=tmp_path / "cache-orders",
+            cached_columns=KEPT, new_columns={"short": pd.Series([1.0, 2.0, 3.0])},
+            part=PART, lineage={}, profile={}, run_file=tmp_path / "run.json")
+    assert not (tmp_path / "clean-orders-2").exists()
+
+
+def test_to_csv_writes_the_typed_values_back_out(tmp_path: Path) -> None:
+    folder = write_example(tmp_path)
+    eh.to_csv(folder, tmp_path / "orders.csv")
+
+    lines = (tmp_path / "orders.csv").read_text(encoding="utf-8").splitlines()
+    assert lines == [
+        "order date,price,site,size,late,units,log price,part",
+        f"2024-01-05,19999.99,north,S,true,3,{float(np.log(19999.99))!r},training",
+        f"2024-02-29,0.1,south,L,false,,{float(np.log(0.1))!r},validation",
+        ",,north,M,,12,,training",
+        f"2024-12-31,250.0,,M,true,7,{float(np.log(250.0))!r},confirmation",
+    ]
+    assert float(lines[1].split(",")[6]) == np.log(19999.99)
+
+
+def test_to_csv_writes_a_timestamp_to_the_second(tmp_path: Path) -> None:
+    raw = pd.DataFrame({"shipped": ["2024-03-01 08:15:42", None]})
+    cache.write_column_cache([raw], {"shipped": {"type": "timestamp"}}, tmp_path / "cache")
+    (tmp_path / "run.json").write_text("{}", encoding="utf-8")
+    clean_dataset.write_clean_dataset(
+        tmp_path / "clean-ships-1", cache_folder=tmp_path / "cache", cached_columns=["shipped"],
+        new_columns={}, part=pd.Series(["training", "validation"]), lineage={}, profile={},
+        run_file=tmp_path / "run.json")
+    eh.to_csv(tmp_path / "clean-ships-1", tmp_path / "ships.csv")
+    assert (tmp_path / "ships.csv").read_text(encoding="utf-8").splitlines() == [
+        "shipped,part", "2024-03-01 08:15:42,training", ",validation"]
+
+
+def test_to_csv_refuses_to_overwrite_a_file_or_to_read_a_folder_that_is_not_one(
+        tmp_path: Path) -> None:
+    folder = write_example(tmp_path)
+    (tmp_path / "orders.csv").write_text("mine", encoding="utf-8")
+    with pytest.raises(Refused, match="orders.csv already exists"):
+        eh.to_csv(folder, tmp_path / "orders.csv")
+    assert (tmp_path / "orders.csv").read_text(encoding="utf-8") == "mine"
+    with pytest.raises(Refused, match="inside the Clean dataset"):
+        eh.to_csv(folder, folder / "orders.csv")
+    with pytest.raises(Refused, match="isn't a Clean dataset"):
+        eh.to_csv(tmp_path / "cache-orders", tmp_path / "cache.csv")
+    with pytest.raises(Refused, match="isn't a Clean dataset's folder"):
+        eh.to_csv(tmp_path, tmp_path / "study.csv")
+
+
+def test_a_derived_set_is_kept_row_for_row_beside_its_clean_dataset(tmp_path: Path) -> None:
+    clean_folder = write_example(tmp_path)
+    period = pd.Series(pd.Categorical(["quiet", "busy", "busy", "quiet"]))
+    clean_dataset.write_derived_set(tmp_path / "periods-weekly-1", clean_folder,
+                                    {"period": period}, lineage={"period": []})
+
+    derived = clean_dataset.open_clean_dataset(tmp_path / "periods-weekly-1")
+    assert derived["period"].tolist() == ["quiet", "busy", "busy", "quiet"]
+    with pytest.raises(Refused, match="periods-weekly-1 already exists"):
+        clean_dataset.write_derived_set(tmp_path / "periods-weekly-1", clean_folder,
+                                        {"period": period}, lineage={})
+    with pytest.raises(Refused, match="isn't a Clean dataset"):
+        eh.to_csv(tmp_path / "periods-weekly-1", tmp_path / "periods.csv")
+
+
+def test_a_derived_set_not_row_for_row_with_its_clean_dataset_is_refused(
+        tmp_path: Path) -> None:
+    clean_folder = write_example(tmp_path)
+    with pytest.raises(Refused, match="5 rows, but the Clean dataset clean-orders-1 has 4"):
+        clean_dataset.write_derived_set(tmp_path / "periods-weekly-1", clean_folder,
+                                        {"period": pd.Series(["a"] * 5)}, lineage={})
+    assert not (tmp_path / "periods-weekly-1").exists()
+
+
+def test_a_new_column_of_whole_days_is_a_date_and_one_with_times_a_timestamp(
+        tmp_path: Path) -> None:
+    clean_folder = write_example(tmp_path)
+    days = pd.Series(pd.to_datetime(["2024-01-01", "2024-01-02", None, "2024-01-04"]))
+    times = pd.Series(pd.to_datetime(["2024-01-01 09:30", None, None, "2024-01-04 00:00"]))
+    clean_dataset.write_derived_set(tmp_path / "dates-made-1", clean_folder,
+                                    {"day": days, "time": times}, lineage={})
+    index = json.loads((tmp_path / "dates-made-1" / "columns.json").read_text(
+        encoding="utf-8"))
+    assert [entry["type"] for entry in index["columns"]] == ["date", "timestamp"]
