@@ -1,0 +1,36 @@
+# explore's Report
+
+Type: task
+Status: open
+Blocked by: 23, 24, 38, 41
+
+## What to build
+
+The Report function ticket 01 stubbed in `eda_helper/report_explore.py`, in ticket 38's shell, a
+section per Target with an index: the claims first; each Predictor's whole distribution, fits
+before and after its transform, box plots and control charts (tickets 23, 24); the Predictors
+ranked by effect size in business units, each expanding to its test, assumptions and interval;
+the association matrix; collinearity and the pruning Decision; every model's error spread on the
+Validation part against the baseline, full and pruned; the Segments' gaps as dots with intervals,
+the best model per Segment and overall, Segments under the floors named as using the overall
+model; Leads in their fixed wording; the Confirmation scores and the count of openings; the
+Run plan with its Warn reasons in the ledger.
+
+## Files
+
+- `eda_helper/report_explore.py`
+- `tests/toolbox/test_report_explore.py`
+
+## Implements
+
+v1-18 (the Article: Summary, Data, Split and Lineage, each Predictor, Associations, Model, Test
+ledger); v1-17 Q81-Q86; v1-25 Q75-Q77; v1-13 Q49-Q52; v1-31 Q131 (Warn reasons in the ledger);
+the v1 map ("Distributions shown whole"; "No washing out by the mean").
+
+## Done when
+
+- Tests hold, on a Report from ticket 41's steps: `report_checks.py` passes; no model is ranked
+  by a mean alone; Segment gaps are drawn as dots; the Lead's sentence is ticket 21's; a modest
+  size is reported (gap G9).
+- Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The Report is what a user
+  sees: the beginner reader reads it.

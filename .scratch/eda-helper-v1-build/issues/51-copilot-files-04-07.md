@@ -1,0 +1,40 @@
+# Copilot files 04 to 07
+
+Type: task
+Status: open
+Blocked by: 39, 44, 45, 46, 47, 49
+
+## What to build
+
+In `copilot/`, to the same rules as ticket 50's files (at most 9,000 characters, standing alone,
+the instruction rules, the version header, the guardrail):
+
+- `04-answering-proposals.md`: reading a Proposal's evidence and writing a Decision, in the
+  notebook or the Dashboard;
+- `05-reading-a-report.md`: explaining a Report by quoting its numbers and Artifact ids, under
+  the banned-wording list, never a number of its own;
+- `06-the-causal-graph.md`: drawing and versioning a Causal graph in the Dashboard, and reading
+  effects worded "if the drawn graph is right";
+- `07-fixing-a-refusal.md`: from a refusal message to the edit that fixes it.
+
+Each file's evaluation tasks in ticket 49's format. The header and size test is ticket 50's and
+covers these files too.
+
+## Files
+
+- `copilot/04-answering-proposals.md`, `copilot/05-reading-a-report.md`,
+  `copilot/06-the-causal-graph.md`, `copilot/07-fixing-a-refusal.md`
+- the four task files for these Copilot files, one per file, in the layout ticket 49 sets
+
+## Implements
+
+v1-28 Q113 (files 04 to 07), Q114 (the guardrail; quoting the Report's numbers and Artifact ids),
+Q115 (Report explanations scored), Q116; the standards' instruction rules.
+
+## Done when
+
+- Ticket 50's header and size test passes on these files (once 50 lands; until then the same
+  check run by hand); ticket 49's evaluation runs arms C and R on their held-out tasks and the
+  results are linked from this ticket.
+- Tests written with `tdd` where a test applies; the Definition of done in `CLAUDE.md`. The files
+  are what a user sees: the beginner reader reads them.

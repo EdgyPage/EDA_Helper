@@ -1,0 +1,47 @@
+# prepare's steps
+
+Type: task
+Status: open
+Blocked by: 02, 03, 04, 12, 20, 33, 37
+
+Gap G6 (where "was missing" indicators are proposed) decides whether they are a prepare step's
+Proposal here; gap G3 decides how the exported Clean dataset is handed to the notebook.
+
+## What to build
+
+The step functions ticket 01 stubbed in `eda_helper/steps_prepare.py`, in ticket 09's order,
+without renaming or adding steps, each a plain function from `StepInputs` to `StepResult`:
+
+1. read Raw data as strings and profile it (tickets 02, 03), every input a list of sources;
+2. run the Cleaning scripts (ticket 33);
+3. propose types ◆ (ticket 03), and write the Types form Artifact: one row per column with its
+   proposed type, share that parses, missing markers, distinct count and a few example values;
+4. propose missing markers, drops, constant and identifier columns ◆, identifiers offered as
+   Unit keys, high-cardinality categoricals offered as Grouping column candidates;
+5. propose transforms ◆ (ticket 20), Target-blind, each a new column beside its raw one, plus
+   the dates' two Predictors and the user's combination Predictors, each with a change record;
+6. propose the Split ◆ (ticket 12);
+7. export the Clean dataset (ticket 04) with its `part` column, `lineage.json`, `profile.json`
+   and the Run file copy; the Report step is ticket 44's.
+
+## Files
+
+- `eda_helper/steps_prepare.py`
+- `tests/toolbox/test_steps_prepare.py`
+
+## Implements
+
+v1-23 Q43 (transforms proposed in prepare, Target-blind, beside the raw column), Q44 (prepare's
+steps and Decisions); v1-15 (types, markers, identifiers, high-cardinality); v1-28 Q112 (the
+Types form, an Artifact); v1-30 Q121 (date Predictors); v1-17 Q85 (combinations made in
+prepare); v1-14 Q100 (the export); v1-13 Q48 and v1-14 Q88-Q95 (the Split proposed in prepare);
+v1-16 Q38 (Split folders processed as batches).
+
+## Done when
+
+- Tests hold, through the runner (ticket 37) on synthetic Raw data: `go` stops at each Decision
+  in order; `accept_all` then `go` exports a Clean dataset whose every column's Lineage runs back
+  to Raw data columns; re-running after changing one Decision redoes only the steps after it; the
+  Types form holds no data rows beyond its examples; nothing reads a Target before the Split.
+- Tests written with `tdd`; the Definition of done in `CLAUDE.md`. Proposal wording is what a
+  user sees: the beginner reader reads it.

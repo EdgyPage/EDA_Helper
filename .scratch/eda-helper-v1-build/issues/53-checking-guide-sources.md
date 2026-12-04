@@ -1,0 +1,36 @@
+# Checking the guide's second-hand sources
+
+Type: task
+Status: open
+Blocked by: 11, 13, 15, 16, 18, 19, 20, 25, 26, 27, 28, 29, 30, 35
+
+## What to build
+
+Every Statistics guide entry that records "source checked: no" is checked against its primary
+source, so the export, which refuses a guide holding a "no" (v1-29 Q120), can run. v1-29 names the
+ones that start at "no": Bergsma's (2013) bias correction for Cramér's V (ticket 13); the E-value
+and robustness-value formulas, including the conversions for continuous Targets and common
+outcomes (ticket 30); Tufte's lie-factor threshold of 0.95-1.05 (used by ticket 38's checks);
+Shipley's test and the noise-floor approximation (ticket 15). Also any other entry a method ticket
+left at "no" (every ticket that adds entries is resolved first, so no entry is edited by two
+sessions at once). For each: read the primary source, correct the entry and the code it documents where
+they disagree (raising it with the user first, since a formula change changes results), and set
+"source checked: yes" with the source's full reference. A source this session can't reach (behind
+a paywall) is listed for the user, and its entry stays "no".
+
+## Files
+
+- `docs/guide/` the entries checked (only their text)
+- where a formula is wrong, the one Toolbox file holding it, after the user's OK, and its test
+
+## Implements
+
+v1-29 Q120 (each entry records whether its source was checked; the export refuses a "no"; the
+second-hand sources listed); v1-08, v1-10, v1-22 and v1-27's own "to check before citing" notes.
+
+## Done when
+
+- No guide entry says "source checked: no", or each that does is listed in this ticket for the
+  user with the reason.
+- The Definition of done in `CLAUDE.md`. Entries changed are what a user sees: the beginner reader
+  reads them.

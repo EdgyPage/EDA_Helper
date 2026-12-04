@@ -1,0 +1,36 @@
+# The v1 release
+
+Type: task
+Status: open
+Blocked by: 50, 51, 52, 53, 54
+
+## What to build
+
+- `CHANGES.md`: v1's change notes, in the user's words where the tickets record them.
+- Ask the user for v1's version number; never raise `eda_helper/version.txt` without it.
+- The beginner reader over the whole of what `main` ships, its report linked here; the user
+  decides what changes.
+- The Copilot evaluation (ticket 49) on every Copilot file, as v1-28 Q116 requires before an
+  export that changes what Copilot is taught; its results linked here.
+- The drift review over the build's commits, every item closed.
+- Once CI's jobs pass on the commit, `tools/export_main.py` to `main`, committed locally and never
+  pushed: pushing `main` is the user's step.
+
+## Files
+
+- `CHANGES.md`
+- `eda_helper/version.txt`, only with the user's number (or the export stamps it, as v1-05 set)
+
+## Implements
+
+`CLAUDE.md` (export only a commit whose CI jobs passed; the export never pushes; never raise the
+version yourself; drift items closed before export); v1-28 Q116 (the evaluation before an export
+that changes `copilot/` or a public name); v1-29 Q120 (no unchecked source on `main`); v1-05 (the
+export).
+
+## Done when
+
+- `main` holds the export of a dev commit whose CI passed, the drift file has no open item, the
+  guide has no "source checked: no", and the evaluation's held-out pass rate is recorded as the
+  first export's baseline.
+- The Definition of done in `CLAUDE.md`.
