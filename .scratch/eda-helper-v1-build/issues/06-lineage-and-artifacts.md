@@ -152,3 +152,8 @@ stops; done:
 Left: stop 2 (v1 ticket numbers in module docstrings, as every Toolbox module has them);
 stop 3 (`accept_all` is a public method, documented on `Run`); stop 11 ("claim" is the
 glossary's word in Citation's definition and records' `Claim`).
+
+- **From build 44 (prepare Report, `6dc2183`):**
+  move the run's Lineage into one public function the runner and the Report
+  both call. `report_prepare._run_lineage_of` follows `run._run_lineage_of` by hand; a test
+  holds the two equal on the example.

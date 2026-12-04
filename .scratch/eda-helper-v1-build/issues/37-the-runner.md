@@ -227,3 +227,6 @@ and the Run file's words, and no message says "piece".
 `test_guide.py` (25) and `test_read.py` (02).
 
 - Cleanup sweep, commit 0280d7a: `run_plan._counted` and `units._counted` are gone: both call `wording.count_of` (`units` now writes thousands with commas); `run_plan.counted_caption` is public and `dashboard.html` rebuilt.
+
+- **From build 44 (prepare Report, `6dc2183`):**
+  a public path for a Run's folder; the tests reach `run._folder`.

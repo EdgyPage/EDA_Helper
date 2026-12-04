@@ -167,3 +167,9 @@ suite's, to four places, and 1.0000 here is the lognormal data's own).
   reaches graphs, ticket 25 or 53 owns them (ticket 18 already asked for a Q–Q entry).
 
 - Cleanup sweep, commit 0280d7a: its `_rows_text` now calls `wording.count_of` (the rows sentence too), and the frame helpers `charts_findings` imported are public (`coordinate_text` is now `px`, `text_mark`, `line_mark`, `cut_text`, `Frame`, `x_of`, `y_of`, `x_axis`, `y_axis`, `x_grid`, `nice_range`, `row_label`, `label_width`, `svg_start`, `left_out_sentence`); `_data_table_of` is `page.data_table`.
+
+- **From build 44 (prepare Report, `6dc2183`):**
+  let `level_counts_chart` take counts per level, and the
+  rows with no value, rather than a code per row. The Report repeats the profile's counts
+  into an int32 array (4 bytes a row: 200 MB at 50 million rows), and rewrites the chart's
+  caption with `dataclasses.replace`.

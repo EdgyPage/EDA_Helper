@@ -172,3 +172,7 @@ and facts line show as intended.
   states the O-set's narrowest interval without its conditions, and
   `if-the-drawn-graph-is-right.md` says an E-value of 1 means anything unmeasured could explain
   the estimate.
+
+- **From build 44 (prepare Report, `6dc2183`):**
+  the Split entry's figures come from one synthetic business with
+  no count of trials, and "much worse" and "almost every" carry no size.

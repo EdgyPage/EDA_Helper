@@ -180,3 +180,20 @@ and small synthetic data in `tests/toolbox/test_steps_prepare.py`.
 - **From build 43 (effects steps, `94a0a35`):**
   make one id-name helper for `steps_effects`, `steps_explore`
   and `steps_periods`.
+
+- **From build 44 (prepare Report, `6dc2183`):**
+  - Add a graph Artifact per number and date column, or histogram bins in `profile:columns`,
+    so the Report can draw the whole distribution.
+  - Give the Split's Confirmation sentence its own field (such as
+    `change["confirmation_sentence"]`). The Report cuts it from the evidence at
+    `AFTER_THE_SENTENCE`.
+  - Give the Confirmation sentence a size, and don't repeat it as the evidence.
+  - Wording the beginner reader stopped on:
+    - "blocked_season";
+    - "the balance rule", which doesn't say which check failed (split-checks doesn't mark the
+      row);
+    - "with 1 distinct values";
+    - the Box–Cox Proposal's "it";
+    - the power-transforms caption;
+    - the seed printed with separators;
+    - "standard_inside".

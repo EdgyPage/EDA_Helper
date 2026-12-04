@@ -337,7 +337,7 @@ by the user unless it says so.
   the export step makes columns, so 37's re-run note is moot.
 - **The Copilot evaluation** (build 49): `tools/copilot_eval.py` with arms C, R and A0; one Haiku
   proxy trial scored 0 of 4 on A0, the expected baseline with no Copilot file loaded.
-- **A second cleanup sweep is due** after 41: build 30's hand-ons to 10, 14 and 25; build 43's to 14, 15, 17, 21, 30, 31, 39 and 40 (an earlier contrast for Confirmation estimates among them); fold `_listed` (five files) and `_is_number` into
+- **A second cleanup sweep is due** after 41: build 30's hand-ons to 10, 14 and 25; build 43's to 14, 15, 17, 21, 30, 31, 39 and 40 (an earlier contrast for Confirmation estimates among them); build 44's to 06, 23, 25, 37, 38 and 40 (graph data for number and date columns among them); fold `_listed` (five files) and `_is_number` into
   one function; one `lineage_json_of`; one public "column folder written" check; public
   identifier-name patterns in `column_types` (builds 27, 39, 40).
 - **Node effects' readings** (build 30, `d59d315`): a category exposure is refused rather than
@@ -359,5 +359,9 @@ by the user unless it says so.
 - **The effects steps don't use the example Study** (build 43): its keyless staffing file has a row
   per site per day, which the effects steps don't take yet (noted on 54). A held-fixed column
   with one value inside a Segment is now dropped there, or every site Segment failed as singular.
+- **Prepare's Report** (build 44, `6dc2183`): the example Study's Report is 228 KB, well under
+  G9's 5 MB. Number and date columns show only skew or a date span, because prepare's steps don't
+  emit their graph data yet; v1-15 Q56 asks for the whole distribution, so cleanup sweep 2 adds
+  it (not a new decision).
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

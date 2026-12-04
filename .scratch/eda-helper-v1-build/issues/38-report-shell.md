@@ -159,3 +159,13 @@ Methods appendix. Each Report's test calls `report_checks.problems_in_report`.
 ## Comments
 
 - Cleanup sweep, commit 0280d7a: \`segments._plural\`, \`units._counted\`, \`run_plan._counted\` and \`charts_findings._units_text\` call \`wording.count_of\`; \`page.data_table\` replaces \`report.table_html\` and the charts' data table (Report tables now show six significant figures, as the graphs' do, and a hyphen minus); \`page.py\` lost \`content-visibility\` (and the Report's override) and holds \`.facts\` and \`.level\`; \`artifacts.packet_path_of\` replaced \`report.packet_files_of\`; \`guide.html\` was rebuilt.
+
+- **From build 44 (prepare Report, `6dc2183`):**
+  - In a prepare Report the Summary's paragraph on Primary, Exploratory and greyed claims
+    comes before "This run makes no claim.", which is then said twice.
+  - A reason ending in "." gets a second period.
+  - The run-times caption says "for each Target" in a Report with none.
+  - The Methods appendix reads "Source checked: no." and "Black Belt An Idea".
+  - The Lineage table's "Predictor" heading covers `part` and `split_left_out`.
+  - `links_of` needs the Clean dataset's columns before the links exist, so the Report reads
+    the profile once on its own.
