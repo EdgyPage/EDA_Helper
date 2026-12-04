@@ -25,6 +25,7 @@ less, and its rows worked out from the length of the file's first lines.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import re
 import zipfile
@@ -79,20 +80,23 @@ def raw_chunks(sources: list[Path]) -> Iterator[tuple[str, pd.DataFrame]]:
         next_row = 0
         for file_name, handle in _opened_csv_files(source):
             rows = rows_per_chunk(_average_line_bytes(handle), free_bytes)
-            for chunk in _chunks_of_one_csv(file_name, handle, rows):
-                if not first_file:
-                    first_file = file_name
-                    first_columns = list(chunk.columns)
-                if list(chunk.columns) != first_columns:
-                    refuse(f'"{file_name}" and "{first_file}" have different header rows '
-                           f"({', '.join(chunk.columns)}, against {', '.join(first_columns)}), "
-                           f"so the two can't be read as one table of Raw data. Give every CSV "
-                           f"file in one folder or zip the same column names, in the same "
-                           f"order.")
-                chunk.index = pd.RangeIndex(next_row, next_row + len(chunk))
-                next_row += len(chunk)
-                _mark_missing_values(chunk)
-                yield source.name, chunk
+            # Closed at once when a reader stops early, so pandas has no reader left to
+            # close on a file this function has already closed.
+            with contextlib.closing(_chunks_of_one_csv(file_name, handle, rows)) as chunks:
+                for chunk in chunks:
+                    if not first_file:
+                        first_file = file_name
+                        first_columns = list(chunk.columns)
+                    if list(chunk.columns) != first_columns:
+                        refuse(f'"{file_name}" and "{first_file}" have different header '
+                               f"rows ({', '.join(chunk.columns)}, against "
+                               f"{', '.join(first_columns)}), so the two can't be read as one "
+                               f"table of Raw data. Give every CSV file in one folder or zip "
+                               f"the same column names, in the same order.")
+                    chunk.index = pd.RangeIndex(next_row, next_row + len(chunk))
+                    next_row += len(chunk)
+                    _mark_missing_values(chunk)
+                    yield source.name, chunk
 
 
 def rows_per_source(sources: list[Path]) -> dict[str, int]:

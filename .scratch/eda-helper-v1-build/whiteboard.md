@@ -34,6 +34,11 @@ by the user unless it says so.
   to 0.0006–0.0013, a one-line change in `graph_data.py`. Not applied, because v1 decided the
   10-bin method. The build's lead recommends applying it.
 
+- **Running a Cleaning script needs `compile` and `exec`** (build 33, `2d9d94c`): two `ALLOWED`
+  entries for `cleaning.clean_function_of`, which reads the person's own script from their
+  Study's `cleaning/` folder. Asked of the user; ticket 33 stays open, its loader and three tests
+  waiting, and tickets 40, 49 and 50 need it.
+
 ## Open issues
 
 - **Library floor below some methods** (v1-04). At the floor, scipy lacks Welch's ANOVA and
@@ -228,5 +233,12 @@ by the user unless it says so.
   (v1-25 Q75); a column's name alone (`site_id`) never refuses it, the type Decision settles it.
   `column_types.is_identifier` mixes a name rule and a values rule; splitting it would remove
   two dummy arguments. Confirm.
+- **"chunk" has no glossary entry** (build 33), though the Cleaning script's contract,
+  `clean(chunk)`, puts it in front of the person. Add it?
+- **The text hash** (build 01's open issue): a Cleaning script's hash is now one function,
+  `lineage.script_hash_of`, with two callers; the Run file's hash and the step fingerprint hash
+  JSON text, so they keep their own rows.
+- **The Cleaning script template's "If/then rules"** (build 33): renamed from "Decision rules",
+  which clashed with the glossary's Decision.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

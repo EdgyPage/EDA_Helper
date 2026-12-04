@@ -175,3 +175,5 @@ the ticket stays open.
 - **Shown by** `tests/toolbox/test_cleaning.py`, 28 tests on the synthetic Raw data: 25 pass
   and 3 are `xfail(strict)` until the entries land (the template filled with each example runs
   from its file; a script that doesn't parse; one with no `clean`).
+
+- **From the build's lead:** `read.raw_chunks` now closes its reader at once (`contextlib.closing`), and the `LETS_READ_PY_REPORT_ITS_CLOSING` marks are gone; both proposed rows are in the recurring-task table. The two `ALLOWED` entries are put to the user; this ticket stays open until they answer.

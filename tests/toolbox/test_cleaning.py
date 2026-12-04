@@ -40,12 +40,6 @@ WAITS_FOR_THE_LOADER = pytest.mark.xfail(
     raises=NotImplementedError, strict=True,
     reason="reading a Cleaning script from its file waits on the user's OK for the offline "
            "policy's entry (build ticket 33's Comments)")
-# read.raw_chunks, closed while a file is still open, closes the file before pandas' reader of
-# it, which pandas reports as "Exception ignored" (build ticket 33's Comments, for read.py's
-# owner). A refusal mid-source closes it so; until read.py closes its reader first, the tests
-# that refuse mid-source let that report pass.
-LETS_READ_PY_REPORT_ITS_CLOSING = pytest.mark.filterwarnings(
-    "ignore::pytest.PytestUnraisableExceptionWarning")
 
 
 # --- Helpers ----------------------------------------------------------------------------------
@@ -252,7 +246,6 @@ def test_a_failing_script_is_refused_with_its_name_its_line_and_its_error() -> N
     assert "cleaning/" in message
 
 
-@LETS_READ_PY_REPORT_ITS_CLOSING
 def test_a_failing_script_run_on_its_source_is_refused_by_its_file_name(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     sources, cleaning_folder = study_with_orders(tmp_path)
@@ -291,7 +284,6 @@ def test_a_script_that_breaks_the_contract_is_refused(
         cleaning.cleaned_chunk(clean, Path(__file__), "orders.csv", one_chunk())
 
 
-@LETS_READ_PY_REPORT_ITS_CLOSING
 def test_a_script_that_returns_other_columns_for_a_later_chunk_is_refused(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     sources, cleaning_folder = study_with_orders(tmp_path)

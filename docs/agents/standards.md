@@ -43,6 +43,8 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | A Run file's hash | `run_file.hash_of` (05) |
 | A step's fingerprint | `checkpoints.fingerprint_of` (07) |
 | Streaming Raw data in chunks | `read.raw_chunks` (02) |
+| Streaming Raw data through its Cleaning scripts | `cleaning.cleaned_raw_chunks` (33) |
+| A Cleaning script's hash | `lineage.script_hash_of` (06) |
 | Opening a Clean dataset or a Derived set | `clean_dataset.open_clean_dataset` (04) |
 | Opening a cached column | `cache.cached_column` (04) |
 | Exact quantiles | `cache.exact_quantiles` (04) |
