@@ -15,12 +15,12 @@ its limits is unusual against this process's own spread, not a verdict on the wo
 
 ## When the Toolbox runs or proposes it
 
-The explore and periods Workflows draw it for every integer Target with a date and no value
-below zero, and for such a Predictor when the Run file (the one file that holds a run's
-settings) names it, when the weeks (subgroups: the rows one point stands for, never a Segment)
-hold different numbers of rows, as they usually do. An integer Target also gets the chart for a
-measure, read beside this one as the c chart entry says. It always runs; rule 1 of the Western
-Electric run rules always reads it, the other run rules only when named.
+The periods Workflow draws it for each integer Predictor it searches with no value below zero,
+when the weeks (subgroups: the rows one point stands for, never a Segment) hold different
+numbers of rows, as they usually do. Such a Predictor also gets the chart for a measure, read
+beside this one as the c chart entry says. The explore Workflow charts an integer column's
+weekly mean on the I-MR chart only. It always runs; rule 1 of the Western Electric run rules
+always reads it, the other run rules only when named.
 
 ## What it assumes, and how the Toolbox checks
 

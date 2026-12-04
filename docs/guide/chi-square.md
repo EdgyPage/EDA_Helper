@@ -29,12 +29,13 @@ It runs without Yates' correction, so with a 2-by-2 table it matches the two-pro
 
 ## Its effect size, and how to read it
 
-For a yes/no Target, first, as a share (0.062 is 6.2 percentage points): the largest gap
+For a yes/no Target, first, in percentage points (a share of 0.062 is 6.2 points; the Data
+packet keeps the share): the largest gap
 between two levels' shares of yes, the highest less the lowest, with Newcombe's interval widened for every pair of levels
 (Bonferroni), since that pair was picked for its gap. Then, for every table, Cramér's V,
 bias-corrected, from 0 to 1, with its bootstrap interval (see "Cramér's V"). "Late orders by
-site: largest gap between two levels' shares of yes (south less east) 0.062 (95% CI 0.020
-to 0.104); Cramér's V 0.07 (0.04 to 0.10). The chi-square test: chi-square = 19.1, df = 2,
+site: largest gap between two levels' shares of yes (south less east) 6.2 percentage points
+(95% CI 2.0 to 10.4); Cramér's V 0.07 (0.04 to 0.10). The chi-square test: chi-square = 19.1, df = 2,
 p = 0.00007, n = 3,400." A category Target has no units, so only V is given, and its
 Predictors are ranked by V.
 

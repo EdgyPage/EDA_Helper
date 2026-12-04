@@ -150,7 +150,7 @@ def test_a_histogram_s_caption_states_its_bins_and_what_was_left_out() -> None:
     width = histogram.edges[1] - histogram.edges[0]
     assert "Freedman–Diaconis" in chart.method
     assert f"{len(histogram.counts)} bins" in chart.method
-    assert charts.number_text(width) in chart.method
+    assert page.number_text(width) in chart.method
     assert "start at zero" in chart.artifact.caption
     assert "7 rows with no value" in chart.artifact.caption
     assert chart.artifact.title == "Histogram of distance_km"
@@ -657,9 +657,8 @@ def test_the_module_s_css_names_only_colour_tokens() -> None:
         assert name in page.COLOURS
 
 
-def test_number_text_reads_as_a_person_writes_a_number() -> None:
-    assert charts.number_text(12345.0) == "12,345"
-    assert charts.number_text(0.25) == "0.25"
-    assert charts.number_text(1234.567) == "1,235"
-    assert charts.number_text(-3.14159) == "−3.142"
-    assert charts.number_text(math.nan) == "no value"
+def test_the_graphs_write_numbers_and_minus_signs_as_the_page_does() -> None:
+    # One format for every number on a page, `page.number_text`, and its true minus: the
+    # graphs keep no copy of their own.
+    assert not hasattr(charts, "number_text")
+    assert charts.MINUS == page.MINUS

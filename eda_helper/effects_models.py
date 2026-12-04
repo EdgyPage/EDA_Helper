@@ -58,7 +58,7 @@ import pandas as pd
 from scipy import special, stats
 
 from .cache import exact_quantiles
-from .charts_distributions import MINUS, number_text
+from .page import MINUS, number_text
 from .effect_sizes import percentile_contrast
 from .graph import (
     AdjustmentSet,

@@ -53,7 +53,7 @@ from scipy import special, stats
 from statsmodels.stats.oneway import anova_oneway
 from statsmodels.stats.proportion import confint_proportions_2indep, proportions_ztest
 
-from . import associations
+from . import associations, page
 from .associations import Association, kind_of
 from .cache import exact_quantiles, file_names_of
 # Cochran's rule and a group's skew are effect_sizes' own (ticket 11), used here rather than
@@ -1354,6 +1354,14 @@ def _games_howell_entries(outcome: Outcome, artifact_id: str) -> list[LedgerEntr
     return entries
 
 
+def _in_points(effect: Effect) -> Effect:
+    """A yes/no Target's effect in its units, a share, in percentage points, as a claim shows
+    it (0.139 is 13.9 points); the Artifacts keep the share."""
+    low, high = effect.interval
+    return dataclasses.replace(effect, estimate=effect.estimate * 100.0,
+                               interval=(low * 100.0, high * 100.0))
+
+
 def _effect_estimate(effect: Effect | None) -> float | None:
     """An effect's estimate, or None for no effect."""
     if effect is None:
@@ -1378,18 +1386,22 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str]) -> Claim:
         return Claim(text=f"{heading}: not tested. {pair.untestable}", n=len(pair.target),
                      primary=False, citations=ids, target=str(pair.target.name),
                      greyed_reason=pair.untestable)
-    sentences = [f"{heading}: {_effects_sentence(main)}. {_test_sentence(main)}."]
+    points = pair.target_kind == "yes/no"
+    sentences = [f"{heading}: {_effects_sentence(main, points)}. {_test_sentence(main)}."]
     sentences += [f"{_test_sentence(outcome)}, run beside it as a check." for outcome in beside]
     for outcome in beside:
         if _is_disagreeing(main, [outcome]):
             sentences.append(
                 f"{_row_of(main.test).title} and {_row_of(outcome.test).title} disagree at "
                 f"the 5% level (p = {main.p_value:.2g} and p = {outcome.p_value:.2g}): they "
-                "ask different questions of the same rows, so read both.")
+                "ask different questions of the same rows, so read this result with care.")
     if not all(assumption.held for assumption in main.assumptions):
         sentences.append(main.note)
     sentences += pair.notes
-    headline = main.in_units
+    in_units, units = main.in_units, ""
+    if points and in_units is not None:
+        in_units, units = _in_points(in_units), "percentage points"
+    headline = in_units
     if headline is None:
         headline = main.standardized
     claimed = [main, *beside]
@@ -1399,24 +1411,30 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str]) -> Claim:
         citations=[artifact_id for outcome, artifact_id in zip(outcomes, ids, strict=True)
                    if outcome in claimed],
         target=main.target, estimate=_effect_estimate(headline),
-        interval=_effect_interval(headline), effect_in_units=_effect_estimate(main.in_units),
+        interval=_effect_interval(headline), effect_in_units=_effect_estimate(in_units),
+        units=units,
         effect_standardized=_effect_estimate(main.standardized),
         standardized_measure=_measure_of(main.standardized),
         guide_entries=_guide_entries_of(tested),
         assumptions=_assumptions_of(tested), greyed_reason=_greyed_reason(main, beside))
 
 
-def _effects_sentence(outcome: Outcome) -> str:
+def _effects_sentence(outcome: Outcome, points: bool) -> str:
     """An outcome's effects, in the Target's units first, as a Report writes them: the
     comparison of levels before the first effect it applies to, and the change across the
-    Predictor's percentiles named with the Predictor."""
+    Predictor's percentiles named with the Predictor. `points` says the Target is a yes/no,
+    whose effect in its units is a share, written in percentage points as the Report's
+    ranked line writes it; the Outcome keeps the share itself."""
     parts = []
     compared = outcome.compared
-    for effect in (outcome.in_units, outcome.standardized):
+    for effect, standardized in ((outcome.in_units, False), (outcome.standardized, True)):
         if effect is None:
             continue
+        unit = ""
+        if points and not standardized:
+            effect, unit = _in_points(effect), " percentage points"
         low, high = effect.interval
-        interval = f"95% CI {_number_text(low)} to {_number_text(high)}"
+        interval = f"95% CI {page.number_text(low)} to {page.number_text(high)}"
         if math.isnan(low):
             interval = "no interval"
         measure = effect.measure
@@ -1427,7 +1445,8 @@ def _effects_sentence(outcome: Outcome) -> str:
         elif compared:
             measure = f"{compared}, {measure}"
             compared = ""
-        parts.append(f"{measure} {_number_text(effect.estimate)} ({interval})")
+        parts.append(f"{measure} {page.number_text(effect.estimate)}{unit} "
+                     f"({interval})")
     return "; ".join(parts)
 
 
@@ -1436,19 +1455,10 @@ def _test_sentence(outcome: Outcome) -> str:
     row = _row_of(outcome.test)
     degrees = ""
     if outcome.df:
-        degrees = f", df = {' and '.join(_number_text(df) for df in outcome.df)}"
+        degrees = f", df = {' and '.join(page.number_text(df) for df in outcome.df)}"
     title = row.title[:1].upper() + row.title[1:]
-    return (f"{title}: {row.statistic} = {_number_text(outcome.statistic)}{degrees}, "
+    return (f"{title}: {row.statistic} = {page.number_text(outcome.statistic)}{degrees}, "
             f"p = {outcome.p_value:.2g}, n = {outcome.n:,}")
-
-
-def _number_text(value: float) -> str:
-    """A number as a sentence writes it: three significant figures, thousands with commas."""
-    if math.isnan(value):
-        return "not available"
-    if abs(value) >= 1000:
-        return f"{value:,.0f}"
-    return f"{value:.3g}"
 
 
 def _measure_of(effect: Effect | None) -> str:

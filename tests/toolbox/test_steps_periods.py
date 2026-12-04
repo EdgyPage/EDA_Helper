@@ -24,9 +24,10 @@ import pytest
 
 import eda_helper as eh
 from eda_helper import cache, clean_dataset, leads, period_search, run_file, run_plan
-from eda_helper import steps_periods, wording, workflows
+from eda_helper import period_tests, steps_periods, wording, workflows
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.lineage import lineage_of, read_lineage
+from eda_helper.report import ReportPage
 from eda_helper.records import StepInputs
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
@@ -53,9 +54,9 @@ TYPES = {
 }
 
 
-def stub_report(inputs: StepInputs) -> str:
-    """periods' Report until ticket 46 writes it: fixed text."""
-    return STUB_REPORT
+def stub_report(inputs: StepInputs) -> ReportPage:
+    """periods' Report until ticket 46 writes it: fixed text, and no graph."""
+    return ReportPage(text=STUB_REPORT, charts=[])
 
 
 @contextlib.contextmanager
@@ -300,6 +301,33 @@ def test_three_years_of_a_recurring_period_are_tested_on_the_held_out_year(
     assert "period_column:recurring_period_staffing" in proposals
 
 
+def test_no_recurring_period_is_proposed_where_the_timeline_test_kept_none(
+        tmp_path: Path) -> None:
+    # The planted change falls in the same week of both years, so it recurs; with the
+    # timeline's test made to keep no Period, the rows are one Period, recurring or not.
+    timeline_test = period_tests.timeline_test
+
+    def timeline_test_keeping_none(*args: object) -> period_tests.TimelineTest:
+        found = timeline_test(*args)
+        return dataclasses.replace(found, kept=False, count=1,
+                                   sentence="The data are one Period.")
+
+    table = shifts_table({"north": levels_of_periods(PLANTED_WEEKS, PLANTED_LEVELS)}, seed=3)
+    run = new_periods_run(tmp_path, table, grouping=[])
+    with stub_report_in_place(), pytest.MonkeyPatch.context() as patch:
+        patch.setattr(period_tests, "timeline_test", timeline_test_keeping_none)
+        go_until_the_period_columns(run)
+    found = packet_json(run, "test:recurring-clean-shifts-1-shift_date-staffing")
+    assert found["proposed"] is True
+    tested = packet_json(run, "test:recurring-test-clean-shifts-1-shift_date-staffing")
+    assert tested["proposed"] is False
+    assert tested["exploratory_only"] is False
+    assert tested["sentences"][-1] == steps_periods.NO_TIMELINE_PERIOD_WORDS
+    assert proposals_of(run, "period_column_proposal") == {}
+    (summary,) = packet_rows(run, steps_periods.PERIOD_COLUMNS_ID)
+    assert summary["proposed"] == ""
+
+
 def test_a_search_with_no_periods_is_one_period_and_proposes_no_column(
         tmp_path: Path) -> None:
     table = shifts_table({"north": np.full(7 * WEEKS, 1.0)}, seed=5)
@@ -436,6 +464,9 @@ def test_a_measured_predictor_with_many_rows_a_week_is_charted_by_its_weekly_mea
     values = [row for row in chart if row["panel"] == "value"]
     assert len(values) == WEEKS
     assert {row["rows"] for row in values} == {str(7 * ROWS_PER_DAY)}
+    # As the chart holds them, the rows left out with no value and the notes on its limits.
+    assert {row["rows_missing"] for row in chart} == {"0"}
+    assert {row["notes"] for row in chart} == {""}
 
 
 # --- Day grain: day-of-week groups ------------------------------------------------------------

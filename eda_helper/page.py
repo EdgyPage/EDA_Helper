@@ -225,6 +225,8 @@ END_OF_SCRIPT = re.compile(r"</script", re.IGNORECASE)
 # a path from the top of a drive or a site.
 LEAVES_THE_FOLDER = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|[/\\]")
 
+# The column of a table that holds a draw's seed, which a table writes with no commas.
+SEED_COLUMN = "seed"
 # The minus sign a page writes before a negative number: a true minus, not a hyphen.
 MINUS = "\u2212"
 
@@ -304,20 +306,25 @@ def article(sections: list[tuple[str, str, str]]) -> str:
 def data_table(data: pd.DataFrame, note: str = "") -> str:
     """The HTML table of `data`, the one function that writes a table a page shows: its column
     names as headers, its text escaped, its numbers right-aligned as `number_text` writes
-    them, a missing value empty. `note`, where given, is its caption."""
+    them, a missing value empty; a seed column's numbers as they are, since a seed names a
+    draw and is no amount (20240101, not 20,240,101). `note`, where given, is its caption."""
     head = "".join(f"<th>{escaped_text(str(name))}</th>" for name in data.columns)
+    seeds = [str(name) == SEED_COLUMN for name in data.columns]
     caption = ""
     if note:
         caption = f"<caption>{escaped_text(note)}</caption>"
     rows = []
     for values in data.itertuples(index=False):
-        rows.append("<tr>" + "".join(_table_cell(value) for value in values) + "</tr>")
+        cells = [_table_cell(value, is_seed)
+                 for value, is_seed in zip(values, seeds, strict=True)]
+        rows.append("<tr>" + "".join(cells) + "</tr>")
     return (f"<table>{caption}<thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody>"
             "</table>")
 
 
-def _table_cell(value: object) -> str:
-    """One cell of a data table: a number right-aligned, a missing one empty, text escaped."""
+def _table_cell(value: object, is_seed: bool) -> str:
+    """One cell of a data table: a number right-aligned, a missing one empty, text escaped;
+    a seed, `is_seed`, written whole with no commas."""
     if value is None or value is pd.NA or value is pd.NaT:
         return "<td></td>"
     if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
@@ -325,6 +332,8 @@ def _table_cell(value: object) -> str:
         number = float(value)
         if math.isnan(number):
             return "<td></td>"
+        if is_seed:
+            return f'<td class="num">{round(number)}</td>'
         return f'<td class="num">{number_text(number)}</td>'
     return f"<td>{escaped_text(str(value))}</td>"
 
@@ -333,9 +342,9 @@ def number_text(value: float) -> str:
     """`value` as a page's tables write it, the format of every number a Report shows: a
     whole number with commas (12,345), one of 1,000 or more rounded to a whole number with
     commas, any other to four significant figures (0.2500 is 0.25), a negative with a true
-    minus sign (U+2212), "no value" for NaN and "endless" for infinity. The format is
-    `charts_distributions.number_text`'s, which the graphs' labels and the Report's claims
-    and Test ledger use. The Data packet's files keep every digit."""
+    minus sign (U+2212), "no value" for NaN and "endless" for infinity. It is the one
+    function for writing a number on a page: the graphs' labels and tooltips, the Report's
+    claims and its Test ledger call it too. The Data packet's files keep every digit."""
     if math.isnan(value):
         return "no value"
     if math.isinf(value):

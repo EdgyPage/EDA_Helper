@@ -74,8 +74,9 @@ SCALE_STEPS = 7
 DARK_STEPS = (5, 6, 7)
 # Tukey's whiskers reach this many interquartile ranges beyond the box.
 WHISKER_REACH = 1.5
-# The minus sign a graph writes, longer than a hyphen so a negative number reads as one.
-MINUS = "\u2212"
+# The minus sign a graph writes, longer than a hyphen so a negative number reads as one: the
+# page's own, which `page.number_text` writes.
+MINUS = page.MINUS
 # The heatmap's short name for each association measure, and the words its key gives it.
 MEASURE_WORDS = {
     "Pearson r": ("r", "Pearson's r, how closely two numbers follow a straight line "
@@ -257,8 +258,8 @@ def _histogram_marks(histogram: Histogram, place: Frame, x_title: str) -> list[s
         height = baseline - y_of(frame, float(count))
         parts.append(f'<rect class="bar" x="{px(left + gap / 2)}" '
                      f'y="{px(baseline - height)}" width="{px(width - gap)}" '
-                     f'height="{px(height)}"><title>{number_text(float(low))} to '
-                     f"{number_text(float(high))}: {count_of(int(count), 'row')}"
+                     f'height="{px(height)}"><title>{page.number_text(float(low))} to '
+                     f"{page.number_text(float(high))}: {count_of(int(count), 'row')}"
                      "</title></rect>")
     parts.append(line_mark("baseline", frame.left, baseline, frame.left + frame.width,
                            baseline))
@@ -279,8 +280,8 @@ def _bins_method(histogram: Histogram) -> str:
     width = float(histogram.edges[1] - histogram.edges[0])
     if len(histogram.counts) == MOST_BINS and "capped" in histogram.rule:
         return (f"{MOST_BINS} bins, the most a histogram draws (the Freedman–Diaconis rule "
-                f"asked for more), each {number_text(width)} wide")
-    return f"{histogram.rule}, each {number_text(width)} wide"
+                f"asked for more), each {page.number_text(width)} wide")
+    return f"{histogram.rule}, each {page.number_text(width)} wide"
 
 
 # --- The rows at each level of a category ---------------------------------------------------
@@ -619,8 +620,8 @@ def _point_marks(points: tuple[np.ndarray, np.ndarray, np.ndarray], frame: Frame
     x_name = escaped_text(x_column)
     y_name = escaped_text(y_column)
     return [f'<circle class="point" cx="{px(across[index])}" cy="{px(down[index])}" r="1.6">'
-            f"<title>row {int(rows[index]):,}: {x_name} {number_text(float(x[index]))}, "
-            f"{y_name} {number_text(float(y[index]))}</title></circle>"
+            f"<title>row {int(rows[index]):,}: {x_name} {page.number_text(float(x[index]))}, "
+            f"{y_name} {page.number_text(float(y[index]))}</title></circle>"
             for index in range(len(rows))]
 
 
@@ -728,9 +729,10 @@ def _bands_svg(data: pd.DataFrame, artifact_id: str, title: str, x_column: str,
         top = y_of(frame, upper)
         parts.append(f'<rect class="band" x="{px(left)}" y="{px(top)}" '
                      f'width="{px(right - left)}" height="{px(y_of(frame, lower) - top)}">'
-                     f"<title>{x_name} {number_text(start)} to {number_text(end)}: "
-                     f"{count_of(rows, 'row')}; {y_name}: 5th percentile {number_text(lower)}, "
-                     f"median {number_text(middle)}, 95th percentile {number_text(upper)}"
+                     f"<title>{x_name} {page.number_text(start)} to {page.number_text(end)}: "
+                     f"{count_of(rows, 'row')}; {y_name}: 5th percentile "
+                     f"{page.number_text(lower)}, median {page.number_text(middle)}, "
+                     f"95th percentile {page.number_text(upper)}"
                      "</title>"
                      "</rect>")
         parts.append(line_mark("median", left, y_of(frame, middle), right, y_of(frame, middle)))
@@ -833,9 +835,10 @@ def _box_marks(box: tuple[str, int, float, float, float, float, float, float, fl
     left = x_of(frame, lower)
     parts.append(f'<rect class="box" x="{px(left)}" y="{px(middle - 7)}" '
                  f'width="{px(x_of(frame, upper) - left)}" height="14"><title>'
-                 f"{escaped_text(name)}: {rows:,} rows; lower quartile {number_text(lower)}, "
-                 f"median {number_text(median)}, upper quartile {number_text(upper)}; "
-                 f"whiskers {number_text(low_end)} to {number_text(high_end)}; "
+                 f"{escaped_text(name)}: {rows:,} rows; lower quartile "
+                 f"{page.number_text(lower)}, median {page.number_text(median)}, "
+                 f"upper quartile {page.number_text(upper)}; "
+                 f"whiskers {page.number_text(low_end)} to {page.number_text(high_end)}; "
                  f"{count_of(beyond, 'row')} beyond them, on both sides together"
                  "</title></rect>")
     parts.append(line_mark("median", x_of(frame, median), middle - 7, x_of(frame, median),
@@ -844,8 +847,8 @@ def _box_marks(box: tuple[str, int, float, float, float, float, float, float, fl
         if value != end:
             parts.append(f'<circle class="extreme" cx="{px(x_of(frame, value))}" '
                          f'cy="{px(middle)}" r="3"><title>{escaped_text(name)}: {word} '
-                         f"value {number_text(value)}; {count_of(beyond, 'row')} beyond the "
-                         "whiskers, on both sides together"
+                         f"value {page.number_text(value)}; {count_of(beyond, 'row')} "
+                         "beyond the whiskers, on both sides together"
                          "</title></circle>")
     return parts
 
@@ -876,7 +879,8 @@ def qq_chart(fit: Fit, sample: Sample, column: str, artifact_id: str) -> Chart:
     for probability, fitted, observed in data.itertuples(index=False):
         parts.append(f'<circle class="point" cx="{px(x_of(frame, fitted))}" '
                      f'cy="{px(y_of(frame, observed))}" r="3"><title>at {probability:.1%}: '
-                     f"fitted {number_text(fitted)}, observed {number_text(observed)}</title>"
+                     f"fitted {page.number_text(fitted)}, observed "
+                     f"{page.number_text(observed)}</title>"
                      "</circle>")
     parts += x_axis(frame, ticks, f"quantile of the fitted {distribution}")
     key_left = frame.left + side + 20
@@ -994,8 +998,9 @@ def _heatmap_cell(row: dict[str, object] | None, first: str, second: str, left: 
         shade = scale_class_of(step)
         value = _measure_value_text(estimate, measure in SIGNED_MEASURES)
         # The tooltip gives the estimate as precisely as its interval, so it reads inside it.
-        tooltip = (f"{name} = {number_text(estimate)}, 95% interval "
-                   f"{number_text(float(row['low']))} to {number_text(float(row['high']))}, "
+        tooltip = (f"{name} = {page.number_text(estimate)}, 95% interval "
+                   f"{page.number_text(float(row['low']))} to "
+                   f"{page.number_text(float(row['high']))}, "
                    f"n = {int(row['n']):,}")
         if row["note"]:
             tooltip += f"; {row['note']}"
@@ -1203,23 +1208,6 @@ def left_out_sentence(count: int, why: str) -> str:
 
 
 # --- Numbers --------------------------------------------------------------------------------
-
-
-def number_text(value: float) -> str:
-    """`value` as a graph's tooltip or caption writes it: a whole number with commas
-    (12,345), another to four significant figures (0.25, 1,235), a negative with a true
-    minus sign, and "no value" for NaN."""
-    if math.isnan(value):
-        return "no value"
-    if math.isinf(value):
-        return "endless"
-    if value == round(value) and abs(value) < 1e15:
-        text = f"{round(value):,}"
-    elif abs(value) >= 1000:
-        text = f"{value:,.0f}"
-    else:
-        text = f"{value:.4g}"
-    return text.replace("-", MINUS)
 
 
 def px(value: float) -> str:

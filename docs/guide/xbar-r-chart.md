@@ -18,12 +18,13 @@ this process's own spread, not a verdict on the work.
 
 ## When the Toolbox runs or proposes it
 
-The explore and periods Workflows draw it for every numeric or integer Target with a date, and
-for a Predictor when the Run file (the one file that holds a run's settings) names it, when the
+The periods Workflow draws it for each numeric or integer Predictor it searches when the
 largest week (a subgroup: the rows one point stands for, never a Segment) holds 2 to 10 values.
-Above 10 the range wastes most of the data, so the X-bar and S chart takes over; with one value
-a week, the I-MR chart. It always runs; rule 1 of the Western Electric run rules always reads
-both panels, the other run rules only when named.
+Above 10 the range wastes most of the data, and periods charts each week's mean on the I-MR
+chart instead; with one value a week, the values themselves on the I-MR chart. The explore
+Workflow charts each week's mean on the I-MR chart, whatever the weeks hold. It always runs;
+rule 1 of the Western Electric run rules always reads both panels, the other run rules only
+when named.
 
 ## What it assumes, and how the Toolbox checks
 

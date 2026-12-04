@@ -369,8 +369,35 @@ def test_charts_for_names_only_rows_that_apply_to_the_type() -> None:
 
 
 def test_the_i_mr_chart_refuses_a_subgroup_of_more_than_one_value() -> None:
-    with pytest.raises(Refused, match="xbar_r"):
+    with pytest.raises(Refused, match="xbar_r") as refused:
         charts.i_mr_chart(np.array([1.0, 2.0, 3.0]), np.array([0, 0, 1]), rules=[])
+    assert "i_mr_chart_of_means" in str(refused.value)
+
+
+def test_each_week_s_mean_of_many_rows_is_one_value_on_the_i_mr_chart() -> None:
+    # 30 weeks of 300 rows, a few with no value: each week's mean is one point, the limits
+    # from the spread between the weeks' means, as the I-MR chart of those means draws them.
+    generator = np.random.default_rng(11)
+    weeks = np.repeat(np.arange(30), 300)
+    values = generator.normal(50.0, 8.0, size=len(weeks)) + generator.normal(
+        0.0, 1.0, size=30)[weeks]
+    values[[5, 700, 701]] = np.nan
+    chart = charts.i_mr_chart_of_means(values, weeks, rules=["western_electric_2"])
+    present = ~np.isnan(values)
+    means = np.bincount(weeks[present], weights=values[present]) / np.bincount(weeks[present])
+    of_means = charts.i_mr_chart(means, np.arange(30), rules=["western_electric_2"])
+    assert chart.chart == "i_mr"
+    for panel, expected in zip(chart.panels, of_means.panels, strict=True):
+        assert panel.points == pytest.approx(expected.points, nan_ok=True)
+        assert panel.lower == pytest.approx(expected.lower)
+        assert panel.upper == pytest.approx(expected.upper)
+        assert panel.signals == expected.signals
+    assert list(chart.sizes) == [299, 300, 298] + [300] * 27
+    assert chart.n == len(values) - 3 and chart.rows_missing == 3
+    # Limits from the spread within weeks would be far narrower: an X-bar chart's.
+    within = charts.xbar_s_chart(values, weeks, rules=[])
+    assert (within.panels[0].upper - within.panels[0].lower).max() < (
+        chart.panels[0].upper - chart.panels[0].lower).min()
 
 
 def test_a_chart_with_no_spread_is_refused() -> None:
@@ -404,7 +431,8 @@ def test_missing_values_are_left_out_and_counted() -> None:
     chart = charts.xbar_r_chart(values, np.repeat(np.arange(4), 2), rules=[])
     assert chart.n == 6 and chart.rows_missing == 2
     assert list(chart.sizes) == [1, 2, 1, 2]
-    assert "2 rows with no value were left out" in " ".join(chart.notes)
+    # `rows_missing` says it; the notes, about reading the limits, don't say it again.
+    assert "left out" not in " ".join(chart.notes)
 
 
 def test_fewer_than_25_subgroups_make_the_limits_provisional() -> None:

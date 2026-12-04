@@ -2,7 +2,7 @@
 (v1-18), as the graphs of distributions are (`charts_distributions`):
 
 - **Dots with intervals, never bars** (v1-25 Q76, the v1 map's "No washing out by the mean"):
-  the Segments' gaps (`segment_gaps_chart`), each model's error spread on the Validation part
+  the Segments' gaps (`segment_gaps_chart`), each model's error spread on the part scored
   (`model_errors_chart`), each Node's effect under each Causal graph side by side
   (`effects_chart`, in business units) and the effect sizes of each Predictor
   (`effect_sizes_chart`). Each dot is an estimate and its line a 95% interval.
@@ -67,7 +67,6 @@ from .charts_distributions import (
     x_of,
     y_axis,
     y_of,
-    number_text,
     scale_class_of,
 )
 from .effect_sizes import Effect
@@ -233,7 +232,7 @@ class _DotBlock:
 
 
 def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
-                       artifact_id: str) -> Chart:
+                       artifact_id: str, *, part: str = "Validation") -> Chart:
     """The Segments' gaps (v1-25 Q76): `table` is one model's Segment table
     (`segments.segment_table_of`), and each of `measures` (its columns, such as
     "p90_error") is drawn side by side, each Segment a dot at its estimate with its 95%
@@ -241,11 +240,12 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
     `<measure>_high`. The overall row is each column's dashed reference line; the Segments
     keep the table's order, the largest gap first. A Segment that isn't ranked (under the
     floors, or a cluster) is a hollow dot, its tooltip saying why. `target` is the Target's
-    name, for the axes. Never bars, never a mean alone."""
+    name, for the axes, and `part` the part the rows were scored on ("Validation" or
+    "Confirmation"), for the caption and tooltips. Never bars, never a mean alone."""
     _check_measures(table, measures)
     overall = table.iloc[0]
     shown = table.iloc[1:]
-    notes = [_rows_and_units_text(row) for _, row in shown.iterrows()]
+    notes = [_rows_and_units_text(row, part) for _, row in shown.iterrows()]
     panels = [_measure_panel(shown, measure, target, float(overall[measure]), "overall",
                              notes) for measure in measures]
     block = _DotBlock(labels=shown["segment"].tolist(),
@@ -253,7 +253,7 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
     title = f"How far the model misses {target} in each Segment, against overall"
     caption = (f"Each dot is one Segment's {_headings_text(panels)}, and its line the 95% "
                "interval from resampling whole Units; the dashed line is the overall value, "
-               "over every Validation row. A hollow dot is a Segment that isn't ranked: under "
+               f"over every {part} row. A hollow dot is a Segment that isn't ranked: under "
                f"the floors of {FLOOR_ROWS} rows and {FLOOR_UNITS} Units, or a cluster, which "
                "describes rows alike and doesn't find where models miss. Each measure has its "
                "own axis.")
@@ -276,8 +276,10 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
 
 
 def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: str,
-                       artifact_id: str, *, yes_no: bool = False) -> Chart:
-    """Each model's misses on the Validation part, by its spread and never one mean score
+                       artifact_id: str, *, yes_no: bool = False,
+                       part: str = "Validation") -> Chart:
+    """Each model's misses on the part scored, `part` ("Validation" or "Confirmation"), by its
+    spread and never one mean score
     (v1-17 Q83, the v1 map's "No washing out by the mean"): `tables` holds each model's
     Segment table by the model's name (`segments.segment_table_of`; only its overall row is
     read), and each model is a row with its median and its 90th-percentile miss side by
@@ -295,12 +297,12 @@ def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: s
     overall.insert(0, "model", list(tables))
     _check_measures(overall, measures)
     base = tables[baseline].iloc[0]
-    notes = [_rows_and_units_text(row) for _, row in overall.iterrows()]
+    notes = [_rows_and_units_text(row, part) for _, row in overall.iterrows()]
     panels = [_measure_panel(overall, measure, target, float(base[measure]), "baseline",
                              notes) for measure in measures]
     block = _DotBlock(labels=list(tables), hollow=[False] * len(tables), panels=panels)
-    title = f"How far each model misses {target} on the Validation part"
-    caption = (f"Each dot is one model's {_headings_text(panels)} on the Validation part, and "
+    title = f"How far each model misses {target} on the {part} part"
+    caption = (f"Each dot is one model's {_headings_text(panels)} on the {part} part, and "
                "its line the 95% interval from resampling whole Units; the dashed line is "
                f"the baseline's ({baseline}). Each model is read by both together, never by "
                "one mean score. Each measure has its own axis.")
@@ -312,7 +314,7 @@ def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: s
                             n=int(base["rows"]), data=data,
                             svg=_dots_svg("model-errors", artifact_id, title, [block],
                                           shared_axis=False))
-    return Chart(artifact=artifact, method="Scored on the Validation part; intervals "
+    return Chart(artifact=artifact, method=f"Scored on the {part} part; intervals "
                                           "resample whole Units",
                  data_table=page.data_table(data), css=[FRAME_CSS, DOTS_CSS])
 
@@ -341,10 +343,10 @@ def _measure_panel(rows: pd.DataFrame, measure: str, target: str, reference: flo
                      reference=reference, reference_name=reference_name)
 
 
-def _rows_and_units_text(row: pd.Series) -> str:
-    """What a Segment's or a model's tooltip adds after its measure: its rows and Units, and
-    its note where it has one."""
-    text = f"{int(row['rows']):,} Validation rows from {count_of(int(row['units']), 'Unit')}"
+def _rows_and_units_text(row: pd.Series, part: str) -> str:
+    """What a Segment's or a model's tooltip adds after its measure: its rows of the part
+    scored, `part`, and its Units, and its note where it has one."""
+    text = f"{int(row['rows']):,} {part} rows from {count_of(int(row['units']), 'Unit')}"
     if "note" in row and row["note"]:
         text += f". {row['note']}"
     return text
@@ -428,9 +430,10 @@ def effect_sizes_chart(predictors: list[str], effects: list[Effect], unit: str,
     """Each Predictor's effect size on a Target with its 95% interval (v1-17 Q81): `effects`
     holds each of `predictors`' (`effect_sizes`' functions give them). Effects of one measure
     share an axis, those in the Target's own units, `unit`, first (business units first,
-    standardized second), each measure in its own block with its dashed line where the
-    groups would match (0 for a difference, 1 for an odds ratio), and the Predictors largest
-    first within it."""
+    standardized second; a Target with no units, such as an ordered category, has only
+    standardized ones, and the caption says so), each measure in its own block with its
+    dashed line where the groups would match (0 for a difference, 1 for an odds ratio), and
+    the Predictors largest first within it."""
     if len(predictors) != len(effects):
         raise ValueError(f"{len(predictors)} Predictors for {len(effects)} effects: give one "
                          "effect for each Predictor.")
@@ -448,10 +451,13 @@ def effect_sizes_chart(predictors: list[str], effects: list[Effect], unit: str,
         rows += [_effect_size_row(name, effect) for name, effect in pairs]
     data = pd.DataFrame(rows)
     title = "Each Predictor's effect size, with its 95% interval"
+    units_text = "Every measure here is free of units"
+    if not all(effect.standardized for effect in effects):
+        units_text = (f"Measures in the Target's own units ({unit}) come first, then those "
+                      "free of units")
     caption = ("Each dot is one Predictor's effect size, and its line the 95% interval. "
-               f"Measures in the Target's own units ({unit}) come first, then those free of "
-               "units; each measure has its own axis, its Predictors largest first. The "
-               "dashed line is where the groups would match: 0 for a difference, 1 for a "
+               f"{units_text}; each measure has its own axis, its Predictors largest first. "
+               "The dashed line is where the groups would match: 0 for a difference, 1 for a "
                "ratio.")
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=max(effect.n for effect in effects), data=data,
@@ -595,7 +601,7 @@ def _dot_panel_marks(panel: _DotPanel, frame: Frame, ticks: list[float],
         across = x_of(frame, panel.reference)
         parts.append(line_mark("reference", across, frame.top - 4, across,
                            frame.top + frame.height))
-        reference_text = f"{panel.reference_name} {number_text(panel.reference)}".strip()
+        reference_text = f"{panel.reference_name} {page.number_text(panel.reference)}".strip()
         parts.append(text_mark(across, frame.top - 7, reference_text, anchor="middle"))
     for position, label in enumerate(block.labels):
         middle = frame.top + (position + 0.5) * DOT_ROW_HEIGHT
@@ -608,7 +614,7 @@ def _dot_panel_marks(panel: _DotPanel, frame: Frame, ticks: list[float],
 
 def _thinned(ticks: list[float], width: float) -> list[float]:
     """An axis's ticks, every other one left out until their labels fit `width` px."""
-    longest = max(len(number_text(tick)) for tick in ticks)
+    longest = max(len(page.number_text(tick)) for tick in ticks)
     every = 1
     while len(ticks[::every]) * (longest + 2) * CHARACTER_WIDTH > width and every < len(ticks):
         every += 1
@@ -626,12 +632,12 @@ def _dot_row(panel: _DotPanel, position: int, frame: Frame, middle: float, openi
         words = f"{opening}no estimate; {note}"
         return (f'<g class="dot-row"><title>{escaped_text(words)}</title>'
                 + text_mark(frame.left + 4, middle + 4, "no estimate") + "</g>")
-    words = f"{opening}{number_text(estimate)}"
+    words = f"{opening}{page.number_text(estimate)}"
     marks = []
     if math.isnan(low) or math.isnan(high):
         words += " (no interval: rows of one Unit)"
     else:
-        words += f" (95% interval {number_text(low)} to {number_text(high)})"
+        words += f" (95% interval {page.number_text(low)} to {page.number_text(high)})"
         marks.append(line_mark("interval", x_of(frame, low), middle, x_of(frame, high), middle))
     dot_class = "dot"
     if hollow:
@@ -740,11 +746,12 @@ def _calibration_marks(bins: pd.DataFrame, frame: Frame, model: str) -> list[str
     parts = [f'<polyline class="curve" points="{points}"/>']
     for row in bins.to_dict("records"):
         across = x_of(frame, row["mean chance"])
-        words = (f"{model}, chances {number_text(row['chance from'])} to "
-                 f"{number_text(row['chance to'])}: {row['rows']:,} rows, mean chance "
-                 f"{number_text(row['mean chance'])}, share of yes "
-                 f"{number_text(row['share of yes'])} (95% interval {number_text(row['low'])} "
-                 f"to {number_text(row['high'])})")
+        words = (f"{model}, chances {page.number_text(row['chance from'])} to "
+                 f"{page.number_text(row['chance to'])}: {row['rows']:,} rows, mean chance "
+                 f"{page.number_text(row['mean chance'])}, share of yes "
+                 f"{page.number_text(row['share of yes'])} (95% interval "
+                 f"{page.number_text(row['low'])} "
+                 f"to {page.number_text(row['high'])})")
         parts.append(f'<g class="calibration-bin"><title>{escaped_text(words)}</title>'
                      + line_mark("interval", across, y_of(frame, row["low"]), across,
                              y_of(frame, row["high"]))
@@ -878,9 +885,9 @@ def _control_point(panel: ChartPanel, position: int, label: str, size: int,
     value = float(panel.points[position])
     across = x_of(frame, position)
     down = y_of(frame, value)
-    words = (f"{label}: {panel.statistic} {number_text(value)}, {count_of(size, 'row')}; "
-             f"limits {number_text(float(panel.lower[position]))} to "
-             f"{number_text(float(panel.upper[position]))}")
+    words = (f"{label}: {panel.statistic} {page.number_text(value)}, {count_of(size, 'row')}; "
+             f"limits {page.number_text(float(panel.lower[position]))} to "
+             f"{page.number_text(float(panel.upper[position]))}")
     for rule in rules:
         words += f"; {RUN_RULE_WORDS[rule]}"
     tooltip = f"<title>{escaped_text(words)}</title>"
@@ -1138,8 +1145,8 @@ def _distance_cells(distances: np.ndarray, largest: float, cell: float) -> list[
     parts = []
     for step, rectangles in runs.items():
         if rectangles:
-            reach = (f"{number_text(largest * (step - 1) / SCALE_STEPS)} to "
-                     f"{number_text(largest * step / SCALE_STEPS)}")
+            reach = (f"{page.number_text(largest * (step - 1) / SCALE_STEPS)} to "
+                     f"{page.number_text(largest * step / SCALE_STEPS)}")
             cells = int((steps == step).sum())
             parts.append(f'<path class="cells {scale_class_of(step)}" '
                          f'd="{"".join(rectangles)}"><title>Distance {reach}: '
@@ -1179,7 +1186,7 @@ def _distance_key(largest: float, top: float) -> list[str]:
         parts.append(f'<rect class="swatch {scale_class_of(step)}" x="{px(across)}" '
                      f'y="{px(top + 8)}" width="14" height="12"/>')
         parts.append(text_mark(across + 18, top + 18,
-                           f"{number_text(largest * step / SCALE_STEPS)}"))
+                           f"{page.number_text(largest * step / SCALE_STEPS)}"))
     parts.append(text_mark(HEATMAP_LEFT, top + 40, "Each swatch's number is the top of its "
                                                "range."))
     parts.append(text_mark(HEATMAP_LEFT, top + 55, "Solid lines: the Periods proposed; dashed: "

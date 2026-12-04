@@ -250,6 +250,16 @@ def test_a_measure_the_table_lacks_is_a_value_error(table: pd.DataFrame) -> None
         charts.segment_gaps_chart(table, ["mean_error"], "minutes", "graph:gaps")
 
 
+def test_segment_gaps_name_the_part_they_were_scored_on(table: pd.DataFrame) -> None:
+    chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:gaps",
+                                      part="Confirmation")
+    assert "over every Confirmation row" in chart.artifact.caption
+    assert "Confirmation rows from" in tooltip(dot_rows(chart)[0])
+    # The Segment table's own notes are `segments`' words, so only the chart's are read.
+    for text in (chart.artifact.title, chart.artifact.caption, chart.method):
+        assert "Validation" not in text
+
+
 def test_segment_gaps_keep_the_page_rules_and_escape_their_names(table: pd.DataFrame) -> None:
     hostile = table.copy()
     hostile.loc[1, "segment"] = HOSTILE
@@ -328,6 +338,19 @@ def test_a_yes_no_target_s_models_show_auc_and_calibration() -> None:
                                       yes_no=True)
     headings = [element.text for element in marks(drawn(chart), "text", "heading")]
     assert headings == ["AUC", "Calibration"]
+
+
+def test_model_errors_name_the_part_they_were_scored_on(
+        tables: dict[str, pd.DataFrame]) -> None:
+    chart = charts.model_errors_chart(tables, "baseline", "minutes", "graph:model-errors",
+                                      part="Confirmation")
+    assert chart.artifact.title.endswith("on the Confirmation part")
+    assert "on the Confirmation part" in chart.artifact.caption
+    assert chart.method.startswith("Scored on the Confirmation part")
+    assert "Confirmation rows from" in tooltip(dot_rows(chart)[0])
+    for text in (chart.artifact.title, chart.artifact.caption, chart.method,
+                 chart.artifact.svg):
+        assert "Validation" not in text
 
 
 def test_model_errors_keep_the_page_rules_and_escape_their_names(
@@ -447,6 +470,22 @@ def test_effect_sizes_are_grouped_by_measure_largest_first_with_their_intervals(
     assert "odds ratio" in tooltip(rows[3])
     check_no_bars(chart)
     assert chart.artifact.data["predictor"].tolist() == order
+
+
+def test_effect_sizes_in_the_target_s_units_say_so_in_the_caption() -> None:
+    names, effects = predictor_effects()
+    chart = charts.effect_sizes_chart(names, effects, "minutes", "graph:effect-sizes")
+    assert "Measures in the Target's own units (minutes) come first" in chart.artifact.caption
+
+
+def test_effect_sizes_with_none_in_units_claim_no_units_for_the_target() -> None:
+    # An ordered category Target has no units: every measure is free of them.
+    names, effects = predictor_effects()
+    chart = charts.effect_sizes_chart(names[3:], effects[3:], "priority's units",
+                                      "graph:effect-sizes")
+    assert "own units" not in chart.artifact.caption
+    assert "priority's units" not in chart.artifact.caption
+    assert "Every measure here is free of units" in chart.artifact.caption
 
 
 def test_effect_sizes_keep_the_page_rules_and_escape_their_names() -> None:
@@ -635,6 +674,15 @@ def test_a_p_chart_s_limits_step_with_each_subgroup_s_size() -> None:
     assert ys[0::2] == ys[1::2]
     assert len(set(ys)) > 1
     assert chart.artifact.data["rows"].tolist() == sizes.tolist()
+
+
+def test_a_control_chart_says_once_how_many_rows_it_left_out() -> None:
+    values = np.random.default_rng(8).normal(50.0, 2.0, size=30)
+    values[[3, 9]] = np.nan
+    chart = charts.control_chart(suite_control_charts.i_mr_chart(values, weeks(30), []),
+                                 "minutes", "graph:control-missing")
+    assert chart.artifact.caption.count("left out") == 1
+    assert "2 rows with no value were left out." in chart.artifact.caption
 
 
 def test_a_control_chart_keeps_the_page_rules_and_escapes_its_column() -> None:

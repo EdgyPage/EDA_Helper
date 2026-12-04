@@ -19,13 +19,18 @@ size they are NIST's formulas exactly. The constants d2, d3 and c4 are computed 
 copied from a table, and the tests hold them to the published ones.
 
 `charts_for` says which charts a Target's type and its subgroups' sizes take.
+`i_mr_chart_of_means` charts each subgroup's mean as one value on the I-MR chart instead, for
+subgroups of many rows, such as the hundreds of rows a week business data hold: an X-bar
+chart's limits come from the spread within the subgroups, over the square root of their rows,
+so narrow with hundreds of rows a subgroup that most weeks would fall beyond them, while the
+I-MR chart of the means takes its limits from the spread between them.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -206,7 +211,8 @@ def i_mr_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> C
     grouped = _subgroups_of(values, subgroups)
     if np.any(grouped.sizes > 1):
         refuse("The I-MR chart takes one value per subgroup, and some subgroups hold more; "
-               "the xbar_r or xbar_s chart takes them.")
+               "the xbar_r or xbar_s chart takes them, or i_mr_chart_of_means charts each "
+               "subgroup's mean as one value.")
     moving_ranges = np.abs(np.diff(grouped.means))
     sigma = moving_ranges.mean() / d2(2)
     _check_spread(sigma)
@@ -217,6 +223,21 @@ def i_mr_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> C
                        np.full(count, d2(2) * sigma),
                        np.full(count, LIMIT_SIGMAS * d3(2) * sigma), rules, floor_at_zero=True)
     return _chart_of("i_mr", grouped, [individuals, moving], _notes_of(grouped))
+
+
+def i_mr_chart_of_means(values: np.ndarray, subgroups: np.ndarray,
+                        rules: list[str]) -> ControlChart:
+    """Each subgroup's mean (for a yes-or-no value, its share of yes) as one value on the I-MR
+    chart, for subgroups of many rows, as explore and periods chart a week of many rows: the
+    limits come from the spread between the subgroups' means (the I-MR chart of the means,
+    `i_mr_chart`), not from the spread within them, which an X-bar chart divides by the square
+    root of the subgroup's rows, so narrow with hundreds of rows a week that most weeks would
+    fall beyond them. It takes what every chart function takes; `sizes` are the rows behind
+    each mean, `n` the rows charted and `rows_missing` those with no value, left out."""
+    grouped = _subgroups_of(values, subgroups)
+    chart = i_mr_chart(grouped.means, grouped.labels, rules)
+    return replace(chart, sizes=grouped.sizes, n=len(grouped.values),
+                   rows_missing=grouped.rows_missing)
 
 
 def xbar_r_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> ControlChart:
@@ -450,12 +471,11 @@ def _chart_of(name: str, grouped: _Subgroups, panels: list[ChartPanel],
 
 
 def _notes_of(grouped: _Subgroups, mean_count: float | None = None) -> list[str]:
-    """What a reader must know to read a chart's limits: rows left out, too few subgroups for
-    firm limits, and, for a chart of counts given its `mean_count` per subgroup, too few
-    counts for 3-sigma limits to fit well."""
+    """What a reader must know to read a chart's limits: too few subgroups for firm limits,
+    and, for a chart of counts given its `mean_count` per subgroup, too few counts for 3-sigma
+    limits to fit well. The rows left out are the chart's `rows_missing`, which a caption
+    says itself."""
     notes = []
-    if grouped.rows_missing > 0:
-        notes.append(f"{grouped.rows_missing:,} rows with no value were left out.")
     subgroup_count = len(grouped.labels)
     if subgroup_count < FEWEST_SUBGROUPS_FOR_FIRM_LIMITS:
         notes.append(f"The limits are provisional: they come from {subgroup_count} subgroups, "

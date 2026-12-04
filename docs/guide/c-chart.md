@@ -15,14 +15,14 @@ spread, not a verdict on the work.
 
 ## When the Toolbox runs or proposes it
 
-The explore and periods Workflows draw it for every integer Target with a date and no value
-below zero, and for such a Predictor when the Run file (the one file that holds a run's
-settings) names it, when every week (a subgroup: the rows one point stands for, never a Segment)
-holds the same number of rows. With weeks of different sizes, the u chart takes its place. An
-integer Target also gets the chart for a measure (I-MR, X-bar and R, or X-bar and S); read the
-two side by side: this one asks whether the count is unusual for a count, the other whether the
-measure is unusual for its own spread. It always runs; rule 1 of the Western Electric run rules
-always reads it, the other run rules only when named.
+The periods Workflow draws it for each integer Predictor it searches with no value below zero,
+when every week (a subgroup: the rows one point stands for, never a Segment) holds the same
+number of rows. With weeks of different sizes, the u chart takes its place. Such a Predictor
+also gets the chart for a measure (the I-MR chart, of each week's mean where weeks hold many
+rows); read the two side by side: this one asks whether the count is unusual for a count, the
+other whether the measure is unusual for its own spread. The explore Workflow charts an
+integer column's weekly mean on the I-MR chart only. It always runs; rule 1 of the Western
+Electric run rules always reads it, the other run rules only when named.
 
 ## What it assumes, and how the Toolbox checks
 

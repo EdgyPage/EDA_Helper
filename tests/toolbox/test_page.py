@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 
 import offline_policy
-from eda_helper import charts_distributions, page
+from eda_helper import page
 from eda_helper.records import ArtifactData
 
 # Text from the person's data that would break a page if written as it is: it ends a script,
@@ -297,7 +297,6 @@ def test_a_number_is_written_as_every_report_number_is() -> None:
     assert page.number_text(float("nan")) == "no value"
     table = page.data_table(pd.DataFrame({"gap": [-1.5]}))
     assert '<td class="num">−1.5</td>' in table
-    assert charts_distributions.number_text(-0.0123456) == page.number_text(-0.0123456)
 
 
 def test_a_collapsed_section_starts_closed() -> None:
@@ -412,3 +411,8 @@ def test_a_packet_path_may_hold_a_colon_after_its_first_folder() -> None:
     artifact = graph_artifact("graph:distance", "Histogram")
     assert 'href="packet/graph:distance.csv"' in page.citation_chip(
         artifact, "packet/graph:distance.csv")
+
+
+def test_a_seed_is_written_whole_with_no_commas() -> None:
+    table = page.data_table(pd.DataFrame({"rows": [20240101], "seed": [20240101]}))
+    assert '<td class="num">20,240,101</td><td class="num">20240101</td>' in table

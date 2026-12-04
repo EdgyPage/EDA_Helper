@@ -16,11 +16,12 @@ unusual against this process's own spread, not a verdict on the work.
 
 ## When the Toolbox runs or proposes it
 
-The explore and periods Workflows draw it for every yes-or-no Target with a date, and for a
-Predictor when the Run file (the one file that holds a run's settings) names it, when the weeks
-(subgroups: the rows one point stands for, never a Segment) hold different numbers of rows. With
-every week the same size, the np chart shows the same thing as counts. It always runs; rule 1 of
-the Western Electric run rules always reads it, the other run rules only when named.
+The periods Workflow draws it for each yes-or-no Predictor it searches when the weeks
+(subgroups: the rows one point stands for, never a Segment) hold different numbers of rows.
+With every week the same size, the np chart shows the same thing as counts. The explore
+Workflow charts a yes-or-no column's share of yes each week as one value on the I-MR chart
+instead. It always runs; rule 1 of the Western Electric run rules always reads it, the other
+run rules only when named.
 
 ## What it assumes, and how the Toolbox checks
 

@@ -21,8 +21,9 @@ and by default a dataset is one Period.
 4. `found_periods` finds the Periods along the timeline, recurring from year to year, and
    (at day grain) by day of the week (`period_search`).
 5. `held_out_tests` tests them (`period_tests`): the timeline's by the block permutation test
-   that re-runs the search, the gate to one Period; recurring ones on a held-out year; day
-   groups on held-out weeks; and measures the in-sample effects of the Periods kept.
+   that re-runs the search, the gate to one Period; recurring ones on a held-out year,
+   proposed only where the timeline's test kept Periods; day groups on held-out weeks; and
+   measures the in-sample effects of the Periods kept.
 6. `period_column_proposal` proposes a Period column for each kept search (a Decision); once
    accepted, it hands the runner a Derived set, `periods-<dataset>-<n>`, row for row with its
    Clean dataset, and shows each Target per Period, only then.
@@ -42,6 +43,7 @@ import pandas as pd
 from . import leads, period_search, period_tests, segments, study, suite_models
 from .artifacts import json_number_of
 from .cache import read_column_index
+from .charts_distributions import left_out_sentence
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .records import (
     ArtifactData,
@@ -59,7 +61,7 @@ from .run_file import read_run_file
 from .run_plan import LEADS_MODEL_TYPES, PERIOD_SET_KIND, artifact_of, column_types_of
 from .run_plan import run_plan_result, unit_keys_of
 from .suite_control_charts import CHARTS, LARGEST_RANGE_SUBGROUP, ControlChart, charts_for
-from .suite_control_charts import i_mr_chart
+from .suite_control_charts import i_mr_chart_of_means
 from .period_search import PeriodSearch, id_name_of_parts, searches_of
 from .wording import count_of
 
@@ -101,6 +103,11 @@ EXPLORATORY_COLUMN_WORDS = (
     "so they are exploratory only: accepting writes the column all the same, for a later run "
     "to compare its Targets across, but nothing that run finds by this column is a primary "
     "finding, an answer to the Objective.")
+# Why a search whose timeline test kept no Period proposes no recurring Period either: its
+# rows are one Period, the default, and a recurring Period is Periods along the same timeline.
+NO_TIMELINE_PERIOD_WORDS = (
+    "No recurring Period is proposed, though: the block permutation test along the timeline "
+    "kept no Period here, so these rows are taken as one Period, recurring or not.")
 # How a missing date reads as a day number (`period_search`'s own).
 MISSING_DAY = period_search.MISSING_DAY
 
@@ -223,8 +230,9 @@ def found_periods(inputs: StepInputs) -> StepResult:
 def held_out_tests(inputs: StepInputs) -> StepResult:
     """Test each search's Periods (`period_tests`): the timeline's by the block permutation
     test that re-runs the search, which keeps them or takes the data as one Period, with the
-    in-sample effects of those kept; recurring Periods on a held-out year; and, at day grain,
-    day-of-week groups on held-out weeks. Each test is a claim and a Test ledger entry."""
+    in-sample effects of those kept; recurring Periods on a held-out year, proposed only
+    where the timeline's test kept Periods; and, at day grain, day-of-week groups on held-out
+    weeks. Each test is a claim and a Test ledger entry."""
     grain = inputs.run_file["periods"]["grain"]
     result = StepResult()
     for search in searches_of(inputs.earlier):
@@ -233,8 +241,9 @@ def held_out_tests(inputs: StepInputs) -> StepResult:
             continue
         found = period_search.timeline_periods(table)
         _add_timeline_test(result, search, table, found)
+        timeline_kept = artifact_of(result, _timeline_id(search)).data["kept"]
         weekly = _weekly_table_of(inputs.study_folder, search, table)
-        _add_recurring_test(result, search, weekly)
+        _add_recurring_test(result, search, weekly, timeline_kept)
         if grain == "day":
             _add_day_groups_test(result, search, table)
     return result
@@ -780,7 +789,7 @@ def _chart_of(chart_name: str, values: np.ndarray,
         means = np.bincount(week_of_row, weights=values[present]) / rows
         if np.ptp(means) == 0:
             return None, rows
-        return i_mr_chart(means, weeks, []), rows
+        return i_mr_chart_of_means(values, labels, []), rows
     (row,) = [row for row in CHARTS if row.name == chart_name]
     return row.function(values, labels, []), rows
 
@@ -788,7 +797,9 @@ def _chart_of(chart_name: str, values: np.ndarray,
 def _chart_artifact(search: PeriodSearch, predictor: str, chart: ControlChart,
                     rows: np.ndarray) -> ArtifactData:
     """A control chart as a table: one row per week and panel, its point, centre line and
-    limits, the week's rows, and the run rules that flag it."""
+    limits, the week's rows, and the run rules that flag it; with, on every row, the rows
+    left out for having no value (`rows_missing`) and what a reader must know to read the
+    limits (`notes`), as the chart holds them."""
     pieces = []
     for panel in chart.panels:
         flagged = [""] * len(chart.subgroups)
@@ -798,23 +809,25 @@ def _chart_artifact(search: PeriodSearch, predictor: str, chart: ControlChart,
         pieces.append(pd.DataFrame({
             "panel": panel.statistic, "week": [str(label) for label in chart.subgroups],
             "rows": rows, "point": panel.points, "center": panel.center,
-            "lower": panel.lower, "upper": panel.upper, "flagged": flagged}))
+            "lower": panel.lower, "upper": panel.upper, "flagged": flagged,
+            "rows_missing": chart.rows_missing, "notes": " ".join(chart.notes)}))
     how = f"each week's rows as one subgroup, on the {chart.chart} chart"
     if chart.chart == "i_mr" and rows.max() > 1:
         how = ("each week's mean as one value on an I-MR chart, so its limits come from the "
                "spread between weeks: with more than "
                f"{LARGEST_RANGE_SUBGROUP} rows a week, limits from the spread within weeks "
                "would be too narrow to read")
+    caption = " ".join([
+        f"In {search.clean_dataset}, {predictor} along {search.date_column}, weeks starting "
+        f"on Monday: {how}. A point beyond its limits is unusual against this process's own "
+        "spread, a week to look at, never a verdict. The limits are drawn over every week, "
+        "whatever Periods are found, so a whole Period can fall beyond them.",
+        *chart.notes, left_out_sentence(chart.rows_missing, "with no value")])
     return ArtifactData(
         id=f"table:control-chart-{id_name_of_parts(search.clean_dataset, search.date_column,
                                              predictor, chart.chart)}",
         kind="table", title=f"{predictor} week by week, as a control chart",
-        caption=f"In {search.clean_dataset}, {predictor} along {search.date_column}, "
-                f"weeks starting on Monday: {how}. A point beyond its limits is "
-                "unusual against this process's own spread, a week to look at, never a "
-                "verdict. The limits are drawn over every week, whatever Periods are found, "
-                f"so a whole Period can fall beyond them. {' '.join(chart.notes)}".strip(),
-        n=chart.n, data=pd.concat(pieces, ignore_index=True))
+        caption=caption, n=chart.n, data=pd.concat(pieces, ignore_index=True))
 
 
 # --- Step 4: the Periods found ----------------------------------------------------------------
@@ -968,10 +981,15 @@ def _effects_artifact(artifact_id: str, search: PeriodSearch,
 
 
 def _add_recurring_test(result: StepResult, search: PeriodSearch,
-                        weekly: period_search.TimeTable) -> None:
+                        weekly: period_search.TimeTable, timeline_kept: bool) -> None:
     """Add to `result` the held-out-year test of a search's recurring Periods, a claim for
-    each sentence, and its Test ledger entries."""
+    each sentence, and its Test ledger entries. Where the search's timeline test kept no
+    Period (`timeline_kept` False), its rows are one Period, so no recurring Period is
+    proposed either, and the last sentence says why."""
     test = period_tests.recurring_test(weekly, SEED)
+    if test.proposed and not timeline_kept:
+        test = replace(test, proposed=False, exploratory_only=False,
+                       sentences=[*test.sentences, NO_TIMELINE_PERIOD_WORDS])
     artifact_id = f"test:recurring-test-{search.key}"
     result.artifacts.append(ArtifactData(
         id=artifact_id, kind="test result", title="Do the Periods recur from year to year?",

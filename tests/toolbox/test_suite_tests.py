@@ -20,7 +20,7 @@ from scipy import special, stats
 from statsmodels.stats.anova import anova_lm
 from statsmodels.stats.oneway import anova_oneway
 
-from eda_helper import associations, effect_sizes, intervals, suite_tests
+from eda_helper import associations, effect_sizes, intervals, page, suite_tests
 from eda_helper.artifacts import ARTIFACT_ID
 from eda_helper.records import StepResult
 from eda_helper.wording import banned_phrases_in
@@ -434,6 +434,37 @@ def test_two_proportions_is_the_pooled_z_worked_by_hand_with_the_risk_difference
     assert z ** 2 == pytest.approx(stats.chi2_contingency(table, correction=False).statistic)
     assert outcome.in_units == effect_sizes.risk_difference(yes, no)
     assert outcome.standardized == effect_sizes.odds_ratio(yes, no)
+
+
+def test_a_yes_no_target_s_claim_writes_its_share_gap_in_percentage_points() -> None:
+    # As the Report's ranked line does: a share of 0.1394 reads 13.94 percentage points, its
+    # interval on the same scale, every number as `page.number_text` writes it.
+    outcome = _outcome(_outcomes_of("late", "weekend"), "two_proportions")
+    claim = suite_tests.grid_of(COLUMNS, {"late": ["weekend"]}, seed=7).claims[0]
+    effect = outcome.in_units
+    low, high = effect.interval
+    expected = (f"difference in shares of yes {page.number_text(effect.estimate * 100)} "
+                f"percentage points (95% CI {page.number_text(low * 100)} to "
+                f"{page.number_text(high * 100)})")
+    assert expected in claim.text
+    assert f"odds ratio {page.number_text(outcome.standardized.estimate)} " in claim.text
+    # The claim's Effect line gives the same points, named; the Artifact keeps the share.
+    assert claim.effect_in_units == pytest.approx(effect.estimate * 100)
+    assert claim.interval == pytest.approx((low * 100, high * 100))
+    assert claim.units == "percentage points"
+    assert outcome.in_units.estimate == pytest.approx(effect.estimate)
+
+
+def test_a_claim_writes_numbers_as_the_page_does_with_a_true_minus() -> None:
+    claim = suite_tests.grid_of(COLUMNS, {"revenue": ["weekend"]}, seed=7).claims[0]
+    outcome = _outcome(_outcomes_of("revenue", "weekend"), "welch_t")
+    assert f"t = {page.number_text(outcome.statistic)}" in claim.text
+    assert page.number_text(outcome.in_units.estimate) in claim.text
+    assert page.number_text(outcome.standardized.estimate) in claim.text
+    assert "percentage points" not in claim.text
+    # No hyphen stands for a minus sign: each negative number takes a true minus.
+    for number in ("-0", "-1", "-2", "-3", "-4", "-5", "-6", "-7", "-8", "-9"):
+        assert f" {number}" not in claim.text and f"({number}" not in claim.text
 
 
 def test_chi_square_is_scipy_s_with_the_bias_corrected_cramers_v_of_associations() -> None:
