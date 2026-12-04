@@ -28,7 +28,7 @@ from drift_list import (
     reviewed_commits,
     watched_paths_of,
 )
-from hook_io import deny, read_hook_input, text_field, tool_input_of
+from hook_io import cwd_of, deny, read_hook_input, text_field, tool_input_of
 
 SKIP = "DRIFT_REVIEW=skip"
 # The most commits a refusal names one by one; more are given as their range.
@@ -78,9 +78,7 @@ def main() -> None:
     command = text_field(tool_input_of(hook), "command")
     if not PUSHES.search(command) or SKIP in command:
         return
-    cwd = text_field(hook, "cwd")
-    if not cwd:
-        cwd = "."
+    cwd = cwd_of(hook)
     repo = git(cwd, "rev-parse", "--show-toplevel")
     if not repo or git(repo, "rev-parse", "--abbrev-ref", "HEAD") != "dev":
         return

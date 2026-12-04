@@ -12,13 +12,12 @@ EDA Helper v1 is charted through the wayfinder map at `.scratch/eda-helper-v1/ma
 its Notes before working any of its tickets. The rules here are ported from the sibling repo
 SQL-Composer (`../SQL-Composer`), adapted to this one.
 
-**Being ported.** The map's tickets 03 to 05 port the rest of SQL-Composer's guards. Until they
-land, these don't exist yet, and the rules they hold are kept by hand and by review: the
-local-paths commit hook and the offline hook (only `protect_main.py` and `drift_gate.py` run
-today), the test-run network trap, `tools/local_paths.py`, `tools/offline_policy.py`,
-`tools/code_audit.py`, `tools/toolbox_registry.py`, `tools/export_main.py`, `pyproject.toml`
-with ruff, the `tests/repo/` checks, CI and `.venv`, wherever this file or
-`docs/agents/standards.md` names them. Drop this paragraph when ticket 05 is resolved.
+**Being ported.** The map's tickets 04 and 05 port the rest of SQL-Composer's guards. Until they
+land, these don't exist yet, and the rules they hold are kept by hand and by review:
+`tools/toolbox_registry.py`, `requirements.txt` and the test holding its pins to
+`requirements-dev.txt` and the registry (`requirements-dev.txt`'s pins are provisional until
+then), `tools/export_main.py`, and CI, wherever this file or `docs/agents/standards.md` names
+them. Drop this paragraph when ticket 05 is resolved.
 
 ## Checks
 

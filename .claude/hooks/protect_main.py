@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 
 from drift_list import MAKES_A_COMMIT, git
-from hook_io import deny, read_hook_input, text_field, tool_input_of
+from hook_io import cwd_of, deny, read_hook_input, text_field, tool_input_of
 
 MAIN_BRANCH = "main"
 # The export script run alone, as `python tools/export_main.py` with any path and arguments.
@@ -61,11 +61,20 @@ def edited_path(tool_input: dict[str, object], cwd: str) -> str:
 def refusal(tool: str, tool_input: dict[str, object], cwd: str) -> str | None:
     """Why this call is refused, or None to let it through."""
     if tool in FILE_TOOLS:
-        target = Path(edited_path(tool_input, cwd))
-        if branch_at(target) == MAIN_BRANCH:
-            return f"{target} is in a checkout of `main`, which only the export script writes."
-        return None
-    command = text_field(tool_input, "command")
+        return edit_refusal(tool_input, cwd)
+    return command_refusal(text_field(tool_input, "command"), cwd)
+
+
+def edit_refusal(tool_input: dict[str, object], cwd: str) -> str | None:
+    """Why an Edit, Write or NotebookEdit is refused, or None to let it through."""
+    target = Path(edited_path(tool_input, cwd))
+    if branch_at(target) == MAIN_BRANCH:
+        return f"{target} is in a checkout of `main`, which only the export script writes."
+    return None
+
+
+def command_refusal(command: str, cwd: str) -> str | None:
+    """Why a shell command is refused, or None to let it through."""
     if RUNS_THE_EXPORT.match(command):
         return None
     if MOVES_MAIN.search(command):
@@ -79,9 +88,7 @@ def refusal(tool: str, tool_input: dict[str, object], cwd: str) -> str | None:
 
 def main() -> None:
     hook = read_hook_input()
-    cwd = text_field(hook, "cwd")
-    if not cwd:
-        cwd = "."
+    cwd = cwd_of(hook)
     why = refusal(text_field(hook, "tool_name"), tool_input_of(hook), cwd)
     if why:
         deny(why)

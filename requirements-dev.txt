@@ -1,0 +1,7 @@
+# What dev tests on, made into `.venv` with `.venv/Scripts/python -m pip install -r
+# requirements-dev.txt`. Provisional (ticket 03): only the test tools, at the versions it was
+# made with. Ticket 04 sets the real pins, adds the work computer's libraries and coverage, and
+# holds requirements.txt to these by a test.
+pytest==9.2.0
+pytest-xdist==3.8.0
+ruff==0.17.6

@@ -1,0 +1,37 @@
+# Settings for the tools that run on `dev`: pytest and ruff. Nothing here is packaging: the
+# Toolbox is a folder pasted onto the work computer, never installed.
+# The development environment: `.venv/Scripts/python -m pip install -r requirements-dev.txt`.
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = [".", "tools", "tests"]
+# pytest-xdist: `-n auto` runs the suite on a few workers (tests/conftest.py says how many).
+addopts = "-q --strict-markers --strict-config -rs -n auto"
+filterwarnings = [
+    # A warning nobody reads is indistinguishable from success, so the suite fails on one.
+    "error",
+    # ...except pytest's own config-time warnings, which are about the run, not the code.
+    "default::pytest.PytestConfigWarning",
+]
+
+[tool.ruff]
+line-length = 96
+# The oldest Python the work computer runs.
+target-version = "py312"
+
+[tool.ruff.lint]
+# The standard's rules ruff can hold (docs/agents/standards.md): line length, simpler forms,
+# comprehensions, returns, and how many branches, returns and statements a function has.
+# tests/repo/test_standard.py runs ruff, and reads the code tree for the rules ruff can't.
+# The list is written out whole, ruff's long-standing defaults (E4, E7, E9, F) first, so a
+# newer ruff with more defaults judges the same rules.
+select = ["E4", "E7", "E9", "F", "C901", "E501", "SIM", "C4", "RET", "PLR0911", "PLR0912",
+          "PLR0915"]
+# SIM108 asks for a conditional expression in place of an if/else, the reverse of simple over
+# short. SIM300 reads an UPPERCASE name as a constant and turns a plain comparison round.
+# RET503 doesn't know a refusal never returns.
+ignore = ["SIM108", "SIM300", "RET503"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
