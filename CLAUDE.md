@@ -69,6 +69,14 @@ nothing else. No review runs after each commit or merge.
   review: run `DRIFT_REVIEW=skip git push ...` only when the user says so; those commits stay
   unreviewed. The export to `main` refuses while any item is open.
 
+## Claude usage
+
+`usage/` holds a dev-only, anonymized log of what Claude Code's tokens cost on this repo and
+what they bought: `claude-usage.csv` (tokens, typed messages, tool calls by session, day and
+model), `output.csv` (each ticket's commits by area) and `report.html`. It never ships to
+`main`. Run `.venv/Scripts/python tools/claude_usage.py` at the end of each build wave and
+before each push, and commit what it changes. `usage/baseline.json` is the user's to write.
+
 ## Offline
 
 The work computer has no network, so nothing the Toolbox ships reaches one: not the Toolbox,

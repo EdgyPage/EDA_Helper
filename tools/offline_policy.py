@@ -264,6 +264,11 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed("eda_helper/artifacts.py", "standalone_svg_of", "URL", "http://",
             "the SVG namespace, an XML name a standalone SVG file must carry to be drawn; "
             "nothing fetches it"),
+    # Approved by the user, 2026-12-03: the usage log counts what each ticket's commits added.
+    Allowed("tools/claude_usage.py", "<module>", "process", "subprocess",
+            "imports subprocess, to run git on this repo"),
+    Allowed("tools/claude_usage.py", "git", "process", "subprocess.run",
+            "runs git log on this repo's dev branch, read-only; it never fetches or pushes"),
 )
 
 

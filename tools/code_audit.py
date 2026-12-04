@@ -115,6 +115,10 @@ AUDITED = (
     Audited("tests/offline_trap.py", "hook", "sys.addaudithook",
             "the network trap every test run installs, which refuses a connection off this "
             "computer"),
+    # Approved by the user, 2026-12-03: the usage log reads Claude Code's own transcripts.
+    Audited("tools/claude_usage.py", "outside the repo", "calls Path.home",
+            "finds this repo's own folder of Claude Code transcripts under the home folder; "
+            "reads only that one folder, never credentials or settings"),
 )
 
 
