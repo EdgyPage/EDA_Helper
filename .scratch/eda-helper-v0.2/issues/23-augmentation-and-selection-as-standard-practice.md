@@ -15,3 +15,10 @@ how calibration is checked and repaired after resampling; that every test, inter
 Report counts real rows only; the search's cost and its cap in the Run summary; how the Run file
 turns a technique on, off or pins it; and how a Model card records the augmentation and selection
 a model was fitted with. Fitting with weights, from the fog, is settled here.
+
+Settled in 01 (Q27 to Q29): the six guardrails, held by tests; selection covers Predictors, the
+augmentation technique and its settings, and Training rows (scored always on the whole Validation
+and Confirmation parts); justified defaults with a cap, widened in the Run file up to a full
+overnight sweep that the Run plan estimates and checkpoints resume. Left here: the defaults
+themselves and their justifications, the cap, the sweep's levels and their Run file form, the row
+selection rules (which outliers, which years) and their Report wording.
