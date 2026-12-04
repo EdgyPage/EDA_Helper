@@ -18,6 +18,9 @@ from eda_helper import artifacts, page
 from eda_helper.records import ArtifactData
 from eda_helper.refusals import Refused
 
+# The SVG namespace every standalone SVG file carries: an XML name, never fetched.
+SVG_NAMESPACE = 'xmlns="http://www.w3.org/2000/svg"'
+
 GRAPH_SVG = ('<svg viewBox="0 0 10 10" role="img" aria-labelledby="cap-graph-distance">'
              '<rect class="bar" x="1" y="1" width="2" height="8"><title>8 orders</title>'
              '</rect></svg>')
@@ -114,10 +117,19 @@ def test_a_standalone_svg_holds_the_graph_and_the_colours_it_names(tmp_path: Pat
     assert text.endswith("</svg>\n")
 
 
+def test_a_standalone_svg_carries_the_svg_namespace_once(tmp_path: Path) -> None:
+    written = artifacts.write_artifact(a_graph(), tmp_path)
+    text = written.read_text(encoding="utf-8")
+    assert text.count(SVG_NAMESPACE) == 1
+    assert text.split("\n")[1].startswith("<svg " + SVG_NAMESPACE)
+
+
 def test_a_standalone_svg_loads_nothing_from_outside_itself(tmp_path: Path) -> None:
     written = artifacts.write_artifact(a_graph(), tmp_path,
                                        graph_css=[".bar{fill:var(--series-1)}"])
-    assert offline_policy.external_references(written.read_text(encoding="utf-8")) == []
+    text = written.read_text(encoding="utf-8")
+    # The namespace is an XML name, never fetched: everything else is checked.
+    assert offline_policy.external_references(text.replace(SVG_NAMESPACE, "")) == []
 
 
 def test_a_graph_that_doesn_t_start_with_its_svg_tag_is_a_bug(tmp_path: Path) -> None:

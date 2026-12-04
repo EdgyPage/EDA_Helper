@@ -260,6 +260,10 @@ ALLOWED: tuple[Allowed, ...] = (
             "subprocess.run",
             "runs this same Python on the test's own script, which imports the Toolbox and "
             "numpy, so the thread variables are read in a Python that hasn't loaded numpy"),
+    # Approved by the user, 2026-12-03 (build ticket 06).
+    Allowed("eda_helper/artifacts.py", "standalone_svg_of", "URL", "http://",
+            "the SVG namespace, an XML name a standalone SVG file must carry to be drawn; "
+            "nothing fetches it"),
 )
 
 

@@ -40,10 +40,7 @@ ARTIFACT_ID = re.compile(r"(?P<prefix>[a-z][a-z0-9-]*):(?P<name>[A-Za-z0-9][A-Za
 # graph's SVG first, then a table's CSV, then a test result's JSON.
 SUFFIXES = (".svg", ".csv", ".json")
 KINDS = ("table", "test result", "graph")
-# What the standalone SVG file of a graph starts with: it is an XML file of its own. It lacks
-# the SVG namespace (xmlns), without which a browser shows the file as text: its value is a
-# URL, which the offline policy refuses in the Toolbox until an ALLOWED entry for it is
-# approved (build ticket 06's Comments).
+# What the standalone SVG file of a graph starts with: it is an XML file of its own.
 XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>\n'
 SVG_START_TAG = re.compile(r"<svg\b[^>]*>")
 
@@ -142,8 +139,9 @@ def _check_no_case_twin(stem: Path) -> None:
 def standalone_svg_of(svg: str, css: list[str]) -> str:
     """A graph's `svg`, as drawn for the Report, as a standalone SVG file: an XML declaration,
     then the graph with a `<style>` holding the colour tokens and `css`, the CSS pieces its
-    classes name, as its first child. A graph that doesn't start with its `<svg>` tag is a
-    ValueError."""
+    classes name, as its first child, and the SVG namespace on its `<svg>` tag, without which
+    a browser shows the file as text. The namespace is an XML name, never fetched. A graph that
+    doesn't start with its `<svg>` tag is a ValueError."""
     start = SVG_START_TAG.match(svg.strip())
     if start is None:
         raise ValueError("A graph's SVG must start with its <svg> tag.")
@@ -152,7 +150,10 @@ def standalone_svg_of(svg: str, css: list[str]) -> str:
         raise ValueError("A graph's CSS can't hold ']]>', which would end its <style> early.")
     style = f"<style><![CDATA[{style_text}]]></style>"
     graph = svg.strip()
-    return XML_DECLARATION + graph[:start.end()] + style + graph[start.end():] + "\n"
+    start_tag = graph[:start.end()]
+    if "xmlns=" not in start_tag:
+        start_tag = '<svg xmlns="http://www.w3.org/2000/svg"' + start_tag[len("<svg"):]
+    return XML_DECLARATION + start_tag + style + graph[start.end():] + "\n"
 
 
 def packet_files_of(artifact_id: str, packet_folder: Path) -> list[Path]:
