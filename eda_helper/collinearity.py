@@ -41,6 +41,8 @@ import pandas as pd
 from .cache import SLICE_ROWS
 from .records import Proposal
 from .refusals import refuse
+from .suite_transforms import is_number_dtype
+from .wording import joined_as_list
 
 # A VIF over 5 is flagged, and pruning drops Predictors until every VIF is under 10: both the
 # rule of thumb THRESHOLD_SOURCE gives.
@@ -249,17 +251,17 @@ def _evidence_of(group: list[str], drops: list[str], members_kept: list[str],
                 "number of times that overlap multiplies the variance of its estimated "
                 "effect.")
     else:
-        text = (f"{_listed(group)} overlap with each other. Their VIFs, the number of times "
-                "that overlap multiplies the variance of each one's estimated effect, are "
-                f"{before}.")
+        text = (f"{joined_as_list(group)} overlap with each other. Their VIFs, the number of "
+                "times that overlap multiplies the variance of each one's estimated effect, "
+                f"are {before}.")
     decided = [name for name in group if name in keep]
     if drops:
         text += f" Proposed: drop {_drop_order(drops)}."
         if decided:
-            text += (f" Your Decision keeps {_listed(decided)}, so the next highest goes in "
-                     "its place.")
+            text += (f" Your Decision keeps {joined_as_list(decided)}, so the next highest "
+                     "goes in its place.")
     else:
-        text += f" Your Decision keeps {_listed(decided)}, so nothing is dropped."
+        text += f" Your Decision keeps {joined_as_list(decided)}, so nothing is dropped."
     if members_kept:
         after = ", ".join(f"{name} {_vif_text(vifs_after[name])}" for name in members_kept)
         text += f" That leaves {after}."
@@ -277,13 +279,6 @@ def _drop_order(drops: list[str]) -> str:
     if len(drops) == 1:
         return f"{drops[0]}, the highest VIF"
     return ", then ".join(drops) + ", the highest VIF each time, measured again after each drop"
-
-
-def _listed(names: list[str]) -> str:
-    """Names as a sentence lists them: "a", "a and b", "a, b and c"."""
-    if len(names) == 1:
-        return names[0]
-    return f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def _vif_text(vif: float) -> str:
@@ -494,14 +489,8 @@ def _kind_of(series: pd.Series) -> str:
     else."""
     if isinstance(series.dtype, pd.CategoricalDtype):
         return "category"
-    if _is_number(series.dtype):
+    if is_number_dtype(series.dtype):
         return "number"
     refuse(f"{series.name} is neither a number nor a category (it is {series.dtype}), so its "
            "overlap with the other Predictors can't be measured. Use the columns prepare "
            "makes from it instead, such as a date's day of the week.")
-
-
-def _is_number(dtype: object) -> bool:
-    """Whether a column's dtype holds numbers: a Clean dataset's float64, or any integer or
-    float, but not True and False."""
-    return pd.api.types.is_numeric_dtype(dtype) and not pd.api.types.is_bool_dtype(dtype)

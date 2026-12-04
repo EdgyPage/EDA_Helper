@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 from sklearn.metrics import d2_absolute_error_score, roc_auc_score
 
-from eda_helper import segments
+from eda_helper import intervals, segments
 from eda_helper.refusals import Refused
 from eda_helper.wording import banned_phrases_in
 
@@ -93,6 +93,63 @@ def test_a_yes_no_target_gets_auc_and_calibration_as_scikit_learn_and_hand_give_
     assert measures["calibration"][0] == pytest.approx(0.03125)
     # By hand, 15 of the 16 yes-and-no pairs are ordered right (0.4 sits above 0.35).
     assert measures["auc"][0] == pytest.approx(15 / 16)
+
+
+def _measures_one_resample_at_a_time(actual: np.ndarray, predicted: np.ndarray,
+                                     units: np.ndarray, seed: int,
+                                     yes_no: bool) -> dict[str, tuple[float, float]]:
+    """Each error measure's interval as `intervals.unit_resampled_interval` gives it, drawing
+    and measuring one resample's rows at a time, from the rows' own 90th-percentile miss."""
+    overall_p90 = float(np.quantile(np.abs(actual - predicted), 0.9))
+
+    def median_error(rows: np.ndarray) -> float:
+        return float(np.quantile(np.abs(rows[:, 0] - rows[:, 1]), 0.5))
+
+    def p90_error(rows: np.ndarray) -> float:
+        return float(np.quantile(np.abs(rows[:, 0] - rows[:, 1]), 0.9))
+
+    def large_miss_share(rows: np.ndarray) -> float:
+        return float(np.mean(np.abs(rows[:, 0] - rows[:, 1]) > overall_p90))
+
+    def bias(rows: np.ndarray) -> float:
+        return float(np.quantile(rows[:, 0] - rows[:, 1], 0.5))
+
+    def skill(rows: np.ndarray) -> float:
+        return float(d2_absolute_error_score(rows[:, 0], rows[:, 1]))
+
+    def auc(rows: np.ndarray) -> float:
+        return float(roc_auc_score(rows[:, 0], rows[:, 1]))
+
+    def calibration(rows: np.ndarray) -> float:
+        return float(rows[:, 0].mean() - rows[:, 1].mean())
+
+    statistics = {"median_error": median_error, "p90_error": p90_error,
+                  "large_miss_share": large_miss_share, "bias": bias, "skill": skill}
+    if yes_no:
+        statistics = {"auc": auc, "calibration": calibration,
+                      "large_miss_share": large_miss_share}
+    rows = np.column_stack([actual, predicted])
+    return {name: intervals.unit_resampled_interval(rows, units, statistic, seed)
+            for name, statistic in statistics.items()}
+
+
+@pytest.mark.parametrize("yes_no", [False, True])
+def test_each_interval_is_the_one_resampling_whole_units_one_resample_at_a_time(
+        yes_no: bool) -> None:
+    # Every measure is worked from all the resamples at once, as weights; each interval must
+    # be the one drawing the same resamples and measuring their rows one at a time.
+    rng = np.random.default_rng(21)
+    units = rng.integers(0, 12, 150)
+    actual = np.round(rng.lognormal(3, 0.5, 150))
+    predicted = np.round(actual * rng.normal(1, 0.2, 150))
+    if yes_no:
+        actual = (rng.random(150) < 0.4).astype(float)
+        predicted = np.round(np.clip(0.3 + 0.3 * actual + rng.normal(0, 0.2, 150), 0, 1), 1)
+    measures = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no)
+    expected = _measures_one_resample_at_a_time(actual, predicted, units, 5, yes_no)
+    assert set(measures) == set(expected)
+    for name, (low, high) in expected.items():
+        assert measures[name][1:] == pytest.approx((low, high), rel=1e-12, abs=1e-15)
 
 
 @pytest.mark.parametrize(("actual", "predicted", "yes_no"), [
@@ -275,6 +332,47 @@ def test_a_tree_rule_names_a_number_split_and_where_missing_values_go() -> None:
     names = [segment.name for segment in found]
     assert any("staff > 8.5" in name for name in names)
     assert sum("or missing" in name for name in names) >= 1
+
+
+def _rows_with_missing_and_a_staff_pattern() -> tuple[pd.DataFrame, np.ndarray]:
+    """The planted rows with every 50th staff value missing, and large misses where staff is
+    high at harbour, so the tree splits a number column twice and a category once."""
+    rows = planted_rows()
+    rows.loc[rows.index[::50], "staff"] = np.nan
+    is_large_miss = ((rows["staff"] > 4) & (rows["staff"] < 9)
+                     & (rows["site"] == "harbour")).to_numpy()
+    return rows, is_large_miss
+
+
+def test_a_tree_segment_s_rule_as_data_finds_its_rows_again() -> None:
+    rows, is_large_miss = _rows_with_missing_and_a_staff_pattern()
+    found = segments.tree_segments_of(rows, ["site", "staff"], is_large_miss, seed=3)
+    assert any(condition.levels is None and condition.low is not None
+               and condition.high is not None
+               for segment in found for condition in segment.conditions)
+    for segment in found:
+        assert segment.conditions
+        assert segments.rows_meeting(rows, segment.conditions).tolist() == segment.rows.tolist()
+
+
+def test_a_scan_segment_s_rule_as_data_finds_its_rows_again() -> None:
+    rows, is_large_miss = _rows_with_missing_and_a_staff_pattern()
+    found = segments.scan_segments_of(rows, ["site", "weekday", "staff"], is_large_miss,
+                                      rows["unit"].to_numpy())
+    assert any(len(segment.conditions) == 2 for segment in found)
+    for segment in found:
+        assert [condition.column for condition in segment.conditions] == segment.columns
+        assert segments.rows_meeting(rows, segment.conditions).tolist() == segment.rows.tolist()
+
+
+def test_a_rule_re_forms_its_segment_on_other_rows_by_the_same_values_and_ranges() -> None:
+    staff = segments.SegmentCondition(column="staff", low=4.0, high=8.5, low_included=True,
+                                      missing=True)
+    site = segments.SegmentCondition(column="site", levels=["harbour", "missing"])
+    later = pd.DataFrame({"staff": [3.0, 4.0, 8.5, np.nan, 6.0, 6.0],
+                          "site": ["harbour", "harbour", "harbour", "harbour", None, "north"]})
+    assert segments.rows_meeting(later, [staff, site]).tolist() == [1, 3, 4]
+    assert segments.rows_meeting(later, []).tolist() == list(range(6))
 
 
 def test_found_segments_are_scored_like_any_other_with_the_planted_site_worst() -> None:

@@ -615,8 +615,9 @@ def test_spreads_that_differ_are_said_with_brown_forsythe_s_p_value_and_welch_ru
 
     assert p_value < 0.05
     assert outcome.note.startswith(
-        f"Brown-Forsythe's test finds the groups' spreads likely differ (p = {p_value:.2g}), "
-        "so Welch's t-test")
+        f"Brown-Forsythe's test detected a difference in the groups' spreads (p = "
+        f"{p_value:.2g}), so Welch's t-test")
+    assert banned_phrases_in(outcome.note, is_effects=False, inside_conditional=False) == []
 
 
 def test_a_claim_is_greyed_with_its_reason_where_no_test_s_assumptions_hold() -> None:
@@ -741,6 +742,21 @@ def test_every_claim_cites_artifacts_the_grid_writes(grid: StepResult) -> None:
             json.dumps(artifact.data, allow_nan=False)
     for entry in grid.ledger_entries:
         assert entry.artifact_id in ids
+
+
+def test_an_outcome_s_artifact_data_is_outcome_data_of_it_with_the_pair_s_notes(
+        grid: StepResult) -> None:
+    welch = _outcome(_outcomes_of("revenue", "weekend"), "welch_t")
+    pair = suite_tests.pair_of(COLUMNS, "revenue", "weekend")
+    written = [artifact.data for artifact in grid.artifacts
+               if artifact.kind == "test result" and artifact.data.get("predictor") == "weekend"
+               and artifact.data.get("test") == "Welch's t-test"]
+    data = suite_tests.outcome_data_of(welch, pair.notes)
+
+    assert written == [data]
+    assert data["p-value"] == pytest.approx(welch.p_value)
+    assert suite_tests.outcome_data_of(welch)["note"] == welch.note.strip()
+    json.dumps(data, allow_nan=False)
 
 
 def test_each_claim_carries_n_its_interval_and_both_effects(

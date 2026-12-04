@@ -93,6 +93,7 @@ from pathlib import Path
 
 from .records import Decision, Proposal
 from .refusals import refuse
+from .wording import joined_as_list
 
 WORKFLOWS = ("prepare", "explore", "effects", "periods")
 # Each section, in its fixed order.
@@ -431,7 +432,8 @@ def problems_in_run_file(run_file: object) -> list[str]:
     problems = [f"{section}: missing. Every Run file holds every section, even when empty; "
                 f"copy it back from the run's history/ folder." for section in SECTIONS
                 if section not in run_file]
-    problems += [f'{key}: not a Run file section. The sections are {_listed(SECTIONS, 'and')}.'
+    sections = _quoted_list(SECTIONS, "and")
+    problems += [f"{key}: not a Run file section. The sections are {sections}."
                  for key in run_file if key not in SECTIONS]
     section_problems = {
         "workflow": _workflow_problems, "objective": _objective_problems,
@@ -610,7 +612,7 @@ def _split_problems(split: object) -> list[str]:
 def _shares_problems(shares: object) -> list[str]:
     """Why `shares` aren't three shares above 0 adding to 1."""
     is_three_numbers = (isinstance(shares, list) and len(shares) == len(PARTS)
-                        and all(_is_number(share) and share > 0 for share in shares))
+                        and all(_is_json_number(share) and share > 0 for share in shares))
     if is_three_numbers and abs(sum(shares) - 1) <= SHARES_TOLERANCE:
         return []
     return [f"split.shares: needs three shares above 0 that add to 1, for the Training, "
@@ -647,7 +649,7 @@ def _rebalance_problems(rebalance: object) -> list[str]:
         problems.append(f"split.rebalance.floors_met: needs true or false, not "
                         f"{_json_of(rebalance['floors_met'])}.")
     for key in ("max_abs_smd", "max_share_gap"):
-        if not (_is_number(rebalance[key]) and rebalance[key] > 0):
+        if not (_is_json_number(rebalance[key]) and rebalance[key] > 0):
             problems.append(f"split.rebalance.{key}: needs a number above 0, not "
                             f"{_json_of(rebalance[key])}.")
     return problems
@@ -778,7 +780,7 @@ def _effects_problems(effects: object) -> list[str]:
     problems += _whole_number_problems("effects.keyless_lag_days", effects["keyless_lag_days"],
                                        0)
     limit = effects["search_time_limit_minutes"]
-    if not (_is_number(limit) and limit > 0):
+    if not (_is_json_number(limit) and limit > 0):
         problems.append(f"effects.search_time_limit_minutes: needs a number of minutes above "
                         f"0, such as 10, not {_json_of(limit)}.")
     return problems
@@ -894,19 +896,19 @@ def _decision_problems(label: str, decision: object) -> list[str]:
 def _object_problems(label: str, value: object, keys: tuple[str, ...]) -> list[str]:
     """Why `value` isn't an object holding exactly `keys`, with text in its `notes`."""
     if not isinstance(value, dict):
-        return [f"{label}: needs an object holding {_listed(keys, 'and')}, not "
+        return [f"{label}: needs an object holding {_quoted_list(keys, 'and')}, not "
                 f"{_json_of(value)}."]
     problems = []
     missing = [key for key in keys if key not in value]
     if missing:
-        problems.append(f"{label}: missing {_listed(missing, 'and')}.")
+        problems.append(f"{label}: missing {_quoted_list(missing, 'and')}.")
     unknown = [key for key in value if key not in keys]
     if unknown:
         verb = "isn't"
         if len(unknown) > 1:
             verb = "aren't"
-        problems.append(f"{label}: {_listed(unknown, 'and')} {verb} part of it; it holds "
-                        f"only {_listed(keys, 'and')}.")
+        problems.append(f"{label}: {_quoted_list(unknown, 'and')} {verb} part of it; it holds "
+                        f"only {_quoted_list(keys, 'and')}.")
     if "notes" in keys and "notes" in value and not isinstance(value["notes"], str):
         problems.append(f'{label}.notes: needs text in quotes, even empty: "".')
     return problems
@@ -941,7 +943,7 @@ def _one_of_problems(label: str, value: object, allowed: tuple[str, ...]) -> lis
     """Why `value` isn't one of the `allowed` values."""
     if value in allowed and isinstance(value, str):
         return []
-    return [f"{label}: {_json_of(value)} isn't one of {_listed(allowed, 'or')}."]
+    return [f"{label}: {_json_of(value)} isn't one of {_quoted_list(allowed, 'or')}."]
 
 
 def _whole_number_problems(label: str, value: object, least: int, *,
@@ -979,7 +981,7 @@ def _json_value_problems(label: str, value: object) -> list[str]:
         for item in value:
             problems += _json_value_problems(label, item)
         return problems
-    if value is None or isinstance(value, str | bool) or _is_number(value):
+    if value is None or isinstance(value, str | bool) or _is_json_number(value):
         return []
     return [f"{label}: {_json_of(value)} isn't a value a Run file can hold: text, a number, "
             f"true, false, null, or a list or object of them."]
@@ -996,7 +998,7 @@ def _is_whole_number(value: object) -> bool:
             and abs(value) <= LARGEST_WHOLE_NUMBER)
 
 
-def _is_number(value: object) -> bool:
+def _is_json_number(value: object) -> bool:
     """Whether `value` is a finite number JavaScript holds exactly (true and false are not)."""
     if isinstance(value, float):
         return math.isfinite(value)
@@ -1033,13 +1035,10 @@ def _repeated(values: list[object]) -> list[str]:
     return repeated
 
 
-def _listed(names: tuple[str, ...] | list[str], joiner: str) -> str:
-    """`names` in quotes, as a list in words joined by `joiner`, "and" or "or":
-    "a", "b" and "c"."""
-    quoted = [f'"{name}"' for name in names]
-    if len(quoted) == 1:
-        return quoted[0]
-    return ", ".join(quoted[:-1]) + f" {joiner} " + quoted[-1]
+def _quoted_list(names: tuple[str, ...] | list[str], joining: str) -> str:
+    """`names` in quotes, as a list in words (`wording.joined_as_list`) joined by `joining`,
+    "and" or "or": "a", "b" and "c"."""
+    return joined_as_list([f'"{name}"' for name in names], joining)
 
 
 def _values_under(key: str, items: list[object]) -> list[object]:

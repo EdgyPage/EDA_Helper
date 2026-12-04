@@ -40,6 +40,7 @@ from .cache import DATE_TYPES, MEASURE_TYPES, SLICE_ROWS, measure_values, stated
 from .records import ChangeRecord, Proposal
 from .run_file import OPERATIONS, TWO_COLUMN_OPERATIONS
 from .refusals import Refused, refuse
+from .wording import joined_as_list
 
 # The λ values a Box–Cox λ is rounded to, simplest first, each with the name a Proposal gives
 # it: λ 1 changes nothing; 0 is the log, 0.5 the square root, -1 the reciprocal.
@@ -351,7 +352,7 @@ def combination(columns: dict[str, pd.Series], proposal: Proposal, change: dict[
         made = np.prod(np.vstack(values), axis=0)
     elif operation == "sum":
         made = np.sum(np.vstack(values), axis=0)
-    reason = (f"The {operation} of {_listed(proposal.columns)}, a combination Predictor "
+    reason = (f"The {operation} of {joined_as_list(proposal.columns)}, a combination Predictor "
               "named in the Run file.")
     return _new_column(columns, str(change["name"]), made, proposal, artifact_id, reason)
 
@@ -379,7 +380,7 @@ def transform_row(name: str) -> TransformRow:
         if row.name == name:
             return row
     refuse(f"{name} isn't a transform the Toolbox makes. The transforms are "
-           f"{_listed([row.name for row in TRANSFORMS])}.")
+           f"{joined_as_list([row.name for row in TRANSFORMS])}.")
 
 
 def power_transform_table(columns: dict[str, pd.Series], predictors: list[str],
@@ -401,7 +402,7 @@ def power_transform_table(columns: dict[str, pd.Series], predictors: list[str],
     this many rows calls almost every column not normal."""
     rows = []
     for name in predictors:
-        if _is_number(columns[name].dtype):
+        if is_number_dtype(columns[name].dtype):
             rows.append(_power_transform_row(name, _numbers_of(columns, name), seed))
     return pd.DataFrame(rows, columns=list(TABLE_COLUMNS))
 
@@ -615,7 +616,7 @@ def _check_combination(name: str, operation: str, made_from: list[str]) -> None:
     number of columns for it."""
     if operation not in OPERATIONS:
         refuse(f"The combination {name} has the operation {operation}, which isn't one the "
-               f"Toolbox makes. The operations are {_listed(list(OPERATIONS))}.")
+               f"Toolbox makes. The operations are {joined_as_list(list(OPERATIONS))}.")
     if operation in TWO_COLUMN_OPERATIONS and len(made_from) != 2:
         refuse(f"The combination {name} is a {operation}, which takes exactly two columns, in "
                f"order, not {len(made_from)}.")
@@ -653,7 +654,7 @@ def _new_column(columns: dict[str, pd.Series], name: str, made: np.ndarray | pd.
 def _numbers_of(columns: dict[str, pd.Series], name: str) -> np.ndarray:
     """The number column `name` as float64, a missing value NaN; refused for any other."""
     series = columns[name]
-    if not _is_number(series.dtype):
+    if not is_number_dtype(series.dtype):
         refuse(f"{name} isn't a number column (it is {series.dtype}), so this transform can't "
                "be made from it.")
     return series.to_numpy(dtype=np.float64, na_value=np.nan)
@@ -668,8 +669,9 @@ def _dates_of(columns: dict[str, pd.Series], name: str) -> pd.Series:
     return series
 
 
-def _is_number(dtype: object) -> bool:
-    """Whether a column's dtype holds numbers, but not True and False."""
+def is_number_dtype(dtype: object) -> bool:
+    """Whether a column's dtype holds numbers: a Clean dataset's float64, or any integer or
+    float, but not True and False. The one function for whether a column holds numbers."""
     return pd.api.types.is_numeric_dtype(dtype) and not pd.api.types.is_bool_dtype(dtype)
 
 
@@ -682,13 +684,6 @@ def _power_text(lam: float) -> str:
     if lam == -1.0:
         return "its reciprocal, 1 / x, which turns its order round"
     return f"(x^{lam:g} - 1) / {lam:g}"
-
-
-def _listed(names: list[str]) -> str:
-    """Names as a sentence lists them: "a", "a and b", "a, b and c"."""
-    if len(names) == 1:
-        return names[0]
-    return f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 # The table (ADR 0001): a transform is added with one function, one row, one Statistics guide

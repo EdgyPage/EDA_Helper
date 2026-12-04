@@ -35,6 +35,7 @@ from scipy import stats
 from .effect_sizes import Z_975, eta_squared
 from .intervals import RESAMPLES
 from .refusals import refuse
+from .suite_transforms import is_number_dtype
 
 # The fewest rows both columns must have: Fisher's z interval divides by n - 3.
 FEWEST_ROWS = 4
@@ -178,7 +179,7 @@ def kind_of(series: pd.Series) -> str:
         if dtype.ordered:
             return "ordinal"
         return "category"
-    if pd.api.types.is_numeric_dtype(dtype) and not pd.api.types.is_bool_dtype(dtype):
+    if is_number_dtype(dtype):
         return "number"
     if pd.api.types.is_datetime64_any_dtype(dtype):
         refuse(f"{series.name} is a date, and an association is measured between numbers "

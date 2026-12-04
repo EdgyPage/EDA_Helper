@@ -20,7 +20,8 @@ the Confirmation part is scored once, elsewhere. The work runs in this order:
 
 The misses are summed up by medians and percentiles, never by a mean alone (v1-24,
 Gneiting 2011). Memory holds a few copies of one column per row (about 100 bytes a row),
-and each interval draws one resample at a time.
+and each Segment's intervals measure their resamples a batch at a time, as weights, within
+`intervals.WEIGHT_CELLS`.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
@@ -37,10 +38,12 @@ from sklearn.cluster import MiniBatchKMeans
 from sklearn.tree import DecisionTreeRegressor
 
 from .cache import exact_quantiles, stated_sample
-from .intervals import benjamini_hochberg_adjusted, estimate_with_unit_interval_of
+from .intervals import (benjamini_hochberg_adjusted, resampled_quantiles_of, unit_codes_of,
+                        unit_resampled_intervals_of)
 from .records import Sample
 from .wording import count_of
 from .refusals import refuse
+from .suite_transforms import is_number_dtype
 
 # The share of the overall misses a large miss lies beyond: the 90th percentile.
 LARGE_MISS_QUANTILE = 0.9
@@ -73,27 +76,77 @@ MISSING_LEVEL = "missing"
 
 
 @dataclass(kw_only=True)
+class SegmentCondition:
+    """One condition of a tree's or scan's Segment, as data, so `rows_meeting` can find the
+    Segment's rows again in other rows, such as the Confirmation part's. `column` is the
+    column it tests. `levels` are the values it keeps, as text, as a Segment's name writes
+    them ("missing" for a missing value): a category column's values, or a number column's
+    missing value alone. Otherwise, for a number column, `levels` is None, and the condition
+    keeps values from `low` to `high` (None where that end is open), each end kept where
+    `low_included` or `high_included` says so, and a missing value where `missing` says
+    so."""
+
+    column: str
+    levels: list[str] | None = None
+    low: float | None = None
+    high: float | None = None
+    low_included: bool = False
+    high_included: bool = False
+    missing: bool = False
+
+
+@dataclass(kw_only=True)
 class Segment:
     """A group of Validation rows analysed apart from the rest. `name` says which rows, in
     plain words, such as "site = harbour" or "site in {harbour} and staff > 7.5"; `kind` is
     "naive" (a Grouping column, or one by time), "tree" (a leaf of the tree on the errors),
     "scan" (one column's value, or two columns' values together) or "cluster" (rows alike in
     their Predictors, as description only); `columns` are the columns it is made from; and
-    `rows` are its row positions among the Validation rows."""
+    `rows` are its row positions among the Validation rows. A tree's or scan's Segment also
+    keeps its rule as data, in `conditions`, one per column it tests (none for a tree that
+    never split): `rows_meeting` re-forms the Segment on other rows from them."""
 
     name: str
     kind: str
     columns: list[str]
     rows: np.ndarray
+    conditions: list[SegmentCondition] = field(default_factory=list)
+
+
+def rows_meeting(table: pd.DataFrame, conditions: list[SegmentCondition]) -> np.ndarray:
+    """The positions of the rows of `table` that meet every one of `conditions`, a tree's or
+    scan's Segment's rule: how a Segment found on the Validation part is re-formed on other
+    rows, such as the Confirmation part's. With no condition, every row."""
+    meets = np.ones(len(table), dtype=bool)
+    for condition in conditions:
+        values = table[condition.column]
+        if condition.levels is not None:
+            codes, labels = _codes_and_labels_of(values.to_numpy())
+            meets &= np.isin(np.array(labels, dtype=object)[codes], condition.levels)
+            continue
+        numbers = values.to_numpy(dtype=float)
+        within = ~np.isnan(numbers)
+        if condition.low is not None and condition.low_included:
+            within &= numbers >= condition.low
+        if condition.low is not None and not condition.low_included:
+            within &= numbers > condition.low
+        if condition.high is not None and condition.high_included:
+            within &= numbers <= condition.high
+        if condition.high is not None and not condition.high_included:
+            within &= numbers < condition.high
+        if condition.missing:
+            within |= np.isnan(numbers)
+        meets &= within
+    return np.flatnonzero(meets)
 
 
 def error_measures_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
                       seed: int, *, overall_p90: float | None = None,
                       yes_no: bool = False) -> dict[str, tuple[float, float, float]]:
     """A Segment's error measures, each by name as its estimate and its 95% interval
-    resampling whole Units (`intervals.estimate_with_unit_interval_of`, seeded by `seed`):
-    the one function for a Segment's error measures. `actual` and `predicted` are the
-    Segment's Validation rows, and `units` each row's Unit.
+    resampling whole Units (`intervals.unit_resampled_intervals_of`, seeded by `seed`, a
+    batch of resamples measured at once): the one function for a Segment's error measures.
+    `actual` and `predicted` are the Segment's Validation rows, and `units` each row's Unit.
 
     For a number Target: `median_error`, the median of how far each prediction misses;
     `p90_error`, the 90th percentile of those misses; `large_miss_share`, the share of rows
@@ -112,10 +165,82 @@ def error_measures_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarr
         overall_p90 = p90_miss_of(actual - predicted)
     statistics = _statistics_of(overall_p90, yes_no)
     rows = np.column_stack([actual, predicted])
-    measures = {}
-    for name, statistic in statistics.items():
-        measures[name] = estimate_with_unit_interval_of(rows, units, statistic, seed)
-    return measures
+    estimates = {name: statistic(rows) for name, statistic in statistics.items()}
+    if len(np.unique(units)) < 2:
+        return {name: (estimate, math.nan, math.nan) for name, estimate in estimates.items()}
+    if yes_no:
+        resampled = _resampled_yes_no_measures_of(actual, predicted, units, overall_p90)
+    else:
+        resampled = _resampled_number_measures_of(actual, predicted, units, overall_p90)
+    found = unit_resampled_intervals_of(resampled, units, seed)
+    return {name: (estimate, *found[name]) for name, estimate in estimates.items()}
+
+
+def _resampled_number_measures_of(actual: np.ndarray, predicted: np.ndarray,
+                                  units: np.ndarray, overall_p90: float
+                                  ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
+    """A number Target's error measures on every resample of a batch at once, from the
+    resamples' Unit counts (`intervals.unit_resampled_intervals_of`), each the same as the
+    measure's own statistic on the resample's rows. A sum over a resample's rows is the sum
+    over its Units of each Unit's own sum times the times it was drawn."""
+    misses = actual - predicted
+    unit_codes = unit_codes_of(units)
+    unit_rows = np.bincount(unit_codes)
+    unit_large_misses = np.bincount(unit_codes, weights=np.abs(misses) > overall_p90)
+    unit_misses = np.bincount(unit_codes, weights=np.abs(misses))
+
+    def measures_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+        median_error, p90_error = resampled_quantiles_of(
+            np.abs(misses), unit_codes, unit_counts, [0.5, LARGE_MISS_QUANTILE])
+        median_actual = resampled_quantiles_of(actual, unit_codes, unit_counts, [0.5])[0]
+        row_weights = np.take(unit_counts, unit_codes, axis=1)
+        spread = (np.abs(actual - median_actual[:, np.newaxis]) * row_weights).sum(axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            skill = 1 - unit_counts @ unit_misses / spread
+        return {"median_error": median_error, "p90_error": p90_error,
+                "large_miss_share": unit_counts @ unit_large_misses / (unit_counts @ unit_rows),
+                "bias": resampled_quantiles_of(misses, unit_codes, unit_counts, [0.5])[0],
+                "skill": np.where(spread == 0, math.nan, skill)}
+
+    return measures_of
+
+
+def _resampled_yes_no_measures_of(actual: np.ndarray, predicted: np.ndarray,
+                                  units: np.ndarray, overall_p90: float
+                                  ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
+    """A yes/no Target's error measures on every resample of a batch at once, from the
+    resamples' Unit counts, each the same as the measure's own statistic on the resample's
+    rows. The AUC counts, for each yes, the no rows with a lower chance and half those with
+    the same chance: the pairs the ranks count in `_auc_of`."""
+    unit_codes = unit_codes_of(units)
+    unit_rows = np.bincount(unit_codes)
+    is_large_miss = np.abs(actual - predicted) > overall_p90
+    unit_large_misses = np.bincount(unit_codes, weights=is_large_miss)
+    unit_yes = np.bincount(unit_codes, weights=actual)
+    unit_chances = np.bincount(unit_codes, weights=predicted)
+    order = np.argsort(predicted, kind="stable")
+    # Where each run of equal chances starts among the rows sorted by chance.
+    run_starts = np.flatnonzero(np.concatenate([[True], np.diff(predicted[order]) != 0]))
+    is_yes = actual[order].astype(np.int32)
+
+    def measures_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+        rows = unit_counts @ unit_rows
+        sorted_weights = np.take(unit_counts, unit_codes[order], axis=1)
+        rows_by_chance = np.add.reduceat(sorted_weights, run_starts, axis=1, dtype=np.int64)
+        yes_by_chance = np.add.reduceat(sorted_weights * is_yes, run_starts, axis=1,
+                                        dtype=np.int64)
+        no_by_chance = rows_by_chance - yes_by_chance
+        no_below = np.cumsum(no_by_chance, axis=1) - no_by_chance
+        pairs_in_order = (yes_by_chance * (no_below + no_by_chance / 2)).sum(axis=1)
+        pairs = yes_by_chance.sum(axis=1) * no_by_chance.sum(axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            auc = pairs_in_order / pairs
+        return {"auc": np.where(pairs == 0, math.nan, auc),
+                "calibration": (unit_counts @ unit_yes / rows
+                                - unit_counts @ unit_chances / rows),
+                "large_miss_share": unit_counts @ unit_large_misses / rows}
+
+    return measures_of
 
 
 def _check_rows(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
@@ -427,7 +552,7 @@ def _large_miss_p_value(is_large_miss: np.ndarray, units: np.ndarray,
     a z statistic whose standard error treats each Unit's rows as moving together (the
     cluster-robust variance of a share, Cameron and Miller 2015). Where every Unit's share is
     the same there is no spread to test against: 1 at or below the overall share, else NaN."""
-    unit_codes = _unit_codes_of(units)
+    unit_codes = unit_codes_of(units)
     misses_by_unit = np.bincount(unit_codes, weights=is_large_miss)
     rows_by_unit = np.bincount(unit_codes)
     share = float(is_large_miss.mean())
@@ -456,11 +581,6 @@ def winners_curse_sentence(table: pd.DataFrame) -> str:
             f"saw, is the fairer size.")
 
 
-def _unit_codes_of(units: np.ndarray) -> np.ndarray:
-    """Each row's Unit as a whole number from 0, one per Unit."""
-    return np.unique(units, return_inverse=True)[1]
-
-
 def large_misses_of(actual: np.ndarray, predicted: np.ndarray) -> np.ndarray:
     """Whether each Validation row is a large miss: missed by more than the 90th percentile of
     every row's miss. The scan and the tree look for where large misses gather."""
@@ -477,13 +597,13 @@ def scan_segments_of(table: pd.DataFrame, columns: list[str], is_large_miss: np.
     one; a pair only when its share is above each of its two values' own. The `SCAN_TOP`
     groups with the largest score, the square root of their rows times how far their share
     lies above the overall one, are returned, the largest first."""
-    unit_codes = _unit_codes_of(units)
+    unit_codes = unit_codes_of(units)
     coded = {column: _scan_codes_and_names(column, table[column]) for column in columns}
     overall_share = float(is_large_miss.mean())
     candidates = []
     shares_of = {}
     for column in columns:
-        codes, names = coded[column]
+        codes, names, _ = coded[column]
         cells = _cells_of(codes, len(names), is_large_miss, unit_codes)
         shares_of[column] = cells["share"].to_numpy()
         candidates += _candidates_of(cells, [column], overall_share)
@@ -505,24 +625,34 @@ def scan_segments_of(table: pd.DataFrame, columns: list[str], is_large_miss: np.
             for _, scan_columns, cell in candidates[:SCAN_TOP]]
 
 
-def _scan_codes_and_names(column: str, values: pd.Series) -> tuple[np.ndarray, list[str]]:
-    """Each row's code for the scan and each code's name: a number column's bin, such as
-    "4 ≤ staff < 7", or any other column's value, such as "site = harbour"; missing values
-    last, as "staff = missing"."""
-    if not _is_number_column(values):
+def _scan_codes_and_names(column: str, values: pd.Series
+                          ) -> tuple[np.ndarray, list[str], list[SegmentCondition]]:
+    """Each row's code for the scan, and each code's name and condition: a number column's
+    bin, such as "4 ≤ staff < 7", or any other column's value, such as "site = harbour";
+    missing values last, as "staff = missing"."""
+    if not is_number_dtype(values.dtype):
         codes, labels = _codes_and_labels_of(values.to_numpy())
-        return codes, [f"{column} = {label}" for label in labels]
+        return (codes, [f"{column} = {label}" for label in labels],
+                [SegmentCondition(column=column, levels=[label]) for label in labels])
     numbers = values.to_numpy(dtype=float)
     edges = np.unique(exact_quantiles(numbers, np.linspace(0, 1, SCAN_BINS + 1).tolist()))
     codes = np.searchsorted(edges[1:-1], numbers, side="right")
     names = [f"{_number_text(low)} ≤ {column} < {_number_text(high)}"
              for low, high in zip(edges[:-2], edges[1:-1], strict=True)]
     names.append(f"{_number_text(edges[-2])} ≤ {column} ≤ {_number_text(edges[-1])}")
+    # As the codes do, the first bin keeps every value below its top edge and the last every
+    # value from its bottom edge up, so values beyond the edges found here fall in a bin.
+    inner_edges = edges[1:-1].tolist()
+    lows = [None, *inner_edges]
+    highs = [*inner_edges, None]
+    conditions = [SegmentCondition(column=column, low=low, high=high, low_included=True)
+                  for low, high in zip(lows, highs, strict=True)]
     is_missing = np.isnan(numbers)
     if is_missing.any():
         codes[is_missing] = len(names)
         names.append(f"{column} = {MISSING_LEVEL}")
-    return codes, names
+        conditions.append(SegmentCondition(column=column, levels=[MISSING_LEVEL]))
+    return codes, names, conditions
 
 
 def _cells_of(codes: np.ndarray, cell_count: int, is_large_miss: np.ndarray,
@@ -549,19 +679,20 @@ def _candidates_of(cells: pd.DataFrame, columns: list[str],
     return [(float(score), columns, int(cell)) for cell, score in scores.items()]
 
 
-def _scan_segment_of(coded: dict[str, tuple[np.ndarray, list[str]]], columns: list[str],
-                  cell: int) -> Segment:
+def _scan_segment_of(coded: dict[str, tuple[np.ndarray, list[str], list[SegmentCondition]]],
+                     columns: list[str], cell: int) -> Segment:
     """The scan's Segment for `cell`, the code of one value of `columns`, or of a pair."""
     if len(columns) == 1:
-        codes, names = coded[columns[0]]
+        codes, names, conditions = coded[columns[0]]
         return Segment(name=names[cell], kind="scan", columns=list(columns),
-                       rows=np.flatnonzero(codes == cell))
-    first_codes, first_names = coded[columns[0]]
-    second_codes, second_names = coded[columns[1]]
+                       rows=np.flatnonzero(codes == cell), conditions=[conditions[cell]])
+    first_codes, first_names, first_conditions = coded[columns[0]]
+    second_codes, second_names, second_conditions = coded[columns[1]]
     first, second = divmod(cell, len(second_names))
     return Segment(name=f"{first_names[first]} and {second_names[second]}", kind="scan",
                    columns=list(columns),
-                   rows=np.flatnonzero((first_codes == first) & (second_codes == second)))
+                   rows=np.flatnonzero((first_codes == first) & (second_codes == second)),
+                   conditions=[first_conditions[first], second_conditions[second]])
 
 
 def tree_segments_of(table: pd.DataFrame, columns: list[str], is_large_miss: np.ndarray,
@@ -584,7 +715,8 @@ def tree_segments_of(table: pd.DataFrame, columns: list[str], is_large_miss: np.
     has_missing = {column: bool(table[column].isna().any()) for column in columns}
     rules = _leaf_rules_of(tree, columns, levels_by_rank, has_missing)
     return [Segment(name=rule, kind="tree", columns=list(columns),
-                    rows=np.flatnonzero(leaf_of_row == leaf)) for leaf, rule in rules.items()]
+                    rows=np.flatnonzero(leaf_of_row == leaf), conditions=conditions)
+            for leaf, (rule, conditions) in rules.items()]
 
 
 def _tree_design_of(table: pd.DataFrame, columns: list[str],
@@ -596,7 +728,7 @@ def _tree_design_of(table: pd.DataFrame, columns: list[str],
     levels_by_rank = {}
     for position, column in enumerate(columns):
         values = table[column]
-        if not _is_number_column(values):
+        if not is_number_dtype(values.dtype):
             codes, labels = _codes_and_labels_of(values.to_numpy())
             misses = np.bincount(codes, weights=is_large_miss, minlength=len(labels))
             shares = misses / np.bincount(codes, minlength=len(labels))
@@ -612,25 +744,31 @@ def _tree_design_of(table: pd.DataFrame, columns: list[str],
 
 def _leaf_rules_of(tree: DecisionTreeRegressor, columns: list[str],
                    levels_by_rank: dict[str, list[str]],
-                   has_missing: dict[str, bool]) -> dict[int, str]:
-    """Each leaf of `tree`, by its node number, with its rule: the conditions on the way to
-    it, joined by "and", a category column's conditions merged into the values it keeps; a
-    tree that never split has one leaf, "every row".
+                   has_missing: dict[str, bool]
+                   ) -> dict[int, tuple[str, list[SegmentCondition]]]:
+    """Each leaf of `tree`, by its node number, with its rule: in words, the conditions on
+    the way to it, joined by "and", a category column's conditions merged into the values it
+    keeps (a tree that never split has one leaf, "every row"); and as data, one
+    `SegmentCondition` per column, a number column's splits merged into one range.
 
     The walk starts at the root, node 0, with a list of nodes still to visit, each carrying
-    the conditions on the way to it: the number conditions as text, and for each category
-    column the values still kept. A split passes its condition on to each of its children."""
+    the conditions on the way to it: the number conditions as text and as each column's
+    range, and for each category column the values still kept. A split passes its condition
+    on to each of its children."""
     nodes = tree.tree_
     rules = {}
-    waiting = [(0, [], {})]
+    waiting = [(0, [], {}, {})]
     while waiting:
-        node, number_conditions, kept_levels = waiting.pop()
+        node, number_conditions, kept_levels, ranges = waiting.pop()
         if nodes.children_left[node] == -1:
             category_conditions = [f"{column} in {{{', '.join(levels)}}}"
                                    for column, levels in kept_levels.items()]
-            rules[node] = " and ".join(category_conditions + number_conditions)
-            if not rules[node]:
-                rules[node] = "every row"
+            rule = " and ".join(category_conditions + number_conditions)
+            if not rule:
+                rule = "every row"
+            as_data = [SegmentCondition(column=column, levels=levels)
+                       for column, levels in kept_levels.items()]
+            rules[node] = (rule, as_data + list(ranges.values()))
             continue
         column = columns[nodes.feature[node]]
         threshold = float(nodes.threshold[node])
@@ -642,13 +780,33 @@ def _leaf_rules_of(tree: DecisionTreeRegressor, columns: list[str],
                 kept_before = kept_levels.get(column, levels)
                 kept_here = dict(kept_levels)
                 kept_here[column] = [level for level in kept_before if level in levels]
-                waiting.append((child, number_conditions, kept_here))
+                waiting.append((child, number_conditions, kept_here, ranges))
             else:
                 missing_here = has_missing[column] and (
                     bool(nodes.missing_go_to_left[node]) == goes_left)
                 condition = _number_condition(column, threshold, goes_left, missing_here)
-                waiting.append((child, [*number_conditions, condition], kept_levels))
+                ranges_here = dict(ranges)
+                ranges_here[column] = _narrowed_range(ranges.get(column), column, threshold,
+                                                      goes_left, missing_here)
+                waiting.append((child, [*number_conditions, condition], kept_levels,
+                                ranges_here))
     return rules
+
+
+def _narrowed_range(before: SegmentCondition | None, column: str, threshold: float,
+                    goes_left: bool, missing_here: bool) -> SegmentCondition:
+    """A number column's range after one more split of the tree: `before`, or every value
+    where no earlier split tested the column, narrowed to the split's side of `threshold`
+    (at most the threshold on the left, above it on the right), keeping a missing value only
+    where every split on the way sends it this way."""
+    if before is None:
+        before = SegmentCondition(column=column, missing=True)
+    narrowed = replace(before, missing=before.missing and missing_here)
+    if goes_left and (narrowed.high is None or threshold < narrowed.high):
+        narrowed.high, narrowed.high_included = threshold, True
+    if not goes_left and (narrowed.low is None or threshold > narrowed.low):
+        narrowed.low, narrowed.low_included = threshold, False
+    return narrowed
 
 
 def _levels_on_side(levels_by_rank: list[str], threshold: float, goes_left: bool) -> list[str]:
@@ -685,7 +843,7 @@ def cluster_segments_of(table: pd.DataFrame, predictors: list[str],
     rows. Refused for a Predictor that isn't a number."""
     for column in predictors:
         values = table[column]
-        if not _is_number_column(values):
+        if not is_number_dtype(values.dtype):
             refuse(f"Clusters are found on number Predictors, and {column} isn't one. Leave "
                    f"it out of the Predictors clustered; a category column makes naive "
                    f"Segments when the Run file names it a Grouping column.")
@@ -718,11 +876,6 @@ def _number_text(value: float) -> str:
     if abs(value) >= 1000:
         return f"{value:,.0f}"
     return f"{value:.3g}"
-
-
-def _is_number_column(values: pd.Series) -> bool:
-    """Whether `values` are numbers, not true or false nor a category's values."""
-    return pd.api.types.is_numeric_dtype(values) and not pd.api.types.is_bool_dtype(values)
 
 
 def _robustly_scaled(numbers: np.ndarray) -> np.ndarray:

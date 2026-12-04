@@ -1016,8 +1016,8 @@ def _spreads_note(groups: list[np.ndarray], test: str) -> str:
     allows them to differ and runs either way."""
     p_value = float(stats.levene(*groups, center="median").pvalue)
     if p_value < DISAGREEMENT_LEVEL:
-        return (f"Brown-Forsythe's test finds the groups' spreads likely differ (p = "
-                f"{p_value:.2g}), so {test}, which allows for that, runs as it always does.")
+        return (f"Brown-Forsythe's test detected a difference in the groups' spreads (p = "
+                f"{p_value:.2g}), so {test}, which allows for one, runs as it always does.")
     return (f"{test} allows the groups' spreads to differ, and runs whether they do or not "
             f"(Brown-Forsythe p = {p_value:.2g}).")
 
@@ -1247,12 +1247,17 @@ def _artifacts_of(pair: Pair, outcomes: list[Outcome], ids: list[str]) -> list[A
         artifacts.append(ArtifactData(
             id=artifact_id, kind="test result",
             title=f"{outcome.target} by {outcome.predictor}: {title}",
-            caption=_test_sentence(outcome), n=outcome.n, data=_outcome_data(pair, outcome)))
+            caption=_test_sentence(outcome), n=outcome.n,
+            data=outcome_data_of(outcome, pair.notes)))
     return artifacts
 
 
-def _outcome_data(pair: Pair, outcome: Outcome) -> dict[str, object]:
-    """An outcome as JSON values: a missing number as None."""
+def outcome_data_of(outcome: Outcome, notes: list[str] | None = None) -> dict[str, object]:
+    """One test's `outcome` as the JSON values its test result Artifact holds, a missing
+    number as None: the test, its statistic, p-value, effect sizes, assumptions and note,
+    with `notes` added to the note, such as a `Pair`'s on the rows it left out."""
+    if notes is None:
+        notes = []
     row = _row_of(outcome.test)
     data = {"test": row.title, "target": outcome.target, "predictor": outcome.predictor,
             "statistic": row.statistic, "value": _json_value(outcome.statistic),
@@ -1263,7 +1268,7 @@ def _outcome_data(pair: Pair, outcome: Outcome) -> dict[str, object]:
             "assumptions": [{"assumption": assumption.name, "held": assumption.held,
                              "evidence": assumption.evidence}
                             for assumption in outcome.assumptions],
-            "note": " ".join([outcome.note, *pair.notes]).strip()}
+            "note": " ".join([outcome.note, *notes]).strip()}
     if outcome.follow_ups is not None:
         data["pairs of levels"] = [_json_row(pair_row)
                                    for pair_row in outcome.follow_ups.to_dict(orient="records")]

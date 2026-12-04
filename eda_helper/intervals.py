@@ -5,8 +5,9 @@ Benjamini-Hochberg over the rest, each over one family, the run's Objective.
 Every interval here is a 95% percentile interval from `RESAMPLES` resamples, seeded, so the
 Report states the seed and the count beside it; the block bootstrap also gives the block
 length it chose. Each resample is drawn and measured one at a time, so memory stays at one
-resample's rows however many resamples there are. Each method's Statistics guide entry names
-its sources.
+resample's rows however many resamples there are; `unit_resampled_intervals_of` measures the
+same Unit resamples a batch at a time, as weights, its memory held to `WEIGHT_CELLS`. Each
+method's Statistics guide entry names its sources.
 """
 
 from __future__ import annotations
@@ -21,6 +22,9 @@ from .refusals import refuse
 
 # How many resamples every bootstrap here draws, which the Report states with the seed.
 RESAMPLES = 2000
+# The most cells, resamples times rows, one batch of `unit_resampled_intervals_of`'s weights
+# holds: 4 MB as whole numbers, and a few copies while a statistic measures them.
+WEIGHT_CELLS = 2**20
 
 
 def bootstrap_interval(groups: list[np.ndarray], statistic: Callable[[list[np.ndarray]], float],
@@ -135,20 +139,118 @@ def unit_resampled_interval(values: np.ndarray, units: np.ndarray,
     2-D array of rows. The interval runs from the 2.5th to the 97.5th percentile of
     `RESAMPLES` resamples, and is `(nan, nan)` when `statistic` gives no finite value on some
     resample. Refused with fewer than 2 Units."""
-    unit_codes = np.unique(units, return_inverse=True)[1]
+    unit_codes = unit_codes_of(units)
+    _check_two_units(unit_codes)
     rows_by_unit = np.argsort(unit_codes, kind="stable")
     unit_sizes = np.bincount(unit_codes)
-    if len(unit_sizes) < 2:
-        refuse("An interval that resamples whole Units needs at least 2 Units, and these rows "
-               "hold 1. Give each row's Unit key, or use an interval that resamples rows.")
     unit_starts = np.cumsum(unit_sizes) - unit_sizes
     rng = np.random.default_rng(seed)
     replicates = np.empty(RESAMPLES)
     for resample in range(RESAMPLES):
-        drawn = rng.integers(0, len(unit_sizes), len(unit_sizes))
+        drawn = _units_drawn(rng, len(unit_sizes))
         rows = rows_by_unit[_runs_of_rows(unit_starts[drawn], unit_sizes[drawn])]
         replicates[resample] = statistic(values[rows])
     return _percentile_interval(replicates)
+
+
+def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.ndarray]],
+                                units: np.ndarray, seed: int) -> dict[str, tuple[float, float]]:
+    """The 95% interval of each statistic `statistics` gives, by name, resampling whole Units,
+    each row's Unit given in `units`, seeded: the same resamples `unit_resampled_interval`
+    draws with the same seed, each taken as how many times it drew each Unit, so a batch of
+    resamples is measured at once rather than one resample's rows at a time, which is far
+    quicker.
+
+    `statistics` takes a batch of resamples' Unit counts, one row per resample and one column
+    per Unit (numbered as `unit_codes_of` numbers them), each the times that Unit was drawn,
+    and gives each statistic's value on every resample of the batch, by name. A row's weight
+    in a resample is its Unit's count; `resampled_quantiles_of` gives quantiles from them. A
+    batch holds at most `WEIGHT_CELLS` resamples times rows (always at least one resample).
+    Each interval runs from the 2.5th to the 97.5th percentile of `RESAMPLES` resamples, and
+    is `(nan, nan)` when its statistic gives no finite value on some resample. Refused with
+    fewer than 2 Units."""
+    unit_codes = unit_codes_of(units)
+    _check_two_units(unit_codes)
+    unit_count = int(unit_codes.max()) + 1
+    batch_size = max(1, WEIGHT_CELLS // len(units))
+    rng = np.random.default_rng(seed)
+    replicates = {}
+    for first in range(0, RESAMPLES, batch_size):
+        resamples = min(batch_size, RESAMPLES - first)
+        unit_counts = np.array([np.bincount(_units_drawn(rng, unit_count), minlength=unit_count)
+                                for _ in range(resamples)], dtype=np.int32)
+        for name, values in statistics(unit_counts).items():
+            replicates.setdefault(name, []).append(values)
+    return {name: _percentile_interval(np.concatenate(batches))
+            for name, batches in replicates.items()}
+
+
+def resampled_quantiles_of(values: np.ndarray, unit_codes: np.ndarray, unit_counts: np.ndarray,
+                           probabilities: list[float]) -> list[np.ndarray]:
+    """Each resample's quantile of `values` at each of `probabilities`, one array of the
+    resamples' quantiles per probability: as `cache.exact_quantiles` gives it on the
+    resample's rows. `unit_counts` is a batch of `unit_resampled_intervals_of`'s, one row per
+    resample, and `unit_codes` each value's Unit as `unit_codes_of` numbers it, so each value
+    is taken as many times as its Unit was drawn. `values` has no missing value. Between two
+    values, the straight line between them, worked as numpy's quantile works it."""
+    order = np.argsort(values, kind="stable")
+    sorted_values = values[order]
+    totals = unit_counts @ np.bincount(unit_codes, minlength=unit_counts.shape[1])
+    # Each resample's positions are lifted above every earlier resample's, so one sorted
+    # search over them all finds, for every resample at once, how many of its values come at
+    # or before a position: the sorted value at that position.
+    lifts = np.arange(len(unit_counts)) * (int(totals.max()) + 1)
+    whole_numbers = np.int64
+    if lifts[-1] + totals.max() < 2**31:
+        # Narrower whole numbers where they hold every position: twice as quick to sum.
+        whole_numbers = np.int32
+    # np.take keeps each resample's weights side by side in memory, unlike
+    # unit_counts[:, codes], which makes every sum along a resample several times slower.
+    weights = np.take(unit_counts, unit_codes[order], axis=1)
+    # The last of each value's positions among its resample's rows, counted from 1, lifted.
+    lifted = np.cumsum(weights, axis=1, dtype=whole_numbers)
+    lifted += lifts[:, np.newaxis].astype(whole_numbers)
+    lifted = lifted.ravel()
+    earlier_values = np.arange(len(unit_counts)) * len(values)
+    quantiles = []
+    for probability in probabilities:
+        position = (totals - 1) * probability
+        below = np.floor(position)
+        above = np.minimum(below + 1, totals - 1)
+        # Searched for in the same whole numbers, so numpy doesn't copy `lifted` to match.
+        lower = np.searchsorted(lifted, (below + lifts).astype(whole_numbers), side="right")
+        upper = np.searchsorted(lifted, (above + lifts).astype(whole_numbers), side="right")
+        quantiles.append(_between(sorted_values[lower - earlier_values],
+                                  sorted_values[upper - earlier_values], position - below))
+    return quantiles
+
+
+def _between(lower: np.ndarray, upper: np.ndarray, share: np.ndarray) -> np.ndarray:
+    """The point `share` of the way from each of `lower` to `upper`, worked from the nearer
+    end as numpy's quantile works it, so the two give the same digits."""
+    gap = upper - lower
+    return np.where(share >= 0.5, upper - gap * (1 - share), lower + gap * share)
+
+
+def unit_codes_of(units: np.ndarray) -> np.ndarray:
+    """Each row's Unit, given in `units`, as a whole number from 0, the Units in sorted
+    order: the column of each Unit's count in `unit_resampled_intervals_of`'s batches."""
+    return np.unique(units, return_inverse=True)[1]
+
+
+def _check_two_units(unit_codes: np.ndarray) -> None:
+    """Refuse rows of fewer than 2 Units, which can't be resampled."""
+    unit_count = len(np.unique(unit_codes))
+    if unit_count < 2:
+        refuse(f"An interval that resamples whole Units needs at least 2 Units, and these rows "
+               f"hold {unit_count}. Give each row's Unit key, or use an interval that "
+               f"resamples rows.")
+
+
+def _units_drawn(rng: np.random.Generator, unit_count: int) -> np.ndarray:
+    """One resample's Units, as many as there are, drawn with replacement: the one draw both
+    Unit-resampled intervals make, so the same seed gives both the same resamples."""
+    return rng.integers(0, unit_count, unit_count)
 
 
 def estimate_with_unit_interval_of(values: np.ndarray, units: np.ndarray,

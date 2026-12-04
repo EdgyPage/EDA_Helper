@@ -301,6 +301,63 @@ def test_models_read_complete_rows_and_count_those_left_out_in_each_part() -> No
     assert ols.rows_used == counts.at["training", "complete"]
 
 
+def _with_split_columns(columns: dict[str, pd.Series]) -> dict[str, pd.Series]:
+    """`columns` with the Split's two columns as a Clean dataset holds them: every 7th row
+    marked in `split_left_out`, a true-or-false category, and `split_stratum_weight`, 0 on
+    the rows left out and 1.5 or 0.5 by site."""
+    marked = np.arange(len(columns["x1"])) % 7 == 0
+    with_split = dict(columns)
+    with_split["split_left_out"] = _categories(marked.astype(int), [False, True],
+                                               "split_left_out")
+    weights = np.where(columns["site"].array.codes == 0, 1.5, 0.5).astype(np.float32)
+    weights[marked] = 0
+    with_split["split_stratum_weight"] = pd.Series(weights, name="split_stratum_weight")
+    return with_split
+
+
+def test_rows_a_column_marks_are_left_out_and_counted_apart_from_incomplete_ones() -> None:
+    columns = planted_columns("numeric")
+    x1 = columns["x1"].to_numpy().copy()
+    x1[::10] = np.nan
+    columns["x1"] = pd.Series(x1, name="x1")
+    columns = _with_split_columns(columns)
+    marked = np.arange(len(x1)) % 7 == 0
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7,
+                                      left_out="split_left_out")
+    part = columns["part"].array.codes
+    counts = rows.counts.set_index("part")
+    for code, name in enumerate(PARTS):
+        in_part = part == code
+        assert counts.at[name, "marked_left_out"] == (in_part & marked).sum()
+        assert counts.at[name, "incomplete"] == (in_part & ~marked & np.isnan(x1)).sum()
+        assert counts.at[name, "complete"] == (in_part & ~marked & ~np.isnan(x1)).sum()
+        assert counts.at[name, "left_out"] == (in_part & (marked | np.isnan(x1))).sum()
+    assert (rows.part[marked] == -1).all()
+    sentence = suite_models.complete_rows_sentence(rows)
+    both_parts = counts.loc["training"] + counts.loc["validation"]
+    assert f"{both_parts['marked_left_out']:,} rows marked in split_left_out" in sentence
+    assert f"{both_parts['incomplete']:,} rows missing a value" in sentence
+
+
+def test_rows_with_nothing_marked_keep_the_plain_sentence() -> None:
+    plain = suite_models.model_rows_of(planted_columns("numeric"), "target", "numeric", SETS,
+                                       seed=7)
+    assert "marked" not in suite_models.complete_rows_sentence(plain)
+    assert (plain.counts["marked_left_out"] == 0).all()
+
+
+def test_the_split_s_stratum_weights_are_carried_on_the_rows_row_for_row() -> None:
+    columns = _with_split_columns(planted_columns("numeric"))
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7,
+                                      left_out="split_left_out",
+                                      weights="split_stratum_weight")
+    assert rows.weights is not None
+    assert rows.weights.tolist() == columns["split_stratum_weight"].to_numpy(float).tolist()
+    plain = suite_models.model_rows_of(planted_columns("numeric"), "target", "numeric", SETS,
+                                       seed=7)
+    assert plain.weights is None
+
+
 def test_rare_levels_are_pooled_into_other_for_the_models_with_a_lineage_entry() -> None:
     columns = planted_columns("numeric")
     site = columns["site"].array.codes.copy()

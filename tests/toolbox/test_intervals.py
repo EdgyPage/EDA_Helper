@@ -210,3 +210,78 @@ def test_one_unit_can_t_be_resampled() -> None:
 def _mean_of(values: np.ndarray) -> float:
     """The mean of `values`."""
     return float(values.mean())
+
+
+def _uneven_units(seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """120 skewed values with ties, from 9 Units of uneven sizes, and each row's Unit."""
+    rng = np.random.default_rng(seed)
+    units = rng.integers(0, 9, 120).astype(str)
+    return np.round(rng.lognormal(2, 0.8, 120), 1), units
+
+
+@pytest.mark.parametrize("probability", [0.0, 0.1, 0.5, 0.9, 1.0])
+def test_resampled_quantiles_match_each_resample_s_rows_taken_one_by_one(
+        probability: float) -> None:
+    values, units = _uneven_units(4)
+    unit_codes = intervals.unit_codes_of(units)
+    rng = np.random.default_rng(5)
+    unit_counts = rng.integers(0, 4, (30, 9)).astype(np.int32)
+    unit_counts[:, 0] += 1
+    quantiles = intervals.resampled_quantiles_of(values, unit_codes, unit_counts,
+                                                 [probability])[0]
+    for resample, counts in enumerate(unit_counts):
+        rows = np.repeat(values, counts[unit_codes])
+        assert quantiles[resample] == np.quantile(rows, probability)
+
+
+def test_the_weighted_unit_intervals_draw_the_same_resamples_as_one_at_a_time() -> None:
+    values, units = _uneven_units(6)
+    unit_codes = intervals.unit_codes_of(units)
+    unit_sums = np.bincount(unit_codes, weights=values)
+    unit_rows = np.bincount(unit_codes)
+
+    def weighted(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+        median, p90 = intervals.resampled_quantiles_of(values, unit_codes, unit_counts,
+                                                       [0.5, 0.9])
+        return {"mean": unit_counts @ unit_sums / (unit_counts @ unit_rows), "median": median,
+                "p90": p90}
+
+    def median_of(drawn: np.ndarray) -> float:
+        return float(np.quantile(drawn, 0.5))
+
+    def p90_of(drawn: np.ndarray) -> float:
+        return float(np.quantile(drawn, 0.9))
+
+    found = intervals.unit_resampled_intervals_of(weighted, units, seed=8)
+    expected = {name: intervals.unit_resampled_interval(values, units, statistic, seed=8)
+                for name, statistic in [("mean", _mean_of), ("median", median_of),
+                                        ("p90", p90_of)]}
+    assert set(found) == set(expected)
+    for name, interval in expected.items():
+        assert found[name] == pytest.approx(interval, rel=1e-12)
+
+
+def test_weighted_unit_intervals_draw_in_batches_that_hold_memory_to_a_bound() -> None:
+    _, units = _uneven_units(7)
+    many_units = np.tile(units, 200)
+    resamples = []
+
+    def drawn_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+        resamples.append(len(unit_counts))
+        return {"units drawn": unit_counts.sum(axis=1)}
+
+    found = intervals.unit_resampled_intervals_of(drawn_of, many_units, seed=1)
+    assert max(resamples) * len(many_units) <= intervals.WEIGHT_CELLS
+    assert sum(resamples) == intervals.RESAMPLES
+    # Each resample draws as many Units as there are: 9.
+    assert found["units drawn"] == (9, 9)
+
+
+def _units_drawn_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+    """Each resample's Units drawn, as one statistic by name."""
+    return {"units drawn": unit_counts.sum(axis=1)}
+
+
+def test_weighted_unit_intervals_need_two_units() -> None:
+    with pytest.raises(Refused, match="at least 2 Units"):
+        intervals.unit_resampled_intervals_of(_units_drawn_of, np.zeros(4), seed=1)

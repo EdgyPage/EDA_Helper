@@ -95,6 +95,7 @@ from .refusals import Refused, refuse
 from .segments import error_measures_of
 from .streamed_fits import StreamedFit, glm_fit, ols_fit, sample_for_fit
 from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
+from .wording import count_of, joined_as_list
 
 # The table's tiers (v1-17 Q80): run for every Target its type allows; proposed when a check
 # finds the data calls for it, and fitted once a Decision accepts the Proposal; run only when
@@ -208,12 +209,15 @@ class ModelRows:
     Predictor of every list in `predictor_sets`, row for row: a measure as it is, a category
     as its codes into `levels`, after pooling. `part` is each row's part of the Split (0
     Training, 1 Validation, 2 Confirmation), or -1 for a row missing the Target, a Predictor
-    or its Unit, which no model reads; `counts` says how many each part left out. `units` is
-    each row's Unit as a code, or None when there is no Unit key (each row is then its own
-    Unit). `pooled` lists each level pooled, and `sample` is the stated sample of the complete
-    Training rows the sampled fits read. `confirmation_openings` counts the times
-    `confirmation_scores_of` opened the Confirmation part, which the Report states and warns
-    past one (v1-13)."""
+    or its Unit, or marked to be left out, which no model reads; `counts` says how many each
+    part left out, and why. `units` is each row's Unit as a code, or None when there is no
+    Unit key (each row is then its own Unit). `pooled` lists each level pooled, and `sample`
+    is the stated sample of the complete Training rows the sampled fits read.
+    `confirmation_openings` counts the times `confirmation_scores_of` opened the
+    Confirmation part, which the Report states and warns past one (v1-13). `left_out_column`
+    is the column that marked rows to leave out, such as the Split's `split_left_out`, or
+    None; `weights` is each row's weight, such as the Split's `split_stratum_weight`, or
+    None. The weights are carried for the scores: no model or score reads them yet."""
 
     target: str
     target_type: str
@@ -229,6 +233,8 @@ class ModelRows:
     sample: Sample
     seed: int
     confirmation_openings: int = 0
+    left_out_column: str | None = None
+    weights: np.ndarray | None = None
 
 
 @dataclass(kw_only=True)
@@ -304,7 +310,8 @@ class ModelRow:
 
 def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: str,
                   predictor_sets: dict[str, list[str]], *, unit_key: str | None = None,
-                  seed: int) -> ModelRows:
+                  seed: int, left_out: str | None = None,
+                  weights: str | None = None) -> ModelRows:
     """The rows the models of `target` read, from a Clean dataset's `columns` as
     `clean_dataset.open_clean_dataset` gives them, its part column among them.
 
@@ -312,10 +319,15 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     "ordinal"); `predictor_sets` names each list of Predictors, such as
     `{"full": [...], "pruned": [...]}`; `unit_key` is the Unit key's column, whose Units the
     scores' intervals resample. Only complete rows are read: a row missing the Target, any
-    Predictor of any list, or its Unit is left out of every model, and counted. A category's
-    levels with fewer than `RARE_LEVEL_ROWS` complete Training rows, or beyond its
-    `MOST_LEVELS` largest, are pooled into one level, "Other", for the models alone."""
-    _check_model_request(columns, target, target_type, predictor_sets, unit_key)
+    Predictor of any list, or its Unit is left out of every model, and counted. `left_out`
+    names a true-or-false column whose true rows are left out too, and counted apart, such
+    as the Split's `split_left_out`; `weights` names a column of each row's weight, such as
+    the Split's `split_stratum_weight`, carried on the rows as `ModelRows.weights` (no model
+    or score reads them yet). A category's levels with fewer than `RARE_LEVEL_ROWS` complete
+    Training rows, or beyond its `MOST_LEVELS` largest, are pooled into one level, "Other",
+    for the models alone."""
+    _check_model_request(columns, target, target_type, predictor_sets,
+                         [name for name in (unit_key, left_out, weights) if name is not None])
     names = _every_predictor_of(predictor_sets)
     values, classes = _target_numbers_of(columns[target], target_type)
     complete = ~np.isnan(values)
@@ -325,26 +337,31 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     if unit_key is not None:
         units = _codes_of(columns[unit_key])
         complete &= units >= 0
+    marked = np.zeros(len(values), dtype=bool)
+    if left_out is not None:
+        marked = columns[left_out].isin([True]).to_numpy()
+    row_weights = None
+    if weights is not None:
+        row_weights = columns[weights].to_numpy(dtype=np.float64)
     part_codes = np.asarray(columns[PART_COLUMN].array.codes)
-    part = np.where(complete, part_codes, -1).astype(np.int8)
+    part = np.where(complete & ~marked, part_codes, -1).astype(np.int8)
     training = part == TRAINING
     _check_training_rows(int(training.sum()), target)
     predictors, levels, pooled = _pooled_predictors_of(columns, names, training)
     return ModelRows(target=target, target_type=target_type, values=values, classes=classes,
                      predictor_sets=predictor_sets, predictors=predictors, levels=levels,
-                     part=part, units=units, counts=_counts_of(part_codes, complete),
+                     part=part, units=units, counts=_counts_of(part_codes, complete, marked),
                      pooled=pooled, sample=sample_for_fit(int(training.sum()), seed),
-                     seed=seed)
+                     seed=seed, left_out_column=left_out, weights=row_weights)
 
 
 def _check_model_request(columns: Mapping[str, pd.Series], target: str, target_type: str,
-                         predictor_sets: dict[str, list[str]], unit_key: str | None) -> None:
-    """Refuse a Target type the models don't read, a column that isn't there, an empty list
-    of Predictors, or the Target offered as its own Predictor."""
+                         predictor_sets: dict[str, list[str]], others: list[str]) -> None:
+    """Refuse a Target type the models don't read, a column that isn't there (of the
+    Predictors, the Target, and `others`, such as the Unit key), an empty list of Predictors,
+    or the Target offered as its own Predictor."""
     _check_target_type(target_type)
-    named = [target, PART_COLUMN, *_every_predictor_of(predictor_sets)]
-    if unit_key is not None:
-        named.append(unit_key)
+    named = [target, PART_COLUMN, *_every_predictor_of(predictor_sets), *others]
     for name in named:
         if name not in columns:
             refuse(f"The models read the column {name!r}, which the Clean dataset doesn't "
@@ -430,12 +447,17 @@ def _codes_of(series: pd.Series) -> np.ndarray:
     return pd.factorize(series)[0]
 
 
-def _counts_of(part_codes: np.ndarray, complete: np.ndarray) -> pd.DataFrame:
-    """Each part's rows, its complete rows, and the rows left out for a missing value."""
+def _counts_of(part_codes: np.ndarray, complete: np.ndarray,
+               marked: np.ndarray) -> pd.DataFrame:
+    """Each part's rows, the complete rows the models read, and the rows left out: in all
+    (`left_out`), for a missing value (`incomplete`), and because a column marked them
+    (`marked_left_out`), a marked row counted as marked even where it misses a value too."""
     rows = np.bincount(part_codes, minlength=len(PARTS))
-    kept = np.bincount(part_codes[complete], minlength=len(PARTS))
+    kept = np.bincount(part_codes[complete & ~marked], minlength=len(PARTS))
+    marked_rows = np.bincount(part_codes[marked], minlength=len(PARTS))
     return pd.DataFrame({"part": PARTS, "rows": rows, "complete": kept,
-                         "left_out": rows - kept})
+                         "left_out": rows - kept, "incomplete": rows - kept - marked_rows,
+                         "marked_left_out": marked_rows})
 
 
 def _pooled_predictors_of(columns: Mapping[str, pd.Series], names: list[str],
@@ -496,7 +518,7 @@ def pooling_lineage_of(rows: ModelRows, artifact_id: str) -> list[LineageEntry]:
     level."""
     entries = []
     for name, group in rows.pooled.groupby("predictor", sort=False):
-        listed = _listed([str(level) for level in group["level"]])
+        listed = _first_five_listed([str(level) for level in group["level"]])
         reason = (f"For the models only, {len(group)} of {name}'s levels ({listed}) were "
                   f"pooled into one level, {rows.levels[name][-1]!r}: each had fewer than "
                   f"{RARE_LEVEL_ROWS} complete Training rows or lay beyond its {MOST_LEVELS} "
@@ -512,19 +534,24 @@ def complete_rows_sentence(rows: ModelRows) -> str:
     counts = rows.counts.set_index("part")
     part_counts = [f"{counts.at[part, 'complete']:,} of {counts.at[part, 'rows']:,} {part} rows"
                    for part in ("training", "validation")]
-    return (f"The models read only rows with {rows.target}, every Predictor of every list and "
+    read = (f"The models read only rows with {rows.target}, every Predictor of every list and "
             f"the Unit key present, so each list's models read the same rows: "
-            f"{part_counts[0]} and {part_counts[1]}. The rest were left out, not filled in.")
+            f"{part_counts[0]} and {part_counts[1]}.")
+    both_parts = counts.loc["training"] + counts.loc["validation"]
+    marked = int(both_parts["marked_left_out"])
+    if marked == 0:
+        return f"{read} The rest were left out, not filled in."
+    return (f"{read} The rest were left out: {count_of(marked, 'row')} marked in "
+            f"{rows.left_out_column}, and {count_of(int(both_parts['incomplete']), 'row')} "
+            f"missing a value, which weren't filled in.")
 
 
-def _listed(names: list[str], joining: str = "and") -> str:
-    """Up to five names as a sentence lists them, then how many more; `joining` ("and" or
-    "or") joins the last two."""
+def _first_five_listed(names: list[str], joining: str = "and") -> str:
+    """Up to five names as a sentence lists them (`wording.joined_as_list`), then how many
+    more; `joining` ("and" or "or") joins the last two."""
     if len(names) > 5:
-        return f"{', '.join(names[:5])} and {len(names) - 5} more"
-    if len(names) == 1:
-        return names[0]
-    return f"{', '.join(names[:-1])} {joining} {names[-1]}"
+        return joined_as_list([*names[:5], f"{len(names) - 5} more"])
+    return joined_as_list(names, joining)
 
 
 # --- Fitting ----------------------------------------------------------------------------------
@@ -556,9 +583,10 @@ def fitted_models_of(rows: ModelRows, added: list[str] | None = None) -> ModelFi
 
 def _not_for_this_target_sentence(row: ModelRow, rows: ModelRows) -> str:
     """The warning for a model named to run on a Target whose type it doesn't read."""
+    target_types = _first_five_listed(list(row.target_types), "or")
     return (f"{row.title} was named to run, but it reads only Targets typed as "
-            f"{_listed(list(row.target_types), 'or')}, and {rows.target} is typed as "
-            f"{rows.target_type}, so it wasn't fitted for {rows.target}.")
+            f"{target_types}, and {rows.target} is typed as {rows.target_type}, so it wasn't "
+            f"fitted for {rows.target}.")
 
 
 def _fit_with_warnings(row: ModelRow, rows: ModelRows,
