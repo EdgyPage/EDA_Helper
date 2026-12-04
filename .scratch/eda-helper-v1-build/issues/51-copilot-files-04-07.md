@@ -38,3 +38,12 @@ Q115 (Report explanations scored), Q116; the standards' instruction rules.
   results are linked from this ticket.
 - Tests written with `tdd` where a test applies; the Definition of done in `CLAUDE.md`. The files
   are what a user sees: the beginner reader reads them.
+
+## Comments
+
+- **From build 49 (Copilot evaluation, `08482ba`):**
+  `05-reading-a-report.toml` exists with one dev sample; create
+  `04-`, `06-` and `07-...toml`. File 04's Decisions score as `notebook_code` (`decide(...)`) or
+  `run_file_edit` (`decisions`); 06's effects wording as `report_explanation` with
+  `is_effects = true`; 07's fixes as whichever kind the fix is. Say "If the drawn graph is
+  right" exactly, as `wording` reads it.

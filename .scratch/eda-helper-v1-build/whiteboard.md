@@ -39,6 +39,13 @@ by the user unless it says so.
   `cleaning.clean_function_of`) approved and committed with ticket 33's loader. The Dashboard's
   tests keep Node's printed values as fixed values; no entry for running Node.
 
+- **An audit hook for the Copilot evaluation's sandbox** (build 49, `08482ba`): the code audit
+  refuses `sys.addaudithook`, so a Cleaning script Copilot writes is checked before it runs and
+  run in a temporary folder, with no audit hook. An `AUDITED` entry (its text in ticket 49)
+  would add the hook. Optional; the build doesn't need it.
+- **Add `.eval-local/` to the top `.gitignore`?** (build 49): the evaluation's folder writes its
+  own `.gitignore`, so nothing there is tracked either way.
+
 ## Open issues
 
 - **Library floor below some methods** (v1-04). At the floor, scipy lacks Welch's ANOVA and
@@ -312,5 +319,20 @@ by the user unless it says so.
   beside Welch's (Q82); Fisher's exact beyond 2×2 is a p-value from 10,000 drawn tables, as its
   note says; Games–Howell is written by hand for the floor's SciPy. 19 more guide entries are
   "Source checked: no". About 11 s per Target at 20,000 rows, mostly bootstrap intervals.
+- **Prepare's readings** (build 40, `3fc6145`): a "was missing" column is proposed above 1% missing;
+  a rejected type is kept as free text; the Split's seed comes from the typed columns' name; the
+  Split's checks compare strata only (Target-blind; 41 checks again once Targets are known); Raw
+  data sources are stacked into one Clean dataset; the left-out rows and stratum weights are
+  their own columns (`split_left_out`, `split_stratum_weight`), so `part` keeps three values.
+  Old `typed-columns-*` folders pile up in the Study; nothing deletes them yet. Glossary words
+  wanted: "Split folder", "stratum", "buffer".
+- **How a step hands the runner Study items** (build 40): `StepResult.study_items` holds
+  `ColumnCacheToWrite`, `CleanDatasetToWrite` or `DerivedSetToWrite`; `run.py` writes them. Only
+  the export step makes columns, so 37's re-run note is moot.
+- **The Copilot evaluation** (build 49): `tools/copilot_eval.py` with arms C, R and A0; one Haiku
+  proxy trial scored 0 of 4 on A0, the expected baseline with no Copilot file loaded.
+- **A second cleanup sweep is due** after 41: fold `_listed` (five files) and `_is_number` into
+  one function; one `lineage_json_of`; one public "column folder written" check; public
+  identifier-name patterns in `column_types` (builds 27, 39, 40).
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

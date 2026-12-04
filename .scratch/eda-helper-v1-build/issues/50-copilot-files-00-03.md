@@ -42,3 +42,15 @@ instruction rules, "For Copilot files alone".
   C and R on these files' held-out tasks and the results are linked from this ticket.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The files are what a user
   sees: the beginner reader reads them.
+
+## Comments
+
+- **From build 49 (Copilot evaluation, `08482ba`):**
+  the task files `00-start-here.toml`, `01-studies-and-runs.toml`,
+  `02-writing-a-run-file.toml` and `03-a-cleaning-script.toml` exist, each with one dev sample:
+  add your tasks to them (held-out ones before tuning), keep or rewrite the samples. A Copilot
+  file's numbered ids (`P3`, `R7`, `W1`) are what the proxy names on its `Used:` line. The reply
+  formats the harness asks for are in `copilot_eval.REPLY_FORMATS` (a Run file edit as whole
+  sections in one JSON object; a Cleaning script in one Python block; notebook cells in Python
+  blocks): file 02 and 03 should teach the same shapes. Run arms C and R held-out as the Answer
+  says.

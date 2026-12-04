@@ -36,3 +36,5 @@ Report says); v1-13 Q49 (always shown); v1-18 (the Article).
 ## Comments
 
 - **From build 38 (the Report shell, `fef9fa3`):** Lineage evidence from the prepare run's own packet shows as plain id text, since only this run's Artifacts are linked.
+
+- **From build 40 (prepare steps, `3fc6145`):** the Report reads `profile:raw-data` (with `-<folder>` per Split folder), `table:cleaning-scripts`, `table:types-form`, `profile:columns`, `table:column-summary`, the transform tables and `table:split-coverage`, `-checks` and `-merges`.

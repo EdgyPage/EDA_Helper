@@ -34,3 +34,13 @@ export).
   guide has no "source checked: no", and the evaluation's held-out pass rate is recorded as the
   first export's baseline.
 - The Definition of done in `CLAUDE.md`.
+
+## Comments
+
+- **From build 49 (Copilot evaluation, `08482ba`):**
+  `tools/export_main.py` should call
+  `copilot_eval.export_problems(<dev tree>, <old main's tree>)` before it commits, refusing on any
+  problem, and `copilot_eval.record_export(<dev root>)` after; it needs old `main`'s tree
+  extracted to compare. Until then `export-check <folder>` and `export-record` run it by hand.
+  The user may also want `.eval-local/` in the top `.gitignore` (the folder ignores itself
+  today), and the map's Decisions line for 49.
