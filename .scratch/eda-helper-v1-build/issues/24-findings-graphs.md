@@ -116,8 +116,9 @@ was wider than the column (boxes narrowed; it scales down, `max-width:100%`).
 **Code review** (2026-12-04, `review-standards` and `review-spec` on Sonnet, fixed point
 `d640efc`, the change uncommitted).
 
-Standards, fixed: the row count and the rows-left-out sentence now use `wording.count_of` and
-23's `_left_out_sentence`; captions list headings with `wording._joined_as_list`; one
+Standards, fixed: the row count and the rows-left-out sentence now use 23's `_rows_text` and
+`_left_out_sentence` (the reviewer pointed at `wording.count_of`, but that is ticket 38's
+uncommitted work, so this commit can't import it: see "For other tickets"); captions list headings with `wording._joined_as_list`; one
 `_as_a_heading` for the two inline capitalisings; the fixture arguments hinted;
 `charts_node` renamed `node_named`, the heatmap's `drawn` matrix `pooled`; the titles no longer
 read as findings ("How far the model misses ... in each Segment, against overall", "Each
@@ -163,6 +164,8 @@ figure ids are `page.figure`'s; "odds ratio of which outcome" is the caller's la
   `page.CAUSAL_GRAPH_CSS`, which this `CSS` holds. Dots are `g.dot-row` holding `line.interval`
   and `circle.dot` (hollow: `dot hollow`), with no `<rect>`: "never bars" can be checked from the
   HTML.
+- **38 (`wording.count_of`):** once it lands, `charts_findings`' counts of Units, cells and
+  weeks (`_units_text` and three f-strings) and 23's `_rows_text` can call it instead.
 - **30 (each Node's effect):** `effects_chart` takes one table with a row per graph, Node and
   exposure: `graph`, `node`, `exposure`, `contrast` (such as "from 8 to 14 staff, its 25th to
   75th percentile"), `estimate`, `low`, `high` (the Target's change across the contrast, in its
