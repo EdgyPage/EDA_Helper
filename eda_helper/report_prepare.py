@@ -1,15 +1,661 @@
-"""prepare's Report, built in the Report's shell from the results of prepare's
-steps and their Artifacts.
+"""prepare's Report, built in the Report's shell (`report.py`) from the results of prepare's
+steps and their Artifacts (v1-18, the Article; v1-15 Q56).
 
-Written by build ticket 44 (prepare's Report); until then a stub.
+Its own sections, between the shell's Summary and its Lineage:
+
+- **The Raw data**: each source as read, with its rows and columns, and each Cleaning script
+  that ran on it (`profile:raw-data` and `table:cleaning-scripts`, each with `-<folder>` per
+  Split folder).
+- **Each column**: one card per column, those needing a Decision first (an open Proposal, then
+  a Proposal that asked for the person's reason): its proposed against its decided type, its
+  missing values by marker, the values that didn't read as its type with their counts, its
+  distinct count, a category's levels drawn from its profile (the 10 with the most rows, then
+  "Other"), a number's skew or a date's span, a link to its Lineage so far, and each Proposal
+  on it, read-only, with its evidence and Decision (`profile:columns`,
+  `table:column-summary`).
+- **The Types form**, whole (`table:types-form`).
+- **The transforms**: each transform's table and Proposal (`table:power-transforms`,
+  `table:date-columns`, `table:combinations`).
+- **The Split**: the sentence on what its Confirmation score means, its Proposal with its
+  parts' sizes and the rows its buffers cost, each part's rows and Units by stratum, its match
+  checks and its merged strata (`table:split-coverage`, `-checks`, `-merges`).
+
+The shell adds the rest: rows dropped at each step and why, every Decision, every sample, run
+times, and each Clean dataset column's Lineage. The Report computes nothing beyond what it
+shows; each graph is drawn from an Artifact of the Data packet, and its caption links that
+file.
+
+Decided in v1 tickets 13, 14, 15, 18 and 26; written by build ticket 44.
 """
 
 from __future__ import annotations
 
-from .records import StepInputs
+import dataclasses
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import page, report
+from .artifacts import packet_path_of
+from .charts_distributions import CSS as CHART_CSS
+from .charts_distributions import MOST_LEVELS, level_counts_chart
+from .clean_dataset import PART_COLUMN
+from .lineage import add_lineage_entry, left_as_it_was_entries, lineage_entry_of
+from .records import ArtifactData, LineageEntry, Proposal, StepInputs, StepResult
+from .run_file import read_run_file
+from .steps_prepare import (
+    CLEANING_SCRIPTS_ID,
+    COLUMN_SUMMARY_ID,
+    COMBINATIONS_ID,
+    DATE_COLUMNS_ID,
+    GOING_AHEAD,
+    LEFT_OUT_COLUMN,
+    POWER_TRANSFORMS_ID,
+    PROFILE_ID,
+    RAW_PROFILE_ID,
+    SPLIT_CHECKS_ID,
+    SPLIT_COVERAGE_ID,
+    SPLIT_MERGES_ID,
+    SPLIT_PROPOSAL_ID,
+    TYPES_FORM_ID,
+)
+from .suite_transforms import transform_row
+from .wording import count_of
+
+TITLE = "prepare's Report"
+# The steps whose Proposals are about one column, shown in its card.
+COLUMN_STEPS = ("type_proposals", "column_proposals")
+# The decided types whose levels a card draws from the column's profile.
+LEVEL_TYPES = ("categorical", "ordinal", "boolean")
+# What the Split's Proposal says after its sentence on the Confirmation score.
+AFTER_THE_SENTENCE = " The Training part holds "
+# The Statistics guide's entries on the Split, and on reading a number column's skew.
+SPLIT_ENTRIES = ("the-split", "standardized-mean-difference", "ks-statistic",
+                 "stratum-weights")
+SKEW_ENTRY = "skew-and-qq-correlation"
+# A table of the Split with more rows than this is shown collapsed.
+LONG_TABLE_ROWS = 30
+# The flag on a card of a column that needed the person's own Decision.
+OPEN_FLAG = "This column waits for your Decision: a Proposal on it is still open."
+WARNED_FLAG = ("This column needed your own Decision: a Proposal on it carried a warning, "
+               "which run.accept_all() doesn't answer.")
+# Each section this module writes, by its anchor and heading.
+RAW_DATA = ("raw-data", "The Raw data")
+COLUMNS = ("columns", "Each column")
+TYPES_FORM = ("types-form", "The Types form")
+TRANSFORMS = ("transforms", "The transforms")
+SPLIT = ("split", "The Split")
+
+# The cards' CSS, after the shell's.
+PREPARE_CSS = """\
+.column-card{margin:14px 0;padding:6px 12px;border:1px solid var(--rule-faint);\
+border-radius:8px}
+.column-card h3{margin:6px 0}
+.card-flag{font-weight:600}
+.confirmation-sentence{font-weight:600}"""
 
 
 def prepare_report(inputs: StepInputs) -> str:
-    """prepare's Report, as the text of its HTML page, from the earlier steps'
-    results in `inputs`; the runner writes it."""
-    raise NotImplementedError("build ticket 44 writes prepare_report")
+    """prepare's Report, as the text of its HTML page, from the earlier steps' results in
+    `inputs`; the runner writes it."""
+    columns = _clean_dataset_columns(inputs)
+    links = report.links_of(inputs, columns)
+    lineage = _run_lineage_of(inputs)
+    sections = [(*RAW_DATA, _raw_data_html(inputs, links)),
+                (*COLUMNS, _columns_html(inputs, links)),
+                (*TYPES_FORM, _types_form_html(links)),
+                (*TRANSFORMS, _transforms_html(inputs, links)),
+                (*SPLIT, _split_html(inputs, links))]
+    return report.report_page(
+        title=TITLE, inputs=inputs, links=links, sections=sections, lineage=lineage,
+        method_entries={}, rows_dropped=_rows_dropped(inputs, links),
+        data_names=_data_names(inputs, links), css=[*CHART_CSS, PREPARE_CSS],
+        opening=_opening_html(inputs, links, columns))
+
+
+# --- What the results hold --------------------------------------------------------------------
+
+
+def _result(inputs: StepInputs, step: str) -> StepResult:
+    """The result of prepare's step `step`."""
+    return inputs.earlier[step]
+
+
+def _artifacts_of(inputs: StepInputs, step: str, artifact_id: str) -> list[ArtifactData]:
+    """The Artifacts of `step` whose id is `artifact_id`, or starts with it and a "-" (one
+    for each Split folder)."""
+    return [artifact for artifact in _result(inputs, step).artifacts
+            if artifact.id == artifact_id or artifact.id.startswith(f"{artifact_id}-")]
+
+
+def _sources_of(inputs: StepInputs) -> list[dict[str, object]]:
+    """Each Raw data source step 1 read, from every Split folder: its file name, its path in
+    the Study, its rows and its columns."""
+    sources = []
+    for artifact in _artifacts_of(inputs, "raw_data_profile", RAW_PROFILE_ID):
+        sources += artifact.data["sources"]
+    return sources
+
+
+def _profiles(links: report.ReportLinks) -> list[dict[str, object]]:
+    """Each column's profile, as step 3 read it: its fields as `column_types.ColumnProfile`
+    names them, as JSON values (the Artifact's data, as its file holds it)."""
+    return links.artifacts[PROFILE_ID].data["profiles"]
+
+
+def _summary_rows(links: report.ReportLinks) -> dict[str, dict[str, object]]:
+    """Each column's row of the column summary, by its name: its decided type, rows, missing
+    rows and distinct count."""
+    summary = links.artifacts[COLUMN_SUMMARY_ID].data
+    return {row["column"]: row for row in summary.to_dict("records")}
+
+
+def _is_dropped(column: str, inputs: StepInputs) -> bool:
+    """Whether a Decision accepted (or changed) dropping `column` from the Clean dataset, as
+    the export reads it."""
+    decision = report.decision_of(f"drop:{column}", inputs)
+    return decision is not None and not decision.stale and decision.answer in GOING_AHEAD
+
+
+def _clean_dataset_columns(inputs: StepInputs) -> list[str]:
+    """The Clean dataset's columns, each given its Lineage on the page: each column read
+    (but one dropped), each new column the export made, and `part`. It reads the profile
+    from the results, since the page's links are made from these columns."""
+    profiles = inputs.earlier["type_proposals"].artifacts
+    (profile,) = [artifact for artifact in profiles if artifact.id == PROFILE_ID]
+    kept = [entry["column"] for entry in profile.data["profiles"]
+            if not _is_dropped(entry["column"], inputs)]
+    made = [record.column for record in _result(inputs, "clean_dataset_export").change_records]
+    return [*kept, *made, PART_COLUMN]
+
+
+def _run_lineage_of(inputs: StepInputs) -> list[LineageEntry]:
+    """The run's Lineage, as the runner writes it into the Clean dataset and the run's
+    `lineage.json` (`run._run_lineage_of`, which this follows; a test holds the two equal):
+    from each step's result in order, an entry for each column made, with the Decision that
+    accepted it; a "left as it was" entry for each column a rejected Proposal would have
+    changed; and the step's own entries."""
+    lineage: list[LineageEntry] = []
+    for step, result in inputs.earlier.items():
+        if step == report.RUN_RECORD:
+            continue
+        for record in result.change_records:
+            decision = report.decision_of(record.proposal_id, inputs)
+            add_lineage_entry(lineage, lineage_entry_of(record, step, decision))
+        for proposal in result.proposals:
+            decision = report.decision_of(proposal.id, inputs)
+            if decision is not None and not decision.stale and decision.answer == "reject":
+                for entry in left_as_it_was_entries(proposal, decision):
+                    add_lineage_entry(lineage, entry)
+        for entry in result.lineage_entries:
+            add_lineage_entry(lineage, entry)
+    return lineage
+
+
+def _clean_dataset_name(inputs: StepInputs) -> str | None:
+    """The name of the Clean dataset this run exported: as the export handed it to the
+    runner, or, where the export was kept from its Checkpoint, the Study's Clean dataset whose
+    copy of the Run file holds this run's inputs and Decisions (the newest version, where
+    several do); None where there is none."""
+    items = _result(inputs, "clean_dataset_export").study_items
+    if len(items) > 0:
+        return items[0].name
+    if inputs.study_folder is None:
+        return None
+    made = [folder for folder in inputs.study_folder.glob("clean-*")
+            if _is_made_by(folder / "run.json", inputs)]
+    if len(made) == 0:
+        return None
+    return max(made, key=_version_of).name
+
+
+def _version_of(folder: Path) -> int:
+    """The version a Clean dataset's folder name ends in: 3 for `clean-orders-3`."""
+    return int(folder.name.rsplit("-", 1)[-1])
+
+
+def _is_made_by(copied_run_file: Path, inputs: StepInputs) -> bool:
+    """Whether the Run file copied into a Clean dataset holds this run's inputs and
+    Decisions."""
+    if not copied_run_file.is_file():
+        return False
+    copied = read_run_file(copied_run_file)
+    return (copied.get("inputs") == inputs.run_file["inputs"]
+            and copied.get("decisions") == inputs.run_file["decisions"])
+
+
+# --- The Summary's opening and the Raw data ---------------------------------------------------
+
+
+def _opening_html(inputs: StepInputs, links: report.ReportLinks, columns: list[str]) -> str:
+    """What the run read and made, in a sentence, and that prepare makes no claim."""
+    sources = _sources_of(inputs)
+    rows = sum(source["rows"] for source in sources)
+    read_columns = len(_profiles(links))
+    name = _clean_dataset_name(inputs)
+    made = "a Clean dataset"
+    if name is not None:
+        made = f"the Clean dataset {name}"
+    return (f"<p>This prepare run read {rows:,} rows from "
+            f"{count_of(len(sources), 'Raw data source')}, with "
+            f"{count_of(read_columns, 'column')} once any Cleaning script had run, and "
+            f"exported {page.escaped_text(made)}: every row, in "
+            f"{count_of(len(columns), 'column')}, among them {PART_COLUMN}, which names each "
+            "row's part of the Split. Prepare "
+            "proposes and you decide: it makes no claim about what the data show.</p>"
+            "<p>The Clean dataset's columns, each linking its Lineage, the steps that made it "
+            f"from its Raw data columns: "
+            f"{', '.join(report.predictor_link(column) for column in columns)}.</p>")
+
+
+def _raw_data_html(inputs: StepInputs, links: report.ReportLinks) -> str:
+    """Each Raw data source as read, by Split folder where there are some, and each Cleaning
+    script run on it."""
+    shown = []
+    for artifact in _artifacts_of(inputs, "raw_data_profile", RAW_PROFILE_ID):
+        read = artifact.data
+        table = pd.DataFrame(
+            [{"source": source["source"], "path in the Study": source["path"],
+              "rows": source["rows"], "columns": len(source["columns"])}
+             for source in read["sources"]])
+        where = ""
+        if read["batch"] is not None:
+            where = f" from the Split folder {page.escaped_text(str(read['batch']))}"
+        shown.append(f'<div class="numbers"><p>Each source was read{where} with every '
+                     f'value as a string (<span class="n">n = {artifact.n:,}</span> rows). '
+                     "Evidence: "
+                     f"{report.citation_chips([artifact.id], links)}</p>"
+                     f'<div class="table-scroll">{page.data_table(table)}</div></div>')
+    scripts = _artifacts_of(inputs, "cleaning_scripts", CLEANING_SCRIPTS_ID)
+    if not scripts:
+        shown.append("<p>No Cleaning script ran on this Raw data.</p>")
+    for artifact in scripts:
+        shown.append(report.artifact_table_html(artifact))
+    return "\n".join(shown)
+
+
+# --- Each column's card -----------------------------------------------------------------------
+
+
+def _columns_html(inputs: StepInputs, links: report.ReportLinks) -> str:
+    """One card per column, those needing a Decision first: a Proposal still open, then a
+    Proposal with a warning or a refusal, which `run.accept_all()` doesn't answer; the rest
+    in the data's order."""
+    open_cards = []
+    warned_cards = []
+    decided_cards = []
+    for position, profile in enumerate(_profiles(links)):
+        proposals = _column_proposals(inputs, str(profile["column"]))
+        if _has_open_proposal(proposals, inputs):
+            open_cards.append(_card_html(inputs, links, profile, proposals, position,
+                                         OPEN_FLAG))
+        elif _has_warning(proposals):
+            warned_cards.append(_card_html(inputs, links, profile, proposals, position,
+                                           WARNED_FLAG))
+        else:
+            decided_cards.append(_card_html(inputs, links, profile, proposals, position, ""))
+    opening = ("<p>One card per column, as read. Cards of columns that needed your own "
+               "Decision come first: a Proposal still open, then one with a warning, which "
+               "<code>run.accept_all()</code> doesn't answer. Each card shows the type "
+               "proposed and the type decided; the rows missing and why; the values that "
+               "didn't read as the type; its distinct values and the first of them; a "
+               "category's rows at each level, a number's skew or a date's first and last "
+               "day; and each Proposal on the column, with its evidence and Decision.</p>")
+    return "\n".join([opening, *open_cards, *warned_cards, *decided_cards])
+
+
+def _column_proposals(inputs: StepInputs, column: str) -> list[Proposal]:
+    """The Proposals on `column` alone: its type, missing markers, drop, "was missing" column
+    and role."""
+    proposals = []
+    for step in COLUMN_STEPS:
+        proposals += [proposal for proposal in _result(inputs, step).proposals
+                      if proposal.columns == [column]]
+    return proposals
+
+
+def _has_open_proposal(proposals: list[Proposal], inputs: StepInputs) -> bool:
+    """Whether any of `proposals` waits for a Decision: it has none, or a stale one."""
+    for proposal in proposals:
+        decision = report.decision_of(proposal.id, inputs)
+        if decision is None or decision.stale:
+            return True
+    return False
+
+
+def _has_warning(proposals: list[Proposal]) -> bool:
+    """Whether any of `proposals` warns or refuses, so the person answered it themselves."""
+    return any(len(proposal.warn) > 0 or len(proposal.refuse) > 0 for proposal in proposals)
+
+
+def _card_html(inputs: StepInputs, links: report.ReportLinks, profile: dict[str, object],
+               proposals: list[Proposal], position: int, flag: str) -> str:
+    """One column's card, under `flag` where it needed a Decision."""
+    column = str(profile["column"])
+    flagged = ""
+    if flag:
+        flagged = f'<p class="card-flag">{flag}</p>'
+    shown_proposals = "".join(
+        report.proposal_html(proposal, report.decision_of(proposal.id, inputs), links)
+        for proposal in proposals)
+    return (f'<div class="column-card" id="column-{position}">'
+            f'<h3 class="card-heading"><code>{page.escaped_text(column)}</code></h3>{flagged}'
+            f"{_types_line(inputs, links, profile)}{_counts_html(profile, links)}"
+            f"{_failures_html(profile)}{_distribution_html(inputs, links, profile, position)}"
+            f"{shown_proposals}</div><!-- end of card -->")
+
+
+def _types_line(inputs: StepInputs, links: report.ReportLinks,
+                profile: dict[str, object]) -> str:
+    """The type proposed and the type decided (with the value its Decision changed it to),
+    a link to the currency entry where the type removes characters, and the column's
+    Lineage (or that it was dropped)."""
+    column = str(profile["column"])
+    decided = page.escaped_text(str(_summary_rows(links)[column]["decided_type"]))
+    decision = report.decision_of(f"type:{column}", inputs)
+    if decision is not None and not decision.stale and decision.answer == "change":
+        decided += (", as its Decision changed it to "
+                    f"{page.escaped_text(json.dumps(decision.new_value, ensure_ascii=False))}")
+    guide = ""
+    if "strip" in profile["change"]:
+        link = report.guide_link("currency-and-percentages", links)
+        guide = (' <span class="method">It reads as numbers once characters such as "$" are '
+                 f"removed: see {link}</span>.")
+    where = f"How it was made: its Lineage, {report.predictor_link(column)}."
+    if _is_dropped(column, inputs):
+        where = (f"Dropped: it isn't in the Clean dataset, since drop:"
+                 f"{page.escaped_text(column)} was accepted.")
+    return (f"<p>Proposed type: {page.escaped_text(str(profile['proposed_type']))}. Decided "
+            f"type: {decided}.{guide} {where}</p>")
+
+
+def _counts_html(profile: dict[str, object], links: report.ReportLinks) -> str:
+    """The column's rows: those NULL or empty, those read as missing through each marker,
+    those present that didn't read as its type, how many are missing in all and how many
+    read; and its distinct values, counted up to the profile's cap."""
+    parts = [f"{profile['missing']:,} NULL or empty"]
+    missing = int(profile["missing"])
+    for marker, count in profile["missing_markers"].items():
+        parts.append(f'{count:,} read as missing through the marker '
+                     f'"{page.escaped_text(marker)}"')
+        missing += int(count)
+    if profile["failed"] > 0:
+        parts.append(f"{profile['failed']:,} present that didn't read as "
+                     f"{page.escaped_text(str(profile['proposed_type']))}, so made missing")
+        missing += int(profile["failed"])
+    distinct = count_of(int(profile["distinct"]), "distinct value")
+    if not profile["distinct_is_exact"]:
+        distinct = (f"{int(profile['distinct']):,} or more distinct values (counted up to "
+                    f"{int(profile['distinct']):,})")
+    read = f"{'; '.join(parts)}. So {missing:,} are missing in all, and {profile['parsed']:,}"
+    if missing == 0:
+        read = f"none is missing, and all {profile['parsed']:,}"
+    return (f'<p class="numbers">Of its rows (<span class="n">n = {profile["rows"]:,}</span>): '
+            f"{read} read as its type. It has {distinct}. Evidence: "
+            f"{report.citation_chips([PROFILE_ID, COLUMN_SUMMARY_ID], links)}</p>")
+
+
+def _failures_html(profile: dict[str, object]) -> str:
+    """The values present that didn't read as the proposed type, with their counts: every
+    one, or the ten most common; nothing where every value read."""
+    failed = int(profile["failed"])
+    if failed == 0:
+        return ""
+    examples = ", ".join(f'"{page.escaped_text(value)}" ({count:,})'
+                         for value, count in profile["failures"].items())
+    which = "They are, with their counts:"
+    if sum(profile["failures"].values()) < failed:
+        which = "The most common, with their counts:"
+    return (f"<p>{count_of(failed, 'value')} didn't read as "
+            f"{page.escaped_text(str(profile['proposed_type']))} and became missing values. "
+            f"{which} {examples}.</p>")
+
+
+# --- A column's distribution ------------------------------------------------------------------
+
+
+def _distribution_html(inputs: StepInputs, links: report.ReportLinks,
+                       profile: dict[str, object], position: int) -> str:
+    """What the column's values look like, from what the Data packet holds of them: its
+    first different values as read; a category's rows at each level, drawn from its
+    profile; a number's skew; a date's first and last day. A number's or a date's whole
+    distribution isn't drawn: no Artifact of prepare holds it yet."""
+    column = str(profile["column"])
+    decided = str(_summary_rows(links)[column]["decided_type"])
+    examples = "; ".join(str(value) for value in profile["examples"])
+    shown = (f"<p>The first different values it holds, as read: "
+             f"{page.escaped_text(examples)}.</p>")
+    if decided in LEVEL_TYPES and profile["values"] > 0:
+        return shown + _levels_figure(inputs, links, profile, decided, position)
+    measured = _row_for_column(links, POWER_TRANSFORMS_ID, "predictor", column)
+    if measured is not None:
+        shown += (f'<p class="numbers">Its skew is {measured["skew"]:.2f}, and the '
+                  "correlation of its normal Q–Q plot is "
+                  f'{measured["qq_correlation"]:.3f}, where 1 is a straight line '
+                  f'(<span class="n">n = {int(measured["rows"]):,}</span>; '
+                  f'<span class="method">{report.guide_link(SKEW_ENTRY, links)}</span>). '
+                  f'{page.escaped_text(str(measured["reason"]))} Evidence: '
+                  f"{report.citation_chips([POWER_TRANSFORMS_ID], links)}</p>")
+    dated = _row_for_column(links, DATE_COLUMNS_ID, "column", column)
+    if dated is not None:
+        shown += (f'<p class="numbers">Its dates run from '
+                  f'{page.escaped_text(str(dated["first_date"]))} to '
+                  f'{page.escaped_text(str(dated["last_date"]))} (<span class="n">n = '
+                  f'{int(dated["rows_present"]):,}</span> rows with a date). Evidence: '
+                  f"{report.citation_chips([DATE_COLUMNS_ID], links)}</p>")
+    return shown
+
+
+def _row_for_column(links: report.ReportLinks, artifact_id: str, key: str,
+                    column: str) -> dict[str, object] | None:
+    """The row of the table Artifact `artifact_id` whose `key` is `column`; None where the
+    run made no such table or it has no such row."""
+    if artifact_id not in links.artifacts:
+        return None
+    for row in links.artifacts[artifact_id].data.to_dict("records"):
+        if row[key] == column:
+            return row
+    return None
+
+
+def _levels_figure(inputs: StepInputs, links: report.ReportLinks, profile: dict[str, object],
+                   decided: str, position: int) -> str:
+    """A category's rows at each level, as ticket 23's level counts draw them, from the
+    counts its profile keeps. Where the profile counts every level, the chart draws them all
+    (its 10 with the most rows, then the rest as Other); where it keeps only its levels with
+    the most rows, the 10 with the most rows are drawn and every other value present is one
+    Other bar, its rows the values present less those counted. The graph's data is the
+    profile, so its caption links that file."""
+    column = str(profile["column"])
+    levels, rows, method = _levels_and_rows(inputs, profile, decided)
+    no_value = int(profile["rows"]) - int(profile["values"])
+    codes = np.concatenate([np.repeat(np.arange(len(levels), dtype=np.int32), rows),
+                            np.full(no_value, -1, dtype=np.int32)])
+    chart = level_counts_chart(codes, levels, column, f"graph:levels-{position}",
+                               ordered=method != "")
+    caption = (f"{chart.artifact.caption} Each level is a value as read, after any Cleaning "
+               f"script. Counts from {PROFILE_ID}, the file linked here.")
+    if method == "":
+        method = chart.method
+    artifact = dataclasses.replace(chart.artifact, caption=caption)
+    profile_files = packet_path_of(links.artifacts[PROFILE_ID], report.PACKET_FOLDER)
+    return page.figure(artifact, method, profile_files, chart.data_table)
+
+
+def _levels_and_rows(inputs: StepInputs, profile: dict[str, object], decided: str
+                     ) -> tuple[list[str], list[int], str]:
+    """The levels to draw, their rows, and the method where it isn't the chart's own (empty
+    where it is). An ordinal's levels keep their decided order. A column with more levels
+    than its profile counts one by one gets its MOST_LEVELS levels with the most rows, then
+    one "Other" level holding every other value present, in that order."""
+    counts = profile["top_levels"]
+    order = _order_of(inputs, profile, decided)
+    levels = [level for level in order if level in counts]
+    levels += [level for level in counts if level not in levels]
+    rows = [int(counts[level]) for level in levels]
+    rows_left = int(profile["values"]) - sum(rows)
+    if rows_left == 0:
+        method = ""
+        if len(order) > 0:
+            method = "Every level, in the levels' own order"
+        return levels, rows, method
+    levels_left = int(profile["distinct"]) - MOST_LEVELS
+    other = f"Other ({count_of(levels_left, 'level')})"
+    if not profile["distinct_is_exact"]:
+        other = f"Other ({levels_left:,} or more levels)"
+    kept_rows = rows[:MOST_LEVELS]
+    return ([*levels[:MOST_LEVELS], other],
+            [*kept_rows, int(profile["values"]) - sum(kept_rows)],
+            f"The {MOST_LEVELS} levels with the most rows, most rows first, then every other "
+            "value present as Other: its rows are the values present less those of the "
+            f"levels the profile counts one by one")
+
+
+def _order_of(inputs: StepInputs, profile: dict[str, object], decided: str) -> list[str]:
+    """An ordinal's levels in their decided order: the order its type Decision gave, or else
+    the one proposed; empty for any other type."""
+    if decided != "ordinal":
+        return []
+    order = list(profile["change"].get("order", []))
+    decision = report.decision_of(f"type:{profile['column']}", inputs)
+    if decision is not None and not decision.stale and decision.answer == "change":
+        if isinstance(decision.new_value, list):
+            order = list(decision.new_value)
+        elif isinstance(decision.new_value, dict):
+            order = list(decision.new_value.get("order", order))
+    return [str(level) for level in order]
+
+
+# --- The Types form, the transforms and the Split ---------------------------------------------
+
+
+def _types_form_html(links: report.ReportLinks) -> str:
+    """The Types form, whole: one row per column, made to be pasted into Copilot in place of
+    data rows."""
+    return ("<p>The Types form describes each column in one row: its proposed type, how much "
+            "of it read as that type, its missing markers, its distinct values and up to five "
+            "of its values. It holds no whole row of the data, so you can paste it into "
+            "Copilot to describe the data without pasting the data.</p>"
+            + report.artifact_table_html(links.artifacts[TYPES_FORM_ID]))
+
+
+def _transforms_html(inputs: StepInputs, links: report.ReportLinks) -> str:
+    """Each transform's table and each transform Proposal, with the Statistics guide's entry
+    for each kind of transform proposed."""
+    proposals = _result(inputs, "transform_proposals").proposals
+    if not proposals:
+        return ("<p>No transform was proposed: no number column was skewed, and no date or "
+                "combination was offered.</p>")
+    entries = [SKEW_ENTRY]
+    for proposal in proposals:
+        entries.append(transform_row(str(proposal.change["transform"])).guide_entry)
+    guide = ", ".join(report.guide_link(entry, links) for entry in dict.fromkeys(entries))
+    shown = ["<p>Each transform makes a new column and keeps the column it was made from. It "
+             "reads only the columns it is made from, never a Target. "
+             f'<span class="method">The Statistics guide explains each: {guide}</span>.</p>']
+    for artifact_id in (POWER_TRANSFORMS_ID, DATE_COLUMNS_ID, COMBINATIONS_ID):
+        if artifact_id in links.artifacts:
+            shown.append(report.artifact_table_html(links.artifacts[artifact_id]))
+    for proposal in proposals:
+        shown.append(report.proposal_html(
+            proposal, report.decision_of(proposal.id, inputs), links))
+    return "\n".join(shown)
+
+
+def _split_html(inputs: StepInputs, links: report.ReportLinks) -> str:
+    """The Split: what its Confirmation score will mean, its Proposal (each part's rows, the
+    rows its buffers and held-out Units cost, and its Decision), each part's rows and Units
+    by stratum, how alike the parts are, and the strata merged."""
+    (proposal,) = [proposal for proposal in _result(inputs, "split_proposal").proposals
+                   if proposal.id == SPLIT_PROPOSAL_ID]
+    guide = ", ".join(report.guide_link(entry, links) for entry in SPLIT_ENTRIES)
+    shown = ["<p>What a score on the Confirmation part will mean, once an Analysis run fits "
+             "models:</p>"
+             f'<p class="confirmation-sentence">'
+             f"{page.escaped_text(_confirmation_sentence_of(proposal))}</p>",
+             "<p>The Split divides the Clean dataset into the Training part models are fitted "
+             "on, the Validation part they are judged on, and the Confirmation part, opened "
+             "once at the end of an Analysis run to check what the other two found. It is "
+             "drawn once, before any Target is read, so every Analysis run reads the same "
+             f"parts. Rows marked in {LEFT_OUT_COLUMN} keep their part, but no model is fitted "
+             "or scored on them: a buffer row sits right beside a held-out span, so a model "
+             "isn't scored on days next to the ones it learned from, and a held-out Unit's "
+             "rows are kept out of the parts its Unit isn't in. "
+             f'<span class="method">The Statistics guide explains it: {guide}</span>.</p>',
+             report.proposal_html(proposal, report.decision_of(proposal.id, inputs), links)]
+    for artifact_id in (SPLIT_COVERAGE_ID, SPLIT_CHECKS_ID, SPLIT_MERGES_ID):
+        shown.append(_split_table_html(links, artifact_id))
+    return "\n".join(shown)
+
+
+def _split_table_html(links: report.ReportLinks, artifact_id: str) -> str:
+    """One of the Split's tables: cited where it is empty, collapsed where it is long (never
+    cut, v1-13 Q49), else shown."""
+    artifact = links.artifacts[artifact_id]
+    table_rows = len(artifact.data)
+    if table_rows == 0 and artifact_id == SPLIT_MERGES_ID:
+        return ("<p>No stratum was merged into the Split's \"other\" stratum, which is apart "
+                "from any \"other\" level a top_levels Proposal makes for models. Evidence: "
+                f"{report.citation_chips([artifact_id], links)}</p>")
+    if table_rows == 0:
+        return (f"<p>{page.escaped_text(artifact.title)}: none. Evidence: "
+                f"{report.citation_chips([artifact_id], links)}</p>")
+    if table_rows > LONG_TABLE_ROWS:
+        return page.collapsed(f"{artifact.title}: {count_of(table_rows, 'table row')}, open "
+                              "to read", report.artifact_table_html(artifact))
+    return report.artifact_table_html(artifact)
+
+
+def _confirmation_sentence_of(proposal: Proposal) -> str:
+    """The sentence on what the Confirmation score means, with which the Split's Proposal
+    opens its evidence (`steps_prepare._split_evidence`); a ValueError where its evidence no
+    longer reads so, since the page would show the wrong text."""
+    if AFTER_THE_SENTENCE not in proposal.evidence:
+        raise ValueError("The Split's Proposal no longer says its parts' rows after its "
+                         "sentence on the Confirmation score, so the Report can't find that "
+                         "sentence: change AFTER_THE_SENTENCE with it.")
+    return proposal.evidence.split(AFTER_THE_SENTENCE, 1)[0]
+
+
+# --- Rows dropped, and the data's names -------------------------------------------------------
+
+
+def _rows_dropped(inputs: StepInputs, links: report.ReportLinks
+                  ) -> list[tuple[str, int, int, str]]:
+    """Each step of prepare that reads every row, and why it drops none; each Cleaning
+    script's drop is the shell's."""
+    read = sum(source["rows"] for source in _sources_of(inputs))
+    exported = links.artifacts[COLUMN_SUMMARY_ID].n
+    titles = links.step_titles
+    return [(titles.get("raw_data_profile", "raw data profile"), read, read,
+             "every row of every source is read as strings; none is dropped as it is read"),
+            (titles.get("clean_dataset_export", "clean dataset export"), exported, exported,
+             "prepare drops no row: a value that doesn't read as its column's type is made "
+             "missing, never dropped, and the rows the Split leaves out of fitting and scoring "
+             f"keep their part, marked in {LEFT_OUT_COLUMN}")]
+
+
+def _data_names(inputs: StepInputs, links: report.ReportLinks) -> list[str]:
+    """The names from the person's data and Run file the page shows beyond its columns, for
+    the honesty checks: each level, missing marker, value that didn't read and example of a
+    column's profile, each source and Split folder, each stratum, the Clean dataset's name,
+    and each Decision's reason, the person's own words. An empty one is left out, as it
+    names nothing."""
+    names = []
+    for profile in _profiles(links):
+        names += [*profile["top_levels"], *profile["missing_markers"], *profile["failures"],
+                  *profile["examples"]]
+    for artifact in _artifacts_of(inputs, "raw_data_profile", RAW_PROFILE_ID):
+        names.append(str(artifact.data["batch"]))
+    for source in _sources_of(inputs):
+        names += [source["source"], source["path"]]
+    for artifact_id in (SPLIT_COVERAGE_ID, SPLIT_MERGES_ID):
+        names += [str(stratum) for stratum in links.artifacts[artifact_id].data["stratum"]]
+    clean_name = _clean_dataset_name(inputs)
+    if clean_name is not None:
+        names.append(clean_name)
+    for decision in inputs.run_file["decisions"].values():
+        names.append(str(decision["reason"]))
+    return [name for name in dict.fromkeys(names) if name]
