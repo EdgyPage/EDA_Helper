@@ -56,3 +56,8 @@ such a page supports. Then mark it checked. This replaces "listed for the user" 
 
 - **From build 26 (the test grid, `6f7b1d7`):**
   19 entries start at "Source checked: no".
+
+- **From build 30 (Node effects, `d59d315`):**
+  check the E-value and robustness-value formulas against their
+  sources, then set `SENSITIVITY_FORMULAS_CHECKED = True` and "Source checked" in the three
+  entries.

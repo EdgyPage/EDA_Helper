@@ -150,3 +150,6 @@ Report's words for them belong to tickets 27, 35 and 45.
 - No recurring-task row is needed: `_chunks_of` and `_merged_triangle` are used only in this
   file.
 
+- **From build 30 (Node effects, `d59d315`):**
+  expose a public `covariance` (and the cluster count) on `StreamedFit`,
+  so `effects_models.py` can drop its imports of the private helpers.

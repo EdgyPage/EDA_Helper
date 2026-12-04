@@ -150,3 +150,8 @@ Spec axis, beyond the ticket, kept:
 - `exposures`, the extra refusals, `reaches_target`, `notes` and `why_not_testable`: see
   Readings, and tickets 15 and 30 use them;
 - the strict file-shape reader, with a plain refusal for each kind of problem.
+
+- **From build 30 (Node effects, `d59d315`):**
+  the same-Node note says "could hide part of the how pick hours affects
+  the Target" (a word missing), and its gloss "(put in the effect model beside …)" follows
+  "not held fixed", so it reads as the opposite. Both surface in effects' sentences.

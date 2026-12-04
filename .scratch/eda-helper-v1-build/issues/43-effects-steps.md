@@ -49,3 +49,8 @@ v1-19 Q60 (the run's record keeps a copy of the graph it read); v1-25 Q78.
 - **From build 21 (wording, `6eb6189`):** `graph_data.py` writes its own "not supported by the data" and "not contradicted" sentences; use `wording`'s fixed sentences instead. `graph.py`'s refusals use "cause" and "the effect of" outside the conditional; keep them out of a Report's checked text or reword them.
 
 - **From build 31 (the Run plan, `af03a56`):** call `run_plan_result(inputs, "effects")` as the first step, and list each Node's Clean dataset in `inputs.clean_datasets`, or the plan stays shape-only.
+
+- **From build 30 (Node effects, `d59d315`):**
+  name the Unit table's columns as the graph's are; pass `day_columns`,
+  `dropped_out_share` (the share of Units not reaching the end) and `segments` (boolean masks,
+  one per Unit row); build the ledger's entries from `NodeEffect`.

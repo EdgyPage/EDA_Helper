@@ -331,8 +331,14 @@ by the user unless it says so.
   the export step makes columns, so 37's re-run note is moot.
 - **The Copilot evaluation** (build 49): `tools/copilot_eval.py` with arms C, R and A0; one Haiku
   proxy trial scored 0 of 4 on A0, the expected baseline with no Copilot file loaded.
-- **A second cleanup sweep is due** after 41: fold `_listed` (five files) and `_is_number` into
+- **A second cleanup sweep is due** after 41: build 30's hand-ons to 10, 14 and 25; fold `_listed` (five files) and `_is_number` into
   one function; one `lineage_json_of`; one public "column folder written" check; public
   identifier-name patterns in `column_types` (builds 27, 39, 40).
+- **Node effects' readings** (build 30, `d59d315`): a category exposure is refused rather than
+  split into one estimate per level; standard errors cluster by day when a held-fixed Node has
+  no Unit key. Keep both? The E-value and robustness-value formulas wait on ticket 53's check
+  (`SENSITIVITY_FORMULAS_CHECKED`). Its hand-ons to finished tickets 10, 14 and 25 (a public
+  covariance on `StreamedFit`, a typo and a reversed gloss in `graph.py`'s note, two guide
+  overclaims, a guide rebuild) go in the second cleanup sweep.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

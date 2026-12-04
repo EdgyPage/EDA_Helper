@@ -165,3 +165,10 @@ and facts line show as intended.
 
 - **From build 26 (the test grid, `6f7b1d7`):**
   19 new entries; rebuild `guide.html`.
+
+- **From build 30 (Node effects, `d59d315`):**
+  guide.html is not rebuilt, since rebuilding would take in other
+  tickets' unfinished entries; rebuild it with the three new entries. `adjustment-sets.md`
+  states the O-set's narrowest interval without its conditions, and
+  `if-the-drawn-graph-is-right.md` says an E-value of 1 means anything unmeasured could explain
+  the estimate.
