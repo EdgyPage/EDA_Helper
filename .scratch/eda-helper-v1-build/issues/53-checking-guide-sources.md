@@ -45,3 +45,6 @@ such a page supports. Then mark it checked. This replaces "listed for the user" 
 ## Comments
 
 - **From build 36 (Leads, `636ab67`):** `docs/guide/leads.md` should now run as `leads.leads_of` (Kind: Method, not Idea) and state the rules: measurably worse = adjusted p-value under 0.05 and a gap above 0 (not the interval its "Read the gap's interval" implies); the column check (boosted trees out of fold by Unit, half the gap after the Segment's median miss); the two data checks and the 5-point margin (not "a run of missing values"); it counts "four checks" where the sentence names three; "clusters of Units" should be "rows". Rebuild `guide.html` after.
+
+- **From build 27 (always-run models, `fbe8a6a`):**
+  12 new entries start at "Source checked: no".

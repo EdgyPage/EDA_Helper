@@ -57,3 +57,18 @@ fail is a finding").
 - **From build 36 (Leads, `636ab67`):** call `leads.leads_of` after `best_models_of`, with every model's Validation tables over one Segment list, the best-overall model's predictions, the Validation rows' table and Predictors, and the Clean dataset's years of history. With 3+ years, re-form the candidate Segments on the Confirmation part and pass every model's `segment_table_of` there as `later_tables` (the same opening that scores the found Segments). Write each Lead with `lead_sentence_of` and show `data_problems` beside it.
 
 - **From build 36, for the lead's R5 routing:** "A 90th-percentile miss" is written twice (`segments._p90_miss_of`, `leads._p90_miss_of`). This ticket, which calls both, makes it one function and adds its recurring-task row to `docs/agents/standards.md` (that row and the two modules' one-line call sites join this ticket's Files).
+
+- **From build 27 (always-run models, `fbe8a6a`):**
+  - Call `model_rows_of(columns, target, type, {"full": [...], "pruned": [...]}, unit_key=...,
+    seed=...)`, then `fitted_models_of`. Write `fits.warnings` and `pooling_lineage_of(rows,
+    <artifact id of rows.pooled>)`.
+  - `validation_scores_of` gives `predictions` and `positions` for `segments.segment_table_of`.
+  - Leave `quantile_p90` out of `best_models_of`'s tables.
+  - For a Target of several classes, `best_models_of` (28) handles number and yes/no only:
+    choose from each class's one-against-the-rest table, or extend it.
+  - Pass the chosen names to `confirmation_scores_of` once. State
+    `rows.confirmation_openings`, each `fit.sample` (the `Sample` for `StepResult.samples`) and
+    `complete_rows_sentence`.
+  - Show `tree` and `split_pairs` as combination candidates.
+
+- **From build 27, R5 (routed by the lead):** "A statistic with its Unit-resampled interval, the estimate alone with one Unit" is written in `suite_models._with_interval` and inline in `segments.error_measures_of`. Make it one function (in `intervals.py`, which joins this ticket's Files for it) with its row, beside the 90th-percentile miss above.

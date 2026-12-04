@@ -271,5 +271,10 @@ by the user unless it says so.
   so every Lead in two years is partial. Confirm each.
 - **The glossary's Unit "such as an order"** (build 36): Segments and Leads treat a Unit as
   holding many rows (a customer, a site). Widen the example?
+- **Always-run models' readings** (build 27, `fbe8a6a`): rare levels pooled below 100 Training
+  rows, with a 50-level cap; the baseline for a class Target gives each class's share as a
+  constant chance rather than naming the most common class; the tree-pair rule takes a column
+  and the one split directly below it only. Ten models; a million-row number Target fits in a
+  45 MB peak. Confirm. Twelve more guide entries are "Source checked: no".
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

@@ -36,3 +36,7 @@ modest size); v1-29 Q117; the v1 map's standing preferences (memory first; check
 ## Comments
 
 - **From build 28 (Segments, `b70409c`):** five measures × 2,000 Unit resamples take about 4 s per 20,000 Validation rows per model, linear in rows, so the Segments step grows with models × partitions. `intervals.unit_resampled_interval` taking several statistics per resample would cut it about fivefold: measure it here.
+
+- **From build 27 (always-run models, `fbe8a6a`):**
+  about 7 s and 45 MB to fit a million-row number Target's six models. Validation
+  scoring is ticket 28's cost: about 4 s per 20,000 rows per model.

@@ -43,3 +43,11 @@ split; smearing).
   proposed tier.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The guide entries and Proposal
   wording are what a user sees: the beginner reader reads them.
+
+## Comments
+
+- **From build 27 (always-run models, `fbe8a6a`):**
+  add rows to `MODELS` in the same shape (`fit`, `predict`, `alternative`). Ticket 20's
+  `residual_box_cox_lambda` and `smeared_means` read `fit.estimator` (a `StreamedFit`). The
+  entries `ols-hc3` and `poisson-regression` point to the Gamma, log-OLS and negative binomial
+  entries 35 writes.
