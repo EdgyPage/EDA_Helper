@@ -261,10 +261,12 @@ def not_contradicted_sentence(graph: str, checks: int) -> str:
         raise ValueError(f"{graph} leaves no pair of Nodes unjoined, so the data have nothing "
                          "to check it against; it can't be called not contradicted.")
     pairs = "pairs"
+    for_each = "for none of them do the data show"
     if checks == 1:
         pairs = "pair"
+        for_each = "for that pair the data don't show"
     return (f"Not contradicted by the data: {graph}. It leaves {checks:,} {pairs} of Nodes "
-            f"unjoined, and for none of them do the data show a link as strong as the check's "
+            f"unjoined, and {for_each} a link as strong as the check's "
             f"threshold, holding fixed the Nodes drawn as pointing into either one. A check "
             f"like this can find a graph wrong but can't show it right.")
 

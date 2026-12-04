@@ -755,7 +755,7 @@ def calendar_node_proposals(graph: CausalGraph) -> list[Proposal]:
     evidence = (f"{_quoted(keyless)} {_agreeing_word(keyless, 'has', 'have')} no Unit key, so "
                 f"each Unit takes {_agreeing_word(keyless, 'its', 'their')} value for the day "
                 "the Unit went through. Trend, time of year and weekday can move that value "
-                "and the Target together; without a Calendar Node, the effects run would count "
+                "and the Target together; without a Calendar Node, the effects run could count "
                 f"that shared movement as {_quoted(keyless)} "
                 "affecting the Target. Draw a Calendar "
                 f"Node with edges to {_quoted(effects)} in the graph's next version to "

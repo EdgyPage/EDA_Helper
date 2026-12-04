@@ -363,8 +363,8 @@ def proposal_html(proposal: Proposal, decision: Decision | None, links: ReportLi
     for sentence in proposal.warn:
         checks += f"<p><b>Warning:</b> {page.escaped_text(sentence)}</p>"
     return (f'<div class="{classes}" id="{proposal_anchor_of(proposal.id)}">'
-            f"<p><b>Proposal</b> <code>{page.escaped_text(proposal.id)}</code>, for "
-            f"{_columns_html(proposal.columns, links)} (change: "
+            f"<p><b>Proposal</b> <code>{page.escaped_text(proposal.id)}</code>"
+            f"{_for_columns_html(proposal.columns, links)} (change: "
             f"{page.escaped_text(_change_text(proposal.change))}).</p>"
             f"<p>{page.escaped_text(proposal.evidence)} Evidence: "
             f"{citation_chips(proposal.artifact_ids, links)}</p>{checks}"
@@ -375,6 +375,14 @@ def proposal_anchor_of(proposal_id: str) -> str:
     """The anchor of the Proposal `proposal_id` where it shows, such as
     "proposal-type_3a_site"."""
     return f"proposal-{_anchor_text(proposal_id)}"
+
+
+def _for_columns_html(columns: list[str], links: ReportLinks) -> str:
+    """", for" and the columns a Proposal changes, linked; nothing where it names none, such
+    as a Causal graph's Proposal."""
+    if not columns:
+        return ""
+    return f", for {_columns_html(columns, links)}"
 
 
 def _change_text(change: dict[str, object]) -> str:
@@ -641,8 +649,8 @@ def _open_proposals_notice(inputs: StepInputs) -> str:
         return ""
     named = ", ".join(f'<a href="#{proposal_anchor_of(proposal_id)}">'
                       f"{page.escaped_text(proposal_id)}</a>" for proposal_id in open_ids)
-    return (f'<p class="notice">{count_of(len(open_ids), "Proposal")} still open, waiting '
-            f"for its Decision: {named}.</p>")
+    return (f'<p class="notice">{count_of(len(open_ids), "Proposal")} still open, each '
+            f"waiting for a Decision: {named}.</p>")
 
 
 def _reopened_notice(links: ReportLinks) -> str:

@@ -53,7 +53,7 @@ import numpy as np
 import pandas as pd
 
 from . import graph_data, study
-from .artifacts import id_name_of as _id_name_of  # one id-name rule; report_effects reads it
+from .artifacts import id_name_of
 from .cache import DATE_TYPES, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .effects_models import (
@@ -438,12 +438,12 @@ def confirmation(inputs: StepInputs) -> StepResult:
 def _node_effects_id_of(target: str) -> str:
     """The id of `node_effects`' Artifact for `target`, such as
     "table:node-effects-delivery_days"."""
-    return f"{NODE_EFFECTS_ID}-{_id_name_of(target)}"
+    return f"{NODE_EFFECTS_ID}-{id_name_of(target)}"
 
 
 def _confirmation_id_of(target: str) -> str:
     """The id of `confirmation`'s Artifact for `target`."""
-    return f"{CONFIRMATION_ID}-{_id_name_of(target)}"
+    return f"{CONFIRMATION_ID}-{id_name_of(target)}"
 
 
 def _graph_check_id_of(version: str) -> str:

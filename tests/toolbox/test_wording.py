@@ -264,8 +264,8 @@ def test_a_passing_graph_is_not_contradicted_never_confirmed() -> None:
         "and for none of them do the data show a link as strong as the check's threshold, "
         "holding fixed the Nodes drawn as pointing into either one. A check like this can "
         "find a graph wrong but can't show it right.")
-    assert "leaves 1 pair of Nodes unjoined" in wording.not_contradicted_sentence(
-        "causal-graph-2", 1)
+    assert ("leaves 1 pair of Nodes unjoined, and for that pair the data don't show a link"
+            in wording.not_contradicted_sentence("causal-graph-2", 1))
 
 
 def test_a_graph_with_nothing_to_check_is_never_called_not_contradicted() -> None:

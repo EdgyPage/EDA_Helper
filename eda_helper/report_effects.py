@@ -38,6 +38,7 @@ from dataclasses import dataclass, replace
 import pandas as pd
 
 from . import page
+from .artifacts import id_name_of
 from .charts_distributions import number_text
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import causal_graph_chart, effects_chart
@@ -76,7 +77,6 @@ from .steps_effects import (
 
 # One id-name rule for the effects Artifacts' names, steps_effects', until ticket 40's hand-on
 # makes one helper for every Workflow's steps (ticket 43's Comments).
-from .steps_effects import _id_name_of
 from .suite_models import model_row
 from .units import EDGES_ARTIFACT_ID, NODES_ARTIFACT_ID, REACHED_THE_END
 from .wording import banned_phrases_in, count_of, graph_conditional_sentence
@@ -569,7 +569,7 @@ def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLin
     drawn["note"] = [_reason_text(note, artifact_id) for note, artifact_id
                      in zip(every_unit["note"], every_unit["artifact_id"], strict=True)]
     chart = effects_chart(drawn, target, unit,
-                          f"graph:effects-{_id_name_of(target)}")
+                          f"graph:effects-{id_name_of(target)}")
     cited = list(dict.fromkeys(every_unit["artifact_id"]))
     return (figure_html(chart) + f"<p>Read from {citation_chips(cited, links)}, which holds "
             "every estimate with its model, its p-values and what it held fixed.</p>")
