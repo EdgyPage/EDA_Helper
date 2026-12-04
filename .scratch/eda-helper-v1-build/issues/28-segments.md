@@ -181,3 +181,12 @@ harbour's. Left: the `Level:` labels are the template's, which 25's page explain
   clusters group rows. A line for each (cluster as the name of one kind of Segment; a Segment
   as rows, and through them Units) would settle both. `CONTEXT.md` is not this ticket's file.
 
+- **From build 41 (explore steps, `c89cb95`):**
+  `segment_table_of` costs about 0.9 s per Segment per model at 2,000
+  resamples (measured: 149 Segments, 120 s a model, on the example's 11,130 Validation rows),
+  most of it `np.quantile`'s overhead in each resample of `unit_resampled_interval`, five
+  measures a Segment. explore calls it once per compared model (about ten) per view, so a
+  Target of three classes takes about an hour. Vectorize the resamples (draw every resample's
+  Unit counts at once and weigh), or bound the Segments scored. Also: keep each tree and scan
+  Segment's rule as data, so the Confirmation part can re-form a Segment on a measured
+  Predictor's range; explore re-forms only category values now (`_reformed`).

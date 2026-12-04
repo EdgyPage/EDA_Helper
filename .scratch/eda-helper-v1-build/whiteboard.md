@@ -363,5 +363,13 @@ by the user unless it says so.
   G9's 5 MB. Number and date columns show only skew or a date span, because prepare's steps don't
   emit their graph data yet; v1-15 Q56 asks for the whole distribution, so cleanup sweep 2 adds
   it (not a new decision).
+- **Explore's steps** (build 41, `c89cb95`): readings to confirm: Holm's family is one Target's
+  declared Predictors; the Confirmation part's scores are primary claims; with three years or
+  more every compared model is scored on Confirmation (so the Leads' persistence can be tested);
+  only Segments that can be re-formed by the same values carry a Lead's persistence test; a
+  Lead's miss is written in the Target's units ("41.2 in order_value's units"), since explore
+  doesn't know them. Stratum weights aren't applied, since no model takes weights yet. Step 7's
+  Segment tables cost about 0.9 s per Segment per model at 2,000 resamples, so a three-class
+  Target could take about an hour in production; cleanup sweep 2 vectorizes `segment_table_of`.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

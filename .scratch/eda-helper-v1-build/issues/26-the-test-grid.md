@@ -182,3 +182,8 @@ Left:
   widen the interval to hold it; this ticket couldn't edit that file.
 
 - Cleanup sweep, commit 0280d7a: `effect_sizes.omega_squared` clips its estimate at 0 (docstring, guide entry and a test say so); `is_small_or_skewed` and `skew_of` are public. The 0 to 0 interval is unchanged: it comes from the noncentral F, and an estimate of 0 sits inside it.
+
+- **From build 41 (explore steps, `c89cb95`):**
+  explore writes the named tests' Artifacts itself, since
+  `suite_tests._outcome_data` reads a `Pair` and the grid's rows; a public
+  `outcome_data_of(outcome)` would serve both.

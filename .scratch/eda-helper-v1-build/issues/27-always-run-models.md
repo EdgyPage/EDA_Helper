@@ -230,3 +230,10 @@ Left:
 
 - These need confirming: the rarity floor (100 rows) and the 50-level cap; the baseline as a
   constant chance rather than a class; and the tree-pair rule (parent and child only).
+
+- **From build 41 (explore steps, `c89cb95`):**
+  `model_rows_of` has no way to leave out rows other than a missing
+  Target, so explore blanks the Target on `split_left_out` rows and `complete_rows_sentence`
+  counts them as incomplete; a `left_out` argument would say it plainly. Build 40 asked to
+  weight by `split_stratum_weight`: no model or score takes weights, so explore doesn't; a
+  `weights` argument to `model_rows_of` (and the scores) is needed for it.

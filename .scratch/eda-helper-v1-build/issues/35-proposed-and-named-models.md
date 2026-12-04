@@ -175,3 +175,10 @@ styling is 45's); "Level: Beyond", the template's level.
   a million rows proposes too); `WIDER_SPREAD` 1.2 and `MANY_TERMS` 20 are first guesses; the
   forest's trigger (gradient boosting's skill interval above the explanatory model's) is this
   ticket's reading, as is the outlier check's (a robust coefficient outside OLS's interval).
+
+- **From build 41 (explore steps, `c89cb95`):**
+  `model_rows_of` has no way to leave out rows other than a missing
+  Target, so explore blanks the Target on `split_left_out` rows and `complete_rows_sentence`
+  counts them as incomplete; a `left_out` argument would say it plainly. Build 40 asked to
+  weight by `split_stratum_weight`: no model or score takes weights, so explore doesn't; a
+  `weights` argument to `model_rows_of` (and the scores) is needed for it.
