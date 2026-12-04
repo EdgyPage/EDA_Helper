@@ -1,0 +1,469 @@
+"""The Run plan, `eda_helper/run_plan.py`: the list of what a run will make, by Target, Grouping
+column and Period, with each column role's checks, as a Proposal the suite waits on (v1-31).
+
+Every test makes its own small synthetic Study: a Clean dataset written through the column
+cache, with its Lineage and the Run file that made it, so the plan reads what prepare leaves.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from eda_helper import cache, clean_dataset, run_file, run_plan, wording
+from eda_helper.records import Decision, LineageEntry, Proposal, StepInputs, StepResult
+from eda_helper.refusals import Refused
+
+CLEAN = "clean-orders-1"
+TYPES = {
+    "order_date": {"type": "date"},
+    "site": {"type": "categorical"},
+    "unit_id": {"type": "identifier"},
+    "revenue": {"type": "numeric"},
+    "staff": {"type": "integer"},
+}
+# Three sites: north and south well above the floors, and a tiny one below both of them. Every
+# other row is in the Validation part, where the floors are counted.
+SITE_ROWS = {"north": 580, "south": 400, "tiny": 20}
+
+
+def orders_table(site_rows: dict[str, int] = SITE_ROWS, seed: int = 0) -> pd.DataFrame:
+    """Orders as Raw data strings: a day, a site, a Unit, revenue and staff. The tiny site's
+    rows come from three Units only; the others' from 100."""
+    rng = np.random.default_rng(seed)
+    rows = sum(site_rows.values())
+    site = np.repeat(list(site_rows), list(site_rows.values()))
+    unit_numbers = rng.integers(0, 100, size=rows)
+    unit_numbers[site == "tiny"] = rng.integers(0, 3, size=int((site == "tiny").sum()))
+    days = pd.Timestamp("2024-01-01") + pd.to_timedelta(rng.integers(0, 365, size=rows), "D")
+    return pd.DataFrame({
+        "order_date": days.strftime("%Y-%m-%d"),
+        "site": site,
+        "unit_id": [f"U{number:03d}" for number in unit_numbers],
+        "revenue": [f"{value:.2f}" for value in rng.lognormal(4, 0.5, size=rows)],
+        "staff": [str(value) for value in rng.integers(1, 9, size=rows)],
+    })
+
+
+def prepare_run_file(unit_key: str | None) -> dict[str, object]:
+    """The prepare Run file a Clean dataset keeps a copy of, its Unit key accepted."""
+    prepared = run_file.starting_run_file("prepare")
+    if unit_key is not None:
+        proposal = Proposal(id=f"unit_key:{unit_key}", step="column_proposals",
+                            columns=[unit_key], change={"unit_key": unit_key},
+                            evidence="Nearly every value differs.")
+        prepared["proposals"] = [dataclasses.asdict(proposal)]
+        decision = {"answer": "accept", "reason": "", "date": "2026-12-03", "new_value": None,
+                    "made_in_bulk": False, "stale": False}
+        prepared["decisions"] = {proposal.id: decision}
+    return prepared
+
+
+def write_clean_dataset(study: Path, table: pd.DataFrame, types: dict[str, dict[str, object]],
+                        *, name: str = CLEAN, unit_key: str | None = "unit_id",
+                        lineage: list[LineageEntry] | None = None) -> Path:
+    """A Clean dataset of `table` in `study`, as prepare exports one."""
+    cache_folder = study / f"cache-{name}"
+    cache.write_column_cache([table], types, cache_folder)
+    prepare_path = study / f"prepare-{name}.json"
+    run_file.write_run_file(prepare_run_file(unit_key), prepare_path)
+    entries = []
+    if lineage is not None:
+        entries = [dataclasses.asdict(entry) for entry in lineage]
+    clean_dataset.write_clean_dataset(
+        study / name, cache_folder=cache_folder, cached_columns=list(table),
+        new_columns={}, part=pd.Series(np.where(np.arange(len(table)) % 2 == 0, "training",
+                                                "validation")),
+        lineage={"entries": entries, "cleaning_scripts": []}, profile={},
+        run_file=prepare_path)
+    return study / name
+
+
+def explore_run_file(*, targets: dict[str, list[str]], grouping: list[str],
+                     periods: list[str], clean_datasets: list[str],
+                     derived_sets: list[str] | None = None,
+                     kinds: dict[str, str] | None = None) -> dict[str, object]:
+    """An explore Run file naming its Targets with their Predictors, and its columns' roles."""
+    explore = run_file.starting_run_file("explore")
+    explore["objective"]["targets"] = [
+        {"target": target, "predictors": predictors, "notes": ""}
+        for target, predictors in targets.items()]
+    explore["columns"]["grouping_columns"] = grouping
+    explore["columns"]["period_columns"] = periods
+    if kinds is not None:
+        explore["columns"]["kinds"] = [{"column": column, "kind": kind}
+                                       for column, kind in kinds.items()]
+    explore["inputs"]["clean_datasets"] = clean_datasets
+    if derived_sets is not None:
+        explore["inputs"]["derived_sets"] = derived_sets
+    return explore
+
+
+def plan_of(study: Path | None, explore: dict[str, object],
+            workflow: str = "explore") -> StepResult:
+    """The Run plan step's result for `explore`, reading the Study in `study`."""
+    return run_plan.run_plan_result(StepInputs(run_file=explore, study_folder=study), workflow)
+
+
+def counted_proposal(study: Path, grouping: list[str], periods: list[str] | None = None,
+                 targets: dict[str, list[str]] | None = None) -> Proposal:
+    """The Run plan Proposal of an explore run over the Clean dataset already in `study`."""
+    if targets is None:
+        targets = {"revenue": ["staff", "site"]}
+    if periods is None:
+        periods = []
+    explore = explore_run_file(targets=targets, grouping=grouping, periods=periods,
+                               clean_datasets=[CLEAN])
+    return plan_of(study, explore).proposals[0]
+
+
+def section_table(result: StepResult) -> pd.DataFrame:
+    """The plan's table of sections, indexed by section name."""
+    artifact = next(artifact for artifact in result.artifacts
+                    if artifact.id == run_plan.PLAN_ARTIFACT_ID)
+    return artifact.data.set_index("section")
+
+
+def one_check_about(checks: list[str], column: str) -> str:
+    """The one check sentence that starts with `column`."""
+    about = [check for check in checks if check.startswith(column)]
+    assert len(about) == 1, checks
+    return about[0]
+
+
+# The plan's shape, from the header alone
+
+
+def test_from_the_header_alone_the_plan_shows_its_shape_with_no_counts() -> None:
+    explore = explore_run_file(
+        targets={"revenue": ["staff", "site"]}, grouping=["site"], periods=["order_date"],
+        clean_datasets=[],
+        kinds={"order_date": "date", "site": "category", "revenue": "number",
+               "staff": "number"})
+    result = plan_of(None, explore)
+    [proposal] = result.proposals
+    assert proposal.id == run_plan.PROPOSAL_ID
+    assert proposal.step == "run_plan_proposal"
+    assert proposal.refuse == [] and proposal.warn == []
+    assert "no Clean dataset" in proposal.evidence
+    table = section_table(result)
+    assert list(table.index) == ["revenue", "revenue by site", "revenue by order_date",
+                                 "revenue by site within order_date"]
+    counts = ["rows", "units", "groups", "groups_meeting_floors", "test_grid_cells",
+              "model_fits"]
+    assert table[counts].isna().all().all()
+    assert table["makes"].str.len().gt(0).all()
+    assert proposal.artifact_ids == [run_plan.PLAN_ARTIFACT_ID]
+
+
+def test_each_target_gets_its_own_sections_in_order() -> None:
+    explore = explore_run_file(targets={"revenue": ["staff"], "late": ["staff"]},
+                               grouping=["site"], periods=[], clean_datasets=[])
+    table = section_table(plan_of(None, explore))
+    assert list(table.index) == ["revenue", "revenue by site", "late", "late by site"]
+
+
+def test_what_each_section_makes_follows_the_workflow() -> None:
+    explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=["site"], periods=[],
+                               clean_datasets=[])
+    made = {workflow: section_table(plan_of(None, explore, workflow))["makes"]
+            for workflow in run_plan.WORKFLOWS}
+    assert "tested against the Target" in made["explore"]["revenue"]
+    assert "Leads" in made["explore"]["revenue by site"]
+    assert "each Node affects" in made["effects"]["revenue by site"]
+    assert "Periods found" in made["periods"]["revenue by site"]
+
+
+def test_prepare_has_no_run_plan() -> None:
+    explore = explore_run_file(targets={"revenue": []}, grouping=[], periods=[],
+                               clean_datasets=[])
+    with pytest.raises(Refused, match="prepare"):
+        plan_of(None, explore, "prepare")
+
+
+def test_from_the_header_the_checks_that_need_no_data_still_run() -> None:
+    explore = explore_run_file(
+        targets={"revenue": ["staff"]}, grouping=["revenue", "staff", "site_id"],
+        periods=["site"], clean_datasets=[],
+        kinds={"revenue": "number", "staff": "number", "site": "category"})
+    proposal = plan_of(None, explore).proposals[0]
+    assert "Target" in one_check_about(proposal.refuse, "revenue")
+    assert "neither a date nor" in one_check_about(proposal.refuse, "site")
+    assert "number column" in one_check_about(proposal.warn, "staff")
+    # A name alone can't refuse a column: prepare's type Decision settles what it is.
+    assert "identifier" in one_check_about(proposal.warn, "site_id")
+    assert len(proposal.refuse) == 2
+
+
+# The plan counted from a Clean dataset
+
+
+def test_after_prepare_the_plan_counts_rows_units_groups_cells_and_models(
+        tmp_path: Path) -> None:
+    table = orders_table()
+    write_clean_dataset(tmp_path, table, TYPES)
+    explore = explore_run_file(targets={"revenue": ["staff", "site"]}, grouping=["site"],
+                               periods=[], clean_datasets=[CLEAN])
+    result = plan_of(tmp_path, explore)
+    sections = section_table(result)
+    overall = sections.loc["revenue"]
+    assert overall["clean_dataset"] == CLEAN
+    assert overall["rows"] == 1000
+    assert overall["units"] == table["unit_id"].nunique()
+    assert overall["groups"] == 1
+    assert overall["test_grid_cells"] == 2
+    assert overall["model_fits"] == 1
+    by_site = sections.loc["revenue by site"]
+    assert by_site["groups"] == 3
+    # north and south meet the floors in the Validation part and get models of their own;
+    # tiny uses the overall one.
+    assert by_site["groups_meeting_floors"] == 2
+    assert by_site["model_fits"] == 2
+    assert by_site["test_grid_cells"] == 0
+
+
+def test_the_groups_table_gives_each_group_its_rows_and_units(tmp_path: Path) -> None:
+    table = orders_table()
+    write_clean_dataset(tmp_path, table, TYPES)
+    explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=["site"],
+                               periods=[], clean_datasets=[CLEAN])
+    result = plan_of(tmp_path, explore)
+    assert result.proposals[0].artifact_ids == [run_plan.PLAN_ARTIFACT_ID,
+                                                run_plan.GROUPS_ARTIFACT_ID]
+    artifact = next(artifact for artifact in result.artifacts
+                    if artifact.id == run_plan.GROUPS_ARTIFACT_ID)
+    groups = artifact.data.set_index("group")
+    expected_units = table.groupby("site")["unit_id"].nunique()
+    for site, rows in SITE_ROWS.items():
+        assert groups.loc[site, "rows"] == rows
+        assert groups.loc[site, "units"] == expected_units[site]
+    assert list(groups["meets_floors"]) == [True, True, False]
+    assert groups.loc["tiny", "validation_rows"] == 10
+
+
+def test_a_period_set_counts_its_periods_and_each_group_within_them(tmp_path: Path) -> None:
+    table = orders_table()
+    clean_folder = write_clean_dataset(tmp_path, table, TYPES)
+    half = pd.Series(pd.Categorical(np.where(np.arange(1000) % 4 < 2, "busy", "quiet")))
+    clean_dataset.write_derived_set(tmp_path / "periods-weekly-1", clean_folder,
+                                    {"period": half}, lineage={})
+    explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=["site"],
+                               periods=["period"], clean_datasets=[CLEAN],
+                               derived_sets=["periods-weekly-1"])
+    result = plan_of(tmp_path, explore)
+    assert result.proposals[0].refuse == []
+    sections = section_table(result)
+    assert sections.loc["revenue by period", "groups"] == 2
+    assert sections.loc["revenue by site within period", "groups"] == 6
+    # tiny's 10 Validation rows split in two are still below the floors; the four others
+    # meet them.
+    assert sections.loc["revenue by site within period", "groups_meeting_floors"] == 4
+
+
+def test_a_date_period_column_passes_and_its_periods_are_left_to_the_run(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=[],
+                               periods=["order_date"], clean_datasets=[CLEAN])
+    result = plan_of(tmp_path, explore, "periods")
+    assert result.proposals[0].refuse == []
+    by_date = section_table(result).loc["revenue by order_date"]
+    assert by_date["rows"] == 1000
+    assert pd.isna(by_date["groups"])
+
+
+def test_a_plan_whose_columns_all_pass_has_no_checks(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table({"north": 600, "south": 400}), TYPES)
+    proposal = counted_proposal(tmp_path, ["site"])
+    assert proposal.refuse == [] and proposal.warn == []
+    assert "Every check passed" in proposal.evidence
+    assert proposal.change == {"clean_datasets": [CLEAN], "derived_sets": [],
+                               "targets": ["revenue"], "grouping_columns": ["site"],
+                               "period_columns": []}
+
+
+# Refuse
+
+
+def test_an_identifier_can_t_be_a_grouping_column(tmp_path: Path) -> None:
+    table = orders_table()
+    table["ticket"] = [f"T{row:05d}" for row in range(len(table))]
+    write_clean_dataset(tmp_path, table, TYPES | {"ticket": {"type": "categorical"}})
+    proposal = counted_proposal(tmp_path, ["ticket"])
+    assert "different value on nearly every row" in one_check_about(proposal.refuse, "ticket")
+
+
+def test_a_column_prepare_typed_as_an_identifier_can_t_be_a_grouping_column(
+        tmp_path: Path) -> None:
+    table = orders_table()
+    table["order_ref"] = table["site"]
+    write_clean_dataset(tmp_path, table, TYPES | {"order_ref": {"type": "identifier"}},
+                        unit_key=None)
+    proposal = counted_proposal(tmp_path, ["order_ref"])
+    assert "identifier" in one_check_about(proposal.refuse, "order_ref")
+
+
+def test_a_column_named_like_an_identifier_but_typed_categorical_may_group(
+        tmp_path: Path) -> None:
+    table = orders_table({"north": 600, "south": 400})
+    table["site_id"] = table["site"]
+    write_clean_dataset(tmp_path, table, TYPES | {"site_id": {"type": "categorical"}})
+    proposal = counted_proposal(tmp_path, ["site_id"])
+    assert proposal.refuse == []
+
+
+def test_the_unit_key_can_t_be_a_grouping_column(tmp_path: Path) -> None:
+    table = orders_table()
+    table["unit"] = table["unit_id"]
+    write_clean_dataset(tmp_path, table, TYPES | {"unit": {"type": "categorical"}},
+                        unit_key="unit")
+    proposal = counted_proposal(tmp_path, ["unit"])
+    assert "Unit key" in one_check_about(proposal.refuse, "unit")
+
+
+def test_a_target_can_t_be_a_grouping_column(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    proposal = counted_proposal(tmp_path, ["staff"], targets={"staff": ["revenue"]})
+    assert "Target" in one_check_about(proposal.refuse, "staff")
+
+
+def test_a_column_made_from_a_target_can_t_be_a_grouping_column(tmp_path: Path) -> None:
+    table = orders_table()
+    table["revenue_band"] = np.where(table["revenue"].astype(float) > 60, "high", "low")
+    made = LineageEntry(column="revenue_band", step="transform_proposals",
+                        reason="Bands of revenue.", raw_columns=["revenue"],
+                        artifact_id="table:revenue-bands", decision_id="transform:revenue")
+    write_clean_dataset(tmp_path, table, TYPES | {"revenue_band": {"type": "categorical"}},
+                        lineage=[made])
+    proposal = counted_proposal(tmp_path, ["revenue_band"])
+    assert "made from" in one_check_about(proposal.refuse, "revenue_band")
+
+
+def test_a_period_column_must_be_a_date_or_a_period_set(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    proposal = counted_proposal(tmp_path, [], periods=["staff"])
+    assert "neither a date nor" in one_check_about(proposal.refuse, "staff")
+
+
+def test_a_column_the_clean_dataset_lacks_is_refused(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    proposal = counted_proposal(tmp_path, ["region"])
+    assert CLEAN in one_check_about(proposal.refuse, "region")
+
+
+# Warn
+
+
+def test_a_number_column_used_as_a_category_warns(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table({"north": 2000, "south": 1000}), TYPES)
+    proposal = counted_proposal(tmp_path, ["staff"], targets={"revenue": ["site"]})
+    assert proposal.refuse == []
+    assert "number column" in one_check_about(proposal.warn, "staff")
+
+
+def test_more_than_50_levels_warns_and_offers_the_top_levels(tmp_path: Path) -> None:
+    stores = {f"store{number:02d}": 220 for number in range(51)}
+    table = orders_table(stores)
+    types = dict(TYPES)
+    types["store"] = types.pop("site")
+    write_clean_dataset(tmp_path, table.rename(columns={"site": "store"}), types)
+    proposal = counted_proposal(tmp_path, ["store"])
+    warning = one_check_about(proposal.warn, "store")
+    assert "51 levels" in warning and "top_levels:store" in warning
+
+
+def test_groups_below_the_floors_warn_that_they_use_the_overall_model(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    warning = one_check_about(counted_proposal(tmp_path, ["site"]).warn, "site")
+    assert "100 rows and 5 Units in the Validation part" in warning
+    assert "tiny (10 rows, 3 Units)" in warning
+    assert "it uses the overall model" in warning
+
+
+def test_with_no_unit_key_the_floors_count_rows_alone(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES, unit_key=None)
+    warning = one_check_about(counted_proposal(tmp_path, ["site"]).warn, "site")
+    assert "tiny (10 rows)" in warning
+    assert "no Unit key" in warning
+
+
+def test_one_level_holding_over_95_percent_of_rows_warns(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table({"north": 1960, "south": 40}), TYPES)
+    warnings = counted_proposal(tmp_path, ["site"]).warn
+    assert any("north holds 98.0% of the rows" in warning for warning in warnings)
+
+
+# The Decision on a plan
+
+
+def a_plan(refusals: list[str], warnings: list[str]) -> Proposal:
+    """A Run plan Proposal carrying these checks."""
+    return Proposal(id=run_plan.PROPOSAL_ID, step="run_plan_proposal", columns=["site"],
+                    change={}, evidence="", refuse=refusals, warn=warnings)
+
+
+def a_decision(answer: str, reason: str = "", *, made_in_bulk: bool = False) -> Decision:
+    """A Decision on the Run plan."""
+    return Decision(proposal_id=run_plan.PROPOSAL_ID, answer=answer, reason=reason,
+                    date="2026-12-03", made_in_bulk=made_in_bulk)
+
+
+def test_accept_all_takes_a_plan_whose_checks_all_pass() -> None:
+    run_plan.check_run_plan_decision(a_plan([], []), a_decision("accept", made_in_bulk=True))
+
+
+def test_accept_all_never_takes_a_plan_with_a_refuse() -> None:
+    plan = a_plan(["order_id can't be a Grouping column."], [])
+    with pytest.raises(Refused, match="order_id can't be a Grouping column"):
+        run_plan.check_run_plan_decision(plan, a_decision("accept", made_in_bulk=True))
+    with pytest.raises(Refused):
+        run_plan.check_run_plan_decision(plan, a_decision("accept", "I'm sure."))
+    run_plan.check_run_plan_decision(plan, a_decision("reject"))
+
+
+def test_a_warning_takes_a_decision_with_a_reason_never_one_in_bulk() -> None:
+    plan = a_plan([], ["staff is a number column used as a Grouping column."])
+    with pytest.raises(Refused, match="reason"):
+        run_plan.check_run_plan_decision(plan, a_decision("accept", made_in_bulk=True))
+    with pytest.raises(Refused, match="reason"):
+        run_plan.check_run_plan_decision(plan, a_decision("accept", "  "))
+    run_plan.check_run_plan_decision(plan, a_decision("accept", "Staff counts are bands."))
+
+
+def test_each_warning_and_its_reason_go_to_the_test_ledger() -> None:
+    plan = a_plan([], ["staff is a number column.", "site has a group below the floors."])
+    entries = run_plan.warning_ledger_entries(plan, a_decision("accept", "Known and fine."))
+    assert [entry.note for entry in entries] == [
+        "staff is a number column. Decision: accept, because Known and fine.",
+        "site has a group below the floors. Decision: accept, because Known and fine."]
+    assert {entry.method for entry in entries} == {"Run plan check"}
+
+
+# What a user reads
+
+
+def test_no_sentence_of_a_plan_uses_banned_wording(tmp_path: Path) -> None:
+    table = orders_table()
+    table["revenue_band"] = np.where(table["revenue"].astype(float) > 60, "high", "low")
+    write_clean_dataset(tmp_path, table, TYPES | {"revenue_band": {"type": "categorical"}},
+                        unit_key=None)
+    sentences = []
+    for workflow in run_plan.WORKFLOWS:
+        explore = explore_run_file(targets={"revenue": ["staff"]},
+                                   grouping=["site", "staff", "region"], periods=["staff"],
+                                   clean_datasets=[CLEAN])
+        result = plan_of(tmp_path, explore, workflow)
+        proposal = result.proposals[0]
+        sentences += [proposal.evidence, *proposal.refuse, *proposal.warn]
+        sentences += [artifact.caption for artifact in result.artifacts]
+        for makes in run_plan.MAKES[workflow].values():
+            assert wording.banned_phrases_in(makes, is_effects=workflow == "effects",
+                                             inside_conditional=False) == [], makes
+    for sentence in sentences:
+        assert wording.banned_phrases_in(sentence, is_effects=False,
+                                         inside_conditional=False) == [], sentence

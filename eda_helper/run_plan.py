@@ -1,17 +1,905 @@
 """The Run plan: the list of what a run will make, by Target, Grouping column and Period,
-with each column role's checks (Refuse and Warn), written as a Proposal the suite waits
-on.
+with each column role's checks (Refuse and Warn), written as a Proposal that the rest of the
+run waits on.
 
-Written by build ticket 31 (the Run plan); until then a stub.
+`run_plan_result` is the first step of explore, effects and periods. It returns the Run plan
+as one Proposal, `run-plan`, and its Artifacts: `table:run-plan`, one row per section of the
+Report, and, once a Clean dataset is named, `table:run-plan-groups`, each group of each
+Grouping column with its rows and Units.
+
+**The sections** follow the Report's own contents: each Target, then that Target by each
+Grouping column, by each Period column, and by each Grouping column within each Period column.
+Each row says what the section makes, and its counts: the rows and Units it reads, its groups,
+how many groups meet the floors, how many Predictor and Target pairs the test grid tests, and
+how many times each model is fitted (once on every row for a Target, and once for each group
+that meets the floors; a group below them uses the Target's overall model). The floors are
+100 rows and 5 Units in the Validation part, where models are ranked. With no Clean dataset
+named yet, the plan shows its sections from the Run file alone, every count empty: the column
+names a person tagged in the Dashboard (the Run file's `columns.kinds`) are all it knows of the
+columns.
+
+**The checks.** Refuse, so the plan can't be accepted until the Run file changes: a Grouping
+column that is an identifier (a different value on nearly every row, or typed one in prepare)
+or the Unit key; a Grouping column that is a Target, or that is made from the same Raw data
+column as a Target; a Period column that is neither a date nor a column of a Period set (a
+Derived set a periods run wrote); a column the named Clean datasets don't hold. Warn, so the
+Decision needs a reason: a number column used as a Grouping column; one with more than 50
+levels; groups below the floors; one level holding over 95% of the rows.
+
+**The Decision.** `check_run_plan_decision` is the rule a Decision on the plan meets: never an
+accept while the plan refuses a column's role, `accept_all`'s included; never one made in bulk,
+nor one without a reason, while it warns. `warning_ledger_entries` records each warning and the
+Decision's reason for the Test ledger. No later step runs before the plan has its Decision: the
+runner holds that gate.
+
+Decided in v1 ticket 31, with the floors of v1 tickets 25 and 26.
 """
 
 from __future__ import annotations
 
-from .records import StepInputs, StepResult
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .cache import DATE_TYPES, MEASURE_TYPES, read_column_index
+from .clean_dataset import PART_COLUMN, open_clean_dataset
+from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, is_identifier
+from .lineage import raw_columns_of, read_lineage
+from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
+from .records import StepResult
+from .refusals import refuse
+from .run_file import read_run_file
+
+# The Workflows that start with a Run plan; prepare has none.
+WORKFLOWS = ("explore", "effects", "periods")
+PROPOSAL_ID = "run-plan"
+STEP = "run_plan_proposal"
+PLAN_ARTIFACT_ID = "table:run-plan"
+GROUPS_ARTIFACT_ID = "table:run-plan-groups"
+# The floors a group meets, in the Validation part where models are ranked, to get models of
+# its own (v1-25 Q75, v1-26; build ticket 28 ranks on the Validation part).
+FLOOR_ROWS = 100
+FLOOR_UNITS = 5
+FLOOR_PART = "validation"
+# Past this share of the rows, one level leaves every other group small beside it.
+LARGEST_LEVEL_SHARE = 0.95
+# The kind of Derived set a periods run writes, its name's first word: `periods-weekly-2`.
+PERIOD_SET_KIND = "periods"
+# The most groups a floors warning names one by one.
+GROUPS_NAMED = 5
+# The ledger's name for a Run plan check.
+CHECK_METHOD = "Run plan check"
+# The Decisions that would let the run go ahead with the plan as it is.
+GOING_AHEAD = ("accept", "change")
+# The plan table's counts, empty in a plan from the Run file alone.
+COUNTS = ("rows", "units", "groups", "groups_meeting_floors", "test_grid_cells", "model_fits")
+# What each kind of section makes, by Workflow.
+MAKES = {
+    "explore": {
+        "target": ("each column's distribution; each Predictor tested against the Target; "
+                   "how much the Predictors overlap, and which to prune; the models, ranked "
+                   "on the Validation part; the Segments the models predict worse, and "
+                   "Leads; the best models scored once on the Confirmation part"),
+        "grouping": ("models ranked in each group; the gaps between groups, drawn as dots "
+                     "with intervals; Leads"),
+        "period": ("models ranked in each Period; the gaps between Periods, drawn as dots "
+                   "with intervals; Leads"),
+        "grouping and period": ("models ranked in each group within each Period; the gaps "
+                                "between them, drawn as dots with intervals; Leads"),
+    },
+    "effects": {
+        "target": ("each Causal graph checked against the data; a graph searched from the "
+                   "data; the columns each Node's estimate must hold fixed (its adjustment "
+                   "set); how much each Node affects the Target, if the drawn graph is right "
+                   "and complete; how strong a hidden influence on both would have to be to "
+                   "explain each estimate away; the estimates checked again on the "
+                   "Confirmation part"),
+        "grouping": ("how much each Node affects the Target in each group, adjusted for "
+                     "testing many groups at once (Benjamini-Hochberg)"),
+        "period": ("how much each Node affects the Target in each Period, adjusted for "
+                   "testing many Periods at once (Benjamini-Hochberg)"),
+        "grouping and period": ("how much each Node affects the Target in each group within "
+                                "each Period, adjusted for testing many at once "
+                                "(Benjamini-Hochberg)"),
+    },
+    "periods": {
+        "target": ("how far apart the Predictors' distributions are, week by week; the "
+                   "Periods found; each tested on held-out time; a Period column proposed "
+                   "for later runs"),
+        "grouping": "Periods found within each group, with each group's size and Leads",
+        "period": "Periods found along this column, each tested on held-out time",
+        "grouping and period": "Periods found along this column within each group",
+    },
+}
+# The Workflows whose test grid tests each Predictor against each Target, and those that fit
+# models.
+TEST_GRID_WORKFLOWS = ("explore",)
+MODEL_WORKFLOWS = ("explore", "effects")
+
+
+@dataclass(kw_only=True)
+class _Roles:
+    """The column roles and inputs a Run file names, as the plan reads them: each Target with
+    the Predictors offered for it, in order, and the tagged kind of each column."""
+
+    predictors: dict[str, list[str]]
+    grouping_columns: list[str]
+    period_columns: list[str]
+    clean_datasets: list[str]
+    derived_sets: list[str]
+    kinds: dict[str, str]
+
+
+@dataclass(kw_only=True)
+class _Section:
+    """One section of the Report: a Target, alone or by a Grouping column, a Period column, or
+    both."""
+
+    target: str
+    grouping_column: str | None = None
+    period_column: str | None = None
+
+
+@dataclass(kw_only=True)
+class _Dataset:
+    """One Clean dataset, opened: its columns mapped, with the columns of each Derived set made
+    from it that the Run file names; each column's type; the columns of its Period sets; its
+    Unit keys, as prepare marked them; its Lineage; each row's Unit as a code (-1 missing),
+    with how many Units there are, or None with no Unit key; and which rows are in the
+    Validation part."""
+
+    name: str
+    rows: int
+    columns: dict[str, pd.Series]
+    types: dict[str, str]
+    period_set_columns: set[str] = field(default_factory=set)
+    unit_keys: list[str] = field(default_factory=list)
+    lineage: list[LineageEntry] = field(default_factory=list)
+    unit_codes: np.ndarray | None = None
+    unit_count: int = 0
+    in_validation: np.ndarray | None = None
+
+
+@dataclass(kw_only=True)
+class _Groups:
+    """Each group of a column, or of two crossed: its name, and the rows and Units it holds
+    among the rows counted, in all and in the Validation part. The Units are None when the
+    dataset has no Unit key."""
+
+    names: list[str]
+    rows: np.ndarray
+    units: np.ndarray | None
+    validation_rows: np.ndarray
+    validation_units: np.ndarray | None
 
 
 def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
     """The Run plan of a run of `workflow` ("explore", "effects" or "periods"): its Proposal,
-    with its checks and counts, and its Artifact. The one function the first step of each of
-    those Workflows calls."""
-    raise NotImplementedError("build ticket 31 writes run_plan_result")
+    with its checks and counts, and its Artifacts. The one function the first step of each of
+    those Workflows calls.
+
+    It reads the Run file's objective, inputs and columns. Once the Run file names a Clean
+    dataset, it opens each one, and each Derived set named, from the Study's folder, mapped
+    and never read whole, and counts from them; before then, the plan has no counts."""
+    if workflow not in WORKFLOWS:
+        refuse(f'The {workflow} Workflow has no Run plan: only "explore", "effects" and '
+               '"periods" runs make one, before the rest of the run.')
+    roles = _roles_of(inputs.run_file)
+    if not roles.clean_datasets:
+        return _plan_from_the_run_file(roles, workflow)
+    if inputs.study_folder is None:
+        refuse("The Run plan counts from the Clean datasets the Run file names, which are in "
+               "the Study's folder, and no folder was given. Run the Workflow from its Run, "
+               "which knows its Study.")
+    datasets = [_opened_dataset(inputs.study_folder, name, roles.derived_sets)
+                for name in roles.clean_datasets]
+    return _counted_plan(roles, datasets, workflow)
+
+
+def check_run_plan_decision(proposal: Proposal, decision: Decision) -> None:
+    """Refuse a Decision on the Run plan `proposal` that its checks don't allow: going ahead
+    (accept, or change) while the plan refuses a column's role; or, while it warns, a Decision
+    made in bulk by `accept_all`, or one without a reason. `accept_all` takes only a plan whose
+    checks all pass.
+
+    A plan is changed by changing the Run file's columns or Objective and running again, which
+    proposes a new plan. Rejecting the plan stops the run before anything else is made, until
+    the Run file changes; it is allowed even while the plan refuses, with a reason if it also
+    warns."""
+    if decision.answer in GOING_AHEAD and proposal.refuse:
+        refusals = "\n".join(f"- {sentence}" for sentence in proposal.refuse)
+        refuse("The Run plan can't be accepted while it refuses a column's role:\n"
+               f"{refusals}\nChange the Run file's columns or Objective, in the Dashboard "
+               "or the Workflow notebook, then run again for a new Run plan.")
+    if proposal.warn and decision.made_in_bulk:
+        refuse("accept_all doesn't decide a Run plan with warnings: each needs your reason. "
+               f'Decide it with run.decide("{proposal.id}", "accept", reason="...") once '
+               "you have read them, or change the Run file.")
+    if proposal.warn and not decision.reason.strip():
+        warnings = "\n".join(f"- {sentence}" for sentence in proposal.warn)
+        refuse(f"The Run plan warns:\n{warnings}\nSo its Decision needs a reason: say, in "
+               'reason="...", why the run should go ahead as it is.')
+
+
+def warning_ledger_entries(proposal: Proposal, decision: Decision) -> list[LedgerEntry]:
+    """One Test ledger entry for each warning of the Run plan `proposal`, saying the warning,
+    the Decision made on it, and the reason given."""
+    return [LedgerEntry(method=CHECK_METHOD, family="exploratory", shown=False,
+                        columns=list(proposal.columns),
+                        note=f"{warning} Decision: {decision.answer}, because "
+                             f"{decision.reason}")
+            for warning in proposal.warn]
+
+
+# What the Run file names
+
+
+def _roles_of(run_file: dict[str, object]) -> _Roles:
+    """The column roles and inputs the Run file names."""
+    objective = run_file["objective"]
+    inputs = run_file["inputs"]
+    columns = run_file["columns"]
+    predictors = {}
+    for target in objective["targets"]:
+        predictors[target["target"]] = list(target["predictors"])
+    kinds = {}
+    for tagged in columns["kinds"]:
+        kinds[tagged["column"]] = tagged["kind"]
+    return _Roles(predictors=predictors, grouping_columns=list(columns["grouping_columns"]),
+                  period_columns=list(columns["period_columns"]),
+                  clean_datasets=list(inputs["clean_datasets"]),
+                  derived_sets=list(inputs["derived_sets"]), kinds=kinds)
+
+
+def _sections_of(roles: _Roles) -> list[_Section]:
+    """Every section of the Report, in its order: each Target, then by each Grouping column,
+    each Period column, and each Grouping column within each Period column."""
+    sections = []
+    for target in roles.predictors:
+        sections.append(_Section(target=target))
+        for grouping in roles.grouping_columns:
+            sections.append(_Section(target=target, grouping_column=grouping))
+        for period in roles.period_columns:
+            sections.append(_Section(target=target, period_column=period))
+        for grouping in roles.grouping_columns:
+            for period in roles.period_columns:
+                sections.append(_Section(target=target, grouping_column=grouping,
+                                         period_column=period))
+    return sections
+
+
+def _section_name(section: _Section) -> str:
+    """The section's name, as the Report's contents show it: "revenue", "revenue by site",
+    "revenue by site within period"."""
+    if section.grouping_column is not None and section.period_column is not None:
+        return f"{section.target} by {section.grouping_column} within {section.period_column}"
+    if section.grouping_column is not None:
+        return f"{section.target} by {section.grouping_column}"
+    if section.period_column is not None:
+        return f"{section.target} by {section.period_column}"
+    return section.target
+
+
+def _section_kind(section: _Section) -> str:
+    """Which kind of section it is, as MAKES names it."""
+    if section.grouping_column is not None and section.period_column is not None:
+        return "grouping and period"
+    if section.grouping_column is not None:
+        return "grouping"
+    if section.period_column is not None:
+        return "period"
+    return "target"
+
+
+def _role_columns(roles: _Roles) -> list[str]:
+    """The columns whose roles the plan checks, each once, in the order the Run file names
+    them: Targets, Grouping columns, Period columns."""
+    named = [*roles.predictors, *roles.grouping_columns, *roles.period_columns]
+    return list(dict.fromkeys(named))
+
+
+def _change_of(roles: _Roles) -> dict[str, object]:
+    """What the plan's Decision answers: the inputs and column roles the run will use. A
+    change to any of them changes the plan, so its Decision is asked again."""
+    return {"clean_datasets": roles.clean_datasets, "derived_sets": roles.derived_sets,
+            "targets": list(roles.predictors), "grouping_columns": roles.grouping_columns,
+            "period_columns": roles.period_columns}
+
+
+# The plan from the Run file alone
+
+
+def _plan_from_the_run_file(roles: _Roles, workflow: str) -> StepResult:
+    """The plan before any Clean dataset is named: its sections without counts, and the
+    checks the Run file alone can make."""
+    rows = []
+    for section in _sections_of(roles):
+        row = _section_row(section, workflow, None)
+        for count in COUNTS:
+            row[count] = None
+        rows.append(row)
+    refusals, warnings = _checks_from_the_run_file(roles)
+    evidence = (f"There is no Clean dataset named in the Run file yet, so this Run plan "
+                f"shows only its shape: {_counted(len(rows), 'section')} for "
+                f"{_counted(len(roles.predictors), 'Target')}, without counts. The checks "
+                "that need the data (identifiers by their values, the Unit key, levels and "
+                "floors) run once the Run file names a Clean dataset. "
+                f"{_checks_sentence(refusals, warnings, 'Every check the Run file allows')}")
+    caption = ("Each section the Report will have, from the Run file alone: every count is "
+               "empty until the Run file names a Clean dataset. A section whose column the "
+               "checks refuse doesn't run until the Run file changes.")
+    plan = _plan_artifact(rows, 0, caption)
+    proposal = Proposal(id=PROPOSAL_ID, step=STEP, columns=_role_columns(roles),
+                        change=_change_of(roles), evidence=evidence,
+                        artifact_ids=[plan.id], refuse=refusals, warn=warnings)
+    return StepResult(proposals=[proposal], artifacts=[plan])
+
+
+def _checks_from_the_run_file(roles: _Roles) -> tuple[list[str], list[str]]:
+    """The checks the Run file alone can make: a Target used to group, a Period column tagged
+    as something other than a date, a number column used to group, and a name that marks an
+    identifier. The name only warns: prepare's type Decision settles what the column is, so
+    here the name is all `is_identifier` is asked about."""
+    refusals = []
+    warnings = []
+    for column in roles.grouping_columns:
+        if column in roles.predictors:
+            refusals.append(_target_refusal(column))
+        elif roles.kinds.get(column) == "number":
+            warnings.append(_number_warning(column, None))
+        elif is_identifier(column, 0.0, 0):
+            warnings.append(f"{column}'s name marks it as an identifier, which can't be a "
+                            "Grouping column. If prepare types it as an identifier, the Run "
+                            "plan will refuse it; if its values are categories, such as "
+                            "site codes, type it categorical in prepare.")
+    for column in roles.period_columns:
+        if roles.kinds.get(column) in ("category", "number"):
+            refusals.append(_period_refusal(column, f"is tagged {roles.kinds[column]}"))
+    return refusals, warnings
+
+
+# The plan counted from Clean datasets
+
+
+def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _Dataset:
+    """The Clean dataset `name` in the Study, opened, with each named Derived set made from
+    it."""
+    folder = study_folder / name
+    index = read_column_index(folder)
+    dataset = _Dataset(name=name, rows=index["rows"], columns=open_clean_dataset(folder),
+                       types=_types_of(index))
+    for derived in derived_sets:
+        _add_derived_set(dataset, study_folder / derived)
+    dataset.lineage = read_lineage(folder)[0]
+    dataset.unit_keys = _unit_keys_of(read_run_file(folder / "run.json"))
+    held_unit_keys = [key for key in dataset.unit_keys if key in dataset.columns]
+    if held_unit_keys:
+        unit_codes, unit_names = _codes_of(dataset.columns[held_unit_keys[0]])
+        dataset.unit_codes = unit_codes
+        dataset.unit_count = len(unit_names)
+    dataset.in_validation = (dataset.columns[PART_COLUMN] == FLOOR_PART).to_numpy()
+    return dataset
+
+
+def _types_of(index: dict[str, object]) -> dict[str, str]:
+    """Each column's type, from a folder's `columns.json`."""
+    types = {}
+    for entry in index["columns"]:
+        types[entry["name"]] = entry["type"]
+    return types
+
+
+def _add_derived_set(dataset: _Dataset, folder: Path) -> None:
+    """Add the columns of the Derived set in `folder` to `dataset`, if it was made from it;
+    a periods run's columns are its Period set's."""
+    index = read_column_index(folder)
+    if index.get("clean_dataset") != dataset.name:
+        return
+    columns = open_clean_dataset(folder)
+    dataset.columns.update(columns)
+    dataset.types.update(_types_of(index))
+    if folder.name.split("-")[0] == PERIOD_SET_KIND:
+        dataset.period_set_columns.update(columns)
+
+
+def _unit_keys_of(prepare_run_file: dict[str, object]) -> list[str]:
+    """The Unit keys prepare marked: each column whose `unit_key:` Proposal was accepted, and
+    the Split's Unit key."""
+    unit_keys = []
+    for proposal_id, decision in prepare_run_file["decisions"].items():
+        if proposal_id.startswith("unit_key:") and decision["answer"] == "accept":
+            unit_keys.append(proposal_id.removeprefix("unit_key:"))
+    split_unit_key = prepare_run_file["split"]["unit_key"]
+    if split_unit_key is not None and split_unit_key not in unit_keys:
+        unit_keys.append(split_unit_key)
+    return unit_keys
+
+
+def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str) -> StepResult:
+    """The plan once Clean datasets are named: each section counted in each dataset that holds
+    its columns, each Grouping column's groups, and every check."""
+    sections = _sections_of(roles)
+    rows = []
+    for dataset in datasets:
+        for section in sections:
+            if _holds_section(dataset, section):
+                rows.append(_counted_section_row(section, dataset, roles, workflow))
+    refusals, warnings = _counted_checks(roles, datasets)
+    total_rows = sum(dataset.rows for dataset in datasets)
+    plan = _plan_artifact(rows, total_rows, _counted_caption(workflow))
+    artifacts = [plan]
+    if roles.grouping_columns:
+        artifacts.append(_groups_artifact(roles, datasets, total_rows))
+    names = ", ".join(dataset.name for dataset in datasets)
+    evidence = (f"This run's Report will have {_counted(len(rows), 'section')} for "
+                f"{_counted(len(roles.predictors), 'Target')} from {names} "
+                f"({total_rows:,} rows): {plan.id} lists each one, the Artifacts it makes "
+                f"and its counts. {_units_sentence(datasets)} "
+                f"{_checks_sentence(refusals, warnings, 'Every check')}")
+    proposal = Proposal(id=PROPOSAL_ID, step=STEP, columns=_role_columns(roles),
+                        change=_change_of(roles), evidence=evidence,
+                        artifact_ids=[artifact.id for artifact in artifacts],
+                        refuse=refusals, warn=warnings)
+    return StepResult(proposals=[proposal], artifacts=artifacts)
+
+
+def _counted_caption(workflow: str) -> str:
+    """The counted plan table's caption: what each count means, in this Workflow."""
+    fits = ("model_fits counts the times each model is fitted: once on every row for a "
+            "Target alone, and once for each group that meets the floors. A group below "
+            "them uses the Target's overall model, so 0 means every group does.")
+    if workflow not in MODEL_WORKFLOWS:
+        fits = f"A {workflow} run fits no models, so model_fits is 0."
+    return ("Each section the Report will have, in each Clean dataset holding its columns: "
+            "the rows and Units it reads where its Target is present, and its groups. A "
+            f"group meets the floors with {_floors_words()}. test_grid_cells counts the "
+            "Predictor and Target pairs the test grid tests, in an explore run's Target "
+            f"sections. {fits} A count is empty where the run finds the groups itself (a "
+            "date Period column, whose Periods the run finds) or, for Units, where there is "
+            "no Unit key. A section whose column the checks refuse doesn't run until the "
+            "Run file changes.")
+
+
+def _floors_words() -> str:
+    """The floors, in words."""
+    return (f"{FLOOR_ROWS} rows and {FLOOR_UNITS} Units in the Validation part, where models "
+            "are ranked")
+
+
+def _holds_section(dataset: _Dataset, section: _Section) -> bool:
+    """Whether `dataset` holds every column the section reads."""
+    named = [section.target, section.grouping_column, section.period_column]
+    return all(column is None or column in dataset.columns for column in named)
+
+
+def _counted_section_row(section: _Section, dataset: _Dataset, roles: _Roles,
+                         workflow: str) -> dict[str, object]:
+    """One section's row in one dataset: what it makes and its counts, among the rows where
+    its Target is present."""
+    row = _section_row(section, workflow, dataset.name)
+    present = dataset.columns[section.target].notna().to_numpy()
+    row["rows"] = int(present.sum())
+    row["units"] = _unit_count(dataset, present)
+    groups = _section_groups(dataset, section, present)
+    is_target_section = _section_kind(section) == "target"
+    row["groups"] = None
+    row["groups_meeting_floors"] = None
+    if groups is not None:
+        row["groups"] = int((groups.rows > 0).sum())
+        row["groups_meeting_floors"] = int(_meets_floors(groups).sum())
+    row["test_grid_cells"] = 0
+    if is_target_section and workflow in TEST_GRID_WORKFLOWS:
+        row["test_grid_cells"] = len(roles.predictors[section.target])
+    row["model_fits"] = _model_fits(workflow, is_target_section, row["groups_meeting_floors"])
+    return row
+
+
+def _model_fits(workflow: str, is_target_section: bool,
+                groups_meeting_floors: int | None) -> int | None:
+    """How many times each model is fitted for a section: none in a Workflow that fits no
+    models; once on every row for a Target alone; once for each group that meets the floors
+    by a column, unknown where the run finds the groups itself."""
+    if workflow not in MODEL_WORKFLOWS:
+        return 0
+    if is_target_section:
+        return 1
+    return groups_meeting_floors
+
+
+def _section_row(section: _Section, workflow: str, dataset: str | None) -> dict[str, object]:
+    """A section's row of the plan table, before its counts."""
+    return {"section": _section_name(section), "target": section.target,
+            "grouping_column": section.grouping_column,
+            "period_column": section.period_column, "clean_dataset": dataset,
+            "makes": MAKES[workflow][_section_kind(section)]}
+
+
+def _section_groups(dataset: _Dataset, section: _Section,
+                    present: np.ndarray) -> _Groups | None:
+    """The section's groups among the rows `present`: one for a Target alone, each value of
+    its Grouping or Period column, or each pair of the two. None where a Period column is a
+    date, whose Periods the run itself finds."""
+    period = section.period_column
+    if period is not None and dataset.types[period] in DATE_TYPES:
+        return None
+    by = [column for column in (section.grouping_column, period) if column is not None]
+    if not by:
+        codes = np.zeros(dataset.rows, dtype=np.int64)
+        return _groups_of(dataset, codes, ["every row"], present)
+    codes, names = _codes_of(dataset.columns[by[0]])
+    for column in by[1:]:
+        more_codes, more_names = _codes_of(dataset.columns[column])
+        codes, names = _crossed(codes, names, more_codes, more_names)
+    return _groups_of(dataset, codes, names, present)
+
+
+def _codes_of(series: pd.Series) -> tuple[np.ndarray, list[str]]:
+    """Each row's value as a code, -1 where it is missing, and the values the codes stand
+    for. A coded column's codes are read as they are stored."""
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        names = [str(level) for level in series.cat.categories]
+        return series.cat.codes.to_numpy().astype(np.int64), names
+    codes, values = pd.factorize(series)
+    return codes.astype(np.int64), [str(value) for value in values]
+
+
+def _crossed(codes: np.ndarray, names: list[str], more_codes: np.ndarray,
+             more_names: list[str]) -> tuple[np.ndarray, list[str]]:
+    """The groups of two codings crossed, one for each pair of a group of each, -1 where
+    either is missing."""
+    crossed = codes * len(more_names) + more_codes
+    crossed[(codes < 0) | (more_codes < 0)] = -1
+    crossed_names = []
+    for name in names:
+        for more in more_names:
+            crossed_names.append(f"{name}, {more}")
+    return crossed, crossed_names
+
+
+def _groups_of(dataset: _Dataset, codes: np.ndarray, names: list[str],
+               present: np.ndarray) -> _Groups:
+    """The rows and Units of each group, among the rows `present` whose group is known, in
+    all and in the Validation part."""
+    counted = present & (codes >= 0)
+    in_validation = counted & dataset.in_validation
+    return _Groups(names=names, rows=np.bincount(codes[counted], minlength=len(names)),
+                   units=_units_by_group(dataset, codes, len(names), counted),
+                   validation_rows=np.bincount(codes[in_validation], minlength=len(names)),
+                   validation_units=_units_by_group(dataset, codes, len(names), in_validation))
+
+
+def _units_by_group(dataset: _Dataset, codes: np.ndarray, group_count: int,
+                    counted: np.ndarray) -> np.ndarray | None:
+    """How many Units each group holds among the rows `counted`, or None with no Unit key. A
+    Unit seen in two groups counts in each."""
+    if dataset.unit_codes is None:
+        return None
+    with_unit = counted & (dataset.unit_codes >= 0)
+    pairs = np.unique(codes[with_unit] * dataset.unit_count + dataset.unit_codes[with_unit])
+    return np.bincount(pairs // dataset.unit_count, minlength=group_count)
+
+
+def _unit_count(dataset: _Dataset, present: np.ndarray) -> int | None:
+    """How many Units the rows `present` hold, or None with no Unit key."""
+    if dataset.unit_codes is None:
+        return None
+    unit_codes = dataset.unit_codes
+    return int(np.unique(unit_codes[present & (unit_codes >= 0)]).size)
+
+
+def _meets_floors(groups: _Groups) -> np.ndarray:
+    """Whether each group meets the floors in the Validation part; with no Unit key, the rows
+    alone."""
+    meets = groups.validation_rows >= FLOOR_ROWS
+    if groups.validation_units is not None:
+        meets &= groups.validation_units >= FLOOR_UNITS
+    return meets
+
+
+def _column_groups(dataset: _Dataset, column: str) -> _Groups:
+    """Each value of `column` as a group, over every row of the dataset."""
+    codes, names = _codes_of(dataset.columns[column])
+    return _groups_of(dataset, codes, names, np.ones(dataset.rows, dtype=bool))
+
+
+def _groups_artifact(roles: _Roles, datasets: list[_Dataset], total_rows: int) -> ArtifactData:
+    """The table of each Grouping column's groups, with their rows and Units, in all and in
+    the Validation part, and whether each meets the floors."""
+    rows = []
+    for dataset in datasets:
+        for column in roles.grouping_columns:
+            if column in dataset.columns:
+                rows += _group_rows(dataset, column)
+    data = pd.DataFrame(rows, columns=["clean_dataset", "grouping_column", "group", "rows",
+                                       "units", "validation_rows", "validation_units",
+                                       "meets_floors"])
+    counts = ["rows", "units", "validation_rows", "validation_units"]
+    data[counts] = data[counts].astype("Int64")
+    caption = (f"Each group of each Grouping column: its rows and Units, in all and in the "
+               f"Validation part. A group meets the floors with {_floors_words()}; one below "
+               "them uses the overall model. A Unit seen in two groups counts in each. Units "
+               "are empty where there is no Unit key.")
+    return ArtifactData(id=GROUPS_ARTIFACT_ID, kind="table", title="The Run plan's groups",
+                        caption=caption, n=total_rows, data=data)
+
+
+def _group_rows(dataset: _Dataset, column: str) -> list[dict[str, object]]:
+    """One row of the groups table for each group of `column` that holds a row."""
+    groups = _column_groups(dataset, column)
+    meets = _meets_floors(groups)
+    rows = []
+    for number, name in enumerate(groups.names):
+        if groups.rows[number] == 0:
+            continue
+        rows.append({"clean_dataset": dataset.name, "grouping_column": column, "group": name,
+                     "rows": int(groups.rows[number]),
+                     "units": _count_or_none(groups.units, number),
+                     "validation_rows": int(groups.validation_rows[number]),
+                     "validation_units": _count_or_none(groups.validation_units, number),
+                     "meets_floors": bool(meets[number])})
+    return rows
+
+
+def _count_or_none(counts: np.ndarray | None, number: int) -> int | None:
+    """The count at `number`, or None where nothing is counted."""
+    if counts is None:
+        return None
+    return int(counts[number])
+
+
+def _plan_artifact(rows: list[dict[str, object]], n: int, caption: str) -> ArtifactData:
+    """The plan's table: one row per section, with what it makes and its counts, whole
+    numbers or empty."""
+    columns = ["section", "target", "grouping_column", "period_column", "clean_dataset",
+               "makes", *COUNTS]
+    data = pd.DataFrame(rows, columns=columns)
+    data[list(COUNTS)] = data[list(COUNTS)].astype("Int64")
+    return ArtifactData(id=PLAN_ARTIFACT_ID, kind="table", title="The Run plan",
+                        caption=caption, n=n, data=data)
+
+
+# The counted checks
+
+
+def _counted_checks(roles: _Roles, datasets: list[_Dataset]) -> tuple[list[str], list[str]]:
+    """Every check, counted from the datasets: Refuse and Warn sentences, in the order the Run
+    file names the columns. A refused Grouping column isn't warned about too."""
+    refusals = _missing_column_refusals(roles, datasets)
+    missing = set(_missing_columns(roles, datasets))
+    warnings = []
+    for column in roles.grouping_columns:
+        if column in missing:
+            continue
+        refusal = _grouping_refusal(column, roles, datasets)
+        if refusal is not None:
+            refusals.append(refusal)
+            continue
+        for dataset in _holding(datasets, column):
+            warnings += _grouping_warnings(column, dataset)
+    for column in roles.period_columns:
+        if column in missing:
+            continue
+        refusal = _period_column_refusal(column, datasets)
+        if refusal is not None:
+            refusals.append(refusal)
+    return refusals, warnings
+
+
+def _holding(datasets: list[_Dataset], column: str) -> list[_Dataset]:
+    """The datasets that hold `column`."""
+    return [dataset for dataset in datasets if column in dataset.columns]
+
+
+def _missing_columns(roles: _Roles, datasets: list[_Dataset]) -> list[str]:
+    """The columns the Run file names a role for that no dataset holds."""
+    return [column for column in _role_columns(roles) if not _holding(datasets, column)]
+
+
+def _missing_column_refusals(roles: _Roles, datasets: list[_Dataset]) -> list[str]:
+    """A refusal for each column the Run file names a role for that no dataset holds."""
+    names = " or ".join(dataset.name for dataset in datasets)
+    refusals = []
+    for column in _missing_columns(roles, datasets):
+        refusals.append(f"{column} is named as a {_role_of(column, roles)}, but it isn't a "
+                        f"column of {names}, nor of a Derived set the Run file names. Check "
+                        "its spelling against the Clean dataset's columns.")
+    return refusals
+
+
+def _role_of(column: str, roles: _Roles) -> str:
+    """The first role the Run file names `column` for."""
+    if column in roles.predictors:
+        return "Target"
+    if column in roles.grouping_columns:
+        return "Grouping column"
+    return "Period column"
+
+
+def _grouping_refusal(column: str, roles: _Roles, datasets: list[_Dataset]) -> str | None:
+    """Why `column` can't be a Grouping column in the first dataset that rules it out, or
+    None: a Target, made from a Target's Raw data, the Unit key, or an identifier."""
+    if column in roles.predictors:
+        return _target_refusal(column)
+    for dataset in _holding(datasets, column):
+        made_from_target = _made_from_target_refusal(column, roles, dataset)
+        if made_from_target is not None:
+            return made_from_target
+        if column in dataset.unit_keys:
+            return (f"{column} can't be a Grouping column: it is the Unit key of "
+                    f"{dataset.name}, which names each Unit, so each group would be a single "
+                    "Unit. Remove it from the Run file's grouping_columns.")
+        identifier = _identifier_refusal(column, dataset)
+        if identifier is not None:
+            return identifier
+    return None
+
+
+def _target_refusal(column: str) -> str:
+    """The refusal of a Target used as a Grouping column."""
+    return (f"{column} can't be a Grouping column: it is a Target of this run, and a run "
+            "never groups by what it explains. Remove it from the Run file's "
+            "grouping_columns, or from its Targets.")
+
+
+def _made_from_target_refusal(column: str, roles: _Roles, dataset: _Dataset) -> str | None:
+    """The refusal of a Grouping column made from the same Raw data column as a Target, by
+    the dataset's Lineage, or None."""
+    raw_columns = set(raw_columns_of(dataset.lineage, column))
+    for target in roles.predictors:
+        if target not in dataset.columns:
+            continue
+        shared = sorted(raw_columns & set(raw_columns_of(dataset.lineage, target)))
+        if shared:
+            return (f"{column} can't be a Grouping column: it is made from the same Raw data "
+                    f"as the Target {target} ({', '.join(shared)}, by the Lineage of "
+                    f"{dataset.name}), so grouping by it would let the Target explain itself. "
+                    "Remove it from the Run file's grouping_columns.")
+    return None
+
+
+def _identifier_refusal(column: str, dataset: _Dataset) -> str | None:
+    """The refusal of an identifier used as a Grouping column, or None. Prepare's type
+    Decision settles the column's name, so here only its type and its values count: an
+    identifier by type, or a different value on nearly every row."""
+    if dataset.types[column] == "identifier":
+        return (f"{column} can't be a Grouping column: prepare typed it as an identifier, "
+                "which names single rows or Units, so its groups would be single rows or "
+                "Units, too small to rank models in. Remove it from the Run file's "
+                "grouping_columns; a column of a few dozen categories, such as a site or a "
+                "region, groups well.")
+    codes = _codes_of(dataset.columns[column])[0]
+    known = codes[codes >= 0]
+    values = int(known.size)
+    distinct = int(np.unique(known).size)
+    # Asked under no name, since only the values count here, as the docstring says.
+    if values == 0 or not is_identifier("", distinct / values, values):
+        return None
+    return (f"{column} can't be a Grouping column: it has a different value on nearly every "
+            f"row ({distinct:,} values in {values:,} rows of {dataset.name}, at least "
+            f"{NEARLY_UNIQUE_SHARE:.0%} different), as an identifier does, so its groups would "
+            "be a row or two each. Remove it from the Run file's grouping_columns; a column "
+            "of a few dozen categories, such as a site or a region, groups well.")
+
+
+def _period_column_refusal(column: str, datasets: list[_Dataset]) -> str | None:
+    """The refusal of a Period column that is neither a date nor a Period set's column, in
+    the first dataset holding it, or None."""
+    for dataset in _holding(datasets, column):
+        is_date = dataset.types[column] in DATE_TYPES
+        if not is_date and column not in dataset.period_set_columns:
+            return _period_refusal(column, f"is typed {dataset.types[column]} in "
+                                           f"{dataset.name}")
+    return None
+
+
+def _period_refusal(column: str, what_it_is: str) -> str:
+    """The refusal of a Period column that `what_it_is` says isn't a date."""
+    return (f"{column} can't be a Period column: it {what_it_is}, neither a date nor a column "
+            "of a Period set (a Derived set a periods run wrote, such as periods-weekly-2). "
+            "Name a date column, or a Period set's column, in the Run file's period_columns.")
+
+
+def _grouping_warnings(column: str, dataset: _Dataset) -> list[str]:
+    """The warnings about a Grouping column in one dataset: a number column, more than 50
+    levels, groups below the floors, and one level holding over 95% of the rows."""
+    groups = _column_groups(dataset, column)
+    present = groups.rows > 0
+    levels = int(present.sum())
+    warnings = []
+    if dataset.types[column] in MEASURE_TYPES:
+        warnings.append(_number_warning(column, levels))
+    if levels > MANY_LEVELS:
+        warnings.append(f"{column} has {levels} levels in {dataset.name}, more than "
+                        f"{MANY_LEVELS}: too many groups to read one by one. To group by its "
+                        'largest levels with the rest put together as "other", accept '
+                        f"prepare's Proposal top_levels:{column} and export the Clean dataset "
+                        "again.")
+    below = present & ~_meets_floors(groups)
+    if below.any():
+        warnings.append(_floors_warning(column, dataset, groups, below))
+    all_rows = int(groups.rows.sum())
+    largest = int(np.argmax(groups.rows))
+    if all_rows > 0 and groups.rows[largest] > LARGEST_LEVEL_SHARE * all_rows:
+        share = groups.rows[largest] / all_rows
+        warnings.append(f"{column}'s level {groups.names[largest]} holds {share:.1%} of the "
+                        f"rows in {dataset.name}, so the other groups together hold under "
+                        f"{1 - LARGEST_LEVEL_SHARE:.0%}, and comparisons between groups lean "
+                        "on the one large group.")
+    return warnings
+
+
+def _number_warning(column: str, levels: int | None) -> str:
+    """The warning about a number column used as a Grouping column, with its count of values
+    when it is known."""
+    values = "each of its values"
+    if levels is not None:
+        values = f"each of its {levels} values"
+    return (f"{column} is a number column used as a Grouping column: {values} becomes a group "
+            "of its own, and values next to each other, such as 7 and 8, count as no closer "
+            "than any other two. Group by it only if its numbers are codes for categories; "
+            "otherwise offer it as a Predictor.")
+
+
+def _floors_warning(column: str, dataset: _Dataset, groups: _Groups,
+                    below: np.ndarray) -> str:
+    """The warning about the groups below the floors, naming the first few with their rows
+    and Units in the Validation part."""
+    numbers = np.flatnonzero(below)
+    named = []
+    for number in numbers[:GROUPS_NAMED]:
+        counts = f"{int(groups.validation_rows[number]):,} rows"
+        if groups.validation_units is not None:
+            counts = f"{counts}, {int(groups.validation_units[number]):,} Units"
+        named.append(f"{groups.names[number]} ({counts})")
+    if numbers.size > GROUPS_NAMED:
+        named.append(f"and {numbers.size - GROUPS_NAMED} more")
+    floors = (f"{_floors_words()} (several Units, so that no one Unit makes up a group's "
+              "score)")
+    if groups.validation_units is None:
+        floors = (f"{FLOOR_ROWS} rows in the Validation part, where models are ranked "
+                  f"({dataset.name} has no Unit key, so Units aren't counted)")
+    uses = "these use the overall model rather than models of their own"
+    if numbers.size == 1:
+        uses = "it uses the overall model rather than models of its own"
+    return (f"{column} has {_counted(int(numbers.size), 'group')} in {dataset.name} below "
+            f"the floors of {floors}, so {uses}: {'; '.join(named)}.")
+
+
+# Plain sentences
+
+
+def _counted(count: int, word: str) -> str:
+    """`count` and `word`, plural unless the count is one: "1 Target", "3 sections"."""
+    if count == 1:
+        return f"1 {word}"
+    return f"{count:,} {word}s"
+
+
+def _units_sentence(datasets: list[_Dataset]) -> str:
+    """Which Unit key the Units are counted by, in each dataset."""
+    sentences = []
+    for dataset in datasets:
+        unit_keys = [key for key in dataset.unit_keys if key in dataset.columns]
+        if unit_keys:
+            sentences.append(f"Units are counted by {dataset.name}'s Unit key, "
+                             f"{unit_keys[0]}.")
+        else:
+            sentences.append(f"{dataset.name} has no Unit key, so its Units aren't counted.")
+    return " ".join(sentences)
+
+
+def _checks_sentence(refusals: list[str], warnings: list[str], every_check: str) -> str:
+    """What the checks found, in a sentence or two; `every_check` names the checks made, for
+    the sentence that says they all passed."""
+    if not refusals and not warnings:
+        return f"{every_check} passed."
+    sentences = []
+    if refusals:
+        sentences.append(f"It refuses {_counted(len(refusals), 'column role')}, so it can't be "
+                         "accepted until the Run file is changed.")
+    if warnings:
+        sentences.append(f"It has {_counted(len(warnings), 'warning')}, and its Decision needs "
+                         "your reason.")
+    return " ".join(sentences)
