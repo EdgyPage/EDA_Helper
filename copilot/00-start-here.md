@@ -46,7 +46,7 @@ your request. Copilot, given this file, follows the Output when asked which file
 | P2 | "make X the Target", "offer the Predictors", "my hypothesis", "a Grouping column", "the run reads", "the Split", "X divided by Y", "a new column from two columns", a Run file section such as `objective` | 02 |
 | P3 | "clean my Raw data", "leave out test rows", "-999 means unknown", "strip the $", "one column holds two values", "before the types are read" | 03 |
 | P4 | a Proposal's id, such as `type:order_date`, "accept", "reject", "change the type", "accept_all", "the Run plan", "waits for your Decision" | 04 |
-| P5 | "what does the Report say", "summarise it for my manager", a Report's sentences, an Artifact id | 05 |
+| P5 | "what does the Report say", "summarise it for my manager", a number from a Report (a median, a mean, "how much bigger", "as a percentage"), a Report's sentences, an Artifact id | 05 |
 | P6 | "Causal graph", "Node", "draw how X leads to Y", "the effects run's Report", "if the drawn graph is right" | 06 |
 | P7 | a refusal, a Python error from a cell, "the cell stopped with" | 07 |
 

@@ -69,7 +69,7 @@ by the user unless it says so.
   from any folder? Two readings to confirm with it: the `apply_edit` line is written commented
   out, and a notebook opens its Study by name, so a Study can be moved but not renamed.
 
-- **Copilot files' form** (build 50, `2c7ba9f`): should `docs/agents/instruction-rules.md`
+- **Copilot files' form** (builds 50 and 51): should `docs/agents/instruction-rules.md`
   allow bold ids and tables in Copilot files? They stay for now, because the Copilot proxy names
   the ids on its `Used:` line and the test reads them. (Kept without asking: the size test counts
   each file with CRLF line endings too, about 180 characters a file, since a file pasted on
@@ -443,5 +443,9 @@ by the user unless it says so.
   and a true minus (U+2212); the first cleanup sweep's six figures and hyphen minus are gone.
   Under pytest's `-n auto` each worker builds the whole explore run again, which multiplies its
   memory; ticket 54 is told to group the slow modules.
+- **Copilot files 04 to 07** (build 51, `3bf579b`): on held-out tasks the proxy scored 15 of 15
+  with the files and 4 of 15 with none. File 07 now teaches changing a Proposal to the type its
+  warning offers. One routing miss (a "how much bigger" question sent to 02, not 05) was fixed
+  in file 00's routing table, not measured again.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

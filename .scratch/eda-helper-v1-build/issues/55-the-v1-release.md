@@ -48,3 +48,8 @@ export).
 - **From build 50 (Copilot files 00-03, `2c7ba9f`):**
   don't export while `copilot/00-start-here.md` names files 04 to 07
   that don't exist; consider a test that every file 00 names is in `copilot/`.
+
+- **From build 51 (Copilot files 04-07, `3bf579b`):**
+  every file 00 names now exists in `copilot/`; the user's two
+  decisions from build 50 (bold ids and tables in Copilot files; the CRLF count) apply to
+  04 to 07 too: each sits at 8,973 to 8,986 characters with CRLF.

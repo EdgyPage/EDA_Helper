@@ -116,3 +116,9 @@ Evaluation, held-out, proxy `copilot-proxy` on Haiku (ledger and answers local, 
 
 `tests/repo`: 752 passed, 2 failed in other tickets' files (`test_build_guide`'s deep-learning
 entry, being edited; `test_code_audit`'s finding in `tests/conftest.py:37`).
+
+- **From build 51 (Copilot files 04-07, `3bf579b`):**
+  held-out T0505 ("how much bigger is the median
+  ... as a percentage") is routed to 02 by 00 in arm R at h1 and h2, so 05 scores 3/4 there.
+  00's Index row for 05 lacks phrasings such as "median", "how much bigger" and "as a
+  percentage": a line there would route it. Not changed here: 00 is not this ticket's file.

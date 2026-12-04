@@ -380,3 +380,4 @@ Settled with the user, 2026-12-03 (Q132-Q140, "All as you said").
 - [Periods Report](issues/46-periods-report.md): periods' Report opens on each search's timeline strip, then the Periods kept, their effects and recurring Periods, every claim cited.
 - [Copilot files 00 to 03](issues/50-copilot-files-00-03.md): start here, Studies and runs, writing a Run file and a Cleaning script, each scored by the Copilot proxy on held-out tasks (16 of 16 with the files, 3 of 11 without).
 - [Explore Report](issues/45-explore-report.md): explore's Report per Target, from distributions and the test grid to the model suite, Segments, Leads and the Confirmation part; one number format, `page.number_text`, for every page.
+- [Copilot files 04 to 07](issues/51-copilot-files-04-07.md): answering Proposals, reading a Report, the Causal graph and fixing a refusal, each scored by the proxy on held-out tasks (15 of 15 with the files, 4 of 15 without).
