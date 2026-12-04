@@ -1,10 +1,1536 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>The Dashboard</title>
-</head>
-<body>
-<p>The Dashboard isn't built yet in this copy of the Toolbox.</p>
-</body>
-</html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Dashboard</title><style>
+:root{--text:#1a1a1a;--text-muted:#595959;--text-link:#1d4e89;--text-on-dark:#ffffff;--page:#f7f7f7;--surface:#ffffff;--rule:#d9d9d9;--rule-faint:#ececec;--code-fill:#f0f0f0;--focus:#1a1a1a;--shadow:#c4c4c4;--chip-fill:#e3ebf5;--primary-fill:#dbe8f6;--exploratory-fill:#ececec;--greyed-fill:#f2f2f2;--proposal-edge:#8a8a8a;--open-edge:#1a1a1a;--grid:#e6e6e6;--axis:#9e9e9e;--reference:#595959;--limit:#7a7a7a;--band:#cfe3f3;--flagged:#d55e00;--series-1:#0072b2;--series-2:#e69f00;--series-3:#009e73;--series-4:#cc79a7;--series-5:#56b4e9;--series-6:#d55e00;--series-7:#f0e442;--series-8:#000000;--scale-1:#440154;--scale-2:#443a83;--scale-3:#31688e;--scale-4:#21908c;--scale-5:#35b779;--scale-6:#8fd744;--scale-7:#fde725;--node-fill:#eef4fa;--node-edge:#4d4d4d;--edge:#7a7a7a;--edge-lit:#1a1a1a}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--text);background:var(--page)}
+header{padding:14px 24px;background:var(--surface);border-bottom:1px solid var(--rule)}
+h1{font-size:20px;margin:0} h2{font-size:18px;margin:0 0 8px} h3{font-size:16px}
+main{padding:16px 24px 64px}
+a{color:var(--text-link)}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.muted{color:var(--text-muted)} .num{text-align:right;font-variant-numeric:tabular-nums}
+code,pre{font-family:ui-monospace,monospace} pre{background:var(--code-fill);padding:8px;overflow:auto}
+table{border-collapse:collapse;background:var(--surface);font-size:13px}
+th,td{border-bottom:1px solid var(--rule-faint);padding:4px 8px;text-align:left}
+.article-grid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px}
+.contents{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow:auto;font-size:14px}
+.contents ol{padding-left:18px;margin:6px 0}
+article>section{margin-bottom:32px;content-visibility:auto;contain-intrinsic-size:auto 600px}
+details.collapsed{margin:8px 0;padding:4px 10px;background:var(--surface);border:1px solid var(--rule-faint);border-radius:6px}
+details.collapsed>summary{cursor:pointer;color:var(--text-muted)}
+.figure{margin:12px 0;padding:10px;background:var(--surface);border:1px solid var(--rule-faint);border-radius:8px}
+.chart{display:block;width:100%;max-width:560px;height:auto}
+figcaption{font-size:12px;color:var(--text-muted)} .figure-files{display:block}
+.cite{display:inline-block;margin:0 1px;padding:0 6px;font-size:12px;text-decoration:none;border:1px solid var(--text-link);border-radius:10px}
+.cite:hover,.cite:focus{background:var(--chip-fill)}
+.preview{position:absolute;z-index:10;width:400px;max-width:calc(100vw - 16px);padding:8px;font-size:12px;background:var(--surface);border:1px solid var(--rule);border-radius:8px;box-shadow:0 4px 16px var(--shadow)}
+.preview .chart{max-width:100%} .preview-caption{color:var(--text-muted)}
+@media (max-width:900px){.article-grid{grid-template-columns:minmax(0,1fr)}.contents{position:static}}
+main{max-width:980px}
+header .lead{margin:4px 0 0;color:var(--text-muted)}
+.panel{margin:0 0 20px;padding:12px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:8px}
+.intro{margin:0 0 8px}
+.field{margin:12px 0}
+.field-label{display:block;font-weight:600}
+.field.check .field-label{display:inline;font-weight:600}
+.path{margin-left:8px;font-size:12px;font-weight:400;color:var(--text-muted)}
+.help{margin:2px 0 4px;font-size:13px;color:var(--text-muted)}
+input[type=text],textarea,select{font:inherit;padding:4px 6px;color:var(--text);background:var(--surface);border:1px solid var(--axis);border-radius:4px}
+input[type=text],textarea{width:100%;max-width:640px}
+input.share{width:7em;margin:0 16px 0 4px}
+fieldset{margin:12px 0;padding:8px 12px;border:1px solid var(--rule);border-radius:6px}
+legend{font-weight:600;padding:0 4px}
+.row{margin:8px 0;padding:4px 10px 10px;border-left:3px solid var(--rule)}
+.row-name{margin:4px 0 0;font-size:12px;color:var(--text-muted)}
+button{font:inherit;margin:6px 0;padding:4px 12px;color:var(--text);cursor:pointer;background:var(--surface);border:1px solid var(--axis);border-radius:4px}
+button:disabled{cursor:not-allowed;color:var(--text-muted)}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.problems li{margin:4px 0;padding-left:6px;border-left:3px solid var(--flagged)}
+.proposal{margin:12px 0;padding:8px 0 4px;border-top:1px solid var(--rule)}
+.proposal h3{margin:4px 0}
+.proposal code{white-space:pre-wrap}
+.check-line{margin:4px 0;padding-left:6px;border-left:3px solid var(--open-edge)}
+.stale{font-weight:600}
+.answer{margin-right:18px}
+</style></head><body>
+<header><h1>The Dashboard</h1>
+<p class="lead">Edit a run's Run file here, then save the edit for the run's Workflow notebook to apply. The Dashboard runs nothing itself, and nothing you open here leaves this computer.</p></header>
+<main>
+<noscript><p class="panel">The Dashboard needs scripts to run, so turn JavaScript on for this page in your browser.</p></noscript>
+<section class="panel" aria-labelledby="open-heading">
+<h2 id="open-heading">Open a Run file</h2>
+<p class="intro">Choose <code>run.json</code> in the run's folder, such as <code>run-explore-orders-1</code>, in this Study's folder. The Dashboard shows the parts of the Run file that the run's Workflow uses, and keeps the rest as it was.</p>
+<div class="field"><label class="field-label" for="run-file-picker">The Run file</label>
+<input type="file" id="run-file-picker" accept=".json,application/json"></div>
+<p id="open-message" role="status"></p>
+<ul id="open-problems" class="problems"></ul>
+<div class="field"><label class="field-label" for="run-folder">The run's folder</label>
+<p class="help" id="run-folder-help">The name of the folder run.json is in, such as run-explore-orders-1. A browser doesn't tell a page where a file it opened came from, so name the folder here to open each Proposal's Artifacts from the run's Data packet.</p>
+<input type="text" id="run-folder" aria-describedby="run-folder-help">
+<p id="run-folder-message" class="help" role="status"></p></div>
+</section>
+<div id="panels"></div>
+<section class="panel" id="save-panel" aria-labelledby="save-heading" hidden>
+<h2 id="save-heading">Save the edit</h2>
+<p id="problems-summary" role="status"></p>
+<ul id="problems" class="problems"></ul>
+<button type="button" id="save-edit" disabled>Save run.edit.json</button>
+<p id="save-message" role="status"></p>
+<p class="help">Your browser saves run.edit.json where it saves downloads; if one is there already, it may name the new one run.edit (1).json. Apply it from the run's Workflow notebook with <code>run.apply_edit(path)</code>, given the path to the file you saved, such as <code>run.apply_edit("Downloads/run.edit.json")</code> written from your home folder: it shows what will change, then writes the new Run file and keeps the old one in the run's history/ folder. If run.json has changed since you opened it here, the edit is refused, so no change is lost: open run.json here again and redo the edit.</p>
+</section>
+</main>
+<script type="application/json" id="dashboard-data">{"orders": {"sections": ["workflow", "objective", "inputs", "columns", "split", "suite", "combinations", "effects", "periods", "cleaning_scripts", "proposals", "decisions"], "section_keys": {"objective": ["question", "targets", "hypotheses", "notes"], "inputs": ["clean_datasets", "raw_data_sources", "split_folders", "derived_sets", "causal_graphs", "notes"], "columns": ["grouping_columns", "period_columns", "kinds", "notes"], "split": ["method", "shares", "date_column", "cycle", "min_cycles_forward", "block", "buffer_days", "held_out_run", "unit_key", "hold_out_units", "strata", "cluster_strata", "min_stratum_blocks", "floors", "seed", "rebalance", "partition_column", "partition_map", "notes"], "suite": ["add", "notes"], "effects": ["outcome_time_column", "follow_up_days", "keyless_lag_days", "search_time_limit_minutes", "notes"], "periods": ["grain", "notes"]}, "input": ["clean_datasets", "raw_data_sources", "split_folders", "derived_sets", "causal_graphs"], "target": ["target", "predictors", "notes"], "hypothesis": ["target", "predictors", "claim", "notes"], "kind": ["column", "kind"], "combination": ["name", "operation", "columns", "notes"], "floors": ["rows", "units"], "rebalance": ["max_draws", "floors_met", "max_abs_smd", "max_share_gap"], "cluster_strata": ["k", "predictors"], "parts": ["training", "validation", "confirmation"], "proposal": ["id", "step", "columns", "change", "evidence", "artifact_ids", "refuse", "warn"], "decision": ["answer", "reason", "date", "new_value", "made_in_bulk", "stale"]}, "allowed_values": {"workflows": ["prepare", "explore", "effects", "periods"], "split_methods": ["auto", "forward_cycles", "blocked_season", "units_within_segments", "stratified_random", "column"], "time_split_methods": ["forward_cycles", "blocked_season"], "cycles": ["year"], "blocks": ["day", "week", "month"], "kinds": ["category", "number", "date"], "operations": ["ratio", "product", "difference", "sum"], "two_column_operations": ["ratio", "difference"], "grains": ["week", "day"], "answers": ["accept", "change", "reject"]}, "rules": {"largest_whole_number": 9007199254740991, "shares_tolerance": 1e-09, "version_names": {"clean_datasets": ["clean-.+-[1-9][0-9]*", "clean-orders-3"], "derived_sets": [".+-.+-[1-9][0-9]*", "periods-weekly-2"], "causal_graphs": ["causal-graph-[1-9][0-9]*", "causal-graph-2"]}, "cleaning_script_name": "(.+)-[1-9][0-9]*\\.py", "artifact_id": "(?\u003cprefix\u003e[a-z][a-z0-9-]*):(?\u003cname\u003e[A-Za-z0-9][A-Za-z0-9_.-]*)", "run_folder": "run-(prepare|explore|effects|periods)-(.+)-([1-9][0-9]*)"}, "panels": [{"section": "objective", "title": "Objective", "intro": "The question this run answers, its Targets with the Predictors offered for each, and any hypotheses declared before the run sees its results.", "field": {"key": "objective", "label": "Objective", "kind": "object", "help": "", "fields": [{"key": "question", "label": "The question", "kind": "text", "help": "What this run answers, in one sentence."}, {"key": "targets", "label": "Targets", "kind": "rows", "help": "Each Target, and the Predictors offered to explain it. A Target is offered as a Predictor of another only when you name it there.", "add_label": "Add a Target", "remove_label": "Remove this Target", "new": {"target": "", "predictors": [], "notes": ""}, "fields": [{"key": "target", "label": "Target", "kind": "text", "help": "The Target's column name."}, {"key": "predictors", "label": "Predictors offered", "kind": "names", "help": "One column name per line."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}, {"key": "hypotheses", "label": "Declared hypotheses", "kind": "rows", "help": "Claims about a Target, written before the run sees its results. Only these can be primary findings.", "add_label": "Add a hypothesis", "remove_label": "Remove this hypothesis", "new": {"target": "", "predictors": [], "claim": "", "notes": ""}, "fields": [{"key": "target", "label": "Target", "kind": "text", "help": "One of the Targets above."}, {"key": "predictors", "label": "Predictors it names", "kind": "names", "help": "Each one offered for that Target, one per line."}, {"key": "claim", "label": "Claim", "kind": "text", "help": "The hypothesis, in one sentence."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "inputs", "title": "Inputs", "intro": "What the run reads, each Study item by its exact version, never \"latest\".", "field": {"key": "inputs", "label": "Inputs", "kind": "object", "help": "", "fields": [{"key": "clean_datasets", "label": "Clean datasets", "kind": "names", "help": "Each by its exact version, such as clean-orders-3. One per line."}, {"key": "raw_data_sources", "label": "Raw data sources", "kind": "names", "help": "File names in the Study's raw/ folder, such as orders.zip. One per line."}, {"key": "split_folders", "label": "Split folders", "kind": "names", "help": "Subfolders of data, each read as one batch; not the Split's three parts. One per line."}, {"key": "derived_sets", "label": "Derived sets", "kind": "names", "help": "Sets of columns an earlier run made, each by its exact version, such as periods-weekly-2. One per line."}, {"key": "causal_graphs", "label": "Causal graphs", "kind": "names", "help": "Each by its exact version, such as causal-graph-2. One per line."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "columns", "title": "Columns", "intro": "Column names and their roles only: never a row of data.", "field": {"key": "columns", "label": "Columns", "kind": "object", "help": "", "fields": [{"key": "grouping_columns", "label": "Grouping columns", "kind": "names", "help": "Category columns, each of whose values makes one Segment, such as site. One per line."}, {"key": "period_columns", "label": "Period columns", "kind": "names", "help": "Columns the run groups by Period: a date, or a Period column a periods run made. One per line."}, {"key": "kinds", "label": "Column kinds", "kind": "rows", "help": "The kind you tag a column with. A hint only: prepare's Proposals make the final call.", "add_label": "Tag a column", "remove_label": "Remove this tag", "new": {"column": "", "kind": "category"}, "fields": [{"key": "column", "label": "Column", "kind": "text", "help": "The column's name."}, {"key": "kind", "label": "Kind", "kind": "one_of", "help": "", "allowed": "kinds"}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "split", "title": "The Split", "intro": "How the data is divided into the Training, Validation and Confirmation parts before any Analysis: models are fitted on the first, judged on the second, and the third is opened only to confirm.", "field": {"key": "split", "label": "The Split", "kind": "object", "help": "", "fields": [{"key": "method", "label": "Method", "kind": "one_of", "help": "\"auto\" picks one of the next three from the data: \"forward_cycles\" (whole years in time order, with 3 years or more), \"blocked_season\" (whole weeks held out within each month) or \"units_within_segments\" (whole Units shuffled within each Segment, when there is no date). \"stratified_random\" draws single rows, only for data with no Unit key and no date. \"column\" uses a column of your own.", "allowed": "split_methods"}, {"key": "shares", "label": "Shares", "kind": "shares", "help": "Each part's share of the rows, adding up to 1, such as 0.6, 0.2 and 0.2."}, {"key": "date_column", "label": "Date column", "kind": "name_or_null", "help": "The date the time methods cut on. Leave it empty for none."}, {"key": "cycle", "label": "Seasonal cycle", "kind": "one_of", "help": "The cycle the data repeats over.", "allowed": "cycles"}, {"key": "min_cycles_forward", "label": "Years before splitting forward", "kind": "whole", "help": "How many years of data \"auto\" needs before it splits forward in time."}, {"key": "block", "label": "Block", "kind": "one_of", "help": "The span of time never cut between parts.", "allowed": "blocks"}, {"key": "buffer_days", "label": "Buffer days", "kind": "whole_or_null", "help": "Days left out of the Training part beside each held-out block. Leave it empty for the usual 2 (7 before each cut forward in time)."}, {"key": "held_out_run", "label": "Blocks held out together", "kind": "whole", "help": "How many blocks in a row are held out together."}, {"key": "unit_key", "label": "Unit key", "kind": "name_or_null", "help": "The column that names each Unit, such as an order number. Leave it empty for none."}, {"key": "hold_out_units", "label": "Hold out whole Units", "kind": "flag", "help": "Keep the Validation and Confirmation parts' Units out of the Training part too, so the scores are for Units the models never saw. Needs the Unit key."}, {"key": "strata", "label": "Strata", "kind": "names_or_null", "help": "The columns each part keeps the same mix of as the whole.", "toggle_label": "Keep the mix of the Grouping columns (untick to name other columns)", "names_label": "Columns each part keeps the mix of", "names_help": "One column name per line."}, {"key": "cluster_strata", "label": "Groups found from Predictors", "kind": "object_or_null", "help": "Also keep the mix of k groups of rows found from these Predictors.", "toggle_label": "Add groups found from Predictors", "new": {"k": 2, "predictors": []}, "fields": [{"key": "k", "label": "Number of groups, k", "kind": "whole", "help": "2 or more."}, {"key": "predictors", "label": "Predictors", "kind": "names", "help": "The columns the groups are found from, one per line."}]}, {"key": "min_stratum_blocks", "label": "Fewest blocks in a stratum", "kind": "whole", "help": "Below this many blocks, a stratum is merged into \"other\"."}, {"key": "floors", "label": "Floors", "kind": "object_or_null", "help": "The fewest rows and Units each Segment keeps in the Validation and Confirmation parts, where it has them.", "toggle_label": "Keep floors", "new": {"rows": 100, "units": 5}, "fields": [{"key": "rows", "label": "Rows", "kind": "whole", "help": ""}, {"key": "units", "label": "Units", "kind": "whole", "help": ""}]}, {"key": "seed", "label": "Seed", "kind": "whole_or_null", "help": "The random seed. Leave it empty for one the Toolbox picks and records."}, {"key": "rebalance", "label": "Drawing again", "kind": "object_or_null", "help": "The rule, written beforehand, for drawing the Split again until its parts are alike.", "toggle_label": "Draw again under this rule", "new": {"max_draws": 20, "floors_met": true, "max_abs_smd": 0.1, "max_share_gap": 0.01}, "fields": [{"key": "max_draws", "label": "Most draws", "kind": "whole", "help": ""}, {"key": "floors_met", "label": "Every floor met", "kind": "flag", "help": ""}, {"key": "max_abs_smd", "label": "Largest standardized mean difference", "kind": "number", "help": "How far apart two parts' means may be, in standard deviations, such as 0.1."}, {"key": "max_share_gap", "label": "Largest gap in a stratum's share", "kind": "number", "help": "How far a stratum's share of a part may be from its share of the whole, such as 0.01."}]}, {"key": "partition_column", "label": "Partition column", "kind": "name_or_null", "help": "For the method \"column\" only: the column whose values decide the parts. Leave it empty otherwise."}, {"key": "partition_map", "label": "Which values go to which part", "kind": "object_or_null", "help": "For the method \"column\" only.", "toggle_label": "Send the partition column's values to the parts", "new": {"training": [], "validation": [], "confirmation": []}, "fields": [{"key": "training", "label": "Training part", "kind": "names", "help": "One value per line."}, {"key": "validation", "label": "Validation part", "kind": "names", "help": "One value per line."}, {"key": "confirmation", "label": "Confirmation part", "kind": "names", "help": "One value per line."}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "suite", "title": "The suite", "intro": "The methods the run uses beyond its defaults.", "field": {"key": "suite", "label": "The suite", "kind": "object", "help": "", "fields": [{"key": "add", "label": "Methods to add", "kind": "names", "help": "By name, one per line. Naming a method only adds it to the defaults; nothing here leaves one out."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "combinations", "title": "Combination Predictors", "intro": "New Predictors, each a ratio, difference, product or sum of columns.", "field": {"key": "combinations", "label": "Combination Predictors", "kind": "rows", "help": "Each new Predictor made from columns you name.", "add_label": "Add a combination", "remove_label": "Remove this combination", "new": {"name": "", "operation": "ratio", "columns": [], "notes": ""}, "fields": [{"key": "name", "label": "Name", "kind": "text", "help": "The new Predictor's name, such as revenue_per_order."}, {"key": "operation", "label": "Operation", "kind": "one_of", "help": "\"ratio\" and \"difference\" take two columns, in order: the first divided by, or less, the second. \"product\" and \"sum\" take two or more.", "allowed": "operations"}, {"key": "columns", "label": "Columns", "kind": "names", "help": "One column name per line, in order."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "effects", "title": "The effects Workflow", "intro": "How the run follows each Unit to its outcome, and how long the search of the data for a Causal graph may run.", "field": {"key": "effects", "label": "The effects Workflow", "kind": "object", "help": "", "fields": [{"key": "outcome_time_column", "label": "Outcome time column", "kind": "name_or_null", "help": "The time each Unit's outcome is recorded at. Leave it empty for none."}, {"key": "follow_up_days", "label": "Follow-up days", "kind": "whole_or_null", "help": "How many days after a Unit starts its outcome is counted. Leave it empty for no limit."}, {"key": "keyless_lag_days", "label": "Days of lag at a Node with no Unit key", "kind": "whole", "help": "The days between a Unit passing such a Node and the day whose value it takes."}, {"key": "search_time_limit_minutes", "label": "Time limit of the graph search, in minutes", "kind": "number", "help": "How long the search of the data for a Causal graph may run."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "periods", "title": "Periods", "intro": "How finely the run measures time when it looks for Periods.", "field": {"key": "periods", "label": "Periods", "kind": "object", "help": "", "fields": [{"key": "grain", "label": "Grain", "kind": "one_of", "help": "\"week\" (weeks starting Monday) or \"day\".", "allowed": "grains"}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "cleaning_scripts", "title": "Cleaning scripts", "intro": "The Cleaning scripts the run uses on its Raw data.", "field": {"key": "cleaning_scripts", "label": "Cleaning scripts", "kind": "names", "help": "By their file names in the Study's cleaning/ folder: the Raw data source and the script's number, such as orders-1.py. One per Raw data source, one per line."}}, {"section": "decisions", "title": "Proposals and Decisions", "intro": "Each change the Toolbox proposes, with its evidence. Nothing changes until a Decision accepts it. Accept it as it is, change it by giving the value to use instead, or reject it, with your reason. A Proposal left with no Decision keeps the run waiting at its step.", "field": {"key": "decisions", "label": "Decisions", "kind": "decisions", "help": ""}}], "sections_of_workflows": {"prepare": ["inputs", "columns", "split", "cleaning_scripts", "decisions"], "explore": ["objective", "inputs", "columns", "suite", "combinations", "decisions"], "effects": ["objective", "inputs", "columns", "effects", "decisions"], "periods": ["objective", "inputs", "columns", "periods", "decisions"]}, "artifact_suffixes": {"graph": ".svg", "table": ".csv", "test": ".json"}, "packet_folder": "packet"}</script>
+<script>
+
+// The Dashboard's script: plain JavaScript that a browser runs as written, with nothing
+// to install and nothing fetched. It opens a Run file the person picks, shows the parts of it
+// the run's Workflow uses, checks each edit as the Toolbox's run_file.py does, and saves the
+// edit as run.edit.json. Text from the Run file is added to the page as text, never as markup.
+
+// What dashboard.py embeds, read from the Toolbox's own Python: the Run file's key orders,
+// the values each option may take, the check's rules, and the panels to draw.
+const DATA = JSON.parse(document.getElementById('dashboard-data').textContent);
+const ORDERS = DATA.orders;
+const ALLOWED_VALUES = DATA.allowed_values;
+const RULES = DATA.rules;
+
+// --- The check: run_file.problems_in_run_file, rule for rule and sentence for sentence ------
+
+function hasKey(entry, key) {
+  return Object.prototype.hasOwnProperty.call(entry, key);
+}
+
+function isObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Whether `value` is text with something in it.
+function isText(value) {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+// Whether `value` is a whole number that Python reads back as the same whole number.
+function isWholeNumber(value) {
+  return Number.isInteger(value) && Math.abs(value) <= RULES.largest_whole_number;
+}
+
+// Whether `value` is a number that Python reads back unchanged. A whole number is written in
+// digits, so it must be one JavaScript holds exactly; from 1e21 up, JavaScript writes it with
+// an exponent, which Python reads as a decimal number.
+function isNumber(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return false;
+  }
+  const size = Math.abs(value);
+  return !Number.isInteger(value) || size <= RULES.largest_whole_number || size >= 1e21;
+}
+
+// Whether `value` is a Proposal id: text, never digits alone, which JavaScript would move to
+// the front of the decisions.
+function isProposalId(value) {
+  return isText(value) && !/^\p{Nd}+$/u.test(value);
+}
+
+// Whether `value` is a day written as 2026-12-03.
+function isDate(value) {
+  if (typeof value !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) {
+    return false;
+  }
+  const [year, month, day] = value.split('-').map(Number);
+  const isLeapYear = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  let february = 28;
+  if (isLeapYear) {
+    february = 29;
+  }
+  const daysInMonth = [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return year >= 1 && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth[month - 1];
+}
+
+// Whether `pattern`, one of the check's patterns as Python writes it, matches all of `text`.
+function matchesWhole(pattern, text) {
+  return new RegExp('^(?:' + pattern + ')$').test(text);
+}
+
+// Each text in `values` that appears more than once, once, in order.
+function repeated(values) {
+  const seen = new Set();
+  const found = [];
+  for (const value of values) {
+    if (typeof value !== 'string') {
+      continue;
+    }
+    if (seen.has(value) && !found.includes(value)) {
+      found.push(value);
+    }
+    seen.add(value);
+  }
+  return found;
+}
+
+// `names` in quotes, as a list in words joined by `joiner`, "and" or "or".
+function listed(names, joiner) {
+  const quoted = names.map(name => '"' + name + '"');
+  if (quoted.length === 1) {
+    return quoted[0];
+  }
+  return quoted.slice(0, -1).join(', ') + ' ' + joiner + ' ' + quoted[quoted.length - 1];
+}
+
+// The value under `key` of each item that is an object holding it, in order.
+function valuesUnder(key, items) {
+  return items.filter(item => isObject(item) && hasKey(item, key)).map(item => item[key]);
+}
+
+// `value` written as Python's json.dumps writes it, for a sentence.
+function jsonOf(value) {
+  if (Array.isArray(value)) {
+    return '[' + value.map(jsonOf).join(', ') + ']';
+  }
+  if (isObject(value)) {
+    const items = Object.entries(value).map(
+      ([key, item]) => JSON.stringify(key) + ': ' + jsonOf(item));
+    return '{' + items.join(', ') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+function objectProblems(label, value, keys) {
+  if (!isObject(value)) {
+    return [`${label}: needs an object holding ${listed(keys, 'and')}, not ${jsonOf(value)}.`];
+  }
+  const problems = [];
+  const missing = keys.filter(key => !hasKey(value, key));
+  if (missing.length > 0) {
+    problems.push(`${label}: missing ${listed(missing, 'and')}.`);
+  }
+  const unknown = Object.keys(value).filter(key => !keys.includes(key));
+  if (unknown.length > 0) {
+    let verb = "isn't";
+    if (unknown.length > 1) {
+      verb = "aren't";
+    }
+    problems.push(`${label}: ${listed(unknown, 'and')} ${verb} part of it; it holds only `
+      + `${listed(keys, 'and')}.`);
+  }
+  if (keys.includes('notes') && hasKey(value, 'notes') && typeof value.notes !== 'string') {
+    problems.push(`${label}.notes: needs text in quotes, even empty: "".`);
+  }
+  return problems;
+}
+
+function itemsProblems(label, value, example) {
+  if (Array.isArray(value)) {
+    return [];
+  }
+  return [`${label}: needs a list, even of one, such as ${example}, not ${jsonOf(value)}.`];
+}
+
+function namesProblems(label, value, example) {
+  const problems = itemsProblems(label, value, example);
+  if (problems.length > 0) {
+    return problems;
+  }
+  const notNames = value.filter(item => !isText(item)).map(
+    item => `${label}: ${jsonOf(item)} isn't a name; each item is a name in quotes.`);
+  const twice = repeated(value).map(name => `${label}: "${name}" is listed more than once.`);
+  return [...notNames, ...twice];
+}
+
+function textsProblems(label, value) {
+  if (Array.isArray(value) && value.every(item => typeof item === 'string')) {
+    return [];
+  }
+  return [`${label}: needs a list of text in quotes, even empty: [], not ${jsonOf(value)}.`];
+}
+
+function oneOfProblems(label, value, allowed) {
+  if (typeof value === 'string' && allowed.includes(value)) {
+    return [];
+  }
+  return [`${label}: ${jsonOf(value)} isn't one of ${listed(allowed, 'or')}.`];
+}
+
+function wholeNumberProblems(label, value, least, nullAllowed = false) {
+  if (value === null && nullAllowed) {
+    return [];
+  }
+  if (isWholeNumber(value) && value >= least) {
+    return [];
+  }
+  let needs = `a whole number, ${least} or more`;
+  if (nullAllowed) {
+    needs = `${needs}, or null`;
+  }
+  return [`${label}: needs ${needs}, not ${jsonOf(value)}.`];
+}
+
+function nameOrNullProblems(label, value) {
+  if (value === null || isText(value)) {
+    return [];
+  }
+  return [`${label}: needs a column name in quotes, or null, not ${jsonOf(value)}.`];
+}
+
+function jsonValueProblems(label, value) {
+  if (isObject(value)) {
+    return Object.entries(value).flatMap(
+      ([key, item]) => jsonValueProblems(`${label}.${key}`, item));
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap(item => jsonValueProblems(label, item));
+  }
+  const isPlain = value === null || typeof value === 'string' || typeof value === 'boolean';
+  if (isPlain || isNumber(value)) {
+    return [];
+  }
+  return [`${label}: ${jsonOf(value)} isn't a value a Run file can hold: text, a number, `
+    + 'true, false, null, or a list or object of them.'];
+}
+
+// Every reason `runFile` isn't a valid Run file, as run_file.problems_in_run_file says each.
+function problemsInRunFile(runFile) {
+  if (!isObject(runFile)) {
+    return ['The Run file needs to be a JSON object of sections, {...}, not '
+      + `${jsonOf(runFile)}.`];
+  }
+  const problems = ORDERS.sections.filter(section => !hasKey(runFile, section)).map(
+    section => `${section}: missing. Every Run file holds every section, even when empty; `
+      + "copy it back from the run's history/ folder.");
+  problems.push(...Object.keys(runFile).filter(key => !ORDERS.sections.includes(key)).map(
+    key => `${key}: not a Run file section. The sections are `
+      + `${listed(ORDERS.sections, 'and')}.`));
+  const sectionProblems = {
+    workflow: workflowProblems, objective: objectiveProblems, inputs: inputsProblems,
+    columns: columnsProblems, split: splitProblems, suite: suiteProblems,
+    combinations: combinationsProblems, effects: effectsProblems, periods: periodsProblems,
+    cleaning_scripts: cleaningScriptsProblems, proposals: proposalsProblems,
+    decisions: decisionsProblems,
+  };
+  for (const [section, problemsOfSection] of Object.entries(sectionProblems)) {
+    if (hasKey(runFile, section)) {
+      problems.push(...problemsOfSection(runFile[section]));
+    }
+  }
+  return problems;
+}
+
+function workflowProblems(workflow) {
+  return oneOfProblems('workflow', workflow, ALLOWED_VALUES.workflows);
+}
+
+function objectiveProblems(objective) {
+  const problems = objectProblems('objective', objective, ORDERS.section_keys.objective);
+  if (problems.length > 0) {
+    return problems;
+  }
+  if (typeof objective.question !== 'string') {
+    problems.push('objective.question: needs the question in one sentence, in quotes, not '
+      + `${jsonOf(objective.question)}.`);
+  }
+  problems.push(...itemsProblems('objective.targets', objective.targets,
+    '[{"target": "revenue", "predictors": ["site"], "notes": ""}]'));
+  problems.push(...itemsProblems('objective.hypotheses', objective.hypotheses,
+    '[{"target": "revenue", "predictors": ["site"], "claim": "...", "notes": ""}]'));
+  if (problems.length > 0) {
+    return problems;
+  }
+  const offered = new Map();
+  objective.targets.forEach((target, index) => {
+    problems.push(...targetProblems(`objective.targets item ${index + 1}`, target));
+    if (isObject(target) && isText(target.target) && !offered.has(target.target)) {
+      offered.set(target.target, target.predictors);
+    }
+  });
+  problems.push(...repeated(valuesUnder('target', objective.targets)).map(
+    name => `objective.targets: "${name}" is listed more than once; list each Target once, `
+      + 'with every Predictor offered for it.'));
+  objective.hypotheses.forEach((hypothesis, index) => {
+    problems.push(...hypothesisProblems(`objective.hypotheses item ${index + 1}`, hypothesis,
+      offered));
+  });
+  return problems;
+}
+
+function targetProblems(label, target) {
+  let problems = objectProblems(label, target, ORDERS.target);
+  if (problems.length > 0) {
+    return problems;
+  }
+  if (!isText(target.target)) {
+    return [`${label}: target needs the Target's column name, not ${jsonOf(target.target)}.`];
+  }
+  problems = namesProblems(`${label}.predictors`, target.predictors, '["site", "staff"]');
+  if (problems.length === 0 && target.predictors.length === 0) {
+    problems.push(`${label}.predictors: offers no Predictor for "${target.target}"; name at `
+      + 'least one column to explain it.');
+  }
+  if (problems.length === 0 && target.predictors.includes(target.target)) {
+    problems.push(`${label}.predictors: "${target.target}" is offered as a Predictor of `
+      + 'itself; take it out of its own list.');
+  }
+  return problems;
+}
+
+function hypothesisProblems(label, hypothesis, offered) {
+  const problems = objectProblems(label, hypothesis, ORDERS.hypothesis);
+  if (problems.length > 0) {
+    return problems;
+  }
+  if (!isText(hypothesis.claim)) {
+    problems.push(`${label}: claim needs the hypothesis in one sentence, written before the `
+      + 'run sees its results.');
+  }
+  problems.push(...namesProblems(`${label}.predictors`, hypothesis.predictors, '["staff"]'));
+  const target = hypothesis.target;
+  if (typeof target !== 'string' || !offered.has(target)) {
+    return [...problems, `${label}: target ${jsonOf(target)} isn't one of the Objective's `
+      + 'Targets; a declared hypothesis is about one of them.'];
+  }
+  if (problems.length > 0 || !Array.isArray(offered.get(target))) {
+    return problems;
+  }
+  return hypothesis.predictors.filter(name => !offered.get(target).includes(name)).map(
+    name => `${label}.predictors: "${name}" isn't offered as a Predictor for "${target}"; `
+      + 'offer it in objective.targets, or take it out of the hypothesis.');
+}
+
+function inputsProblems(inputs) {
+  const problems = objectProblems('inputs', inputs, ORDERS.section_keys.inputs);
+  if (problems.length > 0) {
+    return problems;
+  }
+  for (const key of ORDERS.input) {
+    problems.push(...namesProblems(`inputs.${key}`, inputs[key], '["orders.zip"]'));
+  }
+  if (problems.length > 0) {
+    return problems;
+  }
+  for (const [key, [pattern, example]] of Object.entries(RULES.version_names)) {
+    problems.push(...inputs[key].filter(name => !matchesWhole(pattern, name)).map(
+      name => `inputs.${key}: "${name}" doesn't name an exact version; name it as the Study `
+        + `does, such as "${example}", never "latest".`));
+  }
+  return problems;
+}
+
+function columnsProblems(columns) {
+  const problems = objectProblems('columns', columns, ORDERS.section_keys.columns);
+  if (problems.length > 0) {
+    return problems;
+  }
+  problems.push(...namesProblems('columns.grouping_columns', columns.grouping_columns,
+    '["site"]'));
+  problems.push(...namesProblems('columns.period_columns', columns.period_columns,
+    '["order_date"]'));
+  problems.push(...itemsProblems('columns.kinds', columns.kinds,
+    '[{"column": "site", "kind": "category"}]'));
+  if (problems.length > 0) {
+    return problems;
+  }
+  columns.kinds.forEach((kind, index) => {
+    const label = `columns.kinds item ${index + 1}`;
+    const found = objectProblems(label, kind, ORDERS.kind);
+    if (found.length === 0 && !isText(kind.column)) {
+      found.push(`${label}: column needs a column name, not ${jsonOf(kind.column)}.`);
+    }
+    if (found.length === 0) {
+      found.push(...oneOfProblems(`${label}.kind`, kind.kind, ALLOWED_VALUES.kinds));
+    }
+    problems.push(...found);
+  });
+  problems.push(...repeated(valuesUnder('column', columns.kinds)).map(
+    name => `columns.kinds: "${name}" is tagged more than once; give each column one kind.`));
+  return problems;
+}
+
+function splitProblems(split) {
+  const problems = objectProblems('split', split, ORDERS.section_keys.split);
+  if (problems.length > 0) {
+    return problems;
+  }
+  problems.push(...oneOfProblems('split.method', split.method, ALLOWED_VALUES.split_methods));
+  problems.push(...oneOfProblems('split.cycle', split.cycle, ALLOWED_VALUES.cycles));
+  problems.push(...oneOfProblems('split.block', split.block, ALLOWED_VALUES.blocks));
+  problems.push(...wholeNumberProblems('split.min_cycles_forward', split.min_cycles_forward,
+    3));
+  problems.push(...wholeNumberProblems('split.buffer_days', split.buffer_days, 0, true));
+  problems.push(...wholeNumberProblems('split.held_out_run', split.held_out_run, 1));
+  problems.push(...wholeNumberProblems('split.min_stratum_blocks', split.min_stratum_blocks,
+    1));
+  problems.push(...wholeNumberProblems('split.seed', split.seed, 0, true));
+  for (const key of ['date_column', 'unit_key', 'partition_column']) {
+    problems.push(...nameOrNullProblems(`split.${key}`, split[key]));
+  }
+  if (typeof split.hold_out_units !== 'boolean') {
+    problems.push('split.hold_out_units: needs true or false, not '
+      + `${jsonOf(split.hold_out_units)}.`);
+  }
+  if (split.strata !== null) {
+    problems.push(...namesProblems('split.strata', split.strata, '["site"]'));
+  }
+  problems.push(...sharesProblems(split.shares));
+  problems.push(...splitObjectProblems(split));
+  if (problems.length > 0) {
+    return problems;
+  }
+  return splitMethodProblems(split);
+}
+
+function sharesProblems(shares) {
+  const isThreeNumbers = Array.isArray(shares) && shares.length === ORDERS.parts.length
+    && shares.every(share => isNumber(share) && share > 0);
+  if (isThreeNumbers) {
+    const total = shares.reduce((sum, share) => sum + share, 0);
+    if (Math.abs(total - 1) <= RULES.shares_tolerance) {
+      return [];
+    }
+  }
+  return ['split.shares: needs three shares above 0 that add to 1, for the Training, '
+    + 'Validation and Confirmation parts, such as [0.6, 0.2, 0.2], not '
+    + `${jsonOf(shares)}.`];
+}
+
+function splitObjectProblems(split) {
+  const problems = [];
+  if (split.floors !== null) {
+    problems.push(...objectProblems('split.floors', split.floors, ORDERS.floors));
+    if (problems.length === 0) {
+      for (const key of ORDERS.floors) {
+        problems.push(...wholeNumberProblems(`split.floors.${key}`, split.floors[key], 1));
+      }
+    }
+  }
+  if (split.rebalance !== null) {
+    problems.push(...rebalanceProblems(split.rebalance));
+  }
+  if (split.cluster_strata !== null) {
+    problems.push(...clusterStrataProblems(split.cluster_strata));
+  }
+  if (split.partition_map !== null) {
+    problems.push(...partitionMapProblems(split.partition_map));
+  }
+  return problems;
+}
+
+function rebalanceProblems(rebalance) {
+  const problems = objectProblems('split.rebalance', rebalance, ORDERS.rebalance);
+  if (problems.length > 0) {
+    return problems;
+  }
+  problems.push(...wholeNumberProblems('split.rebalance.max_draws', rebalance.max_draws, 1));
+  if (typeof rebalance.floors_met !== 'boolean') {
+    problems.push('split.rebalance.floors_met: needs true or false, not '
+      + `${jsonOf(rebalance.floors_met)}.`);
+  }
+  for (const key of ['max_abs_smd', 'max_share_gap']) {
+    if (!(isNumber(rebalance[key]) && rebalance[key] > 0)) {
+      problems.push(`split.rebalance.${key}: needs a number above 0, not `
+        + `${jsonOf(rebalance[key])}.`);
+    }
+  }
+  return problems;
+}
+
+function clusterStrataProblems(clusterStrata) {
+  const problems = objectProblems('split.cluster_strata', clusterStrata,
+    ORDERS.cluster_strata);
+  if (problems.length > 0) {
+    return problems;
+  }
+  problems.push(...wholeNumberProblems('split.cluster_strata.k', clusterStrata.k, 2));
+  problems.push(...namesProblems('split.cluster_strata.predictors', clusterStrata.predictors,
+    '["staff", "orders"]'));
+  if (problems.length === 0 && clusterStrata.predictors.length === 0) {
+    problems.push('split.cluster_strata.predictors: names no Predictor; name the columns the '
+      + 'clusters are found from, or set cluster_strata to null.');
+  }
+  return problems;
+}
+
+function partitionMapProblems(partitionMap) {
+  const problems = objectProblems('split.partition_map', partitionMap, ORDERS.parts);
+  if (problems.length > 0) {
+    return problems;
+  }
+  for (const part of ORDERS.parts) {
+    problems.push(...namesProblems(`split.partition_map.${part}`, partitionMap[part],
+      '["2025"]'));
+    if (problems.length === 0 && partitionMap[part].length === 0) {
+      problems.push(`split.partition_map.${part}: sends no value to the ${part} part; each `
+        + 'part needs at least one.');
+    }
+  }
+  if (problems.length > 0) {
+    return problems;
+  }
+  const everyValue = ORDERS.parts.flatMap(part => partitionMap[part]);
+  return repeated(everyValue).map(value => `split.partition_map: "${value}" is sent to more `
+    + 'than one part; send each value to one.');
+}
+
+function splitMethodProblems(split) {
+  const method = split.method;
+  const problems = [];
+  if (ALLOWED_VALUES.time_split_methods.includes(method) && split.date_column === null) {
+    problems.push(`split.date_column: method "${method}" cuts by time, so it needs the date `
+      + 'column to cut on.');
+  }
+  const hasUnitKeyOrDate = split.unit_key !== null || split.date_column !== null;
+  if (method === 'stratified_random' && hasUnitKeyOrDate) {
+    problems.push('split.method: "stratified_random" draws single rows, at random within '
+      + 'each stratum, so it is only for data with no unit_key and no date_column: otherwise '
+      + "one Unit's rows, or the rows of one block of time, would land in different parts. "
+      + 'Use "auto".');
+  }
+  const hasPartition = split.partition_column !== null && split.partition_map !== null;
+  if (method === 'column' && !hasPartition) {
+    problems.push('split.method: "column" needs partition_column, the column whose values '
+      + 'decide the parts, and partition_map, which values go to which part.');
+  }
+  const hasAnyPartition = split.partition_column !== null || split.partition_map !== null;
+  if (method !== 'column' && hasAnyPartition) {
+    problems.push('split.partition_column: is only used by method "column", not '
+      + `"${method}"; set partition_column and partition_map to null, or the method to `
+      + '"column".');
+  }
+  if (split.hold_out_units && split.unit_key === null) {
+    problems.push('split.hold_out_units: needs the unit_key, the column that names each '
+      + 'Unit, to keep Units out of the Training part.');
+  }
+  return problems;
+}
+
+function suiteProblems(suite) {
+  const problems = objectProblems('suite', suite, ORDERS.section_keys.suite);
+  if (problems.length > 0) {
+    return problems;
+  }
+  return namesProblems('suite.add', suite.add, '["naive_bayes"]');
+}
+
+function combinationsProblems(combinations) {
+  const problems = itemsProblems('combinations', combinations,
+    '[{"name": "revenue_per_order", "operation": "ratio", "columns": ["revenue", "orders"], '
+    + '"notes": ""}]');
+  if (problems.length > 0) {
+    return problems;
+  }
+  combinations.forEach((combination, index) => {
+    problems.push(...combinationProblems(`combinations item ${index + 1}`, combination));
+  });
+  problems.push(...repeated(valuesUnder('name', combinations)).map(
+    name => `combinations: "${name}" is the name of more than one combination; give each `
+      + 'its own.'));
+  return problems;
+}
+
+function combinationProblems(label, combination) {
+  const problems = objectProblems(label, combination, ORDERS.combination);
+  if (problems.length > 0) {
+    return problems;
+  }
+  if (!isText(combination.name)) {
+    problems.push(`${label}: name needs the new Predictor's name, such as `
+      + '"revenue_per_order".');
+  }
+  problems.push(...oneOfProblems(`${label}.operation`, combination.operation,
+    ALLOWED_VALUES.operations));
+  problems.push(...namesProblems(`${label}.columns`, combination.columns,
+    '["revenue", "orders"]'));
+  if (problems.length > 0) {
+    return problems;
+  }
+  const operation = combination.operation;
+  const count = combination.columns.length;
+  const takesTwo = ALLOWED_VALUES.two_column_operations.includes(operation);
+  if (takesTwo && count !== 2) {
+    problems.push(`${label}.columns: a ${operation} takes exactly two columns, in order, not `
+      + `${count}.`);
+  }
+  if (!takesTwo && count < 2) {
+    problems.push(`${label}.columns: a ${operation} takes two columns or more, not ${count}.`);
+  }
+  return problems;
+}
+
+function effectsProblems(effects) {
+  const problems = objectProblems('effects', effects, ORDERS.section_keys.effects);
+  if (problems.length > 0) {
+    return problems;
+  }
+  problems.push(...nameOrNullProblems('effects.outcome_time_column',
+    effects.outcome_time_column));
+  problems.push(...wholeNumberProblems('effects.follow_up_days', effects.follow_up_days, 1,
+    true));
+  problems.push(...wholeNumberProblems('effects.keyless_lag_days', effects.keyless_lag_days,
+    0));
+  const limit = effects.search_time_limit_minutes;
+  if (!(isNumber(limit) && limit > 0)) {
+    problems.push('effects.search_time_limit_minutes: needs a number of minutes above 0, '
+      + `such as 10, not ${jsonOf(limit)}.`);
+  }
+  return problems;
+}
+
+function periodsProblems(periods) {
+  const problems = objectProblems('periods', periods, ORDERS.section_keys.periods);
+  if (problems.length > 0) {
+    return problems;
+  }
+  return oneOfProblems('periods.grain', periods.grain, ALLOWED_VALUES.grains);
+}
+
+function cleaningScriptsProblems(cleaningScripts) {
+  const problems = namesProblems('cleaning_scripts', cleaningScripts, '["orders-1.py"]');
+  if (problems.length > 0) {
+    return problems;
+  }
+  const scriptName = new RegExp('^(?:' + RULES.cleaning_script_name + ')$');
+  const sources = [];
+  for (const name of cleaningScripts) {
+    const matched = scriptName.exec(name);
+    if (matched === null) {
+      problems.push(`cleaning_scripts: "${name}" isn't a Cleaning script's name; name the `
+        + 'file in cleaning/, and here, for its Raw data source and the script\'s number, '
+        + 'such as "orders-1.py".');
+    } else {
+      sources.push(matched[1]);
+    }
+  }
+  problems.push(...repeated(sources).map(
+    source => 'cleaning_scripts: more than one script for the Raw data source '
+      + `"${source}"; a run uses one script per source.`));
+  return problems;
+}
+
+function proposalsProblems(proposals) {
+  const problems = itemsProblems('proposals', proposals, '[]');
+  if (problems.length > 0) {
+    return problems;
+  }
+  proposals.forEach((proposal, index) => {
+    problems.push(...proposalProblems(`proposals item ${index + 1}`, proposal));
+  });
+  problems.push(...repeated(valuesUnder('id', proposals)).map(
+    id => `proposals: the id "${id}" is used more than once; each Proposal has its own.`));
+  return problems;
+}
+
+function proposalProblems(label, proposal) {
+  const problems = objectProblems(label, proposal, ORDERS.proposal);
+  if (problems.length > 0) {
+    return problems;
+  }
+  if (!isProposalId(proposal.id)) {
+    problems.push(`${label}.id: ${jsonOf(proposal.id)} isn't a Proposal id, such as `
+      + '"type:order_date".');
+  }
+  if (!isText(proposal.step)) {
+    problems.push(`${label}.step: needs the name of the step that made it.`);
+  }
+  for (const key of ['columns', 'artifact_ids', 'refuse', 'warn']) {
+    problems.push(...textsProblems(`${label}.${key}`, proposal[key]));
+  }
+  if (typeof proposal.evidence !== 'string') {
+    problems.push(`${label}.evidence: needs a sentence, in quotes.`);
+  }
+  if (!isObject(proposal.change)) {
+    problems.push(`${label}.change: needs an object saying what would change, such as `
+      + '{"type": "date"}. Only the Toolbox writes proposals: copy them back from the run\'s '
+      + 'history/ folder.');
+  } else {
+    problems.push(...jsonValueProblems(`${label}.change`, proposal.change));
+  }
+  return problems;
+}
+
+function decisionsProblems(decisions) {
+  if (!isObject(decisions)) {
+    return ['decisions: needs an object keyed by Proposal id, such as '
+      + '{"type:order_date": {"answer": "accept", ...}}, not '
+      + `${jsonOf(decisions)}.`];
+  }
+  const problems = [];
+  for (const [proposalId, decision] of Object.entries(decisions)) {
+    if (!isProposalId(proposalId)) {
+      problems.push(`decisions: ${jsonOf(proposalId)} isn't a Proposal id, such as `
+        + '"type:order_date".');
+    }
+    problems.push(...decisionProblems(`decisions."${proposalId}"`, decision));
+  }
+  return problems;
+}
+
+function decisionProblems(label, decision) {
+  const problems = objectProblems(label, decision, ORDERS.decision);
+  if (problems.length > 0) {
+    return problems;
+  }
+  problems.push(...oneOfProblems(`${label}.answer`, decision.answer, ALLOWED_VALUES.answers));
+  if (typeof decision.reason !== 'string') {
+    problems.push(`${label}.reason: needs the reason in quotes, or "" for none.`);
+  }
+  if (!isDate(decision.date)) {
+    problems.push(`${label}.date: needs the day it was made, such as "2026-12-03", not `
+      + `${jsonOf(decision.date)}.`);
+  }
+  for (const key of ['made_in_bulk', 'stale']) {
+    if (typeof decision[key] !== 'boolean') {
+      problems.push(`${label}.${key}: needs true or false, not ${jsonOf(decision[key])}.`);
+    }
+  }
+  const isChange = decision.answer === 'change';
+  if (isChange && decision.new_value === null) {
+    problems.push(`${label}.new_value: an answer of "change" needs the value to use instead.`);
+  }
+  if (!isChange && decision.new_value !== null) {
+    problems.push(`${label}.new_value: is only for an answer of "change"; set it to null, or `
+      + 'the answer to "change".');
+  }
+  problems.push(...jsonValueProblems(`${label}.new_value`, decision.new_value));
+  return problems;
+}
+
+
+// --- The edit: the fixed order, the text, the hash, a Decision ------------------------
+
+// A copy of `entry` holding `keys`, in that order.
+function keysInOrder(entry, keys) {
+  return Object.fromEntries(keys.map(key => [key, entry[key]]));
+}
+
+// A valid `runFile` with its sections, and the keys of every object in them, in the fixed
+// order, as run_file.py orders them. A Proposal's change and a Decision's new value keep the
+// order they came in.
+function inFixedOrder(runFile) {
+  const ordered = Object.fromEntries(ORDERS.sections.map(section => {
+    if (hasKey(ORDERS.section_keys, section)) {
+      return [section, keysInOrder(runFile[section], ORDERS.section_keys[section])];
+    }
+    return [section, runFile[section]];
+  }));
+  const objective = ordered.objective;
+  objective.targets = objective.targets.map(target => keysInOrder(target, ORDERS.target));
+  objective.hypotheses = objective.hypotheses.map(
+    hypothesis => keysInOrder(hypothesis, ORDERS.hypothesis));
+  ordered.columns.kinds = ordered.columns.kinds.map(kind => keysInOrder(kind, ORDERS.kind));
+  ordered.combinations = ordered.combinations.map(
+    combination => keysInOrder(combination, ORDERS.combination));
+  const splitObjects = {cluster_strata: ORDERS.cluster_strata, floors: ORDERS.floors,
+    rebalance: ORDERS.rebalance, partition_map: ORDERS.parts};
+  for (const [key, keys] of Object.entries(splitObjects)) {
+    if (ordered.split[key] !== null) {
+      ordered.split[key] = keysInOrder(ordered.split[key], keys);
+    }
+  }
+  ordered.proposals = ordered.proposals.map(proposal => keysInOrder(proposal, ORDERS.proposal));
+  ordered.decisions = Object.fromEntries(Object.entries(ordered.decisions).map(
+    ([proposalId, decision]) => [proposalId, keysInOrder(decision, ORDERS.decision)]));
+  return ordered;
+}
+
+// A valid `runFile`'s text, exactly as run_file.write_run_file writes it.
+function runFileText(runFile) {
+  return JSON.stringify(inFixedOrder(runFile), null, 2) + '\n';
+}
+
+// The hash of a valid `runFile`, as run_file.hash_of computes it: the SHA-256 of its text
+// as UTF-8, in hex.
+function hashOf(runFile) {
+  return sha256Hex(new TextEncoder().encode(runFileText(runFile)));
+}
+
+// SHA-256 (FIPS 180-4), written out here because a browser offers its own only to some
+// pages, and may not to a page opened from a file. The first 32 bits of the fractional parts
+// of the cube roots of the first 64 primes, and of the square roots of the first 8.
+const SHA_256_ROUND_CONSTANTS = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+  0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+  0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+  0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+  0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+  0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+  0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+  0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+  0xc67178f2,
+];
+const SHA_256_START = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f,
+  0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+
+// `word`, a 32-bit word, turned right by `bits`.
+function rotated(word, bits) {
+  return (word >>> bits) | (word << (32 - bits));
+}
+
+// The SHA-256 of `bytes`, a Uint8Array, in hex.
+function sha256Hex(bytes) {
+  // The message, a 1 bit, 0 bits to a whole number of 64-byte blocks less 8 bytes, and the
+  // message's length in bits in those 8 bytes.
+  const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 8, Math.floor(bytes.length / 2 ** 29));
+  view.setUint32(padded.length - 4, (bytes.length * 8) >>> 0);
+  const hash = SHA_256_START.slice();
+  const words = new Uint32Array(64);
+  for (let block = 0; block < padded.length; block += 64) {
+    for (let t = 0; t < 16; t += 1) {
+      words[t] = view.getUint32(block + t * 4);
+    }
+    for (let t = 16; t < 64; t += 1) {
+      const sigma0 = rotated(words[t - 15], 7) ^ rotated(words[t - 15], 18)
+        ^ (words[t - 15] >>> 3);
+      const sigma1 = rotated(words[t - 2], 17) ^ rotated(words[t - 2], 19)
+        ^ (words[t - 2] >>> 10);
+      words[t] = words[t - 16] + sigma0 + words[t - 7] + sigma1;
+    }
+    let [a, b, c, d, e, f, g, h] = hash;
+    for (let t = 0; t < 64; t += 1) {
+      // FIPS 180-4's Ch and Maj.
+      const ch = (e & f) ^ (~e & g);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const sum1 = rotated(e, 6) ^ rotated(e, 11) ^ rotated(e, 25);
+      const sum0 = rotated(a, 2) ^ rotated(a, 13) ^ rotated(a, 22);
+      const first = (h + sum1 + ch + SHA_256_ROUND_CONSTANTS[t] + words[t]) >>> 0;
+      const second = (sum0 + maj) >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + first) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (first + second) >>> 0;
+    }
+    [a, b, c, d, e, f, g, h].forEach((word, index) => {
+      hash[index] = (hash[index] + word) >>> 0;
+    });
+  }
+  return hash.map(word => word.toString(16).padStart(8, '0')).join('');
+}
+
+// The text of run.edit.json: the hash of the Run file the Dashboard opened, and the whole
+// proposed Run file, `runFile`, in the fixed order.
+function editText(baseHash, runFile) {
+  const edit = {base_hash: baseHash, run_file: inFixedOrder(runFile)};
+  return JSON.stringify(edit, null, 2) + '\n';
+}
+
+// The Decision an answer writes on `day`: "accept", "change" with `newValue`, or "reject",
+// with `reason`. It is made in the Dashboard, so neither made in bulk nor stale.
+function decisionOf(answer, newValue, reason, day) {
+  let value = null;
+  if (answer === 'change') {
+    value = newValue;
+  }
+  return {answer: answer, reason: reason, date: day, new_value: value, made_in_bulk: false,
+    stale: false};
+}
+
+// `original`, the Decision the Run file held, where `made` answers the same, with the same
+// value and reason, and `original` isn't stale; otherwise `made`. So an answer changed and
+// changed back keeps its first date.
+function decisionToWrite(original, made) {
+  if (original === null || original.stale) {
+    return made;
+  }
+  const isSame = original.answer === made.answer && original.reason === made.reason
+    && JSON.stringify(original.new_value) === JSON.stringify(made.new_value);
+  if (isSame) {
+    return original;
+  }
+  return made;
+}
+
+// Today, written as 2026-12-03, by this computer's clock.
+function today() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+
+// --- The page: opening, the panels, the problems, saving -------------------------------
+
+// What is open: the Run file's name, the Run file as opened and as edited, the hash of the
+// opened one, and, by Proposal id, a new value that isn't JSON yet.
+const current = {fileName: '', original: null, edited: null, baseHash: '',
+  newValueProblems: {}};
+// Each kind of field a panel names, and the function that draws it.
+const FIELD_ELEMENTS = {
+  object: objectField, rows: rowsField, object_or_null: optionalObjectField,
+  names_or_null: optionalNamesField, shares: sharesField, one_of: oneOfField,
+  flag: flagField, names: namesField, notes: notesField, decisions: decisionsField,
+  text: textField, name_or_null: textField, whole: textField, whole_or_null: textField,
+  number: textField,
+};
+const NUMBER_TEXT = /^-?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$/;
+const ARTIFACT_ID = new RegExp('^(?:' + RULES.artifact_id + ')$');
+const RUN_FOLDER = new RegExp('^(?:' + RULES.run_folder + ')$');
+const ANSWER_WORDS = {'': 'No Decision yet (the run waits for one)', accept: 'Accept',
+  change: 'Change it', reject: 'Reject'};
+let idCount = 0;
+
+// A new element: `tag`, with `properties` set on it (such as className or textContent), and
+// `children` added, each an element or text. Text is added as text, never as markup.
+function make(tag, properties, children) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...children);
+  return element;
+}
+
+function nextId() {
+  idCount += 1;
+  return `field-${idCount}`;
+}
+
+// `control` with its label, the Run file key it edits (`path`, as the check's sentences name
+// it) and its help, in a block.
+function labelled(field, control, path) {
+  control.id = nextId();
+  const label = make('label', {htmlFor: control.id, className: 'field-label'},
+    [field.label, make('code', {className: 'path'}, [path])]);
+  return make('div', {className: 'field'}, [label, ...helpFor(control, field.help), control]);
+}
+
+// A checkbox with its label after it, and its help.
+function checkboxLabelled(checkbox, labelText, helpText) {
+  checkbox.id = nextId();
+  const label = make('label', {htmlFor: checkbox.id, className: 'field-label'},
+    [' ' + labelText]);
+  return make('div', {className: 'field check'},
+    [checkbox, label, ...helpFor(checkbox, helpText)]);
+}
+
+// The help under a control, named as its description, or nothing where there is none.
+function helpFor(control, helpText) {
+  if (helpText === '') {
+    return [];
+  }
+  const help = make('p', {className: 'help', id: nextId()}, [helpText]);
+  control.setAttribute('aria-describedby', help.id);
+  return [help];
+}
+
+// A group's legend: its label, and the Run file key it edits.
+function legendOf(label, path) {
+  return make('legend', {}, [label, make('code', {className: 'path'}, [path])]);
+}
+
+function fieldElement(holder, field, path) {
+  return FIELD_ELEMENTS[field.kind](holder, field, path);
+}
+
+function shownText(value) {
+  if (value === null) {
+    return '';
+  }
+  return String(value);
+}
+
+// What the person typed in a one-line box, as the Run file holds it for a field of `kind`:
+// text as typed; nothing (null) for an empty box where a field may be empty; a number where
+// one was typed; and otherwise the text as typed, so the check says what the field needs.
+function typedValue(text, kind) {
+  const trimmed = text.trim();
+  if (kind === 'text') {
+    return text;
+  }
+  if (trimmed === '' && kind.endsWith('_or_null')) {
+    return null;
+  }
+  if (kind === 'name_or_null' || !NUMBER_TEXT.test(trimmed)) {
+    return text;
+  }
+  return Number(trimmed);
+}
+
+// The names in a box of one name per line, with empty lines left out.
+function namesOf(text) {
+  return text.split('\n').map(line => line.trim()).filter(line => line !== '');
+}
+
+function textField(holder, field, path) {
+  const box = make('input', {type: 'text', value: shownText(holder[field.key])}, []);
+  box.addEventListener('input', () => {
+    holder[field.key] = typedValue(box.value, field.kind);
+    refreshProblems();
+  });
+  return labelled(field, box, path);
+}
+
+function notesField(holder, field, path) {
+  const box = make('textarea', {rows: 2, value: holder[field.key]}, []);
+  box.addEventListener('input', () => {
+    holder[field.key] = box.value;
+    refreshProblems();
+  });
+  return labelled(field, box, path);
+}
+
+function namesField(holder, field, path) {
+  const box = make('textarea', {rows: 3, value: holder[field.key].join('\n')}, []);
+  box.addEventListener('input', () => {
+    holder[field.key] = namesOf(box.value);
+    refreshProblems();
+  });
+  return labelled(field, box, path);
+}
+
+function oneOfField(holder, field, path) {
+  const options = ALLOWED_VALUES[field.allowed].map(
+    value => make('option', {value: value, textContent: value}, []));
+  const box = make('select', {}, options);
+  box.value = holder[field.key];
+  box.addEventListener('change', () => {
+    holder[field.key] = box.value;
+    refreshProblems();
+  });
+  return labelled(field, box, path);
+}
+
+function flagField(holder, field, path) {
+  const box = make('input', {type: 'checkbox', checked: holder[field.key]}, []);
+  box.addEventListener('change', () => {
+    holder[field.key] = box.checked;
+    refreshProblems();
+  });
+  return checkboxLabelled(box, `${field.label} (${path})`, field.help);
+}
+
+function sharesField(holder, field, path) {
+  const boxes = ORDERS.parts.map((part, index) => {
+    const box = make('input', {type: 'text', className: 'share',
+      value: shownText(holder[field.key][index])}, []);
+    box.addEventListener('input', () => {
+      holder[field.key][index] = typedValue(box.value, 'number');
+      refreshProblems();
+    });
+    const partName = part[0].toUpperCase() + part.slice(1);
+    return make('label', {}, [partName, box]);
+  });
+  const legend = legendOf(field.label, path);
+  return make('fieldset', {}, [legend, make('p', {className: 'help'}, [field.help]), ...boxes]);
+}
+
+function objectField(holder, field, path) {
+  const inner = holder[field.key];
+  return make('div', {}, field.fields.map(
+    each => fieldElement(inner, each, `${path}.${each.key}`)));
+}
+
+// An object that may be null, such as the Split's floors: a box ticked for the object, whose
+// fields show under it; unticked, null. Ticked again, it shows what it held before.
+function optionalObjectField(holder, field, path) {
+  let objectBefore = holder[field.key];
+  if (objectBefore === null) {
+    objectBefore = structuredClone(field.new);
+  }
+  const toggle = make('input', {type: 'checkbox', checked: holder[field.key] !== null}, []);
+  const contents = make('div', {}, []);
+  const draw = () => {
+    if (holder[field.key] === null) {
+      contents.replaceChildren();
+      return;
+    }
+    contents.replaceChildren(...field.fields.map(
+      each => fieldElement(holder[field.key], each, `${path}.${each.key}`)));
+  };
+  toggle.addEventListener('change', () => {
+    if (toggle.checked) {
+      holder[field.key] = objectBefore;
+    } else {
+      objectBefore = holder[field.key];
+      holder[field.key] = null;
+    }
+    draw();
+    refreshProblems();
+  });
+  draw();
+  const legend = legendOf(field.label, path);
+  return make('fieldset', {}, [legend, checkboxLabelled(toggle, field.toggle_label,
+    field.help), contents]);
+}
+
+// A list of names that may be null, such as the Split's strata: a box ticked for null,
+// unticked for the list.
+function optionalNamesField(holder, field, path) {
+  let namesBefore = holder[field.key];
+  if (namesBefore === null) {
+    namesBefore = [];
+  }
+  const toggle = make('input', {type: 'checkbox', checked: holder[field.key] === null}, []);
+  const contents = make('div', {}, []);
+  const names = {key: field.key, label: field.names_label, help: field.names_help};
+  const draw = () => {
+    if (holder[field.key] === null) {
+      contents.replaceChildren();
+      return;
+    }
+    contents.replaceChildren(namesField(holder, names, path));
+  };
+  toggle.addEventListener('change', () => {
+    if (toggle.checked) {
+      namesBefore = holder[field.key];
+      holder[field.key] = null;
+    } else {
+      holder[field.key] = namesBefore;
+    }
+    draw();
+    refreshProblems();
+  });
+  draw();
+  const legend = legendOf(field.label, path);
+  return make('fieldset', {}, [legend, checkboxLabelled(toggle, field.toggle_label,
+    field.help), contents]);
+}
+
+// A list of objects, such as the Targets: each row with its fields and a button that
+// removes it, and a button that adds a new row.
+function rowsField(holder, field, path) {
+  const rows = make('div', {}, []);
+  const add = make('button', {type: 'button', textContent: field.add_label}, []);
+  const draw = () => {
+    rows.replaceChildren(...holder[field.key].map((item, index) => {
+      const rowPath = `${path} item ${index + 1}`;
+      const remove = make('button', {type: 'button', textContent: field.remove_label}, []);
+      remove.addEventListener('click', () => {
+        holder[field.key].splice(index, 1);
+        draw();
+        refreshProblems();
+        add.focus();
+      });
+      const name = make('p', {className: 'row-name'}, [rowPath]);
+      const fields = field.fields.map(
+        each => fieldElement(item, each, `${rowPath}.${each.key}`));
+      return make('div', {className: 'row'}, [name, ...fields, remove]);
+    }));
+  };
+  add.addEventListener('click', () => {
+    holder[field.key].push(structuredClone(field.new));
+    draw();
+    refreshProblems();
+  });
+  draw();
+  const legend = legendOf(field.label, path);
+  const help = make('p', {className: 'help'}, [field.help]);
+  return make('fieldset', {}, [legend, help, rows, add]);
+}
+
+// --- Proposals and Decisions --------------------------------------------------------------
+
+function decisionsField(holder) {
+  if (holder.proposals.length === 0) {
+    return make('p', {className: 'help'}, ['No Proposals yet. As the run makes each one, it '
+      + 'writes it here and waits for your Decision.']);
+  }
+  return make('div', {}, holder.proposals.map(
+    (proposal, index) => proposalElement(holder.decisions, proposal, index)));
+}
+
+// One Proposal: what it would change, its evidence and Artifacts, its own checks, and the
+// controls that answer it.
+function proposalElement(decisions, proposal, index) {
+  let original = null;
+  if (hasKey(current.original.decisions, proposal.id)) {
+    original = current.original.decisions[proposal.id];
+  }
+  let columns = 'none';
+  if (proposal.columns.length > 0) {
+    columns = proposal.columns.join(', ');
+  }
+  const parts = [
+    make('h3', {}, [proposal.id]),
+    make('p', {className: 'help'}, [`Made by the step ${proposal.step}. Columns: ${columns}.`]),
+    make('p', {}, [proposal.evidence]),
+    make('p', {}, ['What it would change, as the Toolbox writes it: ',
+      make('code', {}, [jsonOf(proposal.change)])]),
+    artifactsElement(proposal.artifact_ids),
+    ...proposal.refuse.map(sentence => make('p', {className: 'check-line'},
+      ['Refused, so it can\'t be accepted as it is: ' + sentence])),
+    ...proposal.warn.map(sentence => make('p', {className: 'check-line'},
+      ['Warning, so its Decision needs a reason: ' + sentence])),
+  ];
+  if (original !== null && original.stale) {
+    parts.push(make('p', {className: 'stale'}, ['Asked again: this Proposal has changed '
+      + `since it was answered "${original.answer}", so that Decision no longer counts. `
+      + 'Answer it again.']));
+  }
+  parts.push(answerElement(decisions, proposal, original, index));
+  return make('article', {className: 'proposal'}, parts);
+}
+
+function artifactsElement(artifactIds) {
+  if (artifactIds.length === 0) {
+    return make('p', {className: 'help'}, ['No Artifact is named as its evidence.']);
+  }
+  const links = artifactIds.flatMap((artifactId, index) => {
+    if (index === 0) {
+      return [artifactLink(artifactId)];
+    }
+    return [', ', artifactLink(artifactId)];
+  });
+  const hint = make('span', {className: 'help'}, [' (each opens once the run\'s folder is '
+    + 'named under "Open a Run file")']);
+  return make('p', {}, ['Evidence in the Data packet: ', ...links, hint]);
+}
+
+// A link to the Artifact `artifactId`'s file in the run's Data packet, which opens once the
+// run's folder is named. A graph opens as its picture, a table or a test result as its data.
+function artifactLink(artifactId) {
+  const match = ARTIFACT_ID.exec(artifactId);
+  if (match === null) {
+    return make('span', {}, [artifactId]);
+  }
+  const link = make('a', {className: 'artifact', target: '_blank', rel: 'noopener',
+    textContent: artifactId}, []);
+  const prefix = match.groups.prefix;
+  link.dataset.packetPath = `${prefix}/`;
+  if (hasKey(DATA.artifact_suffixes, prefix)) {
+    link.dataset.packetPath = `${prefix}/${match.groups.name}${DATA.artifact_suffixes[prefix]}`;
+  }
+  return link;
+}
+
+// The controls that answer a Proposal, and what each answer writes in the decisions.
+function answerElement(decisions, proposal, original, index) {
+  const label = `decisions."${proposal.id}"`;
+  let chosen = '';
+  if (original !== null) {
+    chosen = original.answer;
+  }
+  if (original !== null && original.stale) {
+    chosen = null;
+  }
+  const radios = ['', ...ALLOWED_VALUES.answers].map(answer => make('input', {type: 'radio',
+    name: `answer-${index}`, value: answer, checked: answer === chosen,
+    disabled: answer === 'accept' && proposal.refuse.length > 0}, []));
+  const answerLabels = radios.map(radio => make('label', {className: 'answer'},
+    [radio, ' ' + ANSWER_WORDS[radio.value]]));
+  let startingValue = proposal.change;
+  if (original !== null && original.answer === 'change') {
+    startingValue = original.new_value;
+  }
+  const valueBox = make('textarea', {rows: 4,
+    value: JSON.stringify(startingValue, null, 2)}, []);
+  const valueField = labelled({label: 'The value to use instead', help: 'Written as JSON. It '
+    + 'starts as the Proposal\'s own change: edit what should differ.'}, valueBox,
+  `${label}.new_value`);
+  valueField.hidden = chosen !== 'change';
+  let startingReason = '';
+  if (original !== null) {
+    startingReason = original.reason;
+  }
+  const reasonBox = make('input', {type: 'text', value: startingReason}, []);
+  const reasonField = labelled({label: 'Reason', help: 'Why you decided so, in your words.'},
+    reasonBox, `${label}.reason`);
+  const decide = () => {
+    const checked = radios.find(radio => radio.checked);
+    if (checked === undefined) {
+      return;
+    }
+    valueField.hidden = checked.value !== 'change';
+    writeDecision(decisions, proposal, original, checked.value, valueBox.value,
+      reasonBox.value);
+    refreshProblems();
+  };
+  for (const control of [...radios, valueBox, reasonBox]) {
+    control.addEventListener('input', decide);
+  }
+  const legend = legendOf('Your Decision', `${label}.answer`);
+  return make('div', {}, [make('fieldset', {}, [legend, ...answerLabels]), valueField,
+    reasonField]);
+}
+
+// Write in `decisions` what `answer` to `proposal` says: no Decision for "", or the Decision
+// made, or `original` itself where it answers the same.
+function writeDecision(decisions, proposal, original, answer, valueText, reason) {
+  delete current.newValueProblems[proposal.id];
+  if (answer === '') {
+    delete decisions[proposal.id];
+    return;
+  }
+  let newValue = null;
+  if (answer === 'change') {
+    try {
+      newValue = JSON.parse(valueText);
+    } catch (error) {
+      current.newValueProblems[proposal.id] = `decisions."${proposal.id}".new_value: isn't `
+        + `JSON yet (${error.message}). Write the value as JSON, such as {"type": "date"}.`;
+    }
+  }
+  decisions[proposal.id] = decisionToWrite(original, decisionOf(answer, newValue, reason,
+    today()));
+}
+
+// The problems only the Dashboard checks: a new value that isn't JSON yet, and an answer a
+// Proposal's own checks don't allow: one that refuses can't be accepted, and one that warns
+// needs a reason.
+function dashboardProblems(runFile) {
+  const problems = Object.values(current.newValueProblems);
+  for (const proposal of runFile.proposals) {
+    if (!hasKey(runFile.decisions, proposal.id)) {
+      continue;
+    }
+    const decision = runFile.decisions[proposal.id];
+    const label = `decisions."${proposal.id}"`;
+    if (decision.answer === 'accept' && proposal.refuse.length > 0) {
+      problems.push(`${label}.answer: this Proposal refuses (${proposal.refuse.join(' ')}), so `
+        + 'it can\'t be accepted as it is; change it or reject it.');
+    }
+    if (proposal.warn.length > 0 && !isText(decision.reason)) {
+      problems.push(`${label}.reason: this Proposal warns (${proposal.warn.join(' ')}), so `
+        + 'its Decision needs a reason.');
+    }
+  }
+  return problems;
+}
+
+// --- Opening, the problems, saving ---------------------------------------------------------
+
+function showOpened(message, problems) {
+  document.getElementById('open-message').textContent = message;
+  document.getElementById('open-problems').replaceChildren(
+    ...problems.map(problem => make('li', {}, [problem])));
+}
+
+function closeRunFile() {
+  current.edited = null;
+  document.getElementById('panels').replaceChildren();
+  document.getElementById('save-panel').hidden = true;
+}
+
+// Open the Run file `file` the person picked, if it is one whose edit could be applied.
+async function openRunFile(file) {
+  closeRunFile();
+  const text = await file.text();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    showOpened(`${file.name} isn't JSON (${error.message}), so it isn't a Run file. Choose the `
+      + 'run\'s run.json.', []);
+    return;
+  }
+  if (isObject(parsed) && hasKey(parsed, 'base_hash') && hasKey(parsed, 'run_file')) {
+    showOpened(`${file.name} is an edit the Dashboard saved, not a Run file. Choose the run's `
+      + 'run.json.', []);
+    return;
+  }
+  const problems = problemsInRunFile(parsed);
+  if (problems.length > 0) {
+    showOpened(`${file.name} isn't a valid Run file, so no edit of it could be applied. Fix `
+      + 'each of these in the file, then open it again:', problems);
+    return;
+  }
+  current.fileName = file.name;
+  current.original = inFixedOrder(parsed);
+  current.edited = structuredClone(current.original);
+  current.baseHash = hashOf(current.original);
+  current.newValueProblems = {};
+  showOpened(openedMessage(file.name, current.original.workflow), []);
+  drawPanels();
+}
+
+// What the page says on opening a Run file of `workflow`: the parts shown, and those not
+// shown because the Workflow doesn't read them, each kept as it was.
+function openedMessage(fileName, workflow) {
+  const shown = DATA.sections_of_workflows[workflow];
+  const notShown = DATA.panels.filter(panel => !shown.includes(panel.section));
+  let message = `Opened ${fileName}, a Run file of the ${workflow} Workflow. Below are the `
+    + `parts of it that ${workflow} uses.`;
+  if (notShown.length > 0) {
+    const titles = notShown.map(panel => panel.title).join(', ');
+    message += ` Not shown, since ${workflow} doesn't read them, and kept as they were: `
+      + `${titles}. Each is edited in a run of a Workflow that reads it.`;
+  }
+  if (notShown.some(panel => panel.section === 'split')) {
+    message += ' The Split is made by the prepare run that made the Clean dataset.';
+  }
+  return message;
+}
+
+function drawPanels() {
+  const shown = DATA.sections_of_workflows[current.edited.workflow];
+  const panels = DATA.panels.filter(panel => shown.includes(panel.section)).map(
+    panel => make('section', {className: 'panel'}, [make('h2', {}, [panel.title]),
+      make('p', {className: 'intro'}, [panel.intro]),
+      fieldElement(current.edited, panel.field, panel.section)]));
+  document.getElementById('panels').replaceChildren(...panels);
+  document.getElementById('save-panel').hidden = false;
+  document.getElementById('save-message').textContent = '';
+  updateArtifactLinks();
+  refreshProblems();
+}
+
+// Check the edited Run file again, list what to fix, and allow saving only when nothing is.
+function refreshProblems() {
+  const problems = [...problemsInRunFile(current.edited), ...dashboardProblems(current.edited)];
+  document.getElementById('problems').replaceChildren(
+    ...problems.map(problem => make('li', {}, [problem])));
+  let summary = 'Fix each of these before saving the edit:';
+  if (problems.length === 0) {
+    summary = 'Nothing to fix: the edit is ready to save.';
+  }
+  if (problems.length === 0 && runFileText(current.edited) === runFileText(current.original)) {
+    summary = 'Nothing to fix, and nothing changed yet.';
+  }
+  document.getElementById('problems-summary').textContent = summary;
+  document.getElementById('save-edit').disabled = problems.length > 0;
+}
+
+// Point each Artifact link at its file in the named run's Data packet, or at nothing until a
+// run's folder is named.
+function updateArtifactLinks() {
+  const folder = document.getElementById('run-folder').value.trim();
+  const isRunFolder = RUN_FOLDER.test(folder) && !/[\\/]/.test(folder);
+  for (const link of document.querySelectorAll('a.artifact')) {
+    if (isRunFolder) {
+      link.href = `${folder}/${DATA.packet_folder}/${link.dataset.packetPath}`;
+    } else {
+      link.removeAttribute('href');
+    }
+  }
+  let message = 'Until the folder is named, the Artifacts show as names only.';
+  if (folder !== '' && !isRunFolder) {
+    message = `"${folder}" isn't a run's folder name, such as run-explore-orders-1.`;
+  }
+  if (isRunFolder) {
+    message = `Each Artifact opens from ${folder}/${DATA.packet_folder}/ in a new tab: a `
+      + "graph as its picture; a table or a test result as its data, which a browser may "
+      + "save to downloads instead.";
+  }
+  document.getElementById('run-folder-message').textContent = message;
+}
+
+function saveEdit() {
+  const text = editText(current.baseHash, current.edited);
+  const address = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
+  const link = make('a', {href: address, download: 'run.edit.json'}, []);
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(address), 1000);
+  document.getElementById('save-message').textContent = `Saved run.edit.json, an edit of `
+    + `${current.fileName}.`;
+}
+
+function startDashboard() {
+  document.getElementById('run-file-picker').addEventListener('change', event => {
+    if (event.target.files.length > 0) {
+      openRunFile(event.target.files[0]);
+    }
+  });
+  document.getElementById('run-folder').addEventListener('input', updateArtifactLinks);
+  document.getElementById('save-edit').addEventListener('click', saveEdit);
+  updateArtifactLinks();
+}
+
+if (document.getElementById('run-file-picker') !== null) {
+  startDashboard();
+}
+
+</script></body></html>
