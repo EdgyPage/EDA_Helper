@@ -65,7 +65,7 @@ from .records import (
     StepResult,
 )
 from .refusals import refuse
-from .split import Split, split_of
+from .split import Split, method_text, split_of
 from .suite_transforms import MOST_ROWS as TRANSFORM_SAMPLE_ROWS
 from .suite_transforms import (
     combination_proposals,
@@ -74,6 +74,7 @@ from .suite_transforms import (
     power_transform_table,
     transform_row,
 )
+from .wording import joined_as_list
 
 RAW_PROFILE_ID = "profile:raw-data"
 CLEANING_SCRIPTS_ID = "table:cleaning-scripts"
@@ -273,7 +274,9 @@ def transform_proposals(inputs: StepInputs) -> StepResult:
                              "interval, read on a seeded sample of "
                              f"{TRANSFORM_SAMPLE_ROWS:,} rows, stated in the table, where it "
                              "has more (the Statistics guide's \"Skew and the Q–Q "
-                             "correlation\").",
+                             "correlation\"). standard_inside says whether a standard "
+                             "power, such as the log or the square root, lies inside λ's "
+                             "interval, and so is proposed in its place.",
                      n=rows, data=table),
         ArtifactData(id=DATE_COLUMNS_ID, kind="table", title="Each date column",
                      caption="Each date column offered as a Predictor, with its first and "
@@ -324,7 +327,8 @@ def split_proposal(inputs: StepInputs) -> StepResult:
               "block": options["block"], "hold_out_units": options["hold_out_units"],
               CONFIRMATION_SENTENCE_KEY: split.sentence}
     proposal = Proposal(id=SPLIT_PROPOSAL_ID, step="split_proposal", columns=columns,
-                        change=change, evidence=_split_evidence(split, counts, named),
+                        change=change,
+                        evidence=_split_evidence(split, counts, named, str(options["block"])),
                         artifact_ids=[SPLIT_COVERAGE_ID, SPLIT_CHECKS_ID, SPLIT_MERGES_ID],
                         warn=warn)
     rows = len(split.part)
@@ -890,7 +894,7 @@ def _split_of_typed_columns(inputs: StepInputs, folder: Path
     return split, options, named
 
 
-def _split_evidence(split: Split, counts: pd.Series, named: list[str]) -> str:
+def _split_evidence(split: Split, counts: pd.Series, named: list[str], block: str) -> str:
     """Why the Split is as it is: each part's rows, the columns it read, how it was drawn,
     and the rows left out. What its Confirmation score means is in its change, under
     CONFIRMATION_SENTENCE_KEY."""
@@ -900,7 +904,8 @@ def _split_evidence(split: Split, counts: pd.Series, named: list[str]) -> str:
     evidence = (f"The Training part holds {counts.get('training', 0):,} "
                 f"rows, the Validation part {counts.get('validation', 0):,} and the "
                 f"Confirmation part {counts.get('confirmation', 0):,}. It read {read}, and "
-                f"no other column. Drawn as {split.method}, with the seed {split.seed}.")
+                f"no other column. Drawn as {method_text(split.method, block)}, with the "
+                f"seed {split.seed}.")
     left_out = int(split.left_out.sum())
     if left_out > 0:
         evidence += (f" {left_out:,} rows keep their part but are left out of fitting and "
@@ -911,7 +916,8 @@ def _split_evidence(split: Split, counts: pd.Series, named: list[str]) -> str:
     if split.rule_met is False:
         evidence += (f" None of {split.draws} draws met the balance rule of the Run file's "
                      "split section (its floors and rebalance), so the draw nearest it was "
-                     "kept: accept it, or loosen the rule and call run.go() again.")
+                     f"kept. It misses the rule because {joined_as_list(split.rule_failures)}. "
+                     "Accept it, or loosen the rule and call run.go() again.")
     return evidence
 
 
@@ -942,8 +948,8 @@ def _split_columns(split: Split, named: list[str]
     weight = ChangeRecord(
         column=WEIGHT_COLUMN, raw_columns=named, artifact_id=SPLIT_COVERAGE_ID,
         proposal_id=SPLIT_PROPOSAL_ID,
-        reason="Each row's stratum weight, so a score weighted by it reflects the real mix "
-               "of strata; 0 for a row left out.")
+        reason="Each row's stratum weight, so a score weighted by it reflects the mix of "
+               "strata in all the data; 0 for a row left out.")
     return [(pd.Series(split.left_out, name=LEFT_OUT_COLUMN), left_out),
             (pd.Series(split.weights, name=WEIGHT_COLUMN), weight)]
 

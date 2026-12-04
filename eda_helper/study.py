@@ -193,7 +193,7 @@ def open_study(folder: str | Path) -> Study:
     the Study's when the two differ, so a Study made with an older Toolbox gets the Dashboard
     that matches the Toolbox you run. Your edits are kept in each run's Run file, never in
     the Dashboard, so none is lost."""
-    folder = Path(folder)
+    folder = Path(folder).resolve()
     if not _is_a_study(folder):
         refuse(f"{folder} isn't a Study: a Study's folder holds a raw/ folder and a cleaning/ "
                "folder, which new_study makes. Check the folder's name, or make a Study "

@@ -272,7 +272,11 @@ def test_tests_on_a_later_node_use_only_the_units_that_reached_it_and_say_so() -
     assert early.rows == 6000 and early.among_units_that_reached is None
     assert late.rows == int(reached.sum())
     assert late.among_units_that_reached == "Last"
-    assert f"among the {late.rows:,} Units that reached Last" in graph_data.strength_text(late)
+    assert (f"among the {late.rows:,} Units of the Training part that reached Last"
+            in graph_data.strength_text(late))
+    assert graph_data.measured_on_text(late) == (
+        f"among the {late.rows:,} Units of the Training part that reached Last")
+    assert graph_data.measured_on_text(early) == "on 6,000 Units of the Training part"
 
 
 def _staffing_days(seed: int, staffing_matters: bool) -> tuple[dict[str, np.ndarray],
@@ -349,6 +353,10 @@ def test_a_true_graph_is_not_contradicted() -> None:
     assert len(check.independences) == 4
     assert not [claim for claim in check.independences if claim.contradicted]
     assert check.sentence == "The drawn graph is not contradicted by the data."
+    passed = check.independences[0].sentence
+    assert "as the drawn graph says" not in passed
+    assert passed.endswith("below the threshold 0.02: no link as strong as the threshold, so "
+                           "this pair doesn't contradict the drawn graph.")
 
 
 def test_a_graph_missing_a_true_link_fails_that_independence_and_no_other() -> None:

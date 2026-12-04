@@ -514,9 +514,38 @@ def test_an_effects_plan_names_reached_the_end_as_an_added_target(tmp_path: Path
             effects["inputs"]["clean_datasets"] = []
         evidence = plan_of(study, effects, "effects").proposals[0].evidence
         assert 'adds "reached the end" as a Target' in evidence
+        assert ("1 section for the Objective's 1 Target, and one for \"reached the end\" "
+                "where the run estimates it") in evidence
     explore = plan_of(tmp_path, explore_run_file(
         targets={"revenue": ["staff"]}, grouping=[], periods=[], clean_datasets=[CLEAN]))
     assert "reached the end" not in explore.proposals[0].evidence
+
+
+def test_an_effects_plan_has_its_own_caption_and_counts(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    effects = explore_run_file(targets={"revenue": ["staff"]}, grouping=["site"], periods=[],
+                               clean_datasets=[CLEAN])
+    result = plan_of(tmp_path, effects, "effects")
+    plan = next(artifact for artifact in result.artifacts
+                if artifact.id == run_plan.PLAN_ARTIFACT_ID)
+    caption = run_plan.counted_caption("effects")
+    assert plan.caption == caption
+    for words in ("where models are ranked", "test grid tests", "overall model"):
+        assert words not in caption
+    assert "test_grid_cells and groups_meeting_floors are empty" in caption
+    assert "estimates within every group" in caption
+    sections = plan.data.set_index("section")
+    assert sections["test_grid_cells"].isna().all()
+    assert sections["groups_meeting_floors"].isna().all()
+    assert sections.loc["revenue", "model_fits"] == 1
+    # Every one of the three sites gets its own estimates, the tiny one too.
+    assert sections.loc["revenue by site", "model_fits"] == 3
+    proposal = result.proposals[0]
+    assert not any("overall model" in warning for warning in proposal.warn)
+    groups = next(artifact for artifact in result.artifacts
+                  if artifact.id == run_plan.GROUPS_ARTIFACT_ID)
+    assert "overall model" not in groups.caption
+    assert "estimates within every group" in groups.caption
 
 
 # --- A step's result, read by the later steps -------------------------------------------------

@@ -18,11 +18,13 @@ process's own spread, not a verdict on the work.
 
 ## When the Toolbox runs or proposes it
 
-The explore and periods Workflows draw it for every numeric or integer Target with a date, and
-for a Predictor when the Run file (the one file that holds a run's settings) names it, when the
-largest week (a subgroup: the rows one point stands for, never a Segment) holds more than 10
-values, as most weeks of business data do. It always runs; rule 1 of the Western Electric run
-rules always reads both panels, the other run rules only when named.
+The suite picks it for a numeric or integer column whose largest week (a subgroup: the rows one
+point stands for, never a Segment) holds more than 10 values, as most weeks of business data
+do. Neither Workflow draws it on such weeks, though: with hundreds of rows a week, its limits,
+from the spread within weeks, are so narrow that most weeks fall beyond them. The explore and
+periods Workflows chart each week's mean as one value on the I-MR chart instead, whose limits
+come from how far the weekly means move from week to week. When drawn, rule 1 of the Western
+Electric run rules always reads both panels, the other run rules only when named.
 
 ## What it assumes, and how the Toolbox checks
 

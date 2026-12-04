@@ -75,6 +75,7 @@ from .cache import stated_sample
 from .records import Sample
 from .refusals import refuse
 from .run_file import PARTS
+from .wording import count_of
 
 # Each part's code in `Split.part`, in the order of PARTS.
 TRAINING, VALIDATION, CONFIRMATION = 0, 1, 2
@@ -101,6 +102,15 @@ ALL_ROWS = "all rows"
 VERSIONED_NAME = re.compile(r".+-[1-9][0-9]*")
 # The blocks the blocked shape holds out, by the word a sentence uses for several.
 BLOCK_WORDS = {"day": "days", "week": "weeks", "month": "months"}
+# What each shape does, as a sentence says it beside the shape's name; the blocked shape's
+# words name its blocks.
+METHOD_WORDS = {
+    "forward_cycles": "the earliest whole years for the Training part, the next for the "
+                      "Validation part and the latest for the Confirmation part",
+    "units_within_segments": "whole Units shuffled within each stratum",
+    "stratified_random": "rows drawn at random within each stratum",
+    "column": "your own partition of one column's values",
+}
 EPOCH_DAY = np.datetime64("1970-01-01", "D")
 
 
@@ -122,7 +132,8 @@ class Split:
     Split's "validation_from", "confirmation_from" and "last_day"; `held_out_blocks` counts
     the blocked shape's held-out weeks (or days, or months) in the Confirmation part.
     `samples` are the seeded samples it drew, each stated. `sentence` says, in plain words,
-    what the Confirmation score means.
+    what the Confirmation score means. `rule_failures` says, in words with its value, each
+    check of the redraw rule the draw kept fails; it is empty unless `rule_met` is False.
     """
 
     name: str
@@ -146,6 +157,7 @@ class Split:
     held_out_blocks: int
     samples: list[Sample]
     sentence: str
+    rule_failures: list[str]
 
 
 @dataclass(kw_only=True)
@@ -301,13 +313,23 @@ def _method_of(options: dict[str, object], rows: _Rows) -> str:
         method = _auto_method(options, rows)
     if method == "forward_cycles" and _whole_years(rows.days) < 3:
         refuse(f"The data holds fewer than three whole years ({_whole_years(rows.days)}), "
-               'and a Split forward in time needs three or more. Use "blocked_season" or '
-               '"auto".')
+               "and a Split forward in time needs three or more. Set method to "
+               f'{method_text("blocked_season", options["block"])}, or "auto".')
     if method == "stratified_random" and rows.stratum_names == [ALL_ROWS]:
         refuse("With no date, no Unit key and no Grouping column, the Split would draw rows "
                "at plain random, which it never does. Name a Grouping column, the Run "
                "file's split strata, its unit_key or its date_column.")
     return method
+
+
+def method_text(method: str, block: str) -> str:
+    """A shape's name with what it does beside it, as a sentence shows it, such as
+    "blocked_season (whole weeks held out throughout the year, so every part sees every
+    month)"; `block` is the Run file's `block`, which the blocked shape holds out."""
+    if method == "blocked_season":
+        return (f"{method} (whole {BLOCK_WORDS[block]} held out throughout the year, so every "
+                "part sees every month)")
+    return f"{method} ({METHOD_WORDS[method]})"
 
 
 def _auto_method(options: dict[str, object], rows: _Rows) -> str:
@@ -923,25 +945,48 @@ def _drawn_by_rule(rows: _Rows, method: str, blocks: _Blocks | None,
 
 def _rule_shortfall(rows: _Rows, drawn: _Drawn, options: dict[str, object]
                     ) -> tuple[int, float]:
-    """How far a draw falls short of the redraw rule: how many of its checks fail (each
-    floor of each stratum that holds them, each standardized mean difference, each
-    stratum's share in each held-out part), and the largest standardized mean difference."""
-    rule = options["rebalance"]
+    """How far a draw falls short of the redraw rule: how many of its checks fail, and the
+    largest standardized mean difference."""
+    failures = _rule_failures(rows, drawn, options)
     kept = ~(drawn.buffer | drawn.unit_held_out)
-    rows_in, units_in = _cells_of(rows, drawn.part, kept)
-    failures = 0
-    if rule["floors_met"]:
-        failures += _floors_failed(rows_in, units_in, options["floors"])
-    shares = rows_in / np.maximum(rows_in.sum(axis=1, keepdims=True), 1)
-    whole = rows_in.sum(axis=0) / rows_in.sum()
-    failures += int((np.abs(shares[list(HELD_OUT)] - whole) > rule["max_share_gap"]).sum())
     largest = 0.0
     for numbers in rows.numbers.values():
         for part in HELD_OUT:
+            largest = max(largest,
+                          abs(_standardized_mean_difference(numbers, drawn.part, kept, part)))
+    return len(failures), largest
+
+
+def _rule_failures(rows: _Rows, drawn: _Drawn, options: dict[str, object]) -> list[str]:
+    """Each check of the redraw rule a draw fails, in words with its value: each floor of
+    each stratum that holds them, each stratum's share in each held-out part, and each
+    standardized mean difference."""
+    rule = options["rebalance"]
+    kept = ~(drawn.buffer | drawn.unit_held_out)
+    rows_in, units_in = _cells_of(rows, drawn.part, kept)
+    failures = []
+    if rule["floors_met"]:
+        failures += _floors_failures(rows, rows_in, units_in, options["floors"])
+    shares = rows_in / np.maximum(rows_in.sum(axis=1, keepdims=True), 1)
+    whole = rows_in.sum(axis=0) / rows_in.sum()
+    for part in HELD_OUT:
+        for stratum, name in enumerate(rows.stratum_names):
+            gap = abs(shares[part, stratum] - whole[stratum])
+            if gap > rule["max_share_gap"]:
+                failures.append(
+                    f"the stratum {name} is {shares[part, stratum]:.1%} of the "
+                    f"{PARTS[part].capitalize()} part against {whole[stratum]:.1%} of all "
+                    f"rows, a share gap of {gap:.3g}, above the rule's limit of "
+                    f"{rule['max_share_gap']}")
+    for column, numbers in rows.numbers.items():
+        for part in HELD_OUT:
             difference = abs(_standardized_mean_difference(numbers, drawn.part, kept, part))
-            failures += int(difference > rule["max_abs_smd"])
-            largest = max(largest, difference)
-    return failures, largest
+            if difference > rule["max_abs_smd"]:
+                failures.append(
+                    f"the standardized mean difference of {column} between the Training "
+                    f"and {PARTS[part].capitalize()} parts is {difference:.3f}, above the "
+                    f"rule's limit of {rule['max_abs_smd']}")
+    return failures
 
 
 def _cells_of(rows: _Rows, part: np.ndarray, kept: np.ndarray) -> tuple[np.ndarray,
@@ -955,20 +1000,26 @@ def _cells_of(rows: _Rows, part: np.ndarray, kept: np.ndarray) -> tuple[np.ndarr
     return rows_in, units_in.reshape(len(PARTS), stratum_count)
 
 
-def _floors_failed(rows_in: np.ndarray, units_in: np.ndarray,
-                   floors: dict[str, int] | None) -> int:
-    """How many held-out cells fall below the floors, in the strata that hold them."""
+def _floors_failures(rows: _Rows, rows_in: np.ndarray, units_in: np.ndarray,
+                     floors: dict[str, int] | None) -> list[str]:
+    """Each held-out part of a stratum that holds the floors yet falls below them, in
+    words with its rows and Units."""
     if floors is None:
-        return 0
-    failed = 0
-    for stratum in range(rows_in.shape[1]):
+        return []
+    failures = []
+    for stratum, name in enumerate(rows.stratum_names):
         if not _holds_floors(int(rows_in[:, stratum].sum()), int(units_in[:, stratum].sum()),
                              floors):
             continue
         for part in HELD_OUT:
-            failed += int(_is_below_floors(int(rows_in[part, stratum]),
-                                           int(units_in[part, stratum]), floors))
-    return failed
+            part_rows, part_units = int(rows_in[part, stratum]), int(units_in[part, stratum])
+            if _is_below_floors(part_rows, part_units, floors):
+                failures.append(
+                    f"the {PARTS[part].capitalize()} part holds {count_of(part_rows, 'row')} "
+                    f"and {count_of(part_units, 'Unit')} of the stratum {name}, below the "
+                    f"floors of {count_of(floors['rows'], 'row')} and "
+                    f"{count_of(floors['units'], 'Unit')}")
+    return failures
 
 
 def _standardized_mean_difference(numbers: np.ndarray, part: np.ndarray, kept: np.ndarray,
@@ -1018,7 +1069,16 @@ def _split_from_draw(name: str, method: str, rows: _Rows, drawn: _Drawn,
         rows_dated_in_another_part=drawn.rows_dated_in_another_part,
         cut_dates=drawn.cut_dates, held_out_blocks=drawn.held_out_blocks,
         samples=rows.samples + samples,
-        sentence=_confirmation_sentence(method, options, drawn))
+        sentence=_confirmation_sentence(method, options, drawn),
+        rule_failures=_rule_failures_of_kept_draw(rows, drawn, options, rule_met))
+
+
+def _rule_failures_of_kept_draw(rows: _Rows, drawn: _Drawn, options: dict[str, object],
+                   rule_met: bool | None) -> list[str]:
+    """Each check of the redraw rule the draw kept fails, in words; none unless it failed."""
+    if rule_met is not False:
+        return []
+    return _rule_failures(rows, drawn, options)
 
 
 def _weights_of(rows: _Rows, part: np.ndarray, kept: np.ndarray,

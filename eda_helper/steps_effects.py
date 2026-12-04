@@ -234,7 +234,8 @@ def graph_checks(inputs: StepInputs) -> StepResult:
         artifacts.append(summary)
         ledger += [_check_ledger_entry(graph.version, row) for row in graph_rows
                    if not math.isnan(row["strength"])]
-        proposals += calendar_node_proposals(graph)
+        proposals += [replace(proposal, artifact_ids=[GRAPHS_READ_ID])
+                      for proposal in calendar_node_proposals(graph)]
     checks = pd.DataFrame(rows, columns=["graph", "first_node", "second_node", "given",
                                          "strength", "low", "high", "noise_floor",
                                          "threshold", "rows", "rows_are", "contradicted",
@@ -342,7 +343,6 @@ def node_effects(inputs: StepInputs) -> StepResult:
     effects = []
     if drawn:
         effects = _effects_of(built, drawn, targets, rows, named)
-    artifact_id = _node_effects_id_of(target)
     searched = [graph.version for graph in graphs if _is_searched(graph)]
     caption = ("If the drawn graph is right and complete, these are each exposure's effects "
                "on the Target under it: one model per exposure, holding fixed its adjustment "
@@ -355,15 +355,17 @@ def node_effects(inputs: StepInputs) -> StepResult:
         caption += (f" {', '.join(searched)} came from the graph search, so its estimates "
                     "are made on the Confirmation part only, in the confirmation step.")
     caption += _contradicted_caption(inputs.earlier)
-    table = _effects_table_of(effects)
+    artifacts = [ArtifactData(id=_node_effects_id_of(estimated), kind="table",
+                              title=f"Each Node's estimate on {estimated}, by drawn graph",
+                              caption=caption, n=int(rows.sum()),
+                              data=_effects_table_of(_effects_on(effects, estimated)))
+                 for estimated in targets]
+    made = [effect for effect in effects if not effect.why_not_estimated]
     return StepResult(
-        artifacts=[ArtifactData(id=artifact_id, kind="table",
-                                title=f"Each Node's estimate on {target}, by drawn graph",
-                                caption=caption, n=int(rows.sum()), data=table)],
-        claims=[_claim_of(effect, artifact_id, "") for effect in effects
-                if not effect.why_not_estimated],
-        ledger_entries=[_effect_ledger_entry(effect, artifact_id, "") for effect in effects
-                        if not effect.why_not_estimated])
+        artifacts=artifacts,
+        claims=[_claim_of(effect, _node_effects_id_of(effect.target), "") for effect in made],
+        ledger_entries=[_effect_ledger_entry(effect, _node_effects_id_of(effect.target), "")
+                        for effect in made])
 
 
 def robustness(inputs: StepInputs) -> StepResult:
@@ -402,20 +404,14 @@ def confirmation(inputs: StepInputs) -> StepResult:
     built = _units_of(inputs.study_folder, graphs, read.effects)
     rows = built.parts == CONFIRMATION
     targets = _targets_estimated(inputs, target, built, rows)
-    earlier = _earlier_estimates_of(inputs.earlier, target)
+    earlier = _earlier_estimates_of(inputs.earlier, targets)
     contrasts = {key: (float(row["contrast_low"]), float(row["contrast_high"]))
                  for key, row in earlier.items() if row["note"] == ""}
     effects = _effects_of(built, _modelled_graphs_of(inputs.study_folder, graphs), targets,
                           rows, [], contrasts)
     searched = {graph.version for graph in graphs if _is_searched(graph)}
-    sentences = [_confirmation_sentence(effect, earlier, searched) for effect in effects]
-    table = _effects_table_of(effects)
-    for column in ("estimate", "low", "high"):
-        table[f"earlier_{column}"] = [_earlier_value(earlier, effect, column, math.nan)
-                                      for effect in effects]
-    table["earlier_n"] = [int(_earlier_value(earlier, effect, "n", 0)) for effect in effects]
-    table["sentence"] = sentences
-    artifact_id = _confirmation_id_of(target)
+    compared = [(effect, _confirmation_sentence(effect, earlier, searched))
+                for effect in effects]
     caption = ("If the drawn graph is right and complete, these are each exposure's effects "
                "on the Target, estimated again on the Confirmation part for every Unit, "
                "beside its estimate on the Training and Validation parts (earlier_estimate, "
@@ -423,16 +419,42 @@ def confirmation(inputs: StepInputs) -> StepResult:
                "found has no earlier estimate). Each moves the exposure between the same two "
                "values as its earlier estimate did. The Confirmation part is opened once, so "
                "it is a fair check of the estimates made before it.")
-    claims = []
-    ledger = []
-    for effect, sentence in zip(effects, sentences, strict=True):
-        if not effect.why_not_estimated:
-            claims.append(_claim_of(effect, artifact_id, sentence))
-            ledger.append(_effect_ledger_entry(effect, artifact_id, ", Confirmation part"))
-    return StepResult(artifacts=[ArtifactData(
-        id=artifact_id, kind="table",
-        title=f"Each estimate on {target}, made again on the Confirmation part",
-        caption=caption, n=int(rows.sum()), data=table)], claims=claims, ledger_entries=ledger)
+    artifacts = [ArtifactData(
+        id=_confirmation_id_of(estimated), kind="table",
+        title=f"Each estimate on {estimated}, made again on the Confirmation part",
+        caption=caption, n=int(rows.sum()),
+        data=_confirmation_table_of(compared, estimated, earlier))
+        for estimated in targets]
+    made = [(effect, sentence) for effect, sentence in compared
+            if not effect.why_not_estimated]
+    return StepResult(
+        artifacts=artifacts,
+        claims=[_claim_of(effect, _confirmation_id_of(effect.target), sentence)
+                for effect, sentence in made],
+        ledger_entries=[_effect_ledger_entry(effect, _confirmation_id_of(effect.target),
+                                             ", Confirmation part") for effect, _ in made])
+
+
+def _effects_on(effects: list[NodeEffect], target: str) -> list[NodeEffect]:
+    """The effects of `effects` on `target`."""
+    return [effect for effect in effects if effect.target == target]
+
+
+def _confirmation_table_of(compared: list[tuple[NodeEffect, str]], target: str,
+                           earlier: dict[tuple[str, str, str, str], pd.Series]
+                           ) -> pd.DataFrame:
+    """The confirmation step's table of the effects in `compared` on `target`: each beside
+    its earlier estimate, with the sentence `compared` pairs it with, which sets the two side
+    by side."""
+    on_target = [(effect, sentence) for effect, sentence in compared if effect.target == target]
+    effects = [effect for effect, _ in on_target]
+    table = _effects_table_of(effects)
+    for column in ("estimate", "low", "high"):
+        table[f"earlier_{column}"] = [_earlier_value(earlier, effect, column, math.nan)
+                                      for effect in effects]
+    table["earlier_n"] = [int(_earlier_value(earlier, effect, "n", 0)) for effect in effects]
+    table["sentence"] = [sentence for _, sentence in on_target]
+    return table
 
 
 def _node_effects_id_of(target: str) -> str:
@@ -913,8 +935,8 @@ def _check_sentence(version: str, pairs: int, tested: int, contradicted: int) ->
                 "link as strong as the check's threshold, holding fixed the Nodes drawn as "
                 "pointing into either one, where the graph draws none.")
     if tested == 0:
-        return (f"None of the {count_of(pairs, 'pair')} of Nodes {version} leaves unjoined "
-                "could be tested, so the data neither contradict it nor fail to.")
+        return (f"{version} leaves {count_of(pairs, 'pair')} of Nodes unjoined, and the data "
+                "couldn't test any, so the data can't say whether the graph fits.")
     sentence = not_contradicted_sentence(version, tested)
     if tested < pairs:
         sentence += f" {count_of(pairs - tested, 'pair')} more couldn't be tested."
@@ -956,10 +978,12 @@ def _not_supported_sentences(graph: CausalGraph, edges: list[tuple[str, str]],
             sentences.append(f"The drawn edge from {cause} to {effect} couldn't be tested: "
                              f"{measured.why_not_testable}.")
         elif measured.strength < measured.threshold:
-            sentences.append(unsupported_edge_sentence(
+            sentence = unsupported_edge_sentence(
                 cause, effect, f"{measured.strength:.3f}",
                 (f"{measured.low:.3f}", f"{measured.high:.3f}"), others,
-                f"{measured.threshold:.3g}"))
+                f"{measured.threshold:.3g}")
+            sentences.append(f"{sentence} Measured "
+                             f"{graph_data.measured_on_text(measured)}.")
         elif search_ran:
             sentences.append(
                 f"Not kept by the search: the drawn edge from {cause} to {effect}. Given the "
@@ -1015,7 +1039,7 @@ def _found_graph_proposal(proposal: Proposal, study_folder: Path) -> Proposal:
                 "estimates under it read the Confirmation part only. It is never merged with "
                 "the drawn graphs.")
     return replace(proposal, change={"version": version, **proposal.change},
-                   evidence=evidence)
+                   evidence=evidence, artifact_ids=[GRAPH_SEARCH_ID, SEARCH_LINKS_ID])
 
 
 # --- Adjustment sets and effects --------------------------------------------------------------
@@ -1143,21 +1167,27 @@ def _effects_table_of(effects: list[NodeEffect]) -> pd.DataFrame:
     table["model"] = [effect.model for effect in effects]
     table["contrast_low"] = [effect.contrast_values[0] for effect in effects]
     table["contrast_high"] = [effect.contrast_values[1] for effect in effects]
-    table["claim"] = [effect.claim for effect in effects]
+    table["claim"] = [_claim_text(effect) for effect in effects]
     table["sentences"] = [" ".join(effect.sentences) for effect in effects]
     return table
 
 
 def _claim_of(effect: NodeEffect, artifact_id: str, after: str) -> Claim:
     """An estimated effect's claim, inside "If the drawn graph is right and complete, …",
-    with `after`, a sentence that follows it, where given."""
-    text = effect.claim
+    naming its graph, with `after`, a sentence that follows it, where given."""
+    text = _claim_text(effect)
     if after:
         text = f"{text} {after}"
     return Claim(text=text, n=effect.n, primary=False, citations=[artifact_id],
                  target=effect.target, estimate=effect.estimate, interval=effect.interval,
                  effect_in_units=effect.estimate, units=_claim_units_of(effect),
                  guide_entries=list(EFFECT_GUIDE_ENTRIES))
+
+
+def _claim_text(effect: NodeEffect) -> str:
+    """An effect's claim as its table and its Claim give it: `effects_models`' sentence, then
+    which Causal graph it is drawn under, since an effects run sets several side by side."""
+    return f"{effect.claim} The drawn graph is {effect.graph}."
 
 
 def _claim_units_of(effect: NodeEffect) -> str:
@@ -1181,12 +1211,13 @@ def _effect_ledger_entry(effect: NodeEffect, artifact_id: str, part: str) -> Led
 
 
 def _earlier_estimates_of(earlier: dict[str, StepResult],
-                          target: str) -> dict[tuple[str, str, str, str], pd.Series]:
-    """node_effects' every-Unit estimates for `target`'s piece, by graph, Node, exposure and
-    Target."""
+                          targets: list[str]) -> dict[tuple[str, str, str, str], pd.Series]:
+    """node_effects' every-Unit estimates on `targets`, this piece's, by graph, Node, exposure
+    and Target."""
     found = {}
+    ids = [_node_effects_id_of(target) for target in targets]
     for artifact in earlier["node_effects"].artifacts:
-        if artifact.id != _node_effects_id_of(target):
+        if artifact.id not in ids:
             continue
         table = artifact.data
         for _, row in table[table["segment"] == EVERY_UNIT].iterrows():
@@ -1222,6 +1253,23 @@ def _confirmation_sentence(effect: NodeEffect, earlier: dict[tuple[str, str, str
     row = earlier[key]
     before = estimate_text(float(row["estimate"]), (float(row["low"]), float(row["high"])),
                            n=int(row["n"]), units=effect.units)
+    agreement = _agreement_sentence(effect.estimate, float(row["estimate"]),
+                                    (float(row["low"]), float(row["high"])))
     return (f"Estimated again on the Confirmation part, over the same step of "
             f"{effect.exposure} as before ({row['contrast']}, on the Training and Validation "
-            f"parts): {here}, against {before} there.")
+            f"parts): {here}, against {before} there. {agreement}")
+
+
+def _agreement_sentence(estimate: float, earlier_estimate: float,
+                        earlier_interval: tuple[float, float]) -> str:
+    """How an estimate on the Confirmation part sits beside the earlier one: inside the
+    earlier 95% interval, consistent with it; outside it, with the earlier estimate's sign or
+    the opposite one. One interval's comparison, so it says no more than that."""
+    low, high = earlier_interval
+    if low <= estimate <= high:
+        return "The estimate here falls inside the earlier 95% interval: consistent with it."
+    sign = "the opposite sign to"
+    if np.sign(estimate) == np.sign(earlier_estimate):
+        sign = "the same sign as"
+    return (f"The estimate here falls outside the earlier 95% interval, with {sign} the "
+            "earlier estimate.")

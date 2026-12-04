@@ -62,7 +62,8 @@ correlation). It comes with:
   links, where 0.05 missed a sixth of the real ones.
 
 For example: "Pick and Pack stay related given Order: strength 0.120 (95% interval 0.114 to
-0.126), among the 118,000 Units that reached Pack, at or above the threshold 0.02." A strength
+0.126), among the 118,000 Units of the Training part that reached Pack, at or above the
+threshold 0.02." A strength
 of 0.12 means that what Order doesn't explain of the two still moves together, weakly. It is a
 measure of how related they are, not of how much one changes the other: effects in business
 units come from the effects Workflow's models.

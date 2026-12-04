@@ -16,6 +16,7 @@ import contextlib
 import dataclasses
 import io
 import json
+import re
 import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -39,6 +40,7 @@ from eda_helper import (
 from eda_helper.checkpoints import saved_result
 from eda_helper.effects_models import EVERY_UNIT
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
+from eda_helper.report import ReportPage
 from eda_helper.records import Proposal, StepInputs, StepResult
 from eda_helper.refusals import Refused
 
@@ -71,9 +73,9 @@ MEMORY_BUDGET_MIB = 200
 # --- The synthetic Study ---------------------------------------------------------------------
 
 
-def stub_report(inputs: StepInputs) -> str:
-    """effects' Report until ticket 47 writes it: fixed text."""
-    return STUB_REPORT
+def stub_report(inputs: StepInputs) -> ReportPage:
+    """effects' Report until ticket 47 writes it: fixed text, and no graph."""
+    return ReportPage(text=STUB_REPORT, charts=[])
 
 
 @contextlib.contextmanager
@@ -326,8 +328,12 @@ def test_the_check_passes_the_true_graph_and_contradicts_the_wrong_one(
 
 
 def test_a_keyless_node_is_offered_a_calendar_node_in_each_graph(finished: Finished) -> None:
-    ids = [proposal.id for proposal in finished.results["graph_checks"].proposals]
+    proposals = finished.results["graph_checks"].proposals
+    ids = [proposal.id for proposal in proposals]
     assert ids == [f"calendar_node:{TRUE_GRAPH}", f"calendar_node:{WRONG_GRAPH}"]
+    # Each cites the record of the graphs read, which holds the keyless Node it rests on.
+    assert all(proposal.artifact_ids == [steps_effects.GRAPHS_READ_ID]
+               for proposal in proposals)
 
 
 def test_the_search_proposes_the_found_graph_as_the_next_version(finished: Finished) -> None:
@@ -339,6 +345,8 @@ def test_the_search_proposes_the_found_graph_as_the_next_version(finished: Finis
     edges = {(edge["cause"], edge["effect"]) for edge in change["edges"]}
     assert edges == {("staffing", "deliveries"), ("orders", "deliveries")}
     assert "Accepted, it is saved" not in proposals[0].evidence
+    assert proposals[0].artifact_ids == [steps_effects.GRAPH_SEARCH_ID,
+                                         steps_effects.SEARCH_LINKS_ID]
     record = artifact_of(result, steps_effects.GRAPH_SEARCH_ID)
     assert record["ran"] and not record["stopped_early"]
     found = record["found_edges"]
@@ -442,23 +450,105 @@ def test_each_named_segment_gets_its_own_estimate(finished: Finished) -> None:
 def test_the_first_target_s_piece_also_estimates_reached_the_end(finished: Finished) -> None:
     first = effects_table(finished, "delivery_days")
     second = effects_table(finished, "late")
-    assert set(first["target"]) == {"delivery_days", units.REACHED_THE_END}
+    reached = effects_table(finished, "reached-the-end")
+    assert set(first["target"]) == {"delivery_days"}
     assert set(second["target"]) == {"late"}
+    assert set(reached["target"]) == {units.REACHED_THE_END}
     late = one_row(second, graph=TRUE_GRAPH, exposure="items", segment=EVERY_UNIT)
     assert late["units"] == "percentage points"
-    reached = first[first["target"] == units.REACHED_THE_END]
     items = one_row(reached, graph=WRONG_GRAPH, exposure="items", segment=EVERY_UNIT)
     assert items["note"] == ""
     staff = one_row(reached, graph=TRUE_GRAPH, exposure="staff", segment=EVERY_UNIT)
     assert staff["note"].startswith("staff has a value only for Units that reached the end")
 
 
+def test_reached_the_end_s_claims_and_ledger_entries_cite_its_own_table(
+        finished: Finished) -> None:
+    reached_id = f"{steps_effects.NODE_EFFECTS_ID}-reached-the-end"
+    for name in ("node_effects", "confirmation"):
+        result = finished.results[name]
+        reached = [claim for claim in result.claims
+                   if claim.target == units.REACHED_THE_END]
+        assert len(reached) > 0
+        own_id = reached_id
+        if name == "confirmation":
+            own_id = f"{steps_effects.CONFIRMATION_ID}-reached-the-end"
+        assert all(claim.citations == [own_id] for claim in reached)
+        entries = [entry for entry in result.ledger_entries
+                   if entry.target == units.REACHED_THE_END]
+        assert all(entry.artifact_id == own_id for entry in entries)
+
+
+def test_each_claim_names_its_causal_graph(finished: Finished) -> None:
+    for name, prefix in (("node_effects", steps_effects.NODE_EFFECTS_ID),
+                         ("confirmation", steps_effects.CONFIRMATION_ID)):
+        result = finished.results[name]
+        texts = {claim.text for claim in result.claims}
+        for artifact in result.artifacts:
+            assert artifact.id.startswith(prefix)
+            for row in artifact.data[artifact.data["note"] == ""].to_dict("records"):
+                assert row["claim"].endswith(f" The drawn graph is {row['graph']}.")
+                after = ""
+                if name == "confirmation":
+                    after = f" {row['sentence']}"
+                assert f"{row['claim']}{after}" in texts
+
+
+def test_the_confirmation_says_whether_it_agrees_with_the_earlier_estimate(
+        finished: Finished) -> None:
+    table = artifact_of(finished.results["confirmation"],
+                        f"{steps_effects.CONFIRMATION_ID}-delivery_days")
+    for row in table[table["note"] == ""].to_dict("records"):
+        if row["earlier_n"] == 0:
+            continue
+        inside = row["earlier_low"] <= row["estimate"] <= row["earlier_high"]
+        same_sign = np.sign(row["estimate"]) == np.sign(row["earlier_estimate"])
+        said = "falls inside the earlier 95% interval: consistent with it."
+        if not inside:
+            sign = "the same sign as"
+            if not same_sign:
+                sign = "the opposite sign to"
+            said = f"falls outside the earlier 95% interval, with {sign} the earlier estimate."
+        assert row["sentence"].endswith(said), row["sentence"]
+        assert not re.search(r"\bconfirm(?:s|ed)?\b", row["sentence"]), row["sentence"]
+    row = one_row(table, graph=TRUE_GRAPH, exposure="items", target="delivery_days")
+    assert row["sentence"].endswith(
+        "falls inside the earlier 95% interval: consistent with it.")
+
+
+def test_a_graph_whose_one_unjoined_pair_couldn_t_be_tested_reads_as_one() -> None:
+    assert steps_effects._check_sentence("causal-graph-1", 1, 0, 0) == (
+        "causal-graph-1 leaves 1 pair of Nodes unjoined, and the data couldn't test any, so "
+        "the data can't say whether the graph fits.")
+    assert "leaves 3 pairs of Nodes unjoined" in steps_effects._check_sentence(
+        "causal-graph-1", 3, 0, 0)
+
+
+def test_a_drawn_edge_the_data_don_t_support_says_its_part_and_rows() -> None:
+    rng = np.random.default_rng(5)
+    rows = 4000
+    first = rng.normal(0.0, 1.0, rows)
+    columns = {"x": first, "y": 0.6 * first + rng.normal(0.0, 1.0, rows),
+               "z": rng.normal(0.0, 1.0, rows)}
+    nodes = {"First": ["x"], "Second": ["y"], "Apart": ["z"]}
+    validation = graph_data.cross_product_table(columns, nodes, nominal=[],
+                                                part="Validation")
+    graph = CausalGraph(version="causal-graph-9", nodes=[], edges=[
+        ("First", "Second"), ("Apart", "Second")], notes="")
+    sentences = steps_effects._not_supported_sentences(graph, [("Apart", "Second")],
+                                                       validation, search_ran=False)
+    assert len(sentences) == 1
+    assert sentences[0].startswith("Not supported by the data: the drawn edge from Apart to "
+                                   "Second.")
+    assert sentences[0].endswith(" Measured on 4,000 Units of the Validation part.")
+
+
 def test_each_estimate_has_a_claim_and_a_ledger_entry(finished: Finished) -> None:
     result = finished.results["node_effects"]
-    table = pd.concat([effects_table(finished, target) for target in TARGETS])
-    estimated = table[table["note"] == ""]
-    assert len(result.claims) == len(estimated)
-    assert len(result.ledger_entries) == len(estimated)
+    tables = [effects_table(finished, target) for target in [*TARGETS, "reached-the-end"]]
+    estimated = sum(int((table["note"] == "").sum()) for table in tables)
+    assert len(result.claims) == estimated
+    assert len(result.ledger_entries) == estimated
     assert {entry.family for entry in result.ledger_entries} == {"exploratory"}
     assert all(claim.text.startswith("If the drawn graph is right and complete, ")
                for claim in result.claims)

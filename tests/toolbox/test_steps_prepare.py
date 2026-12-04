@@ -28,6 +28,7 @@ from eda_helper import read, run_file, run_plan, steps_prepare, workflows, wordi
 from eda_helper.cache import read_cache_statistics
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.lineage import lineage_of, raw_columns_of, read_lineage
+from eda_helper.report import ReportPage
 from eda_helper.records import (
     ChangeRecord,
     DerivedSetToWrite,
@@ -55,9 +56,9 @@ STOPS = ["Step 3 of 7: Propose each column's type: the run waits here",
          "Step 6 of 7: Propose the Split"]
 
 
-def stub_report(inputs: StepInputs) -> str:
-    """prepare's Report until ticket 44 writes it: fixed text."""
-    return STUB_REPORT
+def stub_report(inputs: StepInputs) -> ReportPage:
+    """prepare's Report until ticket 44 writes it: fixed text, and no graph."""
+    return ReportPage(text=STUB_REPORT, charts=[])
 
 
 @contextlib.contextmanager

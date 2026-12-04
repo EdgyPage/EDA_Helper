@@ -332,8 +332,8 @@ def _plan_from_the_run_file(roles: _Roles, workflow: str) -> StepResult:
         rows.append(row)
     refusals, warnings = _checks_from_the_run_file(roles)
     evidence = (f"There is no Clean dataset named in the Run file yet, so this Run plan "
-                f"shows only its shape: {count_of(len(rows), 'section')} for "
-                f"{count_of(len(roles.predictors), 'Target')}, without counts. The checks "
+                f"shows only its shape: {_sections_words(len(rows), roles, workflow)}, "
+                "without counts. The checks "
                 "that need the data (identifiers by their values, the Unit key, levels and "
                 "floors) run once the Run file names a Clean dataset."
                 f"{_added_target_sentence(workflow)} "
@@ -458,15 +458,15 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str) -> Ste
         for section in sections:
             if _holds_section(dataset, section):
                 rows.append(_counted_section_row(section, dataset, roles, workflow))
-    refusals, warnings = _counted_checks(roles, datasets)
+    refusals, warnings = _counted_checks(roles, datasets, workflow)
     total_rows = sum(dataset.rows for dataset in datasets)
     plan = _plan_artifact(rows, total_rows, counted_caption(workflow))
     artifacts = [plan]
     if roles.grouping_columns:
-        artifacts.append(_groups_artifact(roles, datasets, total_rows))
+        artifacts.append(_groups_artifact(roles, datasets, total_rows, workflow))
     names = ", ".join(dataset.name for dataset in datasets)
-    evidence = (f"This run's Report will have {count_of(len(rows), 'section')} for "
-                f"{count_of(len(roles.predictors), 'Target')} from {names} "
+    evidence = (f"This run's Report will have {_sections_words(len(rows), roles, workflow)} "
+                f"from {names} "
                 f"({total_rows:,} rows): {plan.id} lists each one, the Artifacts it makes "
                 f"and its counts.{_added_target_sentence(workflow)} "
                 f"{_units_sentence(datasets)} "
@@ -478,8 +478,22 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str) -> Ste
     return StepResult(proposals=[proposal], artifacts=artifacts)
 
 
+def _sections_words(section_count: int, roles: _Roles, workflow: str) -> str:
+    """How many sections the plan lists for how many Targets, such as "3 sections for 1
+    Target"; an effects run's says it adds one for "reached the end", which the plan doesn't
+    list, as only the run knows whether it is estimated."""
+    sections = count_of(section_count, "section")
+    targets = count_of(len(roles.predictors), "Target")
+    if workflow != "effects":
+        return f"{sections} for {targets}"
+    return (f"{sections} for the Objective's {targets}, and one for \"{REACHED_THE_END}\" "
+            "where the run estimates it")
+
+
 def counted_caption(workflow: str) -> str:
     """The counted plan table's caption: what each count means, in this Workflow."""
+    if workflow == "effects":
+        return _effects_caption()
     fits = ("model_fits counts the times each model is fitted: once on every row for a "
             "Target alone, and once for each group that meets the floors. A group below "
             "them uses the Target's overall model, so 0 means every group does.")
@@ -498,6 +512,22 @@ def counted_caption(workflow: str) -> str:
             "where the run finds the groups itself (a date Period column, whose Periods the "
             "run finds) or, for Units, where there is no Unit key. A section whose column "
             "the checks refuse doesn't run until the Run file changes.")
+
+
+def _effects_caption() -> str:
+    """An effects run's counted plan caption: it tests no grid and sets no floors, and
+    estimates within every group."""
+    return ("Each section the Report will have, in each Clean dataset holding its columns: "
+            "the rows and Units it reads where its Target is present, and its groups. "
+            "model_fits counts the times each Node's model is fitted, under each Causal graph: "
+            "once on every row for a Target's own section, with no Grouping column, and once "
+            "for each group, since an effects run estimates within every group, however "
+            "small. test_grid_cells and groups_meeting_floors are empty: an effects run tests "
+            "no grid of Predictor and Target pairs, and sets no floors. Its section for "
+            f'"{REACHED_THE_END}" isn\'t listed, as only the run knows whether it is '
+            "estimated. A count is empty where the run finds the groups itself (a date Period "
+            "column, whose Periods the run finds) or, for Units, where there is no Unit key. "
+            "A section whose column the checks refuse doesn't run until the Run file changes.")
 
 
 def _added_target_sentence(workflow: str) -> str:
@@ -540,7 +570,11 @@ def _counted_section_row(section: _Section, dataset: _Dataset, roles: _Roles,
     row["test_grid_cells"] = 0
     if is_target_section and workflow in TEST_GRID_WORKFLOWS:
         row["test_grid_cells"] = len(roles.predictors[section.target])
-    if workflow == "periods" and is_target_section:
+    if workflow == "effects":
+        row["test_grid_cells"] = None
+        row["groups_meeting_floors"] = None
+        row["model_fits"] = _effects_model_fits(is_target_section, row["groups"])
+    elif workflow == "periods" and is_target_section:
         row["model_fits"] = int(_fits_models_for_leads(dataset, roles, section.target))
     else:
         row["model_fits"] = _model_fits(workflow, is_target_section,
@@ -560,6 +594,15 @@ def _model_fits(workflow: str, is_target_section: bool,
     if is_target_section:
         return 1
     return groups_meeting_floors
+
+
+def _effects_model_fits(is_target_section: bool, groups: int | None) -> int | None:
+    """How many times an effects run fits each Node's model for a section: once on every row
+    for a Target alone, and once for each group, as it estimates within every group; unknown
+    where the run finds the groups itself."""
+    if is_target_section:
+        return 1
+    return groups
 
 
 def _fits_models_for_leads(dataset: _Dataset, roles: _Roles, target: str) -> bool:
@@ -666,7 +709,8 @@ def _column_groups(dataset: _Dataset, column: str) -> _Groups:
     return _groups_of(dataset, codes, names, np.ones(dataset.rows, dtype=bool))
 
 
-def _groups_artifact(roles: _Roles, datasets: list[_Dataset], total_rows: int) -> ArtifactData:
+def _groups_artifact(roles: _Roles, datasets: list[_Dataset], total_rows: int,
+                     workflow: str) -> ArtifactData:
     """The table of each Grouping column's groups, with their rows and Units, in all and in
     the Validation part, and whether each meets the floors."""
     rows = []
@@ -679,9 +723,14 @@ def _groups_artifact(roles: _Roles, datasets: list[_Dataset], total_rows: int) -
                                        "meets_floors"])
     counts = ["rows", "units", "validation_rows", "validation_units"]
     data[counts] = data[counts].astype("Int64")
+    floors = (f"A group meets the floors with {_floors_words()}; one below them uses the "
+              "overall model.")
+    if workflow == "effects":
+        floors = ("An effects run estimates within every group, however small, so it sets no "
+                  "floors: meets_floors says only whether a group would meet an explore "
+                  f"run's, {_floors_words()}.")
     caption = (f"Each group of each Grouping column: its rows and Units, in all and in the "
-               f"Validation part. A group meets the floors with {_floors_words()}; one below "
-               "them uses the overall model. A Unit seen in two groups counts in each. Units "
+               f"Validation part. {floors} A Unit seen in two groups counts in each. Units "
                "are empty where there is no Unit key.")
     return ArtifactData(id=GROUPS_ARTIFACT_ID, kind="table", title="The Run plan's groups",
                         caption=caption, n=total_rows, data=data)
@@ -725,9 +774,11 @@ def _plan_artifact(rows: list[dict[str, object]], n: int, caption: str) -> Artif
 # The counted checks
 
 
-def _counted_checks(roles: _Roles, datasets: list[_Dataset]) -> tuple[list[str], list[str]]:
+def _counted_checks(roles: _Roles, datasets: list[_Dataset],
+                    workflow: str) -> tuple[list[str], list[str]]:
     """Every check, counted from the datasets: Refuse and Warn sentences, in the order the Run
-    file names the columns. A refused Grouping column isn't warned about too."""
+    file names the columns. A refused Grouping column isn't warned about too; nor, in an
+    effects run, which sets no floors, are groups below them."""
     refusals = _missing_column_refusals(roles, datasets)
     missing = set(_missing_columns(roles, datasets))
     warnings = []
@@ -739,7 +790,7 @@ def _counted_checks(roles: _Roles, datasets: list[_Dataset]) -> tuple[list[str],
             refusals.append(refusal)
             continue
         for dataset in _holding(datasets, column):
-            warnings += _grouping_warnings(column, dataset)
+            warnings += _grouping_warnings(column, dataset, workflow)
     for column in roles.period_columns:
         if column in missing:
             continue
@@ -863,9 +914,10 @@ def _period_refusal(column: str, what_it_is: str) -> str:
             "Name a date column, or a Period set's column, in the Run file's period_columns.")
 
 
-def _grouping_warnings(column: str, dataset: _Dataset) -> list[str]:
+def _grouping_warnings(column: str, dataset: _Dataset, workflow: str) -> list[str]:
     """The warnings about a Grouping column in one dataset: a number column, more than 50
-    levels, groups below the floors, and one level holding over 95% of the rows."""
+    levels, groups below the floors (but in an effects run, which sets none), and one level
+    holding over 95% of the rows."""
     groups = _column_groups(dataset, column)
     present = groups.rows > 0
     levels = int(present.sum())
@@ -879,7 +931,7 @@ def _grouping_warnings(column: str, dataset: _Dataset) -> list[str]:
                         f"prepare's Proposal top_levels:{column} and export the Clean dataset "
                         "again.")
     below = present & ~_meets_floors(groups)
-    if below.any():
+    if below.any() and workflow != "effects":
         warnings.append(_floors_warning(column, dataset, groups, below))
     all_rows = int(groups.rows.sum())
     largest = int(np.argmax(groups.rows))

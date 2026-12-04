@@ -38,7 +38,8 @@ seed.
 The Proposal gives λ's best value and its 95% interval, which it proposes as it is (never
 rounded, since λ 0 would be log(1 + value) for the values at or above zero), and the skew and
 Q–Q correlation before and after: "refunds has zeros or negatives, so Yeo–Johnson is used ...
-Its best λ is 0.21 (95% interval 0.18 to 0.24), which is proposed: it brings the skew to 0.40".
+Its best λ is 0.21 (95% interval 0.18 to 0.24), which is proposed: the transform brings the skew to
+0.40".
 
 ## What it can't tell you
 

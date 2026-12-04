@@ -219,16 +219,15 @@ def test_an_unsupported_edge_gives_its_strength_the_set_and_the_threshold() -> N
                                                  ("0.004", "0.018"), ["region", "weekday"],
                                                  "0.02")
     assert sentence == (
-        "Not supported by the data: the drawn edge from staffing to delay. Its strength, the "
-        "partial correlation r = 0.011 (95% CI 0.004 to 0.018) given region and weekday, is "
-        "below the threshold of 0.02, the smallest strength the search keeps as a link.")
+        "Not supported by the data: the drawn edge from staffing to delay. Its strength, "
+        "0.011 (95% interval 0.004 to 0.018) given region and weekday, is below the threshold "
+        "of 0.02, the smallest strength the search keeps as a link.")
 
 
-def test_an_unsupported_edge_given_nothing_is_a_plain_correlation() -> None:
+def test_an_unsupported_edge_given_nothing_names_no_set() -> None:
     sentence = wording.unsupported_edge_sentence("staffing", "delay", "0.011",
                                                  ("0.004", "0.018"), [], "0.02")
-    assert ("Its strength, the correlation r = 0.011 (95% CI 0.004 to 0.018), is below"
-            in sentence)
+    assert "Its strength, 0.011 (95% interval 0.004 to 0.018), is below" in sentence
 
 
 def test_a_set_of_three_is_listed_with_commas_and_a_last_and() -> None:

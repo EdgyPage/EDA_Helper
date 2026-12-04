@@ -627,15 +627,24 @@ def _figures_of(measured: PartialCorrelation) -> str:
 
 
 def _rows_text(measured: PartialCorrelation) -> str:
-    """Which rows a test read, in words."""
+    """Which rows a test read, in words, after a comma."""
+    return f", {measured_on_text(measured)}"
+
+
+def measured_on_text(measured: PartialCorrelation) -> str:
+    """Which rows a test read, and of which part of the Split, in words: "on 120,000 Units of
+    the Validation part", "among the 90,000 Units of the Training part that reached Pack",
+    "on 730 days of the Training part"."""
     reached = measured.among_units_that_reached
+    part = f"the {measured.part} part"
     if measured.rows_are == "days" and reached is not None:
-        return f", on the {measured.rows:,} days with a value for every Node up to {reached}"
+        return (f"on the {measured.rows:,} days of {part} with a value for every Node up to "
+                f"{reached}")
     if measured.rows_are == "days":
-        return f", on {measured.rows:,} days of the {measured.part} part"
+        return f"on {measured.rows:,} days of {part}"
     if reached is not None:
-        return f", among the {measured.rows:,} Units that reached {reached}"
-    return f", on {measured.rows:,} Units of the {measured.part} part"
+        return f"among the {measured.rows:,} Units of {part} that reached {reached}"
+    return f"on {measured.rows:,} Units of {part}"
 
 
 def _names_text(names: list[str]) -> str:
@@ -815,8 +824,8 @@ def _independence_sentence(first: str, second: str, given: list[str],
                 f"{_figures_of(measured)}{_rows_text(measured)}, at or above the threshold "
                 f"{measured.threshold:.3g}, which the drawn graph says they shouldn't.")
     return (f"{first} and {second}, given {_names_text(given)}: {_figures_of(measured)}"
-            f"{_rows_text(measured)}, below the threshold {measured.threshold:.3g}, as the "
-            "drawn graph says.")
+            f"{_rows_text(measured)}, below the threshold {measured.threshold:.3g}: no link as "
+            "strong as the threshold, so this pair doesn't contradict the drawn graph.")
 
 
 def _check_sentence(checked: list[CheckedIndependence]) -> str:
@@ -828,7 +837,7 @@ def _check_sentence(checked: list[CheckedIndependence]) -> str:
                 "the drawn graph implies.")
     if checked and len(untested) == len(checked):
         return (f"None of the {len(checked)} independences the drawn graph implies could be "
-                "tested, so the data neither contradicts it nor fails to.")
+                "tested, so the data can't say whether the graph fits.")
     sentence = "The drawn graph is not contradicted by the data."
     if untested:
         sentence += (f" {len(untested)} of the {len(checked)} independences it implies "

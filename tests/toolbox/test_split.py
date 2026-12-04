@@ -8,6 +8,7 @@ from __future__ import annotations
 import time
 import tracemalloc
 from collections.abc import Iterator, Mapping
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -264,8 +265,19 @@ def test_five_years_go_three_one_one() -> None:
 
 def test_forward_cycles_with_fewer_than_three_whole_years_is_refused(
         two_years: dict[str, pd.Series]) -> None:
-    with pytest.raises(Refused, match="three whole years"):
+    with pytest.raises(Refused, match="three whole years") as refusal:
         split_of(two_years, two_year_options(method="forward_cycles"))
+    assert split_module.method_text("blocked_season", "week") in str(refusal.value)
+
+
+def test_each_shape_s_name_is_said_with_what_it_does() -> None:
+    assert split_module.method_text("blocked_season", "week") == (
+        "blocked_season (whole weeks held out throughout the year, so every part sees every "
+        "month)")
+    assert "whole months held out" in split_module.method_text("blocked_season", "month")
+    for method in ("forward_cycles", "units_within_segments", "stratified_random", "column"):
+        text = split_module.method_text(method, "week")
+        assert text.startswith(f"{method} (") and text.endswith(")")
 
 
 def test_forward_draws_nothing_at_random(forward: split_module.Split) -> None:
@@ -379,6 +391,41 @@ def test_a_rule_no_draw_can_meet_stops_at_the_most_draws_and_says_so(
     split = split_of(two_years, two_year_options(rebalance=rule))
     assert split.draws == 4
     assert split.rule_met is False
+    assert len(split.rule_failures) > 0
+    smd = split.checks.loc[(split.checks["column"] == "staff")
+                           & (split.checks["compared"] == "training and validation"),
+                           "standardized_mean_difference"].iloc[0]
+    assert (f"the standardized mean difference of staff between the Training and Validation "
+            f"parts is {abs(smd):.3f}, above the rule's limit of 1e-09") in split.rule_failures
+
+
+def test_a_rule_met_or_not_set_lists_no_failure(blocked: split_module.Split,
+                                                forward: split_module.Split) -> None:
+    assert blocked.rule_met is True
+    assert blocked.rule_failures == []
+    assert forward.rule_failures == []
+
+
+def test_a_failed_share_gap_says_its_stratum_and_values() -> None:
+    columns = small_segments_panel()
+    strict = {"max_draws": 2, "floors_met": True, "max_abs_smd": 10.0, "max_share_gap": 1e-6}
+    split = split_of(columns, options_with(unit_key="order_id", seed=5, rebalance=strict),
+                     check_columns=["staff"])
+    assert split.rule_met is False
+    assert len(split.rule_failures) > 0
+    assert all(failure.startswith("the stratum ") and "above the rule's limit of 1e-06"
+               in failure for failure in split.rule_failures)
+    assert not any("share gap of 0.000," in failure for failure in split.rule_failures)
+
+
+def test_a_failed_floor_says_its_part_stratum_and_counts() -> None:
+    rows = SimpleNamespace(stratum_names=["north", "west"])
+    rows_in = np.array([[900, 400], [300, 90], [300, 140]])
+    units_in = np.array([[90, 40], [30, 1], [30, 14]])
+    failures = split_module._floors_failures(rows, rows_in, units_in,
+                                             {"rows": 100, "units": 5})
+    assert failures == ["the Validation part holds 90 rows and 1 Unit of the stratum west, "
+                        "below the floors of 100 rows and 5 Units"]
 
 
 def test_draws_stop_at_the_first_that_meets_the_rule() -> None:

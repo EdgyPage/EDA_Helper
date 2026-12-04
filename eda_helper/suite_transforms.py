@@ -564,17 +564,20 @@ def _power_evidence(row: dict[str, object]) -> str:
     elif row["standard_inside"]:
         how = (f"A Box–Cox transform raises each value to a power, λ, to draw the tail in; "
                f"the best λ is {interval}, so λ {row['lambda_proposed']:g}, the "
-               f"{row['proposed_as']}, a standard value inside it, is proposed")
+               f"{row['proposed_as']}, a standard value inside that interval, is "
+               "proposed")
     else:
         how = (f"A Box–Cox transform raises each value to a power, λ, to draw the tail in; "
-               f"the best λ is {interval}, and no standard λ lies inside it, so the "
+               f"the best λ is {interval}, and no standard λ lies inside that "
+               f"interval, so the "
                f"nearest, λ {row['lambda_proposed']:g}, the {row['proposed_as']}, is "
                "proposed; your Decision may use λ "
                f"{row['lambda_estimate']:.2f} itself")
     return (f"{name} is skewed: its skew is {row['skew']:.2f}, and the correlation of its "
             f"normal Q–Q plot is {row['qq_correlation']:.3f}, where 1 is a straight line. A "
             "long tail lets a few extreme values pull hard on a straight-line fit, and a "
-            f"curved relationship may straighten once the tail is drawn in. {how}: it brings "
+            f"curved relationship may straighten once the tail is drawn in. {how}: the "
+            f"transform brings "
             f"the skew to {row['skew_after']:.2f} and the Q–Q correlation to "
             f"{row['qq_correlation_after']:.3f}, {_sample_text(row)}. The "
             f"transform is a new column beside {name}, which stays. The Statistics guide's "

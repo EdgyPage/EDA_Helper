@@ -221,15 +221,14 @@ def unsupported_edge_sentence(earlier: str, later: str, strength: str,
                               interval: tuple[str, str], given: list[str],
                               threshold: str) -> str:
     """The sentence for a drawn edge, from the Node `earlier` to `later`, that the data don't
-    support (v1-27): its strength, a partial correlation with its 95% CI given the Nodes in
-    `given`, below the threshold, the smallest strength the search keeps as a link. Its
-    interval may leave out zero: a link that weak is real but too weak to keep (v1-27)."""
+    support (v1-27): its strength (a binned partial correlation) with its 95% interval
+    given the Nodes in `given`, below the threshold, the smallest strength the search keeps
+    as a link. Its interval may leave out zero: a link that weak is real but too weak to keep
+    (v1-27)."""
     low, high = interval
+    measure = f"{strength} (95% interval {low} to {high})"
     if given:
-        measure = (f"the partial correlation r = {strength} (95% CI {low} to {high}) given "
-                   f"{joined_as_list(given)}")
-    else:
-        measure = f"the correlation r = {strength} (95% CI {low} to {high})"
+        measure += f" given {joined_as_list(given)}"
     return (f"Not supported by the data: the drawn edge from {earlier} to {later}. Its "
             f"strength, {measure}, is below the threshold of {threshold}, the smallest "
             f"strength the search keeps as a link.")

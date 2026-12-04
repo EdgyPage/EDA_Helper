@@ -71,6 +71,20 @@ def test_a_study_opens_again(tmp_path: Path) -> None:
     assert (tmp_path / "overview.html").is_file()
 
 
+def test_a_study_opened_by_a_relative_folder_is_named_by_its_real_folder(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    eh.new_study(tmp_path / "late-orders")
+    (tmp_path / "late-orders" / "run-folder").mkdir()
+    (tmp_path / "not-a-study" / "inside").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path / "late-orders" / "run-folder")
+    eh.open_study("..")
+    overview = (tmp_path / "late-orders" / "overview.html").read_text(encoding="utf-8")
+    assert "Study overview: late-orders" in overview
+    monkeypatch.chdir(tmp_path / "not-a-study" / "inside")
+    with pytest.raises(Refused, match="not-a-study isn't a Study"):
+        eh.open_study("..")
+
+
 def test_opening_a_folder_that_isn_t_a_study_is_refused(tmp_path: Path) -> None:
     (tmp_path / "raw").mkdir()
     with pytest.raises(Refused, match="isn't a Study"):

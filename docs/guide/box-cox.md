@@ -39,7 +39,8 @@ which the Proposal states with its seed.
 
 The Proposal gives λ's best value with its 95% interval, the λ proposed, and the skew and Q–Q
 correlation before and after: "revenue is skewed: its skew is 2.31 ... Box–Cox's best λ is 0.04
-(95% interval -0.01 to 0.09), so the log, a standard λ inside it, is proposed: it brings the
+(95% interval -0.01 to 0.09), so the log, a standard value inside that interval, is proposed: the
+transform brings the
 skew to 0.05 and the Q–Q correlation to 0.998". With many rows the interval is narrow and may
 hold no standard value; the nearest is then proposed, the Proposal says so, and your Decision
 may use the best λ itself. On the log scale, a model's coefficient reads per percent: a
