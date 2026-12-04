@@ -1,0 +1,24 @@
+# The Copilot evaluation's tasks for copilot/05-reading-a-report.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 49 wrote this sample task, of the report_explanation kind; ticket 51 writes the rest.
+# The Report's text is made up for the task.
+
+[[task]]
+id = "T0501"
+split = "dev"
+kind = "report_explanation"
+prompt = """
+My manager asks what the Report says about the harbour site. Explain it in two or three
+sentences, for someone who hasn't seen the Report.
+"""
+report = """
+Delivery days at the harbour site have a median of 4.2 days, against 3.1 days across all
+sites (n = 1,812 of 50,183 rows) [table:delivery-days-by-site]. The gap of 1.1 days has a 95%
+interval from 0.8 to 1.4 days (n = 50,183 rows) [test:harbour-gap].
+"""
+must_cite = ["test:harbour-gap"]
+good_answer = """
+The Report gives a median of 4.2 delivery days at the harbour site, against 3.1 days across all
+sites, from 1,812 of 50,183 rows (table:delivery-days-by-site). The gap is 1.1 days, with a 95%
+interval from 0.8 to 1.4 days (test:harbour-gap).
+"""

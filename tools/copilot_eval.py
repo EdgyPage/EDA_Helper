@@ -1,0 +1,1262 @@
+"""The Copilot evaluation: how well the Copilot files make Copilot help with the Toolbox, scored
+offline (build ticket 49; v1-28 Q115, Q116). Ported lean from SQL-Composer's evaluation.
+
+    .venv/Scripts/python tools/copilot_eval.py plan C --split dev --model haiku
+    .venv/Scripts/python tools/copilot_eval.py batch C --split dev --model haiku --round r1
+    (the session spawns one copilot-proxy agent per line `batch` printed)
+    .venv/Scripts/python tools/copilot_eval.py collect r1
+    .venv/Scripts/python tools/copilot_eval.py score r1
+    .venv/Scripts/python tools/copilot_eval.py record r1 --proxy c-1 --tokens 41000 \\
+        --seconds 38 --commit <sha>
+    .venv/Scripts/python tools/copilot_eval.py export-check <folder holding main's tree>
+    .venv/Scripts/python tools/copilot_eval.py export-record
+
+`docs/copilot-eval.md` has the steps. In short:
+
+- **Tasks** live in `tools/copilot_tasks/`, one TOML file per Copilot file, named as the file
+  it measures (`02-writing-a-run-file.toml` measures `copilot/02-writing-a-run-file.md`).
+  Each task has an id (`T0201`: the file's number, then its own), a split (`dev` or
+  `held_out`), a kind, the request a person sends (`prompt`), a good answer, and what its kind
+  needs to score a reply (see `Task`).
+- **Arms**: C loads the task's Copilot file (and the files it is loaded with, `loads_with`);
+  R loads file 00 and asks which files to load; A0 loads nothing, a baseline, and asks no
+  routing task.
+- **Proxies**: `batch` writes one message file per proxy, at most `PER_PROXY` tasks that load
+  the same files, under `.eval-local/copilot/runs/<round>/`, and prints one line per proxy:
+  `copilot-proxy | <model> | <prompt>`. The proxy (`.claude/agents/copilot-proxy.md`) reads
+  its message file and writes its answers file, a `## T0201` heading per task.
+- **The memo**, `.eval-local/copilot/memo/`, keeps every reply scored, keyed by the task's id
+  and request text, the arm, the model and the text loaded before it. A round asks only tasks
+  with no reply kept under their key now; `--fresh` asks the dev tasks again, never a
+  held-out one, which is asked once per version of what it loads.
+- **The ledger**, `.eval-local/copilot/ledger.csv`, keeps each proxy's tokens and seconds, as
+  Claude Code reported them; `plan` estimates a round's tokens from it.
+- **Results**, `.eval-local/copilot/results.csv`: one row per scored round, with the stamp of
+  what it measured (`stamp_of`). Nothing under `.eval-local/` is tracked: the folder carries
+  its own `.gitignore`.
+
+**Scoring, by kind** (`score_reply`); a reply's `Used:` line is left out first:
+
+- `run_file_edit`: the reply's last JSON block holds whole Run file sections; they replace the
+  task's starting Run file's, and the Toolbox's own edit check (`run_file.read_edit`) must
+  take it; then each `expect` value must hold (`"objective.targets.0.target"`).
+- `cleaning_script`: the reply's last Python block is read first and never run if it imports
+  anything but pandas, numpy and a few plain modules, uses `open`, `eval` and the like,
+  reaches a name with two underscores, reads or writes a file, or the offline policy finds
+  anything in it, read as code a user copies. Then it runs through
+  `cleaning.cleaning_script_records`, on the task's synthetic Raw data, in a temporary
+  folder. Its Lineage record (rows out, columns added, removed and changed) must match the
+  good answer's, and with `compare_rows`, its cleaned rows too.
+- `notebook_code`: every Python block, read, never run: it may import only `eda_helper` (and
+  `pathlib`), call only the eleven public names (`PUBLIC_CALLS`), each with arguments its
+  signature takes, and `print` and a few builtins; it calls each of `expect_calls` and writes
+  each of `expect_strings`.
+- `report_explanation`: every number the reply gives is in the task's Report text; it uses no
+  banned wording (`wording.banned_phrases_in`, the data's own names in `data_names` left
+  out); it cites at least one Artifact id, and only ids the Report holds.
+- `routing`, and every task in arm R: the Copilot files the reply names are exactly the
+  task's: `routes_to`, or in arm R its own file and `loads_with`.
+
+**Before an export** (Q116): `export_problems` reads dev's tree and main's; the export,
+`tools/export_main.py`, is to call it before it commits and `record_export` after (ticket 55
+wires it; until then, run `export-check` by hand before each export). If `copilot/`, a
+public name or the Run file's shape changed (`changed_since_export`), a held-out round of each
+of arms C and R, every file, must have been scored on dev as it is now, and its pass rate must
+be no lower than the rate `record_export` kept at the last export. Otherwise the evaluation
+runs on demand. Nothing here reaches the network or starts a process.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import csv
+import datetime
+import hashlib
+import inspect
+import json
+import re
+import sys
+import tempfile
+import tomllib
+from collections.abc import Callable
+from dataclasses import dataclass, field, fields
+from decimal import Decimal
+from pathlib import Path
+
+# Run as a script, Python looks for modules beside it, in tools/; the Toolbox is at the repo's
+# top. No library is imported before the Toolbox, which sets numpy's thread variables first.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import eda_helper
+import offline_policy
+from eda_helper import example_study, guide, new_study, open_study, to_csv
+from eda_helper.artifacts import ARTIFACT_ID
+from eda_helper.cleaning import cleaned_raw_chunks, cleaning_script_records
+from eda_helper.records import CleaningScriptRecord
+from eda_helper.refusals import Refused
+from eda_helper.run import Run
+from eda_helper.run_file import hash_of, read_edit, starting_run_file, write_run_file
+from eda_helper.study import Study
+from eda_helper.wording import banned_phrases_in
+
+ROOT = Path(__file__).resolve().parent.parent
+# Where each part lives, from a repo's top folder.
+COPILOT = "copilot"
+TASKS = "tools/copilot_tasks"
+LOCAL = ".eval-local/copilot"
+
+ARMS = ("C", "R", "A0")
+SPLITS = ("dev", "held_out")
+KINDS = ("run_file_edit", "cleaning_script", "notebook_code", "report_explanation", "routing")
+# The arms a held-out round must be scored in before an export that needs the evaluation.
+REQUIRED_ARMS = ("C", "R")
+PROXY_AGENT = "copilot-proxy"
+# The most tasks one proxy is given: more, and a small model cuts its replies short.
+PER_PROXY = 8
+TASK_ID = re.compile(r"T(\d\d)\d\d")
+ROUND_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# A Copilot file named in a reply, such as 02-writing-a-run-file.md, by its number.
+COPILOT_FILE_NAME = re.compile(r"\b(\d\d)-[a-z0-9-]+\.md\b")
+REPLY_HEADING = re.compile(r"^## (T\d{4})[ \t]*$", re.MULTILINE)
+CODE_BLOCK = re.compile(r"```([\w+-]*)[ \t]*\n(.*?)```", re.DOTALL)
+USED_LINE = re.compile(r"^[ \t]*Used:.*$", re.MULTILINE)
+LIST_MARKER = re.compile(r"^[ \t]*\d+[.)][ \t]", re.MULTILINE)
+NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?(?!\w)")
+
+# What each kind's reply is asked to hold; the scorer reads it so.
+REPLY_FORMATS = {
+    "run_file_edit": "Reply with each Run file section you changed, whole, as one JSON object "
+                     "in a ```json block.",
+    "cleaning_script": "Reply with the whole Cleaning script in one ```python block.",
+    "notebook_code": "Reply with the notebook's cells, each in a ```python block of its own.",
+    "report_explanation": "Reply in plain sentences.",
+}
+ROUTING_ASK = ("Which Copilot files should be loaded for this request? Reply with the name of "
+               "each, such as 02-writing-a-run-file.md, and nothing else.")
+
+# The eleven public names, the only calls notebook code may make into the Toolbox.
+PUBLIC_CALLS: dict[str, Callable[..., object]] = {
+    "example_study": example_study, "guide": guide, "new_study": new_study,
+    "open_study": open_study, "to_csv": to_csv, "new_run": Study.new_run,
+    "open_run": Study.open_run, "apply_edit": Run.apply_edit, "go": Run.go,
+    "decide": Run.decide, "accept_all": Run.accept_all,
+}
+PUBLIC_METHODS = ("new_run", "open_run", "apply_edit", "go", "decide", "accept_all")
+# The other calls notebook code may make, and the modules it may import besides eda_helper.
+PLAIN_CALLS = ("print", "Path", "str", "int", "float", "len", "list", "sorted")
+NOTEBOOK_MODULES = ("eda_helper", "pathlib")
+# What a Cleaning script may import, by the first part of the module's name.
+SCRIPT_MODULES = ("pandas", "numpy", "re", "math", "datetime", "string", "collections",
+                  "typing", "decimal", "__future__")
+# The builtins a Cleaning script may not use, which reach outside it.
+FORBIDDEN_NAMES = ("open", "eval", "exec", "compile", "__import__", "globals", "locals", "vars",
+                   "getattr", "setattr", "delattr", "input", "breakpoint", "exit", "quit",
+                   "memoryview")
+# pandas' readers all start with read_; numpy's, and the DataFrame methods that run text as
+# code, are these.
+READERS = ("load", "loadtxt", "genfromtxt", "fromfile", "fromregex", "memmap", "DataSource",
+           "eval", "query")
+# pandas' and numpy's writers.
+WRITERS = ("to_csv", "to_pickle", "to_parquet", "to_excel", "to_sql", "to_json", "to_feather",
+           "to_hdf", "to_html", "to_xml", "to_clipboard", "to_stata", "to_orc", "to_latex",
+           "tofile", "save", "savez", "savetxt")
+# The parts of a Cleaning script's Lineage record a reply must match.
+RECORD_PARTS = ("rows_out", "columns_added", "columns_removed", "columns_changed")
+
+RESULT_FIELDS = ("date", "round", "arm", "model", "split", "scope", "passed", "scored",
+                 "from_memo", "stamp")
+LEDGER_FIELDS = ("date", "round", "proxy", "arm", "model", "tasks", "tokens", "seconds",
+                 "result", "commit")
+EXPORT_FIELDS = ("date", "arm", "passed", "scored", "stamp")
+# A value a dotted path doesn't reach in a Run file.
+NOT_THERE = object()
+
+
+# --- The tasks --------------------------------------------------------------------------------
+
+
+@dataclass
+class Task:
+    """One task: a request a person sends Copilot, and what a reply must do to pass.
+
+    Every task has `id`, `split`, `kind`, `prompt` and `good_answer`, a reply that passes,
+    which a test holds; `file` is the Copilot file it measures, from its task file's name.
+    `loads_with` names, by number, the Copilot files loaded beside its own. By kind:
+
+    - `run_file_edit`: `start_workflow` and `start_sections` (JSON of the sections that differ
+      from that Workflow's starting Run file) give the Run file shown; `expect` maps a dotted
+      path to the value the edited Run file holds there.
+    - `cleaning_script`: `raw_source`, the Raw data source's file name, and `raw_data`, its
+      synthetic text; `compare_rows` asks the cleaned rows to match the good answer's too.
+    - `notebook_code`: `expect_calls`, the public names it calls; `expect_strings`, the strings
+      it writes.
+    - `report_explanation`: `report`, the Report's text shown; `is_effects`, when it is an
+      effects run's; `data_names`, the data's own names, left out of the banned-wording
+      check; `must_cite`, the Artifact ids it cites.
+    - `routing`: `routes_to`, the numbers of the Copilot files to load.
+    """
+
+    id: str
+    file: str
+    split: str
+    kind: str
+    prompt: str
+    good_answer: str
+    loads_with: list[str] = field(default_factory=list)
+    start_workflow: str = "explore"
+    start_sections: str = ""
+    expect: dict[str, object] = field(default_factory=dict)
+    raw_source: str = ""
+    raw_data: str = ""
+    compare_rows: bool = False
+    expect_calls: list[str] = field(default_factory=list)
+    expect_strings: list[str] = field(default_factory=list)
+    report: str = ""
+    is_effects: bool = False
+    data_names: list[str] = field(default_factory=list)
+    must_cite: list[str] = field(default_factory=list)
+    routes_to: list[str] = field(default_factory=list)
+
+
+TASK_KEYS = tuple(one.name for one in fields(Task) if one.name != "file")
+REQUIRED_KEYS = ("id", "split", "kind", "prompt", "good_answer")
+KIND_KEYS = {"run_file_edit": ("expect",), "cleaning_script": ("raw_source", "raw_data"),
+             "notebook_code": ("expect_calls",), "report_explanation": ("report",),
+             "routing": ("routes_to",)}
+
+
+def tasks_in(folder: Path) -> list[Task]:
+    """Every task of every task file in `folder`, file by file; refused, with what is wrong,
+    if a file can't be read as tasks."""
+    tasks = []
+    for path in sorted(folder.glob("*.toml")):
+        tasks += tasks_from_text(path.read_text(encoding="utf-8"), path.name)
+    return tasks
+
+
+def tasks_from_text(text: str, file_name: str) -> list[Task]:
+    """The tasks a task file's text holds, `file_name` being its name, such as
+    "02-writing-a-run-file.toml"; refused, with what is wrong, if any is not a task."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise SystemExit(f"{file_name} isn't TOML: {error}.") from error
+    if set(data) - {"task"}:
+        raise SystemExit(f"{file_name} holds only [[task]] tables, not "
+                         f"{', '.join(sorted(set(data) - {'task'}))}.")
+    tasks = [task_from_entry(entry, file_name) for entry in data.get("task", [])]
+    ids = [task.id for task in tasks]
+    repeated = sorted({task_id for task_id in ids if ids.count(task_id) > 1})
+    if repeated:
+        raise SystemExit(f"{file_name} gives the id {', '.join(repeated)} to more than one "
+                         "task: give each its own.")
+    return tasks
+
+
+def task_from_entry(entry: dict[str, object], file_name: str) -> Task:
+    """One [[task]] table of `file_name` as a Task; refused, with what is wrong, if it isn't
+    one."""
+    label = f"{file_name}, task {entry.get('id', '(no id)')}"
+    unknown = [key for key in entry if key not in TASK_KEYS]
+    if unknown:
+        raise SystemExit(f"{label}: {', '.join(unknown)} isn't a task's key. The keys are "
+                         f"{', '.join(TASK_KEYS)}.")
+    if entry.get("kind") not in KINDS:
+        raise SystemExit(f"{label}: the kind {entry.get('kind')!r} isn't one of "
+                         f"{', '.join(KINDS)}.")
+    missing = [key for key in (*REQUIRED_KEYS, *KIND_KEYS[entry["kind"]]) if not entry.get(key)]
+    if missing:
+        raise SystemExit(f"{label}: give it {', '.join(missing)}.")
+    if entry["split"] not in SPLITS:
+        raise SystemExit(f"{label}: the split {entry['split']!r} isn't dev or held_out.")
+    number = file_name[:2]
+    match = TASK_ID.fullmatch(str(entry["id"]))
+    if match is None or match.group(1) != number:
+        raise SystemExit(f"{label}: an id here is T{number} and two digits, such as "
+                         f"T{number}01, so it names its file.")
+    return Task(file=f"{Path(file_name).stem}.md", **entry)
+
+
+# --- What a proxy is sent ---------------------------------------------------------------------
+
+
+def copilot_file_named(root: Path, number: str) -> str:
+    """The name of the Copilot file numbered `number`, such as "02-writing-a-run-file.md";
+    refused while `copilot/` has none."""
+    found = sorted((root / COPILOT).glob(f"{number}-*.md"))
+    if not found:
+        raise SystemExit(f"copilot/ has no file {number}-*.md yet, which this round loads.")
+    return found[0].name
+
+
+def loaded_files(root: Path, task: Task, arm: str) -> list[str]:
+    """The Copilot files loaded before `task`'s request in `arm`, in the order loaded."""
+    if arm == "A0":
+        return []
+    if arm == "R":
+        return [copilot_file_named(root, "00")]
+    if not (root / COPILOT / task.file).is_file():
+        raise SystemExit(f"copilot/{task.file} isn't written yet, so arm C can't load it for "
+                         f"{task.id}.")
+    return [task.file, *(copilot_file_named(root, number) for number in task.loads_with)]
+
+
+def loaded_text(root: Path, files: list[str]) -> str:
+    """What a message says of the Copilot files loaded first: each file, whole, between
+    lines naming it, or that nothing is loaded."""
+    if not files:
+        return "Nothing is loaded into the chat before a request.\n"
+    parts = ["Before each request, the person loads these Copilot files into the chat, in "
+             "this order:\n"]
+    for name in files:
+        text = (root / COPILOT / name).read_text(encoding="utf-8")
+        parts.append(f"=== copilot/{name} ===\n{text.rstrip()}\n"
+                     f"=== end of copilot/{name} ===\n")
+    return "\n".join(parts)
+
+
+def starting_file(task: Task) -> dict[str, object]:
+    """The Run file a `run_file_edit` task shows: its Workflow's starting Run file, with the
+    task's `start_sections` in place of the same sections."""
+    run_file = starting_run_file(task.start_workflow)
+    if task.start_sections:
+        run_file.update(json.loads(task.start_sections))
+    return run_file
+
+
+def run_file_text(run_file: dict[str, object]) -> str:
+    """A Run file's text, as the Toolbox writes `run.json`."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "run.json"
+        write_run_file(run_file, path)
+        return path.read_text(encoding="utf-8")
+
+
+def request_text(task: Task, arm: str) -> str:
+    """What the person sends for `task` in `arm`: the request, what they pasted with it, and
+    what the reply is asked to hold."""
+    if arm == "R" or task.kind == "routing":
+        return f"{task.prompt.strip()}\n\n{ROUTING_ASK}"
+    parts = [task.prompt.strip()]
+    if task.kind == "run_file_edit":
+        parts.append(f"My Run file, run.json:\n\n```json\n{run_file_text(starting_file(task))}"
+                     "```")
+    if task.kind == "report_explanation":
+        parts.append(f"The Report's text:\n\n{task.report.strip()}")
+    parts.append(REPLY_FORMATS[task.kind])
+    return "\n\n".join(parts)
+
+
+def proxy_message(root: Path, arm: str, tasks: list[Task]) -> str:
+    """One proxy's message file: the Copilot files loaded, then each task's request under its
+    heading. Every task of one proxy loads the same files."""
+    loaded = loaded_text(root, loaded_files(root, tasks[0], arm))
+    requests = "\n".join(f"## {task.id}\n\n{request_text(task, arm)}\n" for task in tasks)
+    return (f"# Requests to Copilot\n\n{loaded}\nEach request below is sent in a fresh chat "
+            "of its own. Write your reply to each under its own heading, `## <id>`, as the "
+            "request asks.\n\n" + requests)
+
+
+# --- The local records: the memo, the ledger and the results ----------------------------------
+
+
+def local_folder_of(root: Path) -> Path:
+    """The evaluation's local folder, `.eval-local/copilot/`, in the tree at `root`."""
+    return root / LOCAL
+
+
+def make_local_folder(root: Path) -> Path:
+    """Make the evaluation's local folder, with a `.gitignore` that keeps all of it out of
+    git, and return it; what writes a record calls it first."""
+    folder = local_folder_of(root)
+    folder.mkdir(parents=True, exist_ok=True)
+    ignore = folder / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
+    return folder
+
+
+def today_text() -> str:
+    """Today's date, as every record of the evaluation writes it: 2026-12-04."""
+    return datetime.date.today().isoformat()
+
+
+def text_hash(text: str) -> str:
+    """A text's SHA-256, in hex."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def memo_path(root: Path, task: Task, arm: str, model: str) -> Path:
+    """The memo's file for `task`'s reply in `arm` on `model`, keyed by the hashes of its
+    request and of the text loaded before it: a new text is a new file."""
+    request = request_text(task, arm)
+    loaded = loaded_text(root, loaded_files(root, task, arm))
+    key = "\n".join([task.id, text_hash(request), arm, model, text_hash(loaded)])
+    model_part = re.sub(r"[^0-9A-Za-z_.]", "_", model)
+    file_name = f"{task.id}-{arm}-{model_part}-{text_hash(key)[:12]}.md"
+    return local_folder_of(root) / "memo" / file_name
+
+
+def write_kept(path: Path, score: Score, reply: str) -> None:
+    """Keep a scored reply in the memo, at its key's file: the date, its score on one line,
+    then the reply as it came."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    score_line = " ".join(score.line().split())
+    path.write_text(f"asked: {today_text()}\nscore: {score_line}\n\n"
+                    f"## Reply\n\n{reply}", encoding="utf-8")
+
+
+def kept_reply(path: Path) -> str | None:
+    """The reply the memo keeps at `path`, or None."""
+    if not path.exists():
+        return None
+    return path.read_text(encoding="utf-8").split("\n## Reply\n\n", 1)[1]
+
+
+def append_row(path: Path, names: tuple[str, ...], row: dict[str, object]) -> None:
+    """Add a row to a CSV file of the local folder, whose header is written with its first
+    row."""
+    is_new = not path.exists()
+    with path.open("a", encoding="utf-8", newline="") as table:
+        writer = csv.writer(table, lineterminator="\n")
+        if is_new:
+            writer.writerow(names)
+        writer.writerow([row[name] for name in names])
+
+
+def rows_of(path: Path) -> list[dict[str, str]]:
+    """Every row of a CSV file of the local folder, in order; none when there is no file."""
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8", newline="") as table:
+        return list(csv.DictReader(table))
+
+
+# --- Plan, batch, collect, score, record ------------------------------------------------------
+
+
+@dataclass
+class Asked:
+    """One task of a planned round: whether it is asked, and why, or taken from the memo."""
+
+    task: Task
+    ask: bool
+    reason: str
+
+
+def check_choice(arm: str, split: str) -> None:
+    """Refuse an arm or split the evaluation doesn't have."""
+    if arm not in ARMS:
+        raise SystemExit(f"The arm {arm!r} isn't one of {', '.join(ARMS)}.")
+    if split not in (*SPLITS, "all"):
+        raise SystemExit(f"The split {split!r} isn't dev, held_out or all.")
+
+
+def round_tasks(root: Path, arm: str, split: str, number: str | None) -> list[Task]:
+    """The tasks a round of `arm` scores: those of `split` ("all" for both), of the Copilot
+    file numbered `number` (None for every file), less the routing tasks in arm A0, which
+    loads no file to route from."""
+    check_choice(arm, split)
+    tasks = [task for task in tasks_in(root / TASKS) if split in ("all", task.split)]
+    if number is not None:
+        tasks = [task for task in tasks if task.file.startswith(f"{number}-")]
+    if arm == "A0":
+        tasks = [task for task in tasks if task.kind != "routing"]
+    return tasks
+
+
+def plan_round(root: Path, arm: str, split: str, number: str | None, model: str,
+               fresh: bool) -> list[Asked]:
+    """Each task of the round, asked or taken from the memo: asked when the memo keeps no
+    reply under its key now, or when `fresh` and it is a dev task."""
+    planned = []
+    for task in round_tasks(root, arm, split, number):
+        if not memo_path(root, task, arm, model).exists():
+            planned.append(Asked(task, True, "no reply kept for this text"))
+        elif fresh and task.split == "dev":
+            planned.append(Asked(task, True, "--fresh"))
+        else:
+            planned.append(Asked(task, False, "from the memo"))
+    return planned
+
+
+def proxy_groups(root: Path, arm: str, tasks: list[Task]) -> dict[str, list[Task]]:
+    """The proxies of a round, by folder name (`c-1`, `r-1`, `a0-1`), each with its tasks:
+    at most PER_PROXY, all loading the same files."""
+    by_files: dict[tuple[str, ...], list[Task]] = {}
+    for task in tasks:
+        by_files.setdefault(tuple(loaded_files(root, task, arm)), []).append(task)
+    groups = {}
+    for same_files in by_files.values():
+        for start in range(0, len(same_files), PER_PROXY):
+            groups[f"{arm.lower()}-{len(groups) + 1}"] = same_files[start:start + PER_PROXY]
+    return groups
+
+
+def plan_text(root: Path, arm: str, split: str, number: str | None, model: str,
+              fresh: bool) -> str:
+    """The plan of a round, as `plan` prints it: each task asked and why, or from the memo,
+    then how many proxies, and the tokens the ledger estimates."""
+    planned = plan_round(root, arm, split, number, model, fresh)
+    lines = []
+    for entry in planned:
+        if entry.ask:
+            lines.append(f"{entry.task.id} ask: {entry.reason}")
+        else:
+            lines.append(f"{entry.task.id} {entry.reason}")
+    asked = [entry.task for entry in planned if entry.ask]
+    proxies = proxy_groups(root, arm, asked)
+    lines.append(f"Asks {len(asked)} of {len(planned)} tasks, on {len(proxies)} proxies.")
+    rows = [row for row in rows_of(local_folder_of(root) / "ledger.csv")
+            if row["arm"] == arm and row["model"] == model]
+    task_count = sum(int(row["tasks"]) for row in rows)
+    if task_count == 0:
+        lines.append(f"No estimate yet: the ledger has no proxy run of arm {arm} on {model}.")
+    else:
+        per_task = sum(float(row["tokens"]) for row in rows) / task_count
+        lines.append(f"Estimate: about {round(per_task * len(asked)):,} tokens, from "
+                     f"{len(rows)} ledger rows.")
+    return "\n".join(lines)
+
+
+def round_folder(root: Path, name: str) -> Path:
+    """The folder of the round `name`; refused for a name that isn't one."""
+    if ROUND_NAME.fullmatch(name) is None:
+        raise SystemExit(f"{name!r} can't name a round: use letters, digits, dots, hyphens "
+                         "and underscores, such as 2026-12-04-c02.")
+    return local_folder_of(root) / "runs" / name
+
+
+def write_batch(root: Path, arm: str, split: str, number: str | None, model: str, fresh: bool,
+                name: str) -> list[str]:
+    """Start the round `name`: write each proxy's message file and the round's own record,
+    and return one line per proxy, `copilot-proxy | <model> | <prompt>`, the prompt to spawn
+    it with. A round name used before is refused."""
+    folder = round_folder(root, name)
+    if folder.exists():
+        raise SystemExit(f"There is a round named {name} already: name this one anew.")
+    make_local_folder(root)
+    planned = plan_round(root, arm, split, number, model, fresh)
+    groups = proxy_groups(root, arm, [entry.task for entry in planned if entry.ask])
+    folder.mkdir(parents=True)
+    lines = []
+    proxies = {}
+    for proxy, tasks in groups.items():
+        (folder / proxy).mkdir()
+        message = folder / proxy / "message.md"
+        message.write_text(proxy_message(root, arm, tasks), encoding="utf-8")
+        lines.append(f"{PROXY_AGENT} | {model} | Read {message}, then write your reply to "
+                     f"{folder / proxy / 'answers.md'}.")
+        proxies[proxy] = [task.id for task in tasks]
+    scope = "all"
+    if number is not None:
+        scope = number
+    round_record = {"arm": arm, "model": model, "split": split, "scope": scope,
+                    "tasks": [entry.task.id for entry in planned], "proxies": proxies}
+    (folder / "round.json").write_text(json.dumps(round_record, indent=2), encoding="utf-8")
+    return lines
+
+
+def read_round(root: Path, name: str) -> dict[str, object]:
+    """The record `write_batch` kept of the round `name`; refused when there is no round."""
+    path = round_folder(root, name) / "round.json"
+    if not path.exists():
+        raise SystemExit(f"There is no round named {name}: start one with batch.")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def replies_in(text: str) -> dict[str, str]:
+    """Each reply of an answers file, by its task's id, as it came under its `## T0201`
+    heading."""
+    parts = REPLY_HEADING.split(text)
+    return {parts[index]: parts[index + 1].strip() for index in range(1, len(parts), 2)}
+
+
+def answers_text(replies: dict[str, str]) -> str:
+    """An answers file holding `replies`, each under its task's heading."""
+    return "".join(f"## {task_id}\n\n{reply}\n\n" for task_id, reply in replies.items())
+
+
+def collect_round(root: Path, name: str) -> list[str]:
+    """Merge each proxy's answers file into the round's `answers.md`, taking from each only
+    the tasks it was given, and return what is missing: each proxy that wrote no answers
+    file, then each task with no reply."""
+    folder = round_folder(root, name)
+    proxies = read_round(root, name)["proxies"]
+    replies: dict[str, str] = {}
+    notes = []
+    for proxy, task_ids in proxies.items():
+        answers = folder / proxy / "answers.md"
+        if not answers.exists():
+            notes.append(f"{proxy} wrote no answers file.")
+            continue
+        written = replies_in(answers.read_text(encoding="utf-8"))
+        replies.update({task_id: written[task_id] for task_id in task_ids
+                        if task_id in written})
+    for task_ids in proxies.values():
+        notes += [f"{task_id} has no reply." for task_id in task_ids if task_id not in replies]
+    (folder / "answers.md").write_text(answers_text(replies), encoding="utf-8")
+    return notes
+
+
+def score_round(root: Path, name: str) -> str:
+    """Score every task of the round `name`: the reply collected for it, or else the one the
+    memo keeps under its key now. Keep each new reply in the memo, the pass of each task in
+    the round's folder, and a row in the results; return the report."""
+    record = read_round(root, name)
+    make_local_folder(root)
+    arm, model = str(record["arm"]), str(record["model"])
+    answers = round_folder(root, name) / "answers.md"
+    collected = {}
+    if answers.exists():
+        collected = replies_in(answers.read_text(encoding="utf-8"))
+    tasks = [task for task in tasks_in(root / TASKS) if task.id in record["tasks"]]
+    scores, from_memo = [], 0
+    for task in tasks:
+        path = memo_path(root, task, arm, model)
+        reply = collected.get(task.id)
+        if reply is None:
+            reply = kept_reply(path)
+            if reply is not None:
+                from_memo += 1
+        if reply is None:
+            scores.append(Score(task.id, False, "no reply"))
+            continue
+        scores.append(score_reply(task, reply, arm))
+        if task.id in collected:
+            write_kept(path, scores[-1], reply)
+    passes = {score.task_id: score.passed for score in scores}
+    (round_folder(root, name) / "scores.json").write_text(json.dumps(passes), encoding="utf-8")
+    passed = sum(passes.values())
+    append_row(local_folder_of(root) / "results.csv", RESULT_FIELDS, {
+        "date": today_text(), "round": name, "arm": arm, "model": model,
+        "split": record["split"], "scope": record["scope"], "passed": passed,
+        "scored": len(scores), "from_memo": from_memo, "stamp": stamp_of(root)})
+    return "\n".join([f"Round {name}: arm {arm}, {model}, split {record['split']}, files "
+                      f"{record['scope']}", *(score.line() for score in scores),
+                      f"{passed} of {len(scores)} pass ({from_memo} from the memo)"])
+
+
+def record_proxy_run(root: Path, name: str, proxy: str, tokens: int, seconds: int,
+                     commit: str) -> None:
+    """Add a row to the ledger for the proxy `proxy` of the round `name`: the tokens and
+    seconds Claude Code reported for it, and how many of its tasks passed once scored."""
+    record = read_round(root, name)
+    make_local_folder(root)
+    proxies = record["proxies"]
+    if proxy not in proxies:
+        raise SystemExit(f"The round {name} has no proxy {proxy}; it had "
+                         f"{len(proxies)}: {' '.join(proxies)}.")
+    task_ids = proxies[proxy]
+    scores_path = round_folder(root, name) / "scores.json"
+    result = "not scored"
+    if scores_path.exists():
+        passes = json.loads(scores_path.read_text(encoding="utf-8"))
+        passed = sum(1 for task_id in task_ids if passes.get(task_id))
+        result = f"{passed} of {len(task_ids)} pass"
+    append_row(local_folder_of(root) / "ledger.csv", LEDGER_FIELDS, {
+        "date": today_text(), "round": name, "proxy": proxy,
+        "arm": record["arm"], "model": record["model"], "tasks": len(task_ids),
+        "tokens": tokens, "seconds": seconds, "result": result, "commit": commit})
+
+
+# --- Scoring a reply --------------------------------------------------------------------------
+
+
+@dataclass
+class Score:
+    """A reply's score: whether it passed, and what failed."""
+
+    task_id: str
+    passed: bool
+    note: str
+
+    def line(self) -> str:
+        """The score as one line of a report: "T0201 pass", or "T0201 fail: <what failed>"."""
+        if self.passed:
+            return f"{self.task_id} pass"
+        return f"{self.task_id} fail: {self.note}"
+
+
+def score_reply(task: Task, reply: str, arm: str) -> Score:
+    """Score `reply` to `task` in `arm`, by the task's kind, or by the files it routes to in
+    arm R and for a routing task. Its `Used:` line is left out first."""
+    text = USED_LINE.sub("", reply)
+    if arm == "R" or task.kind == "routing":
+        problems = routing_problems(task, text)
+    elif task.kind == "run_file_edit":
+        problems = run_file_edit_problems(task, text)
+    elif task.kind == "cleaning_script":
+        problems = cleaning_script_problems(task, text)
+    elif task.kind == "notebook_code":
+        problems = notebook_code_problems(task, text)
+    else:
+        problems = report_explanation_problems(task, text)
+    return Score(task.id, not problems, "; ".join(problems))
+
+
+def code_blocks(text: str, languages: tuple[str, ...]) -> list[str]:
+    """The code of each fenced block in `text` whose language is one of `languages` ("" for a
+    block with none), in order."""
+    return [code for language, code in CODE_BLOCK.findall(text)
+            if language.lower() in languages]
+
+
+def routing_problems(task: Task, text: str) -> list[str]:
+    """What is wrong with the Copilot files a reply names: none when they are exactly the
+    task's own."""
+    wanted = task.routes_to
+    if task.kind != "routing":
+        wanted = [task.file[:2], *task.loads_with]
+    named = sorted(set(COPILOT_FILE_NAME.findall(text)))
+    if not named:
+        return ["names no Copilot file"]
+    if named != sorted(set(wanted)):
+        return [f"names files {', '.join(named)}, not {', '.join(sorted(set(wanted)))}"]
+    return []
+
+
+def run_file_edit_problems(task: Task, text: str) -> list[str]:
+    """What is wrong with a Run file edit: none when the Toolbox's edit check takes the
+    sections it gives and the edited Run file holds every `expect` value."""
+    blocks = code_blocks(text, ("json", ""))
+    if not blocks:
+        return ["gives no ```json block"]
+    try:
+        sections = json.loads(blocks[-1])
+    except json.JSONDecodeError as error:
+        return [f"its JSON can't be read: {error}"]
+    if not isinstance(sections, dict):
+        return ["its JSON isn't an object of Run file sections"]
+    start = starting_file(task)
+    try:
+        edited = edited_run_file(start, {**start, **sections})
+    except Refused as refusal:
+        return [f"the Run file check refuses it: {refusal}"]
+    problems = []
+    for path, wanted in task.expect.items():
+        found = value_at(edited, path)
+        if found is NOT_THERE:
+            problems.append(f"{path} is missing")
+        elif found != wanted:
+            problems.append(f"{path} is {json.dumps(found)}, not {json.dumps(wanted)}")
+    return problems
+
+
+def edited_run_file(start: dict[str, object], proposed: dict[str, object]) -> dict[str, object]:
+    """`proposed`, as the Toolbox takes it as an edit of the Run file `start`: written as
+    the Dashboard writes `run.edit.json` and read by `run_file.read_edit`, which refuses it
+    with every reason it isn't valid."""
+    with tempfile.TemporaryDirectory() as folder:
+        run_path = Path(folder) / "run.json"
+        edit_path = Path(folder) / "run.edit.json"
+        write_run_file(start, run_path)
+        edit_path.write_text(json.dumps({"base_hash": hash_of(start), "run_file": proposed}),
+                             encoding="utf-8")
+        return read_edit(edit_path, run_path)
+
+
+def value_at(value: object, path: str) -> object:
+    """The value at a dotted path in a Run file, such as "objective.targets.0.target", a
+    number counting from 0 in a list; NOT_THERE when the path reaches nothing."""
+    for part in path.split("."):
+        if isinstance(value, list) and part.isdigit() and int(part) < len(value):
+            value = value[int(part)]
+        elif isinstance(value, dict) and part in value:
+            value = value[part]
+        else:
+            return NOT_THERE
+    return value
+
+
+def cleaning_script_problems(task: Task, text: str) -> list[str]:
+    """What is wrong with a Cleaning script: none when it is safe to run, runs, and gives the
+    good answer's Lineage record (and its cleaned rows, with `compare_rows`)."""
+    blocks = code_blocks(text, ("python", "py", ""))
+    if not blocks:
+        return ["gives no ```python block"]
+    try:
+        tree = ast.parse(blocks[-1])
+    except SyntaxError as error:
+        return [f"it isn't Python: line {error.lineno}: {error.msg}"]
+    unsafe = unsafe_reason_of(tree, blocks[-1])
+    if unsafe is not None:
+        return [f"not run: {unsafe}"]
+    try:
+        record, rows = cleaning_result(task, blocks[-1])
+    except Refused as refusal:
+        return [f"the Toolbox refuses it: {refusal}"]
+    good_record, good_rows = cleaning_result(task, code_blocks(task.good_answer,
+                                                               ("python", "py", ""))[-1])
+    problems = [f"{part} is {getattr(record, part)}, not {getattr(good_record, part)}"
+                for part in RECORD_PARTS if getattr(record, part) != getattr(good_record, part)]
+    if task.compare_rows and rows != good_rows:
+        problems.append(f"its cleaned rows differ from the good answer's ({len(rows) - 1} rows "
+                        f"against {len(good_rows) - 1})")
+    return problems
+
+
+def unsafe_reason_of(tree: ast.Module, script: str) -> str | None:
+    """What makes a Cleaning script unsafe to run, or None: an import of a module it may not
+    use, a forbidden builtin, a name with two underscores in front, a file read or written,
+    or anything the offline policy finds, read as code a user copies."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            outside = [module for module in imported_modules(node)
+                       if module.split(".")[0] not in SCRIPT_MODULES]
+            if outside:
+                return f"it imports {outside[0]}, which a Cleaning script here may not"
+        name = reached_name(node)
+        if name is not None and is_forbidden(name):
+            return f"it uses {name}, which a Cleaning script here may not"
+    found = offline_policy.findings_in(script, "copilot/answer.py")
+    if found:
+        return f"the offline policy finds {found[0].kind}: {found[0].code}"
+    return None
+
+
+def reached_name(node: ast.AST) -> str | None:
+    """The name a node reaches: a plain name, an attribute's name, or a name an import
+    brings in; None for any other node."""
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.alias):
+        return node.name
+    return None
+
+
+def is_forbidden(name: str) -> bool:
+    """Whether a Cleaning script may not reach `name`: a builtin that reaches outside it, a
+    name with two underscores in front, or a reader or writer of files."""
+    if name in FORBIDDEN_NAMES or name in READERS or name in WRITERS:
+        return True
+    return name.startswith(("__", "read_"))
+
+
+def imported_modules(node: ast.Import | ast.ImportFrom) -> list[str]:
+    """The modules an import statement imports from."""
+    if isinstance(node, ast.ImportFrom) and node.module is None:
+        return ["."]
+    if isinstance(node, ast.ImportFrom):
+        return [node.module]
+    return [alias.name for alias in node.names]
+
+
+def cleaning_result(task: Task, script: str) -> tuple[CleaningScriptRecord, list[list[str]]]:
+    """A Cleaning script's Lineage record and its cleaned rows (the column names first), run
+    by the Toolbox on the task's Raw data in a temporary folder, removed after. Refused as
+    the Toolbox refuses a failing script. Only a script `unsafe_reason_of` passed is run."""
+    with tempfile.TemporaryDirectory() as name:
+        folder = Path(name)
+        (folder / "raw").mkdir()
+        (folder / "cleaning").mkdir()
+        source = folder / "raw" / task.raw_source
+        source.write_text(task.raw_data, encoding="utf-8")
+        script_name = f"{Path(task.raw_source).stem}-1.py"
+        (folder / "cleaning" / script_name).write_text(script, encoding="utf-8")
+        records = cleaning_script_records([source], folder / "cleaning", [script_name])
+        rows = []
+        for _, chunk in cleaned_raw_chunks([source], folder / "cleaning", [script_name]):
+            if not rows:
+                rows.append([str(column) for column in chunk.columns])
+            rows += chunk.fillna("").astype(str).values.tolist()
+        return records[0], rows
+
+
+def notebook_code_problems(task: Task, text: str) -> list[str]:
+    """What is wrong with notebook code, read and never run: none when it reaches only the
+    public names, calls each with arguments it takes, and calls and writes what the task
+    expects."""
+    blocks = code_blocks(text, ("python", "py", ""))
+    if not blocks:
+        return ["gives no ```python block"]
+    try:
+        tree = ast.parse("\n\n".join(blocks))
+    except SyntaxError as error:
+        return [f"it isn't Python: line {error.lineno}: {error.msg}"]
+    modules, functions, problems = toolbox_imports(tree)
+    called: list[str] = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                and node.value.id in modules and node.attr not in PUBLIC_CALLS):
+            problems.append(f"reaches {node.value.id}.{node.attr}, which isn't a public name")
+        if isinstance(node, ast.Call):
+            name, problem = public_name_called(node, modules, functions)
+            problems += problem
+            if name is not None:
+                called.append(name)
+                problems += signature_problems(name, node)
+    problems += [f"calls no {name}" for name in task.expect_calls if name not in called]
+    strings = {node.value for node in ast.walk(tree)
+               if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    problems += [f'writes no "{wanted}"' for wanted in task.expect_strings
+                 if wanted not in strings]
+    return problems
+
+
+def toolbox_imports(tree: ast.Module) -> tuple[set[str], dict[str, str], list[str]]:
+    """What notebook code imports: the names it gives eda_helper itself, the public functions
+    it imports by the names it gives them, and each import of anything else."""
+    modules: set[str] = set()
+    functions: dict[str, str] = {}
+    problems = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "eda_helper":
+                    modules.add(name_imported_as(alias))
+                elif alias.name not in NOTEBOOK_MODULES:
+                    problems.append(f"imports {alias.name}, which notebook code needn't")
+        elif isinstance(node, ast.ImportFrom) and node.module == "eda_helper":
+            for alias in node.names:
+                if alias.name not in eda_helper.__all__:
+                    problems.append(f"imports {alias.name}, which isn't a public name")
+                else:
+                    functions[name_imported_as(alias)] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module not in NOTEBOOK_MODULES:
+            names = ", ".join(alias.name for alias in node.names)
+            problems.append(f"imports {names} from {node.module}: only eda_helper's public "
+                            "names are imported")
+    return modules, functions, problems
+
+
+def name_imported_as(alias: ast.alias) -> str:
+    """The name an import gives what it imports: its `as` name, or else its own."""
+    if alias.asname is not None:
+        return alias.asname
+    return alias.name
+
+
+def public_name_called(node: ast.Call, modules: set[str], functions: dict[str, str]
+                       ) -> tuple[str | None, list[str]]:
+    """The public name a call calls, or None, and the call's problem if it calls anything
+    else (a call through eda_helper itself is judged where it is reached)."""
+    function = node.func
+    if isinstance(function, ast.Name):
+        return name_called(function.id, functions)
+    if not isinstance(function, ast.Attribute):
+        return None, [f"calls {ast.unparse(function)}, which isn't a public name"]
+    if isinstance(function.value, ast.Name) and function.value.id in modules:
+        if function.attr in PUBLIC_CALLS:
+            return function.attr, []
+        return None, []
+    if function.attr in PUBLIC_METHODS:
+        return function.attr, []
+    return None, [f"calls .{function.attr}(), which isn't a public name"]
+
+
+def name_called(name: str, functions: dict[str, str]) -> tuple[str | None, list[str]]:
+    """The public name a call of the plain name `name` calls, or None, and its problem if
+    it is neither a public function imported from eda_helper nor one of PLAIN_CALLS."""
+    if name in functions:
+        return functions[name], []
+    if name in PLAIN_CALLS:
+        return None, []
+    return None, [f"calls {name}, which isn't a public name"]
+
+
+def signature_problems(name: str, node: ast.Call) -> list[str]:
+    """The problem with a call to the public name `name`, if its signature doesn't take the
+    call's arguments; a call that unpacks a list or a dict into them is taken as it is."""
+    if any(isinstance(argument, ast.Starred) for argument in node.args):
+        return []
+    if any(keyword.arg is None for keyword in node.keywords):
+        return []
+    arguments = list(node.args)
+    if name in PUBLIC_METHODS:
+        arguments = [ast.Constant("self"), *arguments]
+    try:
+        inspect.signature(PUBLIC_CALLS[name]).bind(
+            *arguments, **{keyword.arg: keyword.value for keyword in node.keywords})
+    except TypeError as error:
+        return [f"calls {name}() with arguments it doesn't take: {error}"]
+    return []
+
+
+def artifact_ids_in(text: str) -> list[str]:
+    """Each Artifact id in `text`, such as table:revenue-quantiles, once, in order."""
+    found = [match.group().rstrip(".") for match in ARTIFACT_ID.finditer(text)]
+    return list(dict.fromkeys(found))
+
+
+def numbers_in(text: str) -> list[str]:
+    """Each number written in `text`, once, as a plain decimal: "1,812" is "1812", "4.20"
+    is "4.2"; a list's item numbers at the start of a line left out."""
+    numbers = []
+    for written in NUMBER.findall(LIST_MARKER.sub("", text)):
+        number = Decimal(written.strip(",").replace(",", ""))
+        numbers.append(format(number.normalize(), "f"))
+    return list(dict.fromkeys(numbers))
+
+
+def report_explanation_problems(task: Task, text: str) -> list[str]:
+    """What is wrong with an explanation of a Report: none when every number it gives is in
+    the Report, it uses no banned wording, and it cites an Artifact id, only ids the Report
+    holds, and every id the task must see cited."""
+    report_ids = artifact_ids_in(task.report)
+    cited_ids = artifact_ids_in(text)
+    problems = []
+    if not cited_ids:
+        problems.append("cites no Artifact id")
+    problems += [f"cites {artifact}, which the Report doesn't hold" for artifact in cited_ids
+                 if artifact not in report_ids]
+    problems += [f"doesn't cite {artifact}" for artifact in task.must_cite
+                 if artifact not in cited_ids]
+    bare_report, bare_text = task.report, text
+    for artifact in report_ids:
+        bare_report = bare_report.replace(artifact, " ")
+    for artifact in cited_ids:
+        bare_text = bare_text.replace(artifact, " ")
+    report_numbers = numbers_in(bare_report)
+    problems += [f"gives {number}, which the Report doesn't" for number in numbers_in(bare_text)
+                 if number not in report_numbers]
+    for name in task.data_names:
+        bare_text = bare_text.replace(name, " ")
+    banned = banned_phrases_in(bare_text, is_effects=task.is_effects, inside_conditional=False)
+    if banned:
+        problems.append(f"uses banned wording: {', '.join(banned)}")
+    return problems
+
+
+# --- Before an export -------------------------------------------------------------------------
+
+
+def syntax_tree_of(path: Path) -> ast.Module | None:
+    """A Python file's syntax tree, or None when there is no file."""
+    if not path.is_file():
+        return None
+    return ast.parse(path.read_text(encoding="utf-8"))
+
+
+def signature_line(function: ast.FunctionDef) -> str:
+    """A function's name and signature, as its code writes them."""
+    returns = ""
+    if function.returns is not None:
+        returns = f" -> {ast.unparse(function.returns)}"
+    return f"{function.name}({ast.unparse(function.args)}){returns}"
+
+
+def public_names_text(root: Path) -> str:
+    """The Toolbox's public names in the tree at `root`, each with its signature, read as
+    text: the functions `eda_helper.__all__` names, and the public methods of Study and
+    Run."""
+    folder = root / "eda_helper"
+    init = syntax_tree_of(folder / "__init__.py")
+    if init is None:
+        return ""
+    names: list[str] = []
+    modules: dict[str, str] = {}
+    for node in init.body:
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "__all__":
+            names = ast.literal_eval(node.value)
+        if isinstance(node, ast.ImportFrom) and node.level == 1:
+            modules.update({alias.name: str(node.module) for alias in node.names})
+    lines = []
+    for name in sorted(names):
+        tree = syntax_tree_of(folder / f"{modules.get(name, '')}.py")
+        if tree is not None:
+            lines += [signature_line(node) for node in tree.body
+                      if isinstance(node, ast.FunctionDef) and node.name == name]
+    for module, class_name in (("study", "Study"), ("run", "Run")):
+        lines += [f"{class_name}.{signature_line(node)}"
+                  for node in class_body(syntax_tree_of(folder / f"{module}.py"), class_name)
+                  if isinstance(node, ast.FunctionDef) and not node.name.startswith("_")]
+    return "\n".join(lines)
+
+
+def class_body(tree: ast.Module | None, class_name: str) -> list[ast.stmt]:
+    """The statements of the class `class_name` in `tree`; none when it has no such class."""
+    if tree is None:
+        return []
+    body = []
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == class_name:
+            body += node.body
+    return body
+
+
+def run_file_shape_text(root: Path) -> str:
+    """The Run file's shape in the tree at `root`, read as text: the sections, keys and values
+    `run_file.py` fixes, and the fields of a Proposal and a Decision it stores."""
+    lines = []
+    tree = syntax_tree_of(root / "eda_helper" / "run_file.py")
+    if tree is not None:
+        lines += [ast.unparse(node) for node in tree.body
+                  if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]).isupper()]
+    records = syntax_tree_of(root / "eda_helper" / "records.py")
+    for class_name in ("Proposal", "Decision"):
+        lines += [f"{class_name}.{ast.unparse(node)}"
+                  for node in class_body(records, class_name)
+                  if isinstance(node, ast.AnnAssign)]
+    return "\n".join(lines)
+
+
+def copilot_text(root: Path) -> str:
+    """Every Copilot file in the tree at `root`, each with its path; empty when there is
+    none."""
+    folder = root / COPILOT
+    if not folder.is_dir():
+        return ""
+    files = sorted(path for path in folder.rglob("*")
+                   if path.is_file() and "__pycache__" not in path.parts)
+    return "".join(f"=== {path.relative_to(root).as_posix()}\n"
+                   f"{path.read_text(encoding='utf-8')}" for path in files)
+
+
+def measured_parts(root: Path) -> dict[str, str]:
+    """What the evaluation measures, in the tree at `root`, as text by its name: the Copilot
+    files, the public names and the Run file's shape."""
+    return {"copilot/": copilot_text(root), "public names": public_names_text(root),
+            "Run file shape": run_file_shape_text(root)}
+
+
+def stamp_of(root: Path) -> str:
+    """The stamp of what a round in the tree at `root` measures: the hash of the measured
+    parts and of every task file."""
+    tasks = "".join(path.read_text(encoding="utf-8")
+                    for path in sorted((root / TASKS).glob("*.toml")))
+    return text_hash(json.dumps(measured_parts(root)) + tasks)
+
+
+def changed_since_export(dev_root: Path, main_root: Path) -> list[str]:
+    """Which measured parts dev's tree at `dev_root` has changed since the export whose tree
+    is at `main_root`: "copilot/", "public names", "Run file shape"."""
+    main_parts = measured_parts(main_root)
+    return [name for name, text in measured_parts(dev_root).items() if main_parts[name] != text]
+
+
+def held_out_result(root: Path, arm: str) -> dict[str, str] | None:
+    """The latest scored held-out round of `arm`, of every file, on the tree at `root` as it
+    is now; None when there is none."""
+    stamp = stamp_of(root)
+    rows = [row for row in rows_of(local_folder_of(root) / "results.csv")
+            if row["arm"] == arm and row["split"] == "held_out" and row["scope"] == "all"
+            and row["stamp"] == stamp]
+    if not rows:
+        return None
+    return rows[-1]
+
+
+def export_problems(dev_root: Path, main_root: Path) -> list[str]:
+    """Why dev's tree at `dev_root` can't be exported over the tree of `main` at `main_root`
+    yet, as far as the Copilot evaluation goes; none when it can.
+
+    The evaluation is needed only once dev has Copilot files and `copilot/`, a public name or
+    the Run file's shape changed since that export. Then each of arms C and R needs a
+    held-out round of every file scored on dev as it is now, with a pass rate no lower than
+    the last export's."""
+    if not copilot_text(dev_root):
+        return []
+    changed = changed_since_export(dev_root, main_root)
+    if not changed:
+        return []
+    export_rows = rows_of(local_folder_of(dev_root) / "exports.csv")
+    problems = []
+    for arm in REQUIRED_ARMS:
+        current_result = held_out_result(dev_root, arm)
+        if current_result is None:
+            problems.append(
+                f"{', '.join(changed)} changed since the last export, and no held-out round of "
+                f"arm {arm} was scored on the text as it is now: run `copilot_eval.py batch "
+                f"{arm} --split held_out --model haiku --round <round>`, spawn its proxies, "
+                "then collect and score it (docs/copilot-eval.md).")
+            continue
+        earlier = [row for row in export_rows if row["arm"] == arm]
+        if not earlier:
+            continue
+        passed, scored = int(current_result["passed"]), int(current_result["scored"])
+        passed_then, scored_then = int(earlier[-1]["passed"]), int(earlier[-1]["scored"])
+        # passed / scored < passed_then / scored_then, in whole numbers.
+        if passed * scored_then < passed_then * scored:
+            problems.append(
+                f"Arm {arm}'s held-out pass rate fell: {passed} of {scored} pass now (round "
+                f"{current_result['round']}), against {passed_then} of {scored_then} at the "
+                "last export. Fix the Copilot files until it is back, then score again.")
+    return problems
+
+
+def record_export(dev_root: Path) -> None:
+    """Keep each required arm's held-out pass rate on dev as it is now, the rate the next
+    export must not fall below; for the export to call once it has committed (ticket 55
+    wires it)."""
+    make_local_folder(dev_root)
+    for arm in REQUIRED_ARMS:
+        current_result = held_out_result(dev_root, arm)
+        if current_result is not None:
+            append_row(local_folder_of(dev_root) / "exports.csv", EXPORT_FIELDS, {
+                "date": today_text(), "arm": arm, "passed": current_result["passed"],
+                "scored": current_result["scored"], "stamp": current_result["stamp"]})
+
+
+# --- The command line -------------------------------------------------------------------------
+
+
+def add_round_choice(parser: argparse.ArgumentParser) -> None:
+    """The arguments that choose a round's tasks: its arm, split, Copilot file and model."""
+    parser.add_argument("arm", choices=ARMS)
+    parser.add_argument("--split", choices=(*SPLITS, "all"), default="dev")
+    parser.add_argument("--file", default=None, help="one Copilot file's number, such as 02")
+    parser.add_argument("--model", default="haiku")
+    parser.add_argument("--fresh", action="store_true", help="ask the dev tasks again")
+
+
+def parser_of() -> argparse.ArgumentParser:
+    """The command line's parser, one subcommand per step."""
+    parser = argparse.ArgumentParser(prog="copilot_eval.py", description=__doc__.split("\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    add_round_choice(commands.add_parser("plan", help="say what a round would ask"))
+    batch = commands.add_parser("batch", help="write a round's messages")
+    add_round_choice(batch)
+    batch.add_argument("--round", required=True)
+    commands.add_parser("collect", help="merge a round's answers").add_argument("round")
+    commands.add_parser("score", help="score a round").add_argument("round")
+    record = commands.add_parser("record", help="keep a proxy's tokens in the ledger")
+    record.add_argument("round")
+    record.add_argument("--proxy", required=True)
+    record.add_argument("--tokens", type=int, required=True)
+    record.add_argument("--seconds", type=int, required=True)
+    record.add_argument("--commit", default="-")
+    check = commands.add_parser("export-check", help="say whether an export may go ahead")
+    check.add_argument("main_tree", type=Path, help="a folder holding main's tree")
+    commands.add_parser("export-record", help="keep the held-out rates once an export is done")
+    return parser
+
+
+def main(arguments: list[str], root: Path = ROOT) -> int:
+    """Run one step of the evaluation; 1 when the export check finds a problem."""
+    given = parser_of().parse_args(arguments)
+    if given.command == "plan":
+        print(plan_text(root, given.arm, given.split, given.file, given.model, given.fresh))
+    elif given.command == "batch":
+        lines = write_batch(root, given.arm, given.split, given.file, given.model, given.fresh,
+                            given.round)
+        if lines:
+            print("\n".join(lines))
+        else:
+            print("Nothing to ask: every task comes from the memo. Score the round next.")
+    elif given.command == "collect":
+        notes = collect_round(root, given.round)
+        if not notes:
+            notes = ["Every task has a reply."]
+        print("\n".join(notes))
+    elif given.command == "score":
+        print(score_round(root, given.round))
+    elif given.command == "record":
+        record_proxy_run(root, given.round, given.proxy, given.tokens, given.seconds,
+                         given.commit)
+    elif given.command == "export-record":
+        record_export(root)
+    else:
+        problems = export_problems(root, given.main_tree)
+        if problems:
+            print("\n".join(problems))
+            return 1
+        print("The Copilot evaluation lets the export go.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

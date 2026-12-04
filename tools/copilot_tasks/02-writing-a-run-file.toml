@@ -1,0 +1,35 @@
+# The Copilot evaluation's tasks for copilot/02-writing-a-run-file.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 49 wrote this sample task, of the run_file_edit kind; ticket 50 writes the rest.
+
+[[task]]
+id = "T0201"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+In my explore run's Run file, make delivery_days the Target, and offer it the Predictors
+distance_km, site and weekday.
+"""
+start_workflow = "explore"
+good_answer = """
+```json
+{
+  "objective": {
+    "question": "",
+    "targets": [
+      {
+        "target": "delivery_days",
+        "predictors": ["distance_km", "site", "weekday"],
+        "notes": ""
+      }
+    ],
+    "hypotheses": [],
+    "notes": ""
+  }
+}
+```
+"""
+
+[task.expect]
+"objective.targets.0.target" = "delivery_days"
+"objective.targets.0.predictors" = ["distance_km", "site", "weekday"]

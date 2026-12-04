@@ -1,0 +1,15 @@
+# The Copilot evaluation's tasks for copilot/00-start-here.md: which file a request needs.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 49 wrote this sample task, of the routing kind; ticket 50 writes the rest.
+
+[[task]]
+id = "T0001"
+split = "dev"
+kind = "routing"
+prompt = """
+My Raw data source orders.csv writes its prices like "$1,200.50", so the Toolbox proposed
+reading the price column as text. How do I strip the dollar sign and the commas before the
+types are read?
+"""
+routes_to = ["03"]
+good_answer = "03-a-cleaning-script.md"

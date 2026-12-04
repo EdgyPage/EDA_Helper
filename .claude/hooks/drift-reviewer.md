@@ -40,7 +40,10 @@ Each finding is one of these. The kind is the word in backticks.
    assumptions, its effect size, when the Toolbox proposes it), or a method the code can now
    run has no entry.
 7. `copilot`: a Copilot file in `copilot/` tells Copilot something the diff has made untrue: a
-   public name, a Run file field, a refusal message, or what a Report says.
+   public name, a Run file field, a refusal message, or what a Report says; or a task of the
+   Copilot evaluation, in `tools/copilot_tasks/`, asks for or expects what the diff has made
+   untrue, though its good answer still passes (a test fails once it doesn't). Name the file
+   and the line, or the task's id.
 
 Leave out anything a test already fails on, matters of taste, anything that was untrue
 before these commits and that they didn't touch, and anything a later commit you are named

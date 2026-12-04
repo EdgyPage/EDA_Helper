@@ -1,0 +1,22 @@
+# The Copilot evaluation's tasks for copilot/01-studies-and-runs.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 49 wrote this sample task, of the notebook_code kind; ticket 50 writes the rest.
+
+[[task]]
+id = "T0101"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+I made a Study last week in the folder studies/late-deliveries. In a new notebook, open it and
+start an explore run named first-look.
+"""
+expect_calls = ["open_study", "new_run"]
+expect_strings = ["studies/late-deliveries", "explore", "first-look"]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("studies/late-deliveries")
+run = study.new_run("explore", "first-look")
+```
+"""
