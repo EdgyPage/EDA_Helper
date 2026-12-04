@@ -158,16 +158,30 @@ class Chart:
 def histogram_chart(values: np.ndarray, column: str, artifact_id: str) -> Chart:
     """The histogram of the measure `values`, named `column`: `cache.histogram_of`'s bins
     (fixed edges, Freedman–Diaconis, at most 100, counted a slice of rows at a time), each
-    bar from zero. `values` may be a cached column's memmap."""
-    histogram = histogram_of(values)
+    bar from zero. `values` may be a cached column's memmap. `histogram_chart_of` draws the
+    same from bins already counted."""
+    return histogram_chart_of(histogram_of(values), len(values), column, artifact_id)
+
+
+def histogram_chart_of(histogram: Histogram, rows: int, column: str, artifact_id: str, *,
+                       x_title: str = "", added_caption: str = "") -> Chart:
+    """The histogram of the column `column`, drawn as `histogram_chart` draws it, from
+    `histogram`, bins `cache.histogram_of` counted, such as those a step kept in an Artifact;
+    `rows` are the rows its values came from, so the caption says how many had no value.
+    `x_title` names what the bins measure where it isn't `column` itself, such as "days
+    since 2024-01-01" for a date; `added_caption` ends the caption, such as a sentence on
+    where the bins were read from."""
+    if x_title == "":
+        x_title = column
     title = f"Histogram of {column}"
     height = 300
     parts = [svg_start("histogram", WIDTH, height, artifact_id, title)]
-    parts += _histogram_marks(histogram, _frame_at(64, 16, WIDTH - 80, height - 68), column)
+    parts += _histogram_marks(histogram, _frame_at(64, 16, WIDTH - 80, height - 68), x_title)
     parts.append("</svg>")
-    left_out = len(values) - histogram.n
     caption = (f"Each bar counts the rows whose {column} falls in its bin; bars start at "
-               f"zero. {left_out_sentence(left_out, 'with no value')}")
+               f"zero. {left_out_sentence(rows - histogram.n, 'with no value')}")
+    if added_caption:
+        caption = f"{caption} {added_caption}"
     data = _histogram_table(histogram)
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=histogram.n, data=data, svg="".join(parts))
@@ -278,22 +292,37 @@ def level_counts_chart(codes: np.ndarray, levels: list[str], column: str, artifa
     levels with the most rows, most first, and the rest counted together as "Other", unless
     the rest is one level (v1-11). `codes` are the column's codes into `levels`, -1 for a
     missing value, as the column cache stores them; an `ordered` column's levels are shown in
-    their own order instead."""
+    their own order instead. `level_counts_chart_of_counts` draws the same from counts."""
     per_level = _rows_per_level(codes, len(levels), None)
-    names, group_of_level = _groups_of(levels, per_level[1:], ordered)
+    return level_counts_chart_of_counts([int(rows) for rows in per_level[1:]], levels,
+                                        int(per_level[0]), column, artifact_id,
+                                        ordered=ordered)
+
+
+def level_counts_chart_of_counts(rows_per_level: list[int], levels: list[str],
+                                 rows_with_no_value: int, column: str, artifact_id: str, *,
+                                 ordered: bool = False, added_caption: str = "") -> Chart:
+    """The rows at each level of the category `column`, drawn as `level_counts_chart` draws
+    them, from counts already made: `rows_per_level` are the rows at each of `levels`, in
+    the same order, and `rows_with_no_value` the rows with none, which the caption says were
+    left out. `added_caption` ends the caption, such as a sentence on where the counts were
+    read from."""
+    names, group_of_level = _groups_of(levels, np.asarray(rows_per_level, dtype=np.int64),
+                                       ordered)
     rows = [0] * len(names)
     for level, group in enumerate(group_of_level):
         if group >= 0:
-            rows[group] += int(per_level[level + 1])
+            rows[group] += int(rows_per_level[level])
     title = f"Rows at each level of {column}"
     svg = _level_rows_svg(names, rows, artifact_id, title)
-    n = sum(rows)
     caption = (f"Each bar counts the rows at one level of {column}; bars start at zero. "
                f"{_other_sentence(names)}"
-               f"{left_out_sentence(int(per_level[0]), 'with no value')}")
+               f"{left_out_sentence(rows_with_no_value, 'with no value')}")
+    if added_caption:
+        caption = f"{caption} {added_caption}"
     data = pd.DataFrame({"level": names, "rows": rows})
-    artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption, n=n,
-                            data=data, svg=svg)
+    artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
+                            n=sum(rows), data=data, svg=svg)
     return Chart(artifact=artifact, method=_levels_method(names, ordered),
                  data_table=page.data_table(data), css=[FRAME_CSS, BARS_CSS])
 

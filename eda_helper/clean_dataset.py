@@ -22,8 +22,9 @@ import numpy as np
 import pandas as pd
 
 from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, MEASURE_TYPES, SLICE_ROWS,
-                    cached_column, code_dtype_of, file_names_of, read_column_entry,
-                    read_column_index, read_levels, write_column_index, write_levels)
+                    cached_column, code_dtype_of, file_names_of, is_column_folder,
+                    read_column_entry, read_column_index, read_levels, write_column_index,
+                    write_levels)
 from .refusals import refuse
 
 CLEAN_KIND = "Clean dataset"
@@ -290,7 +291,7 @@ def _check_row_for_row(columns: dict[str, pd.Series], rows: int, whole: str) -> 
 def _check_beside_its_clean_dataset(folder: Path, index: dict[str, object]) -> None:
     """Refuse to open a Derived set whose Clean dataset isn't beside it with its rows."""
     clean_folder = folder.parent / index["clean_dataset"]
-    if not (clean_folder / "columns.json").is_file():
+    if not is_column_folder(clean_folder):
         refuse(f"The Derived set {folder.name} was made from the Clean dataset "
                f"{clean_folder.name}, which isn't beside it. Keep the two in one Study.")
     clean_rows = read_column_index(clean_folder)["rows"]

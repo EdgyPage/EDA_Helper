@@ -329,3 +329,13 @@ def test_a_whole_number_float64_cannot_hold_exactly_is_counted_as_failed(
     assert count[0] == 2 ** 53 - 1 and count[2] == -12
     assert np.isnan(count[1])
     assert statistics.failed == {"count": 1}
+
+
+def test_a_column_folder_is_written_once_its_columns_json_is_there(tmp_path: Path) -> None:
+    folder = tmp_path / "typed"
+    assert not cache.is_column_folder(folder)
+    cache.write_column_cache([pd.DataFrame({"price": ["1.5", "2"]})],
+                             {"price": {"type": "numeric"}}, folder)
+    assert cache.is_column_folder(folder)
+    (folder / "columns.json").unlink()
+    assert not cache.is_column_folder(folder)

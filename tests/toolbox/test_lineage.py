@@ -22,6 +22,7 @@ from eda_helper.records import (
     Decision,
     LineageEntry,
     Proposal,
+    StepResult,
 )
 from eda_helper.refusals import Refused
 
@@ -306,3 +307,60 @@ def test_a_cleaning_script_s_hash_is_the_sha256_of_its_file(tmp_path: Path) -> N
     assert first == hashlib.sha256(script.read_bytes()).hexdigest()
     script.write_bytes(b"def clean(chunk):\n    return chunk.dropna()\n")
     assert lineage.script_hash_of(script) != first
+
+
+# --- One run's Lineage, from its steps' results -----------------------------------------------
+
+
+def test_lineage_json_is_the_shape_lineage_json_holds(tmp_path: Path) -> None:
+    lineage.write_lineage(tmp_path, the_example_lineage(), [a_cleaning_script()])
+    saved = json.loads((tmp_path / "lineage.json").read_text(encoding="utf-8"))
+    assert lineage.lineage_json_of(the_example_lineage(), [a_cleaning_script()]) == saved
+
+
+def decision_json(answer: str, reason: str = "") -> dict[str, object]:
+    """A Decision as the Run file's `decisions` holds it, under its Proposal's id."""
+    return {"answer": answer, "reason": reason, "date": "2026-12-03", "new_value": None,
+            "made_in_bulk": False, "stale": False}
+
+
+def two_steps() -> dict[str, StepResult]:
+    """A cast of price, accepted; a transform of qty, rejected; a step's own entry; and a
+    Cleaning script, in the order the steps ran."""
+    cast = StepResult(change_records=[change_record("price", ["price"])],
+                      proposals=[proposal("change:price", ["price"])],
+                      cleaning_scripts=[a_cleaning_script()])
+    transform = StepResult(proposals=[proposal("transform:qty", ["qty"])],
+                           lineage_entries=[entry("revenue", "prune", ["price", "qty"])])
+    return {"type_proposals": cast, "transform_proposals": transform}
+
+
+def proposal(proposal_id: str, columns: list[str]) -> Proposal:
+    """A Proposal `proposal_id` to change `columns`."""
+    return Proposal(id=proposal_id, step="a_step", columns=columns, change={}, evidence="")
+
+
+def test_a_run_s_lineage_is_each_step_s_entries_in_order_with_its_cleaning_scripts() -> None:
+    decisions = {"change:price": decision_json("accept"),
+                 "transform:qty": decision_json("reject", "Its skew is small.")}
+    found, scripts = lineage.run_lineage_of(two_steps(), decisions)
+    assert [(made.column, made.step, made.left_as_it_was) for made in found] == [
+        ("price", "type_proposals", False), ("qty", "a_step", True),
+        ("revenue", "prune", False)]
+    assert found[1].reason == "Its skew is small."
+    assert scripts == [a_cleaning_script()]
+
+
+def test_a_rejected_proposal_that_changes_no_column_leaves_nothing_as_it_was() -> None:
+    decisions = {"change:price": decision_json("accept"),
+                 "transform:qty": decision_json("reject")}
+    found, _ = lineage.run_lineage_of(two_steps(), decisions,
+                                      changing_no_column=("transform:qty",))
+    assert [made.column for made in found] == ["price", "revenue"]
+
+
+def test_a_stale_rejection_leaves_nothing_as_it_was() -> None:
+    decisions = {"change:price": decision_json("accept"),
+                 "transform:qty": {**decision_json("reject"), "stale": True}}
+    found, _ = lineage.run_lineage_of(two_steps(), decisions)
+    assert [made.column for made in found] == ["price", "revenue"]

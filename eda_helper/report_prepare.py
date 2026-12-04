@@ -10,7 +10,8 @@ Its own sections, between the shell's Summary and its Lineage:
   a Proposal that asked for the person's reason): its proposed against its decided type, its
   missing values by marker, the values that didn't read as its type with their counts, its
   distinct count, a category's levels drawn from its profile (the 10 with the most rows, then
-  "Other"), a number's skew or a date's span, a link to its Lineage so far, and each Proposal
+  "Other"), a number's or a date's histogram drawn from its bins (`table:histograms`), a
+  number's skew or a date's span, a link to its Lineage so far, and each Proposal
   on it, read-only, with its evidence and Decision (`profile:columns`,
   `table:column-summary`).
 - **The Types form**, whole (`table:types-form`).
@@ -39,18 +40,21 @@ import pandas as pd
 
 from . import page, report
 from .artifacts import packet_path_of
+from .cache import Histogram
 from .charts_distributions import CSS as CHART_CSS
-from .charts_distributions import MOST_LEVELS, level_counts_chart
+from .charts_distributions import MOST_LEVELS, histogram_chart_of, level_counts_chart_of_counts
 from .clean_dataset import PART_COLUMN
-from .lineage import add_lineage_entry, left_as_it_was_entries, lineage_entry_of
+from .lineage import run_lineage_of
 from .records import ArtifactData, LineageEntry, Proposal, StepInputs, StepResult
 from .run_file import read_run_file
 from .steps_prepare import (
     CLEANING_SCRIPTS_ID,
     COLUMN_SUMMARY_ID,
     COMBINATIONS_ID,
+    CONFIRMATION_SENTENCE_KEY,
     DATE_COLUMNS_ID,
     GOING_AHEAD,
+    HISTOGRAMS_ID,
     LEFT_OUT_COLUMN,
     POWER_TRANSFORMS_ID,
     PROFILE_ID,
@@ -69,8 +73,6 @@ TITLE = "prepare's Report"
 COLUMN_STEPS = ("type_proposals", "column_proposals")
 # The decided types whose levels a card draws from the column's profile.
 LEVEL_TYPES = ("categorical", "ordinal", "boolean")
-# What the Split's Proposal says after its sentence on the Confirmation score.
-AFTER_THE_SENTENCE = " The Training part holds "
 # The Statistics guide's entries on the Split, and on reading a number column's skew.
 SPLIT_ENTRIES = ("the-split", "standardized-mean-difference", "ks-statistic",
                  "stratum-weights")
@@ -112,7 +114,8 @@ def prepare_report(inputs: StepInputs) -> str:
         title=TITLE, inputs=inputs, links=links, sections=sections, lineage=lineage,
         method_entries={}, rows_dropped=_rows_dropped(inputs, links),
         data_names=_data_names(inputs, links), css=[*CHART_CSS, PREPARE_CSS],
-        opening=_opening_html(inputs, links, columns))
+        opening=_opening_html(inputs, links, columns),
+        lineage_of_what="Clean dataset column")
 
 
 # --- What the results hold --------------------------------------------------------------------
@@ -173,24 +176,10 @@ def _clean_dataset_columns(inputs: StepInputs) -> list[str]:
 
 def _run_lineage_of(inputs: StepInputs) -> list[LineageEntry]:
     """The run's Lineage, as the runner writes it into the Clean dataset and the run's
-    `lineage.json` (`run._run_lineage_of`, which this follows; a test holds the two equal):
-    from each step's result in order, an entry for each column made, with the Decision that
-    accepted it; a "left as it was" entry for each column a rejected Proposal would have
-    changed; and the step's own entries."""
-    lineage: list[LineageEntry] = []
-    for step, result in inputs.earlier.items():
-        if step == report.RUN_RECORD:
-            continue
-        for record in result.change_records:
-            decision = report.decision_of(record.proposal_id, inputs)
-            add_lineage_entry(lineage, lineage_entry_of(record, step, decision))
-        for proposal in result.proposals:
-            decision = report.decision_of(proposal.id, inputs)
-            if decision is not None and not decision.stale and decision.answer == "reject":
-                for entry in left_as_it_was_entries(proposal, decision):
-                    add_lineage_entry(lineage, entry)
-        for entry in result.lineage_entries:
-            add_lineage_entry(lineage, entry)
+    `lineage.json`, from the steps' results and the Run file's Decisions."""
+    results = {step: result for step, result in inputs.earlier.items()
+               if step != report.RUN_RECORD}
+    lineage, _ = run_lineage_of(results, inputs.run_file.get("decisions", {}))
     return lineage
 
 
@@ -230,7 +219,8 @@ def _is_made_by(copied_run_file: Path, inputs: StepInputs) -> bool:
 
 
 def _opening_html(inputs: StepInputs, links: report.ReportLinks, columns: list[str]) -> str:
-    """What the run read and made, in a sentence, and that prepare makes no claim."""
+    """What the run read and made, in a sentence, and that prepare proposes and you
+    decide; the shell's Summary then says the run makes no claim."""
     sources = _sources_of(inputs)
     rows = sum(source["rows"] for source in sources)
     read_columns = len(_profiles(links))
@@ -243,8 +233,7 @@ def _opening_html(inputs: StepInputs, links: report.ReportLinks, columns: list[s
             f"{count_of(read_columns, 'column')} once any Cleaning script had run, and "
             f"exported {page.escaped_text(made)}: every row, in "
             f"{count_of(len(columns), 'column')}, among them {PART_COLUMN}, which names each "
-            "row's part of the Split. Prepare "
-            "proposes and you decide: it makes no claim about what the data show.</p>"
+            "row's part of the Split. Prepare proposes and you decide.</p>"
             "<p>The Clean dataset's columns, each linking its Lineage, the steps that made it "
             f"from its Raw data columns: "
             f"{', '.join(report.predictor_link(column) for column in columns)}.</p>")
@@ -301,8 +290,9 @@ def _columns_html(inputs: StepInputs, links: report.ReportLinks) -> str:
                "<code>run.accept_all()</code> doesn't answer. Each card shows the type "
                "proposed and the type decided; the rows missing and why; the values that "
                "didn't read as the type; its distinct values and the first of them; a "
-               "category's rows at each level, a number's skew or a date's first and last "
-               "day; and each Proposal on the column, with its evidence and Decision.</p>")
+               "category's rows at each level; a number's or a date's histogram, with a "
+               "number's skew or a date's first and last day; and each Proposal on the "
+               "column, with its evidence and Decision.</p>")
     return "\n".join([opening, *open_cards, *warned_cards, *decided_cards])
 
 
@@ -420,8 +410,8 @@ def _distribution_html(inputs: StepInputs, links: report.ReportLinks,
                        profile: dict[str, object], position: int) -> str:
     """What the column's values look like, from what the Data packet holds of them: its
     first different values as read; a category's rows at each level, drawn from its
-    profile; a number's skew; a date's first and last day. A number's or a date's whole
-    distribution isn't drawn: no Artifact of prepare holds it yet."""
+    profile; a number's or a date's histogram, drawn from the bins the transform step
+    counted; a number's skew; a date's first and last day."""
     column = str(profile["column"])
     decided = str(_summary_rows(links)[column]["decided_type"])
     examples = "; ".join(str(value) for value in profile["examples"])
@@ -429,6 +419,7 @@ def _distribution_html(inputs: StepInputs, links: report.ReportLinks,
              f"{page.escaped_text(examples)}.</p>")
     if decided in LEVEL_TYPES and profile["values"] > 0:
         return shown + _levels_figure(inputs, links, profile, decided, position)
+    shown += _histogram_figure(links, profile, position)
     measured = _row_for_column(links, POWER_TRANSFORMS_ID, "predictor", column)
     if measured is not None:
         shown += (f'<p class="numbers">Its skew is {measured["skew"]:.2f}, and the '
@@ -471,17 +462,39 @@ def _levels_figure(inputs: StepInputs, links: report.ReportLinks, profile: dict[
     column = str(profile["column"])
     levels, rows, method = _levels_and_rows(inputs, profile, decided)
     no_value = int(profile["rows"]) - int(profile["values"])
-    codes = np.concatenate([np.repeat(np.arange(len(levels), dtype=np.int32), rows),
-                            np.full(no_value, -1, dtype=np.int32)])
-    chart = level_counts_chart(codes, levels, column, f"graph:levels-{position}",
-                               ordered=method != "")
-    caption = (f"{chart.artifact.caption} Each level is a value as read, after any Cleaning "
-               f"script. Counts from {PROFILE_ID}, the file linked here.")
+    chart = level_counts_chart_of_counts(
+        rows, levels, no_value, column, f"graph:levels-{position}", ordered=method != "",
+        added_caption=(f"Each level is a value as read, after any Cleaning script. Counts "
+                       f"from {PROFILE_ID}, the file linked here."))
     if method == "":
         method = chart.method
-    artifact = dataclasses.replace(chart.artifact, caption=caption)
     profile_files = packet_path_of(links.artifacts[PROFILE_ID], report.PACKET_FOLDER)
-    return page.figure(artifact, method, profile_files, chart.data_table)
+    return page.figure(chart.artifact, method, profile_files, chart.data_table)
+
+
+def _histogram_figure(links: report.ReportLinks, profile: dict[str, object],
+                      position: int) -> str:
+    """A number's or a date's histogram, as ticket 23's histogram draws it, from the bins
+    the transform step counted over every row (a date's as days since its first day), whose
+    file its caption links; nothing for a column it has no bins for."""
+    if HISTOGRAMS_ID not in links.artifacts:
+        return ""
+    column = str(profile["column"])
+    bins = links.artifacts[HISTOGRAMS_ID].data
+    rows = bins[bins["column"] == column]
+    if len(rows) == 0:
+        return ""
+    edges = np.append(rows["bin start"].to_numpy(dtype=float),
+                      float(rows["bin end"].iloc[-1]))
+    counts = rows["rows"].to_numpy(dtype=np.int64)
+    histogram = Histogram(edges=edges, counts=counts, n=int(counts.sum()),
+                          rule=str(rows["bins"].iloc[0]))
+    chart = histogram_chart_of(
+        histogram, int(profile["rows"]), column, f"graph:histogram-{position}",
+        x_title=str(rows["measured as"].iloc[0]),
+        added_caption=f"Bins from {HISTOGRAMS_ID}, the file linked here.")
+    bins_files = packet_path_of(links.artifacts[HISTOGRAMS_ID], report.PACKET_FOLDER)
+    return page.figure(chart.artifact, chart.method, bins_files, chart.data_table)
 
 
 def _levels_and_rows(inputs: StepInputs, profile: dict[str, object], decided: str
@@ -574,7 +587,7 @@ def _split_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     shown = ["<p>What a score on the Confirmation part will mean, once an Analysis run fits "
              "models:</p>"
              f'<p class="confirmation-sentence">'
-             f"{page.escaped_text(_confirmation_sentence_of(proposal))}</p>",
+             f"{page.escaped_text(str(proposal.change[CONFIRMATION_SENTENCE_KEY]))}</p>",
              "<p>The Split divides the Clean dataset into the Training part models are fitted "
              "on, the Validation part they are judged on, and the Confirmation part, opened "
              "once at the end of an Analysis run to check what the other two found. It is "
@@ -584,10 +597,19 @@ def _split_html(inputs: StepInputs, links: report.ReportLinks) -> str:
              "isn't scored on days next to the ones it learned from, and a held-out Unit's "
              "rows are kept out of the parts its Unit isn't in. "
              f'<span class="method">The Statistics guide explains it: {guide}</span>.</p>',
-             report.proposal_html(proposal, report.decision_of(proposal.id, inputs), links)]
+             report.proposal_html(_without_the_sentence(proposal),
+                                  report.decision_of(proposal.id, inputs), links)]
     for artifact_id in (SPLIT_COVERAGE_ID, SPLIT_CHECKS_ID, SPLIT_MERGES_ID):
         shown.append(_split_table_html(links, artifact_id))
     return "\n".join(shown)
+
+
+def _without_the_sentence(proposal: Proposal) -> Proposal:
+    """The Split's Proposal as its section shows it: its change without the sentence on the
+    Confirmation score, which the section shows whole just above it."""
+    change = {key: value for key, value in proposal.change.items()
+              if key != CONFIRMATION_SENTENCE_KEY}
+    return dataclasses.replace(proposal, change=change)
 
 
 def _split_table_html(links: report.ReportLinks, artifact_id: str) -> str:
@@ -606,17 +628,6 @@ def _split_table_html(links: report.ReportLinks, artifact_id: str) -> str:
         return page.collapsed(f"{artifact.title}: {count_of(table_rows, 'table row')}, open "
                               "to read", report.artifact_table_html(artifact))
     return report.artifact_table_html(artifact)
-
-
-def _confirmation_sentence_of(proposal: Proposal) -> str:
-    """The sentence on what the Confirmation score means, with which the Split's Proposal
-    opens its evidence (`steps_prepare._split_evidence`); a ValueError where its evidence no
-    longer reads so, since the page would show the wrong text."""
-    if AFTER_THE_SENTENCE not in proposal.evidence:
-        raise ValueError("The Split's Proposal no longer says its parts' rows after its "
-                         "sentence on the Confirmation score, so the Report can't find that "
-                         "sentence: change AFTER_THE_SENTENCE with it.")
-    return proposal.evidence.split(AFTER_THE_SENTENCE, 1)[0]
 
 
 # --- Rows dropped, and the data's names -------------------------------------------------------

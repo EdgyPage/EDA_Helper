@@ -27,7 +27,12 @@ import pandas as pd
 
 from .cache import BOOLEAN_CODES
 from .records import Proposal
+from .wording import count_of
 
+# The patterns of a column name that ends in "id" as a word of its own, each with whether it
+# is read in any case: "id", "order_id", "Order ID" and "site.id" by the first; "orderId" and
+# "OrderID" by the second. The Dashboard reads them too, as its script's patterns.
+IDENTIFIER_NAME_PATTERNS = ((r"(^|[_ .-])id$", True), (r"[a-z](Id|ID)$", False))
 # The most distinct values a column's profile counts one by one. Past it, values already
 # counted keep counting, new ones only add to the total.
 DISTINCT_CAP = 1000
@@ -305,8 +310,13 @@ def _is_nearly_unique(distinct_share: float, values: int) -> bool:
 def _has_identifier_name(column: str) -> bool:
     """Whether a column's name ends in "id" as a word of its own: "id", "order_id",
     "Order ID", "orderId", "OrderID"."""
-    ends_in_id = re.search(r"(^|[_ .-])id$", column, flags=re.IGNORECASE) is not None
-    return ends_in_id or re.search(r"[a-z](Id|ID)$", column) is not None
+    for pattern, in_any_case in IDENTIFIER_NAME_PATTERNS:
+        flags = 0
+        if in_any_case:
+            flags = re.IGNORECASE
+        if re.search(pattern, column, flags=flags) is not None:
+            return True
+    return False
 
 
 # The pass over the chunks
@@ -787,7 +797,7 @@ def _typed_reading_sentence(profile: ColumnProfile) -> str:
 def _distinct_words(profile: ColumnProfile) -> str:
     """How many distinct values the column has, as a Proposal says it."""
     if profile.distinct_is_exact:
-        return f"{profile.distinct:,} distinct values in {profile.values:,}"
+        return f"{count_of(profile.distinct, 'distinct value')} in {profile.values:,}"
     return f"more than {DISTINCT_CAP:,} distinct values"
 
 

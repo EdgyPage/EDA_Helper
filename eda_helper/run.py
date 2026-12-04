@@ -64,7 +64,7 @@ import pandas as pd
 # study.py imports Run from this file, so this file reads study's functions at call time.
 from . import run_plan, study
 from .artifacts import write_artifact
-from .cache import write_column_cache
+from .cache import is_column_folder, write_column_cache
 from .checkpoints import (
     piece_results,
     saved_result,
@@ -74,10 +74,10 @@ from .checkpoints import (
 )
 from .clean_dataset import write_clean_dataset, write_derived_set
 from .lineage import (
-    add_lineage_entry,
     check_change_records,
-    left_as_it_was_entries,
-    lineage_entry_of,
+    decision_in,
+    lineage_json_of,
+    run_lineage_of,
     write_lineage,
 )
 from .records import ArtifactData, ChangeRecord, Decision, LineageEntry, Proposal, StepInputs
@@ -287,8 +287,7 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
         results.append(result)
     merged = StepResult()
     for result in results:
-        for field in dataclasses.fields(StepResult):
-            getattr(merged, field.name).extend(getattr(result, field.name))
+        run_plan.add_result(merged, result)
     _write_study_items(run_folder, workflow, {**earlier, name: merged}, content, columns)
     _write_proposals(run_folder / study.RUN_FILE, name, merged.proposals)
     write_checkpoint(run_folder, name, fingerprint, merged)
@@ -415,7 +414,7 @@ def _write_proposals(run_path: Path, step_name: str, proposals: list[Proposal]) 
 def _check_accepted(step: Step, record: ChangeRecord, content: dict[str, object]) -> None:
     """Refuse the column of `record` unless a Decision that isn't stale accepted (or
     changed) the Proposal it was made from."""
-    decision = _decision_of(record.proposal_id, content)
+    decision = decision_in(content["decisions"], record.proposal_id)
     if decision is None:
         state = "has no Decision yet"
     elif decision.stale:
@@ -442,7 +441,7 @@ def _is_waiting_at(label: str, result: StepResult, content: dict[str, object]) -
     by hand, say) is refused."""
     open_proposals = []
     for proposal in result.proposals:
-        decision = _decision_of(proposal.id, content)
+        decision = decision_in(content["decisions"], proposal.id)
         if decision is None or decision.stale:
             open_proposals.append(proposal)
         else:
@@ -451,7 +450,7 @@ def _is_waiting_at(label: str, result: StepResult, content: dict[str, object]) -
         print(_open_proposals_text(label, open_proposals))
         return True
     for proposal in result.proposals:
-        decision = _decision_of(proposal.id, content)
+        decision = decision_in(content["decisions"], proposal.id)
         if proposal.id == run_plan.PROPOSAL_ID and decision.answer == "reject":
             because = ""
             if decision.reason.strip():
@@ -521,14 +520,6 @@ def _check_new_decisions(current: dict[str, object], proposed: dict[str, object]
                             Decision(proposal_id=proposal_id, **entry))
 
 
-def _decision_of(proposal_id: str, content: dict[str, object]) -> Decision | None:
-    """The Decision on `proposal_id` in the Run file `content`, or None where it has none."""
-    entry = content["decisions"].get(proposal_id)
-    if entry is None:
-        return None
-    return Decision(proposal_id=proposal_id, **entry)
-
-
 def _decision_json(decision: Decision) -> dict[str, object]:
     """A Decision as the Run file's `decisions` holds it, under its Proposal's id."""
     return {key: getattr(decision, key) for key in DECISION_KEYS}
@@ -536,7 +527,7 @@ def _decision_json(decision: Decision) -> dict[str, object]:
 
 def _is_open(proposal_id: str, content: dict[str, object]) -> bool:
     """Whether the Proposal `proposal_id` waits for a Decision: it has none, or a stale one."""
-    decision = _decision_of(proposal_id, content)
+    decision = decision_in(content["decisions"], proposal_id)
     return decision is None or decision.stale
 
 
@@ -586,32 +577,19 @@ def _write_run_lineage(run_folder: Path, workflow: Workflow, results: dict[str, 
 def _run_lineage_of(workflow: Workflow, results: dict[str, StepResult],
                     content: dict[str, object]
                     ) -> tuple[list[LineageEntry], list[CleaningScriptRecord]]:
-    """The run's Lineage so far, from each step's result in order, and each Cleaning
-    script's record: an entry for each column made, once its Decision accepted it; a "left
-    as it was" entry for each column a rejected Proposal would have changed (but the Run
-    plan's, which changes no column); and the step's own entries."""
-    lineage: list[LineageEntry] = []
-    cleaning_scripts: list[CleaningScriptRecord] = []
+    """The run's Lineage so far, and each Cleaning script's record, as
+    `lineage.run_lineage_of` gives them from each step's result in the Workflow's order,
+    once each column a step made is held to a Decision that accepted it; the Run plan's
+    Proposal changes no column."""
+    in_order = {}
     for step in workflow.steps:
         name = step.function.__name__
-        if name not in results:
-            continue
-        result = results[name]
-        for record in result.change_records:
-            _check_accepted(step, record, content)
-            decision = _decision_of(record.proposal_id, content)
-            add_lineage_entry(lineage, lineage_entry_of(record, name, decision))
-        for proposal in result.proposals:
-            decision = _decision_of(proposal.id, content)
-            is_rejected = (decision is not None and not decision.stale
-                           and decision.answer == "reject")
-            if proposal.id != run_plan.PROPOSAL_ID and is_rejected:
-                for entry in left_as_it_was_entries(proposal, decision):
-                    add_lineage_entry(lineage, entry)
-        for entry in result.lineage_entries:
-            add_lineage_entry(lineage, entry)
-        cleaning_scripts += result.cleaning_scripts
-    return lineage, cleaning_scripts
+        if name in results:
+            for record in results[name].change_records:
+                _check_accepted(step, record, content)
+            in_order[name] = results[name]
+    return run_lineage_of(in_order, content["decisions"],
+                          changing_no_column=(run_plan.PROPOSAL_ID,))
 
 
 # --- The Study items a step made --------------------------------------------------------------
@@ -630,11 +608,7 @@ def _write_study_items(run_folder: Path, workflow: Workflow, results: dict[str, 
         if isinstance(item, ColumnCacheToWrite):
             _write_column_cache_item(folder, item)
             continue
-        lineage, cleaning_scripts = _run_lineage_of(workflow, results, content)
-        # The shape lineage.write_lineage gives lineage.json, which lineage.read_lineage reads.
-        lineage_json = {
-            "entries": [dataclasses.asdict(entry) for entry in lineage],
-            "cleaning_scripts": [dataclasses.asdict(record) for record in cleaning_scripts]}
+        lineage_json = lineage_json_of(*_run_lineage_of(workflow, results, content))
         if isinstance(item, CleanDatasetToWrite):
             write_clean_dataset(
                 folder, cache_folder=study_folder / item.cache_name,
@@ -652,7 +626,7 @@ def _write_study_items(run_folder: Path, workflow: Workflow, results: dict[str, 
 def _write_column_cache_item(folder: Path, item: ColumnCacheToWrite) -> None:
     """Write the column cache `item` into `folder`, unless one is written there already: its
     name says what it is made from, so it is the same. Print which."""
-    if (folder / "columns.json").is_file():
+    if is_column_folder(folder):
         print(f"  Every column was read as its decided type before, into {folder.name}; "
               "reused it.")
         return
@@ -685,10 +659,11 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     run_record = StepResult(artifacts=[
         ArtifactData(id=STEP_TIMES_ID, kind="table",
                      title="Each step's run time and memory peak",
-                     caption="The seconds each step took, for each Target or Split folder, "
-                             "and the most memory Python had allocated while it ran, in MiB, "
-                             "from its last run. Columns a step read from their files aren't "
-                             "counted in the memory.",
+                     caption="The seconds each step took in each piece it ran in, and the "
+                             "most memory Python had allocated while it ran, in MiB, from its "
+                             "last run. A piece is named by its Target or Split folder, or is "
+                             "\"all\" where the step ran once on everything. Columns a step "
+                             "read from their files aren't counted in the memory.",
                      n=len(step_times), data=step_times),
         ArtifactData(id=OPENINGS_ID, kind="table",
                      title="Each opening of the Confirmation part",
@@ -699,7 +674,7 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     for artifact in run_record.artifacts:
         write_artifact(artifact, run_folder / PACKET_FOLDER)
     for entry in content["proposals"]:
-        decision = _decision_of(entry["id"], content)
+        decision = decision_in(content["decisions"], entry["id"])
         if entry["id"] == run_plan.PROPOSAL_ID and decision is not None:
             run_record.ledger_entries += run_plan.warning_ledger_entries(Proposal(**entry),
                                                                          decision)

@@ -9,8 +9,11 @@ one writer, keeps it so:
 - `lineage_entry_of` turns each change record into an entry once its Decision accepts it,
   marked when `accept_all` made that Decision; `left_as_it_was_entries` records each column a
   rejected Proposal would have changed; `add_lineage_entry` adds either to the Lineage;
+- `run_lineage_of` is a run's whole Lineage, from its steps' results and its Decisions, as
+  the runner writes it and prepare's Report shows it;
 - `write_lineage` writes the Lineage, with each Cleaning script's record and hash, as
-  `lineage.json` in the Clean dataset's folder, and `read_lineage` reads it back in a later
+  `lineage.json` in the Clean dataset's folder (`lineage_json_of` is that file's JSON, which a
+  Clean dataset or a Derived set is written with), and `read_lineage` reads it back in a later
   run.
 
 `lineage_of` is one column's entries, from its Raw data columns to itself, and
@@ -30,6 +33,7 @@ from pathlib import Path
 import pandas as pd
 
 from .records import ChangeRecord, CleaningScriptRecord, Decision, LineageEntry, Proposal
+from .records import StepResult
 from .refusals import refuse
 
 # The file in a Clean dataset's folder that holds its Lineage.
@@ -176,12 +180,59 @@ def script_hash_of(script_file: Path) -> str:
     return hashlib.sha256(script_file.read_bytes()).hexdigest()
 
 
+def run_lineage_of(results: dict[str, StepResult], decisions: dict[str, dict[str, object]],
+                   *, changing_no_column: tuple[str, ...] = ()
+                   ) -> tuple[list[LineageEntry], list[CleaningScriptRecord]]:
+    """A run's Lineage, as the runner writes it into `lineage.json` and into the Study items
+    it writes, and as prepare's Report shows it, with each Cleaning script's record.
+
+    `results` are the steps' results by step name, in the order the steps ran, and
+    `decisions` the Run file's `decisions`, as it holds them. From each step in order: an
+    entry for each column it made, with the Decision that accepted it; a "left as it was"
+    entry for each column a rejected Proposal (its Decision not stale) would have changed,
+    but for a Proposal in `changing_no_column`, such as the Run plan's, which changes no
+    column; and the step's own entries.
+    """
+    lineage: list[LineageEntry] = []
+    cleaning_scripts: list[CleaningScriptRecord] = []
+    for step, result in results.items():
+        for record in result.change_records:
+            decision = decision_in(decisions, record.proposal_id)
+            add_lineage_entry(lineage, lineage_entry_of(record, step, decision))
+        for proposal in result.proposals:
+            decision = decision_in(decisions, proposal.id)
+            is_rejected = (decision is not None and not decision.stale
+                           and decision.answer == "reject")
+            if is_rejected and proposal.id not in changing_no_column:
+                for entry in left_as_it_was_entries(proposal, decision):
+                    add_lineage_entry(lineage, entry)
+        for entry in result.lineage_entries:
+            add_lineage_entry(lineage, entry)
+        cleaning_scripts += result.cleaning_scripts
+    return lineage, cleaning_scripts
+
+
+def decision_in(decisions: dict[str, dict[str, object]], proposal_id: str) -> Decision | None:
+    """The Decision the Run file's `decisions` hold for `proposal_id`, or None where they hold
+    none. The one reader of a Decision from a Run file's `decisions`."""
+    if proposal_id not in decisions:
+        return None
+    return Decision(proposal_id=proposal_id, **decisions[proposal_id])
+
+
+def lineage_json_of(lineage: list[LineageEntry], cleaning_scripts: list[CleaningScriptRecord]
+                    ) -> dict[str, list[dict[str, object]]]:
+    """`lineage` and the record of each Cleaning script, as JSON values in the shape
+    `lineage.json` holds them: what `write_lineage` writes and `read_lineage` reads."""
+    return {"entries": [dataclasses.asdict(entry) for entry in lineage],
+            "cleaning_scripts": [dataclasses.asdict(script) for script in cleaning_scripts]}
+
+
 def write_lineage(clean_folder: Path, lineage: list[LineageEntry],
                   cleaning_scripts: list[CleaningScriptRecord]) -> Path:
     """Write `lineage` and the record of each Cleaning script that ran, with its hash, as
     `lineage.json` in the Clean dataset's folder, `clean_folder`, and return that file."""
-    saved = {"entries": [dataclasses.asdict(entry) for entry in lineage],
-             "cleaning_scripts": [dataclasses.asdict(script) for script in cleaning_scripts]}
+    saved = lineage_json_of(lineage, cleaning_scripts)
     lineage_file = clean_folder / LINEAGE_FILE
     text = json.dumps(saved, indent=2, ensure_ascii=False) + "\n"
     lineage_file.write_text(text, encoding="utf-8", newline="\n")

@@ -250,6 +250,9 @@ def test_the_summary_says_what_the_run_made(example: Written) -> None:
     assert "50,183 rows" in summary
     assert "14 columns" in summary
     assert "This run makes no claim." in summary
+    # Build 44's stop: no claim, so no paragraph on the claims' badges, and said once.
+    assert summary.count("makes no claim") == 1
+    assert "badge primary" not in summary
 
 
 def test_the_raw_data_section_lists_each_source_with_its_rows(example: Written) -> None:
@@ -347,8 +350,22 @@ def test_a_category_s_card_draws_its_levels_from_its_profile(example: Written) -
     bars = re.findall(r'<rect class="bar"[^>]*><title>([^<]+): ([\d,]+) rows', card)
     assert sum(int(rows.replace(",", "")) for _, rows in bars) == 50_183
     assert "profile/columns.json" in card
-    # A number's distribution isn't in the Data packet, so it isn't drawn.
-    assert "<svg" not in card_of(example.text, "distance_km")
+
+
+def test_a_number_s_and_a_date_s_cards_draw_their_histograms_from_their_bins(
+        example: Written) -> None:
+    for column, x_title, present in (("distance_km", "distance_km", "distance_km"),
+                                      ("order_date", "days since ", "order_date")):
+        card = card_of(example.text, column)
+        assert '<svg class="chart histogram"' in card, column
+        assert x_title in card
+        assert "table/histograms.csv" in card
+        bars = re.findall(r'<rect class="bar"[^>]*><title>[^<]+: ([\d,]+) rows?</title>',
+                          card)
+        columns = example.inputs.earlier["transform_proposals"].artifacts
+        (bins,) = [artifact for artifact in columns if artifact.id == "table:histograms"]
+        rows = bins.data[bins.data["column"] == present]["rows"]
+        assert sum(int(count.replace(",", "")) for count in bars) == rows.sum()
 
 
 def test_a_category_with_more_levels_than_its_profile_counts_says_what_is_left_out(
@@ -447,6 +464,20 @@ def test_every_clean_dataset_column_has_its_lineage(example: Written) -> None:
                    "split_left_out"):
         assert f'id="{report.lineage_anchor_of(column)}"' in lineage
     assert f'id="{report.lineage_anchor_of("currency")}"' not in lineage
+
+
+def test_the_lineage_section_names_its_columns_clean_dataset_columns(
+        example: Written) -> None:
+    """`part` and `split_left_out` are no Predictors (build 44's stop)."""
+    section = section_of(example.text, "lineage")
+    assert "<h2>Each Clean dataset column&#x27;s Lineage</h2>" in section
+    assert "Each Predictor" not in section
+
+
+def test_the_split_s_sentence_is_shown_once(example: Written) -> None:
+    section = html.unescape(section_of(example.text, "split"))
+    sentence = html.unescape(confirmation_sentence_of(example.text))
+    assert section.count(sentence) == 1
 
 
 def test_the_report_s_lineage_is_the_one_the_clean_dataset_holds(example: Written) -> None:

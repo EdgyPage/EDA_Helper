@@ -54,7 +54,7 @@ from . import page
 from .artifacts import packet_path_of
 from .charts_distributions import Chart, number_text
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
-from .lineage import lineage_of
+from .lineage import decision_in, lineage_of
 from .records import ArtifactData, Claim, Decision, LedgerEntry, LineageEntry, Proposal
 from .records import StepInputs, StepResult
 from .run_plan import CHECK_METHOD
@@ -193,10 +193,7 @@ def proposals_of(inputs: StepInputs) -> list[Proposal]:
 def decision_of(proposal_id: str, inputs: StepInputs) -> Decision | None:
     """The Decision the Run file holds for the Proposal `proposal_id`, or None while it has
     none."""
-    decisions = inputs.run_file.get("decisions", {})
-    if proposal_id not in decisions:
-        return None
-    return Decision(proposal_id=proposal_id, **decisions[proposal_id])
+    return decision_in(inputs.run_file.get("decisions", {}), proposal_id)
 
 
 # --- Anchors and links ------------------------------------------------------------------------
@@ -288,8 +285,8 @@ def claim_html(claim: Claim, links: ReportLinks) -> str:
         classes.insert(1, "greyed")
         greyed = (f'<p class="greyed-reason">Shown greyed: the assumptions of the tests that '
                   f"could back this claim don't hold here, since "
-                  f"{page.escaped_text(claim.greyed_reason)}. It is kept so you can see it was "
-                  "looked at; don't rest a conclusion on it.</p>")
+                  f"{page.escaped_text(claim.greyed_reason.rstrip('.'))}. It is kept so you "
+                  "can see it was looked at; don't rest a conclusion on it.</p>")
     methods = "not linked to the Statistics guide"
     if claim.guide_entries:
         methods = ", ".join(guide_link(entry, links) for entry in claim.guide_entries)
@@ -408,7 +405,7 @@ def _decision_html(proposal: Proposal, decision: Decision | None) -> str:
         answer += " in bulk, by run.accept_all(),"
     reason = ", with no reason given"
     if decision.reason:
-        reason = f", because {page.escaped_text(decision.reason)}"
+        reason = f", because {page.escaped_text(decision.reason.rstrip('.'))}"
     return f'<p class="decision"><b>{answer}</b> on {date}{reason}.</p>'
 
 
@@ -515,7 +512,8 @@ def target_sections(bodies: list[tuple[str, str]]) -> list[tuple[str, str, str]]
 def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
                 sections: list[tuple[str, str, str]], lineage: list[LineageEntry],
                 method_entries: dict[str, str], rows_dropped: list[tuple[str, int, int, str]],
-                data_names: list[str], css: list[str], opening: str = "") -> str:
+                data_names: list[str], css: list[str], opening: str = "",
+                lineage_of_what: str = "Predictor") -> str:
     """A Report's whole page, from the Workflow's `sections` (each its anchor, heading and
     body's HTML, in order) and the run's `inputs`.
 
@@ -525,10 +523,13 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     rows out, why), beside each Cleaning script's; `data_names` the names from the person's
     data the page shows beyond its columns, such as levels, Segments and Nodes; `css` the
     CSS pieces its graphs need, each written once however often given; `opening` HTML placed
-    at the top of the Summary, before its claims, such as a timeline or a Causal graph. A
-    page over WARN_BYTES warns in its header."""
+    at the top of the Summary, before its claims, such as a timeline or a Causal graph;
+    `lineage_of_what` the word for the columns the Lineage section lists, such as "Clean
+    dataset column" in prepare's Report, whose `part` is no Predictor. A page over
+    WARN_BYTES warns in its header."""
     body_sections = [(*SUMMARY, _summary_html(inputs, links, opening)), *sections,
-                     (*LINEAGE, _lineage_html(links, lineage)),
+                     (LINEAGE[0], f"Each {lineage_of_what}'s Lineage",
+                      _lineage_html(links, lineage, lineage_of_what)),
                      (*WHAT_IT_READ, _what_it_read_html(inputs, links, rows_dropped)),
                      (*RUN_TIMES, _run_times_html(links)),
                      (*TEST_LEDGER, _ledger_html(ledger_entries_of(inputs), links,
@@ -612,21 +613,23 @@ def _listed(name: str | None) -> list[str]:
 
 
 def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str) -> str:
-    """The Summary: the Objective's question, what the badges mean, `opening`, which Proposals
-    are still open, whether the Confirmation part was opened more than once, and every
-    claim."""
+    """The Summary: the Objective's question, what the badges mean where there is a claim,
+    `opening`, which Proposals are still open, whether the Confirmation part was opened more
+    than once, and every claim, or that the run makes none."""
     question = inputs.run_file.get("objective", {}).get("question", "")
     shown = ""
     if question:
         shown = f"<p><b>The Objective:</b> {page.escaped_text(question)}</p>"
-    shown += ('<p class="muted">A <span class="badge primary">Primary</span> claim answers the '
-              "Objective, or a hypothesis declared in it before the run saw its results. An "
-              '<span class="badge exploratory">Exploratory</span> claim is anything else the '
-              "run found: something to confirm on the Confirmation part or in a later run's "
-              "Objective. A greyed claim is one whose tests' assumptions don't hold here: it "
-              "is kept, and says why beside it.</p>")
+    claims = claims_of(inputs)
+    if claims:
+        shown += ('<p class="muted">A <span class="badge primary">Primary</span> claim answers '
+                  "the Objective, or a hypothesis declared in it before the run saw its "
+                  'results. An <span class="badge exploratory">Exploratory</span> claim is '
+                  "anything else the run found: something to confirm on the Confirmation part "
+                  "or in a later run's Objective. A greyed claim is one whose tests' "
+                  "assumptions don't hold here: it is kept, and says why beside it.</p>")
     return (shown + opening + _open_proposals_notice(inputs) + _reopened_notice(links)
-            + claims_html(claims_of(inputs), links))
+            + claims_html(claims, links))
 
 
 def _open_proposals_notice(inputs: StepInputs) -> str:
@@ -660,11 +663,14 @@ def _is_open(decision: Decision | None) -> bool:
     return decision is None or decision.stale
 
 
-def _lineage_html(links: ReportLinks, lineage: list[LineageEntry]) -> str:
+def _lineage_html(links: ReportLinks, lineage: list[LineageEntry], lineage_of_what: str
+                  ) -> str:
     """Each Predictor's Lineage, collapsed, at the anchor its links open: each step that made
-    it from its Raw data columns, with its reason, evidence and Decision."""
-    shown = ["<p>Each Predictor's steps from its Raw data columns, with the reason for each, "
-             "its evidence and the Decision on it. Open one to read it.</p>"]
+    it from its Raw data columns, with its reason, evidence and Decision. `lineage_of_what`
+    is the word for what the Predictors are, such as "Predictor"."""
+    shown = [f"<p>Each {page.escaped_text(lineage_of_what)}'s steps from its Raw data "
+             "columns, with the reason for each, its evidence and the Decision on it. Open "
+             "one to read it.</p>"]
     for predictor in links.predictors:
         items = [_lineage_item(entry, links) for entry in lineage_of(lineage, predictor)]
         steps = "<p>No step is recorded as changing it: it is used as it was read.</p>"

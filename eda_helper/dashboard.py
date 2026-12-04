@@ -51,7 +51,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import artifacts, clean_dataset, graph, page, run_file, run_plan, study, workflows
+from . import artifacts, clean_dataset, column_types, graph, page, run_file, run_plan, study
+from . import steps_effects, workflows
 from .records import StepInputs
 
 TITLE = "The Dashboard"
@@ -76,10 +77,10 @@ SNIPPET_BYTES = 1_048_576
 SHAPE_RUN_FILE = run_file.starting_run_file("explore")
 SHAPE_RUN_FILE["objective"]["targets"] = [{"target": "revenue", "predictors": ["staff"],
                                            "notes": ""}]
-# A column name that marks an identifier, as `column_types.is_identifier` reads a name (its
-# `_has_identifier_name`): each a pattern and its flags, "i" for any case. A test holds the
-# two to agree on every name it tries.
-IDENTIFIER_NAME_PATTERNS = [["(^|[_ .-])id$", "i"], ["[a-z](Id|ID)$", ""]]
+# A column name that marks an identifier, as `column_types.is_identifier` reads a name: its
+# IDENTIFIER_NAME_PATTERNS, each as the script's pattern and its flags, "i" for any case.
+IDENTIFIER_NAME_PATTERNS = [[pattern, "i" if in_any_case else ""]
+                            for pattern, in_any_case in column_types.IDENTIFIER_NAME_PATTERNS]
 
 
 def field(key: str, label: str, kind: str, help_text: str = "",
@@ -502,7 +503,8 @@ aria-labelledby="graph-heading graph-drawing-help"></svg></div>
 <ul id="graph-edges"></ul></fieldset>
 <div class="field"><label class="field-label" for="graph-notes">Notes</label>
 <p class="help" id="graph-notes-help">Anything worth keeping with this graph, in your \
-words.</p>
+words. A graph the search found keeps the notes the search wrote, which a later effects run \
+knows it by.</p>
 <textarea id="graph-notes" rows="2" aria-describedby="graph-notes-help"></textarea></div>
 <h3>Save the graph</h3>
 <p id="graph-check" role="status"></p>
@@ -1707,8 +1709,22 @@ function proposalElement(decisions, proposal, index) {
       + `since it was answered "${original.answer}", so that Decision no longer counts. `
       + 'Answer it again.']));
   }
+  if (proposal.step === GRAPH.search_step) {
+    parts.push(foundGraphElement(proposal));
+  }
   parts.push(answerElement(decisions, proposal, original, index));
   return make('article', {className: 'proposal'}, parts);
+}
+
+// The button that draws the graph the search found in the Causal graph's panel, to save it.
+function foundGraphElement(proposal) {
+  const draw = make('button', {type: 'button', textContent: 'Draw this graph to save it'},
+    []);
+  draw.addEventListener('click', () => drawFoundGraph(proposal));
+  return make('p', {className: 'help'}, ['To use the graph the search found, open the '
+    + "Causal graphs in the Causal graph's panel first, so its Nodes keep their attached "
+    + 'data, then draw it there and save it. Its notes are kept as the search wrote them: '
+    + 'a later effects run knows a searched graph by them. ', draw]);
 }
 
 function artifactsElement(artifactIds) {
@@ -3250,6 +3266,41 @@ function addNode() {
   redrawGraphAndPanel();
 }
 
+// Draw the graph the search found, `proposal`'s change, in the panel, to be saved as the
+// version it names: each Node as the graph drawn here holds it, its data attached, or with
+// none where it holds no such Node; the edges found; and the notes the search wrote, whole.
+function drawFoundGraph(proposal) {
+  const drawn = new Map(drawing.graph.nodes.map(node => [node.name, node]));
+  const unattached = proposal.change.nodes.filter(name => !drawn.has(name));
+  drawing.graph = {
+    nodes: proposal.change.nodes.map(name => foundNode(drawn, name)),
+    edges: proposal.change.edges.map(edge => ({cause: edge.cause, effect: edge.effect})),
+    notes: proposal.change.notes};
+  drawing.chosen = null;
+  document.getElementById('graph-notes').value = drawing.graph.notes;
+  const number = versionNumberOf(proposal.change.version);
+  if (number > drawing.latestOpened) {
+    document.getElementById('graph-version').value = String(number);
+  }
+  let message = 'Drew the graph the search found, with its notes as the search wrote them.';
+  if (unattached.length > 0) {
+    message += ` Attach the data of ${unattached.join(', ')} in the side panel: the graph `
+      + 'drawn here had no such Node.';
+  }
+  showGraphMessage(message);
+  redrawGraphAndPanel();
+}
+
+// The Node `name` of a found graph: a copy of the one `drawn` holds, or a new one with no
+// data attached.
+function foundNode(drawn, name) {
+  if (drawn.has(name)) {
+    return JSON.parse(JSON.stringify(drawn.get(name)));
+  }
+  return {name: name, can_be_measured: true, datasets: [], exposures: [],
+    recorded_before_exposure: [], notes: ''};
+}
+
 // Draw everything that shows the graph again, after a change to its Nodes.
 function redrawGraphAndPanel() {
   refreshGraph();
@@ -3643,11 +3694,14 @@ def dashboard_data() -> dict[str, object]:
 def graph_data() -> dict[str, object]:
     """What the Causal graph's panel embeds from `graph.py`: the keys of a graph's file, of each
     Node, attached dataset and edge, in order; a version name's pattern; and the fix every
-    refusal of a file of the wrong shape ends with."""
+    refusal of a file of the wrong shape ends with. From `steps_effects.py`: the graph
+    search's step, whose Proposal the panel draws to save, and how a searched graph's notes
+    open, which a later effects run knows it by."""
     keys = {"graph": graph.GRAPH_KEYS, "node": graph.NODE_KEYS,
             "dataset": graph.DATASET_KEYS, "edge": graph.EDGE_KEYS}
     return {"keys": keys, "version_pattern": graph.VERSION_PATTERN.pattern,
-            "again": graph.AGAIN}
+            "again": graph.AGAIN, "search_step": steps_effects.graph_search.__name__,
+            "searched_notes": steps_effects.SEARCHED_GRAPH_NOTES}
 
 
 def clean_dataset_data() -> dict[str, object]:

@@ -156,6 +156,28 @@ def test_a_histogram_s_caption_states_its_bins_and_what_was_left_out() -> None:
     assert chart.artifact.title == "Histogram of distance_km"
 
 
+def test_a_histogram_from_its_bins_draws_as_from_its_values() -> None:
+    values = np.random.default_rng(4).gamma(2.0, 3.0, 900)
+    values[:12] = np.nan
+    from_values = charts.histogram_chart(values, "minutes", "graph:minutes")
+    from_bins = charts.histogram_chart_of(cache.histogram_of(values), len(values), "minutes",
+                                          "graph:minutes")
+    assert from_bins.artifact.svg == from_values.artifact.svg
+    assert from_bins.artifact.caption == from_values.artifact.caption
+    assert from_bins.artifact.n == from_values.artifact.n == 888
+    assert from_bins.method == from_values.method
+
+
+def test_a_histogram_from_its_bins_names_what_they_measure_and_adds_to_the_caption() -> None:
+    histogram = cache.histogram_of(np.arange(30.0))
+    chart = charts.histogram_chart_of(histogram, 31, "order_date", "graph:order-date",
+                                      x_title="days since 2024-01-01",
+                                      added_caption="Bins from table:histograms.")
+    assert "days since 2024-01-01" in chart.artifact.svg
+    assert "1 row with no value was left out." in chart.artifact.caption
+    assert chart.artifact.caption.endswith(" Bins from table:histograms.")
+
+
 def test_each_bar_of_a_histogram_has_a_tooltip_with_its_bin_and_rows() -> None:
     values = np.array([1.0, 1.0, 2.0, 3.0, 3.0, 3.0] * 10)
     chart = charts.histogram_chart(values, "items", "graph:items")
@@ -239,6 +261,28 @@ def test_level_counts_escape_their_levels_and_keep_the_page_rules() -> None:
                                       "graph:hostile-levels")
     check_the_page_rules(chart)
     check_escaped(chart)
+
+
+def test_level_counts_from_counts_draw_as_from_codes() -> None:
+    levels = [f"site-{number:02d}" for number in range(15)]
+    counts = [1_000 - 60 * number for number in range(15)]
+    from_codes = charts.level_counts_chart(coded(levels, counts, seed=5), levels, "site",
+                                           "graph:site-levels")
+    from_counts = charts.level_counts_chart_of_counts(counts, levels, 5, "site",
+                                                      "graph:site-levels")
+    assert from_counts.artifact.svg == from_codes.artifact.svg
+    assert from_counts.artifact.caption == from_codes.artifact.caption
+    assert from_counts.artifact.n == from_codes.artifact.n
+    assert from_counts.artifact.data.equals(from_codes.artifact.data)
+    assert from_counts.method == from_codes.method
+
+
+def test_level_counts_from_counts_keep_an_order_and_add_to_the_caption() -> None:
+    chart = charts.level_counts_chart_of_counts(
+        [5, 30, 12], ["low", "medium", "high"], 0, "grade", "graph:grade", ordered=True,
+        added_caption="Counts from profile:columns.")
+    assert chart.artifact.data["level"].tolist() == ["low", "medium", "high"]
+    assert chart.artifact.caption.endswith(" Counts from profile:columns.")
 
 
 # --- The hexbin, with sampled points over it ------------------------------------------------

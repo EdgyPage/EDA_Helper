@@ -32,15 +32,26 @@ import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from . import column_types, study
-from .cache import DATE_TYPES, MEASURE_TYPES, read_column_index
+from .cache import (
+    DATE_TYPES,
+    MEASURE_TYPES,
+    SLICE_ROWS,
+    Histogram,
+    cached_column,
+    histogram_of,
+    is_column_folder,
+    read_column_index,
+)
 from .checkpoints import fingerprint_of
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .cleaning import cleaned_raw_chunks, cleaning_script_records
 from .column_types import TYPE_WORDS, ColumnProfile, column_profiles
 from .read import raw_chunks
+from .lineage import decision_in
 from .records import (
     ArtifactData,
     ChangeRecord,
@@ -71,11 +82,16 @@ PROFILE_ID = "profile:columns"
 COLUMN_SUMMARY_ID = "table:column-summary"
 POWER_TRANSFORMS_ID = "table:power-transforms"
 DATE_COLUMNS_ID = "table:date-columns"
+HISTOGRAMS_ID = "table:histograms"
+# The columns of the histograms' bins table.
+HISTOGRAM_COLUMNS = ["column", "measured as", "bin start", "bin end", "rows", "bins"]
 COMBINATIONS_ID = "table:combinations"
 SPLIT_COVERAGE_ID = "table:split-coverage"
 SPLIT_CHECKS_ID = "table:split-checks"
 SPLIT_MERGES_ID = "table:split-merges"
 SPLIT_PROPOSAL_ID = "split"
+# The key of the Split Proposal's change that holds what its Confirmation score will mean.
+CONFIRMATION_SENTENCE_KEY = "confirmation_sentence"
 # The Split's two columns beside `part`, which takes only its three parts (build ticket 12).
 LEFT_OUT_COLUMN = "split_left_out"
 WEIGHT_COLUMN = "split_stratum_weight"
@@ -90,6 +106,8 @@ TEXT_TYPE = "free text"
 KIND_TYPES = {"category": ("boolean", "categorical", "ordinal", "identifier", "free text"),
               "number": MEASURE_TYPES, "date": DATE_TYPES}
 GOING_AHEAD = ("accept", "change")
+# The seconds in a day, to read a date as days.
+DAY_SECONDS = 86_400
 # How many hexadecimal digits of the fingerprint name the typed columns.
 NAME_DIGITS = 12
 
@@ -261,6 +279,14 @@ def transform_proposals(inputs: StepInputs) -> StepResult:
                      caption="Each date column offered as a Predictor, with its first and "
                              "last date and the rows that hold one.",
                      n=rows, data=_date_table(columns, dates))]
+    artifacts.append(ArtifactData(
+        id=HISTOGRAMS_ID, kind="table",
+        title="The bins of each number and date column's histogram",
+        caption="Each number and date column's values, counted in fixed bins from its "
+                "smallest value to its largest (the Freedman–Diaconis rule, at most 100 "
+                "bins), every row read; a date's as days since its first day. Rows with no "
+                "value are in no bin.",
+        n=rows, data=_histogram_bins(folder, decided)))
     if len(combinations) > 0:
         artifacts.append(ArtifactData(
             id=COMBINATIONS_ID, kind="table", title="The combinations the Run file names",
@@ -295,7 +321,8 @@ def split_proposal(inputs: StepInputs) -> StepResult:
     change = {"method": split.method, "seed": split.seed,
               "date_column": options["date_column"], "unit_key": options["unit_key"],
               "strata": _strata_of(options, inputs), "shares": options["shares"],
-              "block": options["block"], "hold_out_units": options["hold_out_units"]}
+              "block": options["block"], "hold_out_units": options["hold_out_units"],
+              CONFIRMATION_SENTENCE_KEY: split.sentence}
     proposal = Proposal(id=SPLIT_PROPOSAL_ID, step="split_proposal", columns=columns,
                         change=change, evidence=_split_evidence(split, counts, named),
                         artifact_ids=[SPLIT_COVERAGE_ID, SPLIT_CHECKS_ID, SPLIT_MERGES_ID],
@@ -328,14 +355,14 @@ def clean_dataset_export(inputs: StepInputs) -> StepResult:
     columns beside it, and the profile. The runner writes it, with the run's Lineage and a
     copy of its Run file."""
     decisions = inputs.run_file["decisions"]
-    _check_split_decision(_decision_of(SPLIT_PROPOSAL_ID, decisions))
+    _check_split_decision(decision_in(decisions, SPLIT_PROPOSAL_ID))
     folder, decided = _typed_columns_of(inputs)
     kept = [name for name in decided if not _is_going_ahead(f"drop:{name}", decisions)]
     made: dict[str, pd.Series] = {}
     records: list[ChangeRecord] = []
     entries: list[LineageEntry] = []
     for proposal in inputs.earlier["transform_proposals"].proposals:
-        decision = _decision_of(proposal.id, decisions)
+        decision = decision_in(decisions, proposal.id)
         if decision is None or decision.answer not in GOING_AHEAD:
             continue
         change = _kept_change(proposal, decision)
@@ -519,17 +546,9 @@ def _kind_hint_sentence(profile: ColumnProfile, kind: str) -> str:
             "change this Proposal to the type you mean.")
 
 
-def _decision_of(proposal_id: str, decisions: dict[str, dict[str, object]]) -> Decision | None:
-    """The Decision on `proposal_id` in the Run file's `decisions`, or None."""
-    entry = decisions.get(proposal_id)
-    if entry is None:
-        return None
-    return Decision(proposal_id=proposal_id, **entry)
-
-
 def _is_going_ahead(proposal_id: str, decisions: dict[str, dict[str, object]]) -> bool:
     """Whether a Decision accepted (or changed) the Proposal `proposal_id`."""
-    decision = _decision_of(proposal_id, decisions)
+    decision = decision_in(decisions, proposal_id)
     return decision is not None and decision.answer in GOING_AHEAD
 
 
@@ -539,9 +558,9 @@ def _decided_types(profiles: list[ColumnProfile],
     in from its `missing:` Decision."""
     decided = {}
     for profile in profiles:
-        column_type = _decided_type(profile, _decision_of(f"type:{profile.column}", decisions))
-        markers = _decided_markers(profile, _decision_of(f"missing:{profile.column}",
-                                                         decisions))
+        column_type = _decided_type(profile, decision_in(decisions, f"type:{profile.column}"))
+        markers = _decided_markers(profile, decision_in(decisions,
+                                                        f"missing:{profile.column}"))
         if len(markers) > 0:
             column_type["missing"] = markers
         decided[profile.column] = column_type
@@ -607,7 +626,7 @@ def _cast_entries(profiles: list[ColumnProfile], decided: dict[str, dict[str, ob
     entries = []
     for profile in profiles:
         column = profile.column
-        decision = _decision_of(f"type:{column}", decisions)
+        decision = decision_in(decisions, f"type:{column}")
         if decision.answer == "reject":
             continue
         entries.append(LineageEntry(
@@ -616,7 +635,7 @@ def _cast_entries(profiles: list[ColumnProfile], decided: dict[str, dict[str, ob
                    "doesn't read as one is missing.",
             artifact_id=TYPES_FORM_ID, decision_id=f"type:{column}",
             accepted_in_bulk=decision.made_in_bulk))
-        markers = _decision_of(f"missing:{column}", decisions)
+        markers = decision_in(decisions, f"missing:{column}")
         if markers is not None and markers.answer in GOING_AHEAD:
             entries.append(LineageEntry(
                 column=column, step="type_proposals", raw_columns=[column],
@@ -651,7 +670,7 @@ def _typed_columns_of(inputs: StepInputs) -> tuple[Path, dict[str, dict[str, obj
     decided type; refused when the folder is gone."""
     decided = _decided_types(_profiles_of(inputs.earlier), inputs.run_file["decisions"])
     folder = inputs.study_folder / _typed_columns_name(inputs.earlier, decided)
-    if not (folder / "columns.json").is_file():
+    if not is_column_folder(folder):
         refuse(f"The typed columns this run read, {folder.name}, are no longer in the Study. "
                "Delete checkpoints/column_proposals.json in the run's folder, and call "
                "run.go() again: it reads them again.")
@@ -769,6 +788,45 @@ def _date_table(columns: dict[str, pd.Series], dates: list[str]) -> pd.DataFrame
     return pd.DataFrame(rows, columns=["column", "first_date", "last_date", "rows_present"])
 
 
+def _histogram_bins(folder: Path, decided: dict[str, dict[str, object]]) -> pd.DataFrame:
+    """The bins of each number and date column's histogram (`cache.histogram_of`), in the
+    typed columns' order, read a column at a time from the typed columns in `folder`: each
+    bin's start and end, its rows, what the bins measure (the column, or a date's days since
+    its first day) and how they were chosen."""
+    tables = []
+    for name, column_type in decided.items():
+        if column_type["type"] in MEASURE_TYPES:
+            histogram = histogram_of(cached_column(folder, name))
+            measured_as = name
+        elif column_type["type"] in DATE_TYPES:
+            histogram, measured_as = _days_histogram(cached_column(folder, name))
+        else:
+            continue
+        tables.append(pd.DataFrame({
+            "column": name, "measured as": measured_as, "bin start": histogram.edges[:-1],
+            "bin end": histogram.edges[1:], "rows": histogram.counts, "bins": histogram.rule}))
+    if len(tables) == 0:
+        return pd.DataFrame(columns=HISTOGRAM_COLUMNS)
+    return pd.concat(tables, ignore_index=True)
+
+
+def _days_histogram(dates: np.ndarray) -> tuple[Histogram, str]:
+    """The histogram of a cached date column, `dates`, read as days since its first day,
+    and what its bins measure, such as "days since 2024-01-01"."""
+    days = np.full(len(dates), np.nan)
+    for start in range(0, len(dates), SLICE_ROWS):
+        part = np.asarray(dates[start:start + SLICE_ROWS])
+        seconds = part.astype("datetime64[s]").astype(np.int64)
+        days[start:start + SLICE_ROWS] = np.where(np.isnat(part), np.nan,
+                                                  seconds / DAY_SECONDS)
+    histogram = histogram_of(days)
+    if histogram.n == 0:
+        return histogram, "days"
+    first_day = math.floor(histogram.edges[0])
+    shifted = dataclasses.replace(histogram, edges=histogram.edges - first_day)
+    return shifted, f"days since {np.datetime64(first_day, 'D')}"
+
+
 # --- The Split --------------------------------------------------------------------------------
 
 
@@ -833,12 +891,13 @@ def _split_of_typed_columns(inputs: StepInputs, folder: Path
 
 
 def _split_evidence(split: Split, counts: pd.Series, named: list[str]) -> str:
-    """Why the Split is as it is: what its Confirmation score means, each part's rows, and
-    the rows left out."""
+    """Why the Split is as it is: each part's rows, the columns it read, how it was drawn,
+    and the rows left out. What its Confirmation score means is in its change, under
+    CONFIRMATION_SENTENCE_KEY."""
     read = "no column"
     if len(named) > 0:
         read = ", ".join(named)
-    evidence = (f"{split.sentence} The Training part holds {counts.get('training', 0):,} "
+    evidence = (f"The Training part holds {counts.get('training', 0):,} "
                 f"rows, the Validation part {counts.get('validation', 0):,} and the "
                 f"Confirmation part {counts.get('confirmation', 0):,}. It read {read}, and "
                 f"no other column. Drawn as {split.method}, with the seed {split.seed}.")

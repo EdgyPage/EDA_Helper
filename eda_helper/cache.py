@@ -48,6 +48,8 @@ BOOLEAN_CODES = {"false": 0, "no": 0, "n": 0, "f": 0, "0": 0,
 BOOLEAN_LEVELS = ["false", "true"]
 # The date format read when a date or timestamp's type names none.
 DEFAULT_DATE_FORMAT = "ISO8601"
+# The file that lists a column folder's columns.
+COLUMN_INDEX_FILE = "columns.json"
 # What `columns.json` says a folder is, so nothing mistakes one kind of folder for another.
 CACHE_KIND = "column cache"
 # How many rows a step that walks a whole column reads at once: 800 KB of float64.
@@ -221,11 +223,17 @@ def read_levels(folder: Path, column: str) -> list[str]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def is_column_folder(folder: Path) -> bool:
+    """Whether `folder` is a written column folder: the column cache, a Clean dataset or a
+    Derived set, holding its `columns.json`. The one check of whether one is there."""
+    return (folder / COLUMN_INDEX_FILE).is_file()
+
+
 def read_column_index(folder: Path) -> dict[str, object]:
     """The `columns.json` of the column folder `folder`: what kind of folder it is, its row
     count, and its columns in order, each with its name, file and type."""
-    path = folder / "columns.json"
-    if not path.is_file():
+    path = folder / COLUMN_INDEX_FILE
+    if not is_column_folder(folder):
         refuse(f"{folder.name} isn't a Clean dataset's folder: it has no columns.json, the "
                "list of a Clean dataset's columns. Give a folder such as "
                "my-study/clean-orders-3.")
@@ -246,7 +254,7 @@ def read_column_entry(folder: Path, column: str) -> dict[str, str]:
 def write_column_index(folder: Path, index: dict[str, object]) -> None:
     """Write `index` as the `columns.json` of the column folder `folder`."""
     text = json.dumps(index, indent=1, ensure_ascii=False)
-    (folder / "columns.json").write_text(text, encoding="utf-8")
+    (folder / COLUMN_INDEX_FILE).write_text(text, encoding="utf-8")
 
 
 def write_levels(folder: Path, file: str, levels: list[str]) -> None:
@@ -603,11 +611,10 @@ def _check_cache_folder(cache_folder: Path) -> None:
     """Refuse to replace a folder that isn't a column cache."""
     if not cache_folder.exists():
         return
-    path = cache_folder / "columns.json"
-    if path.is_file():
-        index = json.loads(path.read_text(encoding="utf-8"))
-        if index.get("kind") == CACHE_KIND:
-            return
+    is_cache = (is_column_folder(cache_folder)
+                and read_column_index(cache_folder).get("kind") == CACHE_KIND)
+    if is_cache:
+        return
     refuse(f"{cache_folder.name} already exists and isn't a folder of typed columns the "
            "Toolbox wrote, so the Toolbox won't replace it. Choose another folder.")
 

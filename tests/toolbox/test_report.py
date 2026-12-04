@@ -628,3 +628,47 @@ def test_the_constants_shared_with_the_runner_match_it() -> None:
     assert report.RUN_RECORD == run.RUN_RECORD
     assert report.STEP_TIMES_ID == run.STEP_TIMES_ID
     assert report.OPENINGS_ID == run.OPENINGS_ID
+
+
+# --- Build 44's wording fixes ---------------------------------------------------------------
+
+
+def test_a_run_with_no_claim_says_so_once_without_the_badges_paragraph(
+        run_folder: Path) -> None:
+    inputs = _inputs(run_folder)
+    inputs.earlier["models"].claims = []
+    links = report.links_of(inputs, PREDICTORS)
+    text = report.report_page(title="prepare", inputs=inputs, links=links, sections=[],
+                              lineage=_lineage(), method_entries=METHOD_ENTRIES,
+                              rows_dropped=[], data_names=[], css=[])
+    summary = _section_of(text, "summary")
+    assert summary.count("makes no claim") == 1
+    assert "badge primary" not in summary
+
+
+def test_a_reason_ending_in_a_period_ends_in_one(run_folder: Path) -> None:
+    inputs = _inputs(run_folder)
+    inputs.run_file["decisions"]["transform:Average_wait"]["reason"] = "Raw minutes are read."
+    links = report.links_of(inputs, PREDICTORS)
+    (rejected,) = [proposal for proposal in _proposals()
+                   if proposal.id == "transform:Average_wait"]
+    shown = report.proposal_html(rejected, report.decision_of(rejected.id, inputs), links)
+    assert "because Raw minutes are read.</p>" in shown
+    greyed = Claim(text="Minutes differ by site.", n=10, primary=False, citations=[],
+                   greyed_reason="the groups don't overlap.")
+    assert "overlap.." not in report.claim_html(greyed, links)
+
+
+def test_the_lineage_section_is_headed_by_what_it_lists(run_folder: Path) -> None:
+    inputs = _inputs(run_folder)
+    links = report.links_of(inputs, PREDICTORS)
+    text = report.report_page(title="prepare", inputs=inputs, links=links, sections=[],
+                              lineage=_lineage(), method_entries=METHOD_ENTRIES,
+                              rows_dropped=[], data_names=[], css=[],
+                              lineage_of_what="Clean dataset column")
+    lineage = _section_of(text, "lineage")
+    assert "<h2>Each Clean dataset column&#x27;s Lineage</h2>" in lineage
+    assert "<p>Each Clean dataset column's steps" in lineage
+    assert "Predictor" not in lineage
+    shown_before = _section_of(_report_text(run_folder), "lineage")
+    assert "<h2>Each Predictor&#x27;s Lineage</h2>" in shown_before

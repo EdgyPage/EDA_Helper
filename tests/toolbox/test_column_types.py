@@ -337,3 +337,18 @@ def test_the_profile_is_data_prepares_column_cards_and_the_types_form_read() -> 
     assert record["distinct_is_exact"]
     assert len(record["examples"]) == 5
     assert sum(record["top_levels"].values()) == 600
+
+
+def test_one_distinct_value_is_said_in_the_singular() -> None:
+    """The beginner reader's stop on prepare's Report (build 44): "with 1 distinct values"."""
+    evidence = proposals_of(profile_of(["north"] * 300, column="site"))["type:site"].evidence
+    assert "1 distinct values" not in evidence
+    assert "1 distinct value in 300" in evidence
+
+
+def test_the_identifier_name_patterns_are_read_in_their_stated_case() -> None:
+    for pattern, in_any_case in column_types.IDENTIFIER_NAME_PATTERNS:
+        assert isinstance(pattern, str)
+        assert isinstance(in_any_case, bool)
+    assert column_types.is_identifier("Order ID", 0.0, 0)
+    assert not column_types.is_identifier("ordersid", 0.0, 0)

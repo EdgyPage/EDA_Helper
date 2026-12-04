@@ -223,6 +223,32 @@ def test_the_transform_step_proposes_power_transforms_date_predictors_and_combin
     assert not any(proposal_id.endswith(":order_id") for proposal_id in ids)
 
 
+def test_the_transform_step_bins_every_number_and_date_column_for_its_histogram(
+        finished: Finished) -> None:
+    """Ticket 40, build 44: prepare's Report draws each number's and date's whole
+    distribution from these bins."""
+    text = (finished.run_folder / "packet" / "table" / "histograms.csv").read_text(
+        encoding="utf-8")
+    bins = pd.DataFrame(list(csv.DictReader(io.StringIO(text))))
+    assert list(bins.columns) == ["column", "measured as", "bin start", "bin end", "rows",
+                                  "bins"]
+    bins = bins.astype({"bin start": float, "bin end": float, "rows": int})
+    assert set(bins["column"]) == {"order_date", "billing_date", "items", "distance_km",
+                                   "travel_minutes", "fuel_cost", "order_value"}
+    columns = open_clean_dataset(clean_folder_of(finished.study_folder))
+    for name, rows in bins.groupby("column", sort=False):
+        assert rows["rows"].sum() == columns[name].notna().sum(), name
+        assert (rows["bin end"] > rows["bin start"]).all(), name
+        assert rows["bin start"].iloc[1:].tolist() == rows["bin end"].iloc[:-1].tolist()
+    order_dates = bins[bins["column"] == "order_date"]
+    first = columns["order_date"].min()
+    assert set(order_dates["measured as"]) == {f"days since {first:%Y-%m-%d}"}
+    assert order_dates["bin start"].iloc[0] == 0.0
+    values = bins[bins["column"] == "order_value"]
+    assert set(values["measured as"]) == {"order_value"}
+    assert values["bin start"].iloc[0] == columns["order_value"].min()
+
+
 # --- The Clean dataset -----------------------------------------------------------------------
 
 

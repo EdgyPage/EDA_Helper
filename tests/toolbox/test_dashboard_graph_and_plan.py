@@ -26,7 +26,7 @@ import pytest
 
 import offline_policy
 from eda_helper import charts_findings, clean_dataset, column_types, dashboard, graph, page
-from eda_helper import run_file, run_plan
+from eda_helper import run_file, run_plan, steps_effects
 from eda_helper import wording
 from eda_helper.records import StepInputs
 from eda_helper.refusals import Refused
@@ -649,12 +649,13 @@ PAGE_PLANS = [
                 [
                     'revenue',
                     ("how far apart the Predictors' distributions are, week by week; the "
-                     'Periods found; each tested on held-out time; a Period column proposed '
-                     'for later runs'),
+                     'Periods found; each tested against shuffled weeks or on held-out time; a '
+                     'Period column proposed for later runs'),
                 ],
                 [
                     'revenue by order_date',
-                    'Periods found along this column, each tested on held-out time',
+                    ('Periods found along this column, each tested against shuffled weeks or '
+                     'on held-out time'),
                 ],
             ],
         'refuse': [],
@@ -1030,3 +1031,44 @@ def test_the_new_panels_words_pass_the_banned_wording_check() -> None:
     for text in words:
         found = wording.banned_phrases_in(text, is_effects=True, inside_conditional=False)
         assert found == [], text
+
+
+# --- The graph the search found: drawn to be saved, its notes kept --------------------------
+
+# The search's Proposal the harness drew (`drawFoundGraph`), after drawing a graph whose one
+# Node, Staffing, has its data attached, and opening causal-graph-1 and -2.
+FOUND_PROPOSAL_NOTES = ("Found by the tiered PC-stable search on the training part: a link "
+                        "kept ...")
+# What Node.js 22 printed of the panel after drawing it: the graph, the version box and the
+# message (build 43's note on ticket 39: saving the search's Proposal keeps its notes).
+PAGE_FOUND_GRAPH = {
+    "nodes": [{"name": "Staffing", "can_be_measured": True,
+               "datasets": [{"dataset": "clean-orders-1", "columns": ["staff"],
+                             "unit_key": None}],
+               "exposures": ["staff"], "recorded_before_exposure": [], "notes": "mine"},
+              {"name": "Delivery", "can_be_measured": True, "datasets": [], "exposures": [],
+               "recorded_before_exposure": [], "notes": ""}],
+    "edges": [{"cause": "Staffing", "effect": "Delivery"}],
+    "notes": FOUND_PROPOSAL_NOTES,
+}
+PAGE_FOUND_VERSION = "3"
+PAGE_FOUND_MESSAGE = ("Drew the graph the search found, with its notes as the search wrote "
+                      "them. Attach the data of Delivery in the side panel: the graph drawn "
+                      "here had no such Node.")
+
+
+def test_the_page_knows_the_search_s_proposal_and_how_a_searched_graph_s_notes_open() -> None:
+    data = page_data()["graph"]
+    assert data["search_step"] == steps_effects.graph_search.__name__
+    assert data["searched_notes"] == steps_effects.SEARCHED_GRAPH_NOTES
+    assert "function drawFoundGraph(proposal)" in page_script()
+    assert "proposal.step === GRAPH.search_step" in page_script()
+
+
+def test_the_found_graph_drawn_to_save_keeps_its_notes_so_effects_knows_it_was_searched(
+        ) -> None:
+    assert PAGE_FOUND_GRAPH["notes"] == FOUND_PROPOSAL_NOTES
+    assert PAGE_FOUND_GRAPH["notes"].startswith(steps_effects.SEARCHED_GRAPH_NOTES)
+    assert PAGE_FOUND_GRAPH["nodes"][0]["datasets"][0]["dataset"] == "clean-orders-1"
+    assert PAGE_FOUND_VERSION == "3"
+    assert "Delivery" in PAGE_FOUND_MESSAGE

@@ -32,7 +32,7 @@ import pytest
 import eda_helper as eh
 import report_checks
 import test_steps_periods as periods_study
-from eda_helper import period_search, period_tests, report_periods, workflows
+from eda_helper import leads, period_search, period_tests, report_periods, workflows
 from eda_helper.run import Run
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
@@ -261,7 +261,7 @@ def test_the_grid_shows_each_group_s_size_and_its_lead(planted: Written) -> None
         assert f"{count:,}" in shown
     assert "Partial Lead for qualitative research" in shown
     assert "site = south" in shown
-    assert "share of its gap the Predictors close" in shown
+    assert leads.GAP_CLOSED_WORDS in shown
 
 
 def test_with_three_years_no_lead_is_raised_and_the_report_says_why(
