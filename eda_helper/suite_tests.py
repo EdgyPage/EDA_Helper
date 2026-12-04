@@ -1,5 +1,1550 @@
 """The tests table: the test grid by Target type and Predictor type, one row per test with
-its function, the column types it applies to and its tier (ADR 0001).
+its function, the pairs it runs on, when it runs, its role and its tier (ADR 0001).
 
-Written by build ticket 26 (the test grid); until then a stub.
+explore's step runs `grid_of` over every Target and each of its Predictors. `pair_of` reads one
+Target and one Predictor on the rows both have and names the pair's shape from their two types,
+as research v1-06's grid does (`GRID`): a measure in two groups or more, two measures, shares of
+yes in groups, a table of two category columns, or an ordered Target. Each row of `TESTS` lists
+the shapes it runs on and when (always, where the rows pair up by Unit, where a group has
+values beyond its box plot's outer fences, where every expected count is 5 or more, or where one
+is under it), and `outcomes_of` runs every row that fits. Every test function has one shape: it
+takes the `Pair` and a seed and returns an `Outcome`.
+
+What every pair gets (v1-17 Accept B and Q81; gaps G7 and G8; v1-13 Q49 and Q51):
+
+- Welch's t-test and Welch's ANOVA always, never chosen by a check on the spreads, with
+  Games-Howell's follow-up of every pair of levels after Welch's ANOVA;
+- the rank test (Mann-Whitney, Wilcoxon's signed-rank, Kruskal-Wallis, Spearman, and Mood's
+  median where a group has extreme outliers) always beside it, as a check that the result
+  doesn't rest on how the values are spread, counted once with it; where the two disagree at
+  the 5% level the claim says so. A rank test of groups is read as a difference in
+  distribution, never as one in medians alone;
+- the paired t-test and Wilcoxon's signed-rank test in place of Welch's and Mann-Whitney's
+  where every Unit has one row in each of two levels; the chi-square test or the two-proportion
+  z-test for shares and tables, and Fisher's exact test in place of either where an expected
+  count is under 5; Levene's, Brown-Forsythe's and F for the spreads; Pearson's and Spearman's
+  correlations for two measures;
+- each outcome: its statistic, degrees of freedom, exact p-value and rows; its effect in the
+  Target's units, then standardized, each with its 95% interval (`effect_sizes`,
+  `associations`); each assumption it checked and whether it held; where one failed, which
+  test to read instead. A claim whose every test failed an assumption is greyed with the
+  reason, never dropped;
+- per Target, its Predictors ranked by the size of their effect in the Target's units, with
+  Benjamini-Hochberg across them (`grid_of`).
+
+The tests the Run file names against a standard value (one proportion, one standard deviation)
+are `STANDARD_TESTS`, and the two-way ANOVA is `two_way_anova`. SciPy at the Toolbox's oldest
+supported version (1.14) has neither Welch's ANOVA (statsmodels' is used), nor Games-Howell,
+nor Fisher's exact test beyond 2 by 2: the last two are written here, each held to values worked
+by hand. Each row's Statistics guide entry names its sources.
 """
+
+from __future__ import annotations
+
+import dataclasses
+import itertools
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+from scipy import special, stats
+from statsmodels.stats.oneway import anova_oneway
+from statsmodels.stats.proportion import confint_proportions_2indep, proportions_ztest
+
+from . import associations
+from .associations import Association, kind_of
+from .cache import exact_quantiles, file_names_of
+# Cochran's rule and a group's skew are effect_sizes' own (ticket 11), private to its file:
+# used here rather than written twice (ticket 26's Comments ask for a public name).
+from .effect_sizes import (SMALL_OR_SKEWED, Effect, _is_small_or_skewed, _skew_of,
+                           epsilon_squared, hedges_g, mean_difference, median_difference,
+                           moods_median_cramers_v, odds_ratio, omega_squared,
+                           percentile_contrast, rank_biserial, risk_difference)
+from .intervals import RESAMPLES, benjamini_hochberg_adjusted, bootstrap_interval
+from .records import ArtifactData, Claim, LedgerEntry, StepResult
+from .refusals import refuse
+
+# Where a test and the rank test beside it part (gap G8): one p-value under this and the other
+# not. It decides nothing else.
+DISAGREEMENT_LEVEL = 0.05
+# The fewest expected counts a chi-square p-value wants in each cell (SciPy's chi2_contingency).
+FEWEST_EXPECTED = 5
+# The fewest rows a group wants for Kruskal-Wallis's chi-square p-value (NIST 7.4.1: more
+# than 4).
+FEWEST_RANKED_ROWS = 5
+# A value further than this many times the spread of its group's middle half past the group's
+# quartiles is beyond its box plot's outer fences, an extreme outlier (NIST 1.3.3.7), which
+# runs Mood's median test. The inner fences, at 1.5, would run it on almost any large group.
+OUTER_FENCE = 3.0
+# How many tables Fisher's exact test beyond 2 by 2 draws for its p-value.
+FISHER_TABLES = 10_000
+# The fewest rows a level of a grouping column needs to be a group; a level with fewer is left
+# out of the pair, and the pair's note says so.
+FEWEST_ROWS_A_LEVEL = 2
+FEWEST_LEVELS = 2
+
+# The shapes a Target and a Predictor make together.
+TWO_MEASURES = "two measures"
+MEASURE_IN_TWO_GROUPS = "a measure in two groups"
+MEASURE_IN_GROUPS = "a measure in three or more groups"
+SHARES_IN_TWO_GROUPS = "a yes/no Target's shares in two groups"
+SHARES_IN_GROUPS = "a yes/no Target's shares in three or more groups"
+TABLE = "a table of two category columns"
+ORDERED_IN_TWO_GROUPS = "an ordered Target in two groups"
+ORDERED_IN_GROUPS = "an ordered Target in three or more groups"
+ORDERED_PAIR = "an ordered Target against a measure or an ordered column"
+UNTESTABLE = "not testable"
+
+# Research v1-06's grid: what each Target type (first) and Predictor type (second) make, with
+# two levels in the grouping column and with three or more. Against a yes/no or category
+# Target, a measure is compared across the Target's levels; an ordered Predictor of a number
+# or a yes/no or category Target is read as its levels.
+GRID = {
+    ("number", "number"): (TWO_MEASURES, TWO_MEASURES),
+    ("number", "yes/no"): (MEASURE_IN_TWO_GROUPS, MEASURE_IN_GROUPS),
+    ("number", "category"): (MEASURE_IN_TWO_GROUPS, MEASURE_IN_GROUPS),
+    ("number", "ordinal"): (MEASURE_IN_TWO_GROUPS, MEASURE_IN_GROUPS),
+    ("yes/no", "number"): (MEASURE_IN_TWO_GROUPS, MEASURE_IN_GROUPS),
+    ("yes/no", "yes/no"): (SHARES_IN_TWO_GROUPS, SHARES_IN_GROUPS),
+    ("yes/no", "category"): (SHARES_IN_TWO_GROUPS, SHARES_IN_GROUPS),
+    ("yes/no", "ordinal"): (SHARES_IN_TWO_GROUPS, SHARES_IN_GROUPS),
+    ("category", "number"): (MEASURE_IN_TWO_GROUPS, MEASURE_IN_GROUPS),
+    ("category", "yes/no"): (TABLE, TABLE),
+    ("category", "category"): (TABLE, TABLE),
+    ("category", "ordinal"): (TABLE, TABLE),
+    ("ordinal", "number"): (ORDERED_PAIR, ORDERED_PAIR),
+    ("ordinal", "ordinal"): (ORDERED_PAIR, ORDERED_PAIR),
+    ("ordinal", "yes/no"): (ORDERED_IN_TWO_GROUPS, ORDERED_IN_GROUPS),
+    ("ordinal", "category"): (ORDERED_IN_TWO_GROUPS, ORDERED_IN_GROUPS),
+}
+
+# When a row runs, beyond its shapes.
+ALWAYS = "always"
+PAIRED = "the rows pair up by Unit"
+UNPAIRED = "the rows don't pair up by Unit"
+OUTLIERS = "a group has values beyond its box plot's outer fences"
+COUNTS_ENOUGH = "every expected count is 5 or more"
+COUNTS_FEW = "an expected count is under 5"
+# A row's role: the test a claim rests on; the rank test beside it, counted once with it; a
+# check of the spreads; a follow-up of every pair of levels. Only the first two make a claim.
+PRIMARY = "primary"
+RANK = "rank"
+CHECK = "check"
+FOLLOW_UP = "follow-up"
+
+# `effect_sizes.percentile_contrast`'s measure.
+PERCENTILE_CHANGE = "change from the Predictor's 25th to its 75th percentile"
+# Each effect size's Statistics guide entry, by the measure its `Effect` names.
+EFFECT_GUIDE_ENTRIES = {
+    "difference in means": "mean-difference",
+    "Hedges' g": "hedges-g",
+    "difference in medians": "median-difference",
+    "rank-biserial correlation": "rank-biserial",
+    "omega squared": "omega-squared",
+    "epsilon squared (Kruskal-Wallis)": "epsilon-squared",
+    "Cramer's V (Mood's median)": "cramers-v-moods-median",
+    "difference in shares of yes": "risk-difference",
+    "odds ratio": "odds-ratio",
+    PERCENTILE_CHANGE: "percentile-contrast",
+    "Pearson r": "pearson-r",
+    "Spearman rho": "spearman-rho",
+    "Cramér's V, bias-corrected": "cramers-v",
+}
+
+# How a rank test is read (v1-17 Accept B).
+DISTRIBUTION_NOTE = ("Read as a difference in distribution between the groups: {test} asks "
+                     "whether a value from one group tends to be larger than one from "
+                     "another, which a difference in spread or shape can show as well as a "
+                     "shift.")
+COCHRAN_RULE = ("each group's mean close to normal (Cochran's rule: at least 30 rows, and more "
+                "rows than 25 times its squared skew)")
+# The columns of a Target's ranking table, one row per Predictor.
+RANKING_COLUMNS = ["rank", "predictor", "test", "measure", "estimate", "low", "high",
+                   "standardized measure", "standardized", "standardized low",
+                   "standardized high", "p-value", "adjusted p-value", "n", "rank test",
+                   "rank test p-value", "tests agree", "ranked by", "greyed reason"]
+
+
+@dataclass(kw_only=True)
+class Pair:
+    """One Target and one Predictor on the rows both have, read once for every test of the
+    pair.
+
+    `target` and `predictor` are the two columns on those rows, and `target_values` and
+    `predictor_values` the same as numbers, a category's as its codes. `shape` is what the two
+    types make (`GRID`), or `UNTESTABLE`, with `untestable` saying why. In a shape of groups,
+    `groups` hold the measured column's values in each level of the other, in the levels'
+    order, named by `levels`; `measured_is_target` says whether the measured column is the
+    Target (a measure against a yes/no or category Target is measured across its levels).
+    `units` is the Unit key on the same rows, where one is named. `paired` holds the measure in
+    each of two levels, Unit by Unit in one order, where every Unit has one row in each;
+    otherwise it is empty. `notes` say what was left out and how the rows sit by Unit."""
+
+    target: pd.Series
+    predictor: pd.Series
+    target_kind: str
+    predictor_kind: str
+    shape: str
+    target_values: np.ndarray
+    predictor_values: np.ndarray
+    measured_is_target: bool = True
+    groups: list[np.ndarray] = field(default_factory=list)
+    levels: list[str] = field(default_factory=list)
+    units: pd.Series | None = None
+    paired: list[np.ndarray] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    untestable: str | None = None
+
+
+@dataclass(kw_only=True)
+class Assumption:
+    """One assumption a test leans on, in plain words, whether it held on these rows, and the
+    evidence, such as "the smallest group, south, has 8 rows"."""
+
+    name: str
+    held: bool
+    evidence: str
+
+
+@dataclass(kw_only=True)
+class Outcome:
+    """One test's outcome on one Target and one Predictor (v1-13 Q49).
+
+    `test` names its row; `statistic` is the test's own (its row says which), `df` its degrees
+    of freedom (empty where it has none), `p_value` exact and `n` the rows tested. `compared`
+    says which level less which, where an effect is a difference. `in_units` is the effect in
+    the Target's units, given first, and `standardized` the effect free of units, second; either
+    is None where the pair has none. `assumptions` are those checked; `note` says what a reader
+    must know, such as which test to read instead. `follow_ups` is Games-Howell's table of
+    every pair of levels."""
+
+    test: str
+    target: str
+    predictor: str
+    statistic: float
+    df: tuple[float, ...]
+    p_value: float
+    n: int
+    compared: str = ""
+    in_units: Effect | None = None
+    standardized: Effect | None = None
+    assumptions: list[Assumption] = field(default_factory=list)
+    note: str = ""
+    follow_ups: pd.DataFrame | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class TestRow:
+    """One row of the tests table: the test's `name` and `title`, its `function`, the pair
+    `shapes` it runs on, when it runs there (`runs_when`), its `role` (the test a claim rests
+    on, the rank test beside it, a check of the spreads, or a follow-up), the name of its
+    `statistic`, its `tier` (every grid row is "always": run on every pair it fits) and the file
+    name of its Statistics guide entry, in docs/guide/, without its extension."""
+
+    name: str
+    title: str
+    function: Callable[[Pair, int], Outcome]
+    shapes: tuple[str, ...]
+    runs_when: str
+    role: str
+    statistic: str
+    tier: str
+    guide_entry: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class StandardRow:
+    """One row of the table of tests against a standard value the Run file names: the test's
+    `name` and `title`, its `function` (a column and the standard), the column types it takes,
+    the name of its `statistic`, its `tier` ("named": run only when the Run file names it) and
+    its Statistics guide entry."""
+
+    name: str
+    title: str
+    function: Callable[[pd.Series, float], Outcome]
+    column_kinds: tuple[str, ...]
+    statistic: str
+    tier: str
+    guide_entry: str
+
+
+# --- Reading a pair -----------------------------------------------------------------------
+
+
+def pair_of(columns: dict[str, pd.Series], target: str, predictor: str,
+            unit_key: str | None = None) -> Pair:
+    """The Target `target` and the Predictor `predictor` of `columns`, as `open_clean_dataset`
+    gives them, on the rows both have (and the Unit key, where `unit_key` names it), with
+    their shape and, in a shape of groups, the groups. A level with fewer than 2 rows is left
+    out, and the pair's notes say so. A date is refused, as `associations.kind_of` does."""
+    kinds = (kind_of(columns[target]), kind_of(columns[predictor]))
+    present = columns[target].notna().to_numpy() & columns[predictor].notna().to_numpy()
+    if unit_key is not None:
+        present &= columns[unit_key].notna().to_numpy()
+    pair = Pair(target=_rows_of(columns[target], present),
+                predictor=_rows_of(columns[predictor], present), target_kind=kinds[0],
+                predictor_kind=kinds[1], shape=GRID[kinds][0], target_values=np.empty(0),
+                predictor_values=np.empty(0))
+    if unit_key is not None:
+        pair.units = _rows_of(columns[unit_key], present)
+    if GRID[kinds][0] in (TWO_MEASURES, ORDERED_PAIR, TABLE):
+        _set_values(pair)
+        pair.untestable = _why_untestable(pair)
+    else:
+        _set_groups(pair, GRID[kinds])
+    if pair.units is not None and pair.untestable is None:
+        _set_units(pair)
+    if pair.untestable is not None:
+        pair.shape = UNTESTABLE
+    return pair
+
+
+def _rows_of(column: pd.Series, present: np.ndarray) -> pd.Series:
+    """`column` on the `present` rows, numbered from 0, with no unused level."""
+    rows = column[present].reset_index(drop=True)
+    if isinstance(rows.dtype, pd.CategoricalDtype):
+        return rows.cat.remove_unused_categories()
+    return rows
+
+
+def _numbers_of(column: pd.Series) -> np.ndarray:
+    """A column as numbers: a measure's values, a category's codes."""
+    if isinstance(column.dtype, pd.CategoricalDtype):
+        return column.cat.codes.to_numpy().astype(np.float64)
+    return column.to_numpy(dtype=np.float64)
+
+
+def _level_names(column: pd.Series) -> list[str]:
+    """A category's levels as a Report names them: "no" and "yes" for a yes/no column."""
+    if kind_of(column) == "yes/no":
+        return ["no", "yes"]
+    return [str(level) for level in column.cat.categories]
+
+
+def _set_values(pair: Pair) -> None:
+    """Set the pair's two columns as numbers."""
+    pair.target_values = _numbers_of(pair.target)
+    pair.predictor_values = _numbers_of(pair.predictor)
+
+
+def _set_groups(pair: Pair, shapes: tuple[str, str]) -> None:
+    """Set the pair's groups: the measured column's values in each level of the other with
+    at least 2 rows, the other levels' rows left out of the pair. The Target is measured unless
+    it is a yes/no or category Target against a measure."""
+    pair.measured_is_target = pair.predictor_kind != "number"
+    grouping = pair.target
+    if pair.measured_is_target:
+        grouping = pair.predictor
+    counts = grouping.value_counts(sort=False)
+    left_out = [str(level) for level, count in counts.items() if count < FEWEST_ROWS_A_LEVEL]
+    if left_out:
+        kept = grouping.isin(counts[counts >= FEWEST_ROWS_A_LEVEL].index).to_numpy()
+        pair.target = _rows_of(pair.target, kept)
+        pair.predictor = _rows_of(pair.predictor, kept)
+        if pair.units is not None:
+            pair.units = _rows_of(pair.units, kept)
+        grouping = _rows_of(grouping, kept)
+        pair.notes.append(f"Left out: {', '.join(left_out)} of {grouping.name}, with fewer "
+                          f"than {FEWEST_ROWS_A_LEVEL} rows each.")
+    _set_values(pair)
+    measured, codes = pair.target_values, pair.predictor_values
+    if not pair.measured_is_target:
+        measured, codes = pair.predictor_values, pair.target_values
+    pair.levels = _level_names(grouping)
+    pair.groups = [measured[codes == code] for code in range(len(pair.levels))]
+    pair.shape = shapes[0]
+    if len(pair.groups) > FEWEST_LEVELS:
+        pair.shape = shapes[1]
+    pair.untestable = _why_untestable(pair)
+
+
+def _why_untestable(pair: Pair) -> str | None:
+    """Why no test can run on the pair, or None when one can."""
+    if pair.shape in (TWO_MEASURES, ORDERED_PAIR):
+        return _why_two_columns_untestable(pair)
+    if pair.shape in (TABLE, SHARES_IN_TWO_GROUPS, SHARES_IN_GROUPS):
+        if min(_table_of(pair).shape) < FEWEST_LEVELS:
+            return (f"{pair.target.name} or {pair.predictor.name} holds only one level in the "
+                    "rows both have, so neither can be tested against the other.")
+        return None
+    return _why_groups_untestable(pair)
+
+
+def _why_two_columns_untestable(pair: Pair) -> str | None:
+    """Why two measures, or an ordered column and another, can't be tested, or None."""
+    if len(pair.target_values) < associations.FEWEST_ROWS:
+        return (f"Only {len(pair.target_values)} rows have both {pair.target.name} and "
+                f"{pair.predictor.name}, too few to test.")
+    if np.ptp(pair.target_values) == 0 or np.ptp(pair.predictor_values) == 0:
+        return (f"{pair.target.name} or {pair.predictor.name} holds only one value in the "
+                "rows both have, so neither can be tested against the other.")
+    return None
+
+
+def _why_groups_untestable(pair: Pair) -> str | None:
+    """Why a measure in groups can't be tested, or None."""
+    if len(pair.groups) < FEWEST_LEVELS:
+        return (f"{_grouping_of(pair)} has fewer than two levels with {FEWEST_ROWS_A_LEVEL} "
+                "rows or more.")
+    if all(np.ptp(group) == 0 for group in pair.groups):
+        return "Each group holds one value repeated, so there is no spread to test against."
+    return None
+
+
+def _set_units(pair: Pair) -> None:
+    """Pair the rows by Unit where every Unit has one row in each of two levels, or note how
+    many rows a Unit has where Units repeat, which tests of independent rows don't allow. A
+    pair whose every Unit has the same value in both levels can't be tested."""
+    if pair.shape == MEASURE_IN_TWO_GROUPS and pair.measured_is_target:
+        frame = pd.DataFrame({"unit": _numbers_of(pair.units),
+                              "level": pair.predictor_values, "value": pair.target_values})
+        rows_a_unit = frame.groupby(["unit", "level"]).size()
+        if (rows_a_unit == 1).all() and len(rows_a_unit) == 2 * frame["unit"].nunique():
+            wide = frame.pivot(index="unit", columns="level", values="value")
+            pair.paired = [wide[0.0].to_numpy(), wide[1.0].to_numpy()]
+            pair.notes.append(f"Paired: each of {len(wide):,} Units has one row in each "
+                              "level.")
+            if np.ptp(pair.paired[1] - pair.paired[0]) == 0:
+                pair.untestable = ("Every Unit's value moves by the same amount between the "
+                                   "two levels, so there is no spread to test against.")
+            return
+    most = int(pair.units.value_counts().max())
+    if most > 1:
+        pair.notes.append(f"Units appear more than once (up to {most:,} rows each), so rows "
+                          "of one Unit may move together, and these p-values may be too small "
+                          "and the intervals too narrow.")
+
+
+def _table_of(pair: Pair) -> np.ndarray:
+    """The counts of the pair's Target levels (down) by its Predictor levels (across), with
+    no empty row or column."""
+    table = pd.crosstab(pair.target.cat.codes, pair.predictor.cat.codes).to_numpy()
+    return table[table.sum(axis=1) > 0][:, table.sum(axis=0) > 0]
+
+
+def outcomes_of(pair: Pair, seed: int) -> list[Outcome]:
+    """Every test of `TESTS` that runs on `pair`, in the table's order: each row whose shapes
+    hold the pair's and whose condition holds, seeded with `seed` for the bootstrap intervals.
+    An empty list for a pair that can't be tested."""
+    return [row.function(pair, seed) for row in TESTS
+            if pair.shape in row.shapes and CONDITIONS[row.runs_when](pair)]
+
+
+# --- When a row runs -----------------------------------------------------------------------
+
+
+def _always(pair: Pair) -> bool:
+    """Every pair of a row's shapes."""
+    return True
+
+
+def _is_paired(pair: Pair) -> bool:
+    """Whether every Unit has one row in each of the two levels."""
+    return len(pair.paired) > 0
+
+
+def _is_unpaired(pair: Pair) -> bool:
+    """Whether the rows don't pair up by Unit."""
+    return len(pair.paired) == 0
+
+
+def _is_unpaired_with_outliers(pair: Pair) -> bool:
+    """Whether the rows don't pair up and some group has a value beyond its box plot's outer
+    fences, while some value lies above the median of all the rows and some not (so Mood's
+    median test has a table to read)."""
+    values = np.concatenate(pair.groups)
+    grand_median = float(np.median(values))
+    if _is_paired(pair) or values.max() <= grand_median:
+        return False
+    for group in pair.groups:
+        low, high = exact_quantiles(group, [0.25, 0.75])
+        reach = OUTER_FENCE * (high - low)
+        if group.min() < low - reach or group.max() > high + reach:
+            return True
+    return False
+
+
+def _has_enough_counts(pair: Pair) -> bool:
+    """Whether every expected count of the pair's table is 5 or more."""
+    return _smallest_expected(_table_of(pair)) >= FEWEST_EXPECTED
+
+
+def _has_few_counts(pair: Pair) -> bool:
+    """Whether an expected count of the pair's table is under 5."""
+    return not _has_enough_counts(pair)
+
+
+def _smallest_expected(table: np.ndarray) -> float:
+    """The smallest count a table's cells would hold if its rows and columns were unrelated."""
+    return float(stats.contingency.expected_freq(table).min())
+
+
+# --- A measure in groups --------------------------------------------------------------------
+
+
+def welch_t(pair: Pair, seed: int) -> Outcome:
+    """Welch's t-test of the second group's mean less the first's, with the difference in
+    means then Hedges' g; against a yes/no Target, the change in its share of yes from the
+    Predictor's 25th to its 75th percentile in place of the difference in means."""
+    first, second = pair.groups
+    result = stats.ttest_ind(second, first, equal_var=False)
+    in_units = None
+    if pair.measured_is_target:
+        in_units = mean_difference(second, first, seed)
+    elif pair.target_kind == "yes/no":
+        in_units = _change_across_percentiles(pair.predictor_values, pair.target_values)
+    assumption = _means_assumption(pair)
+    note = _spreads_note(pair.groups, "Welch's t-test")
+    if not assumption.held:
+        note += " A group is too small or skewed, so read Mann-Whitney's test, run beside it."
+    return _outcome_of(pair, "welch_t", float(result.statistic), (float(result.df),),
+                       float(result.pvalue), in_units=in_units,
+                       standardized=hedges_g(second, first, seed), assumptions=[assumption],
+                       note=note)
+
+
+def mann_whitney(pair: Pair, seed: int) -> Outcome:
+    """Mann-Whitney's test of the second group against the first, with the difference in
+    medians (for a measured Target) then the rank-biserial correlation."""
+    first, second = pair.groups
+    result = stats.mannwhitneyu(second, first)
+    in_units = None
+    if pair.measured_is_target and pair.target_kind == "number":
+        in_units = median_difference(second, first, seed)
+    return _outcome_of(pair, "mann_whitney", float(result.statistic), (),
+                       float(result.pvalue), in_units=in_units,
+                       standardized=rank_biserial(second, first),
+                       note=DISTRIBUTION_NOTE.format(test="Mann-Whitney's test"))
+
+
+def paired_t(pair: Pair, seed: int) -> Outcome:
+    """The paired t-test of the second level's value less the first's, Unit by Unit, with the
+    mean of those differences and its interval (the bootstrap's where the differences are too
+    few or skewed for their mean to be close to normal). A standardized effect isn't given."""
+    first, second = pair.paired
+    differences = second - first
+    result = stats.ttest_rel(second, first)
+    held = not _is_small_or_skewed([differences])
+    if held:
+        interval = result.confidence_interval(0.95)
+        bounds, method = (float(interval.low), float(interval.high)), "paired t interval"
+    else:
+        bounds = bootstrap_interval([differences], _mean_of, seed)
+        method = (f"percentile bootstrap, {RESAMPLES:,} resamples, seed {seed}, "
+                  f"{SMALL_OR_SKEWED}")
+    in_units = Effect(measure="mean of the paired differences",
+                      estimate=float(differences.mean()), interval=bounds,
+                      interval_method=method, standardized=False, n=2 * len(differences))
+    assumption = Assumption(
+        name="the paired differences' mean close to normal (Cochran's rule)", held=held,
+        evidence=f"{len(differences):,} pairs, skew {_skew_of(differences):.2f}")
+    note = ""
+    if not held:
+        note = "The differences are too few or skewed, so read Wilcoxon's signed-rank test."
+    return _outcome_of(pair, "paired_t", float(result.statistic), (float(result.df),),
+                       float(result.pvalue), in_units=in_units, assumptions=[assumption],
+                       note=note)
+
+
+def wilcoxon(pair: Pair, seed: int) -> Outcome:
+    """Wilcoxon's signed-rank test of the paired differences, second level less first, with
+    their median and its bootstrap interval. A standardized effect isn't given."""
+    first, second = pair.paired
+    differences = second - first
+    result = stats.wilcoxon(second, first)
+    in_units = Effect(measure="median of the paired differences",
+                      estimate=float(np.median(differences)),
+                      interval=bootstrap_interval([differences], _median_of, seed),
+                      interval_method=(f"percentile bootstrap, {RESAMPLES:,} resamples, seed "
+                                       f"{seed}, since no analytic interval exists"),
+                      standardized=False, n=2 * len(differences))
+    note = ("Read as a difference in distribution: Wilcoxon's signed-rank test asks whether "
+            "the paired differences tend to fall more on one side of zero than the other.")
+    return _outcome_of(pair, "wilcoxon", float(result.statistic), (), float(result.pvalue),
+                       in_units=in_units, note=note)
+
+
+def welch_anova(pair: Pair, seed: int) -> Outcome:
+    """Welch's ANOVA of the groups' means (statsmodels' `anova_oneway`), with the largest gap
+    between two levels' means and its Games-Howell interval, then omega squared."""
+    values = np.concatenate(pair.groups)
+    labels = np.repeat(np.arange(len(pair.groups)), [len(group) for group in pair.groups])
+    result = anova_oneway(values, labels, use_var="unequal")
+    in_units = None
+    if pair.measured_is_target and pair.target_kind == "number":
+        in_units = _largest_gap_of(games_howell_table(pair.groups, pair.levels),
+                                   len(pair.target))
+    assumption = _means_assumption(pair)
+    note = _spreads_note(pair.groups, "Welch's ANOVA")
+    if not assumption.held:
+        note += (" A group is too small or skewed, so read Kruskal-Wallis's test, run beside "
+                 "it.")
+    return _outcome_of(pair, "welch_anova", float(result.statistic),
+                       tuple(float(df) for df in result.df), float(result.pvalue),
+                       in_units=in_units, standardized=omega_squared(pair.groups, seed),
+                       assumptions=[assumption], note=note)
+
+
+def games_howell(pair: Pair, seed: int) -> Outcome:
+    """Games and Howell's follow-up of Welch's ANOVA: every pair of levels' difference in
+    means, with its p-value and its interval, each allowing for every pair compared, in
+    `follow_ups`. The outcome's own statistic and p-value are those of the pair with the
+    largest gap."""
+    table = games_howell_table(pair.groups, pair.levels)
+    largest = table.loc[table["difference"].abs().idxmax()]
+    in_units = None
+    if pair.measured_is_target and pair.target_kind == "number":
+        in_units = _largest_gap_of(table, len(pair.target))
+    note = ("Each pair's p-value and interval allow for every pair of levels compared, and "
+            "for their spreads differing.")
+    return _outcome_of(pair, "games_howell", float(largest["t"]), (float(largest["df"]),),
+                       float(largest["p_value"]),
+                       compared=f"{largest['second']} less {largest['first']}",
+                       in_units=in_units, note=note, follow_ups=table)
+
+
+def games_howell_table(groups: list[np.ndarray], levels: list[str]) -> pd.DataFrame:
+    """Games and Howell's (1976) test of every pair of groups: the second's mean less the
+    first's, Welch's standard error and degrees of freedom, and the p-value and 95% interval
+    from the studentized range over all the groups, so each allows for every pair."""
+    rows = []
+    for (first, first_level), (second, second_level) in itertools.combinations(
+            zip(groups, levels, strict=True), 2):
+        first_share = first.var(ddof=1) / len(first)
+        second_share = second.var(ddof=1) / len(second)
+        error = math.sqrt(first_share + second_share)
+        df = (first_share + second_share) ** 2 / (first_share ** 2 / (len(first) - 1)
+                                                  + second_share ** 2 / (len(second) - 1))
+        difference = float(second.mean() - first.mean())
+        p_value = stats.studentized_range.sf(abs(difference) / error * math.sqrt(2),
+                                             len(groups), df)
+        margin = stats.studentized_range.ppf(0.95, len(groups), df) / math.sqrt(2) * error
+        rows.append([first_level, second_level, difference, difference - margin,
+                     difference + margin, difference / error, df, float(p_value)])
+    return pd.DataFrame(rows, columns=["first", "second", "difference", "low", "high", "t",
+                                       "df", "p_value"])
+
+
+def kruskal_wallis(pair: Pair, seed: int) -> Outcome:
+    """Kruskal and Wallis's test of the groups, with epsilon squared."""
+    result = stats.kruskal(*pair.groups)
+    sizes = [len(group) for group in pair.groups]
+    smallest = int(np.argmin(sizes))
+    assumption = Assumption(
+        name=(f"each group has at least {FEWEST_RANKED_ROWS} rows, for the test's chi-square "
+              "p-value"),
+        held=min(sizes) >= FEWEST_RANKED_ROWS,
+        evidence=f"the smallest group, {pair.levels[smallest]}, has {min(sizes):,} rows")
+    note = DISTRIBUTION_NOTE.format(test="Kruskal-Wallis's test")
+    if not assumption.held:
+        note += " A group is too small for its p-value to be more than rough."
+    return _outcome_of(pair, "kruskal_wallis", float(result.statistic),
+                       (len(pair.groups) - 1,), float(result.pvalue),
+                       standardized=epsilon_squared(pair.groups, seed),
+                       assumptions=[assumption], note=note)
+
+
+def moods_median(pair: Pair, seed: int) -> Outcome:
+    """Mood's median test of the groups (SciPy's, its ties counted below), with Cramer's V of
+    its table; run where a group has values beyond its box plot's outer fences."""
+    result = stats.median_test(*pair.groups)
+    assumption = _counts_assumption(result.table)
+    note = ("Run because a group has values beyond its box plot's outer fences (3 times the "
+            "spread of its middle half past its quartiles). Mood's median test "
+            "asks whether the groups' shares of values above the median of all the rows "
+            "differ, so a few far values weigh no more than any other.")
+    return _outcome_of(pair, "moods_median", float(result.statistic),
+                       (len(pair.groups) - 1,), float(result.pvalue),
+                       standardized=moods_median_cramers_v(pair.groups, seed),
+                       assumptions=[assumption], note=note)
+
+
+def levene(pair: Pair, seed: int) -> Outcome:
+    """Levene's test of the groups' spreads, centred on each group's mean."""
+    result = stats.levene(*pair.groups, center="mean")
+    note = ("Levene's test, centred on each group's mean, asks whether the groups' spreads "
+            "differ; for skewed groups read Brown-Forsythe's, centred on the median.")
+    return _outcome_of(pair, "levene", float(result.statistic), _spread_df(pair.groups),
+                       float(result.pvalue), note=note)
+
+
+def brown_forsythe(pair: Pair, seed: int) -> Outcome:
+    """Brown and Forsythe's test of the groups' spreads: Levene's, centred on each group's
+    median, which holds up for skewed groups (NIST 1.3.5.10)."""
+    result = stats.levene(*pair.groups, center="median")
+    note = ("Brown-Forsythe's test asks whether the groups' spreads differ, centred on each "
+            "group's median so it holds up for skewed groups.")
+    return _outcome_of(pair, "brown_forsythe", float(result.statistic),
+                       _spread_df(pair.groups), float(result.pvalue), note=note)
+
+
+def f_two_variances(pair: Pair, seed: int) -> Outcome:
+    """The F-test of two variances, the second group's over the first's, on SciPy's F
+    distribution (NIST 1.3.5.9), with the ratio of their standard deviations and its
+    interval."""
+    first, second = pair.groups
+    first_df, second_df = len(second) - 1, len(first) - 1
+    note = ("The F-test leans on each group following a normal distribution, which no check "
+            "here shows; Brown-Forsythe's test, beside it, doesn't lean on that.")
+    if first.var(ddof=1) == 0 or second.var(ddof=1) == 0:
+        return _outcome_of(pair, "f_two_variances", math.nan, (first_df, second_df),
+                           math.nan, note="A group holds one value, so its spread is 0 and "
+                           "no ratio can be taken.")
+    ratio = float(second.var(ddof=1) / first.var(ddof=1))
+    p_value = 2 * min(stats.f.cdf(ratio, first_df, second_df),
+                      stats.f.sf(ratio, first_df, second_df))
+    standardized = Effect(
+        measure="ratio of standard deviations", estimate=math.sqrt(ratio),
+        interval=(math.sqrt(ratio / stats.f.ppf(0.975, first_df, second_df)),
+                  math.sqrt(ratio / stats.f.ppf(0.025, first_df, second_df))),
+        interval_method="F distribution interval", standardized=True,
+        n=len(first) + len(second))
+    return _outcome_of(pair, "f_two_variances", ratio, (first_df, second_df),
+                       float(min(p_value, 1.0)), standardized=standardized, note=note)
+
+
+# --- Two measures, and ordered columns ------------------------------------------------------
+
+
+def correlation(pair: Pair, seed: int) -> Outcome:
+    """Pearson's r and its test (SciPy's `pearsonr`), with the change in the Target from the
+    Predictor's 25th to its 75th percentile, then r with its Fisher's z interval."""
+    x, y = pair.predictor_values, pair.target_values
+    result = stats.pearsonr(x, y)
+    held = not _is_small_or_skewed([x, y])
+    assumption = Assumption(
+        name=("rows enough for the slope's p-value: at least 30, and neither column too "
+              "skewed for its size (Cochran's rule)"),
+        held=held, evidence=(f"{len(x):,} rows; skew {_skew_of(y):.2f} in "
+                             f"{pair.target.name}, {_skew_of(x):.2f} in {pair.predictor.name}"))
+    note = ""
+    if not held:
+        note = "The rows are too few or skewed, so read Spearman's rho, run beside it."
+    return _outcome_of(pair, "correlation", float(result.statistic), (len(x) - 2,),
+                       float(result.pvalue), in_units=_change_across_percentiles(x, y),
+                       standardized=_effect_of(associations.pearson(pair.predictor,
+                                                                    pair.target)),
+                       assumptions=[assumption], note=note)
+
+
+def spearman(pair: Pair, seed: int) -> Outcome:
+    """Spearman's rho and its test (SciPy's `spearmanr`), an ordered column read by its
+    levels' order, with rho and its Fisher's z interval."""
+    result = stats.spearmanr(pair.predictor_values, pair.target_values)
+    note = ("Spearman's rho asks whether one column tends to rise or fall as the other "
+            "rises, in a straight line or not, reading only the values' order.")
+    return _outcome_of(pair, "spearman", float(result.statistic),
+                       (len(pair.target_values) - 2,), float(result.pvalue),
+                       standardized=_effect_of(associations.spearman(pair.predictor,
+                                                                     pair.target)),
+                       note=note)
+
+
+# --- Shares and tables ----------------------------------------------------------------------
+
+
+def two_proportions(pair: Pair, seed: int) -> Outcome:
+    """The two-proportion z-test of the second group's share of yes less the first's, the
+    share pooled under no gap (NIST 7.3.3), with the difference in shares then the odds
+    ratio."""
+    first, second = pair.groups
+    z, p_value = proportions_ztest([second.sum(), first.sum()], [len(second), len(first)])
+    in_units, standardized = _share_effects(pair, seed)
+    return _outcome_of(pair, "two_proportions", float(z), (), float(p_value),
+                       in_units=in_units, standardized=standardized,
+                       assumptions=[_counts_assumption(_table_of(pair))])
+
+
+def chi_square(pair: Pair, seed: int) -> Outcome:
+    """The chi-square test of the pair's table (SciPy's, without Yates' correction), with the
+    largest gap between two levels' shares of yes for a yes/no Target, then the
+    bias-corrected Cramér's V."""
+    table = _table_of(pair)
+    result = stats.chi2_contingency(table, correction=False)
+    in_units, standardized = _share_effects(pair, seed)
+    return _outcome_of(pair, "chi_square", float(result.statistic), (int(result.dof),),
+                       float(result.pvalue), in_units=in_units, standardized=standardized,
+                       assumptions=[_counts_assumption(table)])
+
+
+def fisher_exact(pair: Pair, seed: int) -> Outcome:
+    """Fisher's exact test of the pair's table, in place of the chi-square test or the
+    two-proportion z-test where an expected count is under 5: SciPy's for 2 by 2, and beyond
+    that a p-value from `FISHER_TABLES` tables drawn with the table's own row and column
+    totals, seeded. Its statistic is the chance of the table seen."""
+    table = _table_of(pair)
+    replaced = "the chi-square test"
+    if pair.shape == SHARES_IN_TWO_GROUPS:
+        replaced = "the two-proportion z-test"
+    note = (f"An expected count is under {FEWEST_EXPECTED} (the smallest is "
+            f"{_smallest_expected(table):.2g}), so Fisher's exact test runs in place of "
+            f"{replaced}.")
+    if table.shape == (2, 2):
+        p_value = float(stats.fisher_exact(table).pvalue)
+    else:
+        p_value = _fisher_p_value_drawn(table, seed)
+        note += (f" Its p-value is from {FISHER_TABLES:,} tables drawn at random with the "
+                 f"same row and column totals, seed {seed}.")
+    in_units, standardized = _share_effects(pair, seed)
+    return _outcome_of(pair, "fisher_exact", math.exp(_log_chance_of(table)), (), p_value,
+                       in_units=in_units, standardized=standardized,
+                       assumptions=[_counts_assumption(table)], note=note)
+
+
+def _log_chance_of(table: np.ndarray) -> float:
+    """The log of the chance of `table` among all tables with its row and column totals (the
+    hypergeometric chance Fisher's exact test sums)."""
+    totals = (special.gammaln(table.sum(axis=1) + 1).sum()
+              + special.gammaln(table.sum(axis=0) + 1).sum())
+    return float(totals - special.gammaln(table.sum() + 1) - special.gammaln(table + 1).sum())
+
+
+def _fisher_p_value_drawn(table: np.ndarray, seed: int) -> float:
+    """Fisher's exact p-value of a table beyond 2 by 2, estimated: the share of
+    `FISHER_TABLES` tables, drawn at random with the table's row and column totals, that are
+    no more likely than it, counting it among them ((1 + as likely or less) / (1 + drawn)),
+    as R's `fisher.test` does when it simulates."""
+    rng = np.random.default_rng(seed)
+    row_totals = table.sum(axis=1)
+    column_totals = table.sum(axis=0)
+    # A drawn table is no more likely than the one seen when the sum of the logs of its
+    # cells' factorials is at least as large; the margins' part of the chance is the same.
+    seen = float(special.gammaln(table + 1).sum())
+    as_likely_or_less = 0
+    for _ in range(FISHER_TABLES):
+        left = column_totals.copy()
+        cells = 0.0
+        for row_total in row_totals[:-1]:
+            drawn = rng.multivariate_hypergeometric(left, row_total)
+            cells += special.gammaln(drawn + 1).sum()
+            left = left - drawn
+        cells += special.gammaln(left + 1).sum()
+        if cells >= seen - 1e-7:
+            as_likely_or_less += 1
+    return (1 + as_likely_or_less) / (1 + FISHER_TABLES)
+
+
+def _share_effects(pair: Pair, seed: int) -> tuple[Effect | None, Effect]:
+    """A shares' or table's effects: for a yes/no Target in two groups, the difference in
+    shares of yes then the odds ratio; in three or more, the largest gap between two levels'
+    shares then Cramér's V; for a category Target, Cramér's V alone."""
+    if pair.shape == SHARES_IN_TWO_GROUPS:
+        first, second = pair.groups
+        return risk_difference(second, first), odds_ratio(second, first)
+    cramers_v = _effect_of(associations.cramers_v(pair.target, pair.predictor, seed))
+    if pair.shape == SHARES_IN_GROUPS:
+        return _largest_share_gap_of(pair), cramers_v
+    return None, cramers_v
+
+
+def _largest_share_gap_of(pair: Pair) -> Effect:
+    """The largest gap between two levels' shares of yes, the highest less the lowest, with
+    Newcombe's interval widened for every pair of levels (Bonferroni), since the pair was
+    picked for its gap."""
+    shares = [float(group.mean()) for group in pair.groups]
+    highest, lowest = int(np.argmax(shares)), int(np.argmin(shares))
+    pairs = len(shares) * (len(shares) - 1) // 2
+    high, low = pair.groups[highest], pair.groups[lowest]
+    bounds = confint_proportions_2indep(high.sum(), len(high), low.sum(), len(low),
+                                        method="newcomb", alpha=0.05 / pairs)
+    return Effect(
+        measure=(f"largest gap between two levels' shares of yes ({pair.levels[highest]} less "
+                 f"{pair.levels[lowest]})"),
+        estimate=shares[highest] - shares[lowest],
+        interval=(float(bounds[0]), float(bounds[1])),
+        interval_method=(f"Newcombe's hybrid score interval, widened for the {pairs} pairs "
+                         "(Bonferroni)"),
+        standardized=False, n=len(pair.target))
+
+
+# --- Tests against a standard value, run when the Run file names one ------------------------
+
+
+def one_proportion(values: pd.Series, standard: float) -> Outcome:
+    """The exact binomial test of a yes/no column's share of yes against the `standard` share
+    (SciPy's `binomtest`), with the share less the standard and its exact interval."""
+    if kind_of(values) != "yes/no":
+        refuse(f"The one-proportion test reads a yes/no column, and {values.name} isn't one.")
+    present = values.dropna()
+    yes = int((present.cat.codes == 1).sum())
+    result = stats.binomtest(yes, len(present), standard)
+    interval = result.proportion_ci(0.95)
+    in_units = Effect(measure="share of yes less the standard",
+                      estimate=yes / len(present) - standard,
+                      interval=(float(interval.low) - standard,
+                                float(interval.high) - standard),
+                      interval_method="exact (Clopper-Pearson) interval", standardized=False,
+                      n=len(present))
+    return Outcome(test="one_proportion", target=str(values.name),
+                   predictor=f"the standard {standard:g}", statistic=float(yes), df=(),
+                   p_value=float(result.pvalue), n=len(present), in_units=in_units)
+
+
+def one_variance(values: pd.Series, standard: float) -> Outcome:
+    """The chi-square test of a measure's standard deviation against the `standard` one, on
+    SciPy's chi-square distribution (NIST 1.3.5.8), with the standard deviation less the
+    standard, then their ratio, each with its interval."""
+    if kind_of(values) != "number":
+        refuse(f"The one-variance test reads a number column, and {values.name} isn't one.")
+    present = values.dropna().to_numpy(dtype=np.float64)
+    df = len(present) - 1
+    statistic = df * present.var(ddof=1) / standard ** 2
+    p_value = 2 * min(stats.chi2.cdf(statistic, df), stats.chi2.sf(statistic, df))
+    low_ratio = math.sqrt(statistic / stats.chi2.ppf(0.975, df))
+    high_ratio = math.sqrt(statistic / stats.chi2.ppf(0.025, df))
+    deviation = float(present.std(ddof=1))
+    in_units = Effect(measure="standard deviation less the standard",
+                      estimate=deviation - standard,
+                      interval=(low_ratio * standard - standard,
+                                high_ratio * standard - standard),
+                      interval_method="chi-square interval", standardized=False,
+                      n=len(present))
+    standardized = Effect(measure="ratio of the standard deviation to the standard",
+                          estimate=deviation / standard, interval=(low_ratio, high_ratio),
+                          interval_method="chi-square interval", standardized=True,
+                          n=len(present))
+    return Outcome(test="one_variance", target=str(values.name),
+                   predictor=f"the standard {standard:g}", statistic=float(statistic),
+                   df=(df,), p_value=float(min(p_value, 1.0)), n=len(present),
+                   in_units=in_units, standardized=standardized)
+
+
+# --- The two-way ANOVA, run when the Run file names two Predictors --------------------------
+
+
+def two_way_anova(target: pd.Series, first: pd.Series, second: pd.Series, *,
+                  interaction: bool = False) -> list[Outcome]:
+    """The two-way ANOVA of a number Target by two category Predictors, with Type II sums of
+    squares, each Predictor's measured after the other's, so their order doesn't matter when
+    the levels' counts are unbalanced; the interaction is tested only when `interaction` asks.
+    One outcome per term, each with its partial eta squared and no interval for it."""
+    present = target.notna().to_numpy() & first.notna().to_numpy() & second.notna().to_numpy()
+    y = target[present].to_numpy(dtype=np.float64)
+    first_columns = _indicator_columns(first[present])
+    second_columns = _indicator_columns(second[present])
+    main_effects = [first_columns, second_columns]
+    # Each term: its name, the model with it, and the model without it (Type II: a main
+    # effect after the other, the interaction after both).
+    terms = [(str(first.name), main_effects, [second_columns]),
+             (str(second.name), main_effects, [first_columns])]
+    full = main_effects
+    if interaction:
+        full = [*main_effects, _interaction_columns(first_columns, second_columns)]
+        terms.append((f"{first.name} by {second.name}", full, main_effects))
+    residual_sum, residual_rank = _residual_sum_of(y, full)
+    residual = (residual_sum, len(y) - residual_rank)
+    return [_anova_term(target, name, y, with_term, without_term, residual)
+            for name, with_term, without_term in terms]
+
+
+def _interaction_columns(first_columns: np.ndarray, second_columns: np.ndarray) -> np.ndarray:
+    """The interaction's columns: each of the first Predictor's 0/1 columns times each of the
+    second's."""
+    products = []
+    for one in range(first_columns.shape[1]):
+        products.append(first_columns[:, [one]] * second_columns)
+    return np.hstack(products)
+
+
+def _anova_term(target: pd.Series, name: str, y: np.ndarray, with_term: list[np.ndarray],
+                without_term: list[np.ndarray], residual: tuple[float, int]) -> Outcome:
+    """One term's row of the two-way ANOVA: the sum of squares it adds to the model without
+    it, its F against the full model's residual, and its partial eta squared."""
+    residual_sum, residual_df = residual
+    with_sum, with_rank = _residual_sum_of(y, with_term)
+    without_sum, without_rank = _residual_sum_of(y, without_term)
+    term_sum, term_df = without_sum - with_sum, with_rank - without_rank
+    statistic = (term_sum / term_df) / (residual_sum / residual_df)
+    standardized = Effect(measure="partial eta squared",
+                          estimate=term_sum / (term_sum + residual_sum),
+                          interval=(math.nan, math.nan),
+                          interval_method="no interval is made for partial eta squared",
+                          standardized=True, n=len(y))
+    note = ("Type II sums of squares: each Predictor measured after the other, so their "
+            "order doesn't matter when the levels' counts are unbalanced.")
+    return Outcome(test="two_way_anova", target=str(target.name), predictor=name,
+                   statistic=float(statistic), df=(float(term_df), float(residual_df)),
+                   p_value=float(stats.f.sf(statistic, term_df, residual_df)), n=len(y),
+                   standardized=standardized, note=note)
+
+
+def _indicator_columns(column: pd.Series) -> np.ndarray:
+    """A category's levels as 0/1 columns, the first level left out as the baseline."""
+    codes = column.cat.codes.to_numpy()
+    levels = range(1, len(column.cat.categories))
+    return np.column_stack([(codes == level).astype(np.float64) for level in levels])
+
+
+def _residual_sum_of(y: np.ndarray, blocks: list[np.ndarray]) -> tuple[float, int]:
+    """The residual sum of squares of `y` on an intercept and the `blocks` of columns, by
+    least squares, and the rank of that design."""
+    design = np.hstack([np.ones((len(y), 1)), *blocks])
+    coefficients, _, rank, _ = np.linalg.lstsq(design, y, rcond=None)
+    residuals = y - design @ coefficients
+    return float(residuals @ residuals), int(rank)
+
+
+# --- Effects and assumptions the tests share --------------------------------------------------
+
+
+def _means_assumption(pair: Pair) -> Assumption:
+    """Whether each group's mean is close to normal by Cochran's rule (`effect_sizes`), with
+    the first group that fails it, or the smallest, as evidence."""
+    failing = [index for index, group in enumerate(pair.groups)
+               if _is_small_or_skewed([group])]
+    index = int(np.argmin([len(group) for group in pair.groups]))
+    if failing:
+        index = failing[0]
+    group = pair.groups[index]
+    return Assumption(name=COCHRAN_RULE, held=not failing,
+                      evidence=(f"{pair.levels[index]} has {len(group):,} rows and skew "
+                                f"{_skew_of(group):.2f}"))
+
+
+def _counts_assumption(table: np.ndarray) -> Assumption:
+    """Whether every expected count of `table` is 5 or more, with the smallest."""
+    smallest = _smallest_expected(table)
+    return Assumption(name=f"every expected count is {FEWEST_EXPECTED} or more",
+                      held=smallest >= FEWEST_EXPECTED,
+                      evidence=f"the smallest expected count is {smallest:.2g}")
+
+
+def _spreads_note(groups: list[np.ndarray], test: str) -> str:
+    """What Brown-Forsythe's test says of the groups' spreads, beside a Welch test, which
+    allows them to differ and runs either way."""
+    p_value = float(stats.levene(*groups, center="median").pvalue)
+    if p_value < DISAGREEMENT_LEVEL:
+        return (f"Brown-Forsythe's test finds the groups' spreads likely differ (p = "
+                f"{p_value:.2g}), so {test}, which allows for that, runs as it always does.")
+    return (f"{test} allows the groups' spreads to differ, and runs whether they do or not "
+            f"(Brown-Forsythe p = {p_value:.2g}).")
+
+
+def _spread_df(groups: list[np.ndarray]) -> tuple[int, int]:
+    """The degrees of freedom of a test of k groups' spreads: k - 1 and n - k."""
+    rows = sum(len(group) for group in groups)
+    return (len(groups) - 1, rows - len(groups))
+
+
+def _largest_gap_of(table: pd.DataFrame, n: int) -> Effect:
+    """The largest gap between two levels' means in Games-Howell's `table`, the higher less
+    the lower, with its interval, which allows for every pair compared; `n` is the rows of
+    all the groups."""
+    largest = table.loc[table["difference"].abs().idxmax()]
+    higher, lower = largest["second"], largest["first"]
+    estimate, interval = float(largest["difference"]), (float(largest["low"]),
+                                                        float(largest["high"]))
+    if estimate < 0:
+        higher, lower = lower, higher
+        estimate, interval = -estimate, (-interval[1], -interval[0])
+    return Effect(measure=f"largest gap between two levels' means ({higher} less {lower})",
+                  estimate=estimate, interval=interval,
+                  interval_method="Games-Howell interval, which allows for every pair",
+                  standardized=False, n=n)
+
+
+def _change_across_percentiles(x: np.ndarray, y: np.ndarray) -> Effect:
+    """How far the least-squares slope of `y` on `x` moves `y` as `x` goes from its 25th to
+    its 75th percentile (`effect_sizes.percentile_contrast`), its interval from the slope's
+    HC3 standard error, which allows the spread of `y` to change with `x`."""
+    centred = x - x.mean()
+    spread = float(centred @ centred)
+    slope = float(centred @ (y - y.mean())) / spread
+    residuals = y - y.mean() - slope * centred
+    leverage = 1 / len(x) + centred ** 2 / spread
+    error = math.sqrt(float(((centred * residuals / (1 - leverage)) ** 2).sum()) / spread ** 2)
+    margin = stats.norm.ppf(0.975) * error
+    effect = percentile_contrast(tuple(exact_quantiles(x, [0.25, 0.75])), slope,
+                                 (slope - margin, slope + margin), len(x))
+    return dataclasses.replace(effect, interval_method=(
+        "the slope's interval (HC3 standard error) times the spread from the 25th to the 75th "
+        "percentile"))
+
+
+def _effect_of(association: Association) -> Effect:
+    """An association from `associations` as a standardized effect."""
+    return Effect(measure=association.measure, estimate=association.estimate,
+                  interval=association.interval, interval_method=association.interval_method,
+                  standardized=True, n=association.n)
+
+
+def _mean_of(groups: list[np.ndarray]) -> float:
+    """The mean of the one group."""
+    return float(groups[0].mean())
+
+
+def _median_of(groups: list[np.ndarray]) -> float:
+    """The median of the one group."""
+    return float(np.median(groups[0]))
+
+
+def _grouping_of(pair: Pair) -> str:
+    """The column whose levels make the pair's groups: the Predictor's, or the Target's where
+    the Predictor is the measure compared across them."""
+    if pair.measured_is_target:
+        return str(pair.predictor.name)
+    return str(pair.target.name)
+
+
+def _outcome_of(pair: Pair, test: str, statistic: float, df: tuple[float, ...],
+                p_value: float, *, in_units: Effect | None = None,
+                standardized: Effect | None = None,
+                assumptions: list[Assumption] | None = None, note: str = "",
+                compared: str | None = None,
+                follow_ups: pd.DataFrame | None = None) -> Outcome:
+    """An `Outcome` of `test` on all of `pair`'s rows, its difference read as the second level
+    less the first where there are two levels and `compared` doesn't say otherwise."""
+    if compared is None:
+        compared = ""
+        if len(pair.levels) == FEWEST_LEVELS:
+            compared = f"{_grouping_of(pair)} {pair.levels[1]} less {pair.levels[0]}"
+    if assumptions is None:
+        assumptions = []
+    return Outcome(test=test, target=str(pair.target.name), predictor=str(pair.predictor.name),
+                   statistic=statistic, df=df, p_value=p_value, n=len(pair.target),
+                   compared=compared, in_units=in_units, standardized=standardized,
+                   assumptions=assumptions, note=note, follow_ups=follow_ups)
+
+
+# --- The grid over every Target and its Predictors --------------------------------------------
+
+
+def grid_of(columns: dict[str, pd.Series], predictors_of: dict[str, list[str]], seed: int,
+            unit_key: str | None = None) -> StepResult:
+    """Every test of every Target, the keys of `predictors_of`, against each of its
+    Predictors, as a step's result: an Artifact for each test's outcome, a Test ledger entry
+    for each test (and each pair of levels Games-Howell compares), one exploratory claim per
+    Target and Predictor, and per Target a table of its Predictors ranked by the size of their
+    effect in the Target's units, with Benjamini-Hochberg across them, each pair counted once
+    (the rank test beside a test is its check, not a second finding). A Target with no effect
+    in its units (a category or ordered Target) is ranked by its standardized effects, which
+    the table says. Seeded with `seed`; rows of one Unit are paired, or noted, by `unit_key`."""
+    names = file_names_of(list(columns))
+    result = StepResult()
+    for target, predictors in predictors_of.items():
+        pairs = [pair_of(columns, target, predictor, unit_key) for predictor in predictors]
+        tested = [(pair, outcomes_of(pair, seed)) for pair in pairs]
+        ranking = _ranking_of(tested)
+        result.artifacts.append(ArtifactData(
+            id=f"table:tests-ranked-{names[target]}", kind="table",
+            title=f"{target}'s Predictors ranked by effect size",
+            caption=(f"Each Predictor of {target}, ranked by the size of its effect, with "
+                     "Benjamini-Hochberg's adjusted p-value across them."),
+            n=int(ranking["n"].max()), data=ranking))
+        adjusted = dict(zip(ranking["predictor"], ranking["adjusted p-value"], strict=True))
+        for pair, outcomes in tested:
+            if pair.untestable is None:
+                ids = [_artifact_id(names, pair, outcome.test) for outcome in outcomes]
+            else:
+                ids = [_artifact_id(names, pair, "not-tested")]
+            result.artifacts += _artifacts_of(pair, outcomes, ids)
+            result.ledger_entries += _ledger_entries_of(pair, outcomes, ids,
+                                                        adjusted[str(pair.predictor.name)])
+            result.claims.append(_claim_of(pair, outcomes, ids))
+    return result
+
+
+def _artifact_id(names: dict[str, str], pair: Pair, test: str) -> str:
+    """The id of a test's Artifact: its Target, Predictor and test."""
+    return f"test:{names[str(pair.target.name)]}-{names[str(pair.predictor.name)]}-{test}"
+
+
+def _row_of(test: str) -> TestRow:
+    """The row of `TESTS` named `test`."""
+    return [row for row in TESTS if row.name == test][0]
+
+
+def _main_and_beside(outcomes: list[Outcome]) -> tuple[Outcome | None, list[Outcome]]:
+    """The outcome a pair's claim rests on (its primary test's, or its rank test's where
+    there is no primary) and the rank tests run beside it."""
+    claimed = [outcome for outcome in outcomes if _row_of(outcome.test).role in (PRIMARY, RANK)]
+    if not claimed:
+        return None, []
+    return claimed[0], claimed[1:]
+
+
+def _ranking_of(tested: list[tuple[Pair, list[Outcome]]]) -> pd.DataFrame:
+    """One Target's Predictors ranked by the size of their effect in the Target's units, else
+    their standardized effect, with Benjamini-Hochberg's adjusted p-value across them."""
+    rows = [_ranking_row(pair, outcomes) for pair, outcomes in tested]
+    ranking = pd.DataFrame(rows, columns=RANKING_COLUMNS[1:])
+    tested_rows = ranking["p-value"].notna()
+    ranking["adjusted p-value"] = math.nan
+    if tested_rows.any():
+        ranking.loc[tested_rows, "adjusted p-value"] = benjamini_hochberg_adjusted(
+            ranking.loc[tested_rows, "p-value"].to_list())
+    size = ranking["estimate"].abs()
+    if size.isna().all():
+        size = ranking["standardized"].abs()
+    ranking = ranking.iloc[size.sort_values(ascending=False, na_position="last").index]
+    ranking = ranking.reset_index(drop=True)
+    ranking.insert(0, "rank", range(1, len(ranking) + 1))
+    return ranking
+
+
+def _ranking_row(pair: Pair, outcomes: list[Outcome]) -> list[object]:
+    """A Predictor's row of its Target's ranking, past the rank."""
+    main, beside = _main_and_beside(outcomes)
+    if main is None:
+        return [str(pair.predictor.name), "not tested", "", math.nan, math.nan, math.nan, "",
+                math.nan, math.nan, math.nan, math.nan, math.nan, len(pair.target), "",
+                math.nan, None, "", pair.untestable]
+    in_units = _effect_parts(main.in_units)
+    standardized = _effect_parts(main.standardized)
+    ranked_by = "the Target's units"
+    if main.in_units is None:
+        ranked_by = "the standardized effect"
+    rank_test, rank_p, agree = "", math.nan, None
+    if beside:
+        rank_test, rank_p = beside[0].test, beside[0].p_value
+        agree = not _is_disagreeing(main, beside)
+    return [str(pair.predictor.name), main.test, *in_units, *standardized, main.p_value,
+            math.nan, main.n, rank_test, rank_p, agree, ranked_by,
+            _greyed_reason(main, beside)]
+
+
+def _effect_parts(effect: Effect | None) -> list[object]:
+    """An effect's measure, estimate and interval, or blanks for none."""
+    if effect is None:
+        return ["", math.nan, math.nan, math.nan]
+    return [effect.measure, effect.estimate, *effect.interval]
+
+
+def _is_disagreeing(main: Outcome, beside: list[Outcome]) -> bool:
+    """Whether a rank test beside the main test parts from it at the 5% level."""
+    below = main.p_value < DISAGREEMENT_LEVEL
+    return any((outcome.p_value < DISAGREEMENT_LEVEL) != below for outcome in beside)
+
+
+def _greyed_reason(main: Outcome, beside: list[Outcome]) -> str | None:
+    """Why a claim is shown greyed: every test it rests on failed an assumption (v1-13
+    Q51), each named with what failed; None when one test's assumptions hold."""
+    reasons = []
+    for outcome in [main, *beside]:
+        failures = [assumption for assumption in outcome.assumptions if not assumption.held]
+        if not failures:
+            return None
+        reasons += [f"{_row_of(outcome.test).title} wants {assumption.name}, and "
+                    f"{assumption.evidence}" for assumption in failures]
+    return "No test's assumptions hold: " + "; ".join(reasons) + "."
+
+
+def _artifacts_of(pair: Pair, outcomes: list[Outcome], ids: list[str]) -> list[ArtifactData]:
+    """Each test's outcome on the pair as a test result Artifact, or, for a pair that can't be
+    tested, one saying why."""
+    if pair.untestable is not None:
+        return [ArtifactData(id=ids[0], kind="test result",
+                             title=f"{pair.target.name} by {pair.predictor.name}: not tested",
+                             caption=pair.untestable, n=len(pair.target),
+                             data={"target": str(pair.target.name),
+                                   "predictor": str(pair.predictor.name),
+                                   "not tested": pair.untestable})]
+    artifacts = []
+    for outcome, artifact_id in zip(outcomes, ids, strict=True):
+        title = _row_of(outcome.test).title
+        artifacts.append(ArtifactData(
+            id=artifact_id, kind="test result",
+            title=f"{outcome.target} by {outcome.predictor}: {title}",
+            caption=_test_sentence(outcome), n=outcome.n, data=_outcome_data(pair, outcome)))
+    return artifacts
+
+
+def _outcome_data(pair: Pair, outcome: Outcome) -> dict[str, object]:
+    """An outcome as JSON values: a missing number as None."""
+    row = _row_of(outcome.test)
+    data = {"test": row.title, "target": outcome.target, "predictor": outcome.predictor,
+            "statistic": row.statistic, "value": _json_value(outcome.statistic),
+            "df": [_json_value(df) for df in outcome.df],
+            "p-value": _json_value(outcome.p_value), "n": outcome.n,
+            "compared": outcome.compared, "in units": _effect_data(outcome.in_units),
+            "standardized": _effect_data(outcome.standardized),
+            "assumptions": [{"assumption": assumption.name, "held": assumption.held,
+                             "evidence": assumption.evidence}
+                            for assumption in outcome.assumptions],
+            "note": " ".join([outcome.note, *pair.notes]).strip()}
+    if outcome.follow_ups is not None:
+        data["pairs of levels"] = [_json_row(pair_row)
+                                   for pair_row in outcome.follow_ups.to_dict(orient="records")]
+    return data
+
+
+def _json_row(row: dict[str, object]) -> dict[str, object]:
+    """A table's row as JSON values."""
+    return {key: _json_value(value) for key, value in row.items()}
+
+
+def _effect_data(effect: Effect | None) -> dict[str, object] | None:
+    """An effect as JSON values."""
+    if effect is None:
+        return None
+    return {"measure": effect.measure, "estimate": _json_value(effect.estimate),
+            "95% interval": [_json_value(bound) for bound in effect.interval],
+            "interval method": effect.interval_method, "n": effect.n}
+
+
+def _json_value(value: object) -> object:
+    """A value as JSON holds it: None for a missing or endless number, a plain float or int
+    for a NumPy one, and any other value as it is."""
+    if isinstance(value, (float, np.floating)):
+        if not math.isfinite(value):
+            return None
+        return float(value)
+    if isinstance(value, np.integer):
+        return int(value)
+    return value
+
+
+def _ledger_entries_of(pair: Pair, outcomes: list[Outcome], ids: list[str],
+                       adjusted_p_value: float) -> list[LedgerEntry]:
+    """The Test ledger's entries for one pair: one per test, Games-Howell's one per pair of
+    levels; the main test's carries Benjamini-Hochberg's adjusted p-value, its rank test none,
+    being counted once with it. A pair that can't be tested has one entry saying why."""
+    if pair.untestable is not None:
+        return [LedgerEntry(method="not tested", family="exploratory", shown=True,
+                            target=str(pair.target.name), columns=[str(pair.predictor.name)],
+                            n=len(pair.target), artifact_id=ids[0], note=pair.untestable)]
+    main, _ = _main_and_beside(outcomes)
+    entries = []
+    for outcome, artifact_id in zip(outcomes, ids, strict=True):
+        if outcome.test == "games_howell":
+            entries += _games_howell_entries(outcome, artifact_id)
+            continue
+        effect = outcome.in_units
+        if effect is None:
+            effect = outcome.standardized
+        role = _row_of(outcome.test).role
+        adjusted = None
+        if outcome is main:
+            adjusted = _json_value(adjusted_p_value)
+        entries.append(LedgerEntry(
+            method=outcome.test, family="exploratory", shown=role in (PRIMARY, RANK),
+            target=outcome.target, columns=[outcome.predictor], n=outcome.n,
+            estimate=_effect_estimate(effect), interval=_effect_interval(effect),
+            p_value=outcome.p_value, adjusted_p_value=adjusted, artifact_id=artifact_id,
+            note=_ledger_note(outcome, main)))
+    return entries
+
+
+def _ledger_note(outcome: Outcome, main: Outcome | None) -> str:
+    """What the ledger says of a test beyond its numbers: how a rank test is counted."""
+    if main is None or outcome is main or _row_of(outcome.test).role != RANK:
+        return outcome.note
+    return (f"A check beside {_row_of(main.test).title}, counted once with it in the "
+            f"Benjamini-Hochberg adjustment across the Target's Predictors. {outcome.note}")
+
+
+def _games_howell_entries(outcome: Outcome, artifact_id: str) -> list[LedgerEntry]:
+    """One Test ledger entry for each pair of levels Games-Howell compares."""
+    entries = []
+    for row in outcome.follow_ups.itertuples():
+        entries.append(LedgerEntry(
+            method="games_howell", family="exploratory", shown=False, target=outcome.target,
+            columns=[outcome.predictor], n=outcome.n, estimate=float(row.difference),
+            interval=(float(row.low), float(row.high)), p_value=float(row.p_value),
+            artifact_id=artifact_id,
+            note=(f"{row.second} less {row.first}; the p-value allows for every pair of "
+                  "levels compared.")))
+    return entries
+
+
+def _effect_estimate(effect: Effect | None) -> float | None:
+    """An effect's estimate, or None for no effect."""
+    if effect is None:
+        return None
+    return effect.estimate
+
+
+def _effect_interval(effect: Effect | None) -> tuple[float, float] | None:
+    """An effect's interval, or None for no effect."""
+    if effect is None:
+        return None
+    return effect.interval
+
+
+def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str]) -> Claim:
+    """The pair's exploratory claim: its effects and the test it rests on, the rank test
+    beside it, whether they part, and what the pair's rows hold; greyed with its reason where
+    no test's assumptions hold, or where no test could run."""
+    heading = f"{pair.target.name} by {pair.predictor.name}"
+    main, beside = _main_and_beside(outcomes)
+    if main is None:
+        return Claim(text=f"{heading}: not tested. {pair.untestable}", n=len(pair.target),
+                     primary=False, citations=ids, target=str(pair.target.name),
+                     greyed_reason=pair.untestable)
+    sentences = [f"{heading}: {_effects_sentence(main)}. {_test_sentence(main)}."]
+    sentences += [f"{_test_sentence(outcome)}, run beside it as a check." for outcome in beside]
+    for outcome in beside:
+        if _is_disagreeing(main, [outcome]):
+            sentences.append(
+                f"{_row_of(main.test).title} and {_row_of(outcome.test).title} disagree at "
+                f"the 5% level (p = {main.p_value:.2g} and p = {outcome.p_value:.2g}): they "
+                "ask different questions of the same rows, so read both.")
+    if not all(assumption.held for assumption in main.assumptions):
+        sentences.append(main.note)
+    sentences += pair.notes
+    headline = main.in_units
+    if headline is None:
+        headline = main.standardized
+    claimed = [main, *beside]
+    tested = [outcome for outcome in outcomes if outcome in claimed]
+    return Claim(
+        text=" ".join(sentences), n=main.n, primary=False,
+        citations=[artifact_id for outcome, artifact_id in zip(outcomes, ids, strict=True)
+                   if outcome in claimed],
+        target=main.target, estimate=_effect_estimate(headline),
+        interval=_effect_interval(headline), effect_in_units=_effect_estimate(main.in_units),
+        effect_standardized=_effect_estimate(main.standardized),
+        standardized_measure=_measure_of(main.standardized),
+        guide_entries=_guide_entries_of(tested),
+        assumptions=_assumptions_of(tested), greyed_reason=_greyed_reason(main, beside))
+
+
+def _effects_sentence(outcome: Outcome) -> str:
+    """An outcome's effects, in the Target's units first, as a Report writes them: the
+    comparison of levels before the first effect it applies to, and the change across the
+    Predictor's percentiles named with the Predictor."""
+    parts = []
+    compared = outcome.compared
+    for effect in (outcome.in_units, outcome.standardized):
+        if effect is None:
+            continue
+        low, high = effect.interval
+        interval = f"95% CI {_number_text(low)} to {_number_text(high)}"
+        if math.isnan(low):
+            interval = "no interval"
+        measure = effect.measure
+        if measure == PERCENTILE_CHANGE:
+            measure = f"change from {outcome.predictor}'s 25th to its 75th percentile"
+            if outcome.test == "welch_t":
+                measure = measure.replace("change", "change in the share of yes", 1)
+        elif compared:
+            measure = f"{compared}, {measure}"
+            compared = ""
+        parts.append(f"{measure} {_number_text(effect.estimate)} ({interval})")
+    return "; ".join(parts)
+
+
+def _test_sentence(outcome: Outcome) -> str:
+    """A test's statistic, degrees of freedom, exact p-value and rows."""
+    row = _row_of(outcome.test)
+    degrees = ""
+    if outcome.df:
+        degrees = f", df = {' and '.join(_number_text(df) for df in outcome.df)}"
+    title = row.title[:1].upper() + row.title[1:]
+    return (f"{title}: {row.statistic} = {_number_text(outcome.statistic)}{degrees}, "
+            f"p = {outcome.p_value:.2g}, n = {outcome.n:,}")
+
+
+def _number_text(value: float) -> str:
+    """A number as a sentence writes it: three significant figures, thousands with commas."""
+    if math.isnan(value):
+        return "not available"
+    if abs(value) >= 1000:
+        return f"{value:,.0f}"
+    return f"{value:.3g}"
+
+
+def _measure_of(effect: Effect | None) -> str:
+    """An effect's measure, or empty text for none."""
+    if effect is None:
+        return ""
+    return effect.measure
+
+
+def _guide_entries_of(outcomes: list[Outcome]) -> list[str]:
+    """The Statistics guide entries a claim links: its tests' first, then its effects'."""
+    entries = [f"guide-{_row_of(outcome.test).guide_entry}" for outcome in outcomes]
+    for outcome in outcomes:
+        for effect in (outcome.in_units, outcome.standardized):
+            entry = EFFECT_GUIDE_ENTRIES.get(_measure_of(effect))
+            if entry is not None and f"guide-{entry}" not in entries:
+                entries.append(f"guide-{entry}")
+    return entries
+
+
+def _assumptions_of(outcomes: list[Outcome]) -> dict[str, bool]:
+    """Each assumption a claim's tests checked, named with its test, and whether it held."""
+    held = {}
+    for outcome in outcomes:
+        for assumption in outcome.assumptions:
+            held[f"{_row_of(outcome.test).title}: {assumption.name}"] = assumption.held
+    return held
+
+
+# --- The tables ----------------------------------------------------------------------------
+
+MEASURES_IN_GROUPS = (MEASURE_IN_TWO_GROUPS, MEASURE_IN_GROUPS)
+SHARES_AND_TABLES = (SHARES_IN_TWO_GROUPS, SHARES_IN_GROUPS, TABLE)
+
+# The tests table (ADR 0001), in the order a pair runs its rows.
+TESTS = [
+    TestRow(name="welch_t", title="Welch's t-test", function=welch_t,
+            shapes=(MEASURE_IN_TWO_GROUPS,), runs_when=UNPAIRED, role=PRIMARY, statistic="t",
+            tier="always", guide_entry="welch-t"),
+    TestRow(name="paired_t", title="the paired t-test", function=paired_t,
+            shapes=(MEASURE_IN_TWO_GROUPS,), runs_when=PAIRED, role=PRIMARY, statistic="t",
+            tier="always", guide_entry="paired-t"),
+    TestRow(name="welch_anova", title="Welch's ANOVA", function=welch_anova,
+            shapes=(MEASURE_IN_GROUPS,), runs_when=ALWAYS, role=PRIMARY, statistic="F",
+            tier="always", guide_entry="welch-anova"),
+    TestRow(name="games_howell", title="Games-Howell's follow-up", function=games_howell,
+            shapes=(MEASURE_IN_GROUPS,), runs_when=ALWAYS, role=FOLLOW_UP, statistic="t",
+            tier="always", guide_entry="games-howell"),
+    TestRow(name="correlation", title="Pearson's correlation test", function=correlation,
+            shapes=(TWO_MEASURES,), runs_when=ALWAYS, role=PRIMARY, statistic="r",
+            tier="always", guide_entry="correlation-test"),
+    TestRow(name="two_proportions", title="the two-proportion z-test",
+            function=two_proportions, shapes=(SHARES_IN_TWO_GROUPS,),
+            runs_when=COUNTS_ENOUGH, role=PRIMARY, statistic="z", tier="always",
+            guide_entry="two-proportions"),
+    TestRow(name="chi_square", title="the chi-square test", function=chi_square,
+            shapes=(SHARES_IN_GROUPS, TABLE), runs_when=COUNTS_ENOUGH, role=PRIMARY,
+            statistic="chi-square", tier="always", guide_entry="chi-square"),
+    TestRow(name="fisher_exact", title="Fisher's exact test", function=fisher_exact,
+            shapes=SHARES_AND_TABLES, runs_when=COUNTS_FEW, role=PRIMARY,
+            statistic="the chance of the table seen", tier="always",
+            guide_entry="fisher-exact"),
+    TestRow(name="mann_whitney", title="Mann-Whitney's test", function=mann_whitney,
+            shapes=(MEASURE_IN_TWO_GROUPS, ORDERED_IN_TWO_GROUPS), runs_when=UNPAIRED,
+            role=RANK, statistic="U", tier="always", guide_entry="mann-whitney"),
+    TestRow(name="wilcoxon", title="Wilcoxon's signed-rank test", function=wilcoxon,
+            shapes=(MEASURE_IN_TWO_GROUPS,), runs_when=PAIRED, role=RANK, statistic="W",
+            tier="always", guide_entry="wilcoxon-signed-rank"),
+    TestRow(name="kruskal_wallis", title="Kruskal-Wallis's test", function=kruskal_wallis,
+            shapes=(MEASURE_IN_GROUPS, ORDERED_IN_GROUPS), runs_when=ALWAYS, role=RANK,
+            statistic="H", tier="always", guide_entry="kruskal-wallis"),
+    TestRow(name="spearman", title="Spearman's correlation test", function=spearman,
+            shapes=(TWO_MEASURES, ORDERED_PAIR), runs_when=ALWAYS, role=RANK,
+            statistic="rho", tier="always", guide_entry="spearman-test"),
+    TestRow(name="moods_median", title="Mood's median test", function=moods_median,
+            shapes=MEASURES_IN_GROUPS, runs_when=OUTLIERS, role=RANK, statistic="chi-square",
+            tier="always", guide_entry="moods-median"),
+    TestRow(name="f_two_variances", title="the F-test of two variances",
+            function=f_two_variances, shapes=(MEASURE_IN_TWO_GROUPS,), runs_when=UNPAIRED,
+            role=CHECK, statistic="F", tier="always", guide_entry="f-two-variances"),
+    TestRow(name="levene", title="Levene's test", function=levene, shapes=MEASURES_IN_GROUPS,
+            runs_when=UNPAIRED, role=CHECK, statistic="W", tier="always",
+            guide_entry="levene"),
+    TestRow(name="brown_forsythe", title="Brown-Forsythe's test", function=brown_forsythe,
+            shapes=MEASURES_IN_GROUPS, runs_when=UNPAIRED, role=CHECK, statistic="W",
+            tier="always", guide_entry="brown-forsythe"),
+]
+
+# When each `runs_when` holds of a pair.
+CONDITIONS: dict[str, Callable[[Pair], bool]] = {
+    ALWAYS: _always, PAIRED: _is_paired, UNPAIRED: _is_unpaired,
+    OUTLIERS: _is_unpaired_with_outliers,
+    COUNTS_ENOUGH: _has_enough_counts, COUNTS_FEW: _has_few_counts,
+}
+
+# The tests against a standard value the Run file names (ADR 0001).
+STANDARD_TESTS = [
+    StandardRow(name="one_proportion", title="the one-proportion test",
+                function=one_proportion, column_kinds=("yes/no",), statistic="yes count",
+                tier="named", guide_entry="one-proportion"),
+    StandardRow(name="one_variance", title="the chi-square test of one standard deviation",
+                function=one_variance, column_kinds=("number",), statistic="chi-square",
+                tier="named", guide_entry="one-variance"),
+]
