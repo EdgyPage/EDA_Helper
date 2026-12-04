@@ -79,9 +79,6 @@ transforms, distributions and control charts), or a function, such as
 first-hand ("yes") or not yet ("no"). Each source's address is written out for you to open on
 a computer with a network; this page loads nothing from outside its own file.</li></ul>"""
 GUIDE_CSS = """\
-.facts{color:var(--text-muted);font-size:14px}
-.level{display:inline-block;padding:0 8px;border:1px solid var(--rule);border-radius:10px;\
-background:var(--chip-fill);color:var(--text)}
 article h3{margin:18px 0 6px}"""
 
 

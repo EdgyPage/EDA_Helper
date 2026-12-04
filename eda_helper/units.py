@@ -37,6 +37,7 @@ import numpy as np
 import pandas as pd
 
 from .records import ArtifactData, ChangeRecord, Proposal, StepResult
+from .wording import count_of
 from .refusals import refuse
 
 # The effects step whose work this is (build ticket 09's step names).
@@ -455,7 +456,7 @@ def _add_node_summary(parts: _UnitTableParts, node: _KeyedNode, counted: np.ndar
         "events left out for ending after the outcome": left_out,
         "Units with an event counted": int(np.count_nonzero(np.bincount(node.codes[counted])))})
     if unnamed:
-        parts.warnings.append(f"{_counted(unnamed, f'{events.node} event')} name no Unit in "
+        parts.warnings.append(f"{count_of(unnamed, f'{events.node} event')} name no Unit in "
                               f"{events.unit_key}, so they are left out.")
 
 
@@ -553,7 +554,7 @@ def _add_targets(parts: _UnitTableParts, target: _KeyedNode, targets: list[str],
         dropped_out_share = 1 - reached / followed
     by_when = "by the data's last time"
     if outcomes.follow_up_days is not None:
-        by_when = f"within {_counted(outcomes.follow_up_days, 'day')} of their first event"
+        by_when = f"within {count_of(outcomes.follow_up_days, 'day')} of their first event"
     reason = (f"{followed - reached} of the {followed} Units ({dropped_out_share:.0%}) hadn't "
               f"reached {name} {by_when}, so estimates for {', '.join(targets)} use only the "
               f"{reached} that had.")
@@ -672,9 +673,9 @@ def _add_time_warnings(parts: _UnitTableParts, nodes: list[NodeEvents],
         _add_edge_warnings(parts, edge, tolerance)
     units_left_out = int((~outcomes.followed).sum())
     if units_left_out:
-        days = _counted(follow_up_days, "day")
+        days = count_of(follow_up_days, "day")
         parts.warnings.append(
-            f"{_counted(units_left_out, 'Unit')} started less than {days} before the data's "
+            f"{count_of(units_left_out, 'Unit')} started less than {days} before the data's "
             f"last time, too late to be followed for all the {days} the Run file's "
             f"follow_up_days asks for, so {_they_are(units_left_out)} left out.")
 
@@ -694,7 +695,7 @@ def _add_edge_warnings(parts: _UnitTableParts, edge: EdgeOrder,
             f"estimates for {from_name} and {into_name} may be off.")
     if edge.units_returned:
         parts.warnings.append(
-            f"{_counted(edge.units_returned, 'Unit')} came back to {from_name} after reaching "
+            f"{count_of(edge.units_returned, 'Unit')} came back to {from_name} after reaching "
             f"{into_name}. Each Node's effect is measured as if a Unit passes each Node once, "
             f"which a loop like this doesn't fit: read the estimate for {from_name} with care.")
 
@@ -739,13 +740,6 @@ def _rounded_share(share: float | None) -> float | None:
     return round(share, 3)
 
 
-def _counted(count: int, thing: str) -> str:
-    """`count` and `thing`, plural where the count isn't one: "1 Unit", "3 Units"."""
-    if count == 1:
-        return f"1 {thing}"
-    return f"{count} {thing}s"
-
-
 def _they_are(count: int) -> str:
     """"it is" for one, "they are" for any other count."""
     if count == 1:
@@ -771,7 +765,7 @@ def _left_out_text(name: str, left_out: int, has_times: bool, outcomes: _Outcome
         return f"{not_checked}: {name} has no time column."
     limit = "outcome"
     if outcomes.follow_up_days is not None:
-        limit = f"outcome or its {_counted(outcomes.follow_up_days, 'follow-up day')}"
+        limit = f"outcome or its {count_of(outcomes.follow_up_days, 'follow-up day')}"
     if left_out == 0:
         return f"No {name} event ended after its Unit's {limit}."
     if left_out == 1:
@@ -784,7 +778,7 @@ def _on_the_day_text(lag_days: int, into: str) -> str:
     first at pick", or that many days before it."""
     if lag_days == 0:
         return f"on the day each Unit was first at {into}"
-    return f"{_counted(lag_days, 'day')} before the day each Unit was first at {into}"
+    return f"{count_of(lag_days, 'day')} before the day each Unit was first at {into}"
 
 
 def _day_read_text(lag_days: int) -> str:
@@ -792,7 +786,7 @@ def _day_read_text(lag_days: int) -> str:
     day", or "1 day before the day"."""
     if lag_days == 0:
         return "on the day"
-    return f"{_counted(lag_days, 'day')} before the day"
+    return f"{count_of(lag_days, 'day')} before the day"
 
 
 def _tolerance_text(tolerance: pd.Timedelta) -> str:

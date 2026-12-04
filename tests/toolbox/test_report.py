@@ -557,8 +557,8 @@ def test_a_raw_beside_transformed_figure_passes_every_check(run_folder: Path) ->
 
 
 def test_a_numpy_number_in_a_table_is_written_as_a_number() -> None:
-    table = report.table_html(pd.DataFrame({"rows": np.array([1_204], dtype=np.int64),
-                                            "share": np.array([0.25], dtype=np.float32)}))
+    table = page.data_table(pd.DataFrame({"rows": np.array([1_204], dtype=np.int64),
+                                          "share": np.array([0.25], dtype=np.float32)}))
     assert '<td class="num">1,204</td>' in table and '<td class="num">0.25</td>' in table
 
 

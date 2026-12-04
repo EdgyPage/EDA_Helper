@@ -18,7 +18,8 @@ letters, digits, `-`, `_` and `.`, starting with a letter or a digit.
 
 `citation_file_of` is the file a Citation opens (a graph's SVG, or the data file of anything
 else), and refuses one that doesn't resolve; `unresolved_citations` lists every one that
-doesn't; `packet_files_of` is all of an Artifact's files, as a figure's caption links them.
+doesn't; `packet_files_of` is all of an Artifact's files on disk, and `packet_path_of` the
+paths a page links them by, as a figure's caption does.
 """
 
 from __future__ import annotations
@@ -154,6 +155,24 @@ def standalone_svg_of(svg: str, css: list[str]) -> str:
     if "xmlns=" not in start_tag:
         start_tag = '<svg xmlns="http://www.w3.org/2000/svg"' + start_tag[len("<svg"):]
     return XML_DECLARATION + start_tag + style + graph[start.end():] + "\n"
+
+
+def packet_path_of(artifact: ArtifactData, packet_folder: str) -> list[str]:
+    """The Artifact's files in the Data packet, as a page links them from beside the folder
+    `packet_folder`, named as `write_artifact` writes them: a graph's SVG and then its data, a
+    table's CSV, a test result's JSON. The one copy of the Data packet's naming rule for a
+    page. An id that can't name a file is a ValueError."""
+    stem_in_packet = _file_stem_of(artifact.id)
+    if stem_in_packet is None:
+        raise ValueError(f"The Artifact id {artifact.id!r} can't name a file in the Data "
+                         "packet.")
+    stem = f"{packet_folder}/{stem_in_packet.as_posix()}"
+    data_file = f"{stem}.json"
+    if isinstance(artifact.data, pd.DataFrame):
+        data_file = f"{stem}.csv"
+    if artifact.kind == "graph":
+        return [f"{stem}.svg", data_file]
+    return [data_file]
 
 
 def packet_files_of(artifact_id: str, packet_folder: Path) -> list[Path]:

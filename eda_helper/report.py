@@ -48,11 +48,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from . import page
-from .artifacts import ARTIFACT_ID
+from .artifacts import packet_path_of
 from .charts_distributions import Chart, number_text
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .lineage import lineage_of
@@ -103,9 +102,7 @@ CITED = re.compile(r'data-artifact="([^"]+)"')
 NOT_IN_AN_ANCHOR = re.compile(r"[^A-Za-z0-9-]")
 
 # The Report's own CSS, after the page module's: claims and their badges, Proposals, notices,
-# the Test ledger and the Methods appendix. The two sections whose closed parts other sections
-# link into are always laid out: a browser opens a closed part a link points into, but lands
-# short of it while the sections around it wait to be laid out.
+# the Test ledger and the Methods appendix.
 REPORT_CSS = """\
 .claim{margin:10px 0;padding:8px 12px;background:var(--surface);\
 border:1px solid var(--rule-faint);border-radius:8px}
@@ -125,8 +122,7 @@ border:1px solid var(--open-edge);border-radius:6px}
 .table-scroll{overflow-x:auto;margin:8px 0}
 .ledger td{vertical-align:top}
 ol.lineage{margin:6px 0;padding-left:22px}
-#methods section h2{font-size:16px;margin-top:20px}
-#lineage,#methods{content-visibility:visible}"""
+#methods section h2{font-size:16px;margin-top:20px}"""
 
 
 @dataclass(kw_only=True)
@@ -255,23 +251,6 @@ def guide_link(entry: str, links: ReportLinks) -> str:
     return f'<a href="#{anchor_of(page.escaped_text(name))}">{title}</a>'
 
 
-def packet_files_of(artifact: ArtifactData) -> list[str]:
-    """The Artifact's files in the Data packet, as the page links them from its folder, as
-    `artifacts.write_artifact` writes them: a graph's SVG and then its data, a table's CSV, a
-    test result's JSON. An id that can't name a file is a ValueError."""
-    match = ARTIFACT_ID.fullmatch(artifact.id)
-    if match is None:
-        raise ValueError(f"The Artifact id {artifact.id!r} can't name a file in the Data "
-                         "packet.")
-    stem = f"{PACKET_FOLDER}/{match['prefix']}/{match['name']}"
-    data_file = f"{stem}.json"
-    if isinstance(artifact.data, pd.DataFrame):
-        data_file = f"{stem}.csv"
-    if artifact.kind == "graph":
-        return [f"{stem}.svg", data_file]
-    return [data_file]
-
-
 def citation_chips(citations: list[str], links: ReportLinks) -> str:
     """A Citation chip for each of `citations`, Artifact ids, opening its Data packet file. A
     Citation the run's results hold no Artifact for is shown as missing, which the honesty
@@ -282,7 +261,8 @@ def citation_chips(citations: list[str], links: ReportLinks) -> str:
     for citation in citations:
         if citation in links.artifacts:
             artifact = links.artifacts[citation]
-            chips.append(page.citation_chip(artifact, packet_files_of(artifact)[0]))
+            data_file = packet_path_of(artifact, PACKET_FOLDER)[0]
+            chips.append(page.citation_chip(artifact, data_file))
         else:
             chips.append(f'<span class="cite-missing">{page.escaped_text(citation)}: no '
                          "Artifact of the run has this id</span>")
@@ -455,43 +435,20 @@ def _how_to_answer(proposal: Proposal) -> str:
 def figure_html(chart: Chart) -> str:
     """A graph as a figure: the graph, its caption with its id, n, method and Data packet
     files, and the data it draws in a closed section (`page.figure`)."""
-    return page.figure(chart.artifact, chart.method, packet_files_of(chart.artifact),
-                       chart.data_table)
+    files = packet_path_of(chart.artifact, PACKET_FOLDER)
+    return page.figure(chart.artifact, chart.method, files, chart.data_table)
 
 
 def artifact_table_html(artifact: ArtifactData) -> str:
     """A table Artifact as the page shows it: its id, title, caption, n and Data packet file,
     then every row of its table, text escaped and numbers right-aligned."""
-    data_file = packet_files_of(artifact)[0]
+    data_file = packet_path_of(artifact, PACKET_FOLDER)[0]
     link = (f'<a href="{page.packet_link(data_file)}">'
             f"{page.escaped_text(data_file.rsplit('/', 1)[-1])}</a>")
     return (f'<div class="artifact-table numbers"><p><b>{page.escaped_text(artifact.id)}</b> '
             f"{page.escaped_text(artifact.title)}. {page.escaped_text(artifact.caption)} "
             f'<span class="n">n = {artifact.n:,}</span>. Data packet: {link}</p>'
-            f'<div class="table-scroll">{table_html(artifact.data)}</div></div>')
-
-
-def table_html(data: pd.DataFrame) -> str:
-    """The HTML table of `data`: its column names as headers, its text escaped, its numbers
-    right-aligned as `number_text` writes them, a missing value empty."""
-    head = "".join(f"<th>{page.escaped_text(str(name))}</th>" for name in data.columns)
-    rows = []
-    for values in data.itertuples(index=False):
-        rows.append("<tr>" + "".join(_cell_html(value) for value in values) + "</tr>")
-    return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
-
-
-def _cell_html(value: object) -> str:
-    """One cell of a table: a number right-aligned, a missing value empty, text escaped.
-    It reads one value at a time, numpy's scalars included, where a chart's data table
-    (`charts_distributions`) reads whole columns; one table writer in `page` could serve
-    both."""
-    if value is None or pd.isna(value):
-        return "<td></td>"
-    if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
-            value, (bool, np.bool_)):
-        return f'<td class="num">{number_text(float(value))}</td>'
-    return f"<td>{page.escaped_text(str(value))}</td>"
+            f'<div class="table-scroll">{page.data_table(artifact.data)}</div></div>')
 
 
 def how_computed(body: str) -> str:
@@ -771,7 +728,7 @@ def _rows_dropped_html(inputs: StepInputs, rows_dropped: list[tuple[str, int, in
         return "<p>No step of this run reported dropping a row.</p>"
     table = pd.DataFrame(drops, columns=["step", "rows in", "rows out", "why"])
     table.insert(3, "rows dropped", table["rows in"] - table["rows out"])
-    return f'<div class="table-scroll">{table_html(table)}</div>'
+    return f'<div class="table-scroll">{page.data_table(table)}</div>'
 
 
 def _decisions_html(inputs: StepInputs) -> str:
@@ -798,7 +755,7 @@ def _decisions_html(inputs: StepInputs) -> str:
     verb = "were"
     if bulk == 1:
         verb = "was"
-    return (f'<div class="table-scroll">{table_html(table)}</div>'
+    return (f'<div class="table-scroll">{page.data_table(table)}</div>'
             f"<p>{count_of(bulk, 'Decision')} {verb} accepted in bulk, by "
             "<code>run.accept_all()</code>.</p>")
 

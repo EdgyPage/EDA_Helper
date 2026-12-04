@@ -3668,7 +3668,7 @@ def run_plan_data() -> dict[str, object]:
     table = shape.artifacts[0]
     # The counted caption is the one text the plan's table carries that no plan from the Run
     # file alone shows, so it is read from run_plan.py's own function for it.
-    counted_captions = {workflow: run_plan._counted_caption(workflow)
+    counted_captions = {workflow: run_plan.counted_caption(workflow)
                         for workflow in run_plan.WORKFLOWS}
     return {"workflows": run_plan.WORKFLOWS, "proposal_id": run_plan.PROPOSAL_ID,
             "table_id": run_plan.PLAN_ARTIFACT_ID, "makes": run_plan.MAKES,

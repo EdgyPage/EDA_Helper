@@ -13,10 +13,11 @@ CAUSAL_GRAPH_CSS and CITATION_SCRIPT.
   scale colour, and colour is never the only cue: a mark also differs by shape, line or
   label.
 - **The article's parts**, which every page may use: `article` (a sticky contents rail, one
-  column below about 900 px, each section laid out only when it nears the screen),
+  column below about 900 px),
   `collapsed` (a closed `<details>`), `figure` (a graph with its caption and data table) and
   `citation_chip` with `artifact_previews` (a link to the Artifact's Data packet file, which
   previews the Artifact on hover or keyboard focus when scripts run).
+- **Tables:** `data_table` is the one function that writes a table of numbers and text.
 - **Escapes:** `escaped_text` is the one function that escapes text a page shows, and
   `json_in_script` the one that writes JSON inside a `<script>`.
 - **Checks:** `problems_in_page` lists where a page breaks the colour and `style=` rules. The
@@ -29,8 +30,12 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import re
 from pathlib import PurePosixPath
+
+import numpy as np
+import pandas as pd
 
 from .records import ArtifactData
 
@@ -108,7 +113,10 @@ th,td{border-bottom:1px solid var(--rule-faint);padding:4px 8px;text-align:left}
 .contents{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);\
 overflow:auto;font-size:14px}
 .contents ol{padding-left:18px;margin:6px 0}
-article>section{margin-bottom:32px;content-visibility:auto;contain-intrinsic-size:auto 600px}
+article>section{margin-bottom:32px}
+.facts{color:var(--text-muted);font-size:14px}
+.level{display:inline-block;padding:0 8px;border:1px solid var(--rule);border-radius:10px;\
+background:var(--chip-fill);color:var(--text)}
 details.collapsed{margin:8px 0;padding:4px 10px;background:var(--surface);\
 border:1px solid var(--rule-faint);border-radius:6px}
 details.collapsed>summary{cursor:pointer;color:var(--text-muted)}
@@ -288,6 +296,36 @@ def article(sections: list[tuple[str, str, str]]) -> str:
     return ('<div class="article-grid"><nav class="contents" aria-label="Contents">'
             "<b>Contents</b><ol>" + "".join(links) + "</ol></nav>\n<article>\n"
             + "\n".join(shown) + "\n</article></div>")
+
+
+def data_table(data: pd.DataFrame, note: str = "") -> str:
+    """The HTML table of `data`, the one function that writes a table a page shows: its column
+    names as headers, its text escaped, its numbers right-aligned to six significant figures,
+    a missing value empty. `note`, where given, is its caption."""
+    head = "".join(f"<th>{escaped_text(str(name))}</th>" for name in data.columns)
+    caption = ""
+    if note:
+        caption = f"<caption>{escaped_text(note)}</caption>"
+    rows = []
+    for values in data.itertuples(index=False):
+        rows.append("<tr>" + "".join(_table_cell(value) for value in values) + "</tr>")
+    return (f"<table>{caption}<thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody>"
+            "</table>")
+
+
+def _table_cell(value: object) -> str:
+    """One cell of a data table: a number right-aligned, a missing one empty, text escaped."""
+    if value is None or value is pd.NA or value is pd.NaT:
+        return "<td></td>"
+    if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
+            value, (bool, np.bool_)):
+        number = float(value)
+        if math.isnan(number):
+            return "<td></td>"
+        if number == round(number) and abs(number) < 1e15:
+            return f'<td class="num">{round(number):,}</td>'
+        return f'<td class="num">{number:.6g}</td>'
+    return f"<td>{escaped_text(str(value))}</td>"
 
 
 def collapsed(summary: str, body: str) -> str:

@@ -236,3 +236,16 @@ def test_every_citation_that_doesn_t_resolve_is_listed(tmp_path: Path) -> None:
                  "graph:../table/revenue-quantiles"]
     assert artifacts.unresolved_citations(citations, tmp_path) == [
         "graph:missing", "no id", "graph:../table/revenue-quantiles"]
+
+
+def test_a_page_links_an_artifact_s_files_by_the_packet_s_naming_rule() -> None:
+    assert artifacts.packet_path_of(a_graph(), "packet") == ["packet/graph/distance.svg",
+                                                             "packet/graph/distance.csv"]
+    assert artifacts.packet_path_of(a_table(), "packet") == [
+        "packet/table/revenue-quantiles.csv"]
+    assert artifacts.packet_path_of(a_test_result(), "packet") == [
+        "packet/test/welch-revenue-site.json"]
+    nameless = a_table()
+    nameless.id = "Not An Id"
+    with pytest.raises(ValueError, match="can't name a file"):
+        artifacts.packet_path_of(nameless, "packet")

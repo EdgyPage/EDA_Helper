@@ -97,6 +97,12 @@ def test_omega_squared_takes_hays_correction() -> None:
     assert effect_sizes.omega_squared(THREE_GROUPS, seed=1).estimate == pytest.approx(52 / 61)
 
 
+def test_omega_squared_is_0_where_the_groups_differ_less_than_chance_would_make_them() -> None:
+    same_means = [np.array([1.0, 2.0, 3.0]), np.array([1.0, 2.0, 3.0]),
+                  np.array([3.0, 1.0, 2.0])]
+    assert effect_sizes.omega_squared(same_means, seed=1).estimate == 0.0
+
+
 def _three_normal_groups(size: int, seed: int) -> list[np.ndarray]:
     """Three groups of `size` with means 0, 0.5 and 1 and SD 1: 1/7 of the variance lies
     between groups, the population's share both eta squared and omega squared estimate."""

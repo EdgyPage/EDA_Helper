@@ -15,7 +15,9 @@ th,td{border-bottom:1px solid var(--rule-faint);padding:4px 8px;text-align:left}
 .article-grid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px}
 .contents{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow:auto;font-size:14px}
 .contents ol{padding-left:18px;margin:6px 0}
-article>section{margin-bottom:32px;content-visibility:auto;contain-intrinsic-size:auto 600px}
+article>section{margin-bottom:32px}
+.facts{color:var(--text-muted);font-size:14px}
+.level{display:inline-block;padding:0 8px;border:1px solid var(--rule);border-radius:10px;background:var(--chip-fill);color:var(--text)}
 details.collapsed{margin:8px 0;padding:4px 10px;background:var(--surface);border:1px solid var(--rule-faint);border-radius:6px}
 details.collapsed>summary{cursor:pointer;color:var(--text-muted)}
 .figure{margin:12px 0;padding:10px;background:var(--surface);border:1px solid var(--rule-faint);border-radius:8px}
@@ -26,13 +28,11 @@ figcaption{font-size:12px;color:var(--text-muted)} .figure-files{display:block}
 .preview{position:absolute;z-index:10;width:400px;max-width:calc(100vw - 16px);padding:8px;font-size:12px;background:var(--surface);border:1px solid var(--rule);border-radius:8px;box-shadow:0 4px 16px var(--shadow)}
 .preview .chart{max-width:100%} .preview-caption{color:var(--text-muted)}
 @media (max-width:900px){.article-grid{grid-template-columns:minmax(0,1fr)}.contents{position:static}}
-.facts{color:var(--text-muted);font-size:14px}
-.level{display:inline-block;padding:0 8px;border:1px solid var(--rule);border-radius:10px;background:var(--chip-fill);color:var(--text)}
 article h3{margin:18px 0 6px}
 </style></head><body>
-<!-- guide sources: sha256:d34fee6e6b9754e00dded79a238c16ae85349bf1c3ddacbfa2fe4780242f1b21 -->
+<!-- guide sources: sha256:4a3969bd8878d981f3becc383dcc7553302a82cda24b274ca3739afd5c74fcc0 -->
 <header><h1>The Statistics guide</h1><p class="muted">The methods EDA Helper runs and the ideas behind its Reports, explained for a Six Sigma Green Belt reader.</p></header>
-<main><div class="article-grid"><nav class="contents" aria-label="Contents"><b>Contents</b><ol><li><a href="#about-this-guide">About this guide</a></li><li><a href="#guide-adjustment-sets">Adjustment sets: which Nodes an estimate holds fixed</a></li><li><a href="#guide-if-the-drawn-graph-is-right">&quot;If the drawn graph is right&quot;</a></li><li><a href="#guide-leads">Leads: where every model does worse</a></li><li><a href="#guide-periods">Periods: spans of time found in the data</a></li><li><a href="#guide-the-split">The Split: three parts, never cut at plain random</a></li><li><a href="#guide-why-no-mean-for-skewed-data">Why a skewed measure is summed up by its median, not its mean</a></li><li><a href="#guide-why-no-significant">Why a Report never says &quot;significant&quot;</a></li><li><a href="#guide-why-no-stepwise">Why the Toolbox never picks Predictors by stepwise p-values</a></li><li><a href="#guide-aic">AIC, ranking the distributions fitted to a column</a></li><li><a href="#guide-anderson-darling">Anderson-Darling statistic, read as a size</a></li><li><a href="#guide-benjamini-hochberg">The Benjamini-Hochberg adjustment</a></li><li><a href="#guide-beta-distribution">Beta distribution, fitted to a measure</a></li><li><a href="#guide-binned-partial-correlation">The partial correlation with binned adjustment</a></li><li><a href="#guide-block-bootstrap">The block bootstrap</a></li><li><a href="#guide-bootstrap-interval">The bootstrap interval</a></li><li><a href="#guide-box-cox">Box–Cox transform</a></li><li><a href="#guide-c-chart">c chart</a></li><li><a href="#guide-cohens-d">Cohen&#x27;s d</a></li><li><a href="#guide-combination-predictors">Combination Predictors</a></li><li><a href="#guide-condition-indices">Condition indices</a></li><li><a href="#guide-correlation-ratio">The correlation ratio, eta</a></li><li><a href="#guide-cramers-v-moods-median">Cramer&#x27;s V for Mood&#x27;s median test</a></li><li><a href="#guide-cramers-v">Cramér&#x27;s V, bias-corrected</a></li><li><a href="#guide-currency-and-percentages">Currency and percentages</a></li><li><a href="#guide-day-of-week">Day of the week</a></li><li><a href="#guide-days-since-first-date">Days since the first date</a></li><li><a href="#guide-dynamic-programming-periods">Finding Periods by dynamic programming</a></li><li><a href="#guide-energy-distance">The energy distance between the Split&#x27;s parts</a></li><li><a href="#guide-epsilon-squared">Epsilon squared (Kruskal-Wallis)</a></li><li><a href="#guide-eta-squared">Eta squared</a></li><li><a href="#guide-exponential-distribution">Exponential distribution, fitted to a measure</a></li><li><a href="#guide-gamma-distribution">Gamma distribution, fitted to a measure</a></li><li><a href="#guide-graph-check">The check of a drawn Causal graph (Shipley&#x27;s test)</a></li><li><a href="#guide-gvif">GVIF, the generalized VIF</a></li><li><a href="#guide-hedges-g">Hedges&#x27; g</a></li><li><a href="#guide-holm">Holm&#x27;s adjustment</a></li><li><a href="#guide-i-mr-chart">Individuals and moving range (I-MR) chart</a></li><li><a href="#guide-ks-statistic">The KS statistic between the Split&#x27;s parts</a></li><li><a href="#guide-lognormal-distribution">Lognormal distribution, fitted to a measure</a></li><li><a href="#guide-mean-difference">Difference in means</a></li><li><a href="#guide-median-difference">Difference in medians</a></li><li><a href="#guide-negative-binomial-distribution">Negative binomial distribution, fitted to counts</a></li><li><a href="#guide-normal-distribution">Normal distribution, fitted to a measure</a></li><li><a href="#guide-np-chart">np chart</a></li><li><a href="#guide-odds-ratio">Odds ratio</a></li><li><a href="#guide-omega-squared">Omega squared</a></li><li><a href="#guide-p-chart">p chart</a></li><li><a href="#guide-pc-stable-search">The search for a graph in the data (tiered PC-stable)</a></li><li><a href="#guide-pearson-r">Pearson&#x27;s r</a></li><li><a href="#guide-percentile-contrast">The 25th-to-75th-percentile contrast</a></li><li><a href="#guide-point-biserial">The point-biserial r</a></li><li><a href="#guide-poisson-distribution">Poisson distribution, fitted to counts</a></li><li><a href="#guide-qq-plot">The Q-Q plot of a fitted distribution</a></li><li><a href="#guide-rank-biserial">Rank-biserial correlation (Mann-Whitney)</a></li><li><a href="#guide-residual-box-cox">Box–Cox from a model&#x27;s residuals</a></li><li><a href="#guide-risk-difference">Difference in shares (risk difference)</a></li><li><a href="#guide-skew-and-qq-correlation">Skew and the Q–Q correlation</a></li><li><a href="#guide-smearing">Smearing</a></li><li><a href="#guide-spearman-rho">Spearman&#x27;s rho</a></li><li><a href="#guide-standardized-mean-difference">The standardized mean difference between the Split&#x27;s parts</a></li><li><a href="#guide-stratum-weights">Stratum weights in the Split</a></li><li><a href="#guide-u-chart">u chart</a></li><li><a href="#guide-unit-resampled-interval">The interval that resamples whole Units</a></li><li><a href="#guide-vif-pruning">Pruning Predictors by VIF</a></li><li><a href="#guide-vif">VIF, the variance inflation factor</a></li><li><a href="#guide-wasserstein-distance">The Wasserstein distance between weeks</a></li><li><a href="#guide-weibull-distribution">Weibull distribution, fitted to a measure</a></li><li><a href="#guide-western-electric-rules">Western Electric run rules</a></li><li><a href="#guide-xbar-r-chart">X-bar and R chart</a></li><li><a href="#guide-xbar-s-chart">X-bar and S chart</a></li><li><a href="#guide-yeo-johnson">Yeo–Johnson transform</a></li></ol></nav>
+<main><div class="article-grid"><nav class="contents" aria-label="Contents"><b>Contents</b><ol><li><a href="#about-this-guide">About this guide</a></li><li><a href="#guide-adjustment-sets">Adjustment sets: which Nodes an estimate holds fixed</a></li><li><a href="#guide-if-the-drawn-graph-is-right">&quot;If the drawn graph is right&quot;</a></li><li><a href="#guide-leads">Leads: where every model does worse</a></li><li><a href="#guide-periods">Periods: spans of time found in the data</a></li><li><a href="#guide-the-split">The Split: three parts, never cut at plain random</a></li><li><a href="#guide-why-no-mean-for-skewed-data">Why a skewed measure is summed up by its median, not its mean</a></li><li><a href="#guide-why-no-significant">Why a Report never says &quot;significant&quot;</a></li><li><a href="#guide-why-no-stepwise">Why the Toolbox never picks Predictors by stepwise p-values</a></li><li><a href="#guide-aic">AIC, ranking the distributions fitted to a column</a></li><li><a href="#guide-anderson-darling">Anderson-Darling statistic, read as a size</a></li><li><a href="#guide-baseline-model">The baseline model</a></li><li><a href="#guide-benjamini-hochberg">The Benjamini-Hochberg adjustment</a></li><li><a href="#guide-beta-distribution">Beta distribution, fitted to a measure</a></li><li><a href="#guide-binned-partial-correlation">The partial correlation with binned adjustment</a></li><li><a href="#guide-block-bootstrap">The block bootstrap</a></li><li><a href="#guide-bootstrap-interval">The bootstrap interval</a></li><li><a href="#guide-box-cox">Box–Cox transform</a></li><li><a href="#guide-brown-forsythe">Brown-Forsythe test</a></li><li><a href="#guide-c-chart">c chart</a></li><li><a href="#guide-calibration-curve">The calibration curve</a></li><li><a href="#guide-chi-square">Chi-square test</a></li><li><a href="#guide-cohens-d">Cohen&#x27;s d</a></li><li><a href="#guide-combination-predictors">Combination Predictors</a></li><li><a href="#guide-condition-indices">Condition indices</a></li><li><a href="#guide-correlation-ratio">The correlation ratio, eta</a></li><li><a href="#guide-correlation-test">Correlation test (Pearson)</a></li><li><a href="#guide-cramers-v-moods-median">Cramer&#x27;s V for Mood&#x27;s median test</a></li><li><a href="#guide-cramers-v">Cramér&#x27;s V, bias-corrected</a></li><li><a href="#guide-currency-and-percentages">Currency and percentages</a></li><li><a href="#guide-day-of-week">Day of the week</a></li><li><a href="#guide-days-since-first-date">Days since the first date</a></li><li><a href="#guide-dynamic-programming-periods">Finding Periods by dynamic programming</a></li><li><a href="#guide-energy-distance">The energy distance between the Split&#x27;s parts</a></li><li><a href="#guide-epsilon-squared">Epsilon squared (Kruskal-Wallis)</a></li><li><a href="#guide-eta-squared">Eta squared</a></li><li><a href="#guide-exponential-distribution">Exponential distribution, fitted to a measure</a></li><li><a href="#guide-f-two-variances">F-test of two variances</a></li><li><a href="#guide-fisher-exact">Fisher&#x27;s exact test</a></li><li><a href="#guide-games-howell">Games-Howell follow-up</a></li><li><a href="#guide-gamma-distribution">Gamma distribution, fitted to a measure</a></li><li><a href="#guide-gradient-boosting">Gradient boosting</a></li><li><a href="#guide-graph-check">The check of a drawn Causal graph (Shipley&#x27;s test)</a></li><li><a href="#guide-gvif">GVIF, the generalized VIF</a></li><li><a href="#guide-hedges-g">Hedges&#x27; g</a></li><li><a href="#guide-holm">Holm&#x27;s adjustment</a></li><li><a href="#guide-i-mr-chart">Individuals and moving range (I-MR) chart</a></li><li><a href="#guide-kruskal-wallis">Kruskal-Wallis test</a></li><li><a href="#guide-ks-statistic">The KS statistic between the Split&#x27;s parts</a></li><li><a href="#guide-levene">Levene&#x27;s test</a></li><li><a href="#guide-logit">Logit</a></li><li><a href="#guide-lognormal-distribution">Lognormal distribution, fitted to a measure</a></li><li><a href="#guide-mann-whitney">Mann-Whitney test</a></li><li><a href="#guide-mean-difference">Difference in means</a></li><li><a href="#guide-median-difference">Difference in medians</a></li><li><a href="#guide-moods-median">Mood&#x27;s median test</a></li><li><a href="#guide-multinomial-logit">The multinomial Logit</a></li><li><a href="#guide-negative-binomial-distribution">Negative binomial distribution, fitted to counts</a></li><li><a href="#guide-normal-distribution">Normal distribution, fitted to a measure</a></li><li><a href="#guide-np-chart">np chart</a></li><li><a href="#guide-odds-ratio">Odds ratio</a></li><li><a href="#guide-ols-hc3">OLS with HC3 standard errors</a></li><li><a href="#guide-omega-squared">Omega squared</a></li><li><a href="#guide-one-proportion">One-proportion test</a></li><li><a href="#guide-one-variance">Chi-square test of one standard deviation</a></li><li><a href="#guide-ordered-logit">The ordered Logit</a></li><li><a href="#guide-p-chart">p chart</a></li><li><a href="#guide-paired-t">Paired t-test</a></li><li><a href="#guide-pc-stable-search">The search for a graph in the data (tiered PC-stable)</a></li><li><a href="#guide-pearson-r">Pearson&#x27;s r</a></li><li><a href="#guide-percentile-contrast">The 25th-to-75th-percentile contrast</a></li><li><a href="#guide-point-biserial">The point-biserial r</a></li><li><a href="#guide-poisson-distribution">Poisson distribution, fitted to counts</a></li><li><a href="#guide-poisson-regression">Poisson regression</a></li><li><a href="#guide-pooled-rare-levels">Rare levels pooled, and complete rows</a></li><li><a href="#guide-qq-plot">The Q-Q plot of a fitted distribution</a></li><li><a href="#guide-quantile-regression">Quantile regression</a></li><li><a href="#guide-rank-biserial">Rank-biserial correlation (Mann-Whitney)</a></li><li><a href="#guide-residual-box-cox">Box–Cox from a model&#x27;s residuals</a></li><li><a href="#guide-risk-difference">Difference in shares (risk difference)</a></li><li><a href="#guide-segment-clusters">Clusters of rows alike in their Predictors</a></li><li><a href="#guide-segment-error-measures">How far the models miss in each Segment</a></li><li><a href="#guide-shallow-tree">The shallow tree</a></li><li><a href="#guide-skew-and-qq-correlation">Skew and the Q–Q correlation</a></li><li><a href="#guide-skill-against-baseline">Skill against the baseline</a></li><li><a href="#guide-smearing">Smearing</a></li><li><a href="#guide-spearman-rho">Spearman&#x27;s rho</a></li><li><a href="#guide-spearman-test">Correlation test (Spearman)</a></li><li><a href="#guide-standardized-mean-difference">The standardized mean difference between the Split&#x27;s parts</a></li><li><a href="#guide-stratum-weights">Stratum weights in the Split</a></li><li><a href="#guide-tree-on-errors-and-scan">Finding where the large misses gather: the tree on the errors, and the scan</a></li><li><a href="#guide-two-proportions">Two-proportion z-test</a></li><li><a href="#guide-two-way-anova">Two-way ANOVA</a></li><li><a href="#guide-u-chart">u chart</a></li><li><a href="#guide-unit-resampled-interval">The interval that resamples whole Units</a></li><li><a href="#guide-vif-pruning">Pruning Predictors by VIF</a></li><li><a href="#guide-vif">VIF, the variance inflation factor</a></li><li><a href="#guide-wasserstein-distance">The Wasserstein distance between weeks</a></li><li><a href="#guide-weibull-distribution">Weibull distribution, fitted to a measure</a></li><li><a href="#guide-welch-anova">Welch&#x27;s ANOVA</a></li><li><a href="#guide-welch-t">Welch&#x27;s t-test</a></li><li><a href="#guide-western-electric-rules">Western Electric run rules</a></li><li><a href="#guide-wilcoxon-signed-rank">Wilcoxon signed-rank test</a></li><li><a href="#guide-xbar-r-chart">X-bar and R chart</a></li><li><a href="#guide-xbar-s-chart">X-bar and S chart</a></li><li><a href="#guide-yeo-johnson">Yeo–Johnson transform</a></li></ol></nav>
 <article>
 <section id="about-this-guide"><h2>About this guide</h2>
 <p>Each entry explains one method the Toolbox runs, or one idea behind how it reports, for a
@@ -240,6 +240,22 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.14 Anderson-Darling Test, www.itl.nist.gov/div898/handbook/eda/section3/eda35e.htm. The statistic, its formula, and that its critical values depend on the distribution tested.</li><li>Wikipedia, &quot;Anderson-Darling test&quot;, en.wikipedia.org/wiki/Anderson-Darling_test. The definition as a weighted distance, and that fitted parameters need adjusted critical values.</li><li>Wikipedia, &quot;Akaike information criterion&quot;, en.wikipedia.org/wiki/Akaike_information_criterion. AIC = 2k - 2 ln L, compared only between models of the same data.</li><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.3.24 Quantile-Quantile Plot, www.itl.nist.gov/div898/handbook/eda/section3/qqplot.htm. Reading a Q-Q plot.</li><li>Arnold, T. B., &amp; Emerson, J. W. (2011). Nonparametric goodness-of-fit tests for discrete null distributions. The R Journal, 3(2), journal.r-project.org/articles/RJ-2011-016. That Choulakian, Lockhart and Stephens (1994) carried the statistic to counts.</li></ul>
 </section>
+<section id="guide-baseline-model"><h2>The baseline model</h2>
+<p class="facts" data-entry="guide-baseline-model" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_models: baseline</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The simplest prediction there is, which reads no Predictor at all. For a number Target it predicts the Training part&#x27;s median for every row. For a yes/no Target it gives every row the same chance of a yes, the share of yes in the Training part; for a Target of several classes, each class&#x27;s share. Its most common class is what it would name for every row.</p>
+<p>Every other model is measured against it. A model that can&#x27;t beat the baseline on rows it wasn&#x27;t fitted on, by more than the interval&#x27;s width, adds nothing those rows can show.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore always fits it, for every Target, in its models step, beside the other always-run models, and scores it on the Validation part with the rest. Each other model&#x27;s skill against the baseline (see that entry) compares the two on the same rows.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Nothing about the data&#x27;s shape. The median is used for a number Target because the models are judged by how far they miss, and the median is the single value whose misses are smallest in total. It reads only complete rows, as every model does, so it is fitted and scored on the same rows as the models it is set against.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>It has none of its own; it is the yardstick. Its median error says how far a prediction with no information misses: &quot;with no Predictors, the median miss is 22 minutes (95% interval 20 to 24, n = 4,100 Validation rows)&quot;. For a yes/no Target its AUC is 0.5 by design, since it ranks no row above another.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Whether the Predictors matter in the business: a model can beat the baseline by a margin too small to use. Read the skill against the baseline, and the misses in business units.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Median&quot;: the median as the value whose summed distances to the data are smallest.</li><li>scikit-learn&#x27;s user guide, &quot;Dummy estimators&quot;: a baseline that ignores the Predictors, used to judge other models.</li></ul>
+</section>
 <section id="guide-benjamini-hochberg"><h2>The Benjamini-Hochberg adjustment</h2>
 <p class="facts" data-entry="guide-benjamini-hochberg" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>intervals.benjamini_hochberg_adjusted</code>. Source checked: no.</p>
 <h3>What it is</h3>
@@ -346,6 +362,23 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <h3>Sources</h3>
 <ul><li>Wikipedia, &quot;Power transform&quot;, the section &quot;Box–Cox transformation&quot;: the formula, and λ chosen by maximum likelihood.</li><li>NIST/SEMATECH e-Handbook of Statistical Methods, section 1.3.3.6, &quot;Box-Cox Normality Plot&quot;: choosing λ so the transformed data look most like a normal distribution.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.boxcox</code>, which the Toolbox calls for λ and its interval (with <code>alpha</code>), and which gives the interval as the profile likelihood&#x27;s.</li></ul>
 </section>
+<section id="guide-brown-forsythe"><h2>Brown-Forsythe test</h2>
+<p class="facts" data-entry="guide-brown-forsythe" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_tests: brown_forsythe</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>Levene&#x27;s test of whether groups vary alike, centred on each group&#x27;s median rather than its mean: each value&#x27;s distance from its group&#x27;s median, then a one-way ANOVA on those distances. Centring on the median keeps a long tail from passing for a larger spread, so it holds up for skewed groups.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it beside Welch&#x27;s t-test or Welch&#x27;s ANOVA, on every number Target against a Predictor with levels, whenever the rows aren&#x27;t paired; its p-value is the one those tests&#x27; notes quote, for example &quot;Brown-Forsythe&#x27;s test finds the groups&#x27; spreads likely differ (p = 0.003), so Welch&#x27;s t-test, which allows for that, runs as it always does.&quot; It never picks which test of means runs. It is also the test of equal spreads beside the box plots per level.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Rows independent of each other. It holds up well whatever the shape of each group&#x27;s values, which is why NIST recommends it over Levene&#x27;s mean-centred form and over Bartlett&#x27;s test.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>It gives no effect size of its own: read the groups&#x27; standard deviations in the box plots, and the F-test&#x27;s ratio of standard deviations for two groups. &quot;Revenue by site: Brown-Forsythe&#x27;s test: W = 3.7, df = 2 and 1,197, p = 0.025.&quot;</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Which group varies more, or why. A large p-value is &quot;not detected&quot;, not &quot;the spreads are equal&quot;.</p>
+<h3>Going further</h3>
+<p>W is the one-way ANOVA&#x27;s F of the distances <code>|x - median of its group|</code>, on <code>k - 1</code> and <code>n - k</code> degrees of freedom. The Toolbox&#x27;s own software checks hold W and p to SciPy&#x27;s <code>levene</code> with <code>center=&quot;median&quot;</code>.</p>
+<h3>Sources</h3>
+<ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.10 Levene Test for Equality of Variances, www.itl.nist.gov/div898/handbook/eda/section3/eda35a.htm. The median-centred form as Brown and Forsythe&#x27;s, and why NIST prefers it.</li><li>Wikipedia, &quot;Brown-Forsythe test&quot;, en.wikipedia.org/wiki/Brown%E2%80%93Forsythe_test. The test and why the median makes it hold up for skewed data.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.levene</code>, docs.scipy.org. The <code>center=&quot;median&quot;</code> setting the Toolbox calls.</li></ul>
+</section>
 <section id="guide-c-chart"><h2>c chart</h2>
 <p class="facts" data-entry="guide-c-chart" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_control_charts: c</code>. Source checked: no.</p>
 <h3>What it is</h3>
@@ -360,6 +393,39 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <p>Why a week stands apart. When events come in bunches (one customer returning many items), the counts vary more than a Poisson count, and many weeks fall outside the limits; that says the events cluster, not that something out of the ordinary happened in each of those weeks.</p>
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.3.1, &quot;Counts Control Charts&quot;: the limits c-bar plus or minus 3 sqrt(c-bar), no lower limit when it falls below zero, the normal approximation&#x27;s need for a mean of about 5, and the 25-wafer example the Toolbox&#x27;s tests reproduce (centre line 16, limits 4 and 28).</li></ul>
+</section>
+<section id="guide-calibration-curve"><h2>The calibration curve</h2>
+<p class="facts" data-entry="guide-calibration-curve" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_models.calibration_curve_of</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>A check of whether a model&#x27;s chances can be read as they stand. The Validation rows are sorted by the chance of a yes the model gave them and cut into 10 bins of equal rows. In each bin, the mean chance the model gave is set beside the share of rows that were yes. A model whose chances mean what they say has the two close in every bin: of the rows given about 30%, about 30% were yes.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore draws one for every model that gives chances (a yes/no Target, and each class of a Target of several classes against the rest), on the Validation part, beside its AUC and its calibration measure.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Enough rows in each bin for its share to settle: with a few hundred Validation rows, each bin&#x27;s share moves by several points by chance alone. The Report shows each bin&#x27;s rows.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>The gap between the two shares in each bin: &quot;the bin of rows given 61% to 68% (310 rows) were yes 48% of the time&quot;, so the model gives too high a chance there. A model can rank rows well (a high AUC) and still give chances that run high or low throughout.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why the chances are off; and anything about rows with chances the Validation part holds few of.</p>
+<h3>Going further</h3>
+<p>This is a reliability diagram with equal-count bins. A single number, the calibration measure in the Segment measures, is the overall share of yes less the mean chance.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Calibration (statistics)&quot;: calibration of probability forecasts.</li><li>scikit-learn&#x27;s user guide, &quot;Probability calibration&quot;: calibration curves with equal-count bins.</li></ul>
+</section>
+<section id="guide-chi-square"><h2>Chi-square test</h2>
+<p class="facts" data-entry="guide-chi-square" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_tests: chi_square</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The test of whether two category columns are related: it compares each cell of their table of counts with the count it would hold if they were unrelated (its expected count), and asks whether the gaps are larger than chance would make them. With a yes/no Target it asks whether the share of yes differs between the Predictor&#x27;s levels.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it on every yes/no Target against a Predictor with three or more levels, and on every category Target against any category, yes/no or ordered Predictor, when every expected count is 5 or more. When one is under 5, Fisher&#x27;s exact test runs in place of it, and its note says so. A level with no rows is left out of the table.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li><strong>Rows independent of each other.</strong></li><li><strong>Every expected count 5 or more.</strong> Checked; where it fails, Fisher&#x27;s exact test runs instead.</li></ul>
+<p>It runs without Yates&#x27; correction, so with a 2-by-2 table it matches the two-proportion z-test.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>For a yes/no Target, first, as a share (0.062 is 6.2 percentage points): the largest gap between two levels&#x27; shares of yes, the highest less the lowest, with Newcombe&#x27;s interval widened for every pair of levels (Bonferroni), since that pair was picked for its gap. Then, for every table, Cramér&#x27;s V, bias-corrected, from 0 to 1, with its bootstrap interval (see &quot;Cramér&#x27;s V&quot;). &quot;Late orders by site: largest gap between two levels&#x27; shares of yes (south less east) 0.062 (95% CI 0.020 to 0.104); Cramér&#x27;s V 0.07 (0.04 to 0.10). The chi-square test: chi-square = 19.1, df = 2, p = 0.00007, n = 3,400.&quot; A category Target has no units, so only V is given, and its Predictors are ranked by V.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Which cells differ most (read the table), or why the columns go together.</p>
+<h3>Sources</h3>
+<ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 7.4.5 How can we test whether two classifications are independent?, www.itl.nist.gov/div898/handbook/prc/section4/prc45.htm. The test of independence and its degrees of freedom.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.chi2_contingency</code>, docs.scipy.org. The function the Toolbox calls, Yates&#x27; correction, and the expected count of 5.</li><li>Wikipedia, &quot;Pearson&#x27;s chi-squared test&quot;, en.wikipedia.org/wiki/Pearson%27s_chi-squared_test. The statistic.</li><li>Wikipedia, &quot;Bonferroni correction&quot;, en.wikipedia.org/wiki/Bonferroni_correction. Widening an interval for every pair it could have been picked from.</li></ul>
 </section>
 <section id="guide-cohens-d"><h2>Cohen&#x27;s d</h2>
 <p class="facts" data-entry="guide-cohens-d" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>effect_sizes.cohens_d</code>. Source checked: no.</p>
@@ -429,6 +495,23 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <p><code>eta squared = SS between / SS total</code>, the R squared of a one-way ANOVA of the number on the category. eta is asymmetric: it measures the number from the category, not the reverse.</p>
 <h3>Sources</h3>
 <ul><li>Wikipedia, &quot;Correlation ratio&quot;: the measure, as the groups&#x27; sum of squares over the total, and its range of 0 to 1.</li><li>The Statistics guide&#x27;s eta squared entry, for the interval.</li></ul>
+</section>
+<section id="guide-correlation-test"><h2>Correlation test (Pearson)</h2>
+<p class="facts" data-entry="guide-correlation-test" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_tests: correlation</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The test of whether two number columns move together in a straight line by more than chance: Pearson&#x27;s r, with its p-value. In a Six Sigma course it is the test of a simple regression&#x27;s slope; the two give the same p-value.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it on every number Target against each number Predictor. It always runs; Spearman&#x27;s correlation test always runs beside it, as its check, counted once with it.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li><strong>Rows independent of each other.</strong></li><li><strong>Rows enough for its p-value</strong>: at least 30, and neither column too skewed for its size by Cochran&#x27;s rule (more rows than 25 times its squared skew). Where that fails, the claim says so and tells you to read Spearman&#x27;s test beside it.</li><li><strong>A straight-line pattern.</strong> Not checked: a pattern that bends can give an r near 0. The scatter plot shows it.</li></ul>
+<h3>Its effect size, and how to read it</h3>
+<p>First, in the Target&#x27;s units: how far the Target moves as the Predictor goes from its 25th to its 75th percentile, read from the least-squares slope (see the percentile contrast entry), with an interval from the slope&#x27;s HC3 standard error, which allows the Target&#x27;s spread to change with the Predictor. Then Pearson&#x27;s r with Fisher&#x27;s z interval. &quot;Revenue against staff on shift: the change from staff&#x27;s 25th to its 75th percentile is $11.40 (95% CI $8.10 to $14.70); Pearson r 0.31 (0.26 to 0.36). Pearson&#x27;s correlation test: r = 0.31, df = 1,198, p = 3.8e-28.&quot;</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>That one column makes the other move: both may follow a third. The slope is a straight line&#x27;s; if the pattern bends, the change between the percentiles misstates it.</p>
+<h3>Going further</h3>
+<p>The test is <code>t = r sqrt(n - 2) / sqrt(1 - r^2)</code> on <code>n - 2</code> degrees of freedom, the same as the t-test of the slope. HC3 is a sandwich standard error that widens the interval where the spread grows with the Predictor. The Toolbox&#x27;s own software checks hold r and p to SciPy&#x27;s <code>pearsonr</code>, and the slope&#x27;s interval to statsmodels&#x27; OLS with HC3.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Pearson correlation coefficient&quot;, en.wikipedia.org/wiki/Pearson_correlation_coefficient. The test of r and its t statistic.</li><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.3.26 Scatter Plot and 4.4.4 How can I tell if a model fits my data?, www.itl.nist.gov/div898/handbook/pmd/section4/pmd44.htm. Why the plot comes before the number.</li><li>Wikipedia, &quot;Heteroskedasticity-consistent standard errors&quot;, en.wikipedia.org/wiki/Heteroskedasticity-consistent_standard_errors. HC3.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.pearsonr</code>, docs.scipy.org. The function the Toolbox calls.</li></ul>
 </section>
 <section id="guide-cramers-v-moods-median"><h2>Cramer&#x27;s V for Mood&#x27;s median test</h2>
 <p class="facts" data-entry="guide-cramers-v-moods-median" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>effect_sizes.moods_median_cramers_v</code>. Source checked: no.</p>
@@ -603,6 +686,58 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.6.6.7 Exponential Distribution, www.itl.nist.gov/div898/handbook/eda/section3/eda3667.htm. The distribution and its maximum likelihood estimate.</li><li>Wikipedia, &quot;Exponential distribution&quot;, en.wikipedia.org/wiki/Exponential_distribution. The constant chance of the next event, and the mean equal to the standard deviation.</li><li>SciPy, <code>scipy.stats.expon</code>, docs.scipy.org/doc/scipy/reference/generated/scipy.stats.expon.html. The parameter as SciPy names it.</li></ul>
 </section>
+<section id="guide-f-two-variances"><h2>F-test of two variances</h2>
+<p class="facts" data-entry="guide-f-two-variances" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_tests: f_two_variances</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The classic test of whether two groups vary alike: the ratio of their variances, the second group&#x27;s over the first&#x27;s, read on the F distribution. A ratio near 1 says they vary alike; far from 1, one varies more.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it beside Welch&#x27;s t-test, on every number Target against a Predictor with two levels, whenever the rows aren&#x27;t paired. It is a check of the spreads, written in the Test ledger, and it never picks which test of means runs. Levene&#x27;s and Brown-Forsythe&#x27;s tests run beside it.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Rows independent, and each group&#x27;s values following a normal distribution. It leans on that last one heavily: a long tail can make two groups that vary alike look different. No check here shows it, so its note says so, and Brown-Forsythe&#x27;s test, which doesn&#x27;t lean on it, sits beside it. A group whose values are all one number has no spread, and no ratio is taken.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>The ratio of the two standard deviations, the second&#x27;s over the first&#x27;s, with its 95% interval from the F distribution. &quot;Revenue, weekend over weekday: ratio of standard deviations 1.32 (95% CI 1.21 to 1.44). The F-test of two variances: F = 1.74, df = 349 and 849, p = 1.6e-10.&quot;</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why one group varies more. A large p-value is &quot;not detected&quot;, not &quot;the spreads are equal&quot;.</p>
+<h3>Going further</h3>
+<p><code>F = s2^2 / s1^2</code> on <code>n2 - 1</code> and <code>n1 - 1</code> degrees of freedom; the two-sided p-value is twice the smaller tail. The interval for the ratio of variances is <code>F / F(0.975)</code> to <code>F / F(0.025)</code>, and the Toolbox gives its square root, the ratio of standard deviations. SciPy has no such test, so the Toolbox writes it on SciPy&#x27;s F distribution.</p>
+<h3>Sources</h3>
+<ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.9 F-Test for Equality of Two Variances, www.itl.nist.gov/div898/handbook/eda/section3/eda359.htm. The statistic, its degrees of freedom, and its two-sided test.</li><li>Wikipedia, &quot;F-test of equality of variances&quot;, en.wikipedia.org/wiki/F-test_of_equality_of_variances. That it is sensitive to departures from the normal distribution.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.f</code>, docs.scipy.org. The distribution the Toolbox reads.</li></ul>
+</section>
+<section id="guide-fisher-exact"><h2>Fisher&#x27;s exact test</h2>
+<p class="facts" data-entry="guide-fisher-exact" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_tests: fisher_exact</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The test of whether two category columns are related that needs no large counts. Keeping the table&#x27;s row and column totals as they are, it asks how likely a table this far from &quot;unrelated&quot; is: the p-value is the summed chance of every table with those totals that is no more likely than the one seen.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it in place of the chi-square test, or of the two-proportion z-test, whenever an expected count of the table is under 5, and its note says so: &quot;An expected count is under 5 (the smallest is 2.3), so Fisher&#x27;s exact test runs in place of the chi-square test.&quot;</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Rows independent of each other. It asks nothing of the counts&#x27; size.</p>
+<p>For a 2-by-2 table the Toolbox calls SciPy&#x27;s <code>fisher_exact</code>. For a larger table SciPy has the test only from version 1.15, so the Toolbox estimates the p-value: it draws 10,000 tables at random with the same row and column totals (seeded), and gives the share no more likely than the one seen, counting the one seen among them, as R&#x27;s <code>fisher.test</code> does when it simulates. The note says how many tables and which seed. With 10,000 tables the estimate&#x27;s standard error is at most 0.005, so it is nearly always within 0.01 of the exact p-value.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>The same as the test it stands in for: for a yes/no Target in two groups the difference in shares of yes, then the odds ratio; in three or more groups the largest gap between two levels&#x27; shares, then Cramér&#x27;s V; for a category Target Cramér&#x27;s V alone. Its statistic is the chance of the table seen among all tables with its totals, not its p-value.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why the columns go together. With very few rows, every interval is wide: read it.</p>
+<h3>Going further</h3>
+<p>The chance of a table with row totals <code>r</code> and column totals <code>c</code> is the hypergeometric <code>prod(r_i!) prod(c_j!) / (n! prod(n_ij!))</code>. The Toolbox&#x27;s own software checks hold its p-value for a 2-by-3 table to the sum over every table, listed by hand, and for the job satisfaction table on R&#x27;s help page to R&#x27;s p-value, 0.7827, within 0.01.</p>
+<h3>Sources</h3>
+<ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 7.3.3 How can we determine whether two processes produce the same proportion of defectives?, www.itl.nist.gov/div898/handbook/prc/section3/prc33.htm. Fisher&#x27;s exact test for small samples.</li><li>Wikipedia, &quot;Fisher&#x27;s exact test&quot;, en.wikipedia.org/wiki/Fisher%27s_exact_test. The test, the hypergeometric chance of a table, and its extension beyond 2 by 2.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.fisher_exact</code>, docs.scipy.org. The 2-by-2 test the Toolbox calls, and larger tables from version 1.15.</li><li>R&#x27;s manual page for <code>fisher.test</code>, in the stats package&#x27;s pages under stat.ethz.ch/R-manual. Simulated p-values, and the job satisfaction example&#x27;s p-value.</li></ul>
+</section>
+<section id="guide-games-howell"><h2>Games-Howell follow-up</h2>
+<p class="facts" data-entry="guide-games-howell" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>suite_tests: games_howell</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The follow-up to Welch&#x27;s ANOVA: where that test asks whether the levels&#x27; means are all alike, Games-Howell compares every pair of levels: the difference in their means, with a p-value and a 95% interval that each allow for how many pairs were compared. It is Tukey&#x27;s follow-up for groups whose spreads may differ, the follow-up to Welch&#x27;s ANOVA as Tukey&#x27;s is to the classic one.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it after every Welch&#x27;s ANOVA, whatever that test&#x27;s p-value, and writes one Test ledger entry for each pair of levels. With k levels there are k(k - 1)/2 pairs: 3 for three sites, 45 for ten.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>The same as Welch&#x27;s ANOVA: rows independent, each group&#x27;s mean close to normal (Cochran&#x27;s rule, checked there). It doesn&#x27;t assume the groups vary alike.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>Each pair&#x27;s difference in means, in the Target&#x27;s units, the second level less the first, with its interval. &quot;south less east: $14.20 (95% CI $6.10 to $22.30), p = 0.0002.&quot; The pair with the largest gap gives Welch&#x27;s ANOVA its effect in business units. Each p-value is already allowed for every pair compared: don&#x27;t adjust it again.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why two levels differ. Pairs the Report doesn&#x27;t show still count: the allowance covers them all.</p>
+<h3>Going further</h3>
+<p>For each pair, <code>t = (mean2 - mean1) / sqrt(s1^2 / n1 + s2^2 / n2)</code> on Welch&#x27;s degrees of freedom, as in Welch&#x27;s t-test; the p-value is the studentized range distribution&#x27;s for k groups at <code>t sqrt(2)</code>, and the interval is <code>difference ± q(0.95; k, df) / sqrt(2) × standard error</code>. SciPy has it only from version 1.16 (<code>tukey_hsd(..., equal_var=False)</code>), so the Toolbox writes it on SciPy&#x27;s <code>studentized_range</code> distribution; its own software checks hold each pair to that formula worked by hand, and to SciPy&#x27;s where SciPy has it.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Tukey&#x27;s range test&quot;, en.wikipedia.org/wiki/Tukey%27s_range_test. The studentized range, and Games and Howell&#x27;s form for unequal spreads.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.tukey_hsd</code> (its <code>equal_var</code> setting, from version 1.16) and <code>scipy.stats.studentized_range</code>, docs.scipy.org.</li><li>NIST/SEMATECH e-Handbook of Statistical Methods, 7.4.7 How can we make multiple comparisons?, www.itl.nist.gov/div898/handbook/prc/section4/prc47.htm. Why pairwise tests need an allowance for how many are made.</li></ul>
+</section>
 <section id="guide-gamma-distribution"><h2>Gamma distribution, fitted to a measure</h2>
 <p class="facts" data-entry="guide-gamma-distribution" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>suite_distributions: gamma</code>. Source checked: no.</p>
 <h3>What it is</h3>
@@ -619,6 +754,23 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <p>The density is <code>f(x) = x^(k-1) e^(-x/θ) / (Γ(k) θ^k)</code> for x above zero, with shape k and scale θ. Its mean is k × θ and its variance k × θ². The most likely k has no closed form; SciPy finds it by solving one equation, and θ then follows as the mean over k. A gamma with k = 1 is the exponential, so a column drawn from an exponential often fits a gamma almost as well, and AIC&#x27;s penalty for the extra parameter decides between them. In SciPy the fit is <code>scipy.stats.gamma(a=k, scale=θ)</code>.</p>
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.6.6.11 Gamma Distribution, www.itl.nist.gov/div898/handbook/eda/section3/eda366b.htm. The distribution and its maximum likelihood estimates.</li><li>Wikipedia, &quot;Gamma distribution&quot;, en.wikipedia.org/wiki/Gamma_distribution. The density, mean and variance in the shape and scale form.</li><li>SciPy, <code>scipy.stats.gamma</code>, docs.scipy.org/doc/scipy/reference/generated/scipy.stats.gamma.html. The parameters as SciPy names them, and its fit with the start fixed at zero.</li></ul>
+</section>
+<section id="guide-gradient-boosting"><h2>Gradient boosting</h2>
+<p class="facts" data-entry="guide-gradient-boosting" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>suite_models: gradient_boosting</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>A model that predicts by adding up many small trees, each fitted to what the trees before it still missed. It finds bends, thresholds and Predictors that matter only together, which a straight-line model can&#x27;t, so on business data it often predicts better than they do. It gives no coefficients: it predicts, and the explanatory model beside it (OLS, Logit, Poisson, or the multinomial or ordered Logit, by the Target&#x27;s type, each giving coefficients) explains.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore always fits it for every Target, on the full and the pruned lists of Predictors (the pruned list is what is left once the collinearity step has dropped Predictors that repeat each other; see the entry on VIF pruning), with scikit-learn&#x27;s HistGradientBoosting on a seeded sample of at most 200,000 Training rows, stated with the fit. For a number Target it is fitted on the absolute error, so it predicts the median, the value the misses are measured from; for a count, on the Poisson loss; for yes/no and classes, it gives each class&#x27;s chance. A category is read as a category.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Little about the data&#x27;s shape. It can fit the Training rows too closely; scikit-learn holds out a tenth of them to stop adding trees once they stop helping, and the Toolbox judges it only on the Validation part, which it never saw.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>None of its own: it is read by how far it misses on the Validation part, beside the other models, and by its skill against the baseline. When its misses are clearly smaller than the explanatory model&#x27;s, with intervals apart, a bend or a pair of Predictors working together is worth looking for. Its median miss has a small head start over OLS&#x27;s, since it is fitted on the absolute error the median miss measures, and OLS on the squared error.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Which Predictor matters, or in which direction: it has no coefficients, and nothing here is explained by it. Never read its Validation scores as its quality on new data once it has been chosen on them; the chosen model is scored once on the Confirmation part for that.</p>
+<h3>Going further</h3>
+<p>Each new tree is fitted to the gradient of the loss at the current predictions, and added with a small weight (the learning rate). The histogram version bins each Predictor into at most 255 values first, which keeps memory at about a byte per value.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Gradient boosting&quot;: the method.</li><li>scikit-learn&#x27;s user guide, &quot;Histogram-Based Gradient Boosting&quot;: the fit the Toolbox runs, its losses, categories and early stopping.</li></ul>
 </section>
 <section id="guide-graph-check"><h2>The check of a drawn Causal graph (Shipley&#x27;s test)</h2>
 <p class="facts" data-entry="guide-graph-check" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>graph_data.graph_check</code>. Source checked: no.</p>
@@ -705,6 +857,24 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.2.2, &quot;Individuals Control Charts&quot;: the limits, mean plus or minus 3 times the mean moving range over 1.128, and the flow-rate example the Toolbox&#x27;s tests reproduce (centre line 50.81, limits 45.82 and 55.80).</li><li>NIST/SEMATECH e-Handbook, section 6.3.2.1: D4 = 3.267 for two values, the moving range chart&#x27;s upper limit.</li><li>NIST/SEMATECH e-Handbook, section 6.3.2: Shewhart&#x27;s 25 subgroups before limits are trusted.</li></ul>
 </section>
+<section id="guide-kruskal-wallis"><h2>Kruskal-Wallis test</h2>
+<p class="facts" data-entry="guide-kruskal-wallis" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_tests: kruskal_wallis</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The rank test of three or more groups, the rank-based form of one-way ANOVA. Every value from every group is put in one order, and the test asks whether some groups&#x27; values sit higher in that order than others&#x27; by more than chance would put them.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid always runs it beside Welch&#x27;s ANOVA, as that test&#x27;s check, counted once with it in Benjamini-Hochberg&#x27;s adjustment; where the two disagree at the 5% level, the claim says so. It also runs on its own for an ordered Target (such as a rating) against a Predictor with three or more levels.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li><strong>Rows independent of each other.</strong></li><li><strong>At least 5 rows in each group</strong>, for its chi-square p-value (NIST asks for more than 4). Where a group has fewer, the outcome names the group and says the p-value is rough; where Welch&#x27;s ANOVA fails its own assumption too, the claim is shown greyed with both reasons.</li></ul>
+<p>The Toolbox reads it as a <strong>difference in distribution</strong> between the groups, never as a difference in medians alone: groups with the same median but different shapes or spreads can differ by this test.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>Epsilon squared, the share of the ranks&#x27; spread that lies between the groups, from 0 to 1, with a bootstrap interval. It is standardized only: &quot;Revenue by site: epsilon squared 0.029 (95% CI 0.012 to 0.051). Kruskal-Wallis&#x27;s test: H = 34.7, df = 2, p = 0.00000003, n = 1,200.&quot; Read Welch&#x27;s ANOVA beside it for the gap in dollars.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Which groups differ, or where in the distribution. Read the box plots per level.</p>
+<h3>Going further</h3>
+<p>H compares each group&#x27;s mean rank with the mean rank of all the rows, scaled so that, when the groups share one distribution, it follows a chi-square distribution on k - 1 degrees of freedom; SciPy corrects it for ties. The Toolbox&#x27;s own software checks hold H and p to SciPy&#x27;s <code>kruskal</code>.</p>
+<h3>Sources</h3>
+<ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 7.4.1 Kruskal-Wallis, www.itl.nist.gov/div898/handbook/prc/section4/prc41.htm. The test, its statistic, and the rule of more than 4 rows a group.</li><li>Wikipedia, &quot;Kruskal-Wallis test&quot;, en.wikipedia.org/wiki/Kruskal%E2%80%93Wallis_test. The test, and that it reads as a test of medians only when the shapes are alike.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.kruskal</code>, docs.scipy.org. The function the Toolbox calls, and its tie correction.</li></ul>
+</section>
 <section id="guide-ks-statistic"><h2>The KS statistic between the Split&#x27;s parts</h2>
 <p class="facts" data-entry="guide-ks-statistic" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>split.split_of</code>. Source checked: no.</p>
 <h3>What it is</h3>
@@ -722,6 +892,41 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.16 Kolmogorov-Smirnov Goodness-of-Fit Test, www.itl.nist.gov/div898/handbook/eda/section3/eda35g.htm. The statistic as the largest gap between cumulative curves.</li><li>Wikipedia, &quot;Kolmogorov-Smirnov test&quot;, en.wikipedia.org/wiki/Kolmogorov-Smirnov_test: the two-sample statistic.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.ks_2samp</code>, which the Toolbox calls.</li></ul>
 </section>
+<section id="guide-levene"><h2>Levene&#x27;s test</h2>
+<p class="facts" data-entry="guide-levene" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_tests: levene</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>A test of whether two or more groups vary alike. It takes each value&#x27;s distance from its group&#x27;s mean and runs a one-way ANOVA on those distances: groups whose values sit further from their mean have the larger spread.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it beside Welch&#x27;s t-test or Welch&#x27;s ANOVA, on every number Target against a Predictor with levels, whenever the rows aren&#x27;t paired. It is a check of the spreads, written in the Test ledger; it never picks which test of means runs, since Welch&#x27;s tests run whether the spreads differ or not. Brown-Forsythe&#x27;s test runs beside it.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Rows independent of each other. Centred on the mean, it holds up less well for skewed groups than its median-centred form, Brown-Forsythe&#x27;s test, which NIST recommends; for skewed data read that one. It is less upset by a departure from the normal distribution than Bartlett&#x27;s test, which the Toolbox doesn&#x27;t run.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>It gives no effect size of its own: read the groups&#x27; standard deviations in the box plots, and the F-test&#x27;s ratio of standard deviations for two groups. &quot;Revenue by site: Levene&#x27;s test: W = 4.1, df = 2 and 1,197, p = 0.017.&quot;</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Which group varies more, or why. A large p-value is &quot;not detected&quot;, not &quot;the spreads are equal&quot;.</p>
+<h3>Going further</h3>
+<p>W is the one-way ANOVA&#x27;s F of the distances <code>|x - mean of its group|</code>, on <code>k - 1</code> and <code>n - k</code> degrees of freedom. The Toolbox&#x27;s own software checks hold W and p to SciPy&#x27;s <code>levene</code> with <code>center=&quot;mean&quot;</code>.</p>
+<h3>Sources</h3>
+<ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.10 Levene Test for Equality of Variances, www.itl.nist.gov/div898/handbook/eda/section3/eda35a.htm. The test, its centring choices, and that it is less sensitive than Bartlett&#x27;s to departures from normality.</li><li>Wikipedia, &quot;Levene&#x27;s test&quot;, en.wikipedia.org/wiki/Levene%27s_test. The test as an ANOVA of distances from the group&#x27;s centre.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.levene</code>, docs.scipy.org. The <code>center=&quot;mean&quot;</code> setting the Toolbox calls.</li></ul>
+</section>
+<section id="guide-logit"><h2>Logit</h2>
+<p class="facts" data-entry="guide-logit" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_models: logit</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>Logistic regression: a model of a yes/no Target, such as whether an order arrived late, that gives each row a chance of a yes from its Predictors. It works on the log of the odds, the chance of yes over the chance of no, so each coefficient says how the odds move with one more unit of its Predictor, the others held fixed.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore always fits it for a yes/no Target, on the full and the pruned lists of Predictors (the pruned list is what is left once the collinearity step has dropped Predictors that repeat each other; see the entry on VIF pruning). It reads every complete row of the Training part a few thousand at a time, and is scored on the Validation part by AUC and calibration, with a calibration curve.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li>A straight line on the log-odds scale for each Predictor. Gradient boosting and the shallow tree beside it assume none.</li><li>No level of a category, and no Predictor, that sorts yes from no on its own. Then the coefficients run off without end and the fit never settles: the Toolbox stops it, warns, and proposes merging that level or leaving out that Predictor. Rare levels are pooled before the fit for the same reason (see the entry on pooled rare levels).</li><li>Rows independent of each other; the scores&#x27; intervals resample whole Units.</li></ul>
+<p>Its standard errors are HC0&#x27;s, the sandwich form, which stay close to right in large samples even when the rows spread more or less than the model expects, as when rows of one site move together. OLS uses HC3, a small-sample refinement made for least squares; for Logit and Poisson the libraries give HC0.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>Each coefficient, with its 95% interval, is on the log-odds scale: exp(coefficient) is its odds ratio, read in business terms as a change in chance at typical values: &quot;at the south site the odds of a late order are 1.8 times the north site&#x27;s (95% interval 1.5 to 2.2), about 12% late against 7%&quot;.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why a row is late: a coefficient is an association, not what a change would bring about. A high AUC on the Validation part says the model ranks rows well, not that its chances can be read as they stand; the calibration curve says that.</p>
+<h3>Going further</h3>
+<p>The model is log(p / (1 − p)) = b₀ + b₁x₁ + …, fitted by maximum likelihood with iteratively reweighted least squares, one pass over the rows per iteration.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Logistic regression&quot;: the model, odds ratios and maximum likelihood.</li><li>Wikipedia, &quot;Separation (statistics)&quot;: why a Predictor that sorts yes from no stops the fit.</li></ul>
+</section>
 <section id="guide-lognormal-distribution"><h2>Lognormal distribution, fitted to a measure</h2>
 <p class="facts" data-entry="guide-lognormal-distribution" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_distributions: lognormal</code>. Source checked: no.</p>
 <h3>What it is</h3>
@@ -738,6 +943,24 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <p>If <code>ln(x)</code> is a bell curve with mean μ and standard deviation σ, x is lognormal. The most likely μ and σ are the mean and standard deviation (dividing by n) of the values&#x27; logs. Its median is e^μ and its mean e^(μ + σ²/2), which sits above the median, the more so the larger σ. In SciPy the fit is <code>scipy.stats.lognorm(s=σ, scale=e^μ)</code>.</p>
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.6.6.9 Lognormal Distribution, www.itl.nist.gov/div898/handbook/eda/section3/eda3669.htm. The distribution and its maximum likelihood estimates.</li><li>Wikipedia, &quot;Log-normal distribution&quot;, en.wikipedia.org/wiki/Log-normal_distribution. The median and mean in terms of μ and σ.</li><li>SciPy, <code>scipy.stats.lognorm</code>, docs.scipy.org/doc/scipy/reference/generated/scipy.stats.lognorm.html. The parameters as SciPy names them.</li></ul>
+</section>
+<section id="guide-mann-whitney"><h2>Mann-Whitney test</h2>
+<p class="facts" data-entry="guide-mann-whitney" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_tests: mann_whitney</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>A rank test of two groups, also called the Wilcoxon rank-sum test. Put every value from both groups in one order and ask whether one group&#x27;s values tend to sit higher in it than the other&#x27;s: whether a value drawn from one group tends to be larger than one drawn from the other. It reads only the order of the values, so a few extreme values weigh no more than any others.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid always runs it beside Welch&#x27;s t-test, on every pair that test runs on, as a check that the result doesn&#x27;t rest on how the values are spread. It is that test&#x27;s check, not a second finding, so Benjamini-Hochberg&#x27;s adjustment counts the pair once. It also runs on its own for an ordered Target (such as a rating of low, mid and high) against a Predictor with two levels, since an ordered column has an order but no mean. Where the two tests disagree at the 5% level, the claim says so and asks you to read both.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Rows independent of each other, as every test here assumes. It assumes nothing about how the values are spread. SciPy picks an exact p-value for small groups without ties, and a normal approximation with a correction for ties otherwise.</p>
+<p>The Toolbox reads it as a <strong>difference in distribution</strong> between the groups, never as a difference in medians alone: two groups with the same median but different shapes or spreads can differ by this test. Only if the two groups&#x27; shapes and spreads look alike in their box plots is it fair to read it as a shift of one group&#x27;s values against the other&#x27;s.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>The difference in medians first, in the Target&#x27;s units, with its bootstrap interval; then the rank-biserial correlation, from -1 to 1. &quot;Delivery days, weekend less weekday: difference in medians 1.0 day (95% CI 0.5 to 1.5); rank-biserial correlation 0.18 (0.11 to 0.25). Mann-Whitney&#x27;s test: U = 412,000, p = 0.0002, n = 1,800.&quot; For an ordered Target only the rank-biserial correlation is given, since the gap between two levels&#x27; codes has no units.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Where in the distribution the groups differ: in the middle, the spread or a tail. Read the box plots for that. Nor why they differ.</p>
+<h3>Going further</h3>
+<p>U counts, over every pair of one value from each group, how often the second group&#x27;s is larger (a tie counts a half). U divided by the number of pairs is the chance that a value from the second group beats one from the first, and the rank-biserial correlation is twice that, less 1. The Toolbox calls SciPy&#x27;s <code>mannwhitneyu</code> with the second level first, so U belongs to the second level, and its own software checks hold U and p to SciPy&#x27;s.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Mann-Whitney U test&quot;, en.wikipedia.org/wiki/Mann%E2%80%93Whitney_U_test. The test, U as a count of pairs, its link to the rank-biserial correlation, and that it is a test of medians only when the shapes are alike.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.mannwhitneyu</code>, docs.scipy.org. Its hypothesis of the same distribution, its exact and approximate p-values.</li></ul>
 </section>
 <section id="guide-mean-difference"><h2>Difference in means</h2>
 <p class="facts" data-entry="guide-mean-difference" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>effect_sizes.mean_difference</code>. Source checked: no.</p>
@@ -768,6 +991,42 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <p>Anything about the tails: two groups with the same median can differ in how often an order takes a week. The Report shows each group&#x27;s spread beside it.</p>
 <h3>Sources</h3>
 <ul><li>Efron, B., &amp; Tibshirani, R. J. (1993). An Introduction to the Bootstrap. Chapman and Hall, ch. 13. The percentile interval.</li></ul>
+</section>
+<section id="guide-moods-median"><h2>Mood&#x27;s median test</h2>
+<p class="facts" data-entry="guide-moods-median" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_tests: moods_median</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>A test of groups that reads each value only as above, or not above, the median of all the rows. It makes a table of those two counts by group and runs the chi-square test on it, asking whether the groups&#x27; shares above that median differ by more than chance. Since a value far out counts the same as one just above the median, a few extreme values can&#x27;t move it.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it beside Welch&#x27;s t-test or Welch&#x27;s ANOVA (and their usual rank test) when a group of a number Target has extreme outliers: a value beyond its box plot&#x27;s outer fences, 3 times the spread of the group&#x27;s middle half past its quartiles. Minitab&#x27;s guidance prefers Kruskal-Wallis&#x27;s test when there are no outliers, and Mood&#x27;s median test when there are. It is a check beside the main test, counted once with it.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li><strong>Rows independent of each other.</strong></li><li><strong>Every expected count in its table is 5 or more</strong>, as for any chi-square test; the Toolbox checks it and says when it fails.</li></ul>
+<p>Values equal to the median of all the rows count as &quot;not above&quot;, SciPy&#x27;s default. With two groups SciPy applies Yates&#x27; correction. Like the other rank tests, the Toolbox reads it as a <strong>difference in distribution</strong>: a difference in the shares above the overall median.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>Cramér&#x27;s V of its 2-by-k table, from 0 to 1, with a bootstrap interval (see &quot;Cramér&#x27;s V of Mood&#x27;s median table&quot;). &quot;Delivery days by site: Cramér&#x27;s V 0.12 (95% CI 0.07 to 0.17). Mood&#x27;s median test: chi-square = 17.2, df = 2, p = 0.0002, n = 1,200.&quot;</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>How far apart the groups sit: it reads only above or not above one value. Nor why.</p>
+<h3>Going further</h3>
+<p>The table holds, for each group, the count above the median of all the rows and the count not above it; the statistic is the chi-square test&#x27;s on that table. The Toolbox&#x27;s own software checks hold the statistic and p to SciPy&#x27;s <code>median_test</code>.</p>
+<h3>Sources</h3>
+<ul><li>SciPy&#x27;s documentation of <code>scipy.stats.median_test</code>, docs.scipy.org. The test, its table, its ties and Yates&#x27; correction.</li><li>Wikipedia, &quot;Median test&quot;, en.wikipedia.org/wiki/Median_test. The test as a chi-square test of counts above and below the grand median.</li><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.3.7 Box Plot, www.itl.nist.gov/div898/handbook/eda/section3/boxplot.htm. Inner and outer fences, and values beyond the outer fences as extreme outliers.</li><li>Minitab&#x27;s help, &quot;Overview for Mood&#x27;s Median Test&quot;, support.minitab.com. Kruskal-Wallis&#x27;s test when there are no outliers, Mood&#x27;s median test when there are.</li></ul>
+</section>
+<section id="guide-multinomial-logit"><h2>The multinomial Logit</h2>
+<p class="facts" data-entry="guide-multinomial-logit" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>suite_models: multinomial_logit</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>Logit for a Target of several classes with no order, such as the kind of shipment: parcel, pallet or letter. It gives each row a chance of each class. Each class but the first gets its own coefficients, read against the first class: how the odds of that class over the first move with one more unit of a Predictor.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore always fits it for a Target of up to 6 classes, on the full and the pruned lists of Predictors (the pruned list is what is left once the collinearity step has dropped Predictors that repeat each other; see the entry on VIF pruning). Past 6 classes its coefficients grow too many to read, so it isn&#x27;t fitted: the Report warns and proposes merging classes, and gradient boosting and the shallow tree still give each class&#x27;s chance. It is fitted on a seeded sample of at most 200,000 Training rows, stated with the fit, since it can&#x27;t read the rows a few at a time.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li>A straight line on each class&#x27;s log-odds scale for each Predictor; gradient boosting and the tree beside it assume none.</li><li>That the odds between two classes don&#x27;t depend on which other classes are offered. No test of this ships in the libraries the Toolbox uses, so it isn&#x27;t checked.</li><li>Every class present in the sample, else the fit is refused with a warning.</li></ul>
+<p>A fit that stops before it settles is kept with a warning to read its coefficients with care.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>Each coefficient, with its 95% interval, is on the log-odds scale: exp(coefficient) is its odds ratio against the first class. On the Validation part, each class is scored against the rest, as a yes/no Target is: its AUC and its calibration, with a calibration curve.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why a row falls in a class. Its coefficients are fitted on a sample, so their intervals are wider than a fit on every row would give, and the Report says how many rows they read.</p>
+<h3>Going further</h3>
+<p>For K classes, log(pₖ / p₁) = b₀ₖ + b₁ₖx₁ + … for each class k after the first; the chances are these exponentiated and scaled to sum to 1 (the softmax).</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Multinomial logistic regression&quot;: the model and its assumption about other classes (independence of irrelevant alternatives).</li><li>statsmodels&#x27; documentation, &quot;MNLogit&quot;: the fit the Toolbox runs.</li></ul>
 </section>
 <section id="guide-negative-binomial-distribution"><h2>Negative binomial distribution, fitted to counts</h2>
 <p class="facts" data-entry="guide-negative-binomial-distribution" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>suite_distributions: negative_binomial</code>. Source checked: no.</p>
@@ -835,22 +1094,89 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <h3>Sources</h3>
 <ul><li>Fisher, R. A. (1935). The Design of Experiments. Oliver and Boyd. The tea-tasting table.</li><li>Agresti, A. (2013). Categorical Data Analysis, 3rd ed., Wiley, sections 2.3 and 3.5. The measure and its conditional estimate.</li><li>SciPy&#x27;s <code>scipy.stats.contingency.odds_ratio</code>, which the Toolbox calls.</li></ul>
 </section>
+<section id="guide-ols-hc3"><h2>OLS with HC3 standard errors</h2>
+<p class="facts" data-entry="guide-ols-hc3" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_models: ols</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>Ordinary least squares, the straight-line regression a Green Belt knows, with every Predictor at once: each coefficient is how much the Target moves with one more unit of its Predictor, the other Predictors held fixed. A category is read as one 0/1 term per level, each against its first level. Its standard errors are HC3&#x27;s, which allow the spread of the misses to change from row to row, as it usually does in business data (bigger orders vary more).</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore always fits it for a Target typed as a decimal number (a whole-number count gets Poisson regression instead), on the full and the pruned lists of Predictors (the pruned list is what is left once the collinearity step has dropped Predictors that repeat each other; see the entry on VIF pruning), both shown. It reads every complete row of the Training part, a few thousand at a time, so a million rows fit in a few megabytes, and it is scored on the Validation part beside the other models.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li>A straight-line relation on each Predictor. Gradient boosting and the shallow tree, fitted beside it, don&#x27;t assume one: when their misses on the Validation part are clearly smaller, with intervals apart, a bend or a pair of Predictors working together is worth looking for.</li><li>Rows independent of each other. HC3 doesn&#x27;t fix rows of one Unit that move together; the scores&#x27; intervals resample whole Units instead.</li><li>No Predictor a combination of the others. The fit is refused when one is, and the warning proposes the pruned list.</li><li>A spread that may change from row to row is allowed: that is what HC3 is for, so no test of equal spread is run first.</li></ul>
+<p>A fit that fails is never switched for another model silently: the Report warns and proposes what to do. For a skewed positive Target, explore proposes a Gamma model or OLS on the Target&#x27;s log beside it (each has its own entry).</p>
+<h3>Its effect size, and how to read it</h3>
+<p>Each coefficient, in business units, with its 95% interval: &quot;each extra staff member goes with $2.10 more revenue a day (95% interval $1.40 to $2.80, n = 61,000 Training rows), the other Predictors held fixed&quot;. The p-value is shown, never used to choose between the full and pruned fits: they are compared by how far they miss on the Validation part.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why the Target moves: a coefficient is an association with the other Predictors held fixed, not what would happen if the Predictor were changed. With a million rows almost every p-value is tiny, so read the interval&#x27;s width in business units.</p>
+<h3>Going further</h3>
+<p>HC3 estimates each coefficient&#x27;s variance from each row&#x27;s squared miss divided by (1 − h)², where h is the row&#x27;s leverage, its pull on the fit. Rows with high leverage get their misses inflated, which keeps the standard errors honest in small samples. A row whose leverage is 1 fixes a coefficient alone, and the Toolbox refuses HC3 there.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Ordinary least squares&quot;: the fit and its coefficients.</li><li>Wikipedia, &quot;Heteroskedasticity-consistent standard errors&quot;: HC0 to HC3 and the (1 − h)² correction.</li><li>statsmodels&#x27; documentation, &quot;Linear Regression&quot;: the OLS results with <code>cov_type=&quot;HC3&quot;</code> that the Toolbox&#x27;s streamed fit matches.</li></ul>
+</section>
 <section id="guide-omega-squared"><h2>Omega squared</h2>
 <p class="facts" data-entry="guide-omega-squared" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>effect_sizes.omega_squared</code>. Source checked: no.</p>
 <h3>What it is</h3>
-<p>Eta squared with a correction for the spread that chance alone puts between groups: the share of the Target&#x27;s variation that goes with the groups, estimated for the population rather than this sample. It is a little smaller than eta squared, and can fall just below 0 when the groups&#x27; means differ less than chance would make them.</p>
+<p>Eta squared with a correction for the spread that chance alone puts between groups: the share of the Target&#x27;s variation that goes with the groups, estimated for the population rather than this sample. It is a little smaller than eta squared. Where the groups&#x27; means differ less than chance would make them, the correction would take it below 0, and the Toolbox gives 0 instead, as is conventional.</p>
 <h3>When the Toolbox runs or proposes it</h3>
 <p>explore&#x27;s test grid gives it beside Welch&#x27;s ANOVA, for a numeric Target against a category Predictor, after the business-unit differences between the groups&#x27; means.</p>
 <h3>What it assumes, and how the Toolbox checks</h3>
 <p>The same as eta squared: groups that vary about alike, and, for its analytic interval, each group&#x27;s mean close to normal. When a group has fewer than 30 rows, or is too skewed for its size by Cochran&#x27;s rule, the Toolbox uses the percentile bootstrap interval instead and says so.</p>
 <h3>Its effect size, and how to read it</h3>
-<p>&quot;11% of daily revenue&#x27;s variation goes with the site (omega squared 0.11, 95% interval 0.10 to 0.14, n = 3,000)&quot;, given after the differences in dollars. The interval is the one eta squared shows: it is for the population&#x27;s share, which both measures estimate. A value below 0 reads as &quot;about none&quot;.</p>
+<p>&quot;11% of daily revenue&#x27;s variation goes with the site (omega squared 0.11, 95% interval 0.10 to 0.14, n = 3,000)&quot;, given after the differences in dollars. The interval is the one eta squared shows: it is for the population&#x27;s share, which both measures estimate. A value of 0 reads as &quot;about none&quot;: the groups differ no more than chance would make them.</p>
 <h3>What it can&#x27;t tell you</h3>
 <p>Which groups differ, or by how much in the Target&#x27;s units.</p>
 <h3>Going further</h3>
 <p><code>omega squared = (SS between - (k - 1) MS within) / (SS total + MS within)</code>, with k groups and <code>MS within = SS within / (n - k)</code> (Hays 1963; Olejnik and Algina 2003). With groups 1 to 3, 4 to 6 and 7 to 9, SS between is 54 and SS within 6, so omega squared is 52 / 61 = 0.852 against eta squared&#x27;s 0.9. Its interval is Steiger&#x27;s noncentral F interval for the population&#x27;s share, the one eta squared shows.</p>
 <h3>Sources</h3>
 <ul><li>Hays, W. L. (1963). Statistics for Psychologists. Holt, Rinehart and Winston. The measure.</li><li>Olejnik, S., &amp; Algina, J. (2003). Generalized eta and omega squared statistics. Psychological Methods, 8(4), 434-447. The formula for a one-way design.</li><li>Steiger, J. H. (2004). Psychological Methods, 9(2), 164-182. The interval.</li></ul>
+</section>
+<section id="guide-one-proportion"><h2>One-proportion test</h2>
+<p class="facts" data-entry="guide-one-proportion" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_tests: one_proportion</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The test of whether a yes/no column&#x27;s share of yes differs from a standard share you name, such as a late-order rate against a 5% service target. The Toolbox uses the exact binomial test, which counts the chance of each number of yes under the standard share, so it holds for any number of rows.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>Only when the Run file names it, with the column and the standard share: a standard comes from the business, never from the data. It doesn&#x27;t run by default.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Rows independent of each other, each with the same chance of yes. Not checked: rows of one Unit, or of one busy week, may move together.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>The share of yes less the standard, in percentage points, with the exact (Clopper-Pearson) interval. &quot;Late orders against the 5% standard: share of yes less the standard 1.4 points (95% CI 0.6 to 2.3), n = 3,400. The one-proportion test: 218 yes, p = 0.0004.&quot;</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why the share differs from the standard, or whether the standard is the right one.</p>
+<h3>Sources</h3>
+<ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 7.2.4 Does the proportion of defectives meet requirements?, www.itl.nist.gov/div898/handbook/prc/section2/prc24.htm. The test of one proportion against a standard.</li><li>Wikipedia, &quot;Binomial test&quot;, en.wikipedia.org/wiki/Binomial_test. The exact test.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.binomtest</code>, docs.scipy.org. The function the Toolbox calls, and its exact interval.</li></ul>
+</section>
+<section id="guide-one-variance"><h2>Chi-square test of one standard deviation</h2>
+<p class="facts" data-entry="guide-one-variance" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_tests: one_variance</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The test of whether a measure&#x27;s standard deviation differs from a standard one you name, such as a fill weight&#x27;s spread against the 2 grams a specification allows. It reads the sample&#x27;s variance against the standard&#x27;s on the chi-square distribution.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>Only when the Run file names it, with the column and the standard deviation: a standard comes from the business, never from the data. It doesn&#x27;t run by default.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Rows independent, and the values following a normal distribution. It leans on that last one heavily, more than a test of a mean does, and no check here shows it: read the measure&#x27;s distribution fits and Q-Q plot before trusting it.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>The standard deviation less the standard, in the measure&#x27;s units, then the ratio of the two, each with its chi-square interval. &quot;Fill weight against a 2-gram standard: standard deviation less the standard 0.4 grams (95% CI 0.2 to 0.6); ratio 1.20 (1.11 to 1.30), n = 300. The chi-square test of one standard deviation: chi-square = 430, df = 299, p = 0.0000018.&quot;</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why the spread differs from the standard.</p>
+<h3>Going further</h3>
+<p><code>T = (n - 1) s^2 / sigma0^2</code> on <code>n - 1</code> degrees of freedom; the two-sided p-value is twice the smaller tail, and the interval for the standard deviation runs from <code>sqrt((n - 1) s^2 / chi2(0.975))</code> to <code>sqrt((n - 1) s^2 / chi2(0.025))</code>. SciPy has no such test, so the Toolbox writes it on SciPy&#x27;s chi-square distribution.</p>
+<h3>Sources</h3>
+<ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.8 Chi-Square Test for the Variance, www.itl.nist.gov/div898/handbook/eda/section3/eda358.htm. The statistic, its degrees of freedom and its interval.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.chi2</code>, docs.scipy.org. The distribution the Toolbox reads.</li></ul>
+</section>
+<section id="guide-ordered-logit"><h2>The ordered Logit</h2>
+<p class="facts" data-entry="guide-ordered-logit" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>suite_models: ordered_logit</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>A model for a Target whose levels have an order, such as a rating of poor, fair, good or great. It imagines a hidden score behind the levels: the Predictors move the score, and cut points split it into levels. So each Predictor has one coefficient, the same for every step up the scale, and a positive one goes with higher levels.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore always fits it for an ordered Target, on the full and the pruned lists of Predictors (the pruned list is what is left once the collinearity step has dropped Predictors that repeat each other; see the entry on VIF pruning), on a seeded sample of at most 200,000 Training rows, stated with the fit. It has no constant: the cut points take its place, as the statsmodels model requires.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li>One coefficient per Predictor for every step up the scale (proportional odds). No test of this ships in the libraries the Toolbox uses, so it isn&#x27;t checked; when gradient boosting scores much better on some level, this assumption is one possible reason to look into.</li><li>Every level present in the sample, else the fit is refused with a warning proposing to merge neighbouring levels that hold few rows.</li></ul>
+<h3>Its effect size, and how to read it</h3>
+<p>Each coefficient, with its 95% interval, is on the log-odds scale: exp(coefficient) is its odds ratio of being above any cut point: &quot;each extra staff member goes with 1.3 times the odds of a higher rating (95% interval 1.2 to 1.4)&quot;. On the Validation part each level is scored against the rest by AUC and calibration.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why a row gets its level, or how far apart the levels are in the business: the hidden score has no units.</p>
+<h3>Going further</h3>
+<p>P(level ≤ j) = logistic(cⱼ − (b₁x₁ + …)) for each cut point cⱼ; the chance of a level is the difference between neighbouring cut points&#x27; chances.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Ordered logit&quot;: the model and the proportional odds assumption.</li><li>statsmodels&#x27; documentation, &quot;Ordinal Regression&quot; (OrderedModel): the fit, and why it takes no constant.</li></ul>
 </section>
 <section id="guide-p-chart"><h2>p chart</h2>
 <p class="facts" data-entry="guide-p-chart" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_control_charts: p</code>. Source checked: no.</p>
@@ -866,6 +1192,22 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <p>Why a week stands apart. When the rows within a week are not independent (orders from one customer, one truck), the shares vary more than the binomial allows and many weeks fall outside; that says the rows cluster, not that something out of the ordinary happened in every one of those weeks.</p>
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.3.2, &quot;Proportions Control Charts&quot;: the limits in p-bar and n, and the 30-wafer example the Toolbox&#x27;s tests use.</li><li>Wikipedia, &quot;p-chart&quot;: limits that change with each subgroup&#x27;s size.</li></ul>
+</section>
+<section id="guide-paired-t"><h2>Paired t-test</h2>
+<p class="facts" data-entry="guide-paired-t" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_tests: paired_t</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The t-test of the differences within pairs: each Unit measured once in each of two levels, such as a site&#x27;s handling time before and after a change, or two gauges on the same parts. It asks whether the mean of those differences is further from zero than chance alone would put it. Pairing takes out what differs from one Unit to the next, so it can detect a smaller gap than a test of two independent groups could.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it in place of Welch&#x27;s t-test when the Run file names a Unit key and every Unit has exactly one row in each of the Predictor&#x27;s two levels; Wilcoxon&#x27;s signed-rank test runs beside it. When some Units have rows in one level only, or more than one row in a level, the rows aren&#x27;t paired and Welch&#x27;s t-test runs, with a note that Units repeat.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li><strong>Genuine pairs</strong>: one row per Unit in each level, which the Toolbox checks from the Unit key.</li><li><strong>The differences&#x27; mean close to normal</strong>, checked by Cochran&#x27;s rule on the differences (at least 30 pairs, and more pairs than 25 times their squared skew). Where it fails, the claim says so and tells you to read Wilcoxon&#x27;s signed-rank test, and the interval becomes a bootstrap one.</li><li><strong>Pairs independent of each other.</strong></li></ul>
+<p>Where every Unit moves by exactly the same amount, the differences have no spread to test, and the Target and Predictor are shown as not tested, with the reason.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>The mean of the paired differences, in the Target&#x27;s units, the second level less the first, with the paired t interval. &quot;Handling minutes, after less before: mean of the paired differences 2.1 minutes (95% CI 1.2 to 3.0), 40 Units. The paired t-test: t = 4.7, df = 39, p = 0.00003.&quot; A standardized effect isn&#x27;t given: read the minutes.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>That the change between the two levels made the difference: anything else that changed between the two measurements moved with it.</p>
+<h3>Sources</h3>
+<ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 7.3.1.1 Analysis of paired observations, www.itl.nist.gov/div898/handbook/prc/section3/prc311.htm. The test as a t-test of the differences, and when observations are paired.</li><li>Wikipedia, &quot;Student&#x27;s t-test&quot;, section &quot;Dependent t-test for paired samples&quot;, en.wikipedia.org/wiki/Student%27s_t-test. The statistic and its degrees of freedom.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.ttest_rel</code>, docs.scipy.org. The function the Toolbox calls, and its interval.</li></ul>
 </section>
 <section id="guide-pc-stable-search"><h2>The search for a graph in the data (tiered PC-stable)</h2>
 <p class="facts" data-entry="guide-pc-stable-search" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>graph_data.graph_search</code>. Source checked: no.</p>
@@ -952,6 +1294,40 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.6.6.19 Poisson Distribution, www.itl.nist.gov/div898/handbook/eda/section3/eda366j.htm. The distribution and its maximum likelihood estimate.</li><li>Wikipedia, &quot;Poisson distribution&quot;, en.wikipedia.org/wiki/Poisson_distribution. The chance of each count, and the variance equal to the mean.</li><li>SciPy, <code>scipy.stats.poisson</code>, docs.scipy.org/doc/scipy/reference/generated/scipy.stats.poisson.html. The parameter as SciPy names it.</li></ul>
 </section>
+<section id="guide-poisson-regression"><h2>Poisson regression</h2>
+<p class="facts" data-entry="guide-poisson-regression" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_models: poisson</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>A model for a Target that counts, such as complaints a day: 0, 1, 2 and so on. It predicts the expected count from the Predictors through a log, so each coefficient, exponentiated, is how many times the expected count goes up with one more unit of its Predictor, the others held fixed. It never predicts a negative count.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore always fits it for a whole-number Target, on the full and the pruned lists of Predictors (the pruned list is what is left once the collinearity step has dropped Predictors that repeat each other; see the entry on VIF pruning), reading every complete row of the Training part a few thousand at a time.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li>Counts: whole numbers of 0 or more. A Target with negative or fractional values is refused, with a warning proposing to type it as a number so OLS is fitted instead.</li><li>A spread equal to the mean, as a Poisson distribution has. Business counts often spread more. The standard errors are HC0&#x27;s, which stay close to right in large samples when they do (the Logit entry says why HC0 here and HC3 for OLS), and explore proposes the negative binomial model when the counts spread more than Poisson&#x27;s, judged by its own check (see the negative binomial model&#x27;s entry).</li><li>Rows independent of each other; the scores&#x27; intervals resample whole Units.</li></ul>
+<h3>Its effect size, and how to read it</h3>
+<p>Each coefficient, with its 95% interval, is on the log scale: exp(coefficient) is its rate ratio: &quot;weekend days go with 1.4 times the complaints of weekdays (95% interval 1.3 to 1.5)&quot;.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why the count moves; and with the spread wider than Poisson&#x27;s, how far single days will scatter around the expected count.</p>
+<h3>Going further</h3>
+<p>log(expected count) = b₀ + b₁x₁ + …, fitted by maximum likelihood with iteratively reweighted least squares.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Poisson regression&quot;: the model, rate ratios and overdispersion.</li><li>Wikipedia, &quot;Heteroskedasticity-consistent standard errors&quot;: HC0, robust to a variance the model gets wrong.</li></ul>
+</section>
+<section id="guide-pooled-rare-levels"><h2>Rare levels pooled, and complete rows</h2>
+<p class="facts" data-entry="guide-pooled-rare-levels" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_models.model_rows_of</code>, <code>suite_models.pooling_lineage_of</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>Two rules for the rows every always-run model reads, so all of them are fitted and scored on the same rows.</p>
+<ul><li><strong>Complete rows.</strong> A row missing the Target, any Predictor of either list (the full one and the pruned one), or its Unit key is left out of every model. Nothing is filled in. The Report counts the rows left out in each part of the Split.</li><li><strong>Rare levels pooled.</strong> A category&#x27;s levels with fewer than 100 complete Training rows each, or beyond its 50 largest levels, are merged into one level, &quot;Other&quot;, for the models only. The Clean dataset keeps every level, and the Lineage records which were pooled and why.</li></ul>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore applies both, always, in its models step, before any model is fitted. Pooling is a rule of the always-run models, not a Proposal, so it needs no Decision; the Lineage entry says so.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>That the rows left out are like those kept. When many rows are missing a value, the models describe the complete rows alone; the counts show how many that is. prepare can propose a &quot;was missing&quot; column for a Predictor whose missing values may matter.</p>
+<p>A level with few rows gets a coefficient too loose to read, and a Logit can split yes from no on it alone and never settle; pooling avoids both.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>None of its own. The counts: &quot;the models read 58,200 of 61,000 Training rows; 2,800 were left out for a missing value&quot;. A pooled level&#x27;s rows are read together: their coefficient is for &quot;Other&quot;, not for any one of them.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Anything about one pooled level alone. When a rare level matters to the business, give it more rows, or merge it with a level it belongs beside, in prepare.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Listwise deletion&quot;: complete rows, and what leaving rows out assumes.</li><li>Wikipedia, &quot;Separation (statistics)&quot;: why a rare level can stop a Logit from settling.</li></ul>
+</section>
 <section id="guide-qq-plot"><h2>The Q-Q plot of a fitted distribution</h2>
 <p class="facts" data-entry="guide-qq-plot" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_distributions.fits_of</code>. Source checked: no.</p>
 <h3>What it is</h3>
@@ -966,6 +1342,23 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <p>Whether the values came from that distribution. With many rows every real column departs from every textbook curve somewhere, which is why the Toolbox shows the plot and never a normality p-value. Nor does a close fit of the raw column say a model is sound: a model&#x27;s assumptions are about its errors.</p>
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.3.24 Quantile-Quantile Plot, www.itl.nist.gov/div898/handbook/eda/section3/qqplot.htm. What the plot shows and how to read it.</li><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.3.23 Probability Plot Correlation Coefficient Plot, www.itl.nist.gov/div898/handbook/eda/section3/ppccplot.htm. The correlation of a probability plot as a measure of fit.</li><li>Wikipedia, &quot;Q-Q plot&quot;, en.wikipedia.org/wiki/Q-Q_plot: the plot, and reading its bends.</li></ul>
+</section>
+<section id="guide-quantile-regression"><h2>Quantile regression</h2>
+<p class="facts" data-entry="guide-quantile-regression" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_models: quantile_median</code>, <code>suite_models: quantile_p90</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>A straight-line model of a percentile of the Target instead of its mean. At the median, it predicts the value half the rows fall below, given the Predictors; at the 90th percentile, the value 9 rows in 10 fall below. Its coefficients say how the median, or the top tenth, moves with one more unit of a Predictor. Where the 90th percentile&#x27;s coefficient is larger than the median&#x27;s, that Predictor goes with a wider spread, not just a higher middle: long delivery times at busy sites, say.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore always fits both for a number Target (decimal or whole-number), on the full and the pruned lists of Predictors (the pruned list is what is left once the collinearity step has dropped Predictors that repeat each other; see the entry on VIF pruning), on a seeded sample of at most 200,000 Training rows, stated with the fit.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>A straight line in each Predictor for the percentile modelled; nothing about the shape of the spread around it, which is why it suits skewed business data. Its standard errors are statsmodels&#x27; default for quantile regression, which allow the spread to change from row to row. On the Validation part each is scored like the other models, and also by the share of rows at or below its prediction: near 0.5 for the median model and 0.9 for the 90th-percentile model when they fit. The 90th-percentile model aims above the middle on purpose, so its median miss is never compared with the others&#x27; to choose a best model.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>Each coefficient, in the Target&#x27;s units, with its 95% interval: &quot;each extra 10 km goes with 6 more minutes at the median (95% interval 5 to 7) and 15 more at the 90th percentile (12 to 18)&quot;.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why the percentile moves; and a single row&#x27;s outcome, which can lie anywhere around it.</p>
+<h3>Going further</h3>
+<p>It minimizes the sum of each row&#x27;s miss weighted by q for rows above the line and 1 − q for rows below, where q is the percentile (0.5 or 0.9): the pinball loss.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Quantile regression&quot;: the model and its loss.</li><li>statsmodels&#x27; documentation, &quot;Quantile regression&quot; (QuantReg): the fit the Toolbox runs.</li></ul>
 </section>
 <section id="guide-rank-biserial"><h2>Rank-biserial correlation (Mann-Whitney)</h2>
 <p class="facts" data-entry="guide-rank-biserial" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>effect_sizes.rank_biserial</code>. Source checked: no.</p>
@@ -1018,6 +1411,64 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <h3>Sources</h3>
 <ul><li>Newcombe, R. G. (1998). Interval estimation for the difference between independent proportions: comparison of eleven methods. Statistics in Medicine, 17(8), 873-890. The interval, and the worked example the tests hold.</li><li>statsmodels&#x27; <code>confint_proportions_2indep</code> with <code>method=&quot;newcomb&quot;</code>, which the Toolbox calls.</li></ul>
 </section>
+<section id="guide-segment-clusters"><h2>Clusters of rows alike in their Predictors</h2>
+<p class="facts" data-entry="guide-segment-clusters" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>segments.cluster_segments_of</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>A way to sort the Validation part&#x27;s rows into a few groups whose number Predictors are alike, with no Target and no model&#x27;s misses involved: &quot;rows like these&quot;. Each cluster is named by its Predictors&#x27; medians, such as &quot;cluster 2 (staff about 9, distance about 80)&quot;. The Toolbox finds 5 clusters by k-means: it places 5 centres among the rows, puts each row with its nearest centre, moves each centre to the middle of its rows, and repeats until they settle. It groups rows, so one Unit&#x27;s rows, such as one customer&#x27;s orders, can fall in different clusters.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore always runs it, in its Segments step, on the number Predictors, then shows how far each model misses in each cluster beside the other Segments. A cluster is description only: it is never ranked, gets no p-value, is never named the worst-looking, and always uses the model chosen best overall.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>That distance between rows means something across Predictors measured in different units. Each Predictor is first centred on its median and divided by its interquartile range (the spread of its middle half), so a skewed one&#x27;s long tail doesn&#x27;t decide the clusters. A row missing any of the Predictors is left out of every cluster, and the Report counts it. The clusters are found on a seeded sample of at most 100,000 rows, which the Report states with its seed, and then every complete row is placed with its nearest centre. A category column can&#x27;t be clustered this way, and the Toolbox refuses one; it makes naive Segments instead when the Run file names it a Grouping column.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>There is none of its own: a cluster is read by the measures in the guide&#x27;s entry on how far the models miss in each Segment, as a description. &quot;Cluster 2 (staff about 9, distance about 80), 1,200 Validation rows from 30 Units: the chosen model&#x27;s median error is 12 minutes (95% interval 10 to 15) against 4 overall.&quot; That says this model misses more for rows like these; it isn&#x27;t a ranked finding.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>That the clusters differ in their Predictors. They were made to differ in them, so a test of those differences tends to find them, even on new data (Gao, Bien and Witten 2022). Nor are the clusters the &quot;true&quot; groups of the data: another number of clusters, or other Predictors, gives other groups. And they can&#x27;t say where models miss: that is the tree on the errors and the scan&#x27;s job.</p>
+<h3>Going further</h3>
+<p>k-means makes the summed squared distances from each row to its centre as small as it can find, from a seeded start; scikit-learn&#x27;s MiniBatchKMeans updates the centres from batches of rows, which keeps memory low, and the Toolbox keeps the best of 3 starts. A model&#x27;s misses in each cluster could be tested in the ordinary way, since the misses played no part in making the clusters, while the Predictors that made them could not; the Toolbox still keeps clusters as description and gives them no p-value.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;k-means clustering&quot; (en.wikipedia.org/wiki/K-means_clustering): the method, its steps and what it makes as small as it can.</li><li>scikit-learn&#x27;s user guide, &quot;Clustering&quot; (scikit-learn.org/stable/modules/clustering.html), its sections on K-means and Mini Batch K-Means: the version the Toolbox runs.</li><li>Gao, L. L., Bien, J., and Witten, D. (2022). Selective inference for hierarchical clustering, arxiv.org/abs/2012.02936: why testing the differences that made the clusters tends to find them whether or not they are there.</li></ul>
+</section>
+<section id="guide-segment-error-measures"><h2>How far the models miss in each Segment</h2>
+<p class="facts" data-entry="guide-segment-error-measures" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>segments.error_measures_of</code>, <code>segments.segment_table_of</code>, <code>segments.best_models_of</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>A model that does well overall can still miss badly for one site, one month or one kind of Unit. These measures say how far a model misses inside one Segment, on the Validation part (rows no model was fitted on), so Segments can be set side by side. A row&#x27;s miss is how far the prediction lies from what happened. For a number Target there are five measures:</p>
+<ul><li><strong>median error</strong>: the median of the rows&#x27; misses, in the Target&#x27;s units. Half the rows are missed by less, half by more.</li><li><strong>90th-percentile error</strong>: the miss that 9 rows in 10 stay under. It shows the tail, the big misses, which the median hides.</li><li><strong>share of large misses</strong>: the share of the Segment&#x27;s rows missed by more than the 90th-percentile miss over every Validation row. A model that misses alike everywhere gives each Segment about 10%; 30% means this Segment holds three times its share of the big misses.</li><li><strong>bias</strong>: the median of actual less predicted. Above 0, the model predicts too low here; below 0, too high.</li><li><strong>skill</strong>: how much better the model does here than the Segment&#x27;s own median would, with no Predictors at all: 1 less the model&#x27;s summed misses over the summed distances of the actual values from that median. 0 says the Predictors add nothing here beyond knowing the Segment; below 0, the model does worse than that median.</li></ul>
+<p>For a yes/no Target the model gives each row a chance of a yes, and a row&#x27;s miss is how far that chance lies from what happened: 1 less the chance for a yes, the chance itself for a no. There are three measures: <strong>AUC</strong>, the share of pairs of one yes and one no where the yes was given the higher chance (0.5 is a coin toss, 1 is every pair in order); <strong>calibration</strong>, the share of yes less the mean chance the model gave, so above 0 the model gives too low a chance here; and the share of large misses, as above.</p>
+<p>Each comes with a 95% interval that resamples whole Units (see the guide&#x27;s entry on the interval that resamples whole Units), since rows of one Unit, such as one customer&#x27;s orders, move together.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore always runs it, in its Segments step, for every model and every Segment: the naive Segments of each Grouping column (and of each by month or by Period), the Segments the tree and the scan find where the large misses gather, and the clusters. One row per Segment, drawn as dots with intervals, never as bars. The ranked Segments come first, sorted by their gap: how much larger their 90th-percentile error is than the overall one (for a yes/no Target, how much lower their AUC is).</p>
+<p>A Segment is ranked only with at least 100 Validation rows from at least 5 Units. A smaller one is still shown, after the ranked ones, with its rows and Units, and the Report names the floor it falls under and says it uses the model chosen best overall. A cluster is never ranked: it describes rows alike in their Predictors, isn&#x27;t used to find where models miss, and also uses the model chosen best overall.</p>
+<p>The best model is chosen on the Validation part, overall and in each ranked Segment: for a number Target the smallest median error, then the smallest 90th-percentile error; for a yes/no Target the largest AUC, then the calibration nearest 0. The chosen models are scored once on the Confirmation part.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>That the Validation part is like the data the model will meet; the Split&#x27;s own checks compare the parts. That Units are independent of each other, though rows within one aren&#x27;t; the interval needs at least 2 Units, and with 1 the Report gives the estimate with no interval. The rows must be complete: the Toolbox refuses a missing actual or predicted value, and for a yes/no Target an actual value other than 0 or 1, or a chance outside 0 to 1.</p>
+<p>Ranking many Segments is screening many findings. The gap orders the Segments; beside it, each ranked Segment gets a one-sided p-value for a simpler question, whether the big misses gather here more than chance would put them (a share of large misses above the overall share). The p-values are adjusted by Benjamini-Hochberg across the ranked Segments (see its entry). For a Segment the tree or the scan found, that adjustment counts only the Segments kept, not every group searched, so its p-value is smaller than a fresh one would be, and its row says so.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>The gap between a Segment and every row, in the Target&#x27;s units: &quot;At harbour, the 90th-percentile error is 41 minutes against 14 overall (95% interval 36 to 47, resampling whole Units: 600 rows from 30 Units).&quot; Then the share of large misses, a separate check: &quot;31% of its rows are large misses, against 10% overall (p = 0.0004 after Benjamini-Hochberg over the 6 ranked site Segments).&quot; A median error of 4 minutes with a bias of +3 says the model predicts too low here, by about 3 minutes on a typical row. A skill of 0.05 says the Predictors barely help inside this Segment.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why the model misses here. A large gap may mean the model is wrong for this Segment, or that something acts here that no column measures; the Leads step checks which before it calls a Segment a Lead. The worst-looking Segment of many is partly worst by chance (the winner&#x27;s curse): expect its gap to look smaller on new data; its gap scored on the Confirmation part, which no search saw, is the fairer size. And a gap says nothing about how a site or its people performed.</p>
+<h3>Going further</h3>
+<p>The median error, the 90th-percentile error and the bias are chosen so a few huge misses can&#x27;t decide them. The mean squared error follows the mean, so one Unit&#x27;s enormous miss can move a Segment&#x27;s rank; the median and the 90th percentile of the misses barely move with it (Gneiting 2011). Skill sums the misses and calibration compares means, so a few rows can move those two; they are read beside the others, never alone. Skill is scikit-learn&#x27;s D² of the absolute error, worked out inside the Segment, so its baseline is the Segment&#x27;s own median, not the overall one.</p>
+<p>The p-value treats each Unit&#x27;s rows as moving together. The share of large misses is the Segment&#x27;s large misses over its rows, and its standard error is the cluster-robust one (&quot;cluster&quot; there meaning a Unit) (Cameron and Miller 2015): for each Unit, take its large misses less its rows times the share, and square it; sum those over the Units, divide by the square of the Segment&#x27;s rows, and scale by the number of Units over one fewer; the square root of that is the standard error. The statistic is the share less the overall share over that standard error, read against the normal distribution. Where every Unit has the same share there is no spread to read: the p-value is 1 at or below the overall share, and none above it.</p>
+<h3>Sources</h3>
+<ul><li>scikit-learn&#x27;s user guide, &quot;Metrics and scoring: quantifying the quality of predictions&quot; (scikit-learn.org/stable/modules/model_evaluation.html): the median absolute error, the D² of the absolute error with its median baseline, and which measure follows which summary of the data.</li><li>Gneiting, T. (2011). Making and evaluating point forecasts, the free version at arxiv.org/abs/0912.0902: why a measure of misses must match the summary it judges, and why the mean squared error follows the mean.</li><li>Wikipedia, &quot;Receiver operating characteristic&quot; (en.wikipedia.org/wiki/Receiver_operating_characteristic): the AUC as the chance that a yes is given a higher score than a no.</li><li>scikit-learn&#x27;s user guide, &quot;Probability calibration&quot; (scikit-learn.org/stable/modules/calibration.html): what it means for a model&#x27;s chances to be calibrated.</li><li>Cameron, A. C., and Miller, D. L. (2015). A practitioner&#x27;s guide to cluster-robust inference, the authors&#x27; free version at cameron.econ.ucdavis.edu/research/Cameron_Miller_JHR_2015_February.pdf: why rows of one Unit need a standard error and an interval that treat them together.</li><li>Wikipedia, &quot;Regression toward the mean&quot; (en.wikipedia.org/wiki/Regression_toward_the_mean): why the most extreme of many groups tends to look less extreme the next time.</li></ul>
+</section>
+<section id="guide-shallow-tree"><h2>The shallow tree</h2>
+<p class="facts" data-entry="guide-shallow-tree" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_models: shallow_tree</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>A decision tree of at most three levels of splits, so it reads as a handful of rules, such as &quot;site in {harbour, quay} and staff ≤ 8.5: predicts 41 minutes&quot;. Each split sends rows left or right on one Predictor, chosen to make the two sides as different in the Target as it can.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore always fits it for every Target, on the full and the pruned lists of Predictors (the pruned list is what is left once the collinearity step has dropped Predictors that repeat each other; see the entry on VIF pruning), on a seeded sample of at most 200,000 Training rows, stated with the fit. Each leaf holds at least 100 rows and 1% of the rows. The Report shows its rules, and lists each pair of columns it splits on one directly below the other as a candidate combination Predictor: a pair that may matter together. explore proposes no combination itself; the person may name one in the Run file for prepare to make.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Nothing about the data&#x27;s shape. A category&#x27;s levels are put in order of the Target&#x27;s mean among their rows before the tree reads them (for a Target of several classes, by the share of its most common class), so a split sends a set of levels one way; this finds the best such split of a category for a number or yes/no Target in one pass.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>Each leaf&#x27;s prediction and rows: the median miss and skill against the baseline on the Validation part say how much its few rules capture.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Whether a split is the only one that would do: a slightly different sample can split on another Predictor that carries the same information. A candidate pair is a lead to look at, not a finding.</p>
+<h3>Going further</h3>
+<p>The tree is scikit-learn&#x27;s CART: each split makes the squared misses (a number or count Target) or the Gini impurity (yes/no and classes) of its two sides as small as it can.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Decision tree learning&quot;: trees, splits and impurity.</li><li>Hastie, Tibshirani and Friedman, &quot;The Elements of Statistical Learning&quot;, section 9.2.4, a free book from its authors: ordering a category&#x27;s levels by the Target&#x27;s mean to split it.</li></ul>
+</section>
 <section id="guide-skew-and-qq-correlation"><h2>Skew and the Q–Q correlation</h2>
 <p class="facts" data-entry="guide-skew-and-qq-correlation" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_transforms.power_transform_table</code>. Source checked: no.</p>
 <h3>What it is</h3>
@@ -1034,6 +1485,23 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <p>The skew here is the adjusted Fisher–Pearson coefficient, the third moment about the mean divided by the cube of the standard deviation, corrected for the sample&#x27;s size (SciPy&#x27;s <code>skew</code> with <code>bias=False</code>). The Q–Q correlation is the probability plot correlation coefficient, which Filliben turned into a test of normality; the Toolbox reads it as a size, not a test.</p>
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, section 1.3.5.11, &quot;Measures of Skewness and Kurtosis&quot;: the skew and its adjusted form.</li><li>NIST/SEMATECH e-Handbook of Statistical Methods, section 1.3.3.21, &quot;Normal Probability Plot&quot;, and section 1.3.3.23, &quot;Probability Plot Correlation Coefficient Plot&quot;: the plot and its correlation.</li><li>Bulmer, Principles of Statistics (1979), as widely quoted: skew beyond ±1 as highly skewed, read second-hand here.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.skew</code> and <code>scipy.stats.probplot</code>, which the Toolbox calls.</li></ul>
+</section>
+<section id="guide-skill-against-baseline"><h2>Skill against the baseline</h2>
+<p class="facts" data-entry="guide-skill-against-baseline" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_models.skill_against_baseline_of</code>, <code>suite_models.validation_scores_of</code>, <code>suite_models.confirmation_scores_of</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>How much of the baseline&#x27;s miss a model takes away, on the same rows. The baseline predicts the Training part&#x27;s median, or each class&#x27;s share, for every row (see its entry). Skill is 1 less the model&#x27;s summed misses over the baseline&#x27;s: 0 means no better than the baseline, 1 means no miss at all, and below 0 means worse than the baseline. For a number Target a miss is the distance from the actual value. For chances it is the squared distance from what happened (1 for a yes, 0 for a no), the Brier score, so the skill is the Brier skill score.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore gives it for every model, on the Validation part, beside the Segment measures (see the entry on how far the models miss in each Segment), and again for the chosen models when they are scored once on the Confirmation part. For a Target of several classes, each class is scored against the rest.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>That the Validation part is like the data the model will meet. Its 95% interval resamples whole Units, since rows of one Unit move together; with one Unit the estimate is given alone.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>A share of the baseline&#x27;s miss: &quot;OLS takes away 0.64 of the baseline&#x27;s miss (95% interval 0.60 to 0.68, 4,100 Validation rows from 380 Units)&quot;. Read it beside the median miss in business units, which says whether what is left is small enough to use.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Whether the model is good enough for the business; a large skill can leave a miss too big to use when the baseline misses by a great deal. On the Validation part it is the score the best model was chosen by, so the chosen model&#x27;s skill there runs high; its score on the Confirmation part is the fair one.</p>
+<h3>Going further</h3>
+<p>For a number Target, skill = 1 − Σ|yᵢ − ŷᵢ| / Σ|yᵢ − bᵢ|, with b the baseline&#x27;s prediction; for chances, 1 − Σ(yᵢ − pᵢ)² / Σ(yᵢ − bᵢ)². Two skills sit side by side in the scores. This one, <code>skill_against_baseline</code>, sets the model against the baseline, the Training part&#x27;s median, the same yardstick for every Segment. The Segment measures&#x27; <code>skill</code> sets it against the Segment&#x27;s own median instead (scikit-learn&#x27;s D² of the absolute error), so it says what the Predictors add beyond knowing which Segment a row is in. A Report quotes this one when it compares models.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Brier score&quot;: the Brier score and the Brier skill score.</li><li>Wikipedia, &quot;Forecast skill&quot;: skill as the share of a reference forecast&#x27;s error removed.</li><li>scikit-learn&#x27;s user guide, &quot;D² score&quot;: the absolute-error form.</li></ul>
 </section>
 <section id="guide-smearing"><h2>Smearing</h2>
 <p class="facts" data-entry="guide-smearing" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>suite_transforms.smeared_means</code>. Source checked: no.</p>
@@ -1069,6 +1537,23 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <h3>Sources</h3>
 <ul><li>Wikipedia, &quot;Spearman&#x27;s rank correlation coefficient&quot;: the measure, and, in its section on testing rho against zero, Fisher&#x27;s z with the 1.06 factor.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.spearmanr</code>, which the Toolbox calls for rho.</li></ul>
 </section>
+<section id="guide-spearman-test"><h2>Correlation test (Spearman)</h2>
+<p class="facts" data-entry="guide-spearman-test" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_tests: spearman</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The rank test of whether two columns rise or fall together: Spearman&#x27;s rho, Pearson&#x27;s r of the two columns&#x27; ranks, with its p-value. It asks whether one tends to be higher where the other is, in a straight line or not, and a few extreme values can&#x27;t move it far.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid always runs it beside Pearson&#x27;s correlation test, on every number Target against a number Predictor, as that test&#x27;s check, counted once with it; where the two disagree at the 5% level, the claim says so. It also runs on its own for an ordered Target (such as a rating) against a number or an ordered Predictor, the ordered column read by its levels&#x27; order.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Rows independent of each other, and a pattern that only rises or only falls. SciPy&#x27;s p-value comes from the t distribution, which its documentation calls reasonable for large samples, naming about 500 rows; with fewer, read the p-value as near, not exact.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>Rho itself, from -1 to 1, with Fisher&#x27;s z interval (see &quot;Spearman&#x27;s rho&quot;). It is standardized only. &quot;Rating against staff on shift: Spearman rho 0.22 (95% CI 0.16 to 0.27). Spearman&#x27;s correlation test: rho = 0.22, df = 1,198, p = 1.3e-14.&quot;</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>How much one column moves with the other, in its units, or why. A pattern that rises and then falls can give a rho near 0.</p>
+<h3>Going further</h3>
+<p>Rho is Pearson&#x27;s r of the ranks, ties given their mean rank; its test is <code>t = rho sqrt(n - 2) / sqrt(1 - rho^2)</code> on <code>n - 2</code> degrees of freedom. The Toolbox&#x27;s own software checks hold rho and p to SciPy&#x27;s <code>spearmanr</code>.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Spearman&#x27;s rank correlation coefficient&quot;, en.wikipedia.org/wiki/Spearman%27s_rank_correlation_coefficient. The measure and its test.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.spearmanr</code>, docs.scipy.org. The function the Toolbox calls, and its note on the p-value&#x27;s accuracy.</li></ul>
+</section>
 <section id="guide-standardized-mean-difference"><h2>The standardized mean difference between the Split&#x27;s parts</h2>
 <p class="facts" data-entry="guide-standardized-mean-difference" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>split.split_of</code>. Source checked: no.</p>
 <h3>What it is</h3>
@@ -1102,6 +1587,61 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <p>A row&#x27;s weight is its stratum&#x27;s share of all kept rows divided by its stratum&#x27;s share of the row&#x27;s part, so the weighted shares of each part equal the whole data&#x27;s. This is the weighting of stratified sampling (Cochran), the same as post-stratification in a survey: sample some groups more heavily so each is measured well, then weight back to estimate the whole.</p>
 <h3>Sources</h3>
 <ul><li>Cochran, W. G. (1977). Sampling Techniques, 3rd ed. Wiley, chapter 5. Stratified sampling and its weights.</li><li>Penn State STAT 506, &quot;Stratified Sampling&quot;, online.stat.psu.edu/stat506/lesson/6, freely readable: estimating a whole from strata sampled at different rates.</li><li>Wikipedia, &quot;Stratified sampling&quot;, en.wikipedia.org/wiki/Stratified_sampling: strata, their shares, and weighting back to the whole.</li></ul>
+</section>
+<section id="guide-tree-on-errors-and-scan"><h2>Finding where the large misses gather: the tree on the errors, and the scan</h2>
+<p class="facts" data-entry="guide-tree-on-errors-and-scan" data-source-checked="no"><span class="level">Beyond</span> A Method, run as <code>segments.large_misses_of</code>, <code>segments.tree_segments_of</code>, <code>segments.scan_segments_of</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>Two searches for the Segments where a model misses most, which no one named beforehand. Both look at the Validation part&#x27;s large misses: the rows a model misses by more than the 90th-percentile miss over every Validation row, about 1 row in 10.</p>
+<ul><li><strong>The tree on the errors</strong> grows a small decision tree, at most 3 levels deep, that tries to tell large misses from the rest using the Predictors and Grouping columns. Each of its leaves is a Segment with a rule anyone can read, such as &quot;site in {harbour} and staff &gt; 7.5&quot;.</li><li><strong>The scan</strong> looks at every value of every column, such as &quot;site = harbour&quot;, and every pair of values from two columns, such as &quot;weekday = Fri and 9 ≤ staff ≤ 11&quot;, and keeps the 10 whose share of large misses lies furthest above the overall share, weighing a large group above a tiny one.</li></ul>
+<p>The two are kept side by side because each sees what the other can&#x27;t: a tree splits the rows once and reports at most one of several overlapping groups, while the scan finds overlapping ones but only one or two columns deep.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore always runs both, in its Segments step, on the Validation part&#x27;s misses of the model chosen best overall, then scores every model on the Segments they find, with the measures in the guide&#x27;s entry on how far the models miss in each Segment. Nothing needs naming in the Run file: they read the Predictors and Grouping columns the run already has. A scan Segment of one value, such as &quot;site = harbour&quot;, is the naive Segment of the same name, and is shown once.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>That a Segment worth reporting holds enough rows and Units to judge. The scan keeps a group only with at least 100 Validation rows from at least 5 Units; the tree&#x27;s leaves hold at least 100 rows and at least 1 in 100 of the rows, and a leaf with fewer than 5 Units is shown but not ranked.</p>
+<p>A number column is cut, for the scan, into 5 bins of about equal rows, so &quot;9 ≤ staff ≤ 11&quot;, the top bin, holds about one fifth of the rows (many tied values can make a bin larger). A missing value is a value of its own (&quot;staff = missing&quot;); in the tree, missing numbers go to whichever side the tree sends them, and the rule says so (&quot;(staff ≤ 8.5 or missing)&quot;). A pair is kept only when its share of large misses is above each of its two values&#x27; own, so a pair isn&#x27;t reported for what one of its values already shows.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>Each found Segment is read like any other, by its gap: &quot;site in {harbour} and staff &gt; 7.5: 38% of its 410 Validation rows are large misses against 10% overall; its 90th-percentile error is 44 minutes against 14 overall (95% interval 38 to 51, resampling whole Units, from 30 Units).&quot; The scan&#x27;s score, the square root of the rows times how far the share lies above the overall share, only orders the scan&#x27;s groups; the Report doesn&#x27;t show it as a finding.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Whether the Segment would still look this bad on new data. The search and the scoring both use the Validation part, so a found Segment tends to look worse than it is, and the worst-looking one most of all (the winner&#x27;s curse). Benjamini-Hochberg across the ranked Segments counts only the Segments kept, not every group the search looked at, so a found Segment&#x27;s p-value is smaller than a fresh one would be; its row in the Report says so. Its gap scored on the Confirmation part, which no search saw, is the fair one. Nor can the search tell you why the model misses there: that is for the Leads step and for people who know the work.</p>
+<h3>Going further</h3>
+<p>The tree is scikit-learn&#x27;s regression tree, grown on 0 for a row that isn&#x27;t a large miss and 1 for one that is, so each leaf&#x27;s value is its share of large misses. A category column is put in order of each value&#x27;s share of large misses before the tree sees it; for a 0-or-1 target, a split on that order finds the best way to divide the values into two groups, without trying every grouping (Hastie, Tibshirani and Friedman, section 9.2.4). A tree favours columns with many possible split points; the scan, which treats every column alike, is the check on it.</p>
+<p>The scan&#x27;s score is the square root of the rows times the share&#x27;s distance above the overall share, as subgroup discovery&#x27;s searches score a group, so a group twice as far above the overall share needs a quarter of the rows to score the same. Pairs are scanned every way, so with 20 columns there are 20 single columns and 190 pairs, each one pass over the rows; only the pairs of values that occur are counted, so two columns of many values stay within memory.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Decision tree learning&quot; (en.wikipedia.org/wiki/Decision_tree_learning): how a regression tree splits the rows and why its leaves read as rules.</li><li>scikit-learn&#x27;s user guide, &quot;Decision Trees&quot; (scikit-learn.org/stable/modules/tree.html): the tree the Toolbox grows, its depth and leaf-size limits, and its handling of missing values.</li><li>Hastie, T., Tibshirani, R., and Friedman, J. (2009). The Elements of Statistical Learning, 2nd edition, free from the authors at hastie.su.domains/ElemStatLearn/, section 9.2.4: ordering a category&#x27;s values by the outcome before splitting.</li><li>Chung, Y., Kraska, T., Polyzotis, N., Tae, K. H., and Whang, S. E. (2019). Slice Finder: automated data slicing for model validation, arxiv.org/abs/1807.06068: searching for the groups where a model does worst, by a tree and by a scan, and why each misses what the other finds.</li><li>Nushi, B., Kamar, E., and Horvitz, E. (2018). Towards accountable AI: hybrid human-machine analyses for characterizing system failure, arxiv.org/abs/1809.07424: a decision tree on a model&#x27;s failures, read as rules.</li><li>Wikipedia, &quot;Regression toward the mean&quot; (en.wikipedia.org/wiki/Regression_toward_the_mean): why the worst-looking of many groups tends to look less bad the next time.</li></ul>
+</section>
+<section id="guide-two-proportions"><h2>Two-proportion z-test</h2>
+<p class="facts" data-entry="guide-two-proportions" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_tests: two_proportions</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The test of whether two groups&#x27; shares of yes differ by more than chance, such as the share of late orders on weekends and on weekdays. Under no gap the two groups share one rate, the pooled share; the test measures the gap in standard errors of that pooled share.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it on every yes/no Target against a Predictor with two levels, when every expected count of the 2-by-2 table is 5 or more. When one is under 5, Fisher&#x27;s exact test runs in place of it, and its note says so.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li><strong>Rows independent of each other.</strong></li><li><strong>Every expected count 5 or more</strong>, the count each cell would hold if the Predictor and the Target were unrelated. Checked; where it fails, Fisher&#x27;s exact test runs instead.</li></ul>
+<h3>Its effect size, and how to read it</h3>
+<p>The difference in shares of yes first, as a share (0.041 is 4.1 percentage points), the second level less the first, with Newcombe&#x27;s interval; then the odds ratio with its exact interval. &quot;Late orders, weekend yes less no: difference in shares of yes 0.041 (95% CI 0.012 to 0.070); odds ratio 1.31 (1.08 to 1.59). The two-proportion z-test: z = 2.8, p = 0.005, n = 3,400.&quot;</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why the shares differ, or that the Predictor makes orders late.</p>
+<h3>Going further</h3>
+<p><code>z = (p2 - p1) / sqrt(p(1 - p)(1/n1 + 1/n2))</code>, with <code>p</code> the pooled share. Its square is the chi-square statistic of the 2-by-2 table without Yates&#x27; correction, so the two tests agree. The Toolbox calls statsmodels&#x27; <code>proportions_ztest</code>, and its own software checks hold z to that formula worked by hand.</p>
+<h3>Sources</h3>
+<ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 7.3.3 How can we determine whether two processes produce the same proportion of defectives?, www.itl.nist.gov/div898/handbook/prc/section3/prc33.htm. The pooled z-test, and Fisher&#x27;s exact test for small samples.</li><li>Wikipedia, &quot;Two-proportion Z-test&quot;, en.wikipedia.org/wiki/Two-proportion_Z-test. The statistic and the expected-count rule.</li><li>statsmodels&#x27; documentation of <code>statsmodels.stats.proportion.proportions_ztest</code>, www.statsmodels.org. The function the Toolbox calls.</li></ul>
+</section>
+<section id="guide-two-way-anova"><h2>Two-way ANOVA</h2>
+<p class="facts" data-entry="guide-two-way-anova" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_tests.two_way_anova</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The ANOVA of a number Target by two category Predictors at once, such as revenue by site and by weekend: it asks, for each Predictor, whether its levels&#x27; means differ once the other Predictor is allowed for, and, when asked, whether the two together do something neither does alone (their interaction).</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>Only when the Run file names the two Predictors: the test grid tests each Predictor on its own, and doesn&#x27;t run this by default. The interaction is tested only when the Run file asks for it too.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li><strong>Rows independent</strong>, and the model&#x27;s leftover spread about alike in every cell and close to a normal distribution. Not checked here; read the residuals beside it.</li><li><strong>Unbalanced data</strong>: business data seldom hold the same number of rows in every pair of levels. With unbalanced data the order of the Predictors changes the classic (Type I) sums of squares, so the Toolbox uses Type II: each Predictor measured after the other, so their order doesn&#x27;t matter. Type III, which depends on how the levels are coded, isn&#x27;t used.</li><li><strong>No interaction by default</strong>: Type II measures each Predictor with the interaction left out.</li></ul>
+<h3>Its effect size, and how to read it</h3>
+<p>Partial eta squared for each term: the share of the spread left after the other terms that the term takes. No interval is made for it, which the outcome says. &quot;Revenue by site and weekend: site, partial eta squared 0.028; F = 17.1, df = 2 and 1,196, p = 0.00000005, n = 1,200.&quot; For the size in dollars, read the one-way tests&#x27; gaps.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why the levels differ. An interaction it doesn&#x27;t test is not &quot;not there&quot;.</p>
+<h3>Going further</h3>
+<p>Type II&#x27;s sum of squares for a Predictor is the drop in the residual sum of squares when it is added to a model that already holds the other Predictor; the interaction&#x27;s is the drop when it is added to the model with both. Each F is the term&#x27;s mean square over the full model&#x27;s residual mean square. The Toolbox fits these by least squares itself, and its own software checks hold F, df and p to statsmodels&#x27; <code>anova_lm(..., typ=2)</code>.</p>
+<h3>Sources</h3>
+<ul><li>statsmodels&#x27; documentation of <code>statsmodels.stats.anova.anova_lm</code>, www.statsmodels.org. Types I, II and III, and Type III&#x27;s dependence on the coding.</li><li>NIST/SEMATECH e-Handbook of Statistical Methods, 7.4.3 Are the means equal? (two-way), www.itl.nist.gov/div898/handbook/prc/section4/prc43.htm. Main effects and the interaction.</li><li>Wikipedia, &quot;Two-way analysis of variance&quot;, en.wikipedia.org/wiki/Two-way_analysis_of_variance. Unbalanced designs and the types of sums of squares.</li></ul>
 </section>
 <section id="guide-u-chart"><h2>u chart</h2>
 <p class="facts" data-entry="guide-u-chart" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_control_charts: u</code>. Source checked: no.</p>
@@ -1206,6 +1746,42 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.6.6.8 Weibull Distribution, www.itl.nist.gov/div898/handbook/eda/section3/eda3668.htm. The distribution and its maximum likelihood estimates.</li><li>Wikipedia, &quot;Weibull distribution&quot;, en.wikipedia.org/wiki/Weibull_distribution. The shape&#x27;s reading as a failure rate that falls, holds or rises.</li><li>SciPy, <code>scipy.stats.weibull_min</code>, docs.scipy.org/doc/scipy/reference/generated/scipy.stats.weibull_min.html. The parameters as SciPy names them.</li></ul>
 </section>
+<section id="guide-welch-anova"><h2>Welch&#x27;s ANOVA</h2>
+<p class="facts" data-entry="guide-welch-anova" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_tests: welch_anova</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>One-way ANOVA without the assumption that every group varies alike. It asks whether three or more groups&#x27; means differ by more than chance alone would put between them, such as revenue at each site. Like Welch&#x27;s t-test for two groups, it weighs each group by its own spread, so a small, widely spread group can&#x27;t pull the answer as it can in the classic F-test.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it on every number Target against each Predictor with three or more levels, and on every number Predictor against a category Target with three or more levels. It always runs, never chosen by a check of the spreads. Kruskal-Wallis&#x27;s test always runs beside it, as its check, and Games-Howell&#x27;s follow-up compares every pair of levels after it.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li><strong>Rows independent of each other</strong>; repeated Units are noted, as for Welch&#x27;s t-test.</li><li><strong>Each group&#x27;s mean close to normal</strong>, by Cochran&#x27;s rule (at least 30 rows in each group, and more rows than 25 times its squared skew). Where a group fails, the claim names it and tells you to read Kruskal-Wallis&#x27;s test beside it, and omega squared&#x27;s interval becomes a bootstrap one. statsmodels notes the test can find gaps too often on strongly skewed data, which is why the rank test always sits beside it.</li><li><strong>Not assumed: equal spreads.</strong> Brown-Forsythe&#x27;s p-value is given beside it.</li></ul>
+<p>A level with fewer than 2 rows is left out, and the claim says so. Where both this test&#x27;s and Kruskal-Wallis&#x27;s assumptions fail, the claim is shown greyed with the reason.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>In the Target&#x27;s units: the largest gap between two levels&#x27; means, the higher less the lower, with Games-Howell&#x27;s interval, which allows for every pair compared. Then omega squared, the share of the Target&#x27;s spread that lies between the levels. &quot;Revenue by site: largest gap between two levels&#x27; means (south less east) $14.20 (95% CI $6.10 to $22.30); omega squared 0.031 (0.012 to 0.058). Welch&#x27;s ANOVA: F = 9.8, df = 2 and 640, p = 0.00006, n = 1,200.&quot;</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Which levels differ (read Games-Howell&#x27;s table), or why. A small p-value with a gap of a few cents is a precise small gap.</p>
+<h3>Going further</h3>
+<p>Welch (1951) weighs each group&#x27;s mean by <code>n / s^2</code>, compares the weighted spread of the means with what chance gives, and corrects the denominator&#x27;s degrees of freedom, as Welch&#x27;s t-test does. The Toolbox calls statsmodels&#x27; <code>anova_oneway(..., use_var=&quot;unequal&quot;)</code>, since SciPy has Welch&#x27;s ANOVA only from version 1.16; its own software checks hold F, both degrees of freedom and p to statsmodels&#x27;, and to SciPy&#x27;s where SciPy has it.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Welch&#x27;s t-test&quot; and &quot;One-way analysis of variance&quot;, en.wikipedia.org/wiki/One-way_analysis_of_variance. The F-test of means, and its unequal spread form.</li><li>statsmodels&#x27; documentation of <code>statsmodels.stats.oneway.anova_oneway</code>, www.statsmodels.org. Welch&#x27;s ANOVA as its default, and the warning about strong skew.</li><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.4 One-Factor ANOVA, www.itl.nist.gov/div898/handbook/eda/section3/eda354.htm. The question one-way ANOVA answers.</li></ul>
+</section>
+<section id="guide-welch-t"><h2>Welch&#x27;s t-test</h2>
+<p class="facts" data-entry="guide-welch-t" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_tests: welch_t</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The two-sample t-test without the assumption that the two groups vary alike. It asks whether two groups&#x27; means differ by more than chance alone would put between them, such as revenue on weekends and on weekdays. It differs from the pooled t-test a Green Belt learns first only in how it measures the groups&#x27; spread: each group keeps its own standard deviation, and the degrees of freedom are worked out from them (Welch-Satterthwaite), so they are seldom a whole number.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it on every number Target against each Predictor with two levels (a yes/no column, or a category with two), and on every number Predictor against a yes/no Target, comparing the Predictor&#x27;s mean where the Target is yes and where it is no. A check of the spreads never picks between it and the classic pooled t-test: Welch&#x27;s runs whatever the spreads, since a check that picks the next test changes how often that test finds a gap by chance. Mann-Whitney&#x27;s test always runs beside it (see its entry). The one case it gives way: where every Unit has one row in each level, the rows are paired, and the paired t-test runs instead.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<ul><li><strong>Rows independent of each other.</strong> The Toolbox can&#x27;t see how the rows were gathered; when a Unit key is named and a Unit has many rows, the claim says so, since rows of one Unit tend to move together and the p-value can then be too small.</li><li><strong>Each group&#x27;s mean close to normal.</strong> Checked by Cochran&#x27;s rule: at least 30 rows in each group, and more rows than 25 times the group&#x27;s squared skew. Where a group fails, the claim says which group and tells you to read Mann-Whitney&#x27;s test beside it, and the interval of the difference in means becomes a bootstrap one.</li><li><strong>Not assumed: equal spreads.</strong> Brown-Forsythe&#x27;s test of the spreads is shown beside it, for example &quot;Brown-Forsythe&#x27;s test finds the groups&#x27; spreads likely differ (p = 0.003), so Welch&#x27;s t-test, which allows for that, runs as it always does.&quot;</li></ul>
+<p>Mann-Whitney&#x27;s test asks nothing of the groups&#x27; size or skew, so a claim here is never greyed for a failed assumption: where Welch&#x27;s fails, read Mann-Whitney&#x27;s.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>The difference in means first, in the Target&#x27;s units, the second level less the first (&quot;yes less no&quot;), with Welch&#x27;s interval; then Hedges&#x27; g. &quot;Revenue on weekends is $18 higher a day (95% CI $9.50 to $26.50, n = 1,200); Hedges&#x27; g 0.24 (0.13 to 0.35). Welch&#x27;s t-test: t = 3.9, df = 1,050, p = 0.0001.&quot; Against a yes/no Target, the effect in its units is the change in its share of yes as the Predictor goes from its 25th to its 75th percentile (see the percentile contrast entry).</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why the groups differ, or that the Predictor makes the Target move. A small p-value with a tiny difference in dollars is a precise small difference, not a large one. A large p-value is &quot;not detected&quot;, with its interval, never &quot;the same&quot;.</p>
+<h3>Going further</h3>
+<p><code>t = (mean2 - mean1) / sqrt(s1^2 / n1 + s2^2 / n2)</code>, on <code>df = (s1^2/n1 + s2^2/n2)^2 / ((s1^2/n1)^2 / (n1 - 1) + (s2^2/n2)^2 / (n2 - 1))</code> degrees of freedom. When the spreads are alike it gives nearly the pooled t-test&#x27;s answer, so little is lost by always using it; when they differ, and the smaller group has the larger spread, the pooled t-test finds gaps that aren&#x27;t there more often than its 5% promises. The Toolbox calls SciPy&#x27;s <code>ttest_ind(..., equal_var=False)</code>, and its own software checks hold the statistic, degrees of freedom and p-value to SciPy&#x27;s.</p>
+<h3>Sources</h3>
+<ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, 1.3.5.3 Two-Sample t-Test for Equal Means, www.itl.nist.gov/div898/handbook/eda/section3/eda353.htm. The statistic and the Welch-Satterthwaite degrees of freedom, &quot;robust for unequal sample sizes and/or unequal variances&quot;.</li><li>Wikipedia, &quot;Welch&#x27;s t-test&quot;, en.wikipedia.org/wiki/Welch%27s_t-test. The test, and that it is preferred over the pooled test when the spreads may differ.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.ttest_ind</code>, docs.scipy.org. The <code>equal_var=False</code> setting, which the Toolbox calls.</li></ul>
+</section>
 <section id="guide-western-electric-rules"><h2>Western Electric run rules</h2>
 <p class="facts" data-entry="guide-western-electric-rules" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_control_charts: western_electric_1</code>, <code>suite_control_charts: western_electric_2</code>, <code>suite_control_charts: western_electric_3</code>, <code>suite_control_charts: western_electric_4</code>. Source checked: no.</p>
 <h3>What it is</h3>
@@ -1222,6 +1798,23 @@ a computer with a network; this page loads nothing from outside its own file.</l
 <p>Why the pattern is there, or that it is real: with many charts and all four rules, some flags are chance. A seasonal business shows rule 4&#x27;s long runs every season; read them beside the Periods the periods Workflow finds.</p>
 <h3>Sources</h3>
 <ul><li>NIST/SEMATECH e-Handbook of Statistical Methods, section 6.3.2, &quot;What are Variables Control Charts?&quot;: the Western Electric rules, and the false alarms rising from 1 point in 371 to 1 in 91.75 when they are added.</li><li>Wikipedia, &quot;Western Electric rules&quot;: the four zone rules and their history.</li></ul>
+</section>
+<section id="guide-wilcoxon-signed-rank"><h2>Wilcoxon signed-rank test</h2>
+<p class="facts" data-entry="guide-wilcoxon-signed-rank" data-source-checked="no"><span class="level">Black Belt</span> A Method, run as <code>suite_tests: wilcoxon</code>. Source checked: no.</p>
+<h3>What it is</h3>
+<p>The rank test of paired differences, the rank-based check beside the paired t-test. Each Unit&#x27;s difference between its two rows is ranked by its size, ignoring its sign, and the test asks whether the ranks of the differences above zero outweigh those below more than chance would.</p>
+<h3>When the Toolbox runs or proposes it</h3>
+<p>explore&#x27;s test grid runs it beside the paired t-test, whenever that runs: the Run file names a Unit key and every Unit has one row in each of the Predictor&#x27;s two levels. It is that test&#x27;s check, counted once with it.</p>
+<h3>What it assumes, and how the Toolbox checks</h3>
+<p>Pairs independent of each other, and differences spread about alike on both sides of their centre (SciPy&#x27;s hypothesis is differences spread evenly about zero). Differences of exactly zero are left out, SciPy&#x27;s default. The Toolbox reads it as a <strong>difference in distribution</strong>: it asks whether the differences tend to fall more on one side of zero than the other, not only whether their median does.</p>
+<h3>Its effect size, and how to read it</h3>
+<p>The median of the paired differences, in the Target&#x27;s units, with a percentile bootstrap interval (2,000 resamples, seeded). &quot;Handling minutes, after less before: median of the paired differences 2.0 minutes (95% CI 1.0 to 3.0), 40 Units. Wilcoxon&#x27;s signed-rank test: W = 150, p = 0.0004.&quot; A standardized effect isn&#x27;t given.</p>
+<h3>What it can&#x27;t tell you</h3>
+<p>Why the two measurements differ, or where in the distribution they differ most.</p>
+<h3>Going further</h3>
+<p>W is the sum of the ranks of the differences on one side of zero. With few pairs and no ties SciPy gives an exact p-value; otherwise a normal approximation. The Toolbox&#x27;s own software checks hold W and p to SciPy&#x27;s <code>wilcoxon</code>.</p>
+<h3>Sources</h3>
+<ul><li>Wikipedia, &quot;Wilcoxon signed-rank test&quot;, en.wikipedia.org/wiki/Wilcoxon_signed-rank_test. The test and its statistic.</li><li>SciPy&#x27;s documentation of <code>scipy.stats.wilcoxon</code>, docs.scipy.org. Its hypothesis, its handling of zero differences, and its exact and approximate p-values.</li></ul>
 </section>
 <section id="guide-xbar-r-chart"><h2>X-bar and R chart</h2>
 <p class="facts" data-entry="guide-xbar-r-chart" data-source-checked="no"><span class="level">Green Belt</span> A Method, run as <code>suite_control_charts: xbar_r</code>. Source checked: no.</p>

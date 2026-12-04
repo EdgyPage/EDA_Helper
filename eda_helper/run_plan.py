@@ -49,6 +49,7 @@ from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, is_identifier
 from .lineage import raw_columns_of, read_lineage
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
 from .records import StepResult
+from .wording import count_of
 from .refusals import refuse
 from .run_file import read_run_file
 
@@ -322,8 +323,8 @@ def _plan_from_the_run_file(roles: _Roles, workflow: str) -> StepResult:
         rows.append(row)
     refusals, warnings = _checks_from_the_run_file(roles)
     evidence = (f"There is no Clean dataset named in the Run file yet, so this Run plan "
-                f"shows only its shape: {_counted(len(rows), 'section')} for "
-                f"{_counted(len(roles.predictors), 'Target')}, without counts. The checks "
+                f"shows only its shape: {count_of(len(rows), 'section')} for "
+                f"{count_of(len(roles.predictors), 'Target')}, without counts. The checks "
                 "that need the data (identifiers by their values, the Unit key, levels and "
                 "floors) run once the Run file names a Clean dataset. "
                 f"{_checks_sentence(refusals, warnings, 'Every check the Run file allows')}")
@@ -428,13 +429,13 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str) -> Ste
                 rows.append(_counted_section_row(section, dataset, roles, workflow))
     refusals, warnings = _counted_checks(roles, datasets)
     total_rows = sum(dataset.rows for dataset in datasets)
-    plan = _plan_artifact(rows, total_rows, _counted_caption(workflow))
+    plan = _plan_artifact(rows, total_rows, counted_caption(workflow))
     artifacts = [plan]
     if roles.grouping_columns:
         artifacts.append(_groups_artifact(roles, datasets, total_rows))
     names = ", ".join(dataset.name for dataset in datasets)
-    evidence = (f"This run's Report will have {_counted(len(rows), 'section')} for "
-                f"{_counted(len(roles.predictors), 'Target')} from {names} "
+    evidence = (f"This run's Report will have {count_of(len(rows), 'section')} for "
+                f"{count_of(len(roles.predictors), 'Target')} from {names} "
                 f"({total_rows:,} rows): {plan.id} lists each one, the Artifacts it makes "
                 f"and its counts. {_units_sentence(datasets)} "
                 f"{_checks_sentence(refusals, warnings, 'Every check')}")
@@ -445,7 +446,7 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str) -> Ste
     return StepResult(proposals=[proposal], artifacts=artifacts)
 
 
-def _counted_caption(workflow: str) -> str:
+def counted_caption(workflow: str) -> str:
     """The counted plan table's caption: what each count means, in this Workflow."""
     fits = ("model_fits counts the times each model is fitted: once on every row for a "
             "Target alone, and once for each group that meets the floors. A group below "
@@ -863,18 +864,11 @@ def _floors_warning(column: str, dataset: _Dataset, groups: _Groups,
     uses = "these use the overall model rather than models of their own"
     if numbers.size == 1:
         uses = "it uses the overall model rather than models of its own"
-    return (f"{column} has {_counted(int(numbers.size), 'group')} in {dataset.name} below "
+    return (f"{column} has {count_of(int(numbers.size), 'group')} in {dataset.name} below "
             f"the floors of {floors}, so {uses}: {'; '.join(named)}.")
 
 
 # Plain sentences
-
-
-def _counted(count: int, word: str) -> str:
-    """`count` and `word`, plural unless the count is one: "1 Target", "3 sections"."""
-    if count == 1:
-        return f"1 {word}"
-    return f"{count:,} {word}s"
 
 
 def _units_sentence(datasets: list[_Dataset]) -> str:
@@ -897,9 +891,9 @@ def _checks_sentence(refusals: list[str], warnings: list[str], every_check: str)
         return f"{every_check} passed."
     sentences = []
     if refusals:
-        sentences.append(f"It refuses {_counted(len(refusals), 'column role')}, so it can't be "
+        sentences.append(f"It refuses {count_of(len(refusals), 'column role')}, so it can't be "
                          "accepted until the Run file is changed.")
     if warnings:
-        sentences.append(f"It has {_counted(len(warnings), 'warning')}, and its Decision needs "
+        sentences.append(f"It has {count_of(len(warnings), 'warning')}, and its Decision needs "
                          "your reason.")
     return " ".join(sentences)

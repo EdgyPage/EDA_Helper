@@ -52,28 +52,27 @@ from .charts_distributions import (
     SCALE_STEPS,
     WIDTH,
     Chart,
-    _at,
-    _cut,
-    _data_table_of,
-    _Frame,
-    _label_width,
-    _left_out_sentence,
-    _line,
-    _nice_range,
-    _rows_text,
-    _row_label,
-    _svg_start,
-    _text,
-    _x_axis,
-    _x_grid,
-    _x_of,
-    _y_axis,
-    _y_of,
+    px,
+    cut_text,
+    Frame,
+    label_width,
+    left_out_sentence,
+    line_mark,
+    nice_range,
+    row_label,
+    svg_start,
+    text_mark,
+    x_axis,
+    x_grid,
+    x_of,
+    y_axis,
+    y_of,
     number_text,
     scale_class_of,
 )
 from .effect_sizes import Effect
 from .graph import AttachedDataset, CausalGraph, Node
+from . import page
 from .page import CAUSAL_GRAPH_CSS, escaped_text
 from .period_search import TimelinePeriods, TimeTable
 from .records import ArtifactData
@@ -85,7 +84,7 @@ from .suite_control_charts import (
     ChartPanel,
     ControlChart,
 )
-from .wording import _joined_as_list, graph_conditional_sentence
+from .wording import _joined_as_list, count_of, graph_conditional_sentence
 
 # A dots graph's row, in px, and the least width of one measure's column of rows.
 DOT_ROW_HEIGHT = 22
@@ -272,7 +271,7 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
                             n=int(overall["rows"]), data=data,
                             svg=_dots_svg("segment-gaps", artifact_id, title, [block],
                                           shared_axis=False))
-    return Chart(artifact=artifact, method=method, data_table=_data_table_of(data),
+    return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
                  css=[FRAME_CSS, DOTS_CSS])
 
 
@@ -315,7 +314,7 @@ def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: s
                                           shared_axis=False))
     return Chart(artifact=artifact, method="Scored on the Validation part; intervals "
                                           "resample whole Units",
-                 data_table=_data_table_of(data), css=[FRAME_CSS, DOTS_CSS])
+                 data_table=page.data_table(data), css=[FRAME_CSS, DOTS_CSS])
 
 
 def _check_measures(table: pd.DataFrame, measures: list[str]) -> None:
@@ -345,7 +344,7 @@ def _measure_panel(rows: pd.DataFrame, measure: str, target: str, reference: flo
 def _rows_and_units_text(row: pd.Series) -> str:
     """What a Segment's or a model's tooltip adds after its measure: its rows and Units, and
     its note where it has one."""
-    text = f"{int(row['rows']):,} Validation rows from {_units_text(int(row['units']))}"
+    text = f"{int(row['rows']):,} Validation rows from {count_of(int(row['units']), 'Unit')}"
     if "note" in row and row["note"]:
         text += f". {row['note']}"
     return text
@@ -384,7 +383,7 @@ def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: st
                                           shared_axis=True))
     return Chart(artifact=artifact, method=f"One model for each exposure under each graph; "
                                            f"one axis, in {unit}",
-                 data_table=_data_table_of(data), css=[FRAME_CSS, DOTS_CSS])
+                 data_table=page.data_table(data), css=[FRAME_CSS, DOTS_CSS])
 
 
 def _graph_panel(effects: pd.DataFrame, graph: str, keys: list[tuple[str, str]],
@@ -408,13 +407,6 @@ def _graph_panel(effects: pd.DataFrame, graph: str, keys: list[tuple[str, str]],
                                                                        f"in {unit}",
                      estimates=estimates, lows=lows, highs=highs, notes=notes,
                      reference=0.0, reference_name="")
-
-
-def _units_text(count: int) -> str:
-    """A count of Units: "1 Unit" or "12 Units"."""
-    if count == 1:
-        return "1 Unit"
-    return f"{count:,} Units"
 
 
 def _effect_note(row: dict[str, object], unit: str) -> str:
@@ -468,7 +460,7 @@ def effect_sizes_chart(predictors: list[str], effects: list[Effect], unit: str,
     return Chart(artifact=artifact, method="Each interval by its measure's own method, named "
                                           "in its tooltip and the table; n is the most rows "
                                           "behind one effect, each one's own in its tooltip",
-                 data_table=_data_table_of(data), css=[FRAME_CSS, DOTS_CSS])
+                 data_table=page.data_table(data), css=[FRAME_CSS, DOTS_CSS])
 
 
 # The measures whose groups match at 1, not 0, and are sized by how far their log is from 0.
@@ -542,20 +534,20 @@ def _dots_svg(kind: str, artifact_id: str, title: str, blocks: list[_DotBlock], 
     for block in blocks:
         labels += block.labels
         panels += block.panels
-    left = _label_width(labels) + 16
+    left = label_width(labels) + 16
     columns = max(len(block.panels) for block in blocks)
     panel_width = max(LEAST_PANEL_WIDTH,
                       (WIDTH - left - 16 - PANEL_GAP * (columns - 1)) / columns)
     width = max(WIDTH, left + columns * panel_width + PANEL_GAP * (columns - 1) + 16)
     shared = None
     if shared_axis:
-        shared = _nice_range(*_range_of(panels))
+        shared = nice_range(*_range_of(panels))
     parts = []
     top = 0.0
     for block in blocks:
         parts += _dot_block_marks(block, left, top, panel_width, shared)
         top += 36 + DOT_ROW_HEIGHT * len(block.labels) + 52
-    return (_svg_start(f"dots {kind}", width, top, artifact_id, title) + "".join(parts)
+    return (svg_start(f"dots {kind}", width, top, artifact_id, title) + "".join(parts)
             + "</svg>")
 
 
@@ -578,39 +570,39 @@ def _dot_block_marks(block: _DotBlock, left: float, top: float, panel_width: flo
     plot_top = top + 36
     parts = []
     for position, label in enumerate(block.labels):
-        parts.append(_row_label(label, left - 8,
+        parts.append(row_label(label, left - 8,
                                 plot_top + (position + 0.5) * DOT_ROW_HEIGHT + 4))
     for position, panel in enumerate(block.panels):
         axis = shared
         if axis is None:
-            axis = _nice_range(*_range_of([panel]))
+            axis = nice_range(*_range_of([panel]))
         low, high, ticks = axis
-        frame = _Frame(left=left + position * (panel_width + PANEL_GAP), top=plot_top,
+        frame = Frame(left=left + position * (panel_width + PANEL_GAP), top=plot_top,
                        width=panel_width, height=DOT_ROW_HEIGHT * len(block.labels),
                        x_low=low, x_high=high)
         parts += _dot_panel_marks(panel, frame, ticks, block)
     return parts
 
 
-def _dot_panel_marks(panel: _DotPanel, frame: _Frame, ticks: list[float],
+def _dot_panel_marks(panel: _DotPanel, frame: Frame, ticks: list[float],
                      block: _DotBlock) -> list[str]:
     """One panel of a dots graph: its heading, grid, reference line, a row for each of the
     block's labels, and its axis."""
-    parts = [_text(frame.left, frame.top - 22,
-                   _cut(panel.heading, int(frame.width / CHARACTER_WIDTH)), "heading")]
-    parts += _x_grid(frame, ticks)
+    parts = [text_mark(frame.left, frame.top - 22,
+                   cut_text(panel.heading, int(frame.width / CHARACTER_WIDTH)), "heading")]
+    parts += x_grid(frame, ticks)
     if not math.isnan(panel.reference):
-        across = _x_of(frame, panel.reference)
-        parts.append(_line("reference", across, frame.top - 4, across,
+        across = x_of(frame, panel.reference)
+        parts.append(line_mark("reference", across, frame.top - 4, across,
                            frame.top + frame.height))
         reference_text = f"{panel.reference_name} {number_text(panel.reference)}".strip()
-        parts.append(_text(across, frame.top - 7, reference_text, anchor="middle"))
+        parts.append(text_mark(across, frame.top - 7, reference_text, anchor="middle"))
     for position, label in enumerate(block.labels):
         middle = frame.top + (position + 0.5) * DOT_ROW_HEIGHT
         parts.append(_dot_row(panel, position, frame, middle, f"{label}: {panel.name} ",
                               block.hollow[position]))
-    axis_title = _cut(panel.axis_title, int(frame.width / AXIS_TITLE_CHARACTER_WIDTH))
-    parts += _x_axis(frame, _thinned(ticks, frame.width), axis_title)
+    axis_title = cut_text(panel.axis_title, int(frame.width / AXIS_TITLE_CHARACTER_WIDTH))
+    parts += x_axis(frame, _thinned(ticks, frame.width), axis_title)
     return parts
 
 
@@ -623,7 +615,7 @@ def _thinned(ticks: list[float], width: float) -> list[float]:
     return ticks[::every]
 
 
-def _dot_row(panel: _DotPanel, position: int, frame: _Frame, middle: float, opening: str,
+def _dot_row(panel: _DotPanel, position: int, frame: Frame, middle: float, opening: str,
              hollow: bool) -> str:
     """One row of a panel at the height `middle`: a group holding its tooltip, its interval
     line where it has one, and its dot; or, where it has no estimate, "no value"."""
@@ -633,19 +625,19 @@ def _dot_row(panel: _DotPanel, position: int, frame: _Frame, middle: float, open
     if math.isnan(estimate):
         words = f"{opening}no estimate; {note}"
         return (f'<g class="dot-row"><title>{escaped_text(words)}</title>'
-                + _text(frame.left + 4, middle + 4, "no estimate") + "</g>")
+                + text_mark(frame.left + 4, middle + 4, "no estimate") + "</g>")
     words = f"{opening}{number_text(estimate)}"
     marks = []
     if math.isnan(low) or math.isnan(high):
         words += " (no interval: rows of one Unit)"
     else:
         words += f" (95% interval {number_text(low)} to {number_text(high)})"
-        marks.append(_line("interval", _x_of(frame, low), middle, _x_of(frame, high), middle))
+        marks.append(line_mark("interval", x_of(frame, low), middle, x_of(frame, high), middle))
     dot_class = "dot"
     if hollow:
         dot_class = "dot hollow"
-    marks.append(f'<circle class="{dot_class}" cx="{_at(_x_of(frame, estimate))}" '
-                 f'cy="{_at(middle)}" r="4"/>')
+    marks.append(f'<circle class="{dot_class}" cx="{px(x_of(frame, estimate))}" '
+                 f'cy="{px(middle)}" r="4"/>')
     if note:
         words += f"; {note}"
     return f'<g class="dot-row"><title>{escaped_text(words)}</title>{"".join(marks)}</g>'
@@ -686,7 +678,7 @@ def calibration_chart(actual: np.ndarray, chances: dict[str, np.ndarray], target
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=len(actual), data=data,
                             svg=_calibration_svg(data, list(chances), artifact_id, title))
-    return Chart(artifact=artifact, method=method, data_table=_data_table_of(data),
+    return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
                  css=[FRAME_CSS, CALIBRATION_CSS])
 
 
@@ -721,43 +713,43 @@ def _calibration_svg(data: pd.DataFrame, models: list[str], artifact_id: str,
     down = side + 88
     width = max(WIDTH, 72 + min(len(models), 2) * across)
     height = 32 + math.ceil(len(models) / 2) * down
-    parts = [_svg_start("calibration", width, height, artifact_id, title)]
+    parts = [svg_start("calibration", width, height, artifact_id, title)]
     ticks = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
     for position, model in enumerate(models):
-        frame = _Frame(left=64 + (position % 2) * across, top=32 + (position // 2) * down,
+        frame = Frame(left=64 + (position % 2) * across, top=32 + (position // 2) * down,
                        width=side, height=side)
         bins = data[data["model"] == model]
-        parts.append(_text(frame.left, frame.top - 12,
-                           _cut(f"{model}, n = {int(bins['rows'].sum()):,}",
+        parts.append(text_mark(frame.left, frame.top - 12,
+                           cut_text(f"{model}, n = {int(bins['rows'].sum()):,}",
                                 int(side / CHARACTER_WIDTH)), "heading"))
-        parts += _y_axis(frame, ticks, "share of yes")
-        parts.append(_line("identity", _x_of(frame, 0.0), _y_of(frame, 0.0), _x_of(frame, 1.0),
-                           _y_of(frame, 1.0)))
+        parts += y_axis(frame, ticks, "share of yes")
+        parts.append(line_mark("identity", x_of(frame, 0.0), y_of(frame, 0.0), x_of(frame, 1.0),
+                           y_of(frame, 1.0)))
         parts += _calibration_marks(bins, frame, model)
-        parts += _x_axis(frame, ticks, "chance of a yes")
+        parts += x_axis(frame, ticks, "chance of a yes")
     parts.append("</svg>")
     return "".join(parts)
 
 
-def _calibration_marks(bins: pd.DataFrame, frame: _Frame, model: str) -> list[str]:
+def _calibration_marks(bins: pd.DataFrame, frame: Frame, model: str) -> list[str]:
     """One model's curve: a line through its bins' dots, and each bin's dot and interval with
     its tooltip."""
-    points = " ".join(f"{_at(_x_of(frame, chance))},{_at(_y_of(frame, share))}"
+    points = " ".join(f"{px(x_of(frame, chance))},{px(y_of(frame, share))}"
                       for chance, share in zip(bins["mean chance"], bins["share of yes"],
                                                strict=True))
     parts = [f'<polyline class="curve" points="{points}"/>']
     for row in bins.to_dict("records"):
-        across = _x_of(frame, row["mean chance"])
+        across = x_of(frame, row["mean chance"])
         words = (f"{model}, chances {number_text(row['chance from'])} to "
                  f"{number_text(row['chance to'])}: {row['rows']:,} rows, mean chance "
                  f"{number_text(row['mean chance'])}, share of yes "
                  f"{number_text(row['share of yes'])} (95% interval {number_text(row['low'])} "
                  f"to {number_text(row['high'])})")
         parts.append(f'<g class="calibration-bin"><title>{escaped_text(words)}</title>'
-                     + _line("interval", across, _y_of(frame, row["low"]), across,
-                             _y_of(frame, row["high"]))
-                     + f'<circle class="point" cx="{_at(across)}" '
-                       f'cy="{_at(_y_of(frame, row["share of yes"]))}" r="3.5"/></g>')
+                     + line_mark("interval", across, y_of(frame, row["low"]), across,
+                             y_of(frame, row["high"]))
+                     + f'<circle class="point" cx="{px(across)}" '
+                       f'cy="{px(y_of(frame, row["share of yes"]))}" r="3.5"/></g>')
     return parts
 
 
@@ -774,7 +766,7 @@ def control_chart(chart: ControlChart, column: str, artifact_id: str) -> Chart:
     words = CONTROL_CHART_WORDS.get(chart.chart, chart.chart)
     title = f"{words} of {column}"
     height = 24 + len(chart.panels) * (CONTROL_PANEL_HEIGHT + 64)
-    parts = [_svg_start("control-chart", WIDTH, height, artifact_id, title)]
+    parts = [svg_start("control-chart", WIDTH, height, artifact_id, title)]
     labels = [str(label) for label in chart.subgroups]
     rows = []
     for position, panel in enumerate(chart.panels):
@@ -792,14 +784,14 @@ def control_chart(chart: ControlChart, column: str, artifact_id: str) -> Chart:
                f"ringed point completes a pattern a named run rule looks for, its tooltip "
                f"saying which. "
                f"{' '.join(chart.notes)} "
-               f"{_left_out_sentence(chart.rows_missing, 'with no value')}")
+               f"{left_out_sentence(chart.rows_missing, 'with no value')}")
     method = (f"{words}, limits at {LIMIT_SIGMAS} sigma from the data in hand; run rules read: "
               f"{', '.join(rules)}")
     data = pd.DataFrame(rows)
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title,
                             caption=" ".join(caption.split()), n=chart.n, data=data,
                             svg="".join(parts))
-    return Chart(artifact=artifact, method=method, data_table=_data_table_of(data),
+    return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
                  css=[FRAME_CSS, CONTROL_CHART_CSS])
 
 
@@ -809,12 +801,12 @@ def _control_panel_marks(panel: ChartPanel, top: float, labels: list[str],
     line through its points, its points, and its subgroups' labels under it. Each subgroup
     has its place across, in time order; up, the panel's points and lines share one axis."""
     values = np.concatenate([panel.points, panel.center, panel.lower, panel.upper])
-    low, high, ticks = _nice_range(float(np.nanmin(values)), float(np.nanmax(values)))
-    frame = _Frame(left=64, top=top, width=WIDTH - 88, height=CONTROL_PANEL_HEIGHT,
+    low, high, ticks = nice_range(float(np.nanmin(values)), float(np.nanmax(values)))
+    frame = Frame(left=64, top=top, width=WIDTH - 88, height=CONTROL_PANEL_HEIGHT,
                    x_low=-0.5, x_high=len(labels) - 0.5, y_low=low, y_high=high)
     statistic = panel.statistic
-    parts = [_text(frame.left, frame.top - 8, _as_a_heading(statistic), "heading")]
-    parts += _y_axis(frame, ticks, statistic)
+    parts = [text_mark(frame.left, frame.top - 8, _as_a_heading(statistic), "heading")]
+    parts += y_axis(frame, ticks, statistic)
     parts += _steps(panel.upper, frame, "limit", "upper limit")
     parts += _steps(panel.lower, frame, "limit", "lower limit")
     parts += _steps(panel.center, frame, "center", "centre line")
@@ -828,28 +820,28 @@ def _control_panel_marks(panel: ChartPanel, top: float, labels: list[str],
     return parts
 
 
-def _steps(values: np.ndarray, frame: _Frame, line_class: str, name: str) -> list[str]:
+def _steps(values: np.ndarray, frame: Frame, line_class: str, name: str) -> list[str]:
     """A line that is flat across each subgroup's place at its value, as one polyline for each
     run of subgroups with a value, its tooltip naming it."""
     parts = []
     for run in _runs_with_values(values):
         points = []
         for position in run:
-            down = _at(_y_of(frame, float(values[position])))
-            points.append(f"{_at(_x_of(frame, position - 0.5))},{down} "
-                          f"{_at(_x_of(frame, position + 0.5))},{down}")
+            down = px(y_of(frame, float(values[position])))
+            points.append(f"{px(x_of(frame, position - 0.5))},{down} "
+                          f"{px(x_of(frame, position + 0.5))},{down}")
         parts.append(f'<polyline class="{line_class}" points="{" ".join(points)}">'
                      f"<title>{name}</title></polyline>")
     return parts
 
 
-def _series_lines(values: np.ndarray, frame: _Frame) -> list[str]:
+def _series_lines(values: np.ndarray, frame: Frame) -> list[str]:
     """The line through a panel's points, as one polyline for each run of points with a
     value."""
     parts = []
     for run in _runs_with_values(values):
-        points = " ".join(f"{_at(_x_of(frame, position))},"
-                          f"{_at(_y_of(frame, float(values[position])))}" for position in run)
+        points = " ".join(f"{px(x_of(frame, position))},"
+                          f"{px(y_of(frame, float(values[position])))}" for position in run)
         parts.append(f'<polyline class="series" points="{points}"/>')
     return parts
 
@@ -880,13 +872,13 @@ def _flags_by_point(panel: ChartPanel) -> dict[int, list[str]]:
 
 
 def _control_point(panel: ChartPanel, position: int, label: str, size: int,
-                   rules: list[str], frame: _Frame) -> str:
+                   rules: list[str], frame: Frame) -> str:
     """One point of a control chart, with its tooltip: a diamond where it lies beyond its
     limits, a ringed dot where another run rule flags it, else a dot."""
     value = float(panel.points[position])
-    across = _x_of(frame, position)
-    down = _y_of(frame, value)
-    words = (f"{label}: {panel.statistic} {number_text(value)}, {_rows_text(size)}; "
+    across = x_of(frame, position)
+    down = y_of(frame, value)
+    words = (f"{label}: {panel.statistic} {number_text(value)}, {count_of(size, 'row')}; "
              f"limits {number_text(float(panel.lower[position]))} to "
              f"{number_text(float(panel.upper[position]))}")
     for rule in rules:
@@ -894,30 +886,30 @@ def _control_point(panel: ChartPanel, position: int, label: str, size: int,
     tooltip = f"<title>{escaped_text(words)}</title>"
     if BEYOND_THE_LIMITS in rules:
         half = DIAMOND_HALF
-        return (f'<path class="point flagged" d="M{_at(across)} {_at(down - half)}'
+        return (f'<path class="point flagged" d="M{px(across)} {px(down - half)}'
                 f'l{half} {half}l-{half} {half}l-{half} -{half}z">{tooltip}</path>')
     point_class = "point"
     radius = 2.5
     if rules:
         point_class = "point signal"
         radius = 4.5
-    return (f'<circle class="{point_class}" cx="{_at(across)}" cy="{_at(down)}" '
+    return (f'<circle class="{point_class}" cx="{px(across)}" cy="{px(down)}" '
             f'r="{radius}">{tooltip}</circle>')
 
 
-def _subgroup_axis(frame: _Frame, labels: list[str]) -> list[str]:
+def _subgroup_axis(frame: Frame, labels: list[str]) -> list[str]:
     """The axis under a control chart's panel: about six of its subgroups' labels, evenly
     spaced, the first and the last among them."""
     bottom = frame.top + frame.height
-    parts = [_line("axis", frame.left, bottom, frame.left + frame.width, bottom)]
+    parts = [line_mark("axis", frame.left, bottom, frame.left + frame.width, bottom)]
     step = max(1, math.ceil((len(labels) - 1) / 5))
     shown = list(range(0, len(labels), step))
     if shown[-1] != len(labels) - 1 and len(labels) - 1 - shown[-1] < step / 2:
         shown[-1] = len(labels) - 1
     for position in shown:
-        parts.append(_text(_x_of(frame, position), bottom + 15, _cut(labels[position], 12),
-                           anchor="middle"))
-    parts.append(_text(frame.left + frame.width / 2, bottom + 34, "subgroup, in time order",
+        parts.append(text_mark(x_of(frame, position), bottom + 15,
+                               cut_text(labels[position], 12), anchor="middle"))
+    parts.append(text_mark(frame.left + frame.width / 2, bottom + 34, "subgroup, in time order",
                        "axis-title", anchor="middle"))
     return parts
 
@@ -949,10 +941,10 @@ def period_timeline_chart(table: TimeTable, periods: TimelinePeriods,
     firsts = periods.starts[periods.count]
     day_of_step = (table.starts - table.starts[0]).astype(np.int64)
     total_days = int(day_of_step[-1]) + step_days
-    frame = _Frame(left=24, top=24, width=WIDTH - 48, height=28, x_low=0.0,
+    frame = Frame(left=24, top=24, width=WIDTH - 48, height=28, x_low=0.0,
                    x_high=float(total_days))
     rows = _period_rows(table, firsts, periods.fragile)
-    parts = [_svg_start("period-timeline", WIDTH, 128, artifact_id,
+    parts = [svg_start("period-timeline", WIDTH, 128, artifact_id,
                         f"The {len(firsts)} Periods proposed, on a timeline")]
     for position, row in enumerate(rows):
         parts += _period_block(row, table.grain, position, firsts, day_of_step, total_days,
@@ -974,7 +966,7 @@ def period_timeline_chart(table: TimeTable, periods: TimelinePeriods,
                             svg="".join(parts))
     method = (f"The exact search's best {len(firsts)} Periods of at least 3 {table.grain}s; "
               f"the runner-up count is {periods.runner_up} Periods")
-    return Chart(artifact=artifact, method=method, data_table=_data_table_of(data),
+    return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
                  css=[FRAME_CSS, PERIOD_TIMELINE_CSS])
 
 
@@ -1004,38 +996,38 @@ def _period_rows(table: TimeTable, firsts: list[int], fragile: list[int]
 
 
 def _period_block(row: dict[str, object], grain: str, position: int, firsts: list[int],
-                  day_of_step: np.ndarray, total_days: int, frame: _Frame) -> list[str]:
+                  day_of_step: np.ndarray, total_days: int, frame: Frame) -> list[str]:
     """One Period's block on the strip, its label under it, and its boundary's mark where the
     cross-check moves it."""
     start = int(day_of_step[firsts[position]])
     end = total_days
     if position + 1 < len(firsts):
         end = int(day_of_step[firsts[position + 1]])
-    left = _x_of(frame, start)
-    width = _x_of(frame, end) - left
+    left = x_of(frame, start)
+    width = x_of(frame, end) - left
     words = (f"{row['period']}: from the {grain} of {row[f'first {grain}']} to the {grain} of "
              f"{row[f'last {grain}']}, {row[f'{grain}s']} {grain}s, "
-             f"{_rows_text(int(row['rows']))}")
+             f"{count_of(int(row['rows']), 'row')}")
     shade = f"period-{position % PERIOD_SHADES + 1}"
-    parts = [f'<rect class="period {shade}" x="{_at(left)}" y="{_at(frame.top)}" '
-             f'width="{_at(width)}" height="{_at(frame.height)}">'
+    parts = [f'<rect class="period {shade}" x="{px(left)}" y="{px(frame.top)}" '
+             f'width="{px(width)}" height="{px(frame.height)}">'
              f"<title>{escaped_text(words)}</title></rect>"]
     if width >= 20:
-        parts.append(_text(left + width / 2, frame.top + frame.height + 16, f"P{position + 1}",
-                           "label", anchor="middle"))
+        parts.append(text_mark(left + width / 2, frame.top + frame.height + 16,
+                               f"P{position + 1}", "label", anchor="middle"))
     if row["boundary moves in the cross-check"]:
-        parts.append(f'<line class="fragile" x1="{_at(left)}" y1="{_at(frame.top - 8)}" '
-                     f'x2="{_at(left)}" y2="{_at(frame.top + frame.height + 4)}"><title>The '
+        parts.append(f'<line class="fragile" x1="{px(left)}" y1="{px(frame.top - 8)}" '
+                     f'x2="{px(left)}" y2="{px(frame.top + frame.height + 4)}"><title>The '
                      "cross-check puts this boundary more than a week away: it may move."
                      "</title></line>")
     return parts
 
 
-def _month_axis(first_day: np.datetime64, total_days: int, frame: _Frame) -> list[str]:
+def _month_axis(first_day: np.datetime64, total_days: int, frame: Frame) -> list[str]:
     """The timeline's axis: a tick and label at the first day of each month, or of every
     third or sixth month for a longer timeline."""
     bottom = frame.top + frame.height + 28
-    parts = [_line("axis", frame.left, bottom, frame.left + frame.width, bottom)]
+    parts = [line_mark("axis", frame.left, bottom, frame.left + frame.width, bottom)]
     first_month = first_day.astype("datetime64[M]")
     last_month = (first_day + total_days - 1).astype("datetime64[M]")
     months = np.arange(first_month + 1, last_month + 1)
@@ -1045,11 +1037,11 @@ def _month_axis(first_day: np.datetime64, total_days: int, frame: _Frame) -> lis
     if len(months) > 36:
         every = 6
     for month in months[::every]:
-        across = _x_of(frame, int((month.astype("datetime64[D]") - first_day).astype(int)))
-        parts.append(_line("axis", across, bottom, across, bottom + 4))
+        across = x_of(frame, int((month.astype("datetime64[D]") - first_day).astype(int)))
+        parts.append(line_mark("axis", across, bottom, across, bottom + 4))
         number_of_month = int(month.astype(int)) % 12
         year = 1970 + int(month.astype(int)) // 12
-        parts.append(_text(across, bottom + 16, f"{MONTH_NAMES[number_of_month]} {year}",
+        parts.append(text_mark(across, bottom + 16, f"{MONTH_NAMES[number_of_month]} {year}",
                            anchor="middle"))
     return parts
 
@@ -1082,7 +1074,7 @@ def distance_heatmap_chart(table: TimeTable, periods: TimelinePeriods,
     largest = float(pooled.max())
     cell = HEATMAP_SIDE / len(pooled)
     title = f"How differently the Predictors are distributed in each pair of {table.grain}s"
-    parts = [_svg_start("distance-heatmap", WIDTH, HEATMAP_TOP + HEATMAP_SIDE + 150,
+    parts = [svg_start("distance-heatmap", WIDTH, HEATMAP_TOP + HEATMAP_SIDE + 150,
                         artifact_id, title)]
     parts += _distance_cells(pooled, largest, cell)
     for count, line_class in ((periods.count, "boundary"),
@@ -1139,9 +1131,9 @@ def _distance_cells(distances: np.ndarray, largest: float, cell: float) -> list[
         for column in range(1, len(distances) + 1):
             if column == len(distances) or steps[row, column] != steps[row, start]:
                 runs[int(steps[row, start])].append(
-                    f"M{_at(HEATMAP_LEFT + start * cell)} {_at(HEATMAP_TOP + row * cell)}"
-                    f"h{_at((column - start) * cell)}v{_at(cell)}"
-                    f"h-{_at((column - start) * cell)}z")
+                    f"M{px(HEATMAP_LEFT + start * cell)} {px(HEATMAP_TOP + row * cell)}"
+                    f"h{px((column - start) * cell)}v{px(cell)}"
+                    f"h-{px((column - start) * cell)}z")
                 start = column
     parts = []
     for step, rectangles in runs.items():
@@ -1157,9 +1149,9 @@ def _distance_cells(distances: np.ndarray, largest: float, cell: float) -> list[
 
 def _boundary_lines(at: float, line_class: str) -> list[str]:
     """A Period boundary `at` px into the grid, drawn down it and across it."""
-    return [_line(line_class, HEATMAP_LEFT + at, HEATMAP_TOP, HEATMAP_LEFT + at,
+    return [line_mark(line_class, HEATMAP_LEFT + at, HEATMAP_TOP, HEATMAP_LEFT + at,
                   HEATMAP_TOP + HEATMAP_SIDE),
-            _line(line_class, HEATMAP_LEFT, HEATMAP_TOP + at, HEATMAP_LEFT + HEATMAP_SIDE,
+            line_mark(line_class, HEATMAP_LEFT, HEATMAP_TOP + at, HEATMAP_LEFT + HEATMAP_SIDE,
                   HEATMAP_TOP + at)]
 
 
@@ -1170,10 +1162,10 @@ def _heatmap_dates(table: TimeTable, block: int, cell: float, cells: int) -> lis
     for position in range(0, cells, every):
         label = str(table.starts[position * block])
         middle = (position + 0.5) * cell
-        parts.append(_text(HEATMAP_LEFT - 6, HEATMAP_TOP + middle + 4, label, anchor="end"))
-        parts.append(_text(HEATMAP_LEFT + middle, HEATMAP_TOP + HEATMAP_SIDE + 16, label,
+        parts.append(text_mark(HEATMAP_LEFT - 6, HEATMAP_TOP + middle + 4, label, anchor="end"))
+        parts.append(text_mark(HEATMAP_LEFT + middle, HEATMAP_TOP + HEATMAP_SIDE + 16, label,
                            anchor="middle"))
-    parts.append(_text(HEATMAP_LEFT + HEATMAP_SIDE / 2, HEATMAP_TOP + HEATMAP_SIDE + 34,
+    parts.append(text_mark(HEATMAP_LEFT + HEATMAP_SIDE / 2, HEATMAP_TOP + HEATMAP_SIDE + 34,
                        f"each {table.grain}, from its first day", "axis-title",
                        anchor="middle"))
     return parts
@@ -1181,16 +1173,16 @@ def _heatmap_dates(table: TimeTable, block: int, cell: float, cells: int) -> lis
 
 def _distance_key(largest: float, top: float) -> list[str]:
     """The heatmap's key: each shade's range of distance, and what the lines are."""
-    parts = [_text(HEATMAP_LEFT, top, "Distance, darker for further apart:", "label")]
+    parts = [text_mark(HEATMAP_LEFT, top, "Distance, darker for further apart:", "label")]
     for step in range(1, SCALE_STEPS + 1):
         across = HEATMAP_LEFT + (step - 1) * 64
-        parts.append(f'<rect class="swatch {scale_class_of(step)}" x="{_at(across)}" '
-                     f'y="{_at(top + 8)}" width="14" height="12"/>')
-        parts.append(_text(across + 18, top + 18,
+        parts.append(f'<rect class="swatch {scale_class_of(step)}" x="{px(across)}" '
+                     f'y="{px(top + 8)}" width="14" height="12"/>')
+        parts.append(text_mark(across + 18, top + 18,
                            f"{number_text(largest * step / SCALE_STEPS)}"))
-    parts.append(_text(HEATMAP_LEFT, top + 40, "Each swatch's number is the top of its "
+    parts.append(text_mark(HEATMAP_LEFT, top + 40, "Each swatch's number is the top of its "
                                                "range."))
-    parts.append(_text(HEATMAP_LEFT, top + 55, "Solid lines: the Periods proposed; dashed: "
+    parts.append(text_mark(HEATMAP_LEFT, top + 55, "Solid lines: the Periods proposed; dashed: "
                                                "the runner-up."))
     return parts
 
@@ -1218,7 +1210,7 @@ def _period_distances_table(periods: TimelinePeriods, size: int, grain: str) -> 
                                        firsts[column]:firsts[column + 1]]
             medians[name] = exact_quantiles(square.ravel(), [0.5])[0]
         rows.append(medians)
-    return _data_table_of(pd.DataFrame(rows), f"The median distance between the {grain}s of "
+    return page.data_table(pd.DataFrame(rows), f"The median distance between the {grain}s of "
                                               "each two Periods. Every distance is in the Data "
                                               "packet's file.")
 
@@ -1248,7 +1240,7 @@ def causal_graph_chart(graph: CausalGraph, findings: dict[str, list[str]],
     below = _arc_rise(max([-span for span in spans if span < 0], default=0))
     width = 2 * NODE_MARGIN + len(names) * NODE_WIDTH + (len(names) - 1) * NODE_GAP
     title = f"The Causal graph {graph.version}, with each Node's findings"
-    parts = [_svg_start("causal-graph", width, bottom + below + 16, artifact_id, title)]
+    parts = [svg_start("causal-graph", width, bottom + below + 16, artifact_id, title)]
     ends = _edge_ends(graph, names, top, heights)
     for (cause, effect), span in zip(graph.edges, spans, strict=True):
         parts += _edge_marks(cause, effect, ends[(cause, effect)], span)
@@ -1267,7 +1259,7 @@ def causal_graph_chart(graph: CausalGraph, findings: dict[str, list[str]],
                             n=len(names), data=data, svg="".join(parts))
     return Chart(artifact=artifact, method="Drawn as the Dashboard lays it out; n counts the "
                                           "Nodes",
-                 data_table=_data_table_of(data),
+                 data_table=page.data_table(data),
                  css=[FRAME_CSS, CAUSAL_GRAPH_CSS, CAUSAL_GRAPH_SIZE_CSS])
 
 
@@ -1295,7 +1287,7 @@ def _box_lines(node: Node, findings: list[str], graph: CausalGraph) -> list[str]
     status = _status_of(node, graph)
     if status:
         lines.append(status)
-    lines += [_cut(finding, LONGEST_FINDING) for finding in findings[:MOST_FINDING_LINES]]
+    lines += [cut_text(finding, LONGEST_FINDING) for finding in findings[:MOST_FINDING_LINES]]
     if len(findings) > MOST_FINDING_LINES:
         lines.append(f"and {len(findings) - MOST_FINDING_LINES} more")
     return lines
@@ -1371,9 +1363,9 @@ def _edge_marks(cause: str, effect: str, ends: tuple[float, float, float, float]
         control = max(y1, y2) + rise
         head_down = -8
     tooltip = f"<title>{escaped_text(f'An edge drawn from {cause} to {effect}')}</title>"
-    arc = (f'<path class="edge" d="M{_at(x1)} {_at(y1)}C{_at(x1)} {_at(control)} '
-           f'{_at(x2)} {_at(control)} {_at(x2)} {_at(y2)}">{tooltip}</path>')
-    head = (f'<path class="arrowhead" d="M{_at(x2)} {_at(y2)}l-4 {-head_down}h8z">'
+    arc = (f'<path class="edge" d="M{px(x1)} {px(y1)}C{px(x1)} {px(control)} '
+           f'{px(x2)} {px(control)} {px(x2)} {px(y2)}">{tooltip}</path>')
+    head = (f'<path class="arrowhead" d="M{px(x2)} {px(y2)}l-4 {-head_down}h8z">'
             f"{tooltip}</path>")
     return [arc, head]
 
@@ -1389,11 +1381,11 @@ def _node_marks(node: Node, position: int, top: float, height: float, findings: 
     left = _node_left(position)
     tooltip = "\n".join([node.name, *_node_facts(node, graph), *findings])
     parts = [f'<g class="{" ".join(classes)}"><title>{escaped_text(tooltip)}</title>',
-             f'<rect x="{_at(left)}" y="{_at(top)}" width="{NODE_WIDTH}" '
-             f'height="{_at(height)}" rx="6"/>',
-             _text(left + 8, top + 19, _cut(node.name, LONGEST_NODE_NAME))]
+             f'<rect x="{px(left)}" y="{px(top)}" width="{NODE_WIDTH}" '
+             f'height="{px(height)}" rx="6"/>',
+             text_mark(left + 8, top + 19, cut_text(node.name, LONGEST_NODE_NAME))]
     for line, text in enumerate(_box_lines(node, findings, graph)):
-        parts.append(_text(left + 8, top + 38 + FINDING_LINE_HEIGHT * line, text,
+        parts.append(text_mark(left + 8, top + 38 + FINDING_LINE_HEIGHT * line, text,
                            "findings"))
     parts.append("</g>")
     return "".join(parts)

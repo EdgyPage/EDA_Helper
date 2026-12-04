@@ -8,6 +8,7 @@ import json
 import re
 from html.parser import HTMLParser
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -268,9 +269,22 @@ def test_the_rail_sticks_and_the_page_is_one_column_below_about_900_px() -> None
     assert ".contents{position:static}" in narrow.group(1)
 
 
-def test_each_section_of_the_article_skips_its_layout_until_it_is_near() -> None:
-    assert re.search(r"article>section\{[^}]*content-visibility:auto", page.BASE_CSS)
-    assert re.search(r"article>section\{[^}]*contain-intrinsic-size:auto", page.BASE_CSS)
+def test_every_section_of_the_article_is_laid_out_so_a_link_into_a_closed_part_lands() -> None:
+    assert "content-visibility" not in page.BASE_CSS
+
+
+def test_a_guide_entry_s_facts_and_level_are_styled_on_any_page() -> None:
+    assert re.search(r"\.facts\{", page.BASE_CSS)
+    assert re.search(r"\.level\{", page.BASE_CSS)
+
+
+def test_a_table_is_written_with_its_text_escaped_and_its_numbers_right_aligned() -> None:
+    table = page.data_table(pd.DataFrame({"name": ["<b>", None], "n": [1_204, np.nan],
+                                          "share": [0.123456789, np.float32(0.25)]}), "A note")
+    assert "<caption>A note</caption>" in table
+    assert "<td>&lt;b&gt;</td>" in table
+    assert '<td class="num">1,204</td>' in table and '<td class="num">0.123457</td>' in table
+    assert '<td class="num">0.25</td>' in table and table.count("<td></td>") == 2
 
 
 def test_a_collapsed_section_starts_closed() -> None:

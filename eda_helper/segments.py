@@ -39,6 +39,7 @@ from sklearn.tree import DecisionTreeRegressor
 from .cache import exact_quantiles, stated_sample
 from .intervals import benjamini_hochberg_adjusted, unit_resampled_interval
 from .records import Sample
+from .wording import count_of
 from .refusals import refuse
 
 # The share of the overall misses a large miss lies beyond: the 90th percentile.
@@ -392,16 +393,9 @@ def under_floors_sentence(rows: int, units: int) -> str:
     floors = f"the floor of {under[0]}"
     if len(under) == 2:
         floors = f"the floors of {under[0]} and {under[1]}"
-    return (f"Not ranked: {rows:,} Validation rows from {units:,} "
-            f"{_plural('Unit', units)}, under {floors}, so it uses the model chosen best "
+    return (f"Not ranked: {rows:,} Validation rows from "
+            f"{count_of(units, 'Unit')}, under {floors}, so it uses the model chosen best "
             f"overall.")
-
-
-def _plural(word: str, count: int) -> str:
-    """`word`, with an "s" unless `count` is 1."""
-    if count == 1:
-        return word
-    return f"{word}s"
 
 
 def _add_gaps_and_ranks(table: pd.DataFrame, units: np.ndarray, actual: np.ndarray,

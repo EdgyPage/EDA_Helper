@@ -62,7 +62,7 @@ def mean_difference(first: np.ndarray, second: np.ndarray, seed: int) -> Effect:
     interval, or the bootstrap's when a group is small or skewed for its size."""
     groups = [first, second]
     _check_groups(groups)
-    if _is_small_or_skewed(groups):
+    if is_small_or_skewed(groups):
         return _effect_with_bootstrap_interval("difference in means", groups,
                                                _difference_in_means, seed, standardized=False,
                                                reason=SMALL_OR_SKEWED)
@@ -79,7 +79,7 @@ def cohens_d(first: np.ndarray, second: np.ndarray, seed: int) -> Effect:
     groups = [first, second]
     _check_groups(groups)
     _check_spread_within(groups)
-    if _is_small_or_skewed(groups):
+    if is_small_or_skewed(groups):
         return _effect_with_bootstrap_interval("Cohen's d", groups, _cohens_d_of, seed,
                                                standardized=True, reason=SMALL_OR_SKEWED)
     estimate = _cohens_d_of(groups)
@@ -97,7 +97,7 @@ def hedges_g(first: np.ndarray, second: np.ndarray, seed: int) -> Effect:
     groups = [first, second]
     _check_groups(groups)
     _check_spread_within(groups)
-    if _is_small_or_skewed(groups):
+    if is_small_or_skewed(groups):
         return _effect_with_bootstrap_interval("Hedges' g", groups, _hedges_g_of, seed,
                                                standardized=True, reason=SMALL_OR_SKEWED)
     correction = _hedges_correction(len(first), len(second))
@@ -116,7 +116,7 @@ def eta_squared(groups: list[np.ndarray], seed: int) -> Effect:
     bootstrap's when a group is small or skewed for its size."""
     _check_groups(groups)
     _check_spread_within(groups)
-    if _is_small_or_skewed(groups):
+    if is_small_or_skewed(groups):
         return _effect_with_bootstrap_interval("eta squared", groups, _eta_squared_of, seed,
                                                standardized=True, reason=SMALL_OR_SKEWED)
     return Effect(measure="eta squared", estimate=_eta_squared_of(groups),
@@ -129,11 +129,11 @@ def omega_squared(groups: list[np.ndarray], seed: int) -> Effect:
     """Omega squared: eta squared with Hays' correction for the share chance alone puts
     between groups, (SS between - (k - 1) MS within) / (SS total + MS within), with
     Steiger's (2004) noncentral F interval for the population's share, or the bootstrap's
-    when a group is small or skewed for its size. It can fall below 0 when the groups differ
-    less than chance would make them."""
+    when a group is small or skewed for its size. As is conventional, an estimate that would
+    fall below 0, because the groups differ less than chance would make them, is 0."""
     _check_groups(groups)
     _check_spread_within(groups)
-    if _is_small_or_skewed(groups):
+    if is_small_or_skewed(groups):
         return _effect_with_bootstrap_interval("omega squared", groups, _omega_squared_of,
                                                seed, standardized=True,
                                                reason=SMALL_OR_SKEWED)
@@ -289,15 +289,15 @@ def _check_spread_across(groups: list[np.ndarray]) -> None:
                "the one value instead.")
 
 
-def _is_small_or_skewed(groups: list[np.ndarray]) -> bool:
+def is_small_or_skewed(groups: list[np.ndarray]) -> bool:
     """Whether a group is under 30 rows, or holds no more than 25 times its squared skew in
     rows, too few for its mean to be close to normal (Cochran 1977, section 2.15)."""
     return any(len(group) < SMALLEST_GROUP
-               or len(group) <= ROWS_PER_SQUARED_SKEW * _skew_of(group) ** 2
+               or len(group) <= ROWS_PER_SQUARED_SKEW * skew_of(group) ** 2
                for group in groups)
 
 
-def _skew_of(values: np.ndarray) -> float:
+def skew_of(values: np.ndarray) -> float:
     """The skew of `values`, 0 when they are all one value."""
     if np.ptp(values) == 0:
         return 0.0
@@ -361,15 +361,18 @@ def _eta_squared_of(groups: list[np.ndarray]) -> float:
 
 
 def _omega_squared_of(groups: list[np.ndarray]) -> float:
-    """(SS between - (k - 1) MS within) / (SS total + MS within) (Hays 1963); not finite when
-    no value varies."""
+    """(SS between - (k - 1) MS within) / (SS total + MS within) (Hays 1963), set to 0 where
+    it would fall below 0; not finite when no value varies."""
     between, within = _sums_of_squares(groups)
     rows = _rows_in(groups)
     mean_square_within = within / (rows - len(groups))
     if between + within == 0:
         return float("nan")
-    return ((between - (len(groups) - 1) * mean_square_within)
-            / (between + within + mean_square_within))
+    estimate = ((between - (len(groups) - 1) * mean_square_within)
+                / (between + within + mean_square_within))
+    if estimate < 0:
+        return 0.0
+    return estimate
 
 
 def _noncentral_f_interval(groups: list[np.ndarray]) -> tuple[float, float]:

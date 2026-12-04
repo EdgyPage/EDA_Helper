@@ -45,12 +45,14 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | Streaming Raw data in chunks | `read.raw_chunks` (02) |
 | Streaming Raw data through its Cleaning scripts | `cleaning.cleaned_raw_chunks` (33) |
 | A Cleaning script's hash | `lineage.script_hash_of` (06) |
-| Opening a Clean dataset or a Derived set | `clean_dataset.open_clean_dataset` (04) |
+| Opening a Clean dataset, a Derived set or a column cache, or some of its columns | `clean_dataset.open_clean_dataset` (04, 40) |
 | Opening a cached column | `cache.cached_column` (04) |
 | Exact quantiles | `cache.exact_quantiles` (04) |
 | A seeded, stated sample | `cache.stated_sample` (04) |
 | A fixed-edge histogram | `cache.histogram_of` (04) |
 | Reading a column folder's index or a column's entry | `cache.read_column_index`, `cache.read_column_entry` (04) |
+| Reading a value as a number the column cache's way | `cache.measure_values` (04, 40) |
+| Whether a column is an identifier | `column_types.is_identifier` (03) |
 | A bootstrap interval | `intervals.bootstrap_interval` (11) |
 | A block-bootstrap interval | `intervals.block_bootstrap_interval` (11) |
 | An interval that resamples whole Units | `intervals.unit_resampled_interval` (11) |
@@ -58,6 +60,10 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | The Benjamini–Hochberg adjustment | `intervals.benjamini_hochberg_adjusted` (11) |
 | Finding banned wording | `wording.banned_phrases_in` (21) |
 | Writing a count with its noun ("1 Proposal", "3 Proposals") | `wording.count_of` (38) |
+| A table of numbers and text in a page | `page.data_table` (08) |
+| An Artifact's Data packet files, as a page links them | `artifacts.packet_path_of` (06) |
+| A caption's sentence on the rows a graph left out | `charts_distributions.left_out_sentence` (23) |
+| Whether a group is small or skewed for its mean to be near normal | `effect_sizes.is_small_or_skewed` (11) |
 | A run's Run plan, the first step of explore, effects and periods | `run_plan.run_plan_result` (31) |
 | A Decision on the Run plan | `run_plan.check_run_plan_decision` (31) |
 | The next version name in a Study | `study.next_version_name` (32) |

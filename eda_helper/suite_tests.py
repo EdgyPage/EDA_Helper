@@ -56,12 +56,12 @@ from statsmodels.stats.proportion import confint_proportions_2indep, proportions
 from . import associations
 from .associations import Association, kind_of
 from .cache import exact_quantiles, file_names_of
-# Cochran's rule and a group's skew are effect_sizes' own (ticket 11), private to its file:
-# used here rather than written twice (ticket 26's Comments ask for a public name).
-from .effect_sizes import (SMALL_OR_SKEWED, Effect, _is_small_or_skewed, _skew_of,
-                           epsilon_squared, hedges_g, mean_difference, median_difference,
+# Cochran's rule and a group's skew are effect_sizes' own (ticket 11), used here rather than
+# written twice.
+from .effect_sizes import (SMALL_OR_SKEWED, Effect, epsilon_squared, hedges_g,
+                           is_small_or_skewed, mean_difference, median_difference,
                            moods_median_cramers_v, odds_ratio, omega_squared,
-                           percentile_contrast, rank_biserial, risk_difference)
+                           percentile_contrast, rank_biserial, risk_difference, skew_of)
 from .intervals import RESAMPLES, benjamini_hochberg_adjusted, bootstrap_interval
 from .records import ArtifactData, Claim, LedgerEntry, StepResult
 from .refusals import refuse
@@ -526,7 +526,7 @@ def paired_t(pair: Pair, seed: int) -> Outcome:
     first, second = pair.paired
     differences = second - first
     result = stats.ttest_rel(second, first)
-    held = not _is_small_or_skewed([differences])
+    held = not is_small_or_skewed([differences])
     if held:
         interval = result.confidence_interval(0.95)
         bounds, method = (float(interval.low), float(interval.high)), "paired t interval"
@@ -539,7 +539,7 @@ def paired_t(pair: Pair, seed: int) -> Outcome:
                       interval_method=method, standardized=False, n=2 * len(differences))
     assumption = Assumption(
         name="the paired differences' mean close to normal (Cochran's rule)", held=held,
-        evidence=f"{len(differences):,} pairs, skew {_skew_of(differences):.2f}")
+        evidence=f"{len(differences):,} pairs, skew {skew_of(differences):.2f}")
     note = ""
     if not held:
         note = "The differences are too few or skewed, so read Wilcoxon's signed-rank test."
@@ -713,12 +713,12 @@ def correlation(pair: Pair, seed: int) -> Outcome:
     Predictor's 25th to its 75th percentile, then r with its Fisher's z interval."""
     x, y = pair.predictor_values, pair.target_values
     result = stats.pearsonr(x, y)
-    held = not _is_small_or_skewed([x, y])
+    held = not is_small_or_skewed([x, y])
     assumption = Assumption(
         name=("rows enough for the slope's p-value: at least 30, and neither column too "
               "skewed for its size (Cochran's rule)"),
-        held=held, evidence=(f"{len(x):,} rows; skew {_skew_of(y):.2f} in "
-                             f"{pair.target.name}, {_skew_of(x):.2f} in {pair.predictor.name}"))
+        held=held, evidence=(f"{len(x):,} rows; skew {skew_of(y):.2f} in "
+                             f"{pair.target.name}, {skew_of(x):.2f} in {pair.predictor.name}"))
     note = ""
     if not held:
         note = "The rows are too few or skewed, so read Spearman's rho, run beside it."
@@ -993,14 +993,14 @@ def _means_assumption(pair: Pair) -> Assumption:
     """Whether each group's mean is close to normal by Cochran's rule (`effect_sizes`), with
     the first group that fails it, or the smallest, as evidence."""
     failing = [index for index, group in enumerate(pair.groups)
-               if _is_small_or_skewed([group])]
+               if is_small_or_skewed([group])]
     index = int(np.argmin([len(group) for group in pair.groups]))
     if failing:
         index = failing[0]
     group = pair.groups[index]
     return Assumption(name=COCHRAN_RULE, held=not failing,
                       evidence=(f"{pair.levels[index]} has {len(group):,} rows and skew "
-                                f"{_skew_of(group):.2f}"))
+                                f"{skew_of(group):.2f}"))
 
 
 def _counts_assumption(table: np.ndarray) -> Assumption:
