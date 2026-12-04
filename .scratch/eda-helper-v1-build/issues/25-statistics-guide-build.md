@@ -48,3 +48,7 @@ standing preference on the guide.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The Ideas entries and
   `eh.guide()`'s docstring are what a user sees: the beginner reader reads every new entry
   (v1-29 Q120).
+
+## Comments
+
+- **From build 12 (the Split, `2b9f09c`):** SMD, the KS statistic, energy distance and stratum weights each need a Statistics guide entry naming `split.split_of`.

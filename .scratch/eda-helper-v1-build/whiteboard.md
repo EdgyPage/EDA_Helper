@@ -156,5 +156,13 @@ by the user unless it says so.
   against brute force.
 - **Research v1-22's test graph needs an A → T edge** (build 14) for its own table to hold; its
   prose leaves the edge out. The research note is slightly wrong.
+- **Where the Clean dataset keeps the Split's left-out rows** (build 12, `2b9f09c`): buffer rows
+  and held-out-Unit rows are marked in `Split.left_out`, but the Clean dataset's `part` column
+  takes only the three parts, so without a fourth level or a second column a later run would fit
+  on buffer rows. Routed to ticket 40, which must choose; the build's lead leans to a second
+  column so `part` keeps its three values.
+- **Three Split numbers to confirm** (build 12): a Unit is long-lived when its rows span half the
+  data's dates; a stratum holds its minimum sizes only with three times them; the forward buffer
+  drops the 7 days before both cuts. A million rows split in 1.8 s at a 93 MiB peak.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

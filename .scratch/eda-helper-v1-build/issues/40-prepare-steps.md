@@ -54,3 +54,7 @@ v1-16 Q38 (Split folders processed as batches).
 - Add the standards-table row for `column_types.is_identifier`, which ticket 31 calls.
 - Build 03 put the `missing:` Proposal in the type step, not step 4, and added `unit_key:`,
   `grouping:` and `top_levels:` Proposals.
+
+## Comments
+
+- **From build 12 (the Split, `2b9f09c`):** buffer rows and held-out-Unit rows keep their part and are marked in `Split.left_out`, with stratum weights beside them. The Clean dataset's `part` column takes only the three parts, so it can't carry `left_out` or the weights, and a later run would then fit on buffer rows. Prepare must keep them: a fourth level of `part`, or a second column. Open on the whiteboard for the user. Also, `split_proposal` should read the Run file's `columns`, since the strata default to the Grouping columns (09's step wiring).
