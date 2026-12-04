@@ -166,3 +166,11 @@ Spec axis, kept:
 - the Levels chosen (Beyond, Black Belt, Beyond) for the three entries;
 - the p-value sentence, the ratio of shares, the rounding and the extra refusals, which the
   beginner reader asked for.
+
+- **From build 43 (effects steps, `94a0a35`):**
+  - Let `node_effects_of` take an earlier contrast, so the Confirmation compares like with like
+    (the beginner reader's #1).
+  - Word an estimate under a graph with no path as a check of the graph (#2).
+  - Use the per-Unit wording when the exposure's own Node is keyed (#5).
+  - Add units to the claim, and simplify the sensitivity sentences (#6, #9).
+  - `_held_within` (43) has no test in `test_effects_models.py`; add one there.

@@ -53,3 +53,12 @@ by the data"); v1-25 Q78; v1-18 (the Article).
   `segment == effects_models.EVERY_UNIT`; link the entries total-effect-model, e-value,
   robustness-value, adjustment-sets, if-the-drawn-graph-is-right, percentile-contrast and
   benjamini-hochberg.
+
+- **From build 43 (effects steps, `94a0a35`):**
+  - Artifact ids: `record:graphs-read`, `table:graph-checks`, `check:<version>`,
+    `record:graph-search`, `table:graph-search-links`, `table:adjustment-sets`,
+    `table:node-effects-<Target>`, `table:robustness` and `table:confirmation-<Target>`.
+  - Lineage entries have `decision_id` None.
+  - `why_not_estimated` can carry `graph.py`'s "cause" wording, so keep it out of the checked
+    text.
+  - Gloss "HC0", "HC3", "OLS", "Logit" and "clustered".

@@ -155,3 +155,6 @@ Spec axis, beyond the ticket, kept:
   the same-Node note says "could hide part of the how pick hours affects
   the Target" (a word missing), and its gloss "(put in the effect model beside …)" follows
   "not held fixed", so it reads as the opposite. Both surface in effects' sentences.
+
+- **From build 43 (effects steps, `94a0a35`):**
+  fix "part of the how items affects" and "site also measures 'orders'".

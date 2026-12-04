@@ -148,3 +148,7 @@ reading.
   Report writers; by R5 the next ticket blocked by this one that meets it adds the row.
 
 **Wording sweep** (2026-12-03): the commit `fix(v1-build): reword committed messages to pass the banned-wording check (from ticket 21)` fixed every banned phrase listed under "For other tickets" in `column_types.py`, `graph.py`, `units.py`, `workflows.py` and `graph_data.py` (and a few more in `graph.py` found by scanning), and `test_wording.py` now runs the banned check over each module's message strings.
+
+- **From build 43 (effects steps, `94a0a35`):**
+  the search sentence says "partial correlation r" while
+  `graph_checks` says "strength". Use one name.

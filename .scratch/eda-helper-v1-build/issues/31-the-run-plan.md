@@ -155,3 +155,7 @@ the four overclaims reworded, and effects' text now says "affects … if the dra
 and complete", held by a new test that runs every sentence and `MAKES` text through
 `wording.banned_phrases_in`. Left: stop 3 (see Readings), 7 (the caption says a refused
 section doesn't run), 16 (in a periods run the Period column is the date searched), 17 (minor).
+
+- **From build 43 (effects steps, `94a0a35`):**
+  don't mention `test_grid_cells` in an effects run's caption, and name
+  "reached the end" as an added Target.

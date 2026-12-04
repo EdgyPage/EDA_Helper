@@ -155,3 +155,7 @@ console errors.
   - **14 / 31:** "Period set" (run_plan's Period-column refusal) isn't in CONTEXT.md.
 
 - Cleanup sweep, commit 0280d7a: `run_plan._counted_caption` is `run_plan.counted_caption`; `dashboard.py` reads it by that name and `dashboard.html` was rebuilt.
+
+- **From build 43 (effects steps, `94a0a35`):**
+  saving the search's Proposal should keep its `notes`, which start "Found
+  by the tiered PC-stable search", so a later run knows the graph was searched.

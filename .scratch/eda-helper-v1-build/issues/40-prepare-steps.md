@@ -176,3 +176,7 @@ and small synthetic data in `tests/toolbox/test_steps_prepare.py`.
   - *Readings for the user to confirm:* the 1% was-missing threshold; a rejected type kept as
     free text; the seed taken from the typed columns' name; the Split's checks on the strata
     only; sources stacked into one Clean dataset.
+
+- **From build 43 (effects steps, `94a0a35`):**
+  make one id-name helper for `steps_effects`, `steps_explore`
+  and `steps_periods`.

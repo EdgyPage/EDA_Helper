@@ -55,3 +55,7 @@ modest size); v1-29 Q117; the v1 map's standing preferences (memory first; check
   the proposed tier peaks at 61 MB at a million rows (the test takes about
   13 s); the forest takes about 7 s on 200,000 rows. The named rows have no million-row figure
   yet: kNN's prediction and the SVM's 3-fold calibration are the ones to measure.
+
+- **From build 43 (effects steps, `94a0a35`):**
+  the keyless staffing has a row per site per day. Either key it by
+  site or keep one row a day, so an effects run can read it.

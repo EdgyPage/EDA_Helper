@@ -46,6 +46,12 @@ by the user unless it says so.
 - **Add `.eval-local/` to the top `.gitignore`?** (build 49): the evaluation's folder writes its
   own `.gitignore`, so nothing there is tracked either way.
 
+- **Effects' Confirmation, three questions** (build 43, `94a0a35`): is the Confirmation "a fair
+  check" when a keyless Node's days are shared with Training and Validation? Confirmation
+  estimates use a different contrast on each part (staff 8–12 against 8–13), so they aren't like
+  for like until `node_effects_of` can take an earlier contrast (cleanup sweep 2 adds that); and
+  the strong-chain fix from build 15 is still not applied.
+
 ## Open issues
 
 - **Library floor below some methods** (v1-04). At the floor, scipy lacks Welch's ANOVA and
@@ -331,7 +337,7 @@ by the user unless it says so.
   the export step makes columns, so 37's re-run note is moot.
 - **The Copilot evaluation** (build 49): `tools/copilot_eval.py` with arms C, R and A0; one Haiku
   proxy trial scored 0 of 4 on A0, the expected baseline with no Copilot file loaded.
-- **A second cleanup sweep is due** after 41: build 30's hand-ons to 10, 14 and 25; fold `_listed` (five files) and `_is_number` into
+- **A second cleanup sweep is due** after 41: build 30's hand-ons to 10, 14 and 25; build 43's to 14, 15, 17, 21, 30, 31, 39 and 40 (an earlier contrast for Confirmation estimates among them); fold `_listed` (five files) and `_is_number` into
   one function; one `lineage_json_of`; one public "column folder written" check; public
   identifier-name patterns in `column_types` (builds 27, 39, 40).
 - **Node effects' readings** (build 30, `d59d315`): a category exposure is refused rather than
@@ -350,5 +356,8 @@ by the user unless it says so.
   λ interval of 0.96 to 0.99 still proposes Gamma and log-OLS); the spread limit 1.2 and the
   20-term limit are first guesses with no source; when the random forest and robust regression
   are proposed is the agent's reading. The proposed models peak at 61 MB at a million rows.
+- **The effects steps don't use the example Study** (build 43): its keyless staffing file has a row
+  per site per day, which the effects steps don't take yet (noted on 54). A held-fixed column
+  with one value inside a Segment is now dropped there, or every site Segment failed as singular.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

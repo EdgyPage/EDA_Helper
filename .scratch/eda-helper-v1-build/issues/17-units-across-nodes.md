@@ -164,3 +164,6 @@ beside every share.
 **For the user:** the edge tolerance (1 hour) and the warning share (1%) are module constants
 from research v1-22; the Run file has no key for them. Say if either should be a Run file
 setting (a change to `run_file.py`, ticket 05's file).
+
+- **From build 43 (effects steps, `94a0a35`):**
+  export the change kinds ("last value", "value on the day") as constants.

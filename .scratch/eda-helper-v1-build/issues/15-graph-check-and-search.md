@@ -166,3 +166,7 @@ Done, 2026-12-03, with `tdd` (the tests first, red on the missing functions, the
   the time limit stopping after the first round on dense data, no search under a zero limit,
   later Nodes on the Units that reached them, keyless Nodes on 730 day rows. Three guide entries
   in `docs/guide/`, each naming its function (G5).
+
+- **From build 43 (effects steps, `94a0a35`):**
+  the search sentence says "partial correlation r" while
+  `graph_checks` says "strength". Use one name.
