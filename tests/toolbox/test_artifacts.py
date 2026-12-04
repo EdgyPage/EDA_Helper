@@ -1,0 +1,226 @@
+"""Artifacts, `eda_helper/artifacts.py`: the one writer of the Data packet, and each Citation
+resolved to its file there (v1-16 Q105, v1-18).
+
+Each test writes synthetic Artifacts made here into a Data packet folder in `tmp_path`.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+import offline_policy
+from eda_helper import artifacts, page
+from eda_helper.records import ArtifactData
+from eda_helper.refusals import Refused
+
+GRAPH_SVG = ('<svg viewBox="0 0 10 10" role="img" aria-labelledby="cap-graph-distance">'
+             '<rect class="bar" x="1" y="1" width="2" height="8"><title>8 orders</title>'
+             '</rect></svg>')
+
+
+def a_table() -> ArtifactData:
+    """A table of quantiles, by a plain row number."""
+    data = pd.DataFrame({"quantile": [0.05, 0.5, 0.95], "revenue": [12.5, 40.0, 118.25]})
+    return ArtifactData(id="table:revenue-quantiles", kind="table", title="Revenue quantiles",
+                        caption="p5, median and p95.", n=1200, data=data)
+
+
+def a_test_result() -> ArtifactData:
+    """A Welch's t-test result."""
+    data = {"statistic": 2.5, "df": 41.3, "p_value": 0.0164, "interval": (1.2, 9.8),
+            "groups": ["north", "south"]}
+    return ArtifactData(id="test:welch-revenue-site", kind="test result",
+                        title="Revenue by site", caption="Welch's t.", n=80, data=data)
+
+
+def a_graph(data: pd.DataFrame | dict[str, object] | None = None) -> ArtifactData:
+    """A histogram of distance, with its counts as its data."""
+    if data is None:
+        data = pd.DataFrame({"left edge": [0.0, 0.25], "count": [8, 3]})
+    return ArtifactData(id="graph:distance", kind="graph", title="Distance",
+                        caption="Bins of 0.25 km.", n=11, data=data, svg=GRAPH_SVG)
+
+
+def rows_of(csv_file: Path) -> list[list[str]]:
+    """Each row of a CSV file, as text."""
+    with csv_file.open(encoding="utf-8", newline="") as opened:
+        return list(csv.reader(opened))
+
+
+# --- One file per Artifact, under its id ------------------------------------------------------
+
+
+def test_a_table_is_a_csv_file_under_its_id(tmp_path: Path) -> None:
+    written = artifacts.write_artifact(a_table(), tmp_path)
+    assert written == tmp_path / "table" / "revenue-quantiles.csv"
+    assert rows_of(written) == [["quantile", "revenue"], ["0.05", "12.5"], ["0.5", "40.0"],
+                                ["0.95", "118.25"]]
+
+
+def test_a_table_keeps_an_index_that_names_its_rows(tmp_path: Path) -> None:
+    table = a_table()
+    table.data = table.data.set_index(pd.Index(["p5", "median", "p95"], name="quantile name"))
+    written = artifacts.write_artifact(table, tmp_path)
+    assert rows_of(written)[:2] == [["quantile name", "quantile", "revenue"],
+                                    ["p5", "0.05", "12.5"]]
+
+
+def test_a_csv_file_ends_its_lines_the_same_way_on_every_computer(tmp_path: Path) -> None:
+    written = artifacts.write_artifact(a_table(), tmp_path)
+    assert b"\r" not in written.read_bytes()
+
+
+def test_a_test_result_is_a_json_file_under_its_id(tmp_path: Path) -> None:
+    written = artifacts.write_artifact(a_test_result(), tmp_path)
+    assert written == tmp_path / "test" / "welch-revenue-site.json"
+    assert json.loads(written.read_text(encoding="utf-8")) == {
+        "statistic": 2.5, "df": 41.3, "p_value": 0.0164, "interval": [1.2, 9.8],
+        "groups": ["north", "south"]}
+
+
+def test_a_test_result_that_isn_t_json_is_a_bug(tmp_path: Path) -> None:
+    result = a_test_result()
+    result.data = {"p_value": float("nan")}
+    with pytest.raises(ValueError):
+        artifacts.write_artifact(result, tmp_path)
+
+
+def test_a_graph_is_its_standalone_svg_beside_its_csv_data(tmp_path: Path) -> None:
+    written = artifacts.write_artifact(a_graph(), tmp_path)
+    assert written == tmp_path / "graph" / "distance.svg"
+    assert rows_of(tmp_path / "graph" / "distance.csv") == [
+        ["left edge", "count"], ["0.0", "8"], ["0.25", "3"]]
+
+
+def test_a_graph_drawn_from_values_has_its_data_as_json(tmp_path: Path) -> None:
+    artifacts.write_artifact(a_graph({"median": 4.0, "p95": 9.5}), tmp_path)
+    saved = (tmp_path / "graph" / "distance.json").read_text(encoding="utf-8")
+    assert json.loads(saved) == {"median": 4.0, "p95": 9.5}
+
+
+def test_a_standalone_svg_holds_the_graph_and_the_colours_it_names(tmp_path: Path) -> None:
+    written = artifacts.write_artifact(a_graph(), tmp_path,
+                                       graph_css=[".bar{fill:var(--series-1)}"])
+    text = written.read_text(encoding="utf-8")
+    assert text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<svg ')
+    assert page.tokens_css() in text
+    assert ".bar{fill:var(--series-1)}" in text
+    assert '<rect class="bar" x="1" y="1" width="2" height="8"><title>8 orders</title>' in text
+    assert text.endswith("</svg>\n")
+
+
+def test_a_standalone_svg_loads_nothing_from_outside_itself(tmp_path: Path) -> None:
+    written = artifacts.write_artifact(a_graph(), tmp_path,
+                                       graph_css=[".bar{fill:var(--series-1)}"])
+    assert offline_policy.external_references(written.read_text(encoding="utf-8")) == []
+
+
+def test_a_graph_that_doesn_t_start_with_its_svg_tag_is_a_bug(tmp_path: Path) -> None:
+    graph = a_graph()
+    graph.svg = "<div>" + GRAPH_SVG + "</div>"
+    with pytest.raises(ValueError, match="<svg"):
+        artifacts.write_artifact(graph, tmp_path)
+
+
+@pytest.mark.parametrize(("kind", "data", "svg"), [
+    ("graph", pd.DataFrame({"a": [1]}), None),
+    ("table", {"a": 1}, None),
+    ("test result", pd.DataFrame({"a": [1]}), None),
+    ("table", pd.DataFrame({"a": [1]}), GRAPH_SVG),
+    ("chart", pd.DataFrame({"a": [1]}), None),
+])
+def test_an_artifact_whose_kind_doesn_t_fit_its_data_is_a_bug(
+        tmp_path: Path, kind: str, data: pd.DataFrame | dict[str, object],
+        svg: str | None) -> None:
+    artifact = ArtifactData(id="table:a", kind=kind, title="A", caption="", n=1, data=data,
+                            svg=svg)
+    with pytest.raises(ValueError):
+        artifacts.write_artifact(artifact, tmp_path)
+
+
+# --- Stable ids -------------------------------------------------------------------------------
+
+
+def test_an_id_names_the_same_file_and_bytes_on_a_re_run(tmp_path: Path) -> None:
+    first = artifacts.write_artifact(a_graph(), tmp_path / "run")
+    first_bytes = (first.read_bytes(), first.with_suffix(".csv").read_bytes())
+    again = artifacts.write_artifact(a_graph(), tmp_path / "run")
+    elsewhere = artifacts.write_artifact(a_graph(), tmp_path / "another run")
+    assert again == first
+    assert (again.read_bytes(), again.with_suffix(".csv").read_bytes()) == first_bytes
+    assert elsewhere.relative_to(tmp_path / "another run") == first.relative_to(
+        tmp_path / "run")
+
+
+def test_a_re_run_that_changes_an_artifact_s_kind_leaves_only_its_new_file(
+        tmp_path: Path) -> None:
+    artifacts.write_artifact(a_graph(), tmp_path)
+    table = a_table()
+    table.id = "graph:distance"
+    artifacts.write_artifact(table, tmp_path)
+    assert sorted(path.name for path in (tmp_path / "graph").iterdir()) == ["distance.csv"]
+    assert artifacts.packet_files_of("graph:distance", tmp_path) == [
+        tmp_path / "graph" / "distance.csv"]
+
+
+@pytest.mark.parametrize("artifact_id", [
+    "distance", "graph:", ":distance", "graph:a/b", "graph:a\\b", "graph:..", "graph:.hidden",
+    "graph:two words", "graph:a:b", "Graph:distance", "graph:dist?x",
+])
+def test_an_id_that_can_t_be_a_file_name_is_a_bug(tmp_path: Path, artifact_id: str) -> None:
+    graph = a_graph()
+    graph.id = artifact_id
+    with pytest.raises(ValueError, match="id"):
+        artifacts.write_artifact(graph, tmp_path)
+
+
+def test_two_ids_that_differ_only_in_letter_case_are_refused(tmp_path: Path) -> None:
+    artifacts.write_artifact(a_graph(), tmp_path)
+    twin = a_graph()
+    twin.id = "graph:Distance"
+    with pytest.raises(Refused, match="graph:Distance"):
+        artifacts.write_artifact(twin, tmp_path)
+
+
+def test_a_packet_file_s_path_is_one_a_page_can_link(tmp_path: Path) -> None:
+    written = artifacts.write_artifact(a_graph(), tmp_path / "packet")
+    link = written.relative_to(tmp_path).as_posix()
+    assert page.packet_link(link) == "packet/graph/distance.svg"
+
+
+# --- Citations --------------------------------------------------------------------------------
+
+
+def test_a_citation_resolves_to_its_artifact_s_file(tmp_path: Path) -> None:
+    artifacts.write_artifact(a_table(), tmp_path)
+    artifacts.write_artifact(a_graph(), tmp_path)
+    assert artifacts.citation_file_of("table:revenue-quantiles", tmp_path) == (
+        tmp_path / "table" / "revenue-quantiles.csv")
+    assert artifacts.citation_file_of("graph:distance", tmp_path) == (
+        tmp_path / "graph" / "distance.svg")
+
+
+def test_a_graph_s_packet_files_are_its_svg_then_its_data(tmp_path: Path) -> None:
+    artifacts.write_artifact(a_graph(), tmp_path)
+    assert artifacts.packet_files_of("graph:distance", tmp_path) == [
+        tmp_path / "graph" / "distance.svg", tmp_path / "graph" / "distance.csv"]
+
+
+def test_a_citation_that_doesn_t_resolve_is_refused(tmp_path: Path) -> None:
+    artifacts.write_artifact(a_table(), tmp_path)
+    with pytest.raises(Refused, match="graph:missing"):
+        artifacts.citation_file_of("graph:missing", tmp_path)
+
+
+def test_every_citation_that_doesn_t_resolve_is_listed(tmp_path: Path) -> None:
+    artifacts.write_artifact(a_table(), tmp_path)
+    artifacts.write_artifact(a_graph(), tmp_path)
+    citations = ["graph:distance", "graph:missing", "table:revenue-quantiles", "no id",
+                 "graph:../table/revenue-quantiles"]
+    assert artifacts.unresolved_citations(citations, tmp_path) == [
+        "graph:missing", "no id", "graph:../table/revenue-quantiles"]
