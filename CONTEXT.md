@@ -184,6 +184,21 @@ Every model the Toolbox can fit, each with the Targets it fits, when it runs and
 A Run file chooses from it which models a run fits.
 _Avoid_: model zoo, catalogue, model list
 
+**Graph menu**:
+Every kind of graph the Toolbox draws, each with the column types it takes, so that only a
+graph that fits the data can be asked for.
+_Avoid_: chart gallery, visualization library
+
+**Graph request**:
+One graph a person asks a run's Report for, from the Graph menu, drawn from what the run read
+without running any step again.
+_Avoid_: custom plot, ad hoc chart
+
+**Source line**:
+The line under every graph saying where it came from: the run, the data and its versions, the
+columns, the rows drawn and left out, and the step or Graph request that made it.
+_Avoid_: provenance, footnote, lineage (that word is for Predictors)
+
 **Analyst note**:
 Text a person writes beside a part of a Report, shown as theirs and never cited as evidence.
 _Avoid_: comment, annotation, commentary
