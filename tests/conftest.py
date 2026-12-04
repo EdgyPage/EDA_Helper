@@ -31,6 +31,11 @@ offline_trap.install()
 # No .pyc, here or in a Python a test starts.
 sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+# No git file-system monitor for a repo a test makes: where git's own config turns it on, each
+# test repo started a daemon that outlived it, thousands of them holding the machine's memory.
+os.environ["GIT_CONFIG_COUNT"] = "1"
+os.environ["GIT_CONFIG_KEY_0"] = "core.fsmonitor"
+os.environ["GIT_CONFIG_VALUE_0"] = "false"
 
 # The most workers `-n auto` starts: the suite is small, and each worker costs a Python's start.
 MOST_WORKERS = 4
