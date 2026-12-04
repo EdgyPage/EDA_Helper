@@ -48,3 +48,9 @@ BH across).
 ## Comments
 
 - **From build 21 (wording, `6eb6189`):** an effect claim that runs past one sentence needs `inside_conditional=True` for its later sentences. Research 22's E-value sentence "For the CI to include no effect" is banned: write "to include zero".
+
+- **From build 24 (findings graphs, `391f3ff`):**
+  `effects_chart` takes one table with a row per graph, Node and
+  exposure: `graph`, `node`, `exposure`, `contrast` (such as "from 8 to 14 staff, its 25th to
+  75th percentile"), `estimate`, `low`, `high` (the Target's change across the contrast, in its
+  units), `n`, and optionally `note` (why one wasn't estimated, the estimate NaN).

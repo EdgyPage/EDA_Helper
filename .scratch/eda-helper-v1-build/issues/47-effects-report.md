@@ -38,3 +38,10 @@ by the data"); v1-25 Q78; v1-18 (the Article).
 ## Comments
 
 - **From build 21 (wording, `6eb6189`):** use `wording`'s fixed sentences for "not supported", "not contradicted" and the found edge; the found-edge sentence reads "or something unmeasured affects both" (v1-27), since "cause" is banned in every form.
+
+- **From build 24 (findings graphs, `391f3ff`):**
+  `causal_graph_chart(graph, findings, id)` opens the page;
+  `findings` are short lines you write per Node (26 characters show, whole in the tooltip):
+  keep each a number "under causal-graph-N", and put the "If the drawn graph is right and
+  complete" sentence beside the figure, since a box can't hold the clause. `effects_chart`
+  sets each Node's effect under each graph side by side.

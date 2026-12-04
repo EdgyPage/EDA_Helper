@@ -276,5 +276,12 @@ by the user unless it says so.
   constant chance rather than naming the most common class; the tree-pair rule takes a column
   and the one split directly below it only. Ten models; a million-row number Target fits in a
   45 MB peak. Confirm. Twelve more guide entries are "Source checked: no".
+- **Effects drawn in the Target's units on one shared axis** (build 24, `391f3ff`): the findings
+  graphs answer v1-18's units question that way. Ticket 24 imports ticket 23's private frame
+  helpers; a later ticket that may edit `charts_distributions.py` or `page.py` should make them
+  public. The Wilson interval has no guide entry.
+- **Process slip by the build's lead** (`b249c6a`): staging the whole build folder swept in
+  running agents' draft ticket edits (24's Answer). Harmless, since their own commits finished
+  them; the lead now stages only the files it edited.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

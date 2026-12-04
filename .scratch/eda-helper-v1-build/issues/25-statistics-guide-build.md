@@ -157,3 +157,8 @@ any one of its sources, through `build` too. All of `tests/repo/` passes (571). 
 (71 entries, 268 KB) was built from the committed entries and this ticket's only, and opened
 in the Browser pane: the header, the contents rail, the introduction and each entry's badge
 and facts line show as intended.
+
+- **From build 24 (findings graphs, `391f3ff`):**
+  the calibration curve (equal-count bins, Wilson score
+  interval) and the Wilson interval itself are methods with no entry; this ticket's Files list
+  none.

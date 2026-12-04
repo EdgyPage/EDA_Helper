@@ -48,3 +48,8 @@ such a page supports. Then mark it checked. This replaces "listed for the user" 
 
 - **From build 27 (always-run models, `fbe8a6a`):**
   12 new entries start at "Source checked: no".
+
+- **From build 24 (findings graphs, `391f3ff`):**
+  the calibration curve (equal-count bins, Wilson score
+  interval) and the Wilson interval itself are methods with no entry; this ticket's Files list
+  none.

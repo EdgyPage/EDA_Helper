@@ -38,3 +38,6 @@ v1-18 (the Article).
 - **From build 16 (finding Periods, `430aa49`):** v1-12's "STL as context only" was not built; the trend is shown through `TimeTable.medians`. If the Report wants an STL panel, it is this ticket's choice (`statsmodels.tsa.seasonal.STL` exists at the floor).
 
 - **From build 36 (Leads, `636ab67`):** show `gap_closed_by_columns` beside a Lead and each data problem; the beginner reader wanted the share closed visible, since the sentence states "No column we have explains the gap" without it.
+
+- **From build 24 (findings graphs, `391f3ff`):**
+  `period_timeline_chart` first, then `distance_heatmap_chart`.

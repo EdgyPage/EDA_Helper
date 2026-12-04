@@ -38,3 +38,9 @@ the v1 map ("Distributions shown whole"; "No washing out by the mean").
 ## Comments
 
 - **From build 36 (Leads, `636ab67`):** show `gap_closed_by_columns` beside a Lead and each data problem; the beginner reader wanted the share closed visible, since the sentence states "No column we have explains the gap" without it.
+
+- **From build 24 (findings graphs, `391f3ff`):**
+  `segment_gaps_chart(table, ["p90_error", "median_error", ...],
+  target, id)` per model; `model_errors_chart(tables, baseline_name, target, id, yes_no=...)`
+  with the full and pruned models named apart; `effect_sizes_chart`; `calibration_chart` for a
+  yes/no Target; `control_chart` per charted column.
