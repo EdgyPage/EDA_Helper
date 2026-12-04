@@ -52,6 +52,26 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .check-line{margin:4px 0;padding-left:6px;border-left:3px solid var(--open-edge)}
 .stale{font-weight:600}
 .answer{margin-right:18px}
+.graph-area{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+#graph-drawing{min-height:160px;background:var(--surface);border:1px solid var(--rule);border-radius:6px;touch-action:none}
+.node{cursor:pointer} .node.unmeasured rect{fill:var(--page);stroke-dasharray:2 3}
+.edge.drag{stroke-dasharray:4 3;pointer-events:none} text.empty-note{fill:var(--text-muted)}
+#node-panel{padding:4px 12px 8px;border:1px solid var(--rule);border-radius:6px}
+#node-panel h3{margin:6px 0}
+.inline-label{margin-right:12px}
+.plan-table{margin:8px 0} .plan-table td{vertical-align:top}
+.examples{font-size:12px;color:var(--text-muted)}
+@media (max-width:900px){.graph-area{grid-template-columns:minmax(0,1fr)}}
+.causal-graph{display:block;width:100%;height:auto}
+.node rect{fill:var(--node-fill);stroke:var(--node-edge);stroke-width:1.5}
+.node.target rect{stroke-width:3} .node.keyless rect{stroke-dasharray:5 3}
+.node text{fill:var(--text);font-size:13px}
+.node .findings{fill:var(--text-muted);font-size:11px}
+.node:focus{outline:none} .node:focus-visible rect{stroke:var(--focus);stroke-width:3}
+.edge{fill:none;stroke:var(--edge);stroke-width:1.5} .edge.found{stroke-dasharray:6 4}
+.arrowhead{fill:var(--edge)}
+.dim{opacity:.2} .node.lit rect,.edge.lit{stroke:var(--edge-lit);stroke-width:2.5}
+.arrowhead.lit{fill:var(--edge-lit)}
 </style></head><body>
 <header><h1>The Dashboard</h1>
 <p class="lead">Edit a run's Run file here, then save the edit for the run's Workflow notebook to apply. The Dashboard runs nothing itself, and nothing you open here leaves this computer.</p></header>
@@ -69,7 +89,35 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 <input type="text" id="run-folder" aria-describedby="run-folder-help">
 <p id="run-folder-message" class="help" role="status"></p></div>
 </section>
+<section class="panel" aria-labelledby="datasets-heading">
+<h2 id="datasets-heading">Clean datasets' columns</h2>
+<p class="intro">The Causal graph attaches a Clean dataset's columns to its Nodes, and the Run plan shows the type the prepare Workflow gave each column. Both read them from columns.json, the list of columns the Toolbox writes in each Clean dataset's folder. For each Clean dataset the graph or the Run plan uses, name its folder, then choose the columns.json in it.</p>
+<div class="field"><label class="field-label" for="dataset-name">The Clean dataset's folder</label>
+<p class="help" id="dataset-name-help">Its name in the Study's folder, such as clean-orders-3.</p>
+<input type="text" id="dataset-name" aria-describedby="dataset-name-help"></div>
+<div class="field"><label class="field-label" for="dataset-picker">Its columns.json</label>
+<input type="file" id="dataset-picker" accept=".json,application/json"></div>
+<p id="dataset-message" role="status"></p>
+<ul id="dataset-list"></ul>
+</section>
 <div id="panels"></div>
+<section class="panel" id="plan-panel" aria-labelledby="plan-heading" hidden>
+<h2 id="plan-heading">The Run plan</h2>
+<p class="intro">What this run will make, by Target, Grouping column and Period, and the checks on each column's role. The run makes its Run plan first and waits for your Decision on it before anything else runs. Here you can name the columns' roles from a few lines of your data, and see the plan's shape before the run starts.</p>
+<h3>Your data's columns</h3>
+<p class="help">Choose a CSV file of your data, or paste its first lines. The Dashboard reads its header row and up to 20 rows, which it shows as example values, and only the start of a large file. The rows stay in this page: the Run file keeps only column names and the roles you give them here.</p>
+<div class="field"><label class="field-label" for="snippet-picker">A CSV file</label>
+<input type="file" id="snippet-picker" accept=".csv,text/csv"></div>
+<div class="field"><label class="field-label" for="snippet-text">Or its first lines, pasted</label>
+<textarea id="snippet-text" rows="4"></textarea>
+<button type="button" id="read-snippet">Read the pasted lines</button></div>
+<p id="snippet-message" role="status"></p>
+<div id="snippet-columns"></div>
+<h3>The plan's shape, from the Run file alone</h3>
+<div id="plan-shape"></div>
+<h3>The Run plan the run made</h3>
+<div id="plan-made"></div>
+</section>
 <section class="panel" id="save-panel" aria-labelledby="save-heading" hidden>
 <h2 id="save-heading">Save the edit</h2>
 <p id="problems-summary" role="status"></p>
@@ -78,21 +126,62 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 <p id="save-message" role="status"></p>
 <p class="help">Your browser saves run.edit.json where it saves downloads; if one is there already, it may name the new one run.edit (1).json. Apply it from the run's Workflow notebook with <code>run.apply_edit(path)</code>, given the path to the file you saved, such as <code>run.apply_edit("Downloads/run.edit.json")</code> written from your home folder: it shows what will change, then writes the new Run file and keeps the old one in the run's history/ folder. If run.json has changed since you opened it here, the edit is refused, so no change is lost: open run.json here again and redo the edit.</p>
 </section>
+<section class="panel" aria-labelledby="graph-heading">
+<h2 id="graph-heading">The Causal graph</h2>
+<p class="intro">The Study's drawing of which business quantities affect which, read by effects runs. Each Node is one business quantity, placed left to right in time order; the last Node holds the Target. An edge from one Node to another says the first affects the second. Every version is kept: a change is saved as the next version, never over one.</p>
+<div class="field"><label class="field-label" for="graph-picker">Open saved Causal graphs</label>
+<p class="help" id="graph-picker-help">Choose every causal-graph-&lt;n&gt;.json in the Study's folder, so the Dashboard opens the latest and saves your changes as the next version. Choose them even to start a new graph, so it is numbered after them; opening a graph changes nothing in it. Choose none only when the Study has no Causal graph yet.</p>
+<input type="file" id="graph-picker" accept=".json,application/json" multiple aria-describedby="graph-picker-help"></div>
+<p id="graph-open-message" role="status"></p>
+<ul id="graph-open-problems" class="problems"></ul>
+<div class="field"><label class="field-label" for="new-node-name">A new Node's name</label>
+<p class="help" id="new-node-help">Such as Staffing. A new Node goes at the right-hand end, the latest in time, which is the Target's place: if the Target's Node is drawn already, move the new one earlier in its side panel.</p>
+<input type="text" id="new-node-name" aria-describedby="new-node-help">
+<button type="button" id="add-node">Add the Node</button></div>
+<p id="graph-message" role="status"></p>
+<div class="graph-area">
+<div><p class="help" id="graph-drawing-help">Drag from one Node to another to draw an edge. Choose a Node (click it, or press Enter on it) to attach its data in the side panel. A thick border marks the Target's Node, a dashed one a Node with no Unit key, a dotted one a Node that can't be measured. Under its name, each Node says which, or how many columns it holds; the Target's Node says it holds the Target.</p>
+<svg id="graph-drawing" class="causal-graph" role="group" aria-labelledby="graph-heading graph-drawing-help"></svg></div>
+<aside id="node-panel" aria-label="The chosen Node"></aside>
+</div>
+<fieldset><legend>Edges</legend>
+<p class="help">Or draw an edge here, from one Node to another.</p>
+<label class="inline-label">From <select id="edge-cause"></select></label>
+<label class="inline-label">to <select id="edge-effect"></select></label>
+<button type="button" id="add-edge">Draw the edge</button>
+<ul id="graph-edges"></ul></fieldset>
+<div class="field"><label class="field-label" for="graph-notes">Notes</label>
+<p class="help" id="graph-notes-help">Anything worth keeping with this graph, in your words.</p>
+<textarea id="graph-notes" rows="2" aria-describedby="graph-notes-help"></textarea></div>
+<h3>Save the graph</h3>
+<p id="graph-check" role="status"></p>
+<div class="field"><label class="field-label" for="graph-version">The version to save as</label>
+<p class="help" id="graph-version-help">The number n of causal-graph-n: after the latest you opened, so no version is written over.</p>
+<input type="text" id="graph-version" aria-describedby="graph-version-help"></div>
+<button type="button" id="save-graph" disabled>Save the graph</button>
+<p id="graph-save-message" role="status"></p>
+</section>
 </main>
-<script type="application/json" id="dashboard-data">{"orders": {"sections": ["workflow", "objective", "inputs", "columns", "split", "suite", "combinations", "effects", "periods", "cleaning_scripts", "proposals", "decisions"], "section_keys": {"objective": ["question", "targets", "hypotheses", "notes"], "inputs": ["clean_datasets", "raw_data_sources", "split_folders", "derived_sets", "causal_graphs", "notes"], "columns": ["grouping_columns", "period_columns", "kinds", "notes"], "split": ["method", "shares", "date_column", "cycle", "min_cycles_forward", "block", "buffer_days", "held_out_run", "unit_key", "hold_out_units", "strata", "cluster_strata", "min_stratum_blocks", "floors", "seed", "rebalance", "partition_column", "partition_map", "notes"], "suite": ["add", "notes"], "effects": ["outcome_time_column", "follow_up_days", "keyless_lag_days", "search_time_limit_minutes", "notes"], "periods": ["grain", "notes"]}, "input": ["clean_datasets", "raw_data_sources", "split_folders", "derived_sets", "causal_graphs"], "target": ["target", "predictors", "notes"], "hypothesis": ["target", "predictors", "claim", "notes"], "kind": ["column", "kind"], "combination": ["name", "operation", "columns", "notes"], "floors": ["rows", "units"], "rebalance": ["max_draws", "floors_met", "max_abs_smd", "max_share_gap"], "cluster_strata": ["k", "predictors"], "parts": ["training", "validation", "confirmation"], "proposal": ["id", "step", "columns", "change", "evidence", "artifact_ids", "refuse", "warn"], "decision": ["answer", "reason", "date", "new_value", "made_in_bulk", "stale"]}, "allowed_values": {"workflows": ["prepare", "explore", "effects", "periods"], "split_methods": ["auto", "forward_cycles", "blocked_season", "units_within_segments", "stratified_random", "column"], "time_split_methods": ["forward_cycles", "blocked_season"], "cycles": ["year"], "blocks": ["day", "week", "month"], "kinds": ["category", "number", "date"], "operations": ["ratio", "product", "difference", "sum"], "two_column_operations": ["ratio", "difference"], "grains": ["week", "day"], "answers": ["accept", "change", "reject"]}, "rules": {"largest_whole_number": 9007199254740991, "shares_tolerance": 1e-09, "version_names": {"clean_datasets": ["clean-.+-[1-9][0-9]*", "clean-orders-3"], "derived_sets": [".+-.+-[1-9][0-9]*", "periods-weekly-2"], "causal_graphs": ["causal-graph-[1-9][0-9]*", "causal-graph-2"]}, "cleaning_script_name": "(.+)-[1-9][0-9]*\\.py", "artifact_id": "(?\u003cprefix\u003e[a-z][a-z0-9-]*):(?\u003cname\u003e[A-Za-z0-9][A-Za-z0-9_.-]*)", "run_folder": "run-(prepare|explore|effects|periods)-(.+)-([1-9][0-9]*)"}, "panels": [{"section": "objective", "title": "Objective", "intro": "The question this run answers, its Targets with the Predictors offered for each, and any hypotheses declared before the run sees its results.", "field": {"key": "objective", "label": "Objective", "kind": "object", "help": "", "fields": [{"key": "question", "label": "The question", "kind": "text", "help": "What this run answers, in one sentence."}, {"key": "targets", "label": "Targets", "kind": "rows", "help": "Each Target, and the Predictors offered to explain it. A Target is offered as a Predictor of another only when you name it there.", "add_label": "Add a Target", "remove_label": "Remove this Target", "new": {"target": "", "predictors": [], "notes": ""}, "fields": [{"key": "target", "label": "Target", "kind": "text", "help": "The Target's column name."}, {"key": "predictors", "label": "Predictors offered", "kind": "names", "help": "One column name per line."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}, {"key": "hypotheses", "label": "Declared hypotheses", "kind": "rows", "help": "Claims about a Target, written before the run sees its results. Only these can be primary findings.", "add_label": "Add a hypothesis", "remove_label": "Remove this hypothesis", "new": {"target": "", "predictors": [], "claim": "", "notes": ""}, "fields": [{"key": "target", "label": "Target", "kind": "text", "help": "One of the Targets above."}, {"key": "predictors", "label": "Predictors it names", "kind": "names", "help": "Each one offered for that Target, one per line."}, {"key": "claim", "label": "Claim", "kind": "text", "help": "The hypothesis, in one sentence."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "inputs", "title": "Inputs", "intro": "What the run reads, each Study item by its exact version, never \"latest\".", "field": {"key": "inputs", "label": "Inputs", "kind": "object", "help": "", "fields": [{"key": "clean_datasets", "label": "Clean datasets", "kind": "names", "help": "Each by its exact version, such as clean-orders-3. One per line."}, {"key": "raw_data_sources", "label": "Raw data sources", "kind": "names", "help": "File names in the Study's raw/ folder, such as orders.zip. One per line."}, {"key": "split_folders", "label": "Split folders", "kind": "names", "help": "Subfolders of data, each read as one batch; not the Split's three parts. One per line."}, {"key": "derived_sets", "label": "Derived sets", "kind": "names", "help": "Sets of columns an earlier run made, each by its exact version, such as periods-weekly-2. One per line."}, {"key": "causal_graphs", "label": "Causal graphs", "kind": "names", "help": "Each by its exact version, such as causal-graph-2. One per line."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "columns", "title": "Columns", "intro": "Column names and their roles only: never a row of data.", "field": {"key": "columns", "label": "Columns", "kind": "object", "help": "", "fields": [{"key": "grouping_columns", "label": "Grouping columns", "kind": "names", "help": "Category columns, each of whose values makes one Segment, such as site. One per line."}, {"key": "period_columns", "label": "Period columns", "kind": "names", "help": "Columns the run groups by Period: a date, or a Period column a periods run made. One per line."}, {"key": "kinds", "label": "Column kinds", "kind": "rows", "help": "The kind you tag a column with. A hint only: prepare's Proposals make the final call.", "add_label": "Tag a column", "remove_label": "Remove this tag", "new": {"column": "", "kind": "category"}, "fields": [{"key": "column", "label": "Column", "kind": "text", "help": "The column's name."}, {"key": "kind", "label": "Kind", "kind": "one_of", "help": "", "allowed": "kinds"}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "split", "title": "The Split", "intro": "How the data is divided into the Training, Validation and Confirmation parts before any Analysis: models are fitted on the first, judged on the second, and the third is opened only to confirm.", "field": {"key": "split", "label": "The Split", "kind": "object", "help": "", "fields": [{"key": "method", "label": "Method", "kind": "one_of", "help": "\"auto\" picks one of the next three from the data: \"forward_cycles\" (whole years in time order, with 3 years or more), \"blocked_season\" (whole weeks held out within each month) or \"units_within_segments\" (whole Units shuffled within each Segment, when there is no date). \"stratified_random\" draws single rows, only for data with no Unit key and no date. \"column\" uses a column of your own.", "allowed": "split_methods"}, {"key": "shares", "label": "Shares", "kind": "shares", "help": "Each part's share of the rows, adding up to 1, such as 0.6, 0.2 and 0.2."}, {"key": "date_column", "label": "Date column", "kind": "name_or_null", "help": "The date the time methods cut on. Leave it empty for none."}, {"key": "cycle", "label": "Seasonal cycle", "kind": "one_of", "help": "The cycle the data repeats over.", "allowed": "cycles"}, {"key": "min_cycles_forward", "label": "Years before splitting forward", "kind": "whole", "help": "How many years of data \"auto\" needs before it splits forward in time."}, {"key": "block", "label": "Block", "kind": "one_of", "help": "The span of time never cut between parts.", "allowed": "blocks"}, {"key": "buffer_days", "label": "Buffer days", "kind": "whole_or_null", "help": "Days left out of the Training part beside each held-out block. Leave it empty for the usual 2 (7 before each cut forward in time)."}, {"key": "held_out_run", "label": "Blocks held out together", "kind": "whole", "help": "How many blocks in a row are held out together."}, {"key": "unit_key", "label": "Unit key", "kind": "name_or_null", "help": "The column that names each Unit, such as an order number. Leave it empty for none."}, {"key": "hold_out_units", "label": "Hold out whole Units", "kind": "flag", "help": "Keep the Validation and Confirmation parts' Units out of the Training part too, so the scores are for Units the models never saw. Needs the Unit key."}, {"key": "strata", "label": "Strata", "kind": "names_or_null", "help": "The columns each part keeps the same mix of as the whole.", "toggle_label": "Keep the mix of the Grouping columns (untick to name other columns)", "names_label": "Columns each part keeps the mix of", "names_help": "One column name per line."}, {"key": "cluster_strata", "label": "Groups found from Predictors", "kind": "object_or_null", "help": "Also keep the mix of k groups of rows found from these Predictors.", "toggle_label": "Add groups found from Predictors", "new": {"k": 2, "predictors": []}, "fields": [{"key": "k", "label": "Number of groups, k", "kind": "whole", "help": "2 or more."}, {"key": "predictors", "label": "Predictors", "kind": "names", "help": "The columns the groups are found from, one per line."}]}, {"key": "min_stratum_blocks", "label": "Fewest blocks in a stratum", "kind": "whole", "help": "Below this many blocks, a stratum is merged into \"other\"."}, {"key": "floors", "label": "Floors", "kind": "object_or_null", "help": "The fewest rows and Units each Segment keeps in the Validation and Confirmation parts, where it has them.", "toggle_label": "Keep floors", "new": {"rows": 100, "units": 5}, "fields": [{"key": "rows", "label": "Rows", "kind": "whole", "help": ""}, {"key": "units", "label": "Units", "kind": "whole", "help": ""}]}, {"key": "seed", "label": "Seed", "kind": "whole_or_null", "help": "The random seed. Leave it empty for one the Toolbox picks and records."}, {"key": "rebalance", "label": "Drawing again", "kind": "object_or_null", "help": "The rule, written beforehand, for drawing the Split again until its parts are alike.", "toggle_label": "Draw again under this rule", "new": {"max_draws": 20, "floors_met": true, "max_abs_smd": 0.1, "max_share_gap": 0.01}, "fields": [{"key": "max_draws", "label": "Most draws", "kind": "whole", "help": ""}, {"key": "floors_met", "label": "Every floor met", "kind": "flag", "help": ""}, {"key": "max_abs_smd", "label": "Largest standardized mean difference", "kind": "number", "help": "How far apart two parts' means may be, in standard deviations, such as 0.1."}, {"key": "max_share_gap", "label": "Largest gap in a stratum's share", "kind": "number", "help": "How far a stratum's share of a part may be from its share of the whole, such as 0.01."}]}, {"key": "partition_column", "label": "Partition column", "kind": "name_or_null", "help": "For the method \"column\" only: the column whose values decide the parts. Leave it empty otherwise."}, {"key": "partition_map", "label": "Which values go to which part", "kind": "object_or_null", "help": "For the method \"column\" only.", "toggle_label": "Send the partition column's values to the parts", "new": {"training": [], "validation": [], "confirmation": []}, "fields": [{"key": "training", "label": "Training part", "kind": "names", "help": "One value per line."}, {"key": "validation", "label": "Validation part", "kind": "names", "help": "One value per line."}, {"key": "confirmation", "label": "Confirmation part", "kind": "names", "help": "One value per line."}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "suite", "title": "The suite", "intro": "The methods the run uses beyond its defaults.", "field": {"key": "suite", "label": "The suite", "kind": "object", "help": "", "fields": [{"key": "add", "label": "Methods to add", "kind": "names", "help": "By name, one per line. Naming a method only adds it to the defaults; nothing here leaves one out."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "combinations", "title": "Combination Predictors", "intro": "New Predictors, each a ratio, difference, product or sum of columns.", "field": {"key": "combinations", "label": "Combination Predictors", "kind": "rows", "help": "Each new Predictor made from columns you name.", "add_label": "Add a combination", "remove_label": "Remove this combination", "new": {"name": "", "operation": "ratio", "columns": [], "notes": ""}, "fields": [{"key": "name", "label": "Name", "kind": "text", "help": "The new Predictor's name, such as revenue_per_order."}, {"key": "operation", "label": "Operation", "kind": "one_of", "help": "\"ratio\" and \"difference\" take two columns, in order: the first divided by, or less, the second. \"product\" and \"sum\" take two or more.", "allowed": "operations"}, {"key": "columns", "label": "Columns", "kind": "names", "help": "One column name per line, in order."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "effects", "title": "The effects Workflow", "intro": "How the run follows each Unit to its outcome, and how long the search of the data for a Causal graph may run.", "field": {"key": "effects", "label": "The effects Workflow", "kind": "object", "help": "", "fields": [{"key": "outcome_time_column", "label": "Outcome time column", "kind": "name_or_null", "help": "The time each Unit's outcome is recorded at. Leave it empty for none."}, {"key": "follow_up_days", "label": "Follow-up days", "kind": "whole_or_null", "help": "How many days after a Unit starts its outcome is counted. Leave it empty for no limit."}, {"key": "keyless_lag_days", "label": "Days of lag at a Node with no Unit key", "kind": "whole", "help": "The days between a Unit passing such a Node and the day whose value it takes."}, {"key": "search_time_limit_minutes", "label": "Time limit of the graph search, in minutes", "kind": "number", "help": "How long the search of the data for a Causal graph may run."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "periods", "title": "Periods", "intro": "How finely the run measures time when it looks for Periods.", "field": {"key": "periods", "label": "Periods", "kind": "object", "help": "", "fields": [{"key": "grain", "label": "Grain", "kind": "one_of", "help": "\"week\" (weeks starting Monday) or \"day\".", "allowed": "grains"}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "cleaning_scripts", "title": "Cleaning scripts", "intro": "The Cleaning scripts the run uses on its Raw data.", "field": {"key": "cleaning_scripts", "label": "Cleaning scripts", "kind": "names", "help": "By their file names in the Study's cleaning/ folder: the Raw data source and the script's number, such as orders-1.py. One per Raw data source, one per line."}}, {"section": "decisions", "title": "Proposals and Decisions", "intro": "Each change the Toolbox proposes, with its evidence. Nothing changes until a Decision accepts it. Accept it as it is, change it by giving the value to use instead, or reject it, with your reason. A Proposal left with no Decision keeps the run waiting at its step.", "field": {"key": "decisions", "label": "Decisions", "kind": "decisions", "help": ""}}], "sections_of_workflows": {"prepare": ["inputs", "columns", "split", "cleaning_scripts", "decisions"], "explore": ["objective", "inputs", "columns", "suite", "combinations", "decisions"], "effects": ["objective", "inputs", "columns", "effects", "decisions"], "periods": ["objective", "inputs", "columns", "periods", "decisions"]}, "artifact_suffixes": {"graph": ".svg", "table": ".csv", "test": ".json"}, "packet_folder": "packet"}</script>
+<script type="application/json" id="dashboard-data">{"orders": {"sections": ["workflow", "objective", "inputs", "columns", "split", "suite", "combinations", "effects", "periods", "cleaning_scripts", "proposals", "decisions"], "section_keys": {"objective": ["question", "targets", "hypotheses", "notes"], "inputs": ["clean_datasets", "raw_data_sources", "split_folders", "derived_sets", "causal_graphs", "notes"], "columns": ["grouping_columns", "period_columns", "kinds", "notes"], "split": ["method", "shares", "date_column", "cycle", "min_cycles_forward", "block", "buffer_days", "held_out_run", "unit_key", "hold_out_units", "strata", "cluster_strata", "min_stratum_blocks", "floors", "seed", "rebalance", "partition_column", "partition_map", "notes"], "suite": ["add", "notes"], "effects": ["outcome_time_column", "follow_up_days", "keyless_lag_days", "search_time_limit_minutes", "notes"], "periods": ["grain", "notes"]}, "input": ["clean_datasets", "raw_data_sources", "split_folders", "derived_sets", "causal_graphs"], "target": ["target", "predictors", "notes"], "hypothesis": ["target", "predictors", "claim", "notes"], "kind": ["column", "kind"], "combination": ["name", "operation", "columns", "notes"], "floors": ["rows", "units"], "rebalance": ["max_draws", "floors_met", "max_abs_smd", "max_share_gap"], "cluster_strata": ["k", "predictors"], "parts": ["training", "validation", "confirmation"], "proposal": ["id", "step", "columns", "change", "evidence", "artifact_ids", "refuse", "warn"], "decision": ["answer", "reason", "date", "new_value", "made_in_bulk", "stale"]}, "allowed_values": {"workflows": ["prepare", "explore", "effects", "periods"], "split_methods": ["auto", "forward_cycles", "blocked_season", "units_within_segments", "stratified_random", "column"], "time_split_methods": ["forward_cycles", "blocked_season"], "cycles": ["year"], "blocks": ["day", "week", "month"], "kinds": ["category", "number", "date"], "operations": ["ratio", "product", "difference", "sum"], "two_column_operations": ["ratio", "difference"], "grains": ["week", "day"], "answers": ["accept", "change", "reject"]}, "rules": {"largest_whole_number": 9007199254740991, "shares_tolerance": 1e-09, "version_names": {"clean_datasets": ["clean-.+-[1-9][0-9]*", "clean-orders-3"], "derived_sets": [".+-.+-[1-9][0-9]*", "periods-weekly-2"], "causal_graphs": ["causal-graph-[1-9][0-9]*", "causal-graph-2"]}, "cleaning_script_name": "(.+)-[1-9][0-9]*\\.py", "artifact_id": "(?\u003cprefix\u003e[a-z][a-z0-9-]*):(?\u003cname\u003e[A-Za-z0-9][A-Za-z0-9_.-]*)", "run_folder": "run-(prepare|explore|effects|periods)-(.+)-([1-9][0-9]*)"}, "panels": [{"section": "objective", "title": "Objective", "intro": "The question this run answers, its Targets with the Predictors offered for each, and any hypotheses declared before the run sees its results.", "field": {"key": "objective", "label": "Objective", "kind": "object", "help": "", "fields": [{"key": "question", "label": "The question", "kind": "text", "help": "What this run answers, in one sentence."}, {"key": "targets", "label": "Targets", "kind": "rows", "help": "Each Target, and the Predictors offered to explain it. A Target is offered as a Predictor of another only when you name it there.", "add_label": "Add a Target", "remove_label": "Remove this Target", "new": {"target": "", "predictors": [], "notes": ""}, "fields": [{"key": "target", "label": "Target", "kind": "text", "help": "The Target's column name."}, {"key": "predictors", "label": "Predictors offered", "kind": "names", "help": "One column name per line."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}, {"key": "hypotheses", "label": "Declared hypotheses", "kind": "rows", "help": "Claims about a Target, written before the run sees its results. Only these can be primary findings.", "add_label": "Add a hypothesis", "remove_label": "Remove this hypothesis", "new": {"target": "", "predictors": [], "claim": "", "notes": ""}, "fields": [{"key": "target", "label": "Target", "kind": "text", "help": "One of the Targets above."}, {"key": "predictors", "label": "Predictors it names", "kind": "names", "help": "Each one offered for that Target, one per line."}, {"key": "claim", "label": "Claim", "kind": "text", "help": "The hypothesis, in one sentence."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "inputs", "title": "Inputs", "intro": "What the run reads, each Study item by its exact version, never \"latest\".", "field": {"key": "inputs", "label": "Inputs", "kind": "object", "help": "", "fields": [{"key": "clean_datasets", "label": "Clean datasets", "kind": "names", "help": "Each by its exact version, such as clean-orders-3. One per line."}, {"key": "raw_data_sources", "label": "Raw data sources", "kind": "names", "help": "File names in the Study's raw/ folder, such as orders.zip. One per line."}, {"key": "split_folders", "label": "Split folders", "kind": "names", "help": "Subfolders of data, each read as one batch; not the Split's three parts. One per line."}, {"key": "derived_sets", "label": "Derived sets", "kind": "names", "help": "Sets of columns an earlier run made, each by its exact version, such as periods-weekly-2. One per line."}, {"key": "causal_graphs", "label": "Causal graphs", "kind": "names", "help": "Each by its exact version, such as causal-graph-2. One per line."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "columns", "title": "Columns", "intro": "Column names and their roles only: never a row of data.", "field": {"key": "columns", "label": "Columns", "kind": "object", "help": "", "fields": [{"key": "grouping_columns", "label": "Grouping columns", "kind": "names", "help": "Category columns, each of whose values makes one Segment, such as site. One per line."}, {"key": "period_columns", "label": "Period columns", "kind": "names", "help": "Columns the run groups by Period: a date, or a Period column a periods run made. One per line."}, {"key": "kinds", "label": "Column kinds", "kind": "rows", "help": "The kind you tag a column with. A hint only: prepare's Proposals make the final call.", "add_label": "Tag a column", "remove_label": "Remove this tag", "new": {"column": "", "kind": "category"}, "fields": [{"key": "column", "label": "Column", "kind": "text", "help": "The column's name."}, {"key": "kind", "label": "Kind", "kind": "one_of", "help": "", "allowed": "kinds"}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "split", "title": "The Split", "intro": "How the data is divided into the Training, Validation and Confirmation parts before any Analysis: models are fitted on the first, judged on the second, and the third is opened only to confirm.", "field": {"key": "split", "label": "The Split", "kind": "object", "help": "", "fields": [{"key": "method", "label": "Method", "kind": "one_of", "help": "\"auto\" picks one of the next three from the data: \"forward_cycles\" (whole years in time order, with 3 years or more), \"blocked_season\" (whole weeks held out within each month) or \"units_within_segments\" (whole Units shuffled within each Segment, when there is no date). \"stratified_random\" draws single rows, only for data with no Unit key and no date. \"column\" uses a column of your own.", "allowed": "split_methods"}, {"key": "shares", "label": "Shares", "kind": "shares", "help": "Each part's share of the rows, adding up to 1, such as 0.6, 0.2 and 0.2."}, {"key": "date_column", "label": "Date column", "kind": "name_or_null", "help": "The date the time methods cut on. Leave it empty for none."}, {"key": "cycle", "label": "Seasonal cycle", "kind": "one_of", "help": "The cycle the data repeats over.", "allowed": "cycles"}, {"key": "min_cycles_forward", "label": "Years before splitting forward", "kind": "whole", "help": "How many years of data \"auto\" needs before it splits forward in time."}, {"key": "block", "label": "Block", "kind": "one_of", "help": "The span of time never cut between parts.", "allowed": "blocks"}, {"key": "buffer_days", "label": "Buffer days", "kind": "whole_or_null", "help": "Days left out of the Training part beside each held-out block. Leave it empty for the usual 2 (7 before each cut forward in time)."}, {"key": "held_out_run", "label": "Blocks held out together", "kind": "whole", "help": "How many blocks in a row are held out together."}, {"key": "unit_key", "label": "Unit key", "kind": "name_or_null", "help": "The column that names each Unit, such as an order number. Leave it empty for none."}, {"key": "hold_out_units", "label": "Hold out whole Units", "kind": "flag", "help": "Keep the Validation and Confirmation parts' Units out of the Training part too, so the scores are for Units the models never saw. Needs the Unit key."}, {"key": "strata", "label": "Strata", "kind": "names_or_null", "help": "The columns each part keeps the same mix of as the whole.", "toggle_label": "Keep the mix of the Grouping columns (untick to name other columns)", "names_label": "Columns each part keeps the mix of", "names_help": "One column name per line."}, {"key": "cluster_strata", "label": "Groups found from Predictors", "kind": "object_or_null", "help": "Also keep the mix of k groups of rows found from these Predictors.", "toggle_label": "Add groups found from Predictors", "new": {"k": 2, "predictors": []}, "fields": [{"key": "k", "label": "Number of groups, k", "kind": "whole", "help": "2 or more."}, {"key": "predictors", "label": "Predictors", "kind": "names", "help": "The columns the groups are found from, one per line."}]}, {"key": "min_stratum_blocks", "label": "Fewest blocks in a stratum", "kind": "whole", "help": "Below this many blocks, a stratum is merged into \"other\"."}, {"key": "floors", "label": "Floors", "kind": "object_or_null", "help": "The fewest rows and Units each Segment keeps in the Validation and Confirmation parts, where it has them.", "toggle_label": "Keep floors", "new": {"rows": 100, "units": 5}, "fields": [{"key": "rows", "label": "Rows", "kind": "whole", "help": ""}, {"key": "units", "label": "Units", "kind": "whole", "help": ""}]}, {"key": "seed", "label": "Seed", "kind": "whole_or_null", "help": "The random seed. Leave it empty for one the Toolbox picks and records."}, {"key": "rebalance", "label": "Drawing again", "kind": "object_or_null", "help": "The rule, written beforehand, for drawing the Split again until its parts are alike.", "toggle_label": "Draw again under this rule", "new": {"max_draws": 20, "floors_met": true, "max_abs_smd": 0.1, "max_share_gap": 0.01}, "fields": [{"key": "max_draws", "label": "Most draws", "kind": "whole", "help": ""}, {"key": "floors_met", "label": "Every floor met", "kind": "flag", "help": ""}, {"key": "max_abs_smd", "label": "Largest standardized mean difference", "kind": "number", "help": "How far apart two parts' means may be, in standard deviations, such as 0.1."}, {"key": "max_share_gap", "label": "Largest gap in a stratum's share", "kind": "number", "help": "How far a stratum's share of a part may be from its share of the whole, such as 0.01."}]}, {"key": "partition_column", "label": "Partition column", "kind": "name_or_null", "help": "For the method \"column\" only: the column whose values decide the parts. Leave it empty otherwise."}, {"key": "partition_map", "label": "Which values go to which part", "kind": "object_or_null", "help": "For the method \"column\" only.", "toggle_label": "Send the partition column's values to the parts", "new": {"training": [], "validation": [], "confirmation": []}, "fields": [{"key": "training", "label": "Training part", "kind": "names", "help": "One value per line."}, {"key": "validation", "label": "Validation part", "kind": "names", "help": "One value per line."}, {"key": "confirmation", "label": "Confirmation part", "kind": "names", "help": "One value per line."}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "suite", "title": "The suite", "intro": "The methods the run uses beyond its defaults.", "field": {"key": "suite", "label": "The suite", "kind": "object", "help": "", "fields": [{"key": "add", "label": "Methods to add", "kind": "names", "help": "By name, one per line. Naming a method only adds it to the defaults; nothing here leaves one out."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "combinations", "title": "Combination Predictors", "intro": "New Predictors, each a ratio, difference, product or sum of columns.", "field": {"key": "combinations", "label": "Combination Predictors", "kind": "rows", "help": "Each new Predictor made from columns you name.", "add_label": "Add a combination", "remove_label": "Remove this combination", "new": {"name": "", "operation": "ratio", "columns": [], "notes": ""}, "fields": [{"key": "name", "label": "Name", "kind": "text", "help": "The new Predictor's name, such as revenue_per_order."}, {"key": "operation", "label": "Operation", "kind": "one_of", "help": "\"ratio\" and \"difference\" take two columns, in order: the first divided by, or less, the second. \"product\" and \"sum\" take two or more.", "allowed": "operations"}, {"key": "columns", "label": "Columns", "kind": "names", "help": "One column name per line, in order."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "effects", "title": "The effects Workflow", "intro": "How the run follows each Unit to its outcome, and how long the search of the data for a Causal graph may run.", "field": {"key": "effects", "label": "The effects Workflow", "kind": "object", "help": "", "fields": [{"key": "outcome_time_column", "label": "Outcome time column", "kind": "name_or_null", "help": "The time each Unit's outcome is recorded at. Leave it empty for none."}, {"key": "follow_up_days", "label": "Follow-up days", "kind": "whole_or_null", "help": "How many days after a Unit starts its outcome is counted. Leave it empty for no limit."}, {"key": "keyless_lag_days", "label": "Days of lag at a Node with no Unit key", "kind": "whole", "help": "The days between a Unit passing such a Node and the day whose value it takes."}, {"key": "search_time_limit_minutes", "label": "Time limit of the graph search, in minutes", "kind": "number", "help": "How long the search of the data for a Causal graph may run."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "periods", "title": "Periods", "intro": "How finely the run measures time when it looks for Periods.", "field": {"key": "periods", "label": "Periods", "kind": "object", "help": "", "fields": [{"key": "grain", "label": "Grain", "kind": "one_of", "help": "\"week\" (weeks starting Monday) or \"day\".", "allowed": "grains"}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "cleaning_scripts", "title": "Cleaning scripts", "intro": "The Cleaning scripts the run uses on its Raw data.", "field": {"key": "cleaning_scripts", "label": "Cleaning scripts", "kind": "names", "help": "By their file names in the Study's cleaning/ folder: the Raw data source and the script's number, such as orders-1.py. One per Raw data source, one per line."}}, {"section": "decisions", "title": "Proposals and Decisions", "intro": "Each change the Toolbox proposes, with its evidence. Nothing changes until a Decision accepts it. Accept it as it is, change it by giving the value to use instead, or reject it, with your reason. A Proposal left with no Decision keeps the run waiting at its step.", "field": {"key": "decisions", "label": "Decisions", "kind": "decisions", "help": ""}}], "sections_of_workflows": {"prepare": ["inputs", "columns", "split", "combinations", "cleaning_scripts", "decisions"], "explore": ["objective", "inputs", "columns", "suite", "combinations", "decisions"], "effects": ["objective", "inputs", "columns", "effects", "decisions"], "periods": ["objective", "inputs", "columns", "periods", "decisions"]}, "artifact_suffixes": {"graph": ".svg", "table": ".csv", "test": ".json"}, "packet_folder": "packet", "graph": {"keys": {"graph": ["nodes", "edges", "notes"], "node": ["name", "can_be_measured", "datasets", "exposures", "recorded_before_exposure", "notes"], "dataset": ["dataset", "columns", "unit_key"], "edge": ["cause", "effect"]}, "version_pattern": "causal-graph-[1-9][0-9]*", "again": "Save the graph again from the Dashboard, as the next version."}, "clean_dataset": {"name_pattern": "clean-.+-\\d+", "kind": "Clean dataset", "part_column": "part"}, "run_plan": {"workflows": ["explore", "effects", "periods"], "proposal_id": "run-plan", "table_id": "table:run-plan", "makes": {"explore": {"target": "each column's distribution; each Predictor tested against the Target; how much the Predictors overlap, and which to prune; the models, ranked on the Validation part; the Segments the models predict worse, and Leads; the best models scored once on the Confirmation part", "grouping": "models ranked in each group; the gaps between groups, drawn as dots with intervals; Leads", "period": "models ranked in each Period; the gaps between Periods, drawn as dots with intervals; Leads", "grouping and period": "models ranked in each group within each Period; the gaps between them, drawn as dots with intervals; Leads"}, "effects": {"target": "each Causal graph checked against the data; a graph searched from the data; the columns each Node's estimate must hold fixed (its adjustment set); how much each Node affects the Target, if the drawn graph is right and complete; how strong a hidden influence on both would have to be to explain each estimate away; the estimates checked again on the Confirmation part", "grouping": "how much each Node affects the Target in each group, adjusted for testing many groups at once (Benjamini-Hochberg)", "period": "how much each Node affects the Target in each Period, adjusted for testing many Periods at once (Benjamini-Hochberg)", "grouping and period": "how much each Node affects the Target in each group within each Period, adjusted for testing many at once (Benjamini-Hochberg)"}, "periods": {"target": "how far apart the Predictors' distributions are, week by week; the Periods found; each tested on held-out time; a Period column proposed for later runs", "grouping": "Periods found within each group, with each group's size and Leads", "period": "Periods found along this column, each tested on held-out time", "grouping and period": "Periods found along this column within each group"}}, "table_columns": ["section", "target", "grouping_column", "period_column", "clean_dataset", "makes", "rows", "units", "groups", "groups_meeting_floors", "test_grid_cells", "model_fits"], "counts": ["rows", "units", "groups", "groups_meeting_floors", "test_grid_cells", "model_fits"], "shape_caption": "Each section the Report will have, from the Run file alone: every count is empty until the Run file names a Clean dataset. A section whose column the checks refuse doesn't run until the Run file changes.", "counted_captions": {"explore": "Each section the Report will have, in each Clean dataset holding its columns: the rows and Units it reads where its Target is present, and its groups. A group meets the floors with 100 rows and 5 Units in the Validation part, where models are ranked. test_grid_cells counts the Predictor and Target pairs the test grid tests, in an explore run's Target sections. model_fits counts the times each model is fitted: once on every row for a Target alone, and once for each group that meets the floors. A group below them uses the Target's overall model, so 0 means every group does. A count is empty where the run finds the groups itself (a date Period column, whose Periods the run finds) or, for Units, where there is no Unit key. A section whose column the checks refuse doesn't run until the Run file changes.", "effects": "Each section the Report will have, in each Clean dataset holding its columns: the rows and Units it reads where its Target is present, and its groups. A group meets the floors with 100 rows and 5 Units in the Validation part, where models are ranked. test_grid_cells counts the Predictor and Target pairs the test grid tests, in an explore run's Target sections. model_fits counts the times each model is fitted: once on every row for a Target alone, and once for each group that meets the floors. A group below them uses the Target's overall model, so 0 means every group does. A count is empty where the run finds the groups itself (a date Period column, whose Periods the run finds) or, for Units, where there is no Unit key. A section whose column the checks refuse doesn't run until the Run file changes.", "periods": "Each section the Report will have, in each Clean dataset holding its columns: the rows and Units it reads where its Target is present, and its groups. A group meets the floors with 100 rows and 5 Units in the Validation part, where models are ranked. test_grid_cells counts the Predictor and Target pairs the test grid tests, in an explore run's Target sections. A periods run fits no models, so model_fits is 0. A count is empty where the run finds the groups itself (a date Period column, whose Periods the run finds) or, for Units, where there is no Unit key. A section whose column the checks refuse doesn't run until the Run file changes."}, "identifier_name_patterns": [["(^|[_ .-])id$", "i"], ["[a-z](Id|ID)$", ""]], "snippet_rows": 20, "snippet_bytes": 1048576}}</script>
 <script>
 
 // The Dashboard's script: plain JavaScript that a browser runs as written, with nothing
 // to install and nothing fetched. It opens a Run file the person picks, shows the parts of it
 // the run's Workflow uses, checks each edit as the Toolbox's run_file.py does, and saves the
-// edit as run.edit.json. Text from the Run file is added to the page as text, never as markup.
+// edit as run.edit.json. It draws the Run plan's shape as run_plan.py would, and the Causal
+// graph, checked as graph.py checks it. Text from a file is added to the page as text, never
+// as markup.
 
 // What dashboard.py embeds, read from the Toolbox's own Python: the Run file's key orders,
-// the values each option may take, the check's rules, and the panels to draw.
+// the values each option may take, the check's rules, the panels to draw, a Causal graph's
+// keys and the Run plan's sections and captions.
 const DATA = JSON.parse(document.getElementById('dashboard-data').textContent);
 const ORDERS = DATA.orders;
 const ALLOWED_VALUES = DATA.allowed_values;
 const RULES = DATA.rules;
+const GRAPH = DATA.graph;
+const PLAN = DATA.run_plan;
+const CLEAN_DATASET = DATA.clean_dataset;
 
 // --- The check: run_file.problems_in_run_file, rule for rule and sentence for sentence ------
 
@@ -1401,6 +1490,7 @@ function closeRunFile() {
   current.edited = null;
   document.getElementById('panels').replaceChildren();
   document.getElementById('save-panel').hidden = true;
+  document.getElementById('plan-panel').hidden = true;
 }
 
 // Open the Run file `file` the person picked, if it is one whose edit could be applied.
@@ -1454,19 +1544,36 @@ function openedMessage(fileName, workflow) {
 }
 
 function drawPanels() {
+  document.getElementById('save-panel').hidden = false;
+  document.getElementById('save-message').textContent = '';
+  const planPanel = document.getElementById('plan-panel');
+  planPanel.hidden = !PLAN.workflows.includes(current.edited.workflow);
+  if (!planPanel.hidden) {
+    snippet.predictors = new Set(current.edited.objective.targets.flatMap(
+      target => target.predictors));
+    madePlanTable.fileName = '';
+    madePlanTable.rows = [];
+    drawPlanMade();
+    drawSnippetColumns();
+  }
+  drawRunFilePanels();
+}
+
+// Draw a panel for each section of the open Run file its Workflow reads, from the Run file as
+// it is now edited, then check it.
+function drawRunFilePanels() {
   const shown = DATA.sections_of_workflows[current.edited.workflow];
   const panels = DATA.panels.filter(panel => shown.includes(panel.section)).map(
     panel => make('section', {className: 'panel'}, [make('h2', {}, [panel.title]),
       make('p', {className: 'intro'}, [panel.intro]),
       fieldElement(current.edited, panel.field, panel.section)]));
   document.getElementById('panels').replaceChildren(...panels);
-  document.getElementById('save-panel').hidden = false;
-  document.getElementById('save-message').textContent = '';
   updateArtifactLinks();
   refreshProblems();
 }
 
-// Check the edited Run file again, list what to fix, and allow saving only when nothing is.
+// Check the edited Run file again, list what to fix, and allow saving only when nothing is;
+// then draw the Run plan again from it.
 function refreshProblems() {
   const problems = [...problemsInRunFile(current.edited), ...dashboardProblems(current.edited)];
   document.getElementById('problems').replaceChildren(
@@ -1480,6 +1587,9 @@ function refreshProblems() {
   }
   document.getElementById('problems-summary').textContent = summary;
   document.getElementById('save-edit').disabled = problems.length > 0;
+  if (!document.getElementById('plan-panel').hidden) {
+    refreshRunPlan();
+  }
 }
 
 // Point each Artifact link at its file in the named run's Data packet, or at nothing until a
@@ -1506,19 +1616,23 @@ function updateArtifactLinks() {
   document.getElementById('run-folder-message').textContent = message;
 }
 
-function saveEdit() {
-  const text = editText(current.baseHash, current.edited);
+// Save `text` as the file `fileName`, where the browser saves downloads.
+function downloadText(fileName, text) {
   const address = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
-  const link = make('a', {href: address, download: 'run.edit.json'}, []);
+  const link = make('a', {href: address, download: fileName}, []);
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(address), 1000);
+}
+
+function saveEdit() {
+  downloadText('run.edit.json', editText(current.baseHash, current.edited));
   document.getElementById('save-message').textContent = `Saved run.edit.json, an edit of `
     + `${current.fileName}.`;
 }
 
-function startDashboard() {
+function startRunFileEditing() {
   document.getElementById('run-file-picker').addEventListener('change', event => {
     if (event.target.files.length > 0) {
       openRunFile(event.target.files[0]);
@@ -1527,6 +1641,1594 @@ function startDashboard() {
   document.getElementById('run-folder').addEventListener('input', updateArtifactLinks);
   document.getElementById('save-edit').addEventListener('click', saveEdit);
   updateArtifactLinks();
+}
+
+
+// --- Clean datasets' columns -------------------------------------------------------------
+
+// The Clean datasets whose columns.json the person read, by name: each column's name and type,
+// in the dataset's order, the Split's part column left out.
+const cleanDatasets = new Map();
+
+// The columns a Clean dataset's columns.json `text` lists, each {name, type}, the Split's
+// part column left out, with why it can't be read as one: {columns, problem}.
+function cleanDatasetColumnsOf(text) {
+  let index = null;
+  try {
+    index = JSON.parse(text);
+  } catch (error) {
+    return {columns: [], problem: `isn't JSON (${error.message}).`};
+  }
+  const isColumnList = isObject(index) && index.kind === CLEAN_DATASET.kind
+    && Array.isArray(index.columns)
+    && index.columns.every(
+      entry => isObject(entry) && isText(entry.name) && isText(entry.type));
+  if (!isColumnList) {
+    return {columns: [], problem: "isn't a Clean dataset's columns.json, the list of its "
+      + 'columns the Toolbox writes in its folder.'};
+  }
+  const columns = index.columns.filter(entry => entry.name !== CLEAN_DATASET.part_column).map(
+    entry => ({name: entry.name, type: entry.type}));
+  return {columns: columns, problem: ''};
+}
+
+// Read the columns.json `file` as the columns of the Clean dataset named in its box.
+async function readCleanDataset(file) {
+  const name = document.getElementById('dataset-name').value.trim();
+  const message = document.getElementById('dataset-message');
+  if (!matchesWhole(CLEAN_DATASET.name_pattern, name) || /[\\/]/.test(name)) {
+    message.textContent = `Name the Clean dataset's folder first, such as clean-orders-3: `
+      + `"${name}" isn't a Clean dataset's name.`;
+    return;
+  }
+  const read = cleanDatasetColumnsOf(await file.text());
+  if (read.problem !== '') {
+    message.textContent = `${file.name} ${read.problem} Choose the columns.json in ${name}.`;
+    return;
+  }
+  cleanDatasets.set(name, read.columns);
+  message.textContent = `Read the ${read.columns.length} columns of ${name}.`;
+  drawCleanDatasetList();
+  drawNodePanel();
+  if (!document.getElementById('plan-panel').hidden) {
+    drawSnippetColumns();
+  }
+}
+
+function drawCleanDatasetList() {
+  const items = [...cleanDatasets].map(([name, columns]) => {
+    const names = columns.map(column => column.name);
+    let shown = names.slice(0, 8).join(', ');
+    if (names.length > 8) {
+      shown += `, and ${names.length - 8} more`;
+    }
+    return make('li', {}, [`${name}: ${shown}`]);
+  });
+  document.getElementById('dataset-list').replaceChildren(...items);
+}
+
+function startCleanDatasets() {
+  document.getElementById('dataset-picker').addEventListener('change', async event => {
+    if (event.target.files.length > 0) {
+      await readCleanDataset(event.target.files[0]);
+      event.target.value = '';
+    }
+  });
+}
+
+
+// --- The Run plan ------------------------------------------------------------------------
+
+// The snippet read: its columns' names and its rows, which stay in the page; the columns
+// ticked as Predictors, offered to a Target ticked later; and, for each control drawn for a
+// column, the function that sets it from the Run file again.
+const snippet = {columns: [], rows: [], predictors: new Set(), refreshers: []};
+// The roles a column can be given, and their names on the page.
+const ROLES = [['target', 'Target'], ['predictor', 'Predictor'],
+  ['grouping', 'Grouping column'], ['period', 'Period column']];
+// The table of the Run plan the run made, once the person picks it: its file and its rows.
+const madePlanTable = {fileName: '', rows: []};
+
+// The rows of a CSV `text`, each a list of its values: a value in double quotes may hold a
+// comma, a line end, or a double quote written twice. A blank line is no row.
+function csvRows(text) {
+  const rows = [];
+  let row = [];
+  let value = '';
+  let isQuoted = false;
+  let isBlankLine = true;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    const isLineEnd = character === '\n' || character === '\r';
+    if (isQuoted && character === '"' && text[index + 1] === '"') {
+      value += '"';
+      index += 1;
+    } else if (character === '"') {
+      isQuoted = !isQuoted;
+    } else if (isQuoted || (character !== ',' && !isLineEnd)) {
+      value += character;
+    } else if (character === ',') {
+      row.push(value);
+      value = '';
+    } else {
+      if (character === '\r' && text[index + 1] === '\n') {
+        index += 1;
+      }
+      if (!isBlankLine) {
+        rows.push([...row, value]);
+      }
+      row = [];
+      value = '';
+      isBlankLine = true;
+      continue;
+    }
+    isBlankLine = false;
+  }
+  if (!isBlankLine) {
+    rows.push([...row, value]);
+  }
+  return rows;
+}
+
+// What a CSV snippet's `text` holds: its header's column names, and up to the snippet's rows
+// of values. `isWhole` is false where `text` is only the start of a file, whose last line may
+// be cut short, so it is left out.
+function snippetOf(text, isWhole) {
+  let rows = csvRows(text.replace(/^\uFEFF/, ''));
+  if (!isWhole && rows.length > 2) {
+    rows = rows.slice(0, -1);
+  }
+  if (rows.length === 0) {
+    return {columns: [], rows: []};
+  }
+  return {columns: rows[0], rows: rows.slice(1, 1 + PLAN.snippet_rows)};
+}
+
+// Whether `column` plays `role` in `runFile`: a Target, a Predictor offered for a Target, a
+// Grouping column or a Period column.
+function hasRole(runFile, column, role) {
+  const targets = runFile.objective.targets;
+  if (role === 'target') {
+    return targets.some(target => target.target === column);
+  }
+  if (role === 'predictor') {
+    return targets.some(target => target.predictors.includes(column));
+  }
+  if (role === 'grouping') {
+    return runFile.columns.grouping_columns.includes(column);
+  }
+  return runFile.columns.period_columns.includes(column);
+}
+
+// Give `column` the role `role` in `runFile`, or take it away where `isOn` is false. A new
+// Target is offered `predictors`, but itself; a new Predictor is offered for every Target but
+// itself. Only the column's name is written, never a value of it.
+function setRole(runFile, column, role, isOn, predictors) {
+  const objective = runFile.objective;
+  if (role === 'target' && !isOn) {
+    objective.targets = objective.targets.filter(target => target.target !== column);
+  } else if (role === 'target' && !hasRole(runFile, column, 'target')) {
+    objective.targets.push({target: column,
+      predictors: predictors.filter(name => name !== column), notes: ''});
+  } else if (role === 'predictor') {
+    for (const target of objective.targets) {
+      target.predictors = target.predictors.filter(name => name !== column);
+      if (isOn && target.target !== column) {
+        target.predictors.push(column);
+      }
+    }
+  } else if (role === 'grouping' || role === 'period') {
+    const key = `${role}_columns`;
+    runFile.columns[key] = runFile.columns[key].filter(name => name !== column);
+    if (isOn) {
+      runFile.columns[key].push(column);
+    }
+  }
+}
+
+// Tag `column` in `runFile` with `kind`, "category", "number" or "date", as a hint for
+// prepare's Proposals; or take its tag away, for ''.
+function setKind(runFile, column, kind) {
+  const kinds = runFile.columns.kinds.filter(tagged => tagged.column !== column);
+  if (kind !== '') {
+    kinds.push({column: column, kind: kind});
+  }
+  runFile.columns.kinds = kinds;
+}
+
+// The type prepare gave `column`, from the Clean datasets read, those `runFile` names first:
+// {type, dataset}, or null where none of them holds it.
+function preparedTypeOf(runFile, column) {
+  const named = runFile.inputs.clean_datasets.filter(name => cleanDatasets.has(name));
+  const others = [...cleanDatasets.keys()].filter(name => !named.includes(name));
+  for (const name of [...named, ...others]) {
+    const entry = cleanDatasets.get(name).find(each => each.name === column);
+    if (entry !== undefined) {
+      return {type: entry.type, dataset: name};
+    }
+  }
+  return null;
+}
+
+// --- The plan's shape: run_plan.py's plan from the Run file alone, sentence for sentence --
+
+// The column roles `runFile` names, as run_plan.py reads them: its Targets, each once in
+// order; its Grouping and Period columns; and each column's tagged kind, the last tag kept.
+function planRolesOf(runFile) {
+  const targets = [];
+  for (const target of runFile.objective.targets) {
+    if (!targets.includes(target.target)) {
+      targets.push(target.target);
+    }
+  }
+  const kinds = new Map(runFile.columns.kinds.map(tagged => [tagged.column, tagged.kind]));
+  return {targets: targets, grouping: runFile.columns.grouping_columns,
+    periods: runFile.columns.period_columns, kinds: kinds};
+}
+
+// The sections of the Report, in its order: each Target, then by each Grouping column, each
+// Period column, and each Grouping column within each Period column.
+function planSectionsOf(roles) {
+  const sections = [];
+  for (const target of roles.targets) {
+    sections.push({target: target, grouping: null, period: null});
+    for (const grouping of roles.grouping) {
+      sections.push({target: target, grouping: grouping, period: null});
+    }
+    for (const period of roles.periods) {
+      sections.push({target: target, grouping: null, period: period});
+    }
+    for (const grouping of roles.grouping) {
+      for (const period of roles.periods) {
+        sections.push({target: target, grouping: grouping, period: period});
+      }
+    }
+  }
+  return sections;
+}
+
+// A section's name, as the Report's contents show it: "revenue", "revenue by site",
+// "revenue by site within period".
+function sectionNameOf(section) {
+  if (section.grouping !== null && section.period !== null) {
+    return `${section.target} by ${section.grouping} within ${section.period}`;
+  }
+  if (section.grouping !== null) {
+    return `${section.target} by ${section.grouping}`;
+  }
+  if (section.period !== null) {
+    return `${section.target} by ${section.period}`;
+  }
+  return section.target;
+}
+
+// Which kind of section it is, as run_plan.MAKES names each.
+function sectionKindOf(section) {
+  if (section.grouping !== null && section.period !== null) {
+    return 'grouping and period';
+  }
+  if (section.grouping !== null) {
+    return 'grouping';
+  }
+  if (section.period !== null) {
+    return 'period';
+  }
+  return 'target';
+}
+
+// Whether `column`'s name marks it as an identifier, as column_types.is_identifier reads a
+// name.
+function isIdentifierName(column) {
+  return PLAN.identifier_name_patterns.some(
+    ([pattern, flags]) => new RegExp(pattern, flags).test(column));
+}
+
+// The plan's shape for `runFile` in a run of `workflow`, as run_plan.run_plan_result plans it
+// with no Clean dataset named: each section's name and what it makes, and the checks the Run
+// file alone allows, each a sentence: {sections, refuse, warn}.
+function shapeOnlyPlan(runFile, workflow) {
+  const roles = planRolesOf(runFile);
+  const sections = planSectionsOf(roles).map(
+    section => [sectionNameOf(section), PLAN.makes[workflow][sectionKindOf(section)]]);
+  const refuse = [];
+  const warn = [];
+  for (const column of roles.grouping) {
+    if (roles.targets.includes(column)) {
+      refuse.push(`${column} can't be a Grouping column: it is a Target of this run, and a `
+        + "run never groups by what it explains. Remove it from the Run file's "
+        + 'grouping_columns, or from its Targets.');
+    } else if (roles.kinds.get(column) === 'number') {
+      warn.push(`${column} is a number column used as a Grouping column: each of its values `
+        + 'becomes a group of its own, and values next to each other, such as 7 and 8, count '
+        + 'as no closer than any other two. Group by it only if its numbers are codes for '
+        + 'categories; otherwise offer it as a Predictor.');
+    } else if (isIdentifierName(column)) {
+      warn.push(`${column}'s name marks it as an identifier, which can't be a Grouping `
+        + 'column. If prepare types it as an identifier, the Run plan will refuse it; if its '
+        + 'values are categories, such as site codes, type it categorical in prepare.');
+    }
+  }
+  for (const column of roles.periods) {
+    const kind = roles.kinds.get(column);
+    if (kind === 'category' || kind === 'number') {
+      refuse.push(`${column} can't be a Period column: it is tagged ${kind}, neither a date `
+        + 'nor a column of a Period set (a Derived set a periods run wrote, such as '
+        + "periods-weekly-2). Name a date column, or a Period set's column, in the Run file's "
+        + 'period_columns.');
+    }
+  }
+  return {sections: sections, refuse: refuse, warn: warn};
+}
+
+// --- The Run plan panel ------------------------------------------------------------------
+
+// Read a CSV file's snippet: only its start, where it is larger than that.
+async function readSnippetFile(file) {
+  const text = await file.slice(0, PLAN.snippet_bytes).text();
+  showSnippet(snippetOf(text, file.size <= PLAN.snippet_bytes), file.name);
+}
+
+// Show what a snippet `read` from `source` holds, its columns each with its type or tag, its
+// roles and its example values. Its rows stay in the page.
+function showSnippet(read, source) {
+  snippet.columns = read.columns;
+  snippet.rows = read.rows;
+  snippet.predictors = new Set(current.edited.objective.targets.flatMap(
+    target => target.predictors));
+  let message = `Read ${source}: ${read.columns.length} columns, and ${read.rows.length} `
+    + 'rows shown as example values. Tick each column\'s roles below; only column names, '
+    + 'their roles and the kinds you tag go into the Run file.';
+  if (read.columns.length === 0) {
+    message = `${source} holds no header row, so there are no columns to read.`;
+  }
+  const twice = repeated(read.columns);
+  if (twice.length > 0) {
+    message += ` The header names ${listed(twice, 'and')} more than once: give each column `
+      + 'its own name in the data.';
+  }
+  document.getElementById('snippet-message').textContent = message;
+  drawSnippetColumns();
+}
+
+// Draw the snippet's columns: one row each, with its type or tag, its roles and its example
+// values.
+function drawSnippetColumns() {
+  snippet.refreshers = [];
+  const holder = document.getElementById('snippet-columns');
+  if (snippet.columns.length === 0) {
+    holder.replaceChildren();
+    return;
+  }
+  const headings = ['Column', 'Type, or a kind you tag', ...ROLES.map(([, words]) => words),
+    'Example values'];
+  const head = make('tr', {}, headings.map(heading => make('th', {scope: 'col'}, [heading])));
+  const rows = snippet.columns.map((column, index) => make('tr', {}, [
+    make('th', {scope: 'row'}, [column]),
+    make('td', {}, [typeElement(column)]),
+    ...ROLES.map(([role, words]) => make('td', {}, [roleBox(column, role, words)])),
+    make('td', {className: 'examples'}, [examplesOf(index)])]));
+  const help = make('p', {className: 'help'}, ['A column ticked as a Predictor is a '
+    + 'Predictor of every Target but itself; ticked before any Target, it waits here until you '
+    + 'tick one. Where no Clean dataset read above holds a column, tag its kind (category, '
+    + 'number or date) as a hint, until the prepare Workflow types it.']);
+  holder.replaceChildren(help, make('table', {className: 'plan-table'},
+    [make('thead', {}, [head]), make('tbody', {}, rows)]));
+  refreshRunPlan();
+}
+
+// The type prepare gave `column`, or, where no Clean dataset read holds it, a tag to choose.
+function typeElement(column) {
+  const prepared = preparedTypeOf(current.edited, column);
+  if (prepared !== null) {
+    return make('span', {}, [`${prepared.type}, as prepare typed it in ${prepared.dataset}`]);
+  }
+  const options = [make('option', {value: '', textContent: 'No kind tagged'}, []),
+    ...ALLOWED_VALUES.kinds.map(kind => make('option', {value: kind, textContent: kind}, []))];
+  const box = make('select', {}, options);
+  box.setAttribute('aria-label', `The kind you tag ${column} with`);
+  box.addEventListener('change', () => {
+    setKind(current.edited, column, box.value);
+    drawRunFilePanels();
+  });
+  snippet.refreshers.push(() => {
+    const tagged = current.edited.columns.kinds.find(each => each.column === column);
+    box.value = '';
+    if (tagged !== undefined) {
+      box.value = tagged.kind;
+    }
+  });
+  return box;
+}
+
+// The box that gives `column` the role `role`, named `words` on the page.
+function roleBox(column, role, words) {
+  const box = make('input', {type: 'checkbox'}, []);
+  box.setAttribute('aria-label', `${column}: ${words}`);
+  box.addEventListener('change', () => {
+    if (role === 'predictor' && box.checked) {
+      snippet.predictors.add(column);
+    } else if (role === 'predictor') {
+      snippet.predictors.delete(column);
+    }
+    setRole(current.edited, column, role, box.checked, [...snippet.predictors]);
+    drawRunFilePanels();
+  });
+  snippet.refreshers.push(() => {
+    box.checked = hasRole(current.edited, column, role);
+    if (role === 'predictor' && current.edited.objective.targets.length === 0) {
+      box.checked = snippet.predictors.has(column);
+    }
+  });
+  return box;
+}
+
+// The example values of the snippet's column number `index`, an empty one shown as such.
+function examplesOf(index) {
+  const values = snippet.rows.filter(row => index < row.length).map(row => {
+    if (row[index] === '') {
+      return '(empty)';
+    }
+    return row[index];
+  });
+  return values.join(' · ');
+}
+
+// Set each control of the snippet's columns from the Run file again, and draw the plan's
+// shape again: called on every edit.
+function refreshRunPlan() {
+  for (const refresh of snippet.refreshers) {
+    refresh();
+  }
+  drawPlanShape();
+}
+
+// A plan's refusals and warnings, each a line saying what it means for the Decision.
+function checkLines(refuse, warn, everyCheck) {
+  const lines = [
+    ...refuse.map(sentence => make('p', {className: 'check-line'},
+      ['Refused, so the run can\'t go ahead with this plan: ' + sentence])),
+    ...warn.map(sentence => make('p', {className: 'check-line'},
+      ['Warning, so the Run plan\'s Decision needs your reason: ' + sentence]))];
+  if (lines.length === 0) {
+    return [make('p', {}, [`${everyCheck} passed.`])];
+  }
+  return lines;
+}
+
+function drawPlanShape() {
+  const holder = document.getElementById('plan-shape');
+  const runFile = current.edited;
+  const problems = [...objectiveProblems(runFile.objective), ...inputsProblems(runFile.inputs),
+    ...columnsProblems(runFile.columns)];
+  if (problems.length > 0) {
+    holder.replaceChildren(make('p', {className: 'help'}, ['The plan\'s shape shows once the '
+      + 'Objective, the Inputs and the Columns have nothing to fix: see the list under "Save '
+      + 'the edit".']));
+    return;
+  }
+  const plan = shapeOnlyPlan(runFile, runFile.workflow);
+  let counts = 'This is the Run plan the run will make, worked out here from the Run file '
+    + 'alone. With no Clean dataset named in the Inputs yet, it has no counts.';
+  if (runFile.inputs.clean_datasets.length > 0) {
+    counts = `The run's own Run plan counts each section's rows, Units and groups in `
+      + `${runFile.inputs.clean_datasets.join(', ')}, and checks each column's values too.`;
+  }
+  const parts = [make('p', {className: 'help'}, [counts])];
+  if (plan.sections.length === 0) {
+    parts.push(make('p', {}, ['No Target is named yet, so the plan has no sections: tick a '
+      + 'column as a Target above, or name one under Objective.']));
+  } else {
+    parts.push(planTable(['Section', 'What it makes'], plan.sections, []),
+      make('p', {className: 'help'}, [PLAN.shape_caption]));
+  }
+  parts.push(...checkLines(plan.refuse, plan.warn, 'Every check the Run file alone can run'));
+  holder.replaceChildren(...parts);
+}
+
+// A table with `headings` over `rows` of text, the columns numbered in `numbers` set as
+// numbers.
+function planTable(headings, rows, numbers) {
+  const head = make('tr', {}, headings.map(heading => make('th', {scope: 'col'}, [heading])));
+  const body = rows.map(row => make('tr', {}, row.map((value, index) => {
+    if (numbers.includes(index)) {
+      return make('td', {className: 'num'}, [value]);
+    }
+    return make('td', {}, [value]);
+  })));
+  return make('table', {className: 'plan-table'},
+    [make('thead', {}, [head]), make('tbody', {}, body)]);
+}
+
+// Draw the Run plan the run made, if it has: its evidence and checks, and its table with its
+// counts once the person picks the table's file. Drawn when a Run file opens, since only the
+// Toolbox writes a Proposal.
+function drawPlanMade() {
+  const holder = document.getElementById('plan-made');
+  const proposal = current.edited.proposals.find(each => each.id === PLAN.proposal_id);
+  if (proposal === undefined) {
+    holder.replaceChildren(make('p', {className: 'help'}, ['The run hasn\'t made its Run plan '
+      + 'yet. run.go() makes it first, then waits for your Decision on it, under Proposals '
+      + 'and Decisions.']));
+    return;
+  }
+  const picker = make('input', {type: 'file', accept: '.csv,text/csv'}, []);
+  picker.addEventListener('change', async () => {
+    if (picker.files.length > 0) {
+      await readMadePlanTable(picker.files[0]);
+    }
+  });
+  const parts = [make('p', {}, [proposal.evidence]),
+    ...checkLines(proposal.refuse, proposal.warn, 'Every check'),
+    make('p', {className: 'help'}, ['Answer it under Proposals and Decisions.']),
+    labelled({label: 'Its table, of each section\'s counts', help: 'Choose '
+      + 'packet/table/run-plan.csv in the run\'s folder to see the counts here.'}, picker,
+    PLAN.table_id),
+    make('p', {className: 'help', id: 'plan-table-message'}, [madePlanTable.fileName])];
+  if (madePlanTable.rows.length > 0) {
+    parts.push(madePlanTableElement(proposal));
+  }
+  holder.replaceChildren(...parts);
+}
+
+// Read `file` as the table of the Run plan the run made.
+async function readMadePlanTable(file) {
+  const rows = csvRows((await file.text()).replace(/^\uFEFF/, ''));
+  if (rows.length === 0 || rows[0].join(',') !== PLAN.table_columns.join(',')) {
+    madePlanTable.fileName = `${file.name} isn't the Run plan's table: its header isn't `
+      + `${PLAN.table_columns.join(', ')}. Choose packet/table/run-plan.csv in the run's `
+      + 'folder.';
+    madePlanTable.rows = [];
+  } else {
+    madePlanTable.fileName = `Read ${file.name}.`;
+    madePlanTable.rows = rows.slice(1);
+  }
+  drawPlanMade();
+}
+
+// The table of the Run plan the run made, with its caption: from the Run file alone where it
+// named no Clean dataset, and otherwise counted.
+function madePlanTableElement(proposal) {
+  let caption = PLAN.counted_captions[current.edited.workflow];
+  const named = proposal.change.clean_datasets;
+  if (Array.isArray(named) && named.length === 0) {
+    caption = PLAN.shape_caption;
+  }
+  const numbers = PLAN.counts.map(count => PLAN.table_columns.indexOf(count));
+  return make('div', {}, [make('p', {}, [make('b', {}, ['The Run plan\'s table.']), ' ',
+    caption]), planTable(PLAN.table_columns, madePlanTable.rows, numbers)]);
+}
+
+function startRunPlan() {
+  document.getElementById('snippet-picker').addEventListener('change', async event => {
+    if (event.target.files.length > 0) {
+      await readSnippetFile(event.target.files[0]);
+      event.target.value = '';
+    }
+  });
+  document.getElementById('read-snippet').addEventListener('click', () => {
+    const pasted = document.getElementById('snippet-text').value;
+    showSnippet(snippetOf(pasted.slice(0, PLAN.snippet_bytes),
+      pasted.length <= PLAN.snippet_bytes), 'the pasted lines');
+  });
+}
+
+
+// --- The Causal graph: graph.py's rules, sentence for sentence ---------------------------
+
+// What a Causal graph's file name starts with, before its version's number.
+const GRAPH_FILE_START = 'causal-graph-';
+
+// The names of `graph`'s Nodes, in its order: left to right, the earliest first.
+function nodeNamesOf(graph) {
+  return graph.nodes.map(node => node.name);
+}
+
+// Every column attached to `node`, each once, in the order its datasets list them.
+function columnsOf(node) {
+  const found = [];
+  for (const dataset of node.datasets) {
+    for (const column of dataset.columns) {
+      if (!found.includes(column)) {
+        found.push(column);
+      }
+    }
+  }
+  return found;
+}
+
+// Each Node's parents, the Nodes with an edge into it, by Node name.
+function parentsOf(graph) {
+  const parents = new Map(graph.nodes.map(node => [node.name, new Set()]));
+  for (const edge of graph.edges) {
+    parents.get(edge.effect).add(edge.cause);
+  }
+  return parents;
+}
+
+// A loop in the graph's edges as the Nodes along it, the first Node again at the end, such as
+// ['A', 'B', 'A']; empty where there is none. As graph.py finds one: Nodes with no cause left
+// are taken away until none is; every Node still left has a cause still left, so walking from
+// cause to cause must come back to a Node.
+function loopIn(graph) {
+  const parents = parentsOf(graph);
+  const left = nodeNamesOf(graph);
+  let takenOne = true;
+  while (takenOne) {
+    takenOne = false;
+    for (const name of [...left]) {
+      if (![...parents.get(name)].some(parent => left.includes(parent))) {
+        left.splice(left.indexOf(name), 1);
+        takenOne = true;
+      }
+    }
+  }
+  if (left.length === 0) {
+    return [];
+  }
+  const walk = [left[0]];
+  for (;;) {
+    const cause = left.find(name => parents.get(walk[walk.length - 1]).has(name));
+    if (walk.includes(cause)) {
+      return [cause, ...walk.slice(walk.indexOf(cause)).reverse()];
+    }
+    walk.push(cause);
+  }
+}
+
+// Why graph.py would refuse `version` as a Causal graph's version name; '' where it wouldn't.
+function versionRefusal(version) {
+  if (matchesWhole(GRAPH.version_pattern, version)) {
+    return '';
+  }
+  return `"${version}" isn't a Causal graph's version name. A version is named `
+    + 'causal-graph-<n>, such as causal-graph-2, and saved as causal-graph-2.json.';
+}
+
+// Why graph.check_causal_graph would refuse `graph` saved as `version`, in its words, naming
+// the first thing it finds in the order it looks; '' where it wouldn't.
+function graphRefusal(graph, version) {
+  const badVersion = versionRefusal(version);
+  if (badVersion !== '') {
+    return badVersion;
+  }
+  if (graph.nodes.length === 0) {
+    return `${version} has no Node. A Causal graph needs at least one, the last holding the `
+      + 'Target.';
+  }
+  const names = nodeNamesOf(graph);
+  const twice = names.find(name => names.indexOf(name) !== names.lastIndexOf(name));
+  if (twice !== undefined) {
+    return `${version} draws the Node "${twice}" twice. Each Node is drawn once; rename one, `
+      + 'or join them into one Node.';
+  }
+  const edgeRefusal = edgesRefusal(graph.edges, names, version);
+  if (edgeRefusal !== '') {
+    return edgeRefusal;
+  }
+  const target = graph.nodes[graph.nodes.length - 1];
+  if (!target.can_be_measured) {
+    return `"${target.name}", the last Node of ${version}, holds the Target, so it must be `
+      + 'measured: attach the Clean dataset that holds the Target to it.';
+  }
+  for (const node of graph.nodes) {
+    const refusal = nodeRefusal(node, version);
+    if (refusal !== '') {
+      return refusal;
+    }
+  }
+  return loopRefusal(graph, version);
+}
+
+// Why graph.py would refuse one of `edges` between the Nodes `names`: an edge drawn twice, one
+// to or from a Node not drawn, or one out of the last Node; '' where it wouldn't.
+function edgesRefusal(edges, names, version) {
+  for (const {cause, effect} of edges) {
+    const times = edges.filter(edge => edge.cause === cause && edge.effect === effect).length;
+    if (times > 1) {
+      return `${version} draws the edge from "${cause}" to "${effect}" twice. Each edge is `
+        + 'drawn once: remove one.';
+    }
+    const notDrawn = [cause, effect].find(end => !names.includes(end));
+    if (notDrawn !== undefined) {
+      return `${version} has an edge from "${cause}" to "${effect}", but no Node named `
+        + `"${notDrawn}". Draw the Node, or remove the edge.`;
+    }
+    if (cause === names[names.length - 1]) {
+      return `${version} has an edge from "${cause}", its last Node, to "${effect}". The last `
+        + 'Node holds the Target, and nothing drawn comes after it: remove the edge, or move '
+        + "the Target's Node to the end.";
+    }
+  }
+  return '';
+}
+
+// Why graph.py would refuse `node`: datasets on a Node that can't be measured, no columns on
+// one that can, or an exposure or a column recorded before them that it doesn't hold.
+function nodeRefusal(node, version) {
+  if (!node.can_be_measured && node.datasets.length > 0) {
+    return `In ${version}, "${node.name}" is marked as a Node that can't be measured, but has `
+      + 'datasets attached. Remove them, or mark it as measured.';
+  }
+  const columns = columnsOf(node);
+  if (node.can_be_measured && columns.length === 0) {
+    return `In ${version}, "${node.name}" has no columns attached. Attach the columns of a `
+      + "Clean dataset that measure it, or mark it as a Node that can't be measured.";
+  }
+  const listed = [[node.exposures, 'a column whose influence on the Target to estimate'],
+    [node.recorded_before_exposure, 'recorded before those columns']];
+  for (const [names, asWhat] of listed) {
+    const notHeld = names.find(column => !columns.includes(column));
+    if (notHeld !== undefined) {
+      return `In ${version}, "${node.name}" names "${notHeld}" as ${asWhat}, but it isn't one `
+        + "of the Node's columns. Attach the dataset that holds it, or remove the name.";
+    }
+  }
+  return '';
+}
+
+// Why graph.py would refuse `graph` for a loop, naming the loop as graph.py walks it; '' where
+// it has none.
+function loopRefusal(graph, version) {
+  const loop = loopIn(graph);
+  if (loop.length === 0) {
+    return '';
+  }
+  return `${version} has a loop: ${loop.join(' → ')}. A Causal graph's edges follow time, so `
+    + "one Node can't lead back to itself, even through others. Remove one of these edges.";
+}
+
+// Why graph.py would refuse `graph`, saved as `version`, with an edge from `cause` to
+// `effect` drawn: that edge drawn twice, to or from a Node not drawn, out of the last Node,
+// or closing a loop; '' where it wouldn't. Only the rules on edges and loops are asked here:
+// a Node is drawn before its data is attached, so the rules on Nodes wait for the save.
+function newEdgeRefusal(graph, version, cause, effect) {
+  const edges = [...graph.edges, {cause: cause, effect: effect}];
+  const sameEdges = edges.filter(edge => edge.cause === cause && edge.effect === effect);
+  const refusal = edgesRefusal(sameEdges, nodeNamesOf(graph), version);
+  if (refusal !== '') {
+    return refusal;
+  }
+  return loopRefusal({nodes: graph.nodes, edges: edges}, version);
+}
+
+// What the reader of a graph's file throws where graph.py refuses the file, in its words.
+class GraphFileRefused extends Error {}
+
+function refuseFile(source, what) {
+  throw new GraphFileRefused(`${source} can't be read as a Causal graph: ${what} `
+    + GRAPH.again);
+}
+
+// `value`, refused unless it is a JSON object holding exactly `keys`.
+function checkedObject(value, keys, what, source) {
+  const holdsExactly = isObject(value) && Object.keys(value).length === keys.length
+    && keys.every(key => hasKey(value, key));
+  if (!holdsExactly) {
+    refuseFile(source, `${what} must be an object holding exactly ${keys.join(', ')}.`);
+  }
+  return value;
+}
+
+// `value`, refused unless it is a list.
+function checkedList(value, what, source) {
+  if (!Array.isArray(value)) {
+    refuseFile(source, `${what} must be a list.`);
+  }
+  return value;
+}
+
+// `value`, refused unless it is text.
+function checkedText(value, what, source) {
+  if (typeof value !== 'string') {
+    refuseFile(source, `${what} must be text.`);
+  }
+  return value;
+}
+
+// `value`, refused unless it is a list of texts.
+function checkedTexts(value, what, source) {
+  for (const each of checkedList(value, what, source)) {
+    checkedText(each, `each of ${what}`, source);
+  }
+  return value;
+}
+
+// The graph a file's JSON `values` hold, read as graph.py reads them, in the same order;
+// throws GraphFileRefused for values of the wrong shape.
+function graphFromValues(values, source) {
+  const graphValues = checkedObject(values, GRAPH.keys.graph, 'The file', source);
+  const nodes = checkedList(graphValues.nodes, 'nodes', source).map(
+    each => nodeFromValues(each, source));
+  const edges = checkedList(graphValues.edges, 'edges', source).map(each => {
+    const edge = checkedObject(each, GRAPH.keys.edge, 'Each edge', source);
+    return {cause: checkedText(edge.cause, "An edge's cause", source),
+      effect: checkedText(edge.effect, "An edge's effect", source)};
+  });
+  return {nodes: nodes, edges: edges, notes: checkedText(graphValues.notes, 'notes', source)};
+}
+
+function nodeFromValues(values, source) {
+  const node = checkedObject(values, GRAPH.keys.node, 'Each Node', source);
+  if (typeof node.can_be_measured !== 'boolean') {
+    refuseFile(source, "a Node's can_be_measured must be true or false.");
+  }
+  const datasets = checkedList(node.datasets, "A Node's datasets", source).map(each => {
+    const dataset = checkedObject(each, GRAPH.keys.dataset, 'Each attached dataset', source);
+    if (dataset.unit_key !== null) {
+      checkedText(dataset.unit_key, "A dataset's unit_key", source);
+    }
+    return {dataset: checkedText(dataset.dataset, "A dataset's name", source),
+      columns: checkedTexts(dataset.columns, "A dataset's columns", source),
+      unit_key: dataset.unit_key};
+  });
+  return {name: checkedText(node.name, "A Node's name", source),
+    can_be_measured: node.can_be_measured, datasets: datasets,
+    exposures: checkedTexts(node.exposures, "A Node's exposures", source),
+    recorded_before_exposure: checkedTexts(node.recorded_before_exposure,
+      "A Node's recorded_before_exposure", source),
+    notes: checkedText(node.notes, "A Node's notes", source)};
+}
+
+// The Causal graph `version` a file's `text` holds, read as graph.read_causal_graph reads it:
+// {graph, refusal}, the graph null where its shape is refused, and the refusal '' where
+// graph.py would read the file.
+function graphFromFile(text, version) {
+  if (versionRefusal(version) !== '') {
+    return {graph: null, refusal: versionRefusal(version)};
+  }
+  let values = null;
+  try {
+    values = JSON.parse(text);
+  } catch (error) {
+    return {graph: null, refusal: `${version}.json isn't valid JSON, so it can't be read. `
+      + 'Save the graph again from the Dashboard, as the next version.'};
+  }
+  try {
+    const graph = graphFromValues(values, `${version}.json`);
+    return {graph: graph, refusal: graphRefusal(graph, version)};
+  } catch (thrown) {
+    if (!(thrown instanceof GraphFileRefused)) {
+      throw thrown;
+    }
+    return {graph: null, refusal: thrown.message};
+  }
+}
+
+// The text of `graph`'s file, as graph.causal_graph_text writes it: its keys in graph.py's
+// order, JSON indented by two spaces, and a newline.
+function graphText(graph) {
+  const nodes = graph.nodes.map(node => {
+    const ordered = keysInOrder(node, GRAPH.keys.node);
+    ordered.datasets = node.datasets.map(dataset => keysInOrder(dataset, GRAPH.keys.dataset));
+    return ordered;
+  });
+  const values = {nodes: nodes, edges: graph.edges.map(edge => keysInOrder(edge,
+    GRAPH.keys.edge)), notes: graph.notes};
+  return JSON.stringify(keysInOrder(values, GRAPH.keys.graph), null, 2) + '\n';
+}
+
+// The version name of the graph saved as number `number`, such as causal-graph-2.
+function graphVersionOf(number) {
+  return `${GRAPH_FILE_START}${number}`;
+}
+
+// The name of the file the graph saved as number `number` is written to.
+function graphFileName(number) {
+  return `${graphVersionOf(number)}.json`;
+}
+
+// The number of the version `version`, such as 2 for causal-graph-2; 0 for a name that isn't
+// a version's.
+function versionNumberOf(version) {
+  if (versionRefusal(version) !== '') {
+    return 0;
+  }
+  return Number(version.slice(GRAPH_FILE_START.length));
+}
+
+
+// --- The Causal graph's panel ------------------------------------------------------------
+
+// The graph being drawn, in its file's shape; the latest version opened, which a save comes
+// after; the chosen Node, whose side panel shows; and an edge being dragged: the Node it
+// starts at, where the pointer went down, and whether it has moved since.
+const drawing = {graph: {nodes: [], edges: [], notes: ''}, latestOpened: 0, chosen: null,
+  dragFrom: null, dragStart: null, dragMoved: false};
+// The drawing's sizes, in its own units: each Node's box, the gap between two, the margin,
+// the drawing's least width and its height, and how far an edge between Nodes further apart
+// arcs, for each Node it passes. The boxes' width, gap and margin, and the longest name a box
+// shows, are the Report's (charts_findings.py), so the Report draws the same layout.
+const NODE_WIDTH = 170;
+const NODE_HEIGHT = 48;
+const NODE_GAP = 30;
+const DRAWING_MARGIN = 16;
+const DRAWING_LEAST_WIDTH = 480;
+const DRAWING_HEIGHT = 260;
+const NODE_TOP = (DRAWING_HEIGHT - NODE_HEIGHT) / 2;
+const ARC_RISE = 36;
+const ARROW_LENGTH = 9;
+// The most characters of a Node's name its box shows; the whole name is its title.
+const LONGEST_LABEL = 22;
+// How far, in the drawing's units, the pointer moves before a press on a Node is a drag.
+const DRAG_DISTANCE = 4;
+
+// A new SVG element `tag`, in the drawing's own namespace, with `attributes` and `children`.
+function svgElement(tag, attributes, children) {
+  const namespace = document.getElementById('graph-drawing').namespaceURI;
+  const element = document.createElementNS(namespace, tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    element.setAttribute(name, String(value));
+  }
+  element.append(...children);
+  return element;
+}
+
+// The left edge of the Node in place `index`, left to right.
+function nodeLeft(index) {
+  return DRAWING_MARGIN + index * (NODE_WIDTH + NODE_GAP);
+}
+
+// The version the graph will be saved as, from its box: {number, problem}, the problem ''
+// where it can be saved as that version.
+function versionToSave() {
+  const text = document.getElementById('graph-version').value.trim();
+  const next = drawing.latestOpened + 1;
+  if (!/^[1-9][0-9]*$/.test(text)) {
+    return {number: next, problem: `Write the version as a whole number, such as `
+      + `${next}.`};
+  }
+  const number = Number(text);
+  if (number <= drawing.latestOpened) {
+    return {number: number, problem: `The Study holds versions up to `
+      + `${graphVersionOf(drawing.latestOpened)}, the latest you opened, and a version is `
+      + `never written over: save as ${next} or later.`};
+  }
+  return {number: number, problem: ''};
+}
+
+// Draw the graph again, list its edges, and say whether it can be saved.
+function refreshGraph() {
+  drawGraph();
+  drawEdges();
+  const version = versionToSave();
+  let refusal = version.problem;
+  if (refusal === '') {
+    refusal = graphRefusal(drawing.graph, graphVersionOf(version.number));
+  }
+  let message = `Nothing to fix: ready to save as ${graphFileName(version.number)}.`;
+  if (refusal !== '') {
+    message = 'The Toolbox would refuse to save this graph: ' + refusal;
+  }
+  document.getElementById('graph-check').textContent = message;
+  document.getElementById('save-graph').disabled = refusal !== '';
+}
+
+function drawGraph() {
+  const graph = drawing.graph;
+  const width = Math.max(DRAWING_LEAST_WIDTH, nodeLeft(graph.nodes.length) - NODE_GAP
+    + DRAWING_MARGIN);
+  const svg = document.getElementById('graph-drawing');
+  svg.setAttribute('viewBox', `0 0 ${width} ${DRAWING_HEIGHT}`);
+  if (graph.nodes.length === 0) {
+    svg.replaceChildren(svgElement('text', {class: 'empty-note', x: DRAWING_MARGIN,
+      y: DRAWING_HEIGHT / 2}, ['No Node yet: add one above.']));
+    return;
+  }
+  const edges = graph.edges.flatMap(edge => edgeMarks(graph, edge));
+  const nodes = graph.nodes.map((node, index) => nodeMark(graph, node, index));
+  svg.replaceChildren(...edges, ...nodes);
+}
+
+// What a Node's box says under its name: whether it holds the Target, can't be measured, has
+// no data yet or no Unit key, or how many columns measure it.
+function nodeNoteOf(graph, node, index) {
+  const columns = columnsOf(node).length;
+  if (index === graph.nodes.length - 1) {
+    return "the Target's Node";
+  }
+  if (!node.can_be_measured) {
+    return "can't be measured";
+  }
+  if (columns === 0) {
+    return 'no data attached yet';
+  }
+  if (node.datasets.every(dataset => dataset.unit_key === null)) {
+    return 'no Unit key';
+  }
+  if (columns === 1) {
+    return '1 column';
+  }
+  return `${columns} columns`;
+}
+
+// A Node's box in the drawing, at its place in time order, which can be chosen and dragged.
+function nodeMark(graph, node, index) {
+  const classes = ['node'];
+  if (index === graph.nodes.length - 1) {
+    classes.push('target');
+  }
+  if (!node.can_be_measured) {
+    classes.push('unmeasured');
+  }
+  const isKeyless = node.can_be_measured && node.datasets.length > 0
+    && node.datasets.every(dataset => dataset.unit_key === null);
+  if (isKeyless) {
+    classes.push('keyless');
+  }
+  if (node.name === drawing.chosen) {
+    classes.push('lit');
+  }
+  let label = node.name;
+  if (label.length > LONGEST_LABEL) {
+    label = label.slice(0, LONGEST_LABEL - 1) + '…';
+  }
+  const note = nodeNoteOf(graph, node, index);
+  const mark = svgElement('g', {class: classes.join(' '), tabindex: 0, role: 'button',
+    transform: `translate(${nodeLeft(index)} ${NODE_TOP})`,
+    'aria-label': `${node.name}, Node ${index + 1} of ${graph.nodes.length}, ${note}`}, [
+    svgElement('title', {}, [node.name]),
+    svgElement('rect', {width: NODE_WIDTH, height: NODE_HEIGHT, rx: 6}, []),
+    svgElement('text', {x: 8, y: 20}, [label]),
+    svgElement('text', {class: 'findings', x: 8, y: 38}, [note])]);
+  mark.dataset.node = node.name;
+  mark.addEventListener('pointerdown', event => startDrag(event, node.name));
+  mark.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      chooseNode(node.name, true);
+    }
+  });
+  return mark;
+}
+
+// Where an edge from the Node in place `fromIndex` to the one in `toIndex` runs: its start,
+// the point it bends towards, and its end. An edge between neighbours is straight; a longer
+// one arcs over the Nodes when it runs forward in time and under them when it runs back,
+// higher the further it goes.
+function edgeLine(fromIndex, toIndex) {
+  const direction = Math.sign(toIndex - fromIndex);
+  const span = Math.abs(toIndex - fromIndex);
+  const fromX = nodeLeft(fromIndex) + NODE_WIDTH / 2;
+  const toX = nodeLeft(toIndex) + NODE_WIDTH / 2;
+  if (span === 1) {
+    const middle = NODE_TOP + NODE_HEIGHT / 2;
+    const start = {x: fromX + direction * NODE_WIDTH / 2, y: middle};
+    const end = {x: toX - direction * NODE_WIDTH / 2, y: middle};
+    return {start: start, bend: {x: (start.x + end.x) / 2, y: middle}, end: end};
+  }
+  let side = -1;
+  let y = NODE_TOP;
+  if (direction < 0) {
+    side = 1;
+    y = NODE_TOP + NODE_HEIGHT;
+  }
+  const rise = Math.min(ARC_RISE * span, 2 * (NODE_TOP - 8));
+  const start = {x: fromX + direction * 12, y: y};
+  const end = {x: toX - direction * 12, y: y};
+  return {start: start, bend: {x: (start.x + end.x) / 2, y: y + side * rise}, end: end};
+}
+
+// An edge's line and its arrowhead, pointing at the Node it ends at.
+function edgeMarks(graph, edge) {
+  const names = nodeNamesOf(graph);
+  const line = edgeLine(names.indexOf(edge.cause), names.indexOf(edge.effect));
+  const {start, bend, end} = line;
+  const length = Math.hypot(end.x - bend.x, end.y - bend.y);
+  const along = {x: (end.x - bend.x) / length, y: (end.y - bend.y) / length};
+  const base = {x: end.x - along.x * ARROW_LENGTH, y: end.y - along.y * ARROW_LENGTH};
+  const half = ARROW_LENGTH / 2;
+  const arrow = `M${end.x} ${end.y} L${base.x - along.y * half} ${base.y + along.x * half} `
+    + `L${base.x + along.y * half} ${base.y - along.x * half} Z`;
+  const title = svgElement('title', {}, [`From ${edge.cause} to ${edge.effect}`]);
+  return [svgElement('path', {class: 'edge',
+    d: `M${start.x} ${start.y} Q${bend.x} ${bend.y} ${end.x} ${end.y}`}, [title]),
+  svgElement('path', {class: 'arrowhead', d: arrow}, [])];
+}
+
+// --- Choosing, dragging and drawing edges --------------------------------------------------
+
+// Choose the Node `name`, whose side panel then shows; `fromKeyboard` keeps the keyboard on it.
+function chooseNode(name, fromKeyboard) {
+  drawing.chosen = name;
+  drawGraph();
+  drawNodePanel();
+  if (fromKeyboard) {
+    const mark = [...document.querySelectorAll('#graph-drawing .node')].find(
+      each => each.dataset.node === name);
+    mark.focus();
+  }
+}
+
+// Where the pointer of `event` is, in the drawing's units.
+function pointInDrawing(event) {
+  const svg = document.getElementById('graph-drawing');
+  return new DOMPoint(event.clientX, event.clientY).matrixTransform(
+    svg.getScreenCTM().inverse());
+}
+
+function startDrag(event, name) {
+  if (event.button !== 0) {
+    return;
+  }
+  event.preventDefault();
+  drawing.dragFrom = name;
+  drawing.dragStart = pointInDrawing(event);
+  drawing.dragMoved = false;
+}
+
+// Draw the edge being dragged, from its Node to the pointer.
+function moveDrag(event) {
+  if (drawing.dragFrom === null) {
+    return;
+  }
+  const point = pointInDrawing(event);
+  const distance = Math.hypot(point.x - drawing.dragStart.x, point.y - drawing.dragStart.y);
+  if (distance > DRAG_DISTANCE) {
+    drawing.dragMoved = true;
+  }
+  if (!drawing.dragMoved) {
+    return;
+  }
+  const index = nodeNamesOf(drawing.graph).indexOf(drawing.dragFrom);
+  const fromX = nodeLeft(index) + NODE_WIDTH / 2;
+  const fromY = NODE_TOP + NODE_HEIGHT / 2;
+  let line = document.getElementById('drag-line');
+  if (line === null) {
+    line = svgElement('path', {id: 'drag-line', class: 'edge drag'}, []);
+    document.getElementById('graph-drawing').append(line);
+  }
+  line.setAttribute('d', `M${fromX} ${fromY} L${point.x} ${point.y}`);
+}
+
+function stopDrag() {
+  drawing.dragFrom = null;
+  const line = document.getElementById('drag-line');
+  if (line !== null) {
+    line.remove();
+  }
+}
+
+// End a press on a Node: dropped on another Node, it draws an edge from the first; let go
+// where it started, it chooses the Node.
+function endDrag(event) {
+  if (drawing.dragFrom === null) {
+    return;
+  }
+  const from = drawing.dragFrom;
+  stopDrag();
+  const mark = event.target.closest('.node');
+  if (mark === null) {
+    return;
+  }
+  const to = mark.dataset.node;
+  if (to === from && !drawing.dragMoved) {
+    chooseNode(from, false);
+  } else if (to !== from) {
+    drawEdge(from, to);
+  }
+}
+
+function showGraphMessage(message) {
+  document.getElementById('graph-message').textContent = message;
+}
+
+// Draw the edge from `cause` to `effect`, unless the Toolbox would refuse it.
+function drawEdge(cause, effect) {
+  const version = graphVersionOf(versionToSave().number);
+  const refusal = newEdgeRefusal(drawing.graph, version, cause, effect);
+  if (refusal !== '') {
+    showGraphMessage(`The edge from "${cause}" to "${effect}" isn't drawn, since the Toolbox `
+      + `would refuse it: ${refusal}`);
+    return;
+  }
+  drawing.graph.edges.push({cause: cause, effect: effect});
+  showGraphMessage(`Drew the edge from "${cause}" to "${effect}".`);
+  refreshGraph();
+}
+
+// List each edge with a button that removes it, and offer every Node in the boxes that
+// draw one.
+function drawEdges() {
+  const items = drawing.graph.edges.map((edge, index) => {
+    const remove = make('button', {type: 'button', textContent: 'Remove'}, []);
+    remove.setAttribute('aria-label', `Remove the edge from ${edge.cause} to ${edge.effect}`);
+    remove.addEventListener('click', () => {
+      drawing.graph.edges.splice(index, 1);
+      showGraphMessage(`Removed the edge from "${edge.cause}" to "${edge.effect}".`);
+      refreshGraph();
+      document.getElementById('add-edge').focus();
+    });
+    return make('li', {}, [`From "${edge.cause}" to "${edge.effect}" `, remove]);
+  });
+  document.getElementById('graph-edges').replaceChildren(...items);
+  for (const id of ['edge-cause', 'edge-effect']) {
+    const box = document.getElementById(id);
+    const before = box.value;
+    box.replaceChildren(...nodeNamesOf(drawing.graph).map(
+      name => make('option', {value: name, textContent: name}, [])));
+    if (nodeNamesOf(drawing.graph).includes(before)) {
+      box.value = before;
+    }
+  }
+}
+
+// --- The Nodes ---------------------------------------------------------------------------
+
+// Why `name` can't name a Node, other than the Node `except`: '' where it can.
+function nodeNameProblem(name, except) {
+  if (name === '') {
+    return 'Name the Node first, such as "Staffing".';
+  }
+  if (nodeNamesOf(drawing.graph).some(each => each === name && each !== except)) {
+    return `There is a Node named "${name}" already: give each Node its own name.`;
+  }
+  return '';
+}
+
+function addNode() {
+  const box = document.getElementById('new-node-name');
+  const name = box.value.trim();
+  const problem = nodeNameProblem(name, null);
+  if (problem !== '') {
+    showGraphMessage(problem);
+    return;
+  }
+  drawing.graph.nodes.push({name: name, can_be_measured: true, datasets: [], exposures: [],
+    recorded_before_exposure: [], notes: ''});
+  box.value = '';
+  showGraphMessage(`Added "${name}" at the right-hand end. Attach its data in the side panel.`);
+  drawing.chosen = name;
+  redrawGraphAndPanel();
+}
+
+// Draw everything that shows the graph again, after a change to its Nodes.
+function redrawGraphAndPanel() {
+  refreshGraph();
+  drawNodePanel();
+}
+
+function chosenNode() {
+  return drawing.graph.nodes.find(node => node.name === drawing.chosen);
+}
+
+// Draw the side panel of the chosen Node, keeping the keyboard on the control it was on.
+function drawNodePanel() {
+  const panel = document.getElementById('node-panel');
+  let focusKey = '';
+  if (panel.contains(document.activeElement)) {
+    focusKey = document.activeElement.dataset.focusKey;
+  }
+  const node = chosenNode();
+  if (node === undefined) {
+    panel.replaceChildren(make('p', {className: 'help'}, ['Choose a Node in the drawing to '
+      + 'attach its data here: click it, or press Enter on it.']));
+    return;
+  }
+  panel.replaceChildren(make('h3', {}, [node.name]), ...placeParts(node),
+    measuredField(node), ...node.datasets.map((dataset, index) => datasetField(node, dataset,
+      index)), ...attachParts(node), ...listedFields(node), nodeNotesField(node),
+    keyed(make('button', {type: 'button', textContent: 'Remove this Node and its edges'}, []),
+      'remove-node', () => removeNode(node)));
+  const focused = [...panel.querySelectorAll('[data-focus-key]')].find(
+    control => control.dataset.focusKey === focusKey);
+  if (focused !== undefined) {
+    focused.focus();
+  }
+}
+
+// `control`, marked with `focusKey` so a redraw keeps the keyboard on it, and given `action`
+// to run when it is clicked, if any.
+function keyed(control, focusKey, action) {
+  control.dataset.focusKey = focusKey;
+  if (action !== null) {
+    control.addEventListener('click', action);
+  }
+  return control;
+}
+
+// Where the Node sits in time order, its name, and the buttons that move it.
+function placeParts(node) {
+  const names = nodeNamesOf(drawing.graph);
+  const index = names.indexOf(node.name);
+  let place = `Node ${index + 1} of ${names.length}, left to right in time order.`;
+  if (index === names.length - 1) {
+    place += ' The last Node holds the Target.';
+  }
+  const nameBox = make('input', {type: 'text', value: node.name}, []);
+  const rename = keyed(make('button', {type: 'button', textContent: 'Rename'}, []),
+    'rename', () => renameNode(node, nameBox.value.trim()));
+  const earlier = keyed(make('button', {type: 'button', textContent: 'Move earlier (left)',
+    disabled: index === 0}, []), 'earlier', () => moveNode(index, -1));
+  const later = keyed(make('button', {type: 'button', textContent: 'Move later (right)',
+    disabled: index === names.length - 1}, []), 'later', () => moveNode(index, 1));
+  return [make('p', {className: 'help'}, [place]),
+    labelled({label: 'Name', help: ''}, nameBox, 'name'), rename, ' ', earlier, ' ', later];
+}
+
+function renameNode(node, name) {
+  const problem = nodeNameProblem(name, node.name);
+  if (problem !== '') {
+    showGraphMessage(problem);
+    return;
+  }
+  for (const edge of drawing.graph.edges) {
+    if (edge.cause === node.name) {
+      edge.cause = name;
+    }
+    if (edge.effect === node.name) {
+      edge.effect = name;
+    }
+  }
+  showGraphMessage(`Renamed "${node.name}" to "${name}".`);
+  node.name = name;
+  drawing.chosen = name;
+  redrawGraphAndPanel();
+}
+
+// Move the Node in place `index` one place earlier (`step` -1) or later (1) in time order.
+function moveNode(index, step) {
+  const nodes = drawing.graph.nodes;
+  [nodes[index], nodes[index + step]] = [nodes[index + step], nodes[index]];
+  redrawGraphAndPanel();
+}
+
+function removeNode(node) {
+  drawing.graph.nodes = drawing.graph.nodes.filter(each => each !== node);
+  drawing.graph.edges = drawing.graph.edges.filter(
+    edge => edge.cause !== node.name && edge.effect !== node.name);
+  drawing.chosen = null;
+  showGraphMessage(`Removed "${node.name}" and its edges.`);
+  redrawGraphAndPanel();
+  document.getElementById('new-node-name').focus();
+}
+
+// A box ticked where `node` can be measured.
+function measuredField(node) {
+  const box = keyed(make('input', {type: 'checkbox', checked: node.can_be_measured}, []),
+    'measured', null);
+  box.addEventListener('change', () => {
+    node.can_be_measured = box.checked;
+    redrawGraphAndPanel();
+  });
+  return checkboxLabelled(box, 'It can be measured (can_be_measured)', 'Untick it for a '
+    + 'business quantity no Clean dataset measures, such as market conditions: it is drawn '
+    + 'with no dataset attached. The Toolbox still reads its edges.');
+}
+
+// The columns of the Clean dataset `name` a Node may attach: those read from its
+// columns.json, then any the graph attaches that it doesn't list.
+function attachableColumnsOf(name, attached) {
+  let columns = [];
+  if (cleanDatasets.has(name)) {
+    columns = cleanDatasets.get(name).map(column => column.name);
+  }
+  return [...columns, ...attached.filter(column => !columns.includes(column))];
+}
+
+// One dataset attached to `node`: a box for each of its columns, its Unit key, and a button
+// that detaches it.
+function datasetField(node, dataset, index) {
+  const columns = attachableColumnsOf(dataset.dataset, dataset.columns);
+  const boxes = columns.map(column => {
+    const isAttached = dataset.columns.includes(column);
+    const box = keyed(make('input', {type: 'checkbox', checked: isAttached}, []),
+      `column-${index}-${column}`, null);
+    box.addEventListener('change', () => {
+      dataset.columns = columnsTicked(columns, dataset.columns, column, box.checked);
+      keepListedColumns(node);
+      redrawGraphAndPanel();
+    });
+    return make('label', {className: 'inline-label'}, [box, ' ' + column]);
+  });
+  const unitKey = keyed(make('select', {}, [make('option', {value: '', textContent: 'No Unit '
+    + 'key'}, []), ...columns.map(column => make('option', {value: column, textContent: column},
+    []))]), `unit-key-${index}`, null);
+  unitKey.value = '';
+  if (dataset.unit_key !== null) {
+    unitKey.value = dataset.unit_key;
+  }
+  unitKey.addEventListener('change', () => {
+    dataset.unit_key = null;
+    if (unitKey.value !== '') {
+      dataset.unit_key = unitKey.value;
+    }
+    redrawGraphAndPanel();
+  });
+  const detach = keyed(make('button', {type: 'button', textContent: 'Detach this dataset'},
+    []), `detach-${index}`, () => {
+    node.datasets.splice(index, 1);
+    keepListedColumns(node);
+    redrawGraphAndPanel();
+  });
+  let help = 'The columns of it that measure this Node.';
+  if (!cleanDatasets.has(dataset.dataset)) {
+    help += ` Read ${dataset.dataset}'s columns.json above to tick others.`;
+  }
+  return make('fieldset', {}, [legendOf(dataset.dataset, 'datasets'),
+    make('p', {className: 'help'}, [help]), ...boxes,
+    labelled({label: 'Unit key', help: 'The column that names each Unit in this dataset, such '
+      + 'as an order number.'}, unitKey, 'unit_key'), detach]);
+}
+
+// The columns of `columns` ticked once `column`'s box is ticked (`isTicked`) or not, the rest
+// as `ticked` were, in the order of `columns`.
+function columnsTicked(columns, ticked, column, isTicked) {
+  return columns.filter(each => {
+    if (each === column) {
+      return isTicked;
+    }
+    return ticked.includes(each);
+  });
+}
+
+// Keep in `node`'s exposures and its columns recorded before them only the columns it still
+// holds.
+function keepListedColumns(node) {
+  const columns = columnsOf(node);
+  node.exposures = node.exposures.filter(column => columns.includes(column));
+  node.recorded_before_exposure = node.recorded_before_exposure.filter(
+    column => columns.includes(column));
+}
+
+// The controls that attach a Clean dataset read above to `node`.
+function attachParts(node) {
+  if (!node.can_be_measured) {
+    return [];
+  }
+  const names = [...cleanDatasets.keys()];
+  if (names.length === 0) {
+    return [make('p', {className: 'help'}, ['To attach data, read a Clean dataset\'s '
+      + 'columns.json above, under Clean datasets\' columns.'])];
+  }
+  const box = keyed(make('select', {}, names.map(
+    name => make('option', {value: name, textContent: name}, []))), 'attach-dataset', null);
+  const attach = keyed(make('button', {type: 'button', textContent: 'Attach'}, []), 'attach',
+    () => {
+      node.datasets.push({dataset: box.value, columns: [], unit_key: null});
+      redrawGraphAndPanel();
+    });
+  return [labelled({label: 'Attach a Clean dataset', help: 'Then tick the columns of it that '
+    + 'measure this Node.'}, box, 'datasets'), attach];
+}
+
+// The boxes that mark `node`'s columns as exposures, and as recorded before them.
+function listedFields(node) {
+  const columns = columnsOf(node);
+  if (columns.length === 0) {
+    return [];
+  }
+  const lists = [['exposures', 'Columns to estimate the influence of', 'An effects run '
+    + 'estimates how much each ticked column moves the Target, one at a time.'],
+  ['recorded_before_exposure', 'Columns recorded before those', 'Tick this Node\'s columns '
+    + 'known to be recorded before the ones ticked above: the run holds them fixed (controls '
+    + 'for them) while it estimates. It leaves this Node\'s other columns out, since the graph '
+    + 'can\'t say which came first.']];
+  return lists.map(([key, label, help]) => {
+    const boxes = columns.map(column => {
+      const box = keyed(make('input', {type: 'checkbox', checked: node[key].includes(column)},
+        []), `${key}-${column}`, null);
+      box.addEventListener('change', () => {
+        node[key] = columnsTicked(columns, node[key], column, box.checked);
+        redrawGraphAndPanel();
+      });
+      return make('label', {className: 'inline-label'}, [box, ' ' + column]);
+    });
+    return make('fieldset', {}, [legendOf(label, key), make('p', {className: 'help'}, [help]),
+      ...boxes]);
+  });
+}
+
+function nodeNotesField(node) {
+  const box = make('textarea', {rows: 2, value: node.notes}, []);
+  box.addEventListener('input', () => {
+    node.notes = box.value;
+  });
+  return labelled({label: 'Notes', help: 'Anything worth keeping with this Node, in your '
+    + 'words.'}, box, 'notes');
+}
+
+// --- Opening and saving ------------------------------------------------------------------
+
+// Open the graph files `files` the person chose: the latest version among them is drawn, and
+// a save comes after it. A file graph.py would refuse is listed with its reason.
+async function openGraphs(files) {
+  const opened = [];
+  for (const file of files) {
+    const version = file.name.replace(/\.json$/, '');
+    opened.push({fileName: file.name, number: versionNumberOf(version),
+      read: graphFromFile(await file.text(), version)});
+  }
+  const refused = opened.filter(each => each.read.refusal !== '');
+  document.getElementById('graph-open-problems').replaceChildren(...refused.map(
+    each => make('li', {}, [`${each.fileName}: ${each.read.refusal}`])));
+  const latest = Math.max(0, ...opened.map(each => each.number));
+  const message = document.getElementById('graph-open-message');
+  if (latest === 0) {
+    message.textContent = "None of these is a Causal graph's file, named "
+      + 'causal-graph-<n>.json; each is listed below with why.';
+    return;
+  }
+  // The next version follows the latest file chosen, opened or not, so none is saved over.
+  drawing.latestOpened = latest;
+  document.getElementById('graph-version').value = String(latest + 1);
+  const newest = opened.find(each => each.number === latest);
+  if (newest.read.refusal !== '') {
+    message.textContent = `${newest.fileName}, the latest, can't be opened; it is listed below `
+      + 'with why. Fix it, or draw the graph again here and save it as '
+      + `${graphFileName(latest + 1)}.`;
+    refreshGraph();
+    return;
+  }
+  drawing.graph = newest.read.graph;
+  drawing.chosen = null;
+  document.getElementById('graph-notes').value = drawing.graph.notes;
+  message.textContent = `Opened ${newest.fileName}, the latest of the ${opened.length} chosen. `
+    + `Your changes are saved as ${graphFileName(latest + 1)}, leaving ${newest.fileName} `
+    + 'as it is.';
+  showGraphMessage('');
+  redrawGraphAndPanel();
+}
+
+function saveGraph() {
+  const version = versionToSave();
+  if (version.problem !== '' || graphRefusal(drawing.graph,
+    graphVersionOf(version.number)) !== '') {
+    return;
+  }
+  const fileName = graphFileName(version.number);
+  downloadText(fileName, graphText(drawing.graph));
+  drawing.latestOpened = version.number;
+  document.getElementById('graph-version').value = String(version.number + 1);
+  document.getElementById('graph-save-message').textContent = `Saved ${fileName} where your `
+    + 'browser saves downloads. Move it into the Study\'s folder, beside dashboard.html, '
+    + 'keeping its name: if your browser added a number to it, such as (1), remove it. '
+    + `To use it in an effects run, name ${graphVersionOf(version.number)} `
+    + `under Inputs, in Causal graphs. Changes from here are saved as `
+    + `${graphFileName(version.number + 1)}.`;
+  refreshGraph();
+}
+
+function startGraphPanel() {
+  document.getElementById('graph-picker').addEventListener('change', async event => {
+    if (event.target.files.length > 0) {
+      await openGraphs([...event.target.files]);
+      event.target.value = '';
+    }
+  });
+  document.getElementById('add-node').addEventListener('click', addNode);
+  document.getElementById('new-node-name').addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      addNode();
+    }
+  });
+  document.getElementById('add-edge').addEventListener('click', () => {
+    const cause = document.getElementById('edge-cause').value;
+    const effect = document.getElementById('edge-effect').value;
+    if (cause !== '' && effect !== '') {
+      drawEdge(cause, effect);
+    }
+  });
+  document.getElementById('graph-notes').addEventListener('input', event => {
+    drawing.graph.notes = event.target.value;
+  });
+  document.getElementById('graph-version').addEventListener('input', refreshGraph);
+  document.getElementById('save-graph').addEventListener('click', saveGraph);
+  const svg = document.getElementById('graph-drawing');
+  svg.addEventListener('pointermove', moveDrag);
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointerleave', stopDrag);
+  document.getElementById('graph-version').value = '1';
+  redrawGraphAndPanel();
+}
+
+
+// --- Starting ----------------------------------------------------------------------------
+
+function startDashboard() {
+  startRunFileEditing();
+  startCleanDatasets();
+  startRunPlan();
+  startGraphPanel();
 }
 
 if (document.getElementById('run-file-picker') !== null) {
