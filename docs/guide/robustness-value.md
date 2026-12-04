@@ -33,10 +33,9 @@ table also holds a second one, for the 95% interval to reach zero.
 
 ## Its effect size, and how to read it
 
-It sits beside its estimate: "Something unmeasured that went equally strongly with both would
-have to explain at least 37.6% of the variation left unexplained in pick hours, and as much in
-delivery days, beyond distance and site, to bring this estimate to zero (its robustness
-value)."
+It sits beside its estimate: "To bring this estimate to zero, something not measured, beyond
+distance and site, would have to explain at least 37.6% of what the model leaves unexplained in
+pick hours, and as much in delivery days (its robustness value)."
 
 Read it against what you know of the process: a value near 0% means something small left out
 could undo the estimate, and a larger one means only something strong could. The Toolbox doesn't

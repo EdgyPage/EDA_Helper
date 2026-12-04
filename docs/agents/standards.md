@@ -74,6 +74,29 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | A 90th-percentile miss | `segments.p90_miss_of` (41) |
 | A statistic with its Unit-resampled interval, the estimate alone with one Unit | `intervals.estimate_with_unit_interval_of` (41) |
 | The Unit keys a Clean dataset's prepare run marked | `run_plan.unit_keys_of` (31, 41) |
+| Writing a number on a page | `page.number_text` (45) |
+| An Artifact id's name, from a column's or a dataset's name | `artifacts.id_name_of` (06, 40) |
+| A number as an Artifact's JSON holds it (None where missing or endless) | `artifacts.json_number_of` (16, 41) |
+| Writing a list in words ("a, b and c") | `wording.joined_as_list` (21, 40) |
+| A Node effect's estimate with its interval and n, in words | `effects_models.estimate_text` (30) |
+| A streamed fit's design, chunk by chunk, for predictions | `streamed_fits.design_chunks` (10) |
+| Whether a column folder is written (its `columns.json` exists) | `cache.is_column_folder` (04, 40) |
+| A run's Lineage, from its steps' results and Decisions | `lineage.run_lineage_of` (06, 44) |
+| A Decision, from a Run file's `decisions` | `lineage.decision_in` (06) |
+| The JSON of a `lineage.json` | `lineage.lineage_json_of` (06, 40) |
+| A level-counts chart from counts per level | `charts_distributions.level_counts_chart_of_counts` (23, 44) |
+| A histogram chart from a fixed-edge histogram's bins | `charts_distributions.histogram_chart_of` (23, 40) |
+| Each row's Unit as a code | `intervals.unit_codes_of` (11, 28) |
+| Unit-resampled intervals of several statistics, every resample at once | `intervals.unit_resampled_intervals_of` (11, 28) |
+| Quantiles in each Unit resample | `intervals.resampled_quantiles_of` (11, 28) |
+| Whether a column's dtype holds numbers (not True and False) | `suite_transforms.is_number_dtype` (13, 20, 28) |
+| A Segment's rows, found again from its rule | `segments.rows_meeting` (28) |
+| Dates as day numbers (days since 1970-01-01) | `period_search.days_of` (16, 42) |
+| The Monday starting each day's week | `period_search.mondays_of` (16, 41, 42) |
+| A Period's cost, the distances within its groups of weeks | `period_search.cost_of_groups` (16, 29) |
+| An Artifact of an earlier step's result | `run_plan.artifact_of` (41, 42) |
+| Gathering one step's results into another | `run_plan.add_result` (37, 41, 42) |
+| Each column's type, from a column folder's index | `run_plan.column_types_of` (31, 42) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.

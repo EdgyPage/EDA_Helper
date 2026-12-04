@@ -35,10 +35,10 @@ equal.
 
 ## Its effect size, and how to read it
 
-It sits beside its estimate: "Something unmeasured that went equally strongly with both pick
-hours and on time, beyond distance and site, would need a risk ratio of at least 2.422 with
-each to explain this estimate away (its E-value). For that ratio's 95% CI to reach 1, where the
-two shares are equal, a risk ratio of 2.198 with each would do."
+It sits beside its estimate: "To explain this estimate away, something not measured, beyond
+distance and site, would have to make on time yes at least 2.422 times as likely, and go with
+pick hours at least 2.422 times as strongly, both at once (its E-value). For the ratio's
+interval to reach 1, no change, 2.198 times would do."
 
 Read it against what you know of the process: an E-value near 1 means something small left out
 could undo the estimate, and a larger one means only something strong could. Where the ratio's

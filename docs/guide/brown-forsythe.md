@@ -16,9 +16,9 @@ skewed groups.
 
 explore's test grid runs it beside Welch's t-test or Welch's ANOVA, on every number Target
 against a Predictor with levels, whenever the rows aren't paired; its p-value is the one those
-tests' notes quote, for example "Brown-Forsythe's test finds the groups' spreads likely differ
-(p = 0.003), so Welch's t-test, which allows for that, runs as it always does." It never picks which test of
-means runs. It is also the test of equal spreads beside the box plots per level.
+tests' notes quote, for example "Brown-Forsythe's test detected a difference in the groups'
+spreads (p = 0.003), so Welch's t-test, which allows for one, runs as it always does." It never
+picks which test of means runs. It is also the test of equal spreads beside the box plots per level.
 
 ## What it assumes, and how the Toolbox checks
 

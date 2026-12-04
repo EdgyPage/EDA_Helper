@@ -30,7 +30,9 @@ the Run file names.
   row, a few thousand at a time.
 - A numeric exposure moves from its 25th to its 75th percentile over every Unit (see the entry
   on that contrast), and each Segment's estimate uses the same two values, so the Segments'
-  estimates compare like with like; a yes/no exposure moves from no to yes.
+  estimates compare like with like; a yes/no exposure moves from no to yes. On the
+  Confirmation part, each estimate moves the exposure between the same two values as its
+  estimate on the Training and Validation parts did, so the two measure the same step.
 - The standard errors allow the spread of the misses to change from row to row (HC3 for OLS,
   HC0 for the Logit). Where the exposure's Node, or a Node held fixed, has no Unit key, such as
   staffing per day, every Unit passing on one day shares its value, so the standard errors are
@@ -73,12 +75,20 @@ are rounded so the interval's width shows two figures.
 
 For a yes/no Target the change is in the share of Units with the Target yes, in percentage
 points: "changes the share of Units where on time is yes by −21.5 percentage points (95% CI
-−24.9 to −18.1; n = 4,000 Units)". For a Node with no Unit key the claim speaks of days, not
-of any one Unit: "for Units passing on days with staff at 10.62 rather than 8.318 (its 75th
+−24.9 to −18.1; n = 4,000 Units)". For an exposure of a Node with no Unit key the claim speaks
+of days, not of any one Unit: "for Units passing on days with staff at 10.62 rather than 8.318 (its 75th
 and 25th percentiles), with nothing held fixed, delivery days changes by −0.41 (95% CI −0.57
 to −0.25; n = 800 Units on 20 days, standard errors clustered by day)", and, with under 30
 days, the warning that its standard errors may run too small. Its p-value, and that
 p-value adjusted across the Target's family, come next.
+
+Where the graph draws no path from the exposure's Node to the Target, the graph says the
+Target would stay as it is, and the estimate is a check of the graph: "If the drawn graph is
+right and complete, moving staff from 8.318 to 10.62 (its 25th to 75th percentile) leaves
+delivery days as it is, since causal-graph-2 draws no path from "staffing" to the Target; as a
+check of that graph, with nothing held fixed, delivery days changes by −0.41 (95% CI −0.57 to
+−0.25; n = 800 Units on 20 days, standard errors clustered by day), where it should stay near
+0." An estimate clearly away from 0 suggests the graph is missing a path.
 
 ## What it can't tell you
 

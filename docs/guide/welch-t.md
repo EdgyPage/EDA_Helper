@@ -34,8 +34,8 @@ every Unit has one row in each level, the rows are paired, and the paired t-test
   says which group and tells you to read Mann-Whitney's test beside it, and the interval of the
   difference in means becomes a bootstrap one.
 - **Not assumed: equal spreads.** Brown-Forsythe's test of the spreads is shown beside it, for
-  example "Brown-Forsythe's test finds the groups' spreads likely differ (p = 0.003), so Welch's
-  t-test, which allows for that, runs as it always does."
+  example "Brown-Forsythe's test detected a difference in the groups' spreads (p = 0.003), so
+  Welch's t-test, which allows for one, runs as it always does."
 
 Mann-Whitney's test asks nothing of the groups' size or skew, so a claim here is never greyed
 for a failed assumption: where Welch's fails, read Mann-Whitney's.

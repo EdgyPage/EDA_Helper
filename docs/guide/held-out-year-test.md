@@ -63,17 +63,19 @@ the Predictors alone.
 For each Predictor, and each two neighbouring Periods, the held-out year gives the change in its
 own units, the difference in the median of its weekly medians (for a category, of a level's
 weekly share): "On 2026, volume's weekly median sits 2.9 orders higher in weeks 13 to 30 than in
-weeks 1 to 12 (95% interval 2.8 to 3.0, block bootstrap of 30 weeks within each Period, blocks of
-2 weeks, 2,000 resamples, seed 2; p = 0.005, adjusted 0.005; n = 1,050 rows)". A Period under 10
+weeks 1 to 12 (95% interval 2.8 to 3.0, block bootstrap of 12 and 18 weeks (each Period
+resampled within itself), blocks of 2 weeks, 2,000 resamples, seed 2; p = 0.005, adjusted 0.005; n = 1,050 rows)". A Period under 10
 weeks gets no interval. Each change has its own p-value, from shuffling the two Periods' weeks in
 blocks, and those p-values are adjusted across every Predictor and pair by Benjamini-Hochberg
 (see that entry), since many are tested at once. These changes are measured on a year the
 Periods were not found on, so the search's choice of boundaries doesn't make them optimistic, as
 it does the in-sample ones. The whole test reads: "Found on 2024 and 2025, the 3 recurring
-Periods held on 2026, a year they were not found on: there, their boundaries take 75% off one
-Period's cost, and 0 of 199 shuffles of 2026's weeks in blocks of 9 weeks did as well (their
-median took 17% off; p = 0.005, seed 2), and 2026's own search put each boundary within 2 weeks
-of theirs."
+Periods held on 2026, a year they were not found on: there, the weeks' mean distance to the
+weeks of their own Period is 75% less than to all of 2026's weeks (distance: how differently
+their Predictors are distributed), and 0 of 199 shuffles of 2026's weeks in blocks of 9 weeks
+(how long neighbouring weeks stay alike in these rows, so the length can differ from one search
+or Segment to another) did as well (the shuffles' median: 17% less; p = 0.005, seed 2), and
+2026's own search put each boundary within 2 weeks of theirs."
 
 ## What it can't tell you
 

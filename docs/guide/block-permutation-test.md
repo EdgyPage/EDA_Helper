@@ -18,7 +18,7 @@ one Period. This is the step that makes "by default a dataset is one Period" hol
 ## When the Toolbox runs or proposes it
 
 The periods Workflow always runs it on the Periods found along the timeline, in its step that
-tests the Periods on held-out time. It reads the distances between weeks that the search used,
+tests the Periods. It reads the distances between weeks that the search used,
 which come from the Predictors alone: no Target. When the search found one Period, there is
 nothing to test. When no Predictor has at least 10 weeks of values, the length of the blocks
 can't be chosen, so the Periods can't be tested, and the data are taken as one Period.
@@ -58,16 +58,18 @@ can't be chosen, so the Periods can't be tested, and the data are taken as one P
 ## Its effect size, and how to read it
 
 The test answers one question: is there more Period structure than shuffled weeks show by
-chance? Its sentence reads: "The 5 Periods found take 80% off one Period's cost, how far apart
-the weeks within Periods are. Shuffled in blocks of 2 weeks and searched again, 0 of 199
-shuffles did as well (their median took 39% off; p = 0.005, seed 7), so the 5 Periods are
-kept."
+chance? Its sentence reads: "With the 5 Periods found, the weeks' mean distance to the weeks of
+their own Period is 80% less than to all the weeks (distance: how differently their Predictors
+are distributed). Shuffled in blocks of 2 weeks (how long neighbouring weeks stay alike in these
+rows, so the length can differ from one search or Segment to another) and searched again, 0 of
+199 shuffles did as well (the shuffles' median: 39% less; p = 0.005, seed 7), so the 5 Periods
+are kept." That 80% is the share of one Period's cost the 5 Periods take off.
 
 The size of each change between neighbouring Periods is measured separately, for each Predictor
 in its own units, as the difference in the median of its weekly medians (for a category, of a
 level's weekly share): "Volume's weekly median sits 1.9 orders higher in Period 2 than in Period
-1 (95% interval 1.8 to 2.2, block bootstrap of 26 weeks within each Period, blocks of 1 week,
-2,000 resamples, seed 4, n = 910 rows)". The interval rests on the 26 weeks, not the 910 rows.
+1 (95% interval 1.8 to 2.2, block bootstrap of 12 and 14 weeks (each Period resampled within
+itself), blocks of 1 week, 2,000 resamples, seed 4, n = 910 rows)". The interval rests on the 26 weeks, not the 910 rows.
 A Period under 10 weeks gets no interval, since no block length can be chosen from it. These
 changes are found and measured on the same weeks, so the Report marks each one in-sample and
 optimistic: likely further from zero, and its interval narrower, than on new data.

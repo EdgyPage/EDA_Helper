@@ -35,7 +35,7 @@ other methods to read.
 ## Going further
 
 On tables of mixed numbers and categories, tree ensembles such as gradient boosting have done
-as well as neural networks or better in a published benchmark of medium-sized tables (about
+as well as neural networks or better in a published comparison across medium-sized tables (about
 10,000 rows), with less tuning; the suite leaves neural networks out rather than add software
 the work computer doesn't have.
 

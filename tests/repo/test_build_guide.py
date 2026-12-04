@@ -387,11 +387,11 @@ def test_a_planted_entry_naming_no_row_or_function_is_found(
         "row and no Toolbox file defines."]
 
 
-IDEAS = ("the-split", "leads", "periods", "adjustment-sets", "why-no-significant",
+IDEAS = ("the-split", "periods", "adjustment-sets", "why-no-significant",
          "why-no-stepwise", "why-no-mean-for-skewed-data", "if-the-drawn-graph-is-right")
 
 
-def test_the_eight_ideas_have_their_entries(entries: list[build_guide.Entry]) -> None:
+def test_the_seven_ideas_have_their_entries(entries: list[build_guide.Entry]) -> None:
     ideas = [entry.name for entry in entries if entry.kind == "Idea"]
 
     assert sorted(ideas) == sorted(IDEAS)

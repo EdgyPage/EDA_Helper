@@ -20,7 +20,8 @@ A model judged on the rows it was fitted on, or chosen on, looks better than it 
 rows out is the plainest way to keep a score honest, and it also covers the choices made by eye
 while exploring, as long as those choices never looked at the held-out rows. How the rows are held out decides what the score means, so the Split is never
 cut at plain random: neighbouring days are alike, so a model scored on random days scores well
-on days much like the ones it was fitted on, and much worse on next year's.
+on days much like the ones it was fitted on, and worse on next year's (by about 30% in the
+research below).
 
 ## When the Toolbox runs or proposes it
 
@@ -62,9 +63,10 @@ You may also name your own partition of one column's values.
 
 None of its own. The Report gives a coverage table (rows and Units in each part, per stratum),
 the match checks, each row's stratum weight, and one plain sentence on what the Confirmation
-score means. In the research behind the Split, on a synthetic seasonal business, random splits
-scored about 30% better on their held-out part than on the next year; whole weeks held out
-within each month about 12% better; the latest 20% of time within 5%.
+score means. In the research behind the Split, on one synthetic seasonal business, random
+splits scored about 30% better on their held-out part than on the next year; whole weeks held
+out within each month about 12% better; the latest 20% of time within 5%. That is one made-up
+business, not many, so read the sizes as a rough guide to the order of the gaps, not as rates.
 
 ## What it can't tell you
 

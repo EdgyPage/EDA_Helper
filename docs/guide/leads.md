@@ -1,8 +1,8 @@
 # Leads: where every model does worse
 
 Level: Black Belt
-Kind: Idea
-Runs as: an Idea
+Kind: Method
+Runs as: `leads.leads_of`
 Source checked: yes
 
 ## What it is
@@ -17,7 +17,7 @@ and the gap shrinks.
 
 Every Lead is worded the same way: "Lead for qualitative research, not a finding: at the
 harbour site, every model misses by more (90th-percentile error 3.4 days here, against 1.9
-overall). No column we have explains the gap, it persisted into later data, and the data checks
+overall). No column checked explains the gap, it persisted into later data, and the data checks
 are clean. Something here may not be measured."
 
 ## When the Toolbox runs or proposes it
@@ -41,12 +41,14 @@ rows) is above that 10% with a p-value under 0.05 once adjusted across the ranke
 from its 0 or 1. The p-value's standard error treats each Unit's rows as moving together.
 Then three checks, the ones its sentence names:
 
-- **no column we have explains it**: boosted trees try to predict the misses of the model
+- **no column checked explains it**: boosted trees try to predict the misses of the model
   chosen best overall from the Predictors, each fifth of the Segment's Units predicted by trees
   fitted on the other fifths. The gap is the Segment's 90th-percentile miss, once its own
   median miss is taken off, less the overall one (a shift of the whole Segment is what being in
   it says, not what a column says); if the trees close at least half of it, a
-  column we have may explain it, and a better model might close it;
+  column checked may explain it, and a better model might close it. The share closed can
+  fall below 0, where the trees' predictions miss by more than the Segment's median miss
+  alone: that is read as none of the gap closed;
 - **it persisted**: the gap shows again, in every model and by the same rule, in later data
   than the data it was found on;
 - **the data checks are clean**: no Predictor's missing values, and no rows that repeat an
