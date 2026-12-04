@@ -35,3 +35,7 @@ scoring run a script on synthetic Raw data); the standards' instruction rules.
   with its name; the template, filled with an example, runs.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The template and refusals are
   what a user sees: the beginner reader reads them.
+
+## Comments
+
+- **From the build's lead:** the text hash (Run file 05, fingerprint 07, Cleaning script hash here) is still three SHA-256 lines with no row. By R5, if this ticket is the one that meets it a second time, add one function and its row in a follow-up note for the lead (this ticket can't edit `docs/agents/standards.md`).

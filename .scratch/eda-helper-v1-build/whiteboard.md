@@ -212,5 +212,11 @@ by the user unless it says so.
   `graph_data.py` ("effect of", "cause", "averaged"). A wording sweep by the build's lead rewords
   them; 17 of 49 guide entries also use banned words, which the Report's check leaves out of the
   Methods appendix (ticket 38).
+- **The Study** (build 32, `12adef7`): only a Clean dataset traces back to its run (it keeps a
+  copy of its Run file); Derived sets and Causal graphs show "traced to no run" unless their
+  writers keep that copy too (noted on 42). `open_study` also refreshes the Study's Dashboard
+  from the Toolbox's when they differ, beyond the ticket: keep it? The build's lead added four
+  recurring-task rows to `docs/agents/standards.md` (04's histogram and column index, 32's step
+  fingerprints).
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

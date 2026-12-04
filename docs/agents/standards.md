@@ -47,6 +47,8 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | Opening a cached column | `cache.cached_column` (04) |
 | Exact quantiles | `cache.exact_quantiles` (04) |
 | A seeded, stated sample | `cache.stated_sample` (04) |
+| A fixed-edge histogram | `cache.histogram_of` (04) |
+| Reading a column folder's index or a column's entry | `cache.read_column_index`, `cache.read_column_entry` (04) |
 | A bootstrap interval | `intervals.bootstrap_interval` (11) |
 | A block-bootstrap interval | `intervals.block_bootstrap_interval` (11) |
 | An interval that resamples whole Units | `intervals.unit_resampled_interval` (11) |
@@ -55,6 +57,7 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | Finding banned wording | `wording.banned_phrases_in` (21) |
 | A run's Run plan, the first step of explore, effects and periods | `run_plan.run_plan_result` (31) |
 | The next version name in a Study | `study.next_version_name` (32) |
+| A run's step fingerprints | `study.step_fingerprints_of` (32) |
 | A Segment's error measures | `segments.error_measures_of` (28) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.

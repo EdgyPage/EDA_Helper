@@ -55,3 +55,7 @@ hash, 07's fingerprint): by R5, add its row to the standards' table here or in 3
 2026-12-03, from build 09 (`ae2a1bf`): add the test that every step's `reads` entry in
 `workflows.py` is a real Run file section (`run_file.SECTIONS`). Every ◆ step stops the run until
 all its Proposals have a Decision; the Report is `Workflow.report`, run after the last step.
+
+## Comments
+
+- **From build 32 (the Study, `12adef7`):** `Run` has no constructor, so `study.py` sets the run's folder on it from outside; keep that, or add a constructor and take `study.py` into this ticket's Files for that one line. The runner must call `study.step_fingerprints_of` (now a recurring-task row) for each step's fingerprint, as `open_run` does. After a run writes a Clean dataset, Derived set or Causal graph, call `study.write_overview(study_folder)`.
