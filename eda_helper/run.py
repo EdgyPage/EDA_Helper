@@ -20,9 +20,13 @@ writes what it returns; no step writes anything itself (v1-16 Q102).
   yet; writes each Artifact into the Data packet, `packet/` (`artifacts.write_artifact`);
   records the piece's run time and the memory Python allocated at its peak, and each opening
   of the Confirmation part, warning past one (v1-13 Q48, v1-30 Q123); and prints its progress.
-- **Writes the step's Proposals** into the Run file once every piece is done, first marking
-  stale each Decision whose Proposal now proposes something else, then saves the step's
-  Checkpoint.
+- **Writes the Study items the step made** once every piece is done (v1-16 Q102: a step
+  writes nothing): a column cache (`cache.write_column_cache`), kept when one is already
+  written under its name, which says what it is made from; a Clean dataset
+  (`clean_dataset.write_clean_dataset`) or a Derived set (`write_derived_set`), each with the
+  run's Lineage so far. Then it **writes the step's Proposals** into the Run file, first
+  marking stale each Decision whose Proposal now proposes something else, and saves the
+  step's Checkpoint.
 - **Stops at a Decision step** until each of its Proposals has a Decision that isn't stale, and
   at a rejected Run plan (v1-31 Q131): no later step runs before. A Decision is held to its
   Proposal's checks (a Refuse is never accepted, a Warn needs a reason), and the Run plan's
@@ -32,7 +36,7 @@ writes what it returns; no step writes anything itself (v1-16 Q102).
   the Artifacts of each step's run time and of each opening of the Confirmation part, which
   the Report is given under `RUN_RECORD`, with the Run plan's warnings for the Test ledger.
   Every time, it writes the run's Lineage, `lineage.json` in the run's folder, and the
-  Study's overview.
+  Study's overview, which lists what each run wrote and read.
 
 **Columns.** `StepInputs.columns` holds the columns earlier steps of this `go` made; a step
 opens a Clean dataset or Derived set it reads from the Study's folder itself. A step adds or
@@ -40,7 +44,8 @@ changes a column by putting it in the `columns` it was given, with its change re
 columns live in memory only, so a step done before that made some runs again when a later
 step runs.
 
-Decided in v1 tickets 13, 14, 16, 19, 30 and 31; written by build ticket 37.
+Decided in v1 tickets 13, 14, 16, 19, 23, 30 and 31; written by build ticket 37, and its
+Study items by build ticket 40.
 """
 
 from __future__ import annotations
@@ -59,6 +64,7 @@ import pandas as pd
 # study.py imports Run from this file, so this file reads study's functions at call time.
 from . import run_plan, study
 from .artifacts import write_artifact
+from .cache import write_column_cache
 from .checkpoints import (
     piece_results,
     saved_result,
@@ -66,6 +72,7 @@ from .checkpoints import (
     write_checkpoint,
     write_piece_checkpoint,
 )
+from .clean_dataset import write_clean_dataset, write_derived_set
 from .lineage import (
     add_lineage_entry,
     check_change_records,
@@ -74,7 +81,8 @@ from .lineage import (
     write_lineage,
 )
 from .records import ArtifactData, ChangeRecord, Decision, LineageEntry, Proposal, StepInputs
-from .records import CleaningScriptRecord, StepResult
+from .records import CleaningScriptRecord, CleanDatasetToWrite, ColumnCacheToWrite
+from .records import DerivedSetToWrite, StepResult
 from .refusals import Refused, refuse
 from .run_file import (
     DECISION_KEYS,
@@ -237,8 +245,8 @@ def _go(run_folder: Path) -> None:
             if saved is not None:
                 print("  It runs again, to make the columns it made before: a run keeps "
                       "those in memory only.")
-            results[name] = _run_step(run_folder, step, fingerprints[name], content,
-                                      columns, results)
+            results[name] = _run_step(run_folder, workflow, step, fingerprints[name],
+                                      content, columns, results)
             content = read_run_file(run_path)
             fingerprints = study.step_fingerprints_of(run_folder.parent, content)
         if step.decision and _is_waiting_at(label, results[name], content):
@@ -254,11 +262,13 @@ def _go(run_folder: Path) -> None:
     study.write_overview(run_folder.parent)
 
 
-def _run_step(run_folder: Path, step: Step, fingerprint: str, content: dict[str, object],
-              columns: dict[str, pd.Series], earlier: dict[str, StepResult]) -> StepResult:
-    """Run `step` piece by piece, each piece it saved before under its `fingerprint` now
-    kept, then write its Proposals into the Run file and save its Checkpoint; return its
-    whole result. `columns` gains the columns it makes."""
+def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str,
+              content: dict[str, object], columns: dict[str, pd.Series],
+              earlier: dict[str, StepResult]) -> StepResult:
+    """Run `step` of `workflow` piece by piece, each piece it saved before under its
+    `fingerprint` now kept, then write the Study items it made, write its Proposals into the
+    Run file and save its Checkpoint; return its whole result. `columns` gains the columns it
+    makes."""
     name = step.function.__name__
     saved_pieces = piece_results(run_folder, name, fingerprint)
     results = []
@@ -279,6 +289,7 @@ def _run_step(run_folder: Path, step: Step, fingerprint: str, content: dict[str,
     for result in results:
         for field in dataclasses.fields(StepResult):
             getattr(merged, field.name).extend(getattr(result, field.name))
+    _write_study_items(run_folder, workflow, {**earlier, name: merged}, content, columns)
     _write_proposals(run_folder / study.RUN_FILE, name, merged.proposals)
     write_checkpoint(run_folder, name, fingerprint, merged)
     return merged
@@ -566,11 +577,19 @@ def _accepted_in_bulk_text(accepted: list[Proposal], left: list[Proposal]) -> st
 
 def _write_run_lineage(run_folder: Path, workflow: Workflow, results: dict[str, StepResult],
                        content: dict[str, object]) -> None:
-    """Write the run's Lineage so far, `lineage.json` in the run's folder, from each step's
-    result in order: an entry for each column made, once its Decision accepted it; a "left
+    """Write the run's Lineage so far, `lineage.json` in the run's folder, as
+    `_run_lineage_of` gives it."""
+    lineage, cleaning_scripts = _run_lineage_of(workflow, results, content)
+    write_lineage(run_folder, lineage, cleaning_scripts)
+
+
+def _run_lineage_of(workflow: Workflow, results: dict[str, StepResult],
+                    content: dict[str, object]
+                    ) -> tuple[list[LineageEntry], list[CleaningScriptRecord]]:
+    """The run's Lineage so far, from each step's result in order, and each Cleaning
+    script's record: an entry for each column made, once its Decision accepted it; a "left
     as it was" entry for each column a rejected Proposal would have changed (but the Run
-    plan's, which changes no column); the step's own entries; and each Cleaning script's
-    record."""
+    plan's, which changes no column); and the step's own entries."""
     lineage: list[LineageEntry] = []
     cleaning_scripts: list[CleaningScriptRecord] = []
     for step in workflow.steps:
@@ -592,7 +611,65 @@ def _write_run_lineage(run_folder: Path, workflow: Workflow, results: dict[str, 
         for entry in result.lineage_entries:
             add_lineage_entry(lineage, entry)
         cleaning_scripts += result.cleaning_scripts
-    write_lineage(run_folder, lineage, cleaning_scripts)
+    return lineage, cleaning_scripts
+
+
+# --- The Study items a step made --------------------------------------------------------------
+
+
+def _write_study_items(run_folder: Path, workflow: Workflow, results: dict[str, StepResult],
+                       content: dict[str, object], columns: dict[str, pd.Series]) -> None:
+    """Write each Study item the last step in `results` made, in order, into the Study: a
+    column cache, a Clean dataset (with the run's Lineage so far and a copy of its Run file)
+    or a Derived set (with the run's Lineage so far). The columns a Clean dataset or Derived
+    set names as made by the step are taken from `columns`. Each is printed."""
+    study_folder = run_folder.parent
+    items = list(results.values())[-1].study_items
+    for item in items:
+        folder = study_folder / item.name
+        if isinstance(item, ColumnCacheToWrite):
+            _write_column_cache_item(folder, item)
+            continue
+        lineage, cleaning_scripts = _run_lineage_of(workflow, results, content)
+        # The shape lineage.write_lineage gives lineage.json, which lineage.read_lineage reads.
+        lineage_json = {
+            "entries": [dataclasses.asdict(entry) for entry in lineage],
+            "cleaning_scripts": [dataclasses.asdict(record) for record in cleaning_scripts]}
+        if isinstance(item, CleanDatasetToWrite):
+            write_clean_dataset(
+                folder, cache_folder=study_folder / item.cache_name,
+                cached_columns=item.cached_columns,
+                new_columns=_columns_named(item.new_columns, columns, item.name),
+                part=item.part, lineage=lineage_json, profile=item.profile,
+                run_file=run_folder / study.RUN_FILE)
+            print(f"  Wrote the Clean dataset {item.name}: {folder}")
+        elif isinstance(item, DerivedSetToWrite):
+            write_derived_set(folder, study_folder / item.clean_dataset,
+                              _columns_named(item.columns, columns, item.name), lineage_json)
+            print(f"  Wrote the Derived set {item.name}: {folder}")
+
+
+def _write_column_cache_item(folder: Path, item: ColumnCacheToWrite) -> None:
+    """Write the column cache `item` into `folder`, unless one is written there already: its
+    name says what it is made from, so it is the same. Print which."""
+    if (folder / "columns.json").is_file():
+        print(f"  Every column was read as its decided type before, into {folder.name}; "
+              "reused it.")
+        return
+    write_column_cache(item.chunks, item.column_types, folder)
+    print(f"  Read every column as its decided type, into {folder.name} in the Study.")
+
+
+def _columns_named(names: list[str], columns: dict[str, pd.Series],
+                   item_name: str) -> dict[str, pd.Series]:
+    """The columns `names` lists, from the columns this run's steps made; a step that names
+    one it didn't make is a fault in the step."""
+    absent = [name for name in names if name not in columns]
+    if absent:
+        raise ValueError(f"{item_name} names columns no step of this run made: "
+                         f"{', '.join(absent)}. A step puts each column it makes in its "
+                         "StepInputs.columns.")
+    return {name: columns[name] for name in names}
 
 
 def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, object],

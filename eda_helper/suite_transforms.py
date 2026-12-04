@@ -34,10 +34,9 @@ import numpy as np
 import pandas as pd
 from scipy import optimize, special, stats
 
-# The column cache's reader of a number column's text, so stripping $ , % reads numbers
-# exactly as the cast does: a private name, until cache.py makes it public (build ticket 20's
-# Comments hand that to ticket 40, which may change cache.py).
-from .cache import DATE_TYPES, MEASURE_TYPES, SLICE_ROWS, _measure_values, stated_sample
+# The column cache's reader of a number column's text, `measure_values`, so stripping $ , %
+# reads numbers exactly as the cast does.
+from .cache import DATE_TYPES, MEASURE_TYPES, SLICE_ROWS, measure_values, stated_sample
 from .records import ChangeRecord, Proposal
 from .run_file import OPERATIONS, TWO_COLUMN_OPERATIONS
 from .refusals import Refused, refuse
@@ -367,7 +366,7 @@ def strip_currency(columns: dict[str, pd.Series], proposal: Proposal,
     casts; this reads by the cache's own reader, so the two never part."""
     raw = proposal.columns[0]
     text = columns[raw].astype(object)
-    made = _measure_values(text, {"type": "numeric", "strip": list(change["strip"])})
+    made = measure_values(text, {"type": "numeric", "strip": list(change["strip"])})
     reason = (f"{raw} as numbers, once {' '.join(change['strip'])} are removed from its "
               "values, which every value fits.")
     return _new_column(columns, f"{raw}_number", made, proposal, artifact_id, reason)

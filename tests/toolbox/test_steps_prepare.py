@@ -1,0 +1,653 @@
+"""prepare's steps, `eda_helper/steps_prepare.py` (build ticket 40), run through the runner
+(ticket 37) as a person runs them: `go`, then `accept_all` or `decide`, then `go` again, until
+the Clean dataset is exported.
+
+Most tests read one prepare run of the example Study (`eh.example_study`), made once for the
+file; a test that changes a Decision works on a copy of it. The rest make small synthetic Raw
+data of their own. prepare's Report is ticket 44's, so each run here writes a stub Report in
+its place.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import csv
+import dataclasses
+import io
+import json
+import shutil
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import eda_helper as eh
+from eda_helper import read, run_file, run_plan, steps_prepare, workflows, wording
+from eda_helper.cache import read_cache_statistics
+from eda_helper.clean_dataset import open_clean_dataset
+from eda_helper.lineage import lineage_of, raw_columns_of, read_lineage
+from eda_helper.records import (
+    ChangeRecord,
+    DerivedSetToWrite,
+    Proposal,
+    StepInputs,
+    StepResult,
+)
+from eda_helper.refusals import Refused
+from eda_helper.run import Run
+from eda_helper.workflows import Step, Workflow
+
+STUB_REPORT = "<!DOCTYPE html><title>prepare's stub Report</title>"
+# The example's Raw data columns, as orders.zip holds them.
+ORDERS_COLUMNS = ["order_id", "order_date", "billing_date", "site", "channel", "priority",
+                  "supplier", "items", "distance_km", "travel_minutes", "fuel_cost",
+                  "order_value", "late", "currency"]
+BILLING_DATE_DECISION = {"type": "date", "format": "%d/%m/%Y"}
+BILLING_DATE_REASON = "Billing is on the first of each month, so the day comes first."
+FUEL_PER_KM = {"name": "fuel_cost_per_km", "operation": "ratio",
+               "columns": ["fuel_cost", "distance_km"], "notes": ""}
+# Each Decision step's stop line, in order.
+STOPS = ["Step 3 of 7: Propose each column's type: the run waits here",
+         "Step 4 of 7: Propose which values mean missing",
+         "Step 5 of 7: Propose transforms",
+         "Step 6 of 7: Propose the Split"]
+
+
+def stub_report(inputs: StepInputs) -> str:
+    """prepare's Report until ticket 44 writes it: fixed text."""
+    return STUB_REPORT
+
+
+@contextlib.contextmanager
+def stub_report_in_place() -> Iterator[None]:
+    """prepare's Workflow with the stub Report, for as long as the block runs."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(workflows.WORKFLOWS, "prepare",
+                      dataclasses.replace(workflows.PREPARE, report=stub_report))
+        yield
+
+
+def printed_by(call: Callable[[], None]) -> str:
+    """What `call` prints."""
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        call()
+    return printed.getvalue()
+
+
+def edit_run_file(run_folder: Path, change: Callable[[dict[str, object]], None]) -> None:
+    """Change the run's Run file by hand, as a text editor would."""
+    content = run_file.read_run_file(run_folder / "run.json")
+    change(content)
+    run_file.write_run_file(content, run_folder / "run.json")
+
+
+def read_content(run_folder: Path) -> dict[str, object]:
+    """The run's Run file."""
+    return run_file.read_run_file(run_folder / "run.json")
+
+
+def proposal_ids(run_folder: Path, step: str | None = None) -> list[str]:
+    """The ids of the run's Proposals, in order, of `step` alone where it is named."""
+    return [proposal["id"] for proposal in read_content(run_folder)["proposals"]
+            if step is None or proposal["step"] == step]
+
+
+def go_to_the_end(run: Run, decide: Callable[[Run], None] | None = None) -> list[str]:
+    """Call `go`, and after each stop `accept_all` (and `decide`, where given), until the run
+    is done; return what each `go` printed."""
+    printed = []
+    for _ in range(8):
+        printed.append(printed_by(run.go))
+        if "The run is done" in printed[-1]:
+            return printed
+        printed_by(run.accept_all)
+        if decide is not None:
+            printed_by(lambda: decide(run))
+    raise AssertionError("The run never finished:\n" + "\n".join(printed))
+
+
+def decide_billing_date(run: Run) -> None:
+    """The example's one Proposal that warns: billing_date reads both day first and month
+    first, so the person chooses."""
+    if "type:billing_date" not in read_content(run._folder)["decisions"]:
+        run.decide("type:billing_date", BILLING_DATE_DECISION, reason=BILLING_DATE_REASON)
+
+
+@dataclasses.dataclass
+class Finished:
+    """The example Study's prepare run, run to its end: its Study's and run's folders, what
+    each `go` printed, and the columns each call of the Split was given."""
+
+    study_folder: Path
+    run_folder: Path
+    printed: list[str]
+    split_reads: list[list[str]]
+
+
+@pytest.fixture(scope="module")
+def finished(tmp_path_factory: pytest.TempPathFactory) -> Finished:
+    folder = tmp_path_factory.mktemp("example") / "study"
+    study = eh.example_study(folder)
+    run = study.new_run("prepare", "first-look")
+    run_folder = folder / "run-prepare-first-look-1"
+
+    def name_the_data(content: dict[str, object]) -> None:
+        content["inputs"]["raw_data_sources"] = ["orders.zip"]
+        content["split"]["date_column"] = "order_date"
+        content["combinations"] = [FUEL_PER_KM]
+        # prepare reads no Objective: a Target named here is never read before the Split.
+        content["objective"]["targets"] = [{"target": "order_value", "predictors": ["items"],
+                                            "notes": ""}]
+
+    edit_run_file(run_folder, name_the_data)
+    split_reads = []
+    real_split_of = steps_prepare.split_of
+
+    def recorded_split_of(columns: dict[str, pd.Series], *args: object,
+                          **kwargs: object) -> object:
+        split_reads.append(sorted(columns))
+        return real_split_of(columns, *args, **kwargs)
+
+    with stub_report_in_place(), pytest.MonkeyPatch.context() as patch:
+        patch.setattr(steps_prepare, "split_of", recorded_split_of)
+        printed = go_to_the_end(run, decide_billing_date)
+    return Finished(study_folder=folder, run_folder=run_folder, printed=printed,
+                    split_reads=split_reads)
+
+
+def copied(finished: Finished, tmp_path: Path) -> tuple[Run, Path]:
+    """A copy of the finished example Study, and its prepare run, opened again."""
+    folder = tmp_path / "study"
+    shutil.copytree(finished.study_folder, folder)
+    run = None
+
+    def open_it() -> None:
+        nonlocal run
+        run = eh.open_study(folder).open_run("first-look")
+
+    printed_by(open_it)
+    return run, folder / finished.run_folder.name
+
+
+def clean_folder_of(study_folder: Path) -> Path:
+    """The Study's one Clean dataset."""
+    (clean_folder,) = sorted(study_folder.glob("clean-*"))
+    return clean_folder
+
+
+# --- go stops at each Decision, in order, then exports ----------------------------------------
+
+
+def test_go_stops_at_each_decision_in_order_then_exports(finished: Finished) -> None:
+    assert len(finished.printed) == 5
+    for printed, stop in zip(finished.printed, STOPS, strict=False):
+        assert stop in printed
+        assert "The run is done" not in printed
+    last = finished.printed[-1]
+    assert "Wrote the Clean dataset clean-orders-1" in last
+    assert "The run is done" in last
+    assert (finished.run_folder / "report.html").read_text(encoding="utf-8") == STUB_REPORT
+
+
+def test_the_first_stop_asks_about_every_column_s_type_and_its_missing_marker(
+        finished: Finished) -> None:
+    ids = proposal_ids(finished.run_folder, "type_proposals")
+    assert [f"type:{column}" for column in ORDERS_COLUMNS] == [
+        proposal_id for proposal_id in ids if proposal_id.startswith("type:")]
+    assert "missing:late" in ids
+    assert "billing_date" in finished.printed[0]
+    decision = read_content(finished.run_folder)["decisions"]["type:billing_date"]
+    assert decision["reason"] == BILLING_DATE_REASON
+
+
+def test_the_column_step_proposes_drops_was_missing_columns_and_roles(
+        finished: Finished) -> None:
+    ids = set(proposal_ids(finished.run_folder, "column_proposals"))
+    assert {"drop:currency", "unit_key:order_id", "grouping:supplier",
+            "top_levels:supplier"} <= ids
+    # At least 1% of distance_km's and late's rows are missing once read; few of the others.
+    assert {proposal_id for proposal_id in ids if proposal_id.startswith("was_missing:")} == {
+        "was_missing:distance_km", "was_missing:late"}
+
+
+def test_the_transform_step_proposes_power_transforms_date_predictors_and_combinations(
+        finished: Finished) -> None:
+    ids = set(proposal_ids(finished.run_folder, "transform_proposals"))
+    assert {"transform:order_value", "day_of_week:order_date",
+            "days_since_first_date:order_date", "day_of_week:billing_date",
+            "combination:fuel_cost_per_km"} <= ids
+    # An identifier is never offered a transform.
+    assert not any(proposal_id.endswith(":order_id") for proposal_id in ids)
+
+
+# --- The Clean dataset -----------------------------------------------------------------------
+
+
+def test_the_clean_dataset_holds_the_kept_columns_the_new_ones_and_the_split(
+        finished: Finished) -> None:
+    clean_folder = clean_folder_of(finished.study_folder)
+    assert clean_folder.name == "clean-orders-1"
+    columns = open_clean_dataset(clean_folder)
+    assert "currency" not in columns, "a constant column, dropped"
+    assert {"order_value_log", "order_date_day_of_week", "order_date_days_since_first",
+            "fuel_cost_per_km", "distance_km_was_missing", "late_was_missing",
+            "split_left_out", "split_stratum_weight", "part"} <= set(columns)
+    assert len(columns["part"]) == 50_183
+    assert set(columns["part"].astype(str)) == {"training", "validation", "confirmation"}
+    assert str(columns["order_value"].dtype) == "float64"
+    assert columns["order_value"].max() > 1000, "$1,234.56 read as 1234.56"
+    np.testing.assert_allclose(columns["order_value_log"], np.log(columns["order_value"]))
+    assert str(columns["billing_date"].dtype).startswith("datetime64")
+    assert set(columns["billing_date"].dt.day.dropna()) == {1}, "read day first"
+    for name in ("run.json", "lineage.json", "profile.json"):
+        assert (clean_folder / name).is_file()
+
+
+def test_the_split_s_left_out_rows_and_weights_are_kept_beside_its_part(
+        finished: Finished) -> None:
+    columns = open_clean_dataset(clean_folder_of(finished.study_folder))
+    left_out = columns["split_left_out"].astype(bool).to_numpy()
+    weights = columns["split_stratum_weight"].to_numpy()
+    assert 0 < left_out.sum() < len(left_out)
+    # Buffer rows lie in the Training part and weigh nothing; every row kept weighs something.
+    assert set(columns["part"][left_out].astype(str)) == {"training"}
+    assert np.all(weights[left_out] == 0)
+    assert np.all(weights[~left_out] > 0)
+
+
+def test_every_column_s_lineage_runs_back_to_raw_data_columns(finished: Finished) -> None:
+    clean_folder = clean_folder_of(finished.study_folder)
+    lineage, cleaning_scripts = read_lineage(clean_folder)
+    assert cleaning_scripts == []
+    for column in open_clean_dataset(clean_folder):
+        assert lineage_of(lineage, column), column
+        assert set(raw_columns_of(lineage, column)) <= set(ORDERS_COLUMNS), column
+    assert raw_columns_of(lineage, "fuel_cost_per_km") == ["distance_km", "fuel_cost"]
+    casts = [entry for entry in lineage_of(lineage, "billing_date")
+             if entry.decision_id == "type:billing_date"]
+    assert len(casts) == 1
+    assert not casts[0].accepted_in_bulk
+    assert "%d/%m/%Y" in casts[0].reason
+
+
+def test_an_accepted_missing_marker_is_read_as_missing_not_as_a_failure(
+        finished: Finished) -> None:
+    (typed_folder,) = finished.study_folder.glob("typed-columns-orders-*")
+    statistics = read_cache_statistics(typed_folder)
+    assert statistics.failed["late"] == 0
+    assert statistics.missing["late"] > 800, "N/A, NULL and empty"
+    assert statistics.failed["distance_km"] > 0, "values that don't read are counted"
+
+
+def test_the_run_plan_of_a_later_run_reads_what_prepare_exported(finished: Finished) -> None:
+    content = run_file.starting_run_file("explore")
+    content["objective"]["targets"] = [
+        {"target": "order_value", "predictors": ["items"], "notes": ""}]
+    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+    content["columns"]["grouping_columns"] = ["order_id"]
+    inputs = StepInputs(run_file={section: content[section]
+                                  for section in ("objective", "inputs", "columns")},
+                        study_folder=finished.study_folder)
+    (proposal,) = run_plan.run_plan_result(inputs, "explore").proposals
+    assert any("Unit key" in sentence for sentence in proposal.refuse)
+
+
+# --- The Types form ---------------------------------------------------------------------------
+
+
+def test_the_types_form_holds_one_row_per_column_and_no_data_rows_beyond_its_examples(
+        finished: Finished) -> None:
+    form_text = (finished.run_folder / "packet" / "table" / "types-form.csv").read_text(
+        encoding="utf-8")
+    form = list(csv.DictReader(io.StringIO(form_text)))
+    assert list(form[0]) == ["column", "proposed_type", "share_parsed", "missing_markers",
+                             "distinct", "examples"]
+    assert [row["column"] for row in form] == ORDERS_COLUMNS
+    profile = json.loads((finished.run_folder / "packet" / "profile" / "columns.json")
+                         .read_text(encoding="utf-8"))
+    examples = {entry["column"]: entry["examples"] for entry in profile["profiles"]}
+    for row in form:
+        shown = row["examples"].split("; ")
+        assert len(shown) <= 5
+        assert set(shown) <= set(examples[row["column"]])
+    late = next(row for row in form if row["column"] == "late")
+    assert late["missing_markers"] == "N/A"
+    assert late["proposed_type"] == "boolean"
+
+
+# --- Nothing reads a Target before the Split; re-running redoes only what changed -------------
+
+
+def test_the_split_reads_only_the_columns_it_names_never_a_target(finished: Finished) -> None:
+    assert finished.split_reads
+    for split_read in finished.split_reads:
+        # The date, the Unit key and the strata (the accepted Grouping column) alone.
+        assert split_read == ["order_date", "order_id", "supplier"]
+    assert all("objective" not in step.reads for step in workflows.PREPARE.steps)
+
+
+def test_changing_one_decision_redoes_only_the_steps_after_it(finished: Finished,
+                                                             tmp_path: Path) -> None:
+    run, run_folder = copied(finished, tmp_path)
+    printed_by(lambda: run.decide("type:items", "numeric"))
+    with stub_report_in_place():
+        printed = printed_by(run.go)
+    lines = printed.splitlines()
+    for number in (1, 2, 3):
+        line = next(line for line in lines if line.startswith(f"Step {number} of 7: "))
+        assert line.endswith("done before, kept from its Checkpoint."), line
+    step_four = next(line for line in lines if line.startswith("Step 4 of 7: "))
+    assert not step_four.endswith("kept from its Checkpoint.")
+    assert "Read every column as its decided type" in printed
+    assert read_content(run_folder)["decisions"]["type:items"]["new_value"] == "numeric"
+
+
+def test_a_run_with_nothing_changed_redoes_nothing_and_writes_no_new_version(
+        finished: Finished, tmp_path: Path) -> None:
+    run, _ = copied(finished, tmp_path)
+    with stub_report_in_place():
+        printed = printed_by(run.go)
+    assert printed.count("kept from its Checkpoint.") == 7
+    assert [path.name for path in (tmp_path / "study").glob("clean-*")] == ["clean-orders-1"]
+
+
+# --- Decisions that change a Proposal, and refusals ------------------------------------------
+
+
+def test_a_date_whose_format_is_not_chosen_is_refused_with_the_call_that_chooses_it(
+        tmp_path: Path) -> None:
+    raw = pd.DataFrame({"billed": [f"{day:02d}/03/2024" for day in range(1, 13)] * 7,
+                        "amount": [str(value) for value in range(84)]}, dtype=object)
+    run = new_prepare_run(tmp_path, {"bills.csv": raw})
+    assert "type:billed" in printed_by(run.go)
+    printed_by(lambda: run.decide("type:billed", "accept", reason="Day first, I think."))
+    printed_by(run.accept_all)
+    with pytest.raises(Refused, match="reads both day first and month first") as refused:
+        printed_by(run.go)
+    assert 'run.decide("type:billed", {"type": "date", "format": "%d/%m/%Y"}' in str(
+        refused.value)
+
+
+def test_a_rejected_type_leaves_the_column_as_written_text(tmp_path: Path) -> None:
+    run = new_prepare_run(tmp_path, {"orders.csv": small_orders()})
+    printed_by(run.go)
+    printed_by(lambda: run.decide("type:staff", "reject", reason="Kept as written."))
+    with stub_report_in_place():
+        go_to_the_end(run)
+    clean_folder = clean_folder_of(tmp_path / "study")
+    columns = open_clean_dataset(clean_folder)
+    assert isinstance(columns["staff"].dtype, pd.CategoricalDtype)
+    lineage, _ = read_lineage(clean_folder)
+    (entry,) = lineage_of(lineage, "staff")
+    assert entry.left_as_it_was
+    assert entry.reason == "Kept as written."
+
+
+def test_a_power_transform_s_lambda_can_be_changed(tmp_path: Path) -> None:
+    run = new_prepare_run(tmp_path, {"orders.csv": small_orders()})
+
+    def square_root_of_revenue(run: Run) -> None:
+        decided = read_content(run._folder)["decisions"]
+        if "transform:revenue" in proposal_ids(run._folder) and \
+                decided["transform:revenue"]["answer"] != "change":
+            run.decide("transform:revenue", 0.5)
+
+    with stub_report_in_place():
+        go_to_the_end(run, square_root_of_revenue)
+    columns = open_clean_dataset(clean_folder_of(tmp_path / "study"))
+    assert "revenue_sqrt" in columns
+    assert "revenue_log" not in columns
+
+
+def test_a_rejected_split_is_refused_at_the_export(tmp_path: Path) -> None:
+    run = new_prepare_run(tmp_path, {"orders.csv": small_orders()})
+
+    def reject_the_split(run: Run) -> None:
+        if "split" in proposal_ids(run._folder):
+            run.decide("split", "reject", reason="Not this one.")
+
+    with pytest.raises(Refused, match="The Split was rejected"):
+        go_to_the_end(run, reject_the_split)
+    assert not list((tmp_path / "study").glob("clean-*"))
+
+
+def test_a_split_on_no_column_is_refused_at_the_split_step(tmp_path: Path) -> None:
+    run = new_prepare_run(tmp_path, {"orders.csv": small_orders().drop(columns=["order_date"])})
+
+    def reject_the_unit_key(run: Run) -> None:
+        decision = read_content(run._folder)["decisions"].get("unit_key:order_id")
+        if decision is not None and decision["answer"] != "reject":
+            run.decide("unit_key:order_id", "reject", reason="Each row stands alone.")
+
+    # No date, no Unit key and no stratum: so no column for the Split's columns and `part`
+    # to trace their Lineage to, and the Split itself refuses (build 12).
+    with pytest.raises(Refused, match="The Split names no column at all"):
+        go_to_the_end(run, reject_the_unit_key)
+    assert not list((tmp_path / "study").glob("clean-*"))
+
+
+def test_a_run_that_names_no_raw_data_is_refused(tmp_path: Path) -> None:
+    study = eh.new_study(tmp_path / "study")
+    run = None
+
+    def start() -> None:
+        nonlocal run
+        run = study.new_run("prepare", "nothing")
+
+    printed_by(start)
+    with pytest.raises(Refused, match="names no Raw data source"):
+        printed_by(run.go)
+
+
+def test_sources_with_different_columns_are_refused_before_any_type_is_proposed(
+        tmp_path: Path) -> None:
+    orders = small_orders()
+    run = new_prepare_run(tmp_path, {"orders-a.csv": orders,
+                                     "orders-b.csv": orders.drop(columns=["staff"])})
+    with pytest.raises(Refused, match="must have the same columns"):
+        printed_by(run.go)
+    assert proposal_ids(run._folder) == []
+
+
+# --- Cleaning scripts and Split folders ------------------------------------------------------
+
+
+CLEANING_SCRIPT = '''"""Marks the site's region, and reads "N/A" in late as missing."""
+
+import pandas as pd
+
+
+def clean(chunk: pd.DataFrame) -> pd.DataFrame:
+    chunk["region"] = chunk["site"].str.upper()
+    chunk["late"] = chunk["late"].replace("N/A", None)
+    return chunk
+'''
+
+
+def test_a_cleaning_script_runs_before_the_types_and_is_kept_in_the_lineage(
+        tmp_path: Path) -> None:
+    run = new_prepare_run(tmp_path, {"orders.csv": small_orders()})
+    (tmp_path / "study" / "cleaning" / "orders-1.py").write_text(CLEANING_SCRIPT,
+                                                                 encoding="utf-8")
+    edit_run_file(run._folder, lambda content: content.update(cleaning_scripts=["orders-1.py"]))
+    with stub_report_in_place():
+        go_to_the_end(run)
+    ids = proposal_ids(run._folder)
+    assert "missing:late" not in ids
+    assert "type:region" in ids
+    clean_folder = clean_folder_of(tmp_path / "study")
+    lineage, cleaning_scripts = read_lineage(clean_folder)
+    (record,) = cleaning_scripts
+    assert record.file_name == "orders-1.py"
+    assert record.columns_added == ["region"]
+    assert record.columns_changed == ["late"]
+    assert raw_columns_of(lineage, "region") == sorted(small_orders().columns)
+    assert lineage_of(lineage, "late")[0].step == "cleaning_scripts"
+
+
+def test_split_folders_are_read_as_batches_into_one_clean_dataset(tmp_path: Path) -> None:
+    orders = small_orders()
+    study = eh.new_study(tmp_path / "study")
+    for folder, rows in (("2024", orders.iloc[:1000]), ("2025", orders.iloc[1000:])):
+        (tmp_path / "study" / "raw" / folder).mkdir()
+        write_csv(rows, tmp_path / "study" / "raw" / folder / "orders.csv")
+    run = None
+
+    def start() -> None:
+        nonlocal run
+        run = study.new_run("prepare", "batches")
+
+    printed_by(start)
+    edit_run_file(run._folder, lambda content: (
+        content["inputs"].update(raw_data_sources=["orders.csv"],
+                                 split_folders=["2024", "2025"]),
+        content["split"].update(date_column="order_date")))
+    with stub_report_in_place():
+        printed = go_to_the_end(run)
+    assert "2024" in printed[0]
+    assert "2025" in printed[0]
+    columns = open_clean_dataset(clean_folder_of(tmp_path / "study"))
+    assert len(columns["part"]) == len(orders)
+
+
+# --- A Derived set, for ticket 42 -------------------------------------------------------------
+
+
+def test_the_runner_writes_a_derived_set_a_step_hands_it(finished: Finished,
+                                                         tmp_path: Path) -> None:
+    folder = tmp_path / "study"
+    shutil.copytree(finished.study_folder, folder)
+
+    def propose_a_week_column(inputs: StepInputs) -> StepResult:
+        return StepResult(proposals=[Proposal(
+            id="period_column:order_week", step="propose_a_week_column",
+            columns=["order_date"], change={"grain": "week"},
+            evidence="Each order's week, for later runs.")])
+
+    def write_the_week_column(inputs: StepInputs) -> StepResult:
+        dates = open_clean_dataset(folder / "clean-orders-1", ["order_date"])["order_date"]
+        inputs.columns["order_week"] = dates.dt.to_period("W").dt.start_time
+        record = ChangeRecord(column="order_week", raw_columns=["order_date"],
+                              reason="Each order's week.", artifact_id="table:weeks",
+                              proposal_id="period_column:order_week")
+        return StepResult(change_records=[record], study_items=[DerivedSetToWrite(
+            name="periods-weekly-1", clean_dataset="clean-orders-1", columns=["order_week"])])
+
+    steps = (Step(function=propose_a_week_column, title="Propose a week column", reads=(),
+                  decision=True),
+             Step(function=write_the_week_column, title="Write it", reads=("decisions",)))
+    workflow = Workflow(name="periods", start_materials=("a Clean dataset",),
+                        end_goal="a stub Report", steps=steps, report=stub_report,
+                        report_reads=())
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(workflows.WORKFLOWS, "periods", workflow)
+        run = None
+
+        def start() -> None:
+            nonlocal run
+            run = eh.open_study(folder).new_run("periods", "weeks")
+
+        printed_by(start)
+        printed_by(run.go)
+        printed_by(run.accept_all)
+        printed = printed_by(run.go)
+    assert "Wrote the Derived set periods-weekly-1" in printed
+    derived = open_clean_dataset(folder / "periods-weekly-1")
+    assert len(derived["order_week"]) == 50_183
+    lineage, _ = read_lineage(folder / "periods-weekly-1")
+    assert lineage_of(lineage, "order_week")[-1].decision_id == "period_column:order_week"
+
+
+# --- Wording and memory -----------------------------------------------------------------------
+
+
+def test_every_proposal_and_print_passes_the_banned_wording_check(finished: Finished) -> None:
+    texts = list(finished.printed)
+    for proposal in read_content(finished.run_folder)["proposals"]:
+        texts += [proposal["evidence"], *proposal["warn"], *proposal["refuse"]]
+    for text in texts:
+        assert wording.banned_phrases_in(text, is_effects=False,
+                                         inside_conditional=False) == [], text
+
+
+# The steps that read whole typed columns, not chunks: a few of them each.
+COLUMN_READERS = ("transform_proposals", "split_proposal", "clean_dataset_export")
+
+
+def test_memory_stays_flat_as_the_rows_grow(tmp_path: Path,
+                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    # Chunks of 2,000 rows, so both sizes are read in many chunks, as a large file is.
+    monkeypatch.setattr(read, "MOST_ROWS", 2_000)
+    peaks = {}
+    for rows in (8_000, 32_000):
+        run = new_prepare_run(tmp_path / str(rows), {"orders.csv": small_orders(rows)})
+        with stub_report_in_place():
+            go_to_the_end(run)
+        record = json.loads((run._folder / "run-record.json").read_text(encoding="utf-8"))
+        times = record["step_times"]
+        peaks[rows] = {entry["step"]: entry["memory_peak_mib"] for entry in times}
+    for step, small in peaks[8_000].items():
+        large = peaks[32_000][step]
+        if step in COLUMN_READERS:
+            # A step that reads whole typed columns grows with them, by a few copies of
+            # the few columns it reads: under 256 bytes for each row more.
+            assert (large - small) * 2**20 / 24_000 < 256, (step, small, large)
+        else:
+            # A step that reads chunk by chunk holds a chunk or two, whatever the rows.
+            assert large <= 1.5 * small + 1.0, (step, small, large)
+
+
+# --- Small synthetic Raw data -----------------------------------------------------------------
+
+
+def small_orders(rows: int = 2_190) -> pd.DataFrame:
+    """Synthetic orders as Raw data, every value a string: a date over two years, a site, a
+    Unit key, a whole number with gaps, a skewed positive measure and a yes/no column with
+    "N/A" in it, `rows` of them, seeded."""
+    rng = np.random.default_rng(7)
+    days = pd.date_range("2024-01-01", "2025-12-31", freq="D")
+    dates = days[np.arange(rows) % len(days)]
+    staff = rng.poisson(8, rows).astype(str).astype(object)
+    staff[rng.random(rows) < 0.03] = ""
+    late = np.where(rng.random(rows) < 0.2, "yes", "no").astype(object)
+    late[rng.random(rows) < 0.02] = "N/A"
+    return pd.DataFrame({
+        "order_date": dates.strftime("%Y-%m-%d"),
+        "site": rng.choice(["north", "south", "east"], rows),
+        "order_id": [f"R{number:06d}" for number in range(rows)],
+        "staff": staff,
+        "revenue": [f"{value:.2f}" for value in rng.lognormal(4, 0.8, rows)],
+        "late": late,
+    }, dtype=object)
+
+
+def write_csv(raw: pd.DataFrame, path: Path) -> None:
+    """Write `raw` as one CSV file at `path`, header first."""
+    path.write_text(raw.to_csv(index=False, lineterminator="\n"), encoding="utf-8")
+
+
+def new_prepare_run(tmp_path: Path, sources: dict[str, pd.DataFrame]) -> Run:
+    """A prepare run in a new Study whose Raw data is `sources`, each written as a CSV file in
+    raw/ under its name, its Split cut on order_date where the data has one."""
+    study = eh.new_study(tmp_path / "study")
+    for name, raw in sources.items():
+        write_csv(raw, tmp_path / "study" / "raw" / name)
+    run = None
+
+    def start() -> None:
+        nonlocal run
+        run = study.new_run("prepare", "small")
+
+    printed_by(start)
+    has_dates = all("order_date" in raw.columns for raw in sources.values())
+
+    def name_the_data(content: dict[str, object]) -> None:
+        content["inputs"]["raw_data_sources"] = list(sources)
+        if has_dates:
+            content["split"]["date_column"] = "order_date"
+
+    edit_run_file(run._folder, name_the_data)
+    return run

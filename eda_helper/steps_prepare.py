@@ -1,47 +1,986 @@
 """prepare's steps, in the order build ticket 09's Workflow lists them: each a plain
 function from `StepInputs` to `StepResult` that writes nothing; the runner writes what it
-returns.
+returns, the Study items included.
 
-Written by build ticket 40 (prepare's steps), without renaming or adding a step;
-until then each raises NotImplementedError.
+**What flows from step to step.** prepare reads its Raw data sources (files in the Study's
+`raw/`, or, with Split folders, in `raw/<folder>/`, each folder read as one batch) and stacks
+them into one Clean dataset, so every source must have the same columns.
+
+1. `raw_data_profile` profiles each source as read, and lists each one's file, rows and
+   columns, in its `profile:raw-data` Artifact, which the later steps read to find the
+   sources again.
+2. `cleaning_scripts` runs each Cleaning script once over its source, for its record.
+3. `type_proposals` profiles the data as the scripts leave it (or keeps step 1's profile,
+   where no script ran and there is one batch) and proposes each column's type and missing
+   markers, with the Types form.
+4. `column_proposals` reads each column's type Decision and hands the runner the typed
+   columns to write (a column cache, named for what it is made from); it proposes drops,
+   "was missing" columns and each column's role.
+5. `transform_proposals` and 6. `split_proposal` read the typed columns, never a Target.
+7. `clean_dataset_export` makes every new column a Decision accepted, draws the Split again
+   with the same seed, and hands the runner the Clean dataset to write.
+
+Decided in v1 tickets 13, 14, 15, 17, 23, 28 and 30; written by build ticket 40.
 """
 
 from __future__ import annotations
 
-from .records import StepInputs, StepResult
+import dataclasses
+import json
+import math
+import re
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+
+import pandas as pd
+
+from . import column_types, study
+from .cache import DATE_TYPES, MEASURE_TYPES, read_column_index
+from .checkpoints import fingerprint_of
+from .clean_dataset import PART_COLUMN, open_clean_dataset
+from .cleaning import cleaned_raw_chunks, cleaning_script_records
+from .column_types import TYPE_WORDS, ColumnProfile, column_profiles
+from .read import raw_chunks
+from .records import (
+    ArtifactData,
+    ChangeRecord,
+    CleanDatasetToWrite,
+    CleaningScriptRecord,
+    ColumnCacheToWrite,
+    Decision,
+    LineageEntry,
+    Proposal,
+    StepInputs,
+    StepResult,
+)
+from .refusals import refuse
+from .split import Split, split_of
+from .suite_transforms import MOST_ROWS as TRANSFORM_SAMPLE_ROWS
+from .suite_transforms import (
+    combination_proposals,
+    date_proposals,
+    power_transform_proposals,
+    power_transform_table,
+    transform_row,
+)
+
+RAW_PROFILE_ID = "profile:raw-data"
+CLEANING_SCRIPTS_ID = "table:cleaning-scripts"
+TYPES_FORM_ID = "table:types-form"
+PROFILE_ID = "profile:columns"
+COLUMN_SUMMARY_ID = "table:column-summary"
+POWER_TRANSFORMS_ID = "table:power-transforms"
+DATE_COLUMNS_ID = "table:date-columns"
+COMBINATIONS_ID = "table:combinations"
+SPLIT_COVERAGE_ID = "table:split-coverage"
+SPLIT_CHECKS_ID = "table:split-checks"
+SPLIT_MERGES_ID = "table:split-merges"
+SPLIT_PROPOSAL_ID = "split"
+# The Split's two columns beside `part`, which takes only its three parts (build ticket 12).
+LEFT_OUT_COLUMN = "split_left_out"
+WEIGHT_COLUMN = "split_stratum_weight"
+# A column with at least this share of its rows missing, once read, is offered a "was
+# missing" column beside it.
+WAS_MISSING_SHARE = 0.01
+# The start of the typed columns' folder name in the Study.
+TYPED_COLUMNS = "typed-columns"
+# How a column whose type Proposal was rejected is kept: as written.
+TEXT_TYPE = "free text"
+# The types each kind a person tags a column with in the Dashboard may read as.
+KIND_TYPES = {"category": ("boolean", "categorical", "ordinal", "identifier", "free text"),
+              "number": MEASURE_TYPES, "date": DATE_TYPES}
+GOING_AHEAD = ("accept", "change")
+# How many hexadecimal digits of the fingerprint name the typed columns.
+NAME_DIGITS = 12
+
+
+# --- The steps --------------------------------------------------------------------------------
 
 
 def raw_data_profile(inputs: StepInputs) -> StepResult:
-    """Read every Raw data source as strings and profile it."""
-    raise NotImplementedError("build ticket 40 writes raw_data_profile")
+    """Read every Raw data source as strings and profile it, one chunk at a time: each
+    source's file, rows and columns, and each column's profile (`column_profiles`). With
+    Split folders, the runner calls it once for each folder, which it reads as one batch."""
+    sources = inputs.run_file["inputs"]["raw_data_sources"]
+    if len(sources) == 0:
+        refuse("This prepare run names no Raw data source, so there is nothing to read. Put "
+               "each file in the Study's raw/ folder, name it in the Run file's "
+               'inputs.raw_data_sources, such as "orders.zip", and call run.go() again.')
+    batch = _batch_of(inputs.run_file["inputs"]["split_folders"])
+    paths = [_source_path(inputs.study_folder, batch, source) for source in sources]
+    noted: dict[str, dict[str, object]] = {}
+    profiles = column_profiles(_chunks_noted(raw_chunks(paths), noted))
+    read = []
+    for path in paths:
+        read.append({"source": path.name,
+                     "path": path.relative_to(inputs.study_folder).as_posix(),
+                     "rows": noted[path.name]["rows"], "columns": noted[path.name]["columns"]})
+    rows = sum(source["rows"] for source in read)
+    data = {"batch": batch, "sources": read,
+            "profiles": [dataclasses.asdict(profile) for profile in profiles]}
+    caption = ("Each Raw data source read, with its rows and columns, and each column's "
+               "profile as read, before any Cleaning script: its values counted, the type "
+               "they read as, its missing markers and up to five example values.")
+    if batch is not None:
+        caption += f" Read from the Split folder {batch}, as one batch."
+    return StepResult(artifacts=[ArtifactData(
+        id=_with_batch(RAW_PROFILE_ID, batch), kind="test result",
+        title="The Raw data as read", caption=caption, n=rows, data=data)])
 
 
 def cleaning_scripts(inputs: StepInputs) -> StepResult:
-    """Run each Cleaning script on its Raw data source."""
-    raise NotImplementedError("build ticket 40 writes cleaning_scripts")
+    """Run each Cleaning script the Run file names on its Raw data source, every chunk once,
+    and return each script's record (`cleaning.cleaning_script_records`), with a Lineage
+    entry for each column a script added or changed. A run with no script returns
+    nothing."""
+    scripts = inputs.run_file["cleaning_scripts"]
+    if len(scripts) == 0:
+        return StepResult()
+    batch = _batch_of(inputs.run_file["inputs"]["split_folders"])
+    sources = inputs.run_file["inputs"]["raw_data_sources"]
+    paths = [_source_path(inputs.study_folder, batch, source) for source in sources]
+    records = cleaning_script_records(paths, inputs.study_folder / study.CLEANING_FOLDER,
+                                      scripts)
+    artifact_id = _with_batch(CLEANING_SCRIPTS_ID, batch)
+    columns_read = {}
+    for read in _batches_read(inputs.earlier):
+        if read["batch"] == batch:
+            columns_read = {source["source"]: source["columns"] for source in read["sources"]}
+    entries = []
+    for record in records:
+        entries += _cleaning_entries(record, columns_read[record.raw_source], artifact_id)
+    table = pd.DataFrame([_cleaning_row(record) for record in records])
+    return StepResult(
+        artifacts=[ArtifactData(
+            id=artifact_id, kind="table", title="The Cleaning scripts run",
+            caption="Each Cleaning script, with its Raw data source, the rows that went in "
+                    "and came out, and the columns it added, removed or changed. Its hash, "
+                    "kept in the Lineage, changes with any change to its text.",
+            n=sum(record.rows_in for record in records), data=table)],
+        lineage_entries=entries, cleaning_scripts=records)
 
 
 def type_proposals(inputs: StepInputs) -> StepResult:
-    """Propose each column's type (a Decision)."""
-    raise NotImplementedError("build ticket 40 writes type_proposals")
+    """Propose each column's type, and its missing markers (a Decision), from the profile of
+    the data as the Cleaning scripts leave it, with the Types form: one row per column, made
+    to be pasted into Copilot in place of data rows."""
+    profiles = _cleaned_profiles(inputs.study_folder, inputs.earlier)
+    hints = {entry["column"]: entry["kind"] for entry in inputs.run_file["columns"]["kinds"]}
+    proposals = column_types.type_proposals(profiles)
+    by_column = {profile.column: profile for profile in profiles}
+    for proposal in proposals:
+        proposal.artifact_ids = [TYPES_FORM_ID]
+        column = proposal.columns[0]
+        if proposal.id.startswith("type:") and column in hints:
+            proposal.evidence += _kind_hint_sentence(by_column[column], hints[column])
+    rows = 0
+    if len(profiles) > 0:
+        rows = profiles[0].rows
+    return StepResult(proposals=proposals, artifacts=[
+        ArtifactData(id=TYPES_FORM_ID, kind="table", title="The Types form",
+                     caption="One row per column: its proposed type, the share of its values "
+                             "present that read as that type (a percent, rounded down), the "
+                             "values proposed as missing markers, how many different values it "
+                             "has, and up to five example values. It holds no other row of "
+                             "the data, so it can be pasted into Copilot in place of data "
+                             "rows.",
+                     n=rows, data=_types_form(profiles)),
+        ArtifactData(id=PROFILE_ID, kind="test result", title="Each column's profile",
+                     caption="Each column's profile, as the Cleaning scripts leave it: what "
+                             "the types and the Clean dataset's profile.json are read from.",
+                     n=rows, data={"profiles": [dataclasses.asdict(profile)
+                                                for profile in profiles]})])
 
 
 def column_proposals(inputs: StepInputs) -> StepResult:
-    """Propose missing markers, drops, and constant and identifier columns (a Decision)."""
-    raise NotImplementedError("build ticket 40 writes column_proposals")
+    """Read every column as its decided type (the runner writes the typed columns), and
+    propose dropping a constant or empty column, a "was missing" column beside a column
+    with gaps, and each column's role: an identifier as the Unit key, a column of many
+    levels as a Grouping column with its top levels for models (a Decision)."""
+    profiles = _profiles_of(inputs.earlier)
+    decisions = inputs.run_file["decisions"]
+    decided = _decided_types(profiles, decisions)
+    proposals = []
+    for profile in profiles:
+        proposals += _drop_proposals(profile)
+        proposals += _was_missing_proposals(profile, decided[profile.column])
+    for proposal in column_types.role_proposals(profiles):
+        if _is_role_kept(proposal, decided[proposal.columns[0]]["type"]):
+            proposals.append(proposal)
+    for proposal in proposals:
+        proposal.artifact_ids = [COLUMN_SUMMARY_ID]
+    name = _typed_columns_name(inputs.earlier, decided)
+    chunks = _chunks_only(_cleaned_stream(inputs.study_folder, inputs.earlier))
+    summary = _column_summary(profiles, decided)
+    return StepResult(
+        proposals=proposals,
+        artifacts=[ArtifactData(
+            id=COLUMN_SUMMARY_ID, kind="table", title="Each column once its type is decided",
+            caption="Each column's decided type; its rows; those missing once read (NULL or "
+                    "empty, a missing marker, or a value that didn't read as its proposed "
+                    "type) and their share (a fraction); how many different values it has "
+                    "(counted up to 1,000); and whether every value present is the same, or "
+                    "it is an identifier.",
+            n=_rows_of(profiles), data=summary)],
+        lineage_entries=_cast_entries(profiles, decided, decisions),
+        study_items=[ColumnCacheToWrite(name=name, chunks=chunks, column_types=decided)])
 
 
 def transform_proposals(inputs: StepInputs) -> StepResult:
-    """Propose transforms, Target-blind, each a new column beside its raw one (a
-    Decision)."""
-    raise NotImplementedError("build ticket 40 writes transform_proposals")
+    """Propose transforms, Target-blind, each a new column beside its raw one (a Decision):
+    a power transform of each skewed number column, the two Predictors of each date (its day
+    of the week and its days since the first date), and each combination the Run file
+    names. Each reads its own columns, never another, so never a Target."""
+    folder, decided = _typed_columns_of(inputs)
+    decisions = inputs.run_file["decisions"]
+    predictors = _predictors_of(decided, decisions)
+    numbers = [name for name in predictors if decided[name]["type"] in MEASURE_TYPES]
+    dates = [name for name in predictors if decided[name]["type"] in DATE_TYPES]
+    combinations = inputs.run_file["combinations"]
+    combined = []
+    for named in combinations:
+        combined += named["columns"]
+    columns = open_clean_dataset(folder, numbers + dates + combined)
+    rows = read_column_index(folder)["rows"]
+    table = power_transform_table(columns, numbers, _picked_seed(folder.name))
+    proposals = power_transform_proposals(table, POWER_TRANSFORMS_ID)
+    proposals += date_proposals(columns, dates, DATE_COLUMNS_ID)
+    proposals += combination_proposals(columns, combinations, COMBINATIONS_ID)
+    artifacts = [
+        ArtifactData(id=POWER_TRANSFORMS_ID, kind="table",
+                     title="How skewed each number column is, and its power transform",
+                     caption="Each number column offered as a Predictor: its skew and the "
+                             "straightness of its normal Q–Q plot, before and after the power "
+                             "transform that would make it less skewed, with λ and its "
+                             "interval, read on a seeded sample of "
+                             f"{TRANSFORM_SAMPLE_ROWS:,} rows, stated in the table, where it "
+                             "has more (the Statistics guide's \"Skew and the Q–Q "
+                             "correlation\").",
+                     n=rows, data=table),
+        ArtifactData(id=DATE_COLUMNS_ID, kind="table", title="Each date column",
+                     caption="Each date column offered as a Predictor, with its first and "
+                             "last date and the rows that hold one.",
+                     n=rows, data=_date_table(columns, dates))]
+    if len(combinations) > 0:
+        artifacts.append(ArtifactData(
+            id=COMBINATIONS_ID, kind="table", title="The combinations the Run file names",
+            caption="Each combination Predictor the Run file names, with its operation and "
+                    "the columns it is made from, in order.",
+            n=rows, data=pd.DataFrame(
+                [{"name": named["name"], "operation": named["operation"],
+                  "columns": "; ".join(named["columns"])} for named in combinations])))
+    return StepResult(proposals=proposals, artifacts=artifacts)
 
 
 def split_proposal(inputs: StepInputs) -> StepResult:
-    """Propose the Split (a Decision)."""
-    raise NotImplementedError("build ticket 40 writes split_proposal")
+    """Propose the Split (a Decision): the Training, Validation and Confirmation parts,
+    drawn as the Run file's split section says, reading only the columns it names (the
+    date, the Unit key and the strata), never a Target. A seed the Run file leaves empty is
+    picked from the typed columns' name, so the same data draws the same Split."""
+    folder, decided = _typed_columns_of(inputs)
+    split, options, named = _split_of_typed_columns(inputs, folder)
+    counts = split.part.value_counts()
+    warn = []
+    dates = [name for name in _predictors_of(decided, inputs.run_file["decisions"])
+             if decided[name]["type"] in DATE_TYPES]
+    if options["date_column"] is None and len(dates) > 0:
+        warn.append(f"The data has dates ({', '.join(dates)}), but the Run file's split names "
+                    "no date_column, so the Split leaves time out, and rows recorded close "
+                    "together may land in different parts. Name one in split.date_column, or "
+                    "accept with your reason why time doesn't matter here: "
+                    'run.decide("split", "accept", reason="...").')
+    columns = named
+    if len(named) == 0:
+        columns = [PART_COLUMN]
+    change = {"method": split.method, "seed": split.seed,
+              "date_column": options["date_column"], "unit_key": options["unit_key"],
+              "strata": _strata_of(options, inputs), "shares": options["shares"],
+              "block": options["block"], "hold_out_units": options["hold_out_units"]}
+    proposal = Proposal(id=SPLIT_PROPOSAL_ID, step="split_proposal", columns=columns,
+                        change=change, evidence=_split_evidence(split, counts, named),
+                        artifact_ids=[SPLIT_COVERAGE_ID, SPLIT_CHECKS_ID, SPLIT_MERGES_ID],
+                        warn=warn)
+    rows = len(split.part)
+    return StepResult(proposals=[proposal], samples=list(split.samples), artifacts=[
+        ArtifactData(id=SPLIT_COVERAGE_ID, kind="table",
+                     title="What each part of the Split holds",
+                     caption="The rows, Units and share of each part, by stratum, with the "
+                             "rows left out of fitting and scoring (in split_left_out) not "
+                             "counted.",
+                     n=rows, data=split.coverage),
+        ArtifactData(id=SPLIT_CHECKS_ID, kind="table", title="How alike the parts are",
+                     caption="For each column the Split was drawn on, how far the Validation "
+                             "and Confirmation parts lie from the Training part: the "
+                             "standardized mean difference and the KS statistic of a number, "
+                             "the largest share gap of a category. Empty where the Split was "
+                             "drawn on no such column.",
+                     n=rows, data=split.checks),
+        ArtifactData(id=SPLIT_MERGES_ID, kind="table", title="Strata merged into \"other\"",
+                     caption="Each stratum with too few Units to keep apart, merged into "
+                             "\"other\", with its rows and Units. Empty where none was.",
+                     n=rows, data=split.merges)])
 
 
 def clean_dataset_export(inputs: StepInputs) -> StepResult:
-    """Export the Clean dataset."""
-    raise NotImplementedError("build ticket 40 writes clean_dataset_export")
+    """Export the Clean dataset: the typed columns kept (each one a drop Decision didn't
+    take), every new column a Decision accepted (transforms, date Predictors, combinations,
+    "was missing" columns), the Split drawn again with its seed, as `part` and its two
+    columns beside it, and the profile. The runner writes it, with the run's Lineage and a
+    copy of its Run file."""
+    decisions = inputs.run_file["decisions"]
+    _check_split_decision(_decision_of(SPLIT_PROPOSAL_ID, decisions))
+    folder, decided = _typed_columns_of(inputs)
+    kept = [name for name in decided if not _is_going_ahead(f"drop:{name}", decisions)]
+    made: dict[str, pd.Series] = {}
+    records: list[ChangeRecord] = []
+    entries: list[LineageEntry] = []
+    for proposal in inputs.earlier["transform_proposals"].proposals:
+        decision = _decision_of(proposal.id, decisions)
+        if decision is None or decision.answer not in GOING_AHEAD:
+            continue
+        change = _kept_change(proposal, decision)
+        if change["transform"] == "box_cox" and change["lambda"] == 1.0:
+            entries.append(_lambda_one_entry(proposal))
+            continue
+        columns = open_clean_dataset(folder, proposal.columns) | made
+        new = transform_row(str(change["transform"])).function(
+            columns, proposal, change, proposal.artifact_ids[0])
+        _add_new_column(made, records, new.values, new.change_record, kept)
+    for proposal in inputs.earlier["column_proposals"].proposals:
+        if proposal.id.startswith("was_missing:") and _is_going_ahead(proposal.id, decisions):
+            values, record = _was_missing_column(folder, proposal)
+            _add_new_column(made, records, values, record, kept)
+    split, _, named = _split_of_typed_columns(inputs, folder)
+    for values, record in _split_columns(split, named):
+        _add_new_column(made, records, values, record, kept)
+    entries.append(_part_entry(named))
+    inputs.columns.update(made)
+    profile = _profile_artifact(inputs.earlier).data
+    return StepResult(change_records=records, lineage_entries=entries, study_items=[
+        CleanDatasetToWrite(name=_clean_name_of(inputs), cache_name=folder.name,
+                            cached_columns=kept, new_columns=list(made), part=split.part,
+                            profile=profile)])
+
+
+# --- Where the data is ------------------------------------------------------------------------
+
+
+def _batch_of(split_folders: list[str]) -> str | None:
+    """The Split folder a step reads, as the runner narrows the Run file to one, or None
+    where the run names none."""
+    if len(split_folders) > 1:
+        raise ValueError("A step that reads Split folders is called once for each, so the "
+                         f"runner gives it one, not {len(split_folders)}.")
+    if len(split_folders) == 0:
+        return None
+    return split_folders[0]
+
+
+def _source_path(study_folder: Path, batch: str | None, source: str) -> Path:
+    """Where the Raw data source `source` is: in the Study's raw/ folder, or in its Split
+    folder `batch` there."""
+    if batch is None:
+        return study_folder / study.RAW_FOLDER / source
+    return study_folder / study.RAW_FOLDER / batch / source
+
+
+def _with_batch(artifact_id: str, batch: str | None) -> str:
+    """`artifact_id`, with the Split folder `batch` at its end where there is one, so each
+    batch's Artifact has its own id."""
+    if batch is None:
+        return artifact_id
+    return f"{artifact_id}-{re.sub(r'[^A-Za-z0-9_.-]+', '-', batch)}"
+
+
+def _chunks_noted(stream: Iterable[tuple[str, pd.DataFrame]],
+                  noted: dict[str, dict[str, object]]) -> Iterator[pd.DataFrame]:
+    """Each chunk of `stream`, while `noted` counts each source's rows and keeps its
+    columns."""
+    for source, chunk in stream:
+        if source not in noted:
+            noted[source] = {"rows": 0, "columns": list(chunk.columns)}
+        noted[source]["rows"] += len(chunk)
+        yield chunk
+
+
+def _chunks_only(stream: Iterable[tuple[str, pd.DataFrame]]) -> Iterator[pd.DataFrame]:
+    """Each chunk of `stream`, without its source's name."""
+    for _, chunk in stream:
+        yield chunk
+
+
+def _batches_read(earlier: dict[str, StepResult]) -> list[dict[str, object]]:
+    """What step 1 read of each batch: its Split folder (None for none), its sources, each
+    with its path in the Study, rows and columns, and its profiles."""
+    return [artifact.data for artifact in earlier["raw_data_profile"].artifacts]
+
+
+def _cleaned_stream(study_folder: Path,
+                    earlier: dict[str, StepResult]) -> Iterator[tuple[str, pd.DataFrame]]:
+    """Each chunk of every batch's Raw data, as its Cleaning script leaves it, with its
+    source's path in the Study."""
+    records = earlier["cleaning_scripts"].cleaning_scripts
+    scripts = sorted({record.file_name for record in records})
+    for read in _batches_read(earlier):
+        paths = {source["source"]: source["path"] for source in read["sources"]}
+        files = [study_folder / path for path in paths.values()]
+        for source, chunk in cleaned_raw_chunks(files, study_folder / study.CLEANING_FOLDER,
+                                                scripts):
+            yield paths[source], chunk
+
+
+def _dataset_name(earlier: dict[str, StepResult]) -> str:
+    """The Clean dataset's name: its first Raw data source's, without its ending and a number
+    at its end ("orders.zip" and "staffing-1.csv" give "orders" and "staffing")."""
+    first = _batches_read(earlier)[0]["sources"][0]["source"]
+    stem = re.sub(r"\.(csv|zip)$", "", first, flags=re.IGNORECASE)
+    return re.sub(r"-[0-9]+$", "", stem)
+
+
+# --- Profiles and types -----------------------------------------------------------------------
+
+
+def _cleaned_profiles(study_folder: Path,
+                      earlier: dict[str, StepResult]) -> list[ColumnProfile]:
+    """Each column's profile, as the Cleaning scripts leave the data. Where no script ran and
+    there is one batch, that is step 1's profile; otherwise the cleaned data is read again.
+    Refused when the sources' columns differ."""
+    batches = _batches_read(earlier)
+    if len(earlier["cleaning_scripts"].cleaning_scripts) == 0 and len(batches) == 1:
+        _check_same_columns({source["path"]: source["columns"]
+                             for source in batches[0]["sources"]})
+        return [ColumnProfile(**fields) for fields in batches[0]["profiles"]]
+    noted: dict[str, dict[str, object]] = {}
+    profiles = column_profiles(_chunks_noted(_cleaned_stream(study_folder, earlier), noted))
+    _check_same_columns({path: entry["columns"] for path, entry in noted.items()})
+    return profiles
+
+
+def _check_same_columns(columns_by_source: dict[str, list[str]]) -> None:
+    """Refuse sources whose columns differ: prepare stacks them into one Clean dataset."""
+    sources = list(columns_by_source)
+    first = set(columns_by_source[sources[0]])
+    for source in sources[1:]:
+        columns = set(columns_by_source[source])
+        if columns != first:
+            only_here = ", ".join(sorted(columns - first)) or "none"
+            only_there = ", ".join(sorted(first - columns)) or "none"
+            refuse(f"prepare stacks its Raw data sources into one Clean dataset, so they must "
+                   f"have the same columns. {source} has columns {sources[0]} hasn't "
+                   f"({only_here}), and lacks some it has ({only_there}). Prepare a source "
+                   "with other columns in a run of its own, or make them match with a "
+                   "Cleaning script.")
+
+
+def _profiles_of(earlier: dict[str, StepResult]) -> list[ColumnProfile]:
+    """Each column's profile, as step 3 read it."""
+    return [ColumnProfile(**fields) for fields in _profile_artifact(earlier).data["profiles"]]
+
+
+def _profile_artifact(earlier: dict[str, StepResult]) -> ArtifactData:
+    """Step 3's Artifact of each column's profile."""
+    (artifact,) = [artifact for artifact in earlier["type_proposals"].artifacts
+                   if artifact.id == PROFILE_ID]
+    return artifact
+
+
+def _rows_of(profiles: list[ColumnProfile]) -> int:
+    """The rows the profiles counted."""
+    if len(profiles) == 0:
+        return 0
+    return profiles[0].rows
+
+
+def _types_form(profiles: list[ColumnProfile]) -> pd.DataFrame:
+    """The Types form: one row per column, with no data row but each column's examples."""
+    rows = []
+    for profile in profiles:
+        share = None
+        if profile.values > 0:
+            share = math.floor(1000 * profile.parsed / profile.values) / 10
+        distinct = f"{profile.distinct}"
+        if not profile.distinct_is_exact:
+            distinct = f"{profile.distinct} or more"
+        rows.append({"column": profile.column, "proposed_type": profile.proposed_type,
+                     "share_parsed": share,
+                     "missing_markers": "; ".join(profile.missing_markers),
+                     "distinct": distinct, "examples": "; ".join(profile.examples)})
+    return pd.DataFrame(rows, columns=["column", "proposed_type", "share_parsed",
+                                       "missing_markers", "distinct", "examples"])
+
+
+def _kind_hint_sentence(profile: ColumnProfile, kind: str) -> str:
+    """A sentence for a column tagged in the Dashboard as a kind its values don't read as;
+    empty where they agree."""
+    if profile.proposed_type in KIND_TYPES[kind]:
+        return ""
+    return (f" You tagged {profile.column} as a {kind} column, but its values read as "
+            f"{profile.proposed_type}, so that is what is proposed. If the tag is right, "
+            "change this Proposal to the type you mean.")
+
+
+def _decision_of(proposal_id: str, decisions: dict[str, dict[str, object]]) -> Decision | None:
+    """The Decision on `proposal_id` in the Run file's `decisions`, or None."""
+    entry = decisions.get(proposal_id)
+    if entry is None:
+        return None
+    return Decision(proposal_id=proposal_id, **entry)
+
+
+def _is_going_ahead(proposal_id: str, decisions: dict[str, dict[str, object]]) -> bool:
+    """Whether a Decision accepted (or changed) the Proposal `proposal_id`."""
+    decision = _decision_of(proposal_id, decisions)
+    return decision is not None and decision.answer in GOING_AHEAD
+
+
+def _decided_types(profiles: list[ColumnProfile],
+                   decisions: dict[str, dict[str, object]]) -> dict[str, dict[str, object]]:
+    """Each column's decided type, as the column cache reads it, its missing markers merged
+    in from its `missing:` Decision."""
+    decided = {}
+    for profile in profiles:
+        column_type = _decided_type(profile, _decision_of(f"type:{profile.column}", decisions))
+        markers = _decided_markers(profile, _decision_of(f"missing:{profile.column}",
+                                                         decisions))
+        if len(markers) > 0:
+            column_type["missing"] = markers
+        decided[profile.column] = column_type
+    return decided
+
+
+def _decided_type(profile: ColumnProfile, decision: Decision) -> dict[str, object]:
+    """The type `decision` kept for the column of `profile`: the Proposal's as it was; text as
+    written when it was rejected; or the type it was changed to, by its name ("integer"), an
+    ordinal's order (a list of levels) or the whole type (such as {"type": "date", "format":
+    "%d/%m/%Y"})."""
+    if decision.answer == "accept":
+        return dict(profile.change)
+    if decision.answer == "reject":
+        return {"type": TEXT_TYPE}
+    value = decision.new_value
+    if isinstance(value, str):
+        return {**profile.change, "type": value}
+    if isinstance(value, list):
+        return {**profile.change, "type": "ordinal", "order": list(value)}
+    if isinstance(value, dict):
+        return dict(value)
+    refuse(f"type:{profile.column} was changed to {json.dumps(value)}, which isn't a type. "
+           f'Decide it again with a type\'s name, such as run.decide("type:{profile.column}", '
+           '"integer"), an ordinal\'s levels in order, or the whole type, such as '
+           '{"type": "date", "format": "%d/%m/%Y"}.')
+
+
+def _decided_markers(profile: ColumnProfile, decision: Decision | None) -> list[str]:
+    """The missing markers `decision` kept for the column of `profile`: none where it has no
+    such Proposal or rejected it."""
+    if decision is None or decision.answer == "reject":
+        return []
+    if decision.answer == "accept":
+        return list(profile.missing_markers)
+    value = decision.new_value
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [str(marker) for marker in value]
+    refuse(f"missing:{profile.column} was changed to {json.dumps(value)}, which isn't a list "
+           f'of values. Decide it again with the values that mean missing, such as '
+           f'run.decide("missing:{profile.column}", ["N/A", "-"]).')
+
+
+def _type_text(column_type: dict[str, object]) -> str:
+    """A decided type in words, with its format, the characters removed and its order."""
+    text = TYPE_WORDS.get(str(column_type["type"]), str(column_type["type"]))
+    if "format" in column_type:
+        text += f" in the format {column_type['format']}"
+    if len(column_type.get("strip", [])) > 0:
+        text += f", once {' and '.join(column_type['strip'])} are removed"
+    if len(column_type.get("order", [])) > 0:
+        text += f", in the order {', '.join(column_type['order'])}"
+    return text
+
+
+def _cast_entries(profiles: list[ColumnProfile], decided: dict[str, dict[str, object]],
+                  decisions: dict[str, dict[str, object]]) -> list[LineageEntry]:
+    """A Lineage entry for each column read as the type its Decision kept, and for each
+    column's accepted missing markers. A rejected type's "left as it was" entry is the
+    runner's."""
+    entries = []
+    for profile in profiles:
+        column = profile.column
+        decision = _decision_of(f"type:{column}", decisions)
+        if decision.answer == "reject":
+            continue
+        entries.append(LineageEntry(
+            column=column, step="type_proposals", raw_columns=[column],
+            reason=f"Read from its text as {_type_text(decided[column])}; a value that "
+                   "doesn't read as one is missing.",
+            artifact_id=TYPES_FORM_ID, decision_id=f"type:{column}",
+            accepted_in_bulk=decision.made_in_bulk))
+        markers = _decision_of(f"missing:{column}", decisions)
+        if markers is not None and markers.answer in GOING_AHEAD:
+            entries.append(LineageEntry(
+                column=column, step="type_proposals", raw_columns=[column],
+                reason=f"{', '.join(decided[column].get('missing', []))} read as missing, "
+                       "like NULL and empty.",
+                artifact_id=TYPES_FORM_ID, decision_id=f"missing:{column}",
+                accepted_in_bulk=markers.made_in_bulk))
+    return entries
+
+
+def _typed_columns_name(earlier: dict[str, StepResult],
+                        decided: dict[str, dict[str, object]]) -> str:
+    """The typed columns' folder name in the Study, `typed-columns-<dataset>-<digits>`, the
+    digits from the fingerprint of what they are made from: the Raw data sources, each
+    Cleaning script and its hash, each column's decided type and the Toolbox's version. The
+    same data and Decisions give the same name, so a run finds them again and never reads
+    another's."""
+    sources = []
+    for read in _batches_read(earlier):
+        sources += [source["path"] for source in read["sources"]]
+    scripts = [f"{record.file_name} {record.script_hash}"
+               for record in earlier["cleaning_scripts"].cleaning_scripts]
+    version_file = study.TOOLBOX_FOLDER / study.VERSION_FILE
+    version = version_file.read_text(encoding="utf-8").strip()
+    fingerprint = fingerprint_of(TYPED_COLUMNS, sources + scripts, {"column_types": decided},
+                                 version, earlier_fingerprint="")
+    return f"{TYPED_COLUMNS}-{_dataset_name(earlier)}-{fingerprint[:NAME_DIGITS]}"
+
+
+def _typed_columns_of(inputs: StepInputs) -> tuple[Path, dict[str, dict[str, object]]]:
+    """The typed columns' folder, which step 4 had the runner write, and each column's
+    decided type; refused when the folder is gone."""
+    decided = _decided_types(_profiles_of(inputs.earlier), inputs.run_file["decisions"])
+    folder = inputs.study_folder / _typed_columns_name(inputs.earlier, decided)
+    if not (folder / "columns.json").is_file():
+        refuse(f"The typed columns this run read, {folder.name}, are no longer in the Study. "
+               "Delete checkpoints/column_proposals.json in the run's folder, and call "
+               "run.go() again: it reads them again.")
+    return folder, decided
+
+
+def _picked_seed(typed_name: str) -> int:
+    """The seed a run picks where the Run file names none: the digits ending the typed
+    columns' name, so the same data and Decisions draw the same."""
+    return int(typed_name[-NAME_DIGITS:], 16)
+
+
+# --- Columns: drops, gaps and roles -----------------------------------------------------------
+
+
+def _drop_proposals(profile: ColumnProfile) -> list[Proposal]:
+    """`drop:<column>` for a column with no value present, or the same value in every row."""
+    column = profile.column
+    if profile.values == 0:
+        evidence = (f"Every one of {column}'s {profile.rows:,} values is missing, so it holds "
+                    "nothing to analyse. Accepting leaves it out of the Clean dataset; "
+                    "rejecting keeps it.")
+    elif profile.is_constant:
+        value = list(profile.top_levels)[0]
+        evidence = (f'Every value present in {column} is "{value}" ({profile.values:,} '
+                    "rows), so it can't tell one row from another. Accepting leaves it out of "
+                    "the Clean dataset; rejecting keeps it.")
+    else:
+        return []
+    return [Proposal(id=f"drop:{column}", step="column_proposals", columns=[column],
+                     change={"drop": True}, evidence=evidence)]
+
+
+def _missing_rows(profile: ColumnProfile) -> int:
+    """The rows of a column missing once its type is read: NULL or empty, a missing marker,
+    or a value that doesn't read as its proposed type."""
+    return profile.missing + sum(profile.missing_markers.values()) + profile.failed
+
+
+def _was_missing_proposals(profile: ColumnProfile,
+                           column_type: dict[str, object]) -> list[Proposal]:
+    """`was_missing:<column>` for a column with at least 1% of its rows missing once read
+    (but an identifier, or one with nothing or one value present)."""
+    column = profile.column
+    missing = _missing_rows(profile)
+    if profile.rows == 0 or missing < WAS_MISSING_SHARE * profile.rows:
+        return []
+    if profile.values == 0 or profile.is_constant or column_type["type"] == "identifier":
+        return []
+    return [Proposal(
+        id=f"was_missing:{column}", step="column_proposals", columns=[column],
+        change={"new_column": f"{column}_was_missing"},
+        evidence=f"{missing:,} of {column}'s {profile.rows:,} rows "
+                 f"({missing / profile.rows:.1%}, 1% or more) are missing once its type is "
+                 "read: NULL or "
+                 "empty, a missing marker, or a value that doesn't read as its type. "
+                 f"Accepting makes a yes/no column beside it, {column}_was_missing, true "
+                 f"where {column} is missing, so a model can learn from which rows lack a "
+                 f"value, which can matter in itself. {column} keeps its missing values.")]
+
+
+def _is_role_kept(proposal: Proposal, decided_type: str) -> bool:
+    """Whether a role Proposal still fits its column's decided type: a Unit key an
+    identifier, a Grouping column and its top levels a categorical column."""
+    if proposal.id.startswith("unit_key:"):
+        return decided_type == "identifier"
+    return decided_type == "categorical"
+
+
+def _column_summary(profiles: list[ColumnProfile],
+                    decided: dict[str, dict[str, object]]) -> pd.DataFrame:
+    """The column step's Artifact: each column once its type is decided."""
+    rows = []
+    for profile in profiles:
+        missing = _missing_rows(profile)
+        share = None
+        if profile.rows > 0:
+            share = round(missing / profile.rows, 4)
+        rows.append({"column": profile.column,
+                     "decided_type": decided[profile.column]["type"],
+                     "rows": profile.rows, "missing": missing, "missing_share": share,
+                     "distinct": profile.distinct, "constant": profile.is_constant,
+                     "identifier": decided[profile.column]["type"] == "identifier"})
+    return pd.DataFrame(rows, columns=["column", "decided_type", "rows", "missing",
+                                       "missing_share", "distinct", "constant", "identifier"])
+
+
+def _predictors_of(decided: dict[str, dict[str, object]],
+                   decisions: dict[str, dict[str, object]]) -> list[str]:
+    """The columns offered as Predictors: each kept (no drop accepted), but an identifier
+    and a Unit key."""
+    predictors = []
+    for name, column_type in decided.items():
+        if _is_going_ahead(f"drop:{name}", decisions) or column_type["type"] == "identifier":
+            continue
+        if _is_going_ahead(f"unit_key:{name}", decisions):
+            continue
+        predictors.append(name)
+    return predictors
+
+
+def _date_table(columns: dict[str, pd.Series], dates: list[str]) -> pd.DataFrame:
+    """Each date column's first and last date and the rows that hold one."""
+    rows = []
+    for name in dates:
+        values = columns[name]
+        present = int(values.notna().sum())
+        first = None
+        last = None
+        if present > 0:
+            first = f"{values.min():%Y-%m-%d}"
+            last = f"{values.max():%Y-%m-%d}"
+        rows.append({"column": name, "first_date": first, "last_date": last,
+                     "rows_present": present})
+    return pd.DataFrame(rows, columns=["column", "first_date", "last_date", "rows_present"])
+
+
+# --- The Split --------------------------------------------------------------------------------
+
+
+def _strata_of(options: dict[str, object], inputs: StepInputs) -> list[str]:
+    """The Split's strata: the Run file's `strata`, or else the Grouping columns."""
+    if options["strata"] is not None:
+        return list(options["strata"])
+    return _grouping_columns_of(inputs)
+
+
+def _grouping_columns_of(inputs: StepInputs) -> list[str]:
+    """The Grouping columns: those the Run file names, then each a `grouping:` Decision
+    accepted."""
+    grouping = list(inputs.run_file["columns"]["grouping_columns"])
+    for proposal_id in inputs.run_file["decisions"]:
+        column = proposal_id.removeprefix("grouping:")
+        accepted = proposal_id.startswith("grouping:") and _is_going_ahead(
+            proposal_id, inputs.run_file["decisions"])
+        if accepted and column not in grouping:
+            grouping.append(column)
+    return grouping
+
+
+def _split_options(inputs: StepInputs, typed_name: str) -> dict[str, object]:
+    """The Run file's split section, with the seed picked where it names none, and the Unit
+    key an accepted `unit_key:` Decision names where it names none."""
+    options = dict(inputs.run_file["split"])
+    if options["seed"] is None:
+        options["seed"] = _picked_seed(typed_name)
+    if options["unit_key"] is None:
+        keys = [proposal_id.removeprefix("unit_key:")
+                for proposal_id in inputs.run_file["decisions"]
+                if proposal_id.startswith("unit_key:")
+                and _is_going_ahead(proposal_id, inputs.run_file["decisions"])]
+        if len(keys) > 1:
+            refuse(f"More than one column was accepted as the Unit key ({', '.join(keys)}), "
+                   "and the Split keeps each Unit's rows in one part, so it needs one. Name "
+                   "it in the Run file's split.unit_key.")
+        if len(keys) == 1:
+            options["unit_key"] = keys[0]
+    return options
+
+
+def _split_of_typed_columns(inputs: StepInputs, folder: Path
+                            ) -> tuple[Split, dict[str, object], list[str]]:
+    """The Split of the typed columns in `folder`, as the Run file and the Decisions say,
+    with the options it was drawn with and the columns it read, which are only those it
+    names: the date, the Unit key, the strata, the groups' Predictors and the partition
+    column."""
+    options = _split_options(inputs, folder.name)
+    strata = _strata_of(options, inputs)
+    named = [options["date_column"], options["unit_key"], *strata,
+             options["partition_column"]]
+    if options["cluster_strata"] is not None:
+        named += list(options["cluster_strata"]["predictors"])
+    named = list(dict.fromkeys(name for name in named if name is not None))
+    columns = open_clean_dataset(folder, named)
+    split = split_of(columns, options, grouping_columns=_grouping_columns_of(inputs),
+                     check_columns=strata,
+                     name="split-" + _clean_name_of(inputs).removeprefix("clean-"))
+    return split, options, named
+
+
+def _split_evidence(split: Split, counts: pd.Series, named: list[str]) -> str:
+    """Why the Split is as it is: what its Confirmation score means, each part's rows, and
+    the rows left out."""
+    read = "no column"
+    if len(named) > 0:
+        read = ", ".join(named)
+    evidence = (f"{split.sentence} The Training part holds {counts.get('training', 0):,} "
+                f"rows, the Validation part {counts.get('validation', 0):,} and the "
+                f"Confirmation part {counts.get('confirmation', 0):,}. It read {read}, and "
+                f"no other column. Drawn as {split.method}, with the seed {split.seed}.")
+    left_out = int(split.left_out.sum())
+    if left_out > 0:
+        evidence += (f" {left_out:,} rows keep their part but are left out of fitting and "
+                     f"scoring, marked in {LEFT_OUT_COLUMN}: {split.buffer_rows:,} beside a "
+                     f"held-out span ({split.buffer_share_of_training:.0%} of the Training "
+                     f"part's rows), and {split.rows_of_units_held_out:,} whose Unit sits in "
+                     "another part.")
+    if split.rule_met is False:
+        evidence += (f" None of {split.draws} draws met the balance rule of the Run file's "
+                     "split section (its floors and rebalance), so the draw nearest it was "
+                     "kept: accept it, or loosen the rule and call run.go() again.")
+    return evidence
+
+
+def _clean_name_of(inputs: StepInputs) -> str:
+    """The Clean dataset's name, with its next version, such as `clean-orders-1`; the Split
+    takes the same version, such as `split-orders-1`."""
+    return study.next_version_name(inputs.study_folder,
+                                   f"clean-{_dataset_name(inputs.earlier)}")
+
+
+def _part_entry(named: list[str]) -> LineageEntry:
+    """The Lineage entry of `part`, which the Split's Decision accepted, made from the
+    columns the Split read (`split_of` refuses a Split that reads none)."""
+    return LineageEntry(column=PART_COLUMN, step="split_proposal", raw_columns=named,
+                        reason="Each row's part of the Split: Training, Validation or "
+                               "Confirmation, drawn as the Split's Proposal says.",
+                        artifact_id=SPLIT_COVERAGE_ID, decision_id=SPLIT_PROPOSAL_ID)
+
+
+def _split_columns(split: Split, named: list[str]
+                   ) -> list[tuple[pd.Series, ChangeRecord]]:
+    """The Split's two columns beside `part`, each with its change record."""
+    left_out = ChangeRecord(
+        column=LEFT_OUT_COLUMN, raw_columns=named, artifact_id=SPLIT_COVERAGE_ID,
+        proposal_id=SPLIT_PROPOSAL_ID,
+        reason="Whether no model is fitted or scored on the row, though it keeps its part: a "
+               "buffer row beside a held-out span, or a row whose Unit sits in another part.")
+    weight = ChangeRecord(
+        column=WEIGHT_COLUMN, raw_columns=named, artifact_id=SPLIT_COVERAGE_ID,
+        proposal_id=SPLIT_PROPOSAL_ID,
+        reason="Each row's stratum weight, so a score weighted by it reflects the real mix "
+               "of strata; 0 for a row left out.")
+    return [(pd.Series(split.left_out, name=LEFT_OUT_COLUMN), left_out),
+            (pd.Series(split.weights, name=WEIGHT_COLUMN), weight)]
+
+
+def _check_split_decision(decision: Decision) -> None:
+    """Refuse to export without an accepted Split."""
+    if decision.answer == "reject":
+        refuse("The Split was rejected, so the Clean dataset can't be exported: Analysis reads "
+               "only a Clean dataset divided into its three parts. Change the Run file's split "
+               "section and call run.go() for a new Split, or decide it again with "
+               'run.decide("split", "accept").')
+    if decision.answer == "change":
+        refuse("The Split is accepted or rejected, never changed by its Decision: change the "
+               "Run file's split section instead, and run.go() proposes it again.")
+
+
+# --- New columns ------------------------------------------------------------------------------
+
+
+def _kept_change(proposal: Proposal, decision: Decision) -> dict[str, object]:
+    """The change a transform's Decision kept: the Proposal's, or with what the Decision
+    changed: a power transform's λ, given as a number, or keys of the change, given as a
+    dict."""
+    if decision.answer == "accept":
+        return dict(proposal.change)
+    value = decision.new_value
+    if isinstance(value, dict):
+        return {**proposal.change, **value}
+    is_number = isinstance(value, int | float) and not isinstance(value, bool)
+    if is_number and "lambda" in proposal.change:
+        return {**proposal.change, "lambda": float(value)}
+    refuse(f"{proposal.id} was changed to {json.dumps(value)}, which this Proposal can't "
+           "take. Decide it again with a λ for a power transform, such as "
+           f'run.decide("{proposal.id}", 0.5), or with the keys of its change to replace, '
+           f'such as run.decide("{proposal.id}", {{"transform": "log"}}).')
+
+
+def _lambda_one_entry(proposal: Proposal) -> LineageEntry:
+    """The "left as it was" entry for a Box–Cox Decision changed to λ 1, which leaves its
+    column as it is."""
+    column = proposal.columns[0]
+    return LineageEntry(column=column, step=proposal.step, raw_columns=[column],
+                        reason=f"Its Box–Cox λ was changed to 1, which leaves {column} as it "
+                               "is, so no new column was made.",
+                        artifact_id=proposal.artifact_ids[0], decision_id=proposal.id,
+                        left_as_it_was=True)
+
+
+def _was_missing_column(folder: Path, proposal: Proposal) -> tuple[pd.Series, ChangeRecord]:
+    """The "was missing" column a Decision accepted, true where its column is missing."""
+    column = proposal.columns[0]
+    name = str(proposal.change["new_column"])
+    values = open_clean_dataset(folder, [column])[column].isna().rename(name)
+    record = ChangeRecord(column=name, raw_columns=[column], artifact_id=COLUMN_SUMMARY_ID,
+                          proposal_id=proposal.id,
+                          reason=f"True where {column} is missing, so a model can learn from "
+                                 "which rows lack a value.")
+    return values, record
+
+
+def _add_new_column(made: dict[str, pd.Series], records: list[ChangeRecord],
+                    values: pd.Series, record: ChangeRecord, kept: list[str]) -> None:
+    """Add a new column and its change record to those the export makes; refused where a
+    kept column already has its name."""
+    if record.column in kept or record.column in made:
+        refuse(f"There is already a column named {record.column}, so the new column can't "
+               f"take that name. Reject {record.proposal_id}, or rename the column that has "
+               "it with a Cleaning script.")
+    made[record.column] = values
+    records.append(record)
+
+
+def _cleaning_entries(record: CleaningScriptRecord, columns_read: list[str],
+                      artifact_id: str) -> list[LineageEntry]:
+    """A Lineage entry for each column the Cleaning script of `record` changed or added."""
+    entries = []
+    for column in record.columns_changed:
+        entries.append(LineageEntry(
+            column=column, step="cleaning_scripts", raw_columns=[column],
+            artifact_id=artifact_id,
+            reason=f"Changed by the Cleaning script {record.file_name}, on the Raw data "
+                   f"source {record.raw_source}, before its type was read."))
+    for column in record.columns_added:
+        entries.append(LineageEntry(
+            column=column, step="cleaning_scripts", raw_columns=sorted(columns_read),
+            artifact_id=artifact_id,
+            reason=f"Added by the Cleaning script {record.file_name}, on the Raw data source "
+                   f"{record.raw_source}, from the columns it was given; the script says "
+                   "which it reads."))
+    return entries
+
+
+def _cleaning_row(record: CleaningScriptRecord) -> dict[str, object]:
+    """One Cleaning script's row in its step's Artifact."""
+    return {"file_name": record.file_name, "raw_source": record.raw_source,
+            "rows_in": record.rows_in, "rows_out": record.rows_out,
+            "columns_added": "; ".join(record.columns_added),
+            "columns_removed": "; ".join(record.columns_removed),
+            "columns_changed": "; ".join(record.columns_changed)}

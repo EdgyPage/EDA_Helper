@@ -21,9 +21,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .cache import (BOOLEAN_LEVELS, CODED_TYPES, MEASURE_TYPES, SLICE_ROWS, cached_column,
-                    code_dtype_of, file_names_of, read_column_entry, read_column_index,
-                    read_levels, write_column_index, write_levels)
+from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, MEASURE_TYPES, SLICE_ROWS,
+                    cached_column, code_dtype_of, file_names_of, read_column_entry,
+                    read_column_index, read_levels, write_column_index, write_levels)
 from .refusals import refuse
 
 CLEAN_KIND = "Clean dataset"
@@ -75,22 +75,26 @@ def to_csv(clean_folder: str | Path, csv_path: str | Path) -> None:
     partial.replace(csv_path)
 
 
-def open_clean_dataset(folder: Path) -> dict[str, pd.Series]:
-    """Each column of the Clean dataset or Derived set in `folder`, by name, mapped from its
-    file without being read into memory, and read-only. A measure opens as float64, a date
-    as datetime64, and any other column as a pandas Categorical: an ordinal's ordered, a
-    yes/no column's levels False and True. A Derived set opens only while its Clean dataset
-    beside it has as many rows. The one function that opens one."""
+def open_clean_dataset(folder: Path, columns: list[str] | None = None
+                       ) -> dict[str, pd.Series]:
+    """Each column of the Clean dataset or Derived set in `folder`, by name, or only the
+    `columns` named, mapped from its file without being read into memory, and read-only. A
+    measure opens as float64, a date as datetime64, and any other column as a pandas
+    Categorical: an ordinal's ordered, a yes/no column's levels False and True. A Derived set
+    opens only while its Clean dataset beside it has as many rows. prepare opens its column
+    cache this way too, before any Clean dataset is written. The one function that opens
+    one."""
     index = read_column_index(folder)
     if index["kind"] == DERIVED_KIND:
         _check_beside_its_clean_dataset(folder, index)
-    elif index["kind"] != CLEAN_KIND:
+    elif index["kind"] not in (CLEAN_KIND, CACHE_KIND):
         refuse(f"{folder.name} isn't a Clean dataset or a Derived set: it is a "
                f"{index['kind']}.")
-    columns = {}
+    opened = {}
     for entry in index["columns"]:
-        columns[entry["name"]] = _series_of(folder, entry)
-    return columns
+        if columns is None or entry["name"] in columns:
+            opened[entry["name"]] = _series_of(folder, entry)
+    return opened
 
 
 def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: list[str],

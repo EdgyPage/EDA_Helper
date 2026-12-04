@@ -1,7 +1,7 @@
 # prepare's steps
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 02, 03, 04, 12, 20, 33, 37
 
 Gap G6 (where "was missing" indicators are proposed) decides whether they are a prepare step's
@@ -55,6 +55,53 @@ v1-16 Q38 (Split folders processed as batches).
 - Build 03 put the `missing:` Proposal in the type step, not step 4, and added `unit_key:`,
   `grouping:` and `top_levels:` Proposals.
 
+## Answer
+
+Built 2026-12-04. prepare's seven steps are in `eda_helper/steps_prepare.py`, in 09's order
+and under their stub names, with 25 tests through the runner on the example Study (50,183 rows)
+and small synthetic data in `tests/toolbox/test_steps_prepare.py`.
+
+- **Study items (the lead's option (a)).** `records.StepResult` gains `study_items`, a list of
+  three new records: `ColumnCacheToWrite(name, chunks, column_types)`,
+  `CleanDatasetToWrite(name, cache_name, cached_columns, new_columns, part, profile)` and
+  `DerivedSetToWrite(name, clean_dataset, columns)`. A step puts the columns it made in
+  `inputs.columns` with their change records, as before, and names them in the item. As the
+  step finishes, `run._write_study_items` writes each (`cache.write_column_cache`,
+  `clean_dataset.write_clean_dataset` with the run's Lineage and a copy of its Run file,
+  `clean_dataset.write_derived_set`), prints what it wrote, and calls `study.write_overview`;
+  then the Proposals and the Checkpoint. A Checkpoint keeps every field but `study_items`.
+- **Ticket 42** returns `StepResult(change_records=..., study_items=[DerivedSetToWrite(
+  name=study.next_version_name(study_folder, "periods-weekly"), clean_dataset="clean-orders-3",
+  columns=[...])])`, the named columns in `inputs.columns`; a test here holds that with a stub
+  periods Workflow.
+- **37's note (new columns live in memory only).** Confirmed, and it costs prepare nothing:
+  only the export, the last step, makes columns. Steps 4 to 6 hand the typed columns to the
+  runner (`typed-columns-<dataset>-<12 hex digits>`, named for the fingerprint of the sources,
+  each Cleaning script's hash, the decided types and the Toolbox version), so a later step
+  reopens them from the Study rather than re-running.
+- **The data.** Raw data sources stack into one Clean dataset, so their columns must match
+  (refused at step 3 otherwise). With Split folders, steps 1 and 2 run once a folder and the
+  export holds every batch. Its name is the first source's without its ending and a trailing
+  number: `orders.zip` gives `clean-orders-1`.
+- **Step 4** reads each type Decision (accept; reject keeps the text as "free text" with a
+  "left as it was" entry; a changed name, an ordinal's level list, or a whole type dict),
+  merges the accepted `missing:` markers into it, and proposes `drop:` (constant or empty),
+  `was_missing:` (1% or more of rows missing once read: gap G6 answered here) and 03's role
+  Proposals, kept only where the decided type fits.
+- **Split (build 12).** `part` keeps three levels; `split_left_out` (bool) and
+  `split_stratum_weight` (float) sit beside it, each with a change record from the `split`
+  Proposal; `part` has its Lineage entry. The seed, where the Run file leaves it empty, comes
+  from the typed columns' name, so step 6 and the export draw the same Split. The Split reads
+  only the date, the Unit key (the Run file's, or the one accepted `unit_key:` Decision) and
+  the strata, never a Target; the export refuses a rejected or changed Split.
+- **For 39:** the Types form is `packet/table/types-form.csv` with headers `column,
+  proposed_type, share_parsed, missing_markers, distinct, examples` (share a percent rounded
+  down; markers and examples joined by "; "; distinct "1000 or more" when capped). The
+  Dashboard's Run plan panel can keep reading the Clean dataset's `columns.json`: its types are
+  the decided ones, the Types form's only the proposed.
+- **Gap G3:** the run prints `Wrote the Clean dataset clean-orders-1: <folder>`; ticket 48's
+  notebook reads that folder with `open_clean_dataset`.
+
 ## Comments
 
 - **From build 12 (the Split, `2b9f09c`):** buffer rows and held-out-Unit rows keep their part and are marked in `Split.left_out`, with stratum weights beside them. The Clean dataset's `part` column takes only the three parts, so it can't carry `left_out` or the weights, and a later run would then fit on buffer rows. Prepare must keep them: a fourth level of `part`, or a second column. Open on the whiteboard for the user. Also, `split_proposal` should read the Run file's `columns`, since the strata default to the Grouping columns (09's step wiring).
@@ -68,3 +115,64 @@ v1-16 Q38 (Split folders processed as batches).
 - **From build 27:** `_listed` now exists in five files; fold them with the public number reader (build 20's note).
 
 - **From build 39 (Dashboard graph and Run plan, `9539842`):** the Run plan panel reads a Clean dataset's `columns.json` for types; if the Dashboard should read the Types form's CSV instead, name its headers. The page copies `column_types._has_identifier_name`'s two patterns as `dashboard.IDENTIFIER_NAME_PATTERNS`; if this ticket touches `column_types.py`, expose them as a public constant.
+
+- **From build 40 (this ticket), 2026-12-04.**
+  - *Files outside `## Files`, and why:* `records.py` and `run.py` (the lead's decision);
+    `cache.py` (`measure_values` public, the ambiguous-date refusal); `suite_transforms.py`
+    (imports `measure_values`); `clean_dataset.py` (`open_clean_dataset(folder, columns=None)`
+    also opens a column cache, and only the columns named, so steps 5 to 7 read a few typed
+    columns, never an identifier's levels); `workflows.py` and the generated
+    `docs/workflows.md` (step 5 reads `combinations`, step 6 `columns`, step 7 `columns` and
+    `split`, not `inputs`, so the export is one piece); `tests/toolbox/test_records.py`,
+    `test_cache.py`, and `test_workflows.py` (a steps file's helpers start with `_` and
+    aren't steps). My three `docs/agents/standards.md` rows (`open_clean_dataset` widened,
+    `cache.measure_values`, `column_types.is_identifier`) went into `0280d7a` with the cleanup
+    sweep, which staged the whole file.
+  - *Review (Standards):* `lineage.json`'s shape is built in `run.py` as well as
+    `lineage.write_lineage` (hand-on below; `lineage.py` is 06's). The "is a column folder
+    written" check (`columns.json` exists) appears in four places (hand-on below). The
+    duplicated Clean dataset name is now `_clean_name_of`, and the Cleaning record helpers
+    take `CleaningScriptRecord`. `_cast_entries` assumes every type Proposal has a Decision.
+    That holds because the runner never runs step 4 while step 3 waits. `GOING_AHEAD` is kept.
+  - *Review (Spec):* a Split on no column can't reach the export: `split_of` refuses it at
+    step 6 ("The Split names no column at all"), now tested. `part` now has a Lineage entry,
+    and the test no longer skips it. The kind-tag sentence (`columns.kinds` from the
+    Dashboard), the picked seed, the date warning, the refused Split change and λ 1's "left
+    as it was" entry each answer a refusal or Lineage rule rather than add scope.
+  - *Beginner reader:* fixed the captions' "more rows than that" (now names the 200,000-row
+    sample), the percent and fraction units, "column cards", the date warning's
+    `run.decide("split", "accept", reason=...)`, the balance rule now named (floors and
+    rebalance) with what to do, an example of a changed transform's dict, the was-missing
+    wording and its 1%, "rejecting keeps it" on the empty-column drop, and the runner's
+    "kept" (now "reused it"). Left for the user: "Split folder" reads as one of the Split's
+    parts (a glossary word?); "stratum", "buffer" and "held-out span" aren't in the glossary;
+    the Split evidence prints the method's code name (`blocked_season`); the Split checks give
+    SMD and KS with no rule of thumb or guide link; "top levels" (03's Proposal) is unexplained;
+    cache.py's other refusals say "in the Run file" rather than `run.decide(...)`.
+  - *Memory:* with 2,000-row chunks, the streaming steps stay flat from 8,000 to 32,000 rows
+    (1.5x + 1 MiB). Steps 5 to 7 read whole typed columns, under 256 bytes for each added row
+    (170 to 220 measured). The runner's write of the typed columns isn't in any step's record;
+    `test_cache` holds it flat.
+  - *For 39:* `column_types.py` isn't touched, so `_has_identifier_name`'s patterns stay
+    private. Hand-on to 03's owner: expose them as one public constant for
+    `dashboard.IDENTIFIER_NAME_PATTERNS` to copy.
+  - *For other tickets:*
+    - Fold `_listed` (five files) and `_is_number` (collinearity, run_file, study,
+      suite_transforms) into one function with a standards row. None of those files is this
+      ticket's.
+    - 06: one `lineage_json_of(entries, cleaning_scripts)` that `write_lineage` and
+      `run._write_study_items` both call.
+    - 04: one public "is this column folder written" check (`columns.json` exists) for
+      `run.py`, `steps_prepare.py`, `clean_dataset.py` and `cache.py`.
+    - 41: fit and score without `split_left_out` rows, weight by `split_stratum_weight`, read
+      the `top_levels:` Decisions, and check the Split's balance again once Targets are known.
+      (Prepare's checks compare the strata only, Target-blind.)
+    - 44: the Report reads `profile:raw-data` (with `-<folder>` per Split folder),
+      `table:cleaning-scripts`, `table:types-form`, `profile:columns`,
+      `table:column-summary`, the transform tables and `table:split-coverage`, `-checks` and
+      `-merges`.
+    - Housekeeping: each new set of type Decisions leaves a `typed-columns-*` folder in the
+      Study; nothing deletes the old ones yet.
+  - *Readings for the user to confirm:* the 1% was-missing threshold; a rejected type kept as
+    free text; the seed taken from the typed columns' name; the Split's checks on the strata
+    only; sources stacked into one Clean dataset.

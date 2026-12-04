@@ -12,6 +12,7 @@ text, numbers, true or false, None, and lists and dicts of them.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -206,6 +207,49 @@ class Claim:
 
 
 @dataclass(kw_only=True)
+class ColumnCacheToWrite:
+    """A column cache a step hands the runner to write, since a step writes nothing (v1-16
+    Q102): `name`, its folder in the Study; `chunks`, the Raw data strings, read only as the
+    runner writes them; and `column_types`, each column's decided type, as
+    `cache.write_column_cache` takes them. Its name says what it is made from, so the runner
+    keeps a column cache already written under it rather than write it again."""
+
+    name: str
+    chunks: Iterable[pd.DataFrame]
+    column_types: dict[str, dict[str, object]]
+
+
+@dataclass(kw_only=True)
+class CleanDatasetToWrite:
+    """A Clean dataset a step hands the runner to write (v1-14 Q100): `name`, its folder in
+    the Study with its version, such as `clean-orders-3`; `cache_name`, the column cache whose
+    `cached_columns` it keeps; `new_columns`, the names of the columns the step made, each put
+    in its `StepInputs.columns` with its change record; `part`, each row's part of the Split;
+    and `profile`, as JSON values. The runner adds the run's Lineage and a copy of its Run
+    file."""
+
+    name: str
+    cache_name: str
+    cached_columns: list[str]
+    new_columns: list[str]
+    part: pd.Series
+    profile: dict[str, object]
+
+
+@dataclass(kw_only=True)
+class DerivedSetToWrite:
+    """A Derived set a step hands the runner to write (v1-23 Q47): `name`, its folder in the
+    Study with its version, such as `periods-weekly-2`; `clean_dataset`, the Clean dataset it
+    is made from, row for row, such as `clean-orders-3`; and `columns`, the names of the
+    columns the step made, each put in its `StepInputs.columns` with its change record. The
+    runner adds the run's Lineage."""
+
+    name: str
+    clean_dataset: str
+    columns: list[str]
+
+
+@dataclass(kw_only=True)
 class StepInputs:
     """What a step reads (v1-16 Q102): the columns it reads, by name; its Run file sections,
     by section name; the results of the steps before it, by step name; and the Study's folder,
@@ -222,8 +266,10 @@ class StepInputs:
 class StepResult:
     """What a step returns, for the runner to write (v1-16 Q102): its Proposals, its Artifacts
     as data, a change record for each column it adds or changes, its Lineage entries, its Test
-    ledger entries, its claims, a record of each Cleaning script it ran, and each sample it
-    drew."""
+    ledger entries, its claims, a record of each Cleaning script it ran, each sample it drew,
+    and the Study items it made (a column cache, a Clean dataset, a Derived set), which the
+    runner writes as the step finishes. A Checkpoint keeps every field but `study_items`:
+    each is in the Study once the step is done."""
 
     proposals: list[Proposal] = field(default_factory=list)
     artifacts: list[ArtifactData] = field(default_factory=list)
@@ -233,3 +279,5 @@ class StepResult:
     claims: list[Claim] = field(default_factory=list)
     cleaning_scripts: list[CleaningScriptRecord] = field(default_factory=list)
     samples: list[Sample] = field(default_factory=list)
+    study_items: list[ColumnCacheToWrite | CleanDatasetToWrite | DerivedSetToWrite] = field(
+        default_factory=list)

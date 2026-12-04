@@ -296,6 +296,29 @@ def test_a_type_the_cache_cannot_store_is_refused_before_anything_is_written(
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_date_that_reads_both_ways_is_refused_until_its_format_is_chosen(
+        tmp_path: Path) -> None:
+    # Build ticket 03 proposes such a date with its two formats and no format: read as ISO 8601,
+    # every value would fail.
+    raw = [pd.DataFrame({"billed": ["01/02/2024", "01/03/2024"]})]
+    ambiguous = {"type": "date", "format_choices": ["%d/%m/%Y", "%m/%d/%Y"]}
+    with pytest.raises(Refused, match="reads both day first and month first") as refused:
+        cache.write_column_cache(raw, {"billed": ambiguous}, tmp_path / "cache")
+    assert '"format": "%d/%m/%Y"' in str(refused.value)
+    assert '"%m/%d/%Y" in its place for month first' in str(refused.value)
+    assert list(tmp_path.iterdir()) == []
+    chosen = {**ambiguous, "format": "%d/%m/%Y"}
+    cache.write_column_cache(raw, {"billed": chosen}, tmp_path / "cache")
+    billed = cache.cached_column(tmp_path / "cache", "billed")
+    assert list(billed) == [np.datetime64("2024-02-01"), np.datetime64("2024-03-01")]
+
+
+def test_measure_values_reads_a_number_as_the_cast_does() -> None:
+    text = pd.Series(["$1,234.50", "12%", "N/A", None], dtype=object)
+    values = cache.measure_values(text, {"type": "numeric", "strip": ["$", ",", "%"]})
+    np.testing.assert_array_equal(values, [1234.5, 12.0, np.nan, np.nan])
+
+
 def test_a_whole_number_float64_cannot_hold_exactly_is_counted_as_failed(
         tmp_path: Path) -> None:
     # 2**53 + 1 reads as 2**53 in float64, so neither can be trusted to be as written.

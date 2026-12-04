@@ -37,9 +37,13 @@ FIELDS = {
     "Claim": ["text", "n", "primary", "citations", "target", "estimate", "interval",
               "effect_in_units", "units", "effect_standardized", "standardized_measure",
               "guide_entries", "assumptions", "greyed_reason"],
+    "ColumnCacheToWrite": ["name", "chunks", "column_types"],
+    "CleanDatasetToWrite": ["name", "cache_name", "cached_columns", "new_columns", "part",
+                            "profile"],
+    "DerivedSetToWrite": ["name", "clean_dataset", "columns"],
     "StepInputs": ["columns", "run_file", "earlier", "study_folder"],
     "StepResult": ["proposals", "artifacts", "change_records", "lineage_entries",
-                   "ledger_entries", "claims", "cleaning_scripts", "samples"],
+                   "ledger_entries", "claims", "cleaning_scripts", "samples", "study_items"],
 }
 
 

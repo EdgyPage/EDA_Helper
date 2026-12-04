@@ -61,9 +61,9 @@ flowchart TD
 | 2 | Run each Raw data source's Cleaning script | `steps_prepare.cleaning_scripts` | inputs, cleaning_scripts |  |
 | 3 | Propose each column's type | `steps_prepare.type_proposals` | columns | ◆ |
 | 4 | Propose which values mean missing, a "was missing" column beside a column with gaps, columns to drop, and which columns are constant or identifiers | `steps_prepare.column_proposals` | decisions | ◆ |
-| 5 | Propose transforms, each a new column beside its raw one, without looking at any Target | `steps_prepare.transform_proposals` | decisions | ◆ |
-| 6 | Propose the Split into the Training, Validation and Confirmation parts | `steps_prepare.split_proposal` | split, decisions | ◆ |
-| 7 | Export the Clean dataset | `steps_prepare.clean_dataset_export` | inputs, decisions |  |
+| 5 | Propose transforms, each a new column beside its raw one, without looking at any Target | `steps_prepare.transform_proposals` | combinations, decisions | ◆ |
+| 6 | Propose the Split into the Training, Validation and Confirmation parts | `steps_prepare.split_proposal` | columns, split, decisions | ◆ |
+| 7 | Export the Clean dataset | `steps_prepare.clean_dataset_export` | columns, split, decisions |  |
 | 8 | Write the Report | `report_prepare.prepare_report` | inputs, decisions |  |
 
 ## explore

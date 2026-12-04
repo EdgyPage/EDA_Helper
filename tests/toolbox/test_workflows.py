@@ -45,9 +45,12 @@ ANALYSIS = ["explore", "effects", "periods"]
 
 
 def functions_in_file_order(module: ModuleType) -> list[Callable[..., object]]:
-    """Every function `module` defines itself, in the order its file defines them."""
-    defined_here = [function for _, function in inspect.getmembers(module, inspect.isfunction)
-                    if function.__module__ == module.__name__]
+    """Every public function `module` defines itself, in the order its file defines them: a
+    steps file's helpers start with an underscore (build ticket 40)."""
+    defined_here = []
+    for name, function in inspect.getmembers(module, inspect.isfunction):
+        if function.__module__ == module.__name__ and not name.startswith("_"):
+            defined_here.append(function)
     return sorted(defined_here, key=lambda function: function.__code__.co_firstlineno)
 
 

@@ -467,7 +467,7 @@ def _typed_values(strings: pd.Series, column_type: dict[str, object],
     text = strings.astype(object)
     text = text.mask(text.isin(column_type.get("missing", [])))
     if column_type["type"] in MEASURE_TYPES:
-        values = _measure_values(text, column_type)
+        values = measure_values(text, column_type)
     elif column_type["type"] in DATE_TYPES:
         values = _date_values(text, column_type)
     else:
@@ -476,10 +476,11 @@ def _typed_values(strings: pd.Series, column_type: dict[str, object],
     return values, failed
 
 
-def _measure_values(text: pd.Series, column_type: dict[str, object]) -> np.ndarray:
+def measure_values(text: pd.Series, column_type: dict[str, object]) -> np.ndarray:
     """A numeric or integer column's strings as float64, with each of its `strip` strings
     removed first; anything not a finite number, or for an integer not a whole one that
-    float64 holds exactly, is missing."""
+    float64 holds exactly, is missing. The one function that reads a value as a number the
+    way the column cache does, so a number made from text elsewhere never parts from it."""
     stripped = column_type.get("strip", [])
     if len(stripped) > 0:
         pattern = "|".join(re.escape(string) for string in stripped)
@@ -574,14 +575,24 @@ def _measures_of(column_types: dict[str, dict[str, object]]) -> list[str]:
 
 
 def _check_column_types(column_types: dict[str, dict[str, object]]) -> None:
-    """Refuse a decided type the cache can't store: an unknown type, or an ordinal with no
-    order."""
+    """Refuse a decided type the cache can't store: an unknown type, a date that reads day
+    first and month first with no format chosen, or an ordinal with no order."""
     known = MEASURE_TYPES + DATE_TYPES + CODED_TYPES
     for column, column_type in column_types.items():
         if column_type.get("type") not in known:
             refuse(f"{column!r} has the type {column_type.get('type')!r}, which isn't one of "
                    f"{', '.join(map(repr, known))}. Change its type Decision, in the Run "
                    "file, to one of these.")
+        # build ticket 03 proposes a date that reads both ways with its two formats to choose.
+        is_format_unchosen = "format_choices" in column_type and "format" not in column_type
+        if column_type["type"] in DATE_TYPES and is_format_unchosen:
+            day_first, month_first = column_type["format_choices"]
+            kind = column_type["type"]
+            refuse(f"{column!r} reads both day first and month first, and its type Decision "
+                   "doesn't say which, so its dates can't be read. Decide it again with the "
+                   f'format to use: run.decide("type:{column}", {{"type": "{kind}", "format": '
+                   f'"{day_first}"}}, reason="...") for day first, or "{month_first}" in its '
+                   "place for month first. Then call run.go() again.")
         if column_type["type"] == "ordinal" and len(column_type.get("order", [])) == 0:
             refuse(f"{column!r} is ordinal but its type Decision gives no order. In the Run "
                    "file, write its levels in order, lowest first, as the Decision's "
