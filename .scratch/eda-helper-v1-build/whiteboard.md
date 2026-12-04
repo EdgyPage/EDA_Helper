@@ -191,5 +191,9 @@ by the user unless it says so.
   suggests widening the glossary's Node entry; "keyless" is not a glossary word, so refusals
   avoid it. The true 30-column skeleton was found exactly on four seeds; 160,000 rows took 1.1 s
   for the table and 0.29 s for the search.
+- **Distribution fit thresholds** (build 18, `4df7e31`): at least 20 values to fit; counts up to
+  1,000,000; Q–Q at 100 probabilities; AIC ranked apart for continuous and count fits. The count
+  version of A² is the agent's reading of a paywalled 1994 definition. Nine more guide entries
+  are "Source checked: no", for ticket 53.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

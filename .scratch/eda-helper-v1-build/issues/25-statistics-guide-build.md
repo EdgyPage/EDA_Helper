@@ -52,3 +52,5 @@ standing preference on the guide.
 ## Comments
 
 - **From build 12 (the Split, `2b9f09c`):** SMD, the KS statistic, energy distance and stratum weights each need a Statistics guide entry naming `split.split_of`.
+
+- **From build 18 (the distributions table, `4df7e31`):** AIC and the Q–Q plot have no guide entry of their own; both are explained inside `docs/guide/anderson-darling.md`. If the coverage test wants one entry per measure, add entries for them here (naming `suite_distributions.fits_of`).
