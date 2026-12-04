@@ -223,5 +223,10 @@ by the user unless it says so.
   square root, reciprocal); when none lies inside its interval, the nearest standard value is
   proposed without a warning; a left-skewed positive column gets no Proposal. Confirm. Nine more
   guide entries are "Source checked: no".
+- **The Run plan's readings** (build 31, `af03a56`): it counts rows and Units per group from the
+  Clean dataset itself, not `profile.json`; held-out floors are counted on the Validation part
+  (v1-25 Q75); a column's name alone (`site_id`) never refuses it, the type Decision settles it.
+  `column_types.is_identifier` mixes a name rule and a values rule; splitting it would remove
+  two dummy arguments. Confirm.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

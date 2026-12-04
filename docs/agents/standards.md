@@ -56,6 +56,7 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | The Benjamini–Hochberg adjustment | `intervals.benjamini_hochberg_adjusted` (11) |
 | Finding banned wording | `wording.banned_phrases_in` (21) |
 | A run's Run plan, the first step of explore, effects and periods | `run_plan.run_plan_result` (31) |
+| A Decision on the Run plan | `run_plan.check_run_plan_decision` (31) |
 | The next version name in a Study | `study.next_version_name` (32) |
 | A run's step fingerprints | `study.step_fingerprints_of` (32) |
 | A Segment's error measures | `segments.error_measures_of` (28) |

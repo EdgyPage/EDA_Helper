@@ -40,3 +40,7 @@ version kept); v1-31 Q127 (what the Dashboard reads and keeps), Q128 (the shape-
   `dashboard.py` builds.
 - Tests written with `tdd`; the Definition of done in `CLAUDE.md`. The page's text is what a user
   sees: the beginner reader reads it.
+
+## Comments
+
+- **From build 31 (the Run plan, `af03a56`):** draw `table:run-plan` with its section names and captions; the Dashboard's own shape-only plan should list the same sections ("by X within Y") and the same checks the Run file alone allows.

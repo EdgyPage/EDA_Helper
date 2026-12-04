@@ -59,3 +59,5 @@ all its Proposals have a Decision; the Report is `Workflow.report`, run after th
 ## Comments
 
 - **From build 32 (the Study, `12adef7`):** `Run` has no constructor, so `study.py` sets the run's folder on it from outside; keep that, or add a constructor and take `study.py` into this ticket's Files for that one line. The runner must call `study.step_fingerprints_of` (now a recurring-task row) for each step's fingerprint, as `open_run` does. After a run writes a Clean dataset, Derived set or Causal graph, call `study.write_overview(study_folder)`.
+
+- **From build 31 (the Run plan, `af03a56`):** call `run_plan.check_run_plan_decision` from `decide` and `accept_all` for the `run-plan` Proposal (`accept_all` passes `made_in_bulk=True` and skips a refused plan), and add `warning_ledger_entries` to the ledger once it is decided. (Recurring-task row, added by the lead: "A Decision on the Run plan".)
