@@ -1,7 +1,7 @@
 # Checking the guide's second-hand sources
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 11, 13, 15, 16, 18, 19, 20, 25, 26, 27, 28, 29, 30, 35
 
 ## What to build
@@ -67,3 +67,43 @@ such a page supports. Then mark it checked. This replaces "listed for the user" 
 
 - **From build 35 (proposed and named models, `0281743`):**
   16 new entries start at "Source checked: no".
+
+## Answer
+
+Done, 2026-12-04. All 126 entries in `docs/guide/` now say "Source checked: yes", each against
+sources read first-hand this session, on the user's policy: a book, paywalled paper or dead
+address was replaced by a free page on a large trusted site that supports the claim, or the
+claim was trimmed. `eda_helper/guide.html` is rebuilt (126 yes, 0 no). The per-entry record
+(source read, what was checked, what changed) is
+[reports/53-sources.md](../reports/53-sources.md).
+
+- **Formulas.** None in the Toolbox disagrees with its source. The E-value matches Mathur et
+  al. (2018); the robustness value and its interval and extreme forms match the sensemakr
+  package's code line for line (Darfur: 13.9%, 7.6%); Games-Howell matches SciPy's; the count
+  A² is the definition's integral over a count distribution, its sum stopped at the largest
+  value seen (at most about 1.5% of A² on 50 values; the entry says so).
+- **Examples corrected in entries** (the code was right): Mann-Whitney's, one-proportion's,
+  Welch's t, Wilcoxon's and Games-Howell's p-values, omega squared's 0.11 -> 0.12, the odds
+  ratio's digits.
+- **Hand-ons.** Build 36's Leads rules are written in (measurably worse, the column check, the
+  two data checks and 5-point margin, one condition plus three checks, rows not Units). Build
+  30's two overclaims are fixed. Build 29's and 35's entries are checked. Build 24's Wilson
+  interval is explained in calibration-curve and risk-difference, not given its own entry.
+- **Not done, needing a test changed outside this ticket's reach:**
+  `effects_models.SENSITIVITY_FORMULAS_CHECKED` stays False, since
+  `tests/toolbox/test_effects_models.py` asserts False; set it True and turn that test round
+  together. `leads.md` stays Kind: Idea, since `tests/repo/test_build_guide.py`'s IDEAS list
+  holds it; build 36's Method / `leads.leads_of` needs that list changed.
+
+Review: Standards and Spec axes (`review-standards`, `review-spec`, Sonnet). Spec's two
+mediums are the two items above. Standards asked for `https://` on addresses: answered, ticket
+25's test refuses a scheme, so plain addresses are the rule. Its citation-style variance
+across batches (`:` or `.` after an address, "&" or "and") is left: the template doesn't fix
+one, and a script pass over 126 files is its own small task. Its note on long Sources lines
+and on the smearing preprint are answered in the beginner reader's report. Beginner reader
+(Opus): [reports/53-beginner-reader.md](../reports/53-beginner-reader.md); its three costliest
+stops and two overclaims are fixed, the rest noted there.
+
+For the user: the two fixed Report sentences that overclaim (the Lead's "No column we have
+explains the gap", Brown-Forsythe's "spreads likely differ"), and the code notes in the
+report's "For the user".
