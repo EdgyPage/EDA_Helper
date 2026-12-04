@@ -58,3 +58,5 @@ v1-16 Q38 (Split folders processed as batches).
 ## Comments
 
 - **From build 12 (the Split, `2b9f09c`):** buffer rows and held-out-Unit rows keep their part and are marked in `Split.left_out`, with stratum weights beside them. The Clean dataset's `part` column takes only the three parts, so it can't carry `left_out` or the weights, and a later run would then fit on buffer rows. Prepare must keep them: a fourth level of `part`, or a second column. Open on the whiteboard for the user. Also, `split_proposal` should read the Run file's `columns`, since the strata default to the Grouping columns (09's step wiring).
+
+- **From build 20 (the transforms table, `4b42631`):** `suite_transforms.py` imports the private `cache._measure_values` so it reads numbers exactly as the column cache does. Make that reader public here (a recurring-task row: reading a value as a number the cache's way), and fold the duplicated `_listed` and `_is_number` helpers into it.

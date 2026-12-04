@@ -218,5 +218,10 @@ by the user unless it says so.
   from the Toolbox's when they differ, beyond the ticket: keep it? The build's lead added four
   recurring-task rows to `docs/agents/standards.md` (04's histogram and column index, 32's step
   fingerprints).
+- **Transform Proposal rules** (build 20, `4b42631`): a transform is proposed when skew is
+  beyond ±1 (Bulmer's rule of thumb); standard λ values are tried simplest first (none, log,
+  square root, reciprocal); when none lies inside its interval, the nearest standard value is
+  proposed without a warning; a left-skewed positive column gets no Proposal. Confirm. Nine more
+  guide entries are "Source checked: no".
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).
