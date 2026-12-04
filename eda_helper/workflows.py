@@ -215,7 +215,7 @@ PERIODS = Workflow(
              reads=("periods",)),
         Step(function=steps_periods.period_column_proposal,
              title="Propose a Period column, written as a Derived set for later runs",
-             reads=(), decision=True),
+             reads=("decisions",), decision=True),
     ),
     report=report_periods.periods_report,
     report_reads=("objective", "inputs", "decisions"),

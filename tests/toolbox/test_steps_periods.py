@@ -1,0 +1,506 @@
+"""periods' steps, `eda_helper/steps_periods.py` (build ticket 42), run through the runner
+(ticket 37) as a person runs them: `go`, a Decision on the Run plan, `go` again, then a
+Decision on each Period column proposed, and `go` to the end.
+
+Most tests make a small synthetic dated Clean dataset with Periods the test plants, written
+as prepare exports one; the last runs prepare and then periods on the example Study
+(`eh.example_study`), and holds each step's memory. periods' Report is ticket 46's, so each
+run here writes a stub Report in its place.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import csv
+import dataclasses
+import io
+import json
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import eda_helper as eh
+from eda_helper import cache, clean_dataset, period_search, run_file, run_plan, steps_periods
+from eda_helper import wording, workflows
+from eda_helper.clean_dataset import open_clean_dataset
+from eda_helper.lineage import lineage_of, read_lineage
+from eda_helper.records import StepInputs
+from eda_helper.refusals import Refused
+from eda_helper.run import Run
+
+STUB_REPORT = "<!DOCTYPE html><title>periods' stub Report</title>"
+CLEAN = "clean-shifts-1"
+# A Monday, the first day of ISO year 2024; 104 weeks run to 2025-12-28, two full ISO years.
+FIRST_MONDAY = "2024-01-01"
+WEEKS = 104
+ROWS_PER_DAY = 6
+# The planted Periods along the timeline: their lengths in weeks, and the level of `volume` in
+# each, and the first day of each.
+PLANTED_WEEKS = [30, 22, 30, 22]
+PLANTED_LEVELS = [0.0, 3.0, 1.0, 4.0]
+PLANTED_FIRSTS = ["2024-01-01", "2024-07-29", "2024-12-30", "2025-07-28"]
+TYPES = {
+    "shift_date": {"type": "date"},
+    "site": {"type": "categorical"},
+    "region": {"type": "categorical"},
+    "worker_id": {"type": "identifier"},
+    "volume": {"type": "numeric"},
+    "channel": {"type": "categorical"},
+    "staffing": {"type": "numeric"},
+}
+
+
+def stub_report(inputs: StepInputs) -> str:
+    """periods' Report until ticket 46 writes it: fixed text."""
+    return STUB_REPORT
+
+
+@contextlib.contextmanager
+def stub_report_in_place() -> Iterator[None]:
+    """periods' Workflow (and prepare's, for the example) with a stub Report."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(workflows.WORKFLOWS, "periods",
+                      dataclasses.replace(workflows.PERIODS, report=stub_report))
+        patch.setitem(workflows.WORKFLOWS, "prepare",
+                      dataclasses.replace(workflows.PREPARE, report=stub_report))
+        yield
+
+
+def printed_by(call: Callable[[], None]) -> str:
+    """What `call` prints."""
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        call()
+    return printed.getvalue()
+
+
+def read_content(run: Run) -> dict[str, object]:
+    """The run's Run file."""
+    return run_file.read_run_file(run._folder / "run.json")
+
+
+def edit_run_file(run: Run, change: Callable[[dict[str, object]], None]) -> None:
+    """Change the run's Run file by hand, as a text editor would."""
+    content = read_content(run)
+    change(content)
+    run_file.write_run_file(content, run._folder / "run.json")
+
+
+def proposals_of(run: Run, step: str) -> dict[str, dict[str, object]]:
+    """The run's Proposals made by `step`, by id."""
+    return {proposal["id"]: proposal for proposal in read_content(run)["proposals"]
+            if proposal["step"] == step}
+
+
+def decide_the_run_plan(run: Run) -> None:
+    """Accept the Run plan with a reason, which its warnings need."""
+    if "run-plan" not in read_content(run)["decisions"]:
+        run.decide("run-plan", "accept", reason="The groups below the floors are expected.")
+
+
+def go_until_the_period_columns(run: Run) -> list[str]:
+    """`go`, accept the Run plan, and `go` again: to the stop at the Period columns'
+    Proposals, or to the end where none is proposed. What each `go` printed."""
+    printed = [printed_by(run.go)]
+    printed_by(lambda: decide_the_run_plan(run))
+    printed.append(printed_by(run.go))
+    return printed
+
+
+def go_to_the_end(run: Run) -> list[str]:
+    """`go_until_the_period_columns`, then `accept_all` and `go` until the run is done."""
+    printed = go_until_the_period_columns(run)
+    for _ in range(3):
+        if "The run is done" in printed[-1]:
+            return printed
+        printed_by(run.accept_all)
+        printed.append(printed_by(run.go))
+    raise AssertionError("The run never finished:\n" + "\n".join(printed))
+
+
+def packet_json(run: Run, artifact_id: str) -> dict[str, object]:
+    """A test result Artifact the run wrote, as JSON."""
+    prefix, name = artifact_id.split(":", 1)
+    return json.loads((run._folder / "packet" / prefix / f"{name}.json").read_text(
+        encoding="utf-8"))
+
+
+def packet_rows(run: Run, artifact_id: str) -> list[dict[str, str]]:
+    """A table Artifact the run wrote, one dict of text per row."""
+    prefix, name = artifact_id.split(":", 1)
+    with (run._folder / "packet" / prefix / f"{name}.csv").open(encoding="utf-8",
+                                                               newline="") as opened:
+        return list(csv.DictReader(opened))
+
+
+# --- A synthetic dated Clean dataset ----------------------------------------------------------
+
+
+def shifts_table(volume_of_day: dict[str, np.ndarray], seed: int, *, weeks: int = WEEKS,
+                 lead_site: str | None = None, weekend_shift: float = 0.0) -> pd.DataFrame:
+    """Shifts as Raw data strings, `ROWS_PER_DAY` a day for `weeks` weeks from
+    `FIRST_MONDAY`, the day's rows shared among the sites `volume_of_day` names: `volume`,
+    drawn near its site's level that day (plus `weekend_shift` on Saturdays and Sundays);
+    `channel`, a category drawn alike every day; `region`, a column no Run file names as a
+    Grouping column; and `staffing`, a Target that follows `volume`, missed five times wider
+    at `lead_site`, which no column measures."""
+    rng = np.random.default_rng(seed)
+    days = pd.date_range(FIRST_MONDAY, periods=7 * weeks, freq="D")
+    sites = list(volume_of_day)
+    rows = len(days) * ROWS_PER_DAY
+    day_of_row = np.repeat(np.arange(len(days)), ROWS_PER_DAY)
+    site_of_row = np.array(sites)[np.arange(rows) % len(sites)]
+    level = np.empty(rows)
+    for site, levels in volume_of_day.items():
+        here = site_of_row == site
+        level[here] = levels[day_of_row[here]]
+    weekend = np.asarray(days.dayofweek >= 5)[day_of_row]
+    volume = rng.normal(level + weekend_shift * weekend, 1.0)
+    noise = np.where(site_of_row == lead_site, 5.0, 1.0)
+    staffing = 10 + 2 * volume + rng.normal(0.0, noise)
+    return pd.DataFrame({
+        "shift_date": days[day_of_row].strftime("%Y-%m-%d"),
+        "site": site_of_row,
+        "region": np.where(np.arange(rows) % 3 == 0, "upper", "lower"),
+        "worker_id": [f"W{number:03d}" for number in rng.integers(0, 200, rows)],
+        "volume": [f"{value:.3f}" for value in volume],
+        "channel": rng.choice(["web", "phone", "store"], rows),
+        "staffing": [f"{value:.3f}" for value in staffing],
+    })
+
+
+def levels_of_periods(period_weeks: list[int], levels: list[float]) -> np.ndarray:
+    """Each day's level, Period by Period: `levels[i]` for the `period_weeks[i]` weeks of
+    Period i."""
+    return np.repeat(np.array(levels, dtype=float), [7 * weeks for weeks in period_weeks])
+
+
+def parts_of(dates: pd.Series) -> np.ndarray:
+    """Each row's part of the Split, whole weeks held out: of every five weeks, the third is
+    Validation and the fifth Confirmation."""
+    days = pd.to_datetime(dates).to_numpy().astype("datetime64[D]").astype(np.int64)
+    week = (days - days.min()) // 7
+    return np.select([week % 5 == 2, week % 5 == 4], ["validation", "confirmation"],
+                     "training")
+
+
+def write_shifts(study: Path, table: pd.DataFrame, name: str = CLEAN) -> Path:
+    """A Clean dataset of `table` in the Study `study`, as prepare exports one, its Unit key
+    `worker_id`."""
+    cache_folder = study / f"typed-columns-{name}"
+    cache.write_column_cache([table], TYPES, cache_folder)
+    prepared = run_file.starting_run_file("prepare")
+    prepared["split"]["unit_key"] = "worker_id"
+    prepared["split"]["date_column"] = "shift_date"
+    prepare_path = study / f"prepare-{name}.json"
+    run_file.write_run_file(prepared, prepare_path)
+    clean_dataset.write_clean_dataset(
+        study / name, cache_folder=cache_folder, cached_columns=list(table), new_columns={},
+        part=pd.Series(parts_of(table["shift_date"])),
+        lineage={"entries": [], "cleaning_scripts": []}, profile={}, run_file=prepare_path)
+    prepare_path.unlink()
+    return study / name
+
+
+def new_periods_run(tmp_path: Path, table: pd.DataFrame, *, grouping: list[str],
+                    grain: str = "week") -> Run:
+    """A periods run in a new Study holding `table` as its Clean dataset: Target `staffing`
+    with the Predictors `volume` and `channel`, along `shift_date`, each Grouping column
+    `grouping` names, at `grain`."""
+    study = eh.new_study(tmp_path / "study")
+    write_shifts(tmp_path / "study", table)
+    run = None
+
+    def start() -> None:
+        nonlocal run
+        run = study.new_run("periods", "shifts")
+
+    printed_by(start)
+
+    def name_the_data(content: dict[str, object]) -> None:
+        content["objective"]["targets"] = [
+            {"target": "staffing", "predictors": ["volume", "channel"], "notes": ""}]
+        content["inputs"]["clean_datasets"] = [CLEAN]
+        content["columns"]["period_columns"] = ["shift_date"]
+        content["columns"]["grouping_columns"] = grouping
+        content["periods"]["grain"] = grain
+
+    edit_run_file(run, name_the_data)
+    return run
+
+
+@dataclasses.dataclass
+class Finished:
+    """A periods run on planted Periods, run to its end, and what each `go` printed."""
+
+    run: Run
+    study_folder: Path
+    printed: list[str]
+
+
+@pytest.fixture(scope="module")
+def planted(tmp_path_factory: pytest.TempPathFactory) -> Finished:
+    """Planted Periods at the site north and none at south, whose Target is missed five
+    times wider; site is the Grouping column, so each site is searched apart."""
+    planted_volume = levels_of_periods(PLANTED_WEEKS, PLANTED_LEVELS)
+    table = shifts_table({"north": planted_volume, "south": np.full(7 * WEEKS, 2.0)},
+                         seed=3, lead_site="south")
+    folder = tmp_path_factory.mktemp("planted")
+    run = new_periods_run(folder, table, grouping=["site"])
+    with stub_report_in_place():
+        printed = go_to_the_end(run)
+    return Finished(run=run, study_folder=folder / "study", printed=printed)
+
+
+# --- The Run plan comes first ---------------------------------------------------------------
+
+
+def test_the_run_plan_is_the_first_stop(tmp_path: Path) -> None:
+    table = shifts_table({"north": np.full(7 * 30, 1.0)}, seed=1, weeks=30)
+    run = new_periods_run(tmp_path, table, grouping=[])
+    with stub_report_in_place():
+        printed = printed_by(run.go)
+    assert "Step 1 of 6" in printed and "Step 2 of 6" not in printed
+    assert list(proposals_of(run, "run_plan_proposal")) == [run_plan.PROPOSAL_ID]
+
+
+# --- Planted Periods are found, kept and proposed ---------------------------------------------
+
+
+def test_planted_periods_are_found_kept_and_proposed_as_a_period_column(
+        planted: Finished) -> None:
+    proposals = proposals_of(planted.run, "period_column_proposal")
+    north = proposals["period_column:period_staffing_site_north"]
+    labels = north["change"]["periods"]
+    assert [label.split("(")[1][:10] for label in labels] == PLANTED_FIRSTS
+    assert north["change"]["kind"] == "timeline"
+    assert "kept" in north["evidence"] and "Accepting writes" in north["evidence"]
+
+
+def test_a_search_with_no_periods_is_one_period_and_proposes_no_column(
+        tmp_path: Path) -> None:
+    table = shifts_table({"north": np.full(7 * WEEKS, 1.0)}, seed=5)
+    run = new_periods_run(tmp_path, table, grouping=[])
+    with stub_report_in_place():
+        printed = go_until_the_period_columns(run)
+    assert "The run is done" in printed[-1]
+    assert proposals_of(run, "period_column_proposal") == {}
+    (summary,) = packet_rows(run, steps_periods.PERIOD_COLUMNS_ID)
+    assert "one Period" in summary["sentence"]
+    assert summary["proposed"] == ""
+    assert not (run._folder.parent / "periods-shifts-1").exists()
+
+
+# --- The accepted Period column is a Derived set ----------------------------------------------
+
+
+def test_the_accepted_period_column_lands_as_a_derived_set_row_for_row(
+        planted: Finished) -> None:
+    folder = planted.study_folder / "periods-shifts-1"
+    assert "Wrote the Derived set periods-shifts-1" in planted.printed[-1]
+    columns = open_clean_dataset(folder)
+    clean_rows = cache.read_column_index(planted.study_folder / CLEAN)["rows"]
+    north = columns["period_staffing_site_north"]
+    assert len(north) == clean_rows
+    sites = open_clean_dataset(planted.study_folder / CLEAN, ["site"])["site"]
+    # Only the rows of the Segment searched are labelled; every other row is "outside".
+    assert set(north[(sites == "south").to_numpy()]) == {period_search.OUTSIDE}
+    assert period_search.OUTSIDE not in set(north[(sites == "north").to_numpy()])
+    lineage, _ = read_lineage(folder)
+    entry = lineage_of(lineage, "period_staffing_site_north")[-1]
+    assert entry.decision_id == "period_column:period_staffing_site_north"
+
+
+def test_a_later_explore_run_can_name_the_period_column(planted: Finished) -> None:
+    explore = run_file.starting_run_file("explore")
+    explore["objective"]["targets"] = [{"target": "staffing", "predictors": ["volume"],
+                                        "notes": ""}]
+    explore["inputs"]["clean_datasets"] = [CLEAN]
+    explore["inputs"]["derived_sets"] = ["periods-shifts-1"]
+    explore["columns"]["period_columns"] = ["period_staffing_site_north"]
+    plan = run_plan.run_plan_result(StepInputs(run_file=explore,
+                                               study_folder=planted.study_folder), "explore")
+    (proposal,) = plan.proposals
+    assert proposal.refuse == []
+
+
+def test_each_target_is_shown_per_period_once_the_column_is_accepted(
+        planted: Finished) -> None:
+    shown = packet_rows(planted.run, "table:targets-by-period-period_staffing_site_north")
+    assert {row["target"] for row in shown} == {"staffing"}
+    assert [row["period"] for row in shown][-1] == period_search.OUTSIDE
+    assert len(shown) == len(PLANTED_WEEKS) + 1
+
+
+# --- Named Segments are searched apart; nothing else is -------------------------------------
+
+
+def test_a_named_segment_is_searched_apart_and_an_unnamed_one_is_not(
+        planted: Finished) -> None:
+    searches = packet_json(planted.run, steps_periods.SEARCHES_ID)["searches"]
+    segments = [search["segment"] for search in searches]
+    assert segments == [None, "site = north", "site = south"]
+    assert not any("region" in str(search["segment"]) for search in searches)
+    summary = {row["segment"]: row for row in packet_rows(planted.run,
+                                                          steps_periods.PERIOD_COLUMNS_ID)}
+    assert "one Period" in summary["site = south"]["sentence"]
+    # The planted change falls in the same week of both years, so it also recurs: seen in
+    # two years, a recurring Period column is proposed as exploratory only.
+    assert summary["site = north"]["proposed"] == (
+        "period_staffing_site_north, recurring_period_staffing_site_north")
+    assert summary["site = south"]["proposed"] == ""
+    # south has no Periods, so it is offered no column of its own.
+    proposals = proposals_of(planted.run, "period_column_proposal")
+    assert not any("south" in proposal_id for proposal_id in proposals)
+
+
+# --- The Grouping column by week grid, with its Leads -----------------------------------------
+
+
+def test_the_grid_gives_each_group_s_size_week_by_week(planted: Finished) -> None:
+    grid = packet_rows(planted.run, "table:grid-clean-shifts-1-shift_date-site")
+    clean_rows = cache.read_column_index(planted.study_folder / CLEAN)["rows"]
+    assert sum(int(row["rows"]) for row in grid) == clean_rows
+    assert {row["group"] for row in grid} == {"north", "south"}
+    assert len({row["week"] for row in grid}) == WEEKS
+    assert all(int(row["validation_rows"]) <= int(row["rows"]) for row in grid)
+
+
+def test_the_grid_raises_a_lead_where_every_model_misses_more(planted: Finished) -> None:
+    found = packet_rows(planted.run, "table:leads-clean-shifts-1-staffing-site")
+    assert [row["segment"] for row in found] == ["site = south"]
+    sentence = found[0]["sentence"]
+    assert sentence.startswith("Partial Lead for qualitative research")
+    assert "not testable with this much history" in sentence
+
+
+# --- Control charts week by week --------------------------------------------------------------
+
+
+def test_a_measured_predictor_with_many_rows_a_week_is_charted_by_its_weekly_means(
+        planted: Finished) -> None:
+    assert steps_periods.MANY_ROWS_A_WEEK_CHART == "i_mr"
+    chart = packet_rows(planted.run,
+                        "table:control-chart-clean-shifts-1-shift_date-volume-i_mr")
+    values = [row for row in chart if row["panel"] == "value"]
+    assert len(values) == WEEKS
+    assert {row["rows"] for row in values} == {str(7 * ROWS_PER_DAY)}
+
+
+# --- Day grain: day-of-week groups ------------------------------------------------------------
+
+
+def test_at_day_grain_day_of_week_groups_are_tested_and_proposed(tmp_path: Path) -> None:
+    table = shifts_table({"north": np.full(7 * 20, 1.0)}, seed=9, weeks=20, weekend_shift=3.0)
+    run = new_periods_run(tmp_path, table, grouping=[], grain="day")
+    with stub_report_in_place():
+        go_until_the_period_columns(run)
+    proposal = proposals_of(run, "period_column_proposal")[
+        "period_column:day_group_staffing"]
+    assert proposal["change"]["periods"] == ["Mon, Tue, Wed, Thu, Fri", "Sat, Sun"]
+
+
+# --- Refusals ---------------------------------------------------------------------------------
+
+
+def test_a_run_with_no_date_column_to_search_along_is_refused(tmp_path: Path) -> None:
+    table = shifts_table({"north": np.full(7 * 30, 1.0)}, seed=1, weeks=30)
+    run = new_periods_run(tmp_path, table, grouping=[])
+    edit_run_file(run, lambda content: content["columns"].update(period_columns=[]))
+    with stub_report_in_place():
+        printed_by(run.go)
+        printed_by(lambda: decide_the_run_plan(run))
+        with pytest.raises(Refused, match="columns.period_columns"):
+            printed_by(run.go)
+
+
+# --- Wording ----------------------------------------------------------------------------------
+
+
+def test_every_proposal_claim_caption_and_print_passes_the_banned_wording_check(
+        planted: Finished) -> None:
+    texts = list(planted.printed)
+    for proposal in read_content(planted.run)["proposals"]:
+        texts += [proposal["evidence"], *proposal["warn"], *proposal["refuse"]]
+    for path in sorted((planted.run._folder / "checkpoints").glob("*.json")):
+        texts += texts_in(json.loads(path.read_text(encoding="utf-8")))
+    assert len(texts) > 20
+    for text in texts:
+        assert wording.banned_phrases_in(text, is_effects=False,
+                                         inside_conditional=False) == [], text
+
+
+def texts_in(saved: object) -> list[str]:
+    """Every claim's text, Artifact's caption and title, sentence and note in a Checkpoint."""
+    found = []
+    if isinstance(saved, dict):
+        for key, value in saved.items():
+            is_text = key in ("text", "caption", "title", "sentence", "note", "evidence")
+            if is_text and isinstance(value, str):
+                found.append(value)
+            else:
+                found += texts_in(value)
+    elif isinstance(saved, list):
+        for value in saved:
+            found += texts_in(value)
+    return found
+
+
+# --- The example Study, end to end, within the memory budget ----------------------------------
+
+
+def test_the_example_study_runs_through_periods_within_the_memory_budget(
+        tmp_path: Path) -> None:
+    folder = tmp_path / "study"
+    study = eh.example_study(folder)
+    prepare = None
+
+    def start_prepare() -> None:
+        nonlocal prepare
+        prepare = study.new_run("prepare", "first-look")
+
+    printed_by(start_prepare)
+
+    def name_the_raw_data(content: dict[str, object]) -> None:
+        content["inputs"]["raw_data_sources"] = ["orders.zip"]
+        content["split"]["date_column"] = "order_date"
+
+    edit_run_file(prepare, name_the_raw_data)
+    with stub_report_in_place():
+        for _ in range(8):
+            if "The run is done" in printed_by(prepare.go):
+                break
+            printed_by(prepare.accept_all)
+            if "type:billing_date" not in read_content(prepare)["decisions"]:
+                printed_by(lambda: prepare.decide(
+                    "type:billing_date", {"type": "date", "format": "%d/%m/%Y"},
+                    reason="Billing is on the first of each month."))
+        periods = None
+
+        def start_periods() -> None:
+            nonlocal periods
+            periods = study.new_run("periods", "busy-weeks")
+
+        printed_by(start_periods)
+
+        def name_the_data(content: dict[str, object]) -> None:
+            content["objective"]["targets"] = [
+                {"target": "order_value", "predictors": ["channel", "items", "distance_km"],
+                 "notes": ""}]
+            content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+            content["columns"]["period_columns"] = ["order_date"]
+            content["columns"]["grouping_columns"] = ["site"]
+
+        edit_run_file(periods, name_the_data)
+        go_to_the_end(periods)
+    record = json.loads((periods._folder / "run-record.json").read_text(encoding="utf-8"))
+    steps = {entry["step"] for entry in record["step_times"]}
+    assert {"dated_clean_dataset", "weekly_distances", "found_periods", "held_out_tests",
+            "period_column_proposal"} <= steps
+    for entry in record["step_times"]:
+        assert entry["memory_peak_mib"] < 500, entry
+    found = packet_rows(periods, "table:leads-clean-orders-1-order_value-site")
+    assert "site = harbour" in {row["segment"] for row in found}

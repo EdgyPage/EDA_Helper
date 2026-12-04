@@ -204,5 +204,5 @@ flowchart TD
 | 3 | Measure how far apart the Predictors' distributions are, week by week (day by day when the Run file asks) | `steps_periods.weekly_distances` | objective, periods |  |
 | 4 | Find Periods: one-off spans along the timeline, spans that recur from year to year, and day-of-week patterns | `steps_periods.found_periods` | periods |  |
 | 5 | Test the Periods on held-out time | `steps_periods.held_out_tests` | periods |  |
-| 6 | Propose a Period column, written as a Derived set for later runs | `steps_periods.period_column_proposal` | nothing | ◆ |
+| 6 | Propose a Period column, written as a Derived set for later runs | `steps_periods.period_column_proposal` | decisions | ◆ |
 | 7 | Write the Report | `report_periods.periods_report` | objective, inputs, decisions |  |
