@@ -1,0 +1,89 @@
+# The check of a drawn Causal graph (Shipley's test)
+
+Level: Beyond
+Kind: Method
+Runs as: `graph_data.graph_check`
+Source checked: no
+
+## What it is
+
+A drawn Causal graph makes claims you can test, not only through the links it draws but
+through the ones it leaves out. Where no link joins two Nodes, the graph says they should be
+unrelated once each Node's drawn causes are known. If the data shows them still related, the
+drawing is missing something: a link, or a cause nobody drew.
+
+The check lists every such claim (one for each pair of Nodes with no link between them, given
+the drawn causes of both: Shipley's basis set) and measures each with the partial correlation
+with binned adjustment. A graph none of whose claims reaches its threshold is "not
+contradicted by the data". That is the most the data can say: it is never "confirmed".
+
+## When the Toolbox runs or proposes it
+
+effects runs it on every drawn Causal graph in the run's list, every time: it costs
+milliseconds once the table of sums is built. It reads the Validation part. It isn't proposed
+and needs no Decision; its results sit beside each graph's effects in the Report.
+
+## What it assumes, and how the Toolbox checks
+
+- **The claims come from the drawing.** Each pair of Nodes with no link, given the Nodes that
+  cause either of them, as drawn. A claim that needs a Node that can't be measured (such as
+  market conditions) can't be tested, and the Report says so.
+- **The test can see the relationship.** Each claim is measured as the partial correlation with
+  binned adjustment, whose entry says what it can and can't see. A claim that fails may mean a
+  link is missing, or that the test's shape left something behind; the strength shows how far
+  above the threshold it is.
+- **Units and days.** A claim that involves a Node with no Unit key is measured on one row per
+  day, the calendar held steady; one that involves a later Node, among the Units that reached
+  it, and says how many.
+
+## Its effect size, and how to read it
+
+Each claim is shown as its strength with its 95% interval, its noise floor and its threshold
+(0.02, or twice the noise floor where that is higher). For example: "Pack and Deliver stay
+related given Pick, Ship: strength 0.081 (95% interval 0.071 to 0.091), on 40,000 Units of the
+Validation part, at or above the threshold 0.02, which the drawn graph says they shouldn't."
+And for the whole graph: "The data contradicts 1 of the 7 independences the drawn graph
+implies", or "The drawn graph is not contradicted by the data."
+
+No p-value is given, and none is combined across the claims. Shipley combines them as Fisher's
+C, C = -2 times the sum of the logs of the claims' p-values, compared with a chi-square of twice
+as many degrees of freedom as claims. At a million rows every real claim's p-value is tiny, so
+that combination would reject almost any graph anyone could draw.
+
+## What it can't tell you
+
+- **Not that the graph is right.** Many graphs make the same claims (they imply the same
+  independences), and the data can't tell them apart. A passing graph is one the data doesn't
+  contradict, among others it wouldn't either.
+- **Not which link is missing.** A failed claim names the pair, not the path: the missing link
+  may run between them, or through a cause nobody drew.
+- **Not the size of any effect.** The strength measures how related the pair stays, not how
+  much one changes the other; effects in business units come from the effects Workflow's
+  models, worded "if the drawn graph is right".
+
+## Going further
+
+Shipley's test rests on d-separation, the rule that reads a graph's claims: two Nodes with no
+link between them are d-separated by the drawn causes of both, so if the graph is right, they
+are independent given those causes. Shipley's basis set is the list of such claims, one per
+unjoined pair; in his test the claims' p-values are independent of each other, which is what
+lets Fisher's C combine them. The Toolbox keeps the list and replaces the combination by one
+strength per claim against its threshold, which still means something at this many rows. It
+reads the claims at Node level: each claim tests every column of one Node against every column
+of the other, given every column of the causes (the largest canonical correlation, in the
+partial correlation's entry).
+
+## Sources
+
+- Shipley, B. (2000). A new inferential test for path models based on directed acyclic graphs.
+  Structural Equation Modeling, 7(2), 206-218. The basis set and Fisher's C; read second-hand,
+  as restated in the documentation of the R packages ggm and piecewiseSEM, hence "Source
+  checked: no".
+- Wikipedia, "Bayesian network", section "d-separation"
+  (https://en.wikipedia.org/wiki/Bayesian_network): what a graph claims about which variables
+  are independent given which.
+- Wikipedia, "Fisher's method" (https://en.wikipedia.org/wiki/Fisher%27s_method): combining
+  independent p-values as -2 times the sum of their logs, chi-square with 2k degrees of
+  freedom.
+- dagitty, `localTests` documentation (https://rdrr.io/cran/dagitty/man/localTests.html): the
+  same check, one test per implied independence, with an estimate and interval for each.
