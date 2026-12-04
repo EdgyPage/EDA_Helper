@@ -24,7 +24,11 @@ calibration measure.
 Enough rows in each bin for its share to settle: with a few hundred Validation rows, each bin's
 share moves by several points by chance alone. The Report's chart shows each bin's rows and its
 share's 95% Wilson score interval, which treats the rows as independent, so it may be narrower
-than an interval resampling whole Units.
+than an interval resampling whole Units. In the calibration table, each bin's two shares are
+weighted by the Split's stratum weights (`split_stratum_weight`), so they estimate the mix of
+strata in all the data even where the Split drew a small stratum into the Validation part beyond
+its share of all the data. The bins still hold about equal rows, and the Report's calibration
+chart counts each row once, unweighted.
 
 ## Its effect size, and how to read it
 

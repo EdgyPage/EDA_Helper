@@ -27,7 +27,7 @@ A straight line in each Predictor for the percentile modelled; nothing about the
 spread around it, which is why it suits skewed business data. Its standard errors are
 statsmodels' default for quantile regression, which allow the spread to change from row to row.
 On the Validation part each is scored like the other models, and also by the share of rows at or
-below its prediction: near 0.5 for the median model and 0.9 for the 90th-percentile model when
+below its prediction, weighted like every overall score by the Split's stratum weights: near 0.5 for the median model and 0.9 for the 90th-percentile model when
 they fit. The 90th-percentile model aims above the middle on purpose, so its median miss is
 never compared with the others' to choose a best model.
 

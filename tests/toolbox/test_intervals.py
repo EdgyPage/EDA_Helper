@@ -285,3 +285,61 @@ def _units_drawn_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
 def test_weighted_unit_intervals_need_two_units() -> None:
     with pytest.raises(Refused, match="at least 2 Units"):
         intervals.unit_resampled_intervals_of(_units_drawn_of, np.zeros(4), seed=1)
+
+
+@pytest.mark.parametrize("probability", [0.0, 0.1, 0.5, 0.9, 1.0])
+def test_weighted_quantiles_of_equal_weights_are_numpy_s_quantiles(probability: float) -> None:
+    values, _ = _uneven_units(9)
+    for weight in (1.0, 0.37, 12.0):
+        found = intervals.weighted_quantiles_of(values, np.full(len(values), weight),
+                                                [probability])
+        assert found == pytest.approx([np.quantile(values, probability)], rel=1e-12)
+
+
+@pytest.mark.parametrize("probability", [0.0, 0.1, 0.5, 0.9, 1.0])
+def test_a_weighted_quantile_takes_each_row_as_many_times_as_its_weight(
+        probability: float) -> None:
+    # Whole-number weights that sum to the rows' count are the rows taken that many times
+    # (0 leaves a row out), so the weighted quantile is numpy's on the rows repeated.
+    values, _ = _uneven_units(10)
+    times = np.random.default_rng(11).permutation(np.repeat([0, 1, 2], 40))
+    found = intervals.weighted_quantiles_of(values, times.astype(float), [probability])
+    assert found == [np.quantile(np.repeat(values, times), probability)]
+
+
+def test_a_weighted_quantile_reads_only_the_weights_shares() -> None:
+    values, _ = _uneven_units(12)
+    weights = np.random.default_rng(13).uniform(0.2, 3.0, len(values))
+    probabilities = [0.1, 0.5, 0.9]
+    assert intervals.weighted_quantiles_of(values, weights * 40, probabilities) == (
+        pytest.approx(intervals.weighted_quantiles_of(values, weights, probabilities),
+                      rel=1e-12))
+
+
+@pytest.mark.parametrize("weights", [np.array([1.0, -1.0, 1.0]), np.array([1.0, np.nan, 1.0]),
+                                     np.zeros(3), np.ones(2)])
+def test_weights_a_quantile_can_t_read_are_refused(weights: np.ndarray) -> None:
+    with pytest.raises(Refused):
+        intervals.weighted_quantiles_of(np.array([1.0, 2.0, 3.0]), weights, [0.5])
+
+
+@pytest.mark.parametrize("probability", [0.0, 0.1, 0.5, 0.9, 1.0])
+def test_resampled_quantiles_with_row_weights_are_each_resample_s_weighted_quantile(
+        probability: float) -> None:
+    values, units = _uneven_units(14)
+    unit_codes = intervals.unit_codes_of(units)
+    row_weights = np.random.default_rng(15).uniform(0.2, 3.0, len(values))
+    rng = np.random.default_rng(16)
+    unit_counts = rng.integers(0, 4, (30, 9)).astype(np.int32)
+    unit_counts[:, 0] += 1
+    quantiles = intervals.resampled_quantiles_of(values, unit_codes, unit_counts,
+                                                 [probability], row_weights=row_weights)[0]
+    plain = intervals.resampled_quantiles_of(values, unit_codes, unit_counts, [probability],
+                                             row_weights=np.ones(len(values)))[0]
+    assert plain == pytest.approx(intervals.resampled_quantiles_of(
+        values, unit_codes, unit_counts, [probability])[0], rel=1e-12)
+    for resample, counts in enumerate(unit_counts):
+        times = counts[unit_codes]
+        expected = intervals.weighted_quantiles_of(np.repeat(values, times),
+                                                   np.repeat(row_weights, times), [probability])
+        assert quantiles[resample] == pytest.approx(expected[0], rel=1e-12)

@@ -29,7 +29,9 @@ The work runs in this order, and only the last step opens the Confirmation part:
    silent switch to another model.
 3. `validation_scores_of` scores each model on the Validation part with a Segment's error
    measures (`segments.error_measures_of`) and its skill against the baseline, each with an
-   interval resampling whole Units; a model giving chances gets a calibration curve.
+   interval resampling whole Units; a model giving chances gets a calibration curve. Where
+   the rows carry the Split's stratum weights, every overall score is weighted by them, so it
+   estimates the real mix even where the Split's floors over-drew a small stratum.
 4. `confirmation_scores_of` scores the chosen models (best overall and best per Segment, from
    `segments.best_models_of`) once, together, on the Confirmation part.
 
@@ -217,7 +219,9 @@ class ModelRows:
     Confirmation part, which the Report states and warns past one (v1-13). `left_out_column`
     is the column that marked rows to leave out, such as the Split's `split_left_out`, or
     None; `weights` is each row's weight, such as the Split's `split_stratum_weight`, or
-    None. The weights are carried for the scores: no model or score reads them yet."""
+    None. Every overall score on the Validation and Confirmation parts reads the weights
+    (`validation_scores_of`, `confirmation_scores_of`), so it estimates the real mix; no fit
+    reads them, and a Segment's own scores (`segments.segment_table_of`) don't."""
 
     target: str
     target_type: str
@@ -322,10 +326,10 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     Predictor of any list, or its Unit is left out of every model, and counted. `left_out`
     names a true-or-false column whose true rows are left out too, and counted apart, such
     as the Split's `split_left_out`; `weights` names a column of each row's weight, such as
-    the Split's `split_stratum_weight`, carried on the rows as `ModelRows.weights` (no model
-    or score reads them yet). A category's levels with fewer than `RARE_LEVEL_ROWS` complete
-    Training rows, or beyond its `MOST_LEVELS` largest, are pooled into one level, "Other",
-    for the models alone."""
+    the Split's `split_stratum_weight`, carried on the rows as `ModelRows.weights`, which
+    weigh every overall score (no fit reads them). A category's levels with fewer than
+    `RARE_LEVEL_ROWS` complete Training rows, or beyond its `MOST_LEVELS` largest, are pooled
+    into one level, "Other", for the models alone."""
     _check_model_request(columns, target, target_type, predictor_sets,
                          [name for name in (unit_key, left_out, weights) if name is not None])
     names = _every_predictor_of(predictor_sets)
@@ -1426,7 +1430,13 @@ def validation_scores_of(fits: list[FittedModel], rows: ModelRows, seed: int) ->
     """Each model scored on the complete rows of the Validation part, which models are
     judged on, the baseline among them: a Segment's error measures over every Validation row
     (`segments.error_measures_of`) and the skill against the baseline, each with a 95%
-    interval resampling whole Units, seeded by `seed`."""
+    interval resampling whole Units, seeded by `seed`.
+
+    Where `rows.weights` holds the Split's stratum weights, every score is weighted by them,
+    the error measures, the skill, the share at or below a quantile model and the calibration
+    curves alike, and each resample keeps its rows' weights: a score over a part whose floors
+    over-drew a small stratum then estimates the real mix, not the part's. Without weights,
+    every row counts once."""
     return _scores_of(fits, rows, VALIDATION, seed)
 
 
@@ -1436,7 +1446,8 @@ def confirmation_scores_of(fits: list[FittedModel], chosen: list[str], rows: Mod
     `segments.best_models_of`), scored together, once, on the complete rows of the
     Confirmation part, with the baseline for their skill. The one function that reads the
     Confirmation part: a model is never praised on the data it was chosen on (v1-13). Each
-    call counts one opening in `rows.confirmation_openings`."""
+    call counts one opening in `rows.confirmation_openings`. Scores are weighted by
+    `rows.weights` where given, as `validation_scores_of`'s are."""
     by_name = {fit.name: fit for fit in fits}
     for name in chosen:
         if name not in by_name:
@@ -1468,6 +1479,9 @@ def _scores_of(fits: list[FittedModel], rows: ModelRows, part: int, seed: int) -
     units = positions
     if rows.units is not None:
         units = rows.units[positions]
+    weights = None
+    if rows.weights is not None:
+        weights = rows.weights[positions]
     baseline = predictions_of(_baseline_in(fits), rows, positions)
     table = []
     predictions = {}
@@ -1477,14 +1491,14 @@ def _scores_of(fits: list[FittedModel], rows: ModelRows, part: int, seed: int) -
         predictions[fit.name] = predicted
         for class_name, actual_here, predicted_here, baseline_here in _scored_columns_of(
                 rows, actual, predicted, baseline):
-            measured = _measures_of(fit, rows, actual_here, predicted_here, baseline_here,
-                                    units, seed)
+            measured = _measures_of(fit, rows, (actual_here, predicted_here, baseline_here),
+                                    units, seed, weights)
             table.append({"model": fit.name, "row": fit.row, "predictor_set": fit.predictor_set,
                           "class": class_name, "rows": len(positions),
                           "units": len(np.unique(units))} | measured)
             if rows.target_type not in NUMBER_TYPES:
                 calibration[_curve_name(fit.name, class_name)] = calibration_curve_of(
-                    actual_here, predicted_here)
+                    actual_here, predicted_here, weights)
     return ModelScores(part=PARTS[part], table=pd.DataFrame(table), positions=positions,
                        predictions=predictions, calibration=calibration)
 
@@ -1507,19 +1521,24 @@ def _curve_name(model: str, class_name: str) -> str:
     return f"{model}: {class_name}"
 
 
-def _measures_of(fit: FittedModel, rows: ModelRows, actual: np.ndarray, predicted: np.ndarray,
-                 baseline: np.ndarray, units: np.ndarray, seed: int) -> dict[str, float]:
-    """One model's measures, each with its interval: the Segment measures, the skill against
+def _measures_of(fit: FittedModel, rows: ModelRows,
+                 scored: tuple[np.ndarray, np.ndarray, np.ndarray], units: np.ndarray,
+                 seed: int, weights: np.ndarray | None) -> dict[str, float]:
+    """One model's measures over `scored`, its rows' (actual, predicted, baseline), each with
+    its interval, weighted by `weights` where given: the Segment measures, the skill against
     the baseline, and for a quantile regression the share of rows at or below it."""
+    actual, predicted, baseline = scored
     is_number = rows.target_type in NUMBER_TYPES
-    measures = error_measures_of(actual, predicted, units, seed, yes_no=not is_number)
+    measures = error_measures_of(actual, predicted, units, seed, yes_no=not is_number,
+                                 weights=weights)
     measures["skill_against_baseline"] = skill_against_baseline_of(
-        actual, predicted, baseline, units, seed, chances=not is_number)
+        actual, predicted, baseline, units, seed, chances=not is_number, weights=weights)
     if is_number:
         measures["share_at_or_below"] = (math.nan, math.nan, math.nan)
     if fit.row in ("quantile_median", "quantile_p90"):
         measures["share_at_or_below"] = estimate_with_unit_interval_of(
-            np.column_stack([actual, predicted]), units, _share_at_or_below, seed)
+            _with_weights(np.column_stack([actual, predicted]), weights), units,
+            _share_at_or_below, seed)
     flat = {}
     for name, (estimate, low, high) in measures.items():
         flat |= {name: estimate, f"{name}_low": low, f"{name}_high": high}
@@ -1527,59 +1546,104 @@ def _measures_of(fit: FittedModel, rows: ModelRows, actual: np.ndarray, predicte
 
 
 def skill_against_baseline_of(actual: np.ndarray, predicted: np.ndarray, baseline: np.ndarray,
-                              units: np.ndarray, seed: int, *,
-                              chances: bool) -> tuple[float, float, float]:
+                              units: np.ndarray, seed: int, *, chances: bool,
+                              weights: np.ndarray | None = None) -> tuple[float, float, float]:
     """How much of the baseline's miss a model takes away, with its 95% interval resampling
     whole Units: 1 less the model's summed misses over the baseline's on the same rows. For a
     number Target a miss is its distance from the actual value; for chances (`chances`) it is
     the squared distance, the Brier score, so this is the Brier skill score. 0 is no better
-    than the baseline, 1 is no miss at all, below 0 worse than the baseline."""
+    than the baseline, 1 is no miss at all, below 0 worse than the baseline. `weights`, each
+    row's weight such as the Split's stratum weight, weighs each row's misses in both sums,
+    and in every resample."""
     statistic = _absolute_skill_of
     if chances:
         statistic = _brier_skill_of
-    return estimate_with_unit_interval_of(np.column_stack([actual, predicted, baseline]),
-                                          units, statistic, seed)
+    return estimate_with_unit_interval_of(
+        _with_weights(np.column_stack([actual, predicted, baseline]), weights), units,
+        statistic, seed)
+
+
+def _with_weights(values: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
+    """`values` with each row's weight as one more column, so a Unit resample keeps each
+    row's weight with it; `values` as they are with no weights."""
+    if weights is None:
+        return values
+    return np.column_stack([values, weights])
+
+
+def _weights_in(values: np.ndarray, columns: int) -> np.ndarray | None:
+    """The rows' weights, the column after the first `columns` of `values`, or None where
+    `_with_weights` added none."""
+    if values.shape[1] > columns:
+        return values[:, columns]
+    return None
+
+
+def _weighted_sum_of(values: np.ndarray, weights: np.ndarray | None) -> float:
+    """The sum of `values`, each times its row's weight where `weights` are given."""
+    if weights is None:
+        return float(values.sum())
+    return float(values @ weights)
+
+
+def _weighted_mean_of(values: np.ndarray, weights: np.ndarray | None) -> float:
+    """The mean of `values`, each row counting as its weight where `weights` are given."""
+    if weights is None:
+        return float(values.mean())
+    return float(np.average(values, weights=weights))
 
 
 def _absolute_skill_of(values: np.ndarray) -> float:
     """1 less the summed absolute misses of [actual, model, baseline]'s model over its
-    baseline's; NaN where the baseline misses nothing."""
-    baseline_misses = np.abs(values[:, 0] - values[:, 2]).sum()
+    baseline's, each weighted by a fourth column of weights where there is one; NaN where the
+    baseline misses nothing."""
+    weights = _weights_in(values, 3)
+    baseline_misses = _weighted_sum_of(np.abs(values[:, 0] - values[:, 2]), weights)
     if baseline_misses == 0:
         return math.nan
-    return float(1 - np.abs(values[:, 0] - values[:, 1]).sum() / baseline_misses)
+    return 1 - _weighted_sum_of(np.abs(values[:, 0] - values[:, 1]), weights) / baseline_misses
 
 
 def _brier_skill_of(values: np.ndarray) -> float:
-    """1 less the model's summed squared misses of chance over the baseline's; NaN where the
-    baseline misses nothing."""
-    baseline_misses = np.square(values[:, 0] - values[:, 2]).sum()
+    """1 less the model's summed squared misses of chance over the baseline's, each weighted
+    by a fourth column of weights where there is one; NaN where the baseline misses
+    nothing."""
+    weights = _weights_in(values, 3)
+    baseline_misses = _weighted_sum_of(np.square(values[:, 0] - values[:, 2]), weights)
     if baseline_misses == 0:
         return math.nan
-    return float(1 - np.square(values[:, 0] - values[:, 1]).sum() / baseline_misses)
+    return 1 - _weighted_sum_of(np.square(values[:, 0] - values[:, 1]), weights) / (
+        baseline_misses)
 
 
 def _share_at_or_below(values: np.ndarray) -> float:
     """The share of [actual, predicted] rows whose actual value is at or below the
-    prediction: near 0.9 for a good 90th-percentile model."""
-    return float(np.mean(values[:, 0] <= values[:, 1]))
+    prediction, weighted by a third column of weights where there is one: near 0.9 for a
+    good 90th-percentile model."""
+    return _weighted_mean_of(values[:, 0] <= values[:, 1], _weights_in(values, 2))
 
 
-def calibration_curve_of(actual: np.ndarray, chance: np.ndarray) -> pd.DataFrame:
+def calibration_curve_of(actual: np.ndarray, chance: np.ndarray,
+                         weights: np.ndarray | None = None) -> pd.DataFrame:
     """A calibration curve: the rows cut into CALIBRATION_BINS bins of equal rows by their
     predicted chance of yes, and in each its rows, its lowest and highest chance, the mean
     chance (`predicted_share`) and the share that were yes (`actual_share`). A model whose
-    chances can be read as they stand has the two shares close in every bin."""
+    chances can be read as they stand has the two shares close in every bin. With `weights`,
+    such as the Split's stratum weights, both shares are weighted means, so each bin's
+    shares are the real mix's; the bins still hold equal rows."""
     order = np.argsort(chance, kind="stable")
     table = []
     for number, in_bin in enumerate(np.array_split(order, CALIBRATION_BINS), start=1):
         if len(in_bin) == 0:
             continue
+        in_bin_weights = None
+        if weights is not None:
+            in_bin_weights = weights[in_bin]
         table.append({"bin": number, "rows": len(in_bin),
                       "chance_low": float(chance[in_bin].min()),
                       "chance_high": float(chance[in_bin].max()),
-                      "predicted_share": float(chance[in_bin].mean()),
-                      "actual_share": float(actual[in_bin].mean())})
+                      "predicted_share": _weighted_mean_of(chance[in_bin], in_bin_weights),
+                      "actual_share": _weighted_mean_of(actual[in_bin], in_bin_weights)})
     return pd.DataFrame(table, columns=["bin", "rows", "chance_low", "chance_high",
                                         "predicted_share", "actual_share"])
 

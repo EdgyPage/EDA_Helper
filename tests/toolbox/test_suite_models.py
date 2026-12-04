@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import tracemalloc
+from dataclasses import replace
 from functools import cache
 from pathlib import Path
 
@@ -16,6 +17,7 @@ import pytest
 import statsmodels.api as sm
 from scipy import special
 from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.metrics import roc_auc_score
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 from statsmodels.regression.quantile_regression import QuantReg
 
@@ -492,6 +494,130 @@ def test_the_calibration_curve_of_true_chances_lies_near_the_line() -> None:
     curve = suite_models.calibration_curve_of(actual, chance)
     assert len(curve) == suite_models.CALIBRATION_BINS
     np.testing.assert_allclose(curve["actual_share"], curve["predicted_share"], atol=0.03)
+
+
+# --- Overall scores weighted to the real mix --------------------------------------------------
+
+# A Split whose floors bite: `quay`, 2% of the rows, is drawn 10 into Training and 45 into each
+# of Validation and Confirmation, so it fills about 15% of each; the other sites share the rest
+# of each part.
+FLOORED_PARTS = {"quay": (10, 45, 45), "other": (4400, 250, 250)}
+
+
+def floored_columns(target_type: str) -> dict[str, pd.Series]:
+    """The planted columns of `target_type` with a fourth site, `quay`, whose Target the
+    Predictors don't explain (a number missed eight times as widely, or a yes/no at even
+    chances), drawn into the parts as `FLOORED_PARTS` says, and `split_stratum_weight` as the
+    Split gives it: each site's share of all rows over its share of the row's part."""
+    quay, other = (sum(sizes) for sizes in FLOORED_PARTS.values())
+    columns = planted_columns(target_type, rows=quay + other, seed=3)
+    rng = np.random.default_rng(4)
+    site = np.concatenate([np.full(quay, 3), columns["site"].array.codes[quay:]])
+    part = np.concatenate([np.repeat([TRAINING, VALIDATION, CONFIRMATION], sizes)
+                           for sizes in FLOORED_PARTS.values()])
+    target = columns["target"]
+    if target_type == "numeric":
+        values = target.to_numpy().copy()
+        values[:quay] = 6.0 + rng.normal(0, 8.0, quay)
+        target = pd.Series(values, name="target")
+    else:
+        codes = np.asarray(target.array.codes).copy()
+        codes[:quay] = rng.integers(0, 2, quay)
+        target = _categories(codes, [False, True], "target")
+    weights = np.empty(len(site))
+    for code in range(len(PARTS)):
+        in_part = part == code
+        for level in range(4):
+            here = in_part & (site == level)
+            weights[here] = np.mean(site == level) / np.mean(site[in_part] == level)
+    return columns | {"site": _categories(site, [*SITES, "quay"], "site"),
+                      "part": _categories(part, PARTS, "part"), "target": target,
+                      "split_stratum_weight": pd.Series(weights, name="split_stratum_weight")}
+
+
+@cache
+def floored_scores(target_type: str) -> tuple[suite_models.ModelRows, suite_models.ModelFits,
+                                              suite_models.ModelScores,
+                                              suite_models.ModelScores]:
+    """The floored rows of `target_type`, their fits, and their Validation scores weighted by
+    the Split's stratum weights and unweighted."""
+    rows = suite_models.model_rows_of(floored_columns(target_type), "target", target_type,
+                                      SETS, unit_key="unit", seed=7,
+                                      weights="split_stratum_weight")
+    fitted = suite_models.fitted_models_of(rows)
+    weighted = suite_models.validation_scores_of(fitted.fits, rows, seed=11)
+    plain = suite_models.validation_scores_of(fitted.fits, replace(rows, weights=None), seed=11)
+    return rows, fitted, weighted, plain
+
+
+def real_mix_times(weights: np.ndarray) -> np.ndarray:
+    """How many times each row is taken to rebuild the real mix from rows weighted by
+    `weights`: its weight in thousandths."""
+    return np.round(weights * 1000).astype(int)
+
+
+def test_the_floors_weigh_the_over_drawn_site_below_1_and_the_others_above() -> None:
+    rows, _, weighted, _ = floored_scores("numeric")
+    weights = rows.weights[weighted.positions]
+    site = np.asarray(floored_columns("numeric")["site"].array.codes)
+    is_quay = site[weighted.positions] == 3
+    assert (weights[is_quay] < 1).all() and (weights[~is_quay] > 1).all()
+
+
+def test_a_number_target_s_overall_scores_are_the_real_mix_s_not_the_parts() -> None:
+    rows, _, weighted, plain = floored_scores("numeric")
+    positions = weighted.positions
+    actual, weights = rows.values[positions], rows.weights[positions]
+    table = weighted.table.set_index("model")
+    plain_table = plain.table.set_index("model")
+    misses = np.abs(actual - weighted.predictions["ols (full)"])
+    real_mix_median = np.quantile(np.repeat(misses, real_mix_times(weights)), 0.5)
+    median_error = table.at["ols (full)", "median_error"]
+    assert median_error == pytest.approx(real_mix_median, rel=0.02)
+    # The over-drawn site's wide misses lift the unweighted median well above the real mix's.
+    assert plain_table.at["ols (full)", "median_error"] > 1.1 * median_error
+    baseline_misses = np.abs(actual - weighted.predictions["baseline (full)"])
+    assert table.at["ols (full)", "skill_against_baseline"] == pytest.approx(
+        1 - weights @ misses / (weights @ baseline_misses), rel=1e-9)
+    p90 = weighted.predictions["quantile_p90 (full)"]
+    assert table.at["quantile_p90 (full)", "share_at_or_below"] == pytest.approx(
+        np.average(actual <= p90, weights=weights), rel=1e-9)
+    for measure in ("median_error", "p90_error", "skill_against_baseline"):
+        estimate, low, high = table.loc["ols (full)", [measure, f"{measure}_low",
+                                                        f"{measure}_high"]]
+        assert np.isfinite([low, high]).all()
+        assert low <= estimate <= high
+
+
+def test_a_yes_no_target_s_overall_scores_and_calibration_are_the_real_mix_s() -> None:
+    rows, fitted, weighted, plain = floored_scores("boolean")
+    positions = weighted.positions
+    actual, weights = rows.values[positions], rows.weights[positions]
+    chance = weighted.predictions["logit (full)"]
+    table = weighted.table.set_index("model")
+    auc = table.at["logit (full)", "auc"]
+    assert auc == pytest.approx(roc_auc_score(actual, chance, sample_weight=weights), rel=1e-9)
+    times = real_mix_times(weights)
+    assert auc == pytest.approx(roc_auc_score(np.repeat(actual, times),
+                                              np.repeat(chance, times)), abs=1e-3)
+    # The over-drawn site, at even chances, drags the unweighted AUC down.
+    assert auc > plain.table.set_index("model").at["logit (full)", "auc"] + 0.02
+    low, high = table.loc["logit (full)", ["auc_low", "auc_high"]]
+    assert np.isfinite([low, high]).all() and low <= auc <= high
+    assert table.at["logit (full)", "calibration"] == pytest.approx(
+        np.average(actual, weights=weights) - np.average(chance, weights=weights), abs=1e-12)
+    curve = weighted.calibration["logit (full)"]
+    bins = np.array_split(np.argsort(chance, kind="stable"), suite_models.CALIBRATION_BINS)
+    assert curve["predicted_share"].tolist() == pytest.approx(
+        [np.average(chance[in_bin], weights=weights[in_bin]) for in_bin in bins])
+    assert curve["actual_share"].tolist() == pytest.approx(
+        [np.average(actual[in_bin], weights=weights[in_bin]) for in_bin in bins])
+    confirmed = suite_models.confirmation_scores_of(fitted.fits, ["logit (full)"], rows,
+                                                    seed=11)
+    later = confirmed.positions
+    assert confirmed.table.set_index("model").at["logit (full)", "auc"] == pytest.approx(
+        roc_auc_score(rows.values[later], confirmed.predictions["logit (full)"],
+                      sample_weight=rows.weights[later]), rel=1e-9)
 
 
 # --- The Confirmation part --------------------------------------------------------------------

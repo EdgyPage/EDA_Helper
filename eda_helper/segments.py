@@ -14,7 +14,9 @@ the Confirmation part is scored once, elsewhere. The work runs in this order:
    `error_measures_of` (the one function for a Segment's error measures), each with an
    interval resampling whole Units. It ranks only Segments with at least 100 Validation
    rows and 5 Units, never a cluster, adjusts their p-values by Benjamini-Hochberg, and marks
-   the worst-looking one, which `winners_curse_sentence` cautions about.
+   the worst-looking one, which `winners_curse_sentence` cautions about. A Segment's
+   measures count each row once; the models' overall scores (`suite_models`) weigh theirs by
+   the Split's stratum weights, through the same `error_measures_of`.
 4. `best_models_of` chooses the best model overall and in each ranked Segment from every
    model's table; a Segment that isn't ranked uses the overall best.
 
@@ -38,8 +40,8 @@ from sklearn.cluster import MiniBatchKMeans
 from sklearn.tree import DecisionTreeRegressor
 
 from .cache import exact_quantiles, stated_sample
-from .intervals import (benjamini_hochberg_adjusted, resampled_quantiles_of, unit_codes_of,
-                        unit_resampled_intervals_of)
+from .intervals import (benjamini_hochberg_adjusted, check_weights, resampled_quantiles_of,
+                        unit_codes_of, unit_resampled_intervals_of, weighted_quantiles_of)
 from .records import Sample
 from .wording import count_of
 from .refusals import refuse
@@ -67,12 +69,17 @@ CLUSTER_SAMPLE_ROWS = 100_000
 CLUSTER_NOTE = ("A cluster describes Validation rows alike in their Predictors: it shows how "
                 "the models miss for rows like these, isn't ranked or used to find where they "
                 "miss, and uses the model chosen best overall.")
-# What a ranked Segment the tree or the scan found says beside its p-value.
+# What a ranked Segment the tree or the scan found says beside its p-value in a table scored
+# on the Validation part (`found_note_of` gives each part's).
 FOUND_NOTE = ("Found by searching these same Validation rows for large misses, so its p-value "
               "counts only the Segments kept, not every group searched, and is smaller than "
-              "a fresh one would be. Scoring it on the Confirmation part gives a fair one.")
+              "a fresh one would be. Scoring it on the Confirmation part gives one not shrunk "
+              "by the search.")
 # The level a missing value of a Grouping column or a scanned column is shown as.
 MISSING_LEVEL = "missing"
+# A lower bound's sign read from the column's side, as a rule writes it: "3.5 < staff" is
+# "staff > 3.5".
+FLIPPED_SIGNS = {"<": ">", "≤": "≥"}
 
 
 @dataclass(kw_only=True)
@@ -141,8 +148,9 @@ def rows_meeting(table: pd.DataFrame, conditions: list[SegmentCondition]) -> np.
 
 
 def error_measures_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
-                      seed: int, *, overall_p90: float | None = None,
-                      yes_no: bool = False) -> dict[str, tuple[float, float, float]]:
+                      seed: int, *, overall_p90: float | None = None, yes_no: bool = False,
+                      weights: np.ndarray | None = None
+                      ) -> dict[str, tuple[float, float, float]]:
     """A Segment's error measures, each by name as its estimate and its 95% interval
     resampling whole Units (`intervals.unit_resampled_intervals_of`, seeded by `seed`, a
     batch of resamples measured at once): the one function for a Segment's error measures.
@@ -159,76 +167,111 @@ def error_measures_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarr
     right order; `calibration`, the share of yes less the mean chance; and
     `large_miss_share`. Every quantile is `cache.exact_quantiles`'s.
 
+    `weights`, each row's weight above 0, such as the Split's stratum weights, weighs every
+    measure: each quantile is `intervals.weighted_quantiles_of`'s, each share, sum and mean
+    is weighted, and a yes-and-no pair counts as the two rows' weights multiplied, so a
+    score over rows drawn in other shares than the real mix estimates the real mix's. Each
+    resample keeps its rows' weights. Without them, every row counts once.
+
     Rows of one Unit give each estimate with no interval, `(estimate, nan, nan)`."""
-    _check_rows(actual, predicted, units, yes_no)
+    _check_rows(actual, predicted, units, yes_no, weights)
     if overall_p90 is None:
-        overall_p90 = p90_miss_of(actual - predicted)
-    statistics = _statistics_of(overall_p90, yes_no)
-    rows = np.column_stack([actual, predicted])
-    estimates = {name: statistic(rows) for name, statistic in statistics.items()}
+        overall_p90 = p90_miss_of(actual - predicted, weights)
+    if yes_no:
+        resampled = _resampled_yes_no_measures_of(actual, predicted, units, overall_p90,
+                                                  weights)
+    else:
+        resampled = _resampled_number_measures_of(actual, predicted, units, overall_p90,
+                                                  weights)
+    if weights is None:
+        statistics = _statistics_of(overall_p90, yes_no)
+        rows = np.column_stack([actual, predicted])
+        estimates = {name: statistic(rows) for name, statistic in statistics.items()}
+    else:
+        # Every Unit drawn once is the rows themselves.
+        every_unit_once = np.ones((1, int(unit_codes_of(units).max()) + 1), dtype=np.int32)
+        estimates = {name: float(values[0])
+                     for name, values in resampled(every_unit_once).items()}
     if len(np.unique(units)) < 2:
         return {name: (estimate, math.nan, math.nan) for name, estimate in estimates.items()}
-    if yes_no:
-        resampled = _resampled_yes_no_measures_of(actual, predicted, units, overall_p90)
-    else:
-        resampled = _resampled_number_measures_of(actual, predicted, units, overall_p90)
     found = unit_resampled_intervals_of(resampled, units, seed)
     return {name: (estimate, *found[name]) for name, estimate in estimates.items()}
 
 
+def _weighted(values: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
+    """`values` times each row's weight, or `values` as they are with no weights."""
+    if weights is None:
+        return values
+    return values * weights
+
+
 def _resampled_number_measures_of(actual: np.ndarray, predicted: np.ndarray,
-                                  units: np.ndarray, overall_p90: float
+                                  units: np.ndarray, overall_p90: float,
+                                  weights: np.ndarray | None
                                   ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
     """A number Target's error measures on every resample of a batch at once, from the
     resamples' Unit counts (`intervals.unit_resampled_intervals_of`), each the same as the
-    measure's own statistic on the resample's rows. A sum over a resample's rows is the sum
-    over its Units of each Unit's own sum times the times it was drawn."""
+    measure's own statistic on the resample's rows, weighted by `weights` where given. A sum
+    over a resample's rows is the sum over its Units of each Unit's own sum times the times
+    it was drawn."""
     misses = actual - predicted
     unit_codes = unit_codes_of(units)
-    unit_rows = np.bincount(unit_codes)
-    unit_large_misses = np.bincount(unit_codes, weights=np.abs(misses) > overall_p90)
-    unit_misses = np.bincount(unit_codes, weights=np.abs(misses))
+    unit_rows = np.bincount(unit_codes, weights=weights)
+    unit_large_misses = np.bincount(unit_codes,
+                                    weights=_weighted(np.abs(misses) > overall_p90, weights))
+    unit_misses = np.bincount(unit_codes, weights=_weighted(np.abs(misses), weights))
 
     def measures_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
         median_error, p90_error = resampled_quantiles_of(
-            np.abs(misses), unit_codes, unit_counts, [0.5, LARGE_MISS_QUANTILE])
-        median_actual = resampled_quantiles_of(actual, unit_codes, unit_counts, [0.5])[0]
-        row_weights = np.take(unit_counts, unit_codes, axis=1)
+            np.abs(misses), unit_codes, unit_counts, [0.5, LARGE_MISS_QUANTILE],
+            row_weights=weights)
+        median_actual = resampled_quantiles_of(actual, unit_codes, unit_counts, [0.5],
+                                               row_weights=weights)[0]
+        row_weights = _weighted(np.take(unit_counts, unit_codes, axis=1), weights)
         spread = (np.abs(actual - median_actual[:, np.newaxis]) * row_weights).sum(axis=1)
         with np.errstate(invalid="ignore", divide="ignore"):
             skill = 1 - unit_counts @ unit_misses / spread
         return {"median_error": median_error, "p90_error": p90_error,
                 "large_miss_share": unit_counts @ unit_large_misses / (unit_counts @ unit_rows),
-                "bias": resampled_quantiles_of(misses, unit_codes, unit_counts, [0.5])[0],
+                "bias": resampled_quantiles_of(misses, unit_codes, unit_counts, [0.5],
+                                               row_weights=weights)[0],
                 "skill": np.where(spread == 0, math.nan, skill)}
 
     return measures_of
 
 
 def _resampled_yes_no_measures_of(actual: np.ndarray, predicted: np.ndarray,
-                                  units: np.ndarray, overall_p90: float
+                                  units: np.ndarray, overall_p90: float,
+                                  weights: np.ndarray | None
                                   ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
     """A yes/no Target's error measures on every resample of a batch at once, from the
     resamples' Unit counts, each the same as the measure's own statistic on the resample's
-    rows. The AUC counts, for each yes, the no rows with a lower chance and half those with
-    the same chance: the pairs the ranks count in `_auc_of`."""
+    rows, weighted by `weights` where given. The AUC counts, for each yes, the no rows with
+    a lower chance and half those with the same chance: the pairs the ranks count in
+    `_auc_of`, each pair counting as its two rows' weights multiplied."""
     unit_codes = unit_codes_of(units)
-    unit_rows = np.bincount(unit_codes)
+    unit_rows = np.bincount(unit_codes, weights=weights)
     is_large_miss = np.abs(actual - predicted) > overall_p90
-    unit_large_misses = np.bincount(unit_codes, weights=is_large_miss)
-    unit_yes = np.bincount(unit_codes, weights=actual)
-    unit_chances = np.bincount(unit_codes, weights=predicted)
+    unit_large_misses = np.bincount(unit_codes, weights=_weighted(is_large_miss, weights))
+    unit_yes = np.bincount(unit_codes, weights=_weighted(actual, weights))
+    unit_chances = np.bincount(unit_codes, weights=_weighted(predicted, weights))
     order = np.argsort(predicted, kind="stable")
     # Where each run of equal chances starts among the rows sorted by chance.
     run_starts = np.flatnonzero(np.concatenate([[True], np.diff(predicted[order]) != 0]))
     is_yes = actual[order].astype(np.int32)
+    sorted_row_weights = None
+    sums_as = np.int64
+    if weights is not None:
+        sorted_row_weights = weights[order]
+        sums_as = np.float64
 
     def measures_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
         rows = unit_counts @ unit_rows
-        sorted_weights = np.take(unit_counts, unit_codes[order], axis=1)
-        rows_by_chance = np.add.reduceat(sorted_weights, run_starts, axis=1, dtype=np.int64)
+        sorted_weights = _weighted(np.take(unit_counts, unit_codes[order], axis=1),
+                                   sorted_row_weights)
+        rows_by_chance = np.add.reduceat(sorted_weights, run_starts, axis=1, dtype=sums_as)
         yes_by_chance = np.add.reduceat(sorted_weights * is_yes, run_starts, axis=1,
-                                        dtype=np.int64)
+                                        dtype=sums_as)
         no_by_chance = rows_by_chance - yes_by_chance
         no_below = np.cumsum(no_by_chance, axis=1) - no_by_chance
         pairs_in_order = (yes_by_chance * (no_below + no_by_chance / 2)).sum(axis=1)
@@ -244,10 +287,10 @@ def _resampled_yes_no_measures_of(actual: np.ndarray, predicted: np.ndarray,
 
 
 def _check_rows(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
-                yes_no: bool) -> None:
+                yes_no: bool, weights: np.ndarray | None) -> None:
     """Refuse rows `error_measures_of` can't measure: no rows, lengths that differ, a
-    missing value, or, for a yes/no Target, an actual value other than 0 or 1 or a chance
-    outside 0 to 1."""
+    missing value, for a yes/no Target an actual value other than 0 or 1 or a chance
+    outside 0 to 1, or a weight that isn't a number above 0."""
     if not len(actual) == len(predicted) == len(units):
         refuse(f"A Segment's error measures need one predicted value and one Unit for each "
                f"actual value, and these rows hold {len(actual)} actual, {len(predicted)} "
@@ -265,6 +308,12 @@ def _check_rows(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
     if yes_no and not ((predicted >= 0) & (predicted <= 1)).all():
         refuse("A yes/no Target's predictions must be each row's chance of a yes, from 0 to "
                "1, and some here aren't.")
+    if weights is not None:
+        check_weights(weights, len(actual))
+        if not (weights > 0).all():
+            refuse("Weighted error measures need each row's weight above 0, and some here are "
+                   "0. A row of weight 0 counts for nothing: leave it out of the rows "
+                   "measured.")
 
 
 def _statistics_of(overall_p90: float,
@@ -292,9 +341,12 @@ def _p90_error_of(rows: np.ndarray) -> float:
     return p90_miss_of(rows[:, 0] - rows[:, 1])
 
 
-def p90_miss_of(misses: np.ndarray) -> float:
+def p90_miss_of(misses: np.ndarray, weights: np.ndarray | None = None) -> float:
     """The 90th percentile of how far each miss (actual less predicted) lies from 0: a
-    90th-percentile miss. The one function for it."""
+    90th-percentile miss, weighted by each row's weight in `weights` where given
+    (`intervals.weighted_quantiles_of`). The one function for it."""
+    if weights is not None:
+        return weighted_quantiles_of(np.abs(misses), weights, [LARGE_MISS_QUANTILE])[0]
     return exact_quantiles(np.abs(misses), [LARGE_MISS_QUANTILE])[0]
 
 
@@ -405,11 +457,18 @@ def _segments_by_codes(codes: np.ndarray, names: list[str], columns: list[str],
 
 def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.ndarray,
                      units: np.ndarray, periods: np.ndarray | None, *, yes_no: bool,
-                     seed: int) -> pd.DataFrame:
-    """One row per Segment, after one for every Validation row ("overall"), for one model:
-    its rows, Units and periods (the spans of `periods` it covers, a date's calendar months),
-    each of `error_measures_of`'s measures with its interval resampling whole Units, and
-    whether it is ranked.
+                     seed: int, part: str = "Validation") -> pd.DataFrame:
+    """One row per Segment, after one for every row ("overall"), for one model: its rows,
+    Units and periods (the spans of `periods` it covers, a date's calendar months), each of
+    `error_measures_of`'s measures with its interval resampling whole Units, and whether it
+    is ranked. The rows are the `part` part's, "Validation" or, for found Segments re-formed
+    there, "Confirmation", which the notes name.
+
+    Every measure here is unweighted, the overall row's too, even where the Split weighs its
+    strata: a Segment is read against the overall row, its gap and its p-value comparing the
+    two, so both count each row once and compare like with like; and in a Segment within one
+    stratum every row has the same weight, so weighing would change nothing. The models'
+    overall scores (`suite_models.validation_scores_of`) are the weighted ones.
 
     A Segment is ranked only with at least `FLOOR_ROWS` Validation rows and `FLOOR_UNITS`
     Units, and never a cluster, which describes rows alike and doesn't find where models
@@ -434,7 +493,7 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     everything = Segment(name="overall", kind="overall", columns=[],
                          rows=np.arange(len(actual)))
     rows = [_table_row(segment, actual, predicted, units, period_codes, overall_p90, yes_no,
-                       seed) for segment in [everything, *segments]]
+                       seed, part) for segment in [everything, *segments]]
     table = pd.DataFrame(rows)
     table["periods"] = table["periods"].astype("Int64")
     _add_gaps_and_ranks(table, units, actual, predicted, segments, yes_no)
@@ -461,7 +520,7 @@ def _first_of_each_name(segments: list[Segment]) -> list[Segment]:
 
 def _table_row(segment: Segment, actual: np.ndarray, predicted: np.ndarray,
                units: np.ndarray, period_codes: np.ndarray | None, overall_p90: float,
-               yes_no: bool, seed: int) -> dict[str, object]:
+               yes_no: bool, seed: int, part: str) -> dict[str, object]:
     """One Segment's row of the Segment table, before its gap and ranks."""
     units_here = units[segment.rows]
     unit_count = len(np.unique(units_here))
@@ -472,7 +531,7 @@ def _table_row(segment: Segment, actual: np.ndarray, predicted: np.ndarray,
            "columns": ", ".join(segment.columns), "rows": len(segment.rows),
            "units": unit_count, "periods": periods,
            "ranked": _is_rankable(segment, unit_count),
-           "note": _note_of(segment, unit_count)}
+           "note": _note_of(segment, unit_count, part)}
     measures = error_measures_of(actual[segment.rows], predicted[segment.rows], units_here,
                                  seed, overall_p90=overall_p90, yes_no=yes_no)
     for name, (estimate, low, high) in measures.items():
@@ -489,23 +548,36 @@ def _is_rankable(segment: Segment, unit_count: int) -> bool:
     return len(segment.rows) >= FLOOR_ROWS and unit_count >= FLOOR_UNITS
 
 
-def _note_of(segment: Segment, unit_count: int) -> str:
-    """Why a Segment isn't ranked, or what a found one's p-value means, in a plain sentence;
-    empty for the overall row and a ranked naive Segment."""
+def _note_of(segment: Segment, unit_count: int, part: str) -> str:
+    """Why a Segment isn't ranked, or what a found one's p-value means, in a plain sentence
+    naming the `part` part its rows are from; empty for the overall row and a ranked naive
+    Segment."""
     if segment.kind == "cluster":
         return CLUSTER_NOTE
     if segment.kind == "overall":
         return ""
     if not _is_rankable(segment, unit_count):
-        return under_floors_sentence(len(segment.rows), unit_count)
+        return under_floors_sentence(len(segment.rows), unit_count, part=part)
     if segment.kind in ("tree", "scan"):
-        return FOUND_NOTE
+        return found_note_of(part)
     return ""
 
 
-def under_floors_sentence(rows: int, units: int) -> str:
-    """Why a Segment under the floors isn't ranked: its Validation rows and Units, each floor
-    it falls under, and that it uses the model chosen best overall."""
+def found_note_of(part: str) -> str:
+    """What a ranked Segment the tree or the scan found says beside its p-value, in a table
+    scored on the `part` part: on the Validation part it searched, `FOUND_NOTE`, that its
+    p-value is smaller than a fresh one would be; on another part, which the search never
+    saw, that its p-value there is a fair one."""
+    if part == "Validation":
+        return FOUND_NOTE
+    return (f"Found by searching the Validation rows for large misses, and scored here on the "
+            f"{part} part, which that search never saw, so its p-value here is not shrunk by "
+            "the search.")
+
+
+def under_floors_sentence(rows: int, units: int, *, part: str = "Validation") -> str:
+    """Why a Segment under the floors isn't ranked: its rows of the `part` part and its Units,
+    each floor it falls under, and that it uses the model chosen best overall."""
     under = []
     if rows < FLOOR_ROWS:
         under.append(f"{FLOOR_ROWS} rows")
@@ -514,7 +586,7 @@ def under_floors_sentence(rows: int, units: int) -> str:
     floors = f"the floor of {under[0]}"
     if len(under) == 2:
         floors = f"the floors of {under[0]} and {under[1]}"
-    return (f"Not ranked: {rows:,} Validation rows from "
+    return (f"Not ranked: {rows:,} {part} rows from "
             f"{count_of(units, 'Unit')}, under {floors}, so it uses the model chosen best "
             f"overall.")
 
@@ -748,21 +820,22 @@ def _leaf_rules_of(tree: DecisionTreeRegressor, columns: list[str],
                    ) -> dict[int, tuple[str, list[SegmentCondition]]]:
     """Each leaf of `tree`, by its node number, with its rule: in words, the conditions on
     the way to it, joined by "and", a category column's conditions merged into the values it
-    keeps (a tree that never split has one leaf, "every row"); and as data, one
-    `SegmentCondition` per column, a number column's splits merged into one range.
+    keeps and a number column's into its tightest range, such as "staff > 8.5" for "staff >
+    5.5" then "staff > 8.5", or "5.5 < staff ≤ 8.5" (a tree that never split has one leaf,
+    "every row"); and as data, one `SegmentCondition` per column, the same range.
 
     The walk starts at the root, node 0, with a list of nodes still to visit, each carrying
-    the conditions on the way to it: the number conditions as text and as each column's
-    range, and for each category column the values still kept. A split passes its condition
-    on to each of its children."""
+    the conditions on the way to it: each number column's range, and for each category
+    column the values still kept. A split passes its condition on to each of its children."""
     nodes = tree.tree_
     rules = {}
-    waiting = [(0, [], {}, {})]
+    waiting = [(0, {}, {})]
     while waiting:
-        node, number_conditions, kept_levels, ranges = waiting.pop()
+        node, kept_levels, ranges = waiting.pop()
         if nodes.children_left[node] == -1:
             category_conditions = [f"{column} in {{{', '.join(levels)}}}"
                                    for column, levels in kept_levels.items()]
+            number_conditions = [_range_text(condition) for condition in ranges.values()]
             rule = " and ".join(category_conditions + number_conditions)
             if not rule:
                 rule = "every row"
@@ -780,16 +853,14 @@ def _leaf_rules_of(tree: DecisionTreeRegressor, columns: list[str],
                 kept_before = kept_levels.get(column, levels)
                 kept_here = dict(kept_levels)
                 kept_here[column] = [level for level in kept_before if level in levels]
-                waiting.append((child, number_conditions, kept_here, ranges))
+                waiting.append((child, kept_here, ranges))
             else:
                 missing_here = has_missing[column] and (
                     bool(nodes.missing_go_to_left[node]) == goes_left)
-                condition = _number_condition(column, threshold, goes_left, missing_here)
                 ranges_here = dict(ranges)
                 ranges_here[column] = _narrowed_range(ranges.get(column), column, threshold,
                                                       goes_left, missing_here)
-                waiting.append((child, [*number_conditions, condition], kept_levels,
-                                ranges_here))
+                waiting.append((child, kept_levels, ranges_here))
     return rules
 
 
@@ -816,15 +887,22 @@ def _levels_on_side(levels_by_rank: list[str], threshold: float, goes_left: bool
     return [level for rank, level in enumerate(levels_by_rank) if rank > threshold]
 
 
-def _number_condition(column: str, threshold: float, goes_left: bool,
-                      missing_here: bool) -> str:
-    """One number split's condition, such as "staff ≤ 7.5" or "(staff > 7.5 or missing)"."""
-    condition = f"{column} > {_number_text(threshold)}"
-    if goes_left:
-        condition = f"{column} ≤ {_number_text(threshold)}"
-    if missing_here:
-        return f"({condition} or missing)"
-    return condition
+def _range_text(condition: SegmentCondition) -> str:
+    """A number column's range as a rule writes it, such as "staff ≤ 7.5", "staff > 7.5" or
+    "3.5 < staff ≤ 7.5", and "(staff > 7.5 or missing)" where it keeps a missing value."""
+    column = condition.column
+    low_sign = "≤" if condition.low_included else "<"
+    high_sign = "≤" if condition.high_included else "<"
+    if condition.low is None:
+        text = f"{column} {high_sign} {_number_text(condition.high)}"
+    elif condition.high is None:
+        text = f"{column} {FLIPPED_SIGNS[low_sign]} {_number_text(condition.low)}"
+    else:
+        text = (f"{_number_text(condition.low)} {low_sign} {column} {high_sign} "
+                f"{_number_text(condition.high)}")
+    if condition.missing:
+        return f"({text} or missing)"
+    return text
 
 
 def cluster_segments_of(table: pd.DataFrame, predictors: list[str],

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import tracemalloc
+from collections.abc import Callable
 from functools import cache
 
 import numpy as np
@@ -150,6 +151,122 @@ def test_each_interval_is_the_one_resampling_whole_units_one_resample_at_a_time(
     assert set(measures) == set(expected)
     for name, (low, high) in expected.items():
         assert measures[name][1:] == pytest.approx((low, high), rel=1e-12, abs=1e-15)
+
+
+def _weighted_rows(yes_no: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """150 rows from 12 Units, as actual, predicted, each row's Unit and its weight: below 1
+    for a third of the rows, which the model misses widely, as the Split weighs a small
+    stratum its floors over-drew, and above 1 for the rest."""
+    rng = np.random.default_rng(22)
+    units = rng.integers(0, 12, 150)
+    over_drawn = np.arange(150) % 3 == 0
+    weights = np.where(over_drawn, 0.25, 1.375)
+    actual = np.round(rng.lognormal(3, 0.5, 150))
+    predicted = np.round(actual + rng.normal(0, 1, 150) * np.where(over_drawn, 20.0, 2.0))
+    if yes_no:
+        actual = (rng.random(150) < 0.4).astype(float)
+        sharpness = np.where(over_drawn, 0.0, 0.4)
+        predicted = np.round(np.clip(0.3 + sharpness * actual + rng.normal(0, 0.2, 150), 0, 1),
+                             1)
+    return actual, predicted, units, weights
+
+
+def test_weights_of_one_give_the_unweighted_measures_and_intervals() -> None:
+    for yes_no in (False, True):
+        actual, predicted, units, _ = _weighted_rows(yes_no)
+        plain = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no)
+        ones = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no,
+                                          weights=np.ones(len(actual)))
+        assert set(ones) == set(plain)
+        for name, measured in plain.items():
+            assert ones[name] == pytest.approx(measured, rel=1e-12, abs=1e-15)
+
+
+def _weighted_quantile_of(values: np.ndarray, rows: np.ndarray, probability: float) -> float:
+    """The quantile of `values` weighted by the third column of `rows`."""
+    return intervals.weighted_quantiles_of(values, rows[:, 2], [probability])[0]
+
+
+def _misses_of(rows: np.ndarray) -> np.ndarray:
+    """How far each prediction of rows of [actual, predicted, weight] misses."""
+    return np.abs(rows[:, 0] - rows[:, 1])
+
+
+def _weighted_statistics_of(yes_no: bool,
+                            overall_p90: float) -> dict[str, Callable[[np.ndarray], float]]:
+    """Each error measure's weighted statistic over rows of [actual, predicted, weight],
+    worked directly: weighted quantiles, weighted shares and scikit-learn's weighted AUC, a
+    large miss one beyond `overall_p90`."""
+
+    def large_miss_share(rows: np.ndarray) -> float:
+        return float(np.average(_misses_of(rows) > overall_p90, weights=rows[:, 2]))
+
+    def auc(rows: np.ndarray) -> float:
+        return float(roc_auc_score(rows[:, 0], rows[:, 1], sample_weight=rows[:, 2]))
+
+    def calibration(rows: np.ndarray) -> float:
+        return float(np.average(rows[:, 0], weights=rows[:, 2])
+                     - np.average(rows[:, 1], weights=rows[:, 2]))
+
+    if yes_no:
+        return {"auc": auc, "calibration": calibration, "large_miss_share": large_miss_share}
+    return _weighted_number_statistics() | {"large_miss_share": large_miss_share}
+
+
+def _weighted_number_statistics() -> dict[str, Callable[[np.ndarray], float]]:
+    """A number Target's weighted median and 90th-percentile error, bias and skill, over rows
+    of [actual, predicted, weight]."""
+
+    def median_error(rows: np.ndarray) -> float:
+        return _weighted_quantile_of(_misses_of(rows), rows, 0.5)
+
+    def p90_error(rows: np.ndarray) -> float:
+        return _weighted_quantile_of(_misses_of(rows), rows, 0.9)
+
+    def bias(rows: np.ndarray) -> float:
+        return _weighted_quantile_of(rows[:, 0] - rows[:, 1], rows, 0.5)
+
+    def skill(rows: np.ndarray) -> float:
+        median = _weighted_quantile_of(rows[:, 0], rows, 0.5)
+        return float(1 - rows[:, 2] @ _misses_of(rows)
+                     / (rows[:, 2] @ np.abs(rows[:, 0] - median)))
+
+    return {"median_error": median_error, "p90_error": p90_error, "bias": bias,
+            "skill": skill}
+
+
+@pytest.mark.parametrize("yes_no", [False, True])
+def test_weighted_measures_weigh_each_row_and_each_unit_resample_by_its_weight(
+        yes_no: bool) -> None:
+    # Each estimate is its measure worked directly with the weights; each interval is the
+    # one resampling whole Units one resample at a time, each resample's rows keeping their
+    # weights. The over-drawn rows, missed widely, weigh less, so the measures move.
+    actual, predicted, units, weights = _weighted_rows(yes_no)
+    measures = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no,
+                                          weights=weights)
+    plain = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no)
+    rows = np.column_stack([actual, predicted, weights])
+    overall_p90 = intervals.weighted_quantiles_of(np.abs(actual - predicted), weights, [0.9])[0]
+    statistics = _weighted_statistics_of(yes_no, overall_p90)
+    assert set(measures) == set(statistics)
+    for name, statistic in statistics.items():
+        estimate, low, high = measures[name]
+        assert estimate == pytest.approx(statistic(rows), rel=1e-12, abs=1e-15)
+        expected = intervals.unit_resampled_interval(rows, units, statistic, seed=5)
+        assert (low, high) == pytest.approx(expected, rel=1e-9, abs=1e-12)
+        assert low <= estimate <= high
+    moved = ["median_error", "p90_error", "large_miss_share", "skill"]
+    if yes_no:
+        moved = ["auc", "calibration"]
+    for name in moved:
+        assert measures[name][0] != pytest.approx(plain[name][0], rel=1e-3)
+
+
+@pytest.mark.parametrize("weights", [np.ones(9), np.zeros(10), np.full(10, np.nan),
+                                     np.concatenate([np.ones(9), [0.0]])])
+def test_weights_the_measures_can_t_read_are_refused(weights: np.ndarray) -> None:
+    with pytest.raises(Refused):
+        segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, weights=weights)
 
 
 @pytest.mark.parametrize(("actual", "predicted", "yes_no"), [
@@ -334,6 +451,25 @@ def test_a_tree_rule_names_a_number_split_and_where_missing_values_go() -> None:
     assert sum("or missing" in name for name in names) >= 1
 
 
+def test_a_tree_rule_names_each_number_column_once_by_its_tightest_bounds() -> None:
+    # Large misses grow likelier with staff, so the tree splits staff at every depth: a path
+    # such as staff > 5.5 then staff > 8.5 reads "staff > 8.5", and one that turns back reads
+    # as a range, "5.5 < staff ≤ 8.5".
+    rows = planted_rows()
+    rows.loc[rows.index[::50], "staff"] = np.nan
+    chance = (rows["staff"].fillna(7).to_numpy() - 2) / 10
+    is_large_miss = np.random.default_rng(4).random(len(rows)) < chance
+    found = segments.tree_segments_of(rows, ["staff"], is_large_miss, seed=3)
+    names = [segment.name for segment in found]
+    assert len(names) > 4
+    for name in names:
+        assert name.count("staff") == 1
+    assert any(name.count("<") == 1 and name.count("≤") == 1 for name in names)
+    assert sum("or missing" in name for name in names) == 1
+    for segment in found:
+        assert segments.rows_meeting(rows, segment.conditions).tolist() == segment.rows.tolist()
+
+
 def _rows_with_missing_and_a_staff_pattern() -> tuple[pd.DataFrame, np.ndarray]:
     """The planted rows with every 50th staff value missing, and large misses where staff is
     high at harbour, so the tree splits a number column twice and a category once."""
@@ -493,7 +629,9 @@ def every_sentence_a_user_reads() -> list[str]:
     table = planted_site_table()
     sentences = [segments.under_floors_sentence(40, 1), segments.under_floors_sentence(300, 3),
                  segments.under_floors_sentence(40, 7), segments.CLUSTER_NOTE,
-                 segments.FOUND_NOTE, segments.winners_curse_sentence(table)]
+                 segments.FOUND_NOTE, segments.found_note_of("Confirmation"),
+                 segments.under_floors_sentence(40, 1, part="Confirmation"),
+                 segments.winners_curse_sentence(table)]
     refusals = [
         (np.array([1.0, 2.0]), np.array([1.0]), False),
         (np.array([], dtype=float), np.array([], dtype=float), False),
@@ -505,6 +643,10 @@ def every_sentence_a_user_reads() -> list[str]:
         with pytest.raises(Refused) as refused:
             segments.error_measures_of(actual, predicted, np.arange(len(actual)), seed=1,
                                        yes_no=yes_no)
+        sentences.append(str(refused.value))
+    for weights in (np.ones(9), np.zeros(10)):
+        with pytest.raises(Refused) as refused:
+            segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, weights=weights)
         sentences.append(str(refused.value))
     with pytest.raises(Refused) as refused:
         segments.cluster_segments_of(rows, ["site"], seed=1)
@@ -551,6 +693,25 @@ def test_a_found_segment_s_note_says_its_p_value_counts_only_the_segments_kept()
     found = segments.scan_segments_of(rows, ["site"], is_large_miss, rows["unit"].to_numpy())
     table = table_of(rows, found)
     assert (table.loc[table["ranked"], "note"] == segments.FOUND_NOTE).all()
+    assert segments.found_note_of("Validation") == segments.FOUND_NOTE
+
+
+def test_a_table_scored_on_the_confirmation_part_names_that_part_in_its_notes() -> None:
+    # The found Segments re-formed on the Confirmation part: no note there says the rows
+    # were searched, and one under the floors counts Confirmation rows.
+    rows = planted_rows()
+    found = segments.scan_segments_of(rows, ["site"], large_misses(rows),
+                                      rows["unit"].to_numpy())
+    tiny = segments.Segment(name="site = tiny", kind="naive", columns=["site"],
+                            rows=np.flatnonzero(rows["site"] == "tiny"))
+    table = segments.segment_table_of([*found, tiny], rows["actual"].to_numpy(),
+                                      rows["predicted"].to_numpy(), rows["unit"].to_numpy(),
+                                      None, yes_no=False, seed=5, part="Confirmation")
+    notes = table.set_index("segment")["note"]
+    found_note = segments.found_note_of("Confirmation")
+    assert "Confirmation part" in found_note and "same Validation rows" not in found_note
+    assert (table.loc[table["ranked"], "note"] == found_note).all()
+    assert "40 Confirmation rows" in notes["site = tiny"]
 
 
 def test_the_scan_crosses_columns_of_many_values_without_a_cell_for_every_pair() -> None:

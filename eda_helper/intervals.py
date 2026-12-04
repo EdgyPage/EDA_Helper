@@ -6,8 +6,10 @@ Every interval here is a 95% percentile interval from `RESAMPLES` resamples, see
 Report states the seed and the count beside it; the block bootstrap also gives the block
 length it chose. Each resample is drawn and measured one at a time, so memory stays at one
 resample's rows however many resamples there are; `unit_resampled_intervals_of` measures the
-same Unit resamples a batch at a time, as weights, its memory held to `WEIGHT_CELLS`. Each
-method's Statistics guide entry names its sources.
+same Unit resamples a batch at a time, as weights, its memory held to `WEIGHT_CELLS`.
+`weighted_quantiles_of` gives a quantile with each row weighted, such as by the Split's stratum
+weights, and `resampled_quantiles_of` the same in each Unit resample. Each method's Statistics
+guide entry names its sources.
 """
 
 from __future__ import annotations
@@ -25,6 +27,10 @@ RESAMPLES = 2000
 # The most cells, resamples times rows, one batch of `unit_resampled_intervals_of`'s weights
 # holds: 4 MB as whole numbers, and a few copies while a statistic measures them.
 WEIGHT_CELLS = 2**20
+# How near, as a share of a set's rows, a weighted quantile's summed weights must come to a
+# whole place to count as at it: far wider than the rounding of a million weights' sum, and
+# far narrower than the places a row of any likely weight fills.
+PLACE_TOLERANCE = 1e-9
 
 
 def bootstrap_interval(groups: list[np.ndarray], statistic: Callable[[list[np.ndarray]], float],
@@ -186,16 +192,24 @@ def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.
 
 
 def resampled_quantiles_of(values: np.ndarray, unit_codes: np.ndarray, unit_counts: np.ndarray,
-                           probabilities: list[float]) -> list[np.ndarray]:
+                           probabilities: list[float], *,
+                           row_weights: np.ndarray | None = None) -> list[np.ndarray]:
     """Each resample's quantile of `values` at each of `probabilities`, one array of the
     resamples' quantiles per probability: as `cache.exact_quantiles` gives it on the
     resample's rows. `unit_counts` is a batch of `unit_resampled_intervals_of`'s, one row per
     resample, and `unit_codes` each value's Unit as `unit_codes_of` numbers it, so each value
     is taken as many times as its Unit was drawn. `values` has no missing value. Between two
-    values, the straight line between them, worked as numpy's quantile works it."""
+    values, the straight line between them, worked as numpy's quantile works it.
+
+    `row_weights`, each value's own weight (such as the Split's stratum weight, every one
+    above 0), gives instead each resample's `weighted_quantiles_of` its rows, each row's
+    weight its own times the times its Unit was drawn."""
     order = np.argsort(values, kind="stable")
     sorted_values = values[order]
     totals = unit_counts @ np.bincount(unit_codes, minlength=unit_counts.shape[1])
+    if row_weights is not None:
+        weights = np.take(unit_counts, unit_codes[order], axis=1) * row_weights[order]
+        return _weighted_quantiles_by_row(sorted_values, weights, totals, probabilities)
     # Each resample's positions are lifted above every earlier resample's, so one sorted
     # search over them all finds, for every resample at once, how many of its values come at
     # or before a position: the sorted value at that position.
@@ -222,6 +236,64 @@ def resampled_quantiles_of(values: np.ndarray, unit_codes: np.ndarray, unit_coun
         upper = np.searchsorted(lifted, (above + lifts).astype(whole_numbers), side="right")
         quantiles.append(_between(sorted_values[lower - earlier_values],
                                   sorted_values[upper - earlier_values], position - below))
+    return quantiles
+
+
+def weighted_quantiles_of(values: np.ndarray, weights: np.ndarray,
+                          probabilities: list[float]) -> list[float]:
+    """The quantile of `values` at each of `probabilities`, each row counting as much as its
+    weight in `weights`, such as the Split's stratum weights, so a quantile of rows drawn in
+    other shares than the real mix estimates the real mix's: the one function for a weighted
+    quantile. `values` has no missing value; each weight is finite and at least 0, and some
+    are above 0.
+
+    The weights are first scaled to sum to the rows' count, so only their shares matter. A row
+    then fills as many places in the sorted rows as its weight, and the quantile is read at
+    the place numpy reads it, the straight line between the two values around it. Equal
+    weights give numpy's own quantile, and whole-number weights summing to the rows' count
+    give numpy's quantile of each row taken that many times."""
+    check_weights(weights, len(values))
+    order = np.argsort(values, kind="stable")
+    found = _weighted_quantiles_by_row(values[order], weights[order][np.newaxis, :],
+                                       np.array([len(values)]), probabilities)
+    return [float(quantiles[0]) for quantiles in found]
+
+
+def check_weights(weights: np.ndarray, rows: int) -> None:
+    """Refuse weights that can't weigh `rows` rows: another count of them, a missing or
+    negative weight, or none above 0."""
+    if len(weights) != rows:
+        refuse(f"Weighted measures need one weight for each row, and these rows hold {rows} "
+               f"values and {len(weights)} weights.")
+    if not np.isfinite(weights).all() or (weights < 0).any() or not (weights > 0).any():
+        refuse("Each row's weight must be a number of at least 0, with some above 0, and some "
+               "here aren't. Check the column of weights, such as the Split's "
+               "split_stratum_weight.")
+
+
+def _weighted_quantiles_by_row(sorted_values: np.ndarray, weights: np.ndarray,
+                               totals: np.ndarray,
+                               probabilities: list[float]) -> list[np.ndarray]:
+    """The weighted quantiles of `sorted_values` (sorted, no missing value) for each row of
+    `weights` (one row of each value's weight per set of rows, such as a resample), each row
+    scaled to sum to its count of rows in `totals`: one array of each set's quantile per
+    probability. A value fills the places from where the weights before it end to where its
+    own ends; the place a quantile is read at is found by counting the ends at or before it,
+    for every set at once, so memory holds one boolean per weight. An end within
+    `PLACE_TOLERANCE` of the set's rows of a whole place counts as at it, so the rounding of
+    summed weights never moves a quantile to the next value: equal weights give numpy's."""
+    places = np.cumsum(weights, axis=1)
+    places *= (totals / places[:, -1])[:, np.newaxis]
+    places -= (totals * PLACE_TOLERANCE)[:, np.newaxis]
+    last = len(sorted_values) - 1
+    quantiles = []
+    for probability in probabilities:
+        position = (totals - 1) * probability
+        below = np.floor(position)
+        above = np.minimum(below + 1, totals - 1)
+        lower = np.minimum((places <= below[:, np.newaxis]).sum(axis=1), last)
+        upper = np.minimum((places <= above[:, np.newaxis]).sum(axis=1), last)
+        quantiles.append(_between(sorted_values[lower], sorted_values[upper], position - below))
     return quantiles
 
 
