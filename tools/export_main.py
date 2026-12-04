@@ -1,0 +1,456 @@
+"""Export `main`: build main's tree from a `dev` commit, check it, and commit it locally.
+
+    .venv/Scripts/python tools/export_main.py
+
+It exports the commit the `dev` branch points at, whatever this checkout has checked out or
+holds uncommitted, and builds main's tree from it in a temporary folder:
+
+- `eda_helper/`, the Toolbox's one flat folder, as dev holds it, with the Statistics guide,
+  `eda_helper/guide.html`, inside it. Each file must be one that `tools/toolbox_registry.py`
+  lists, and each file it lists must be there. Its `version.txt`, one line on dev such as
+  "EDA Helper 0.1.0", gains when it was exported and from which dev commit;
+- `copilot/`, the Copilot files, at dev's paths, as dev holds them, once dev has them;
+- `.github/README.md`, written from `docs/main-readme.md`, with the version put in at
+  `<!-- VERSION -->` and line 1 saying it was generated;
+- `CHANGES.md`, `LICENSE` (MIT No Attribution) and `requirements.txt`, as dev holds them.
+
+Each file is written as UTF-8 with LF line ends. Before anything in the tree is imported or
+run, it reads every file, and refuses on any finding:
+
+- a file outside that allowlist;
+- a local path or a personal detail, as `tools/local_paths.py` reads them;
+- anything that could reach the network, as `tools/offline_policy.py` reads it, every file it
+  doesn't read as code (Markdown, plain text, the license) read as a page;
+- anything `tools/code_audit.py` finds: hidden text, encoded payloads, reaches for credentials;
+- a Toolbox import that the registry doesn't allow.
+
+Then `eda_helper` must import in a fresh Python, in main's tree and copied on its own, as a user
+pastes it.
+
+Only then does it commit the tree to `main`, as one new commit on top of the old `main`. It
+never checks `main` out and never pushes: pushing `main` is your step. It refuses, and leaves
+`main` as it was, while the dev commit's `.scratch/drift.md` has an open item, or while `main`
+is checked out in a worktree.
+
+CLAUDE.md: export only a commit whose CI jobs passed. CI's results are on the network, which
+this script never reaches, so check them yourself before you run it.
+
+To look at main's tree without committing anything, build this checkout, uncommitted changes
+included, into a new or empty folder; a preview runs while a drift item is open:
+
+    .venv/Scripts/python tools/export_main.py --preview <folder>
+"""
+
+from __future__ import annotations
+
+import datetime
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+import code_audit
+import local_paths
+import offline_policy
+import toolbox_registry
+
+ROOT = Path(__file__).resolve().parent.parent
+PRODUCT = "EDA Helper"
+FOLDER = toolbox_registry.FOLDER
+# The one place the Toolbox's version is written (CLAUDE.md).
+VERSION_FILE = "version.txt"
+DEV = "refs/heads/dev"
+MAIN = "refs/heads/main"
+DRIFT_LIST = ".scratch/drift.md"
+README = ".github/README.md"
+README_TEMPLATE = "docs/main-readme.md"
+VERSION_MARKER = "<!-- VERSION -->"
+# The Copilot files, which main holds at dev's paths for the user to copy.
+COPILOT = "copilot"
+# The files main holds at its root, each as dev holds it: the change notes, the license, and
+# what the Toolbox needs beyond the standard library.
+ROOT_FILES = ("CHANGES.md", "LICENSE", "requirements.txt")
+# Dev's version.txt: one line, the Toolbox and its version, such as "EDA Helper 0.1.0".
+DEV_VERSION = re.compile(rf"{re.escape(PRODUCT)} (?P<version>\d+\.\d+\.\d+)\n?")
+
+
+class ExportRefused(Exception):
+    """The export stopped before touching `main`; the message says why and what to do."""
+
+
+def build(source: Path, into: Path, when: datetime.datetime, commit: str) -> str:
+    """Build main's tree from the dev folder `source`, the dev commit `commit`, into the new or
+    empty folder `into`, and check it.
+
+    Returns what the tree is, as main's commit names it, such as "EDA Helper 0.1.0, exported
+    2026-12-03 14:05".
+    """
+    if into.exists() and any(into.iterdir()):
+        raise ExportRefused(f"{into} isn't empty. Build main's tree into a new or empty "
+                            "folder.")
+    check_shipped_files_there(source)
+    version = toolbox_version_of(source)
+    for name in toolbox_files(source):
+        if name != VERSION_FILE:
+            copy_file(source, into, f"{FOLDER}/{name}")
+    write_file(into / FOLDER / VERSION_FILE, version_file_text(version, when, commit))
+    for path in copilot_files(source):
+        copy_file(source, into, path)
+    for name in ROOT_FILES:
+        copy_file(source, into, name)
+    template = shipped_text(source / README_TEMPLATE, README_TEMPLATE)
+    write_file(into / README, readme_text(template, version, when))
+    check_tree(into)
+    check_imports(into)
+    return f"{PRODUCT} {version}, {exported_on(when)}"
+
+
+def exported_on(when: datetime.datetime) -> str:
+    """When the export ran, as main's files say it, such as "exported 2026-12-03 14:05"."""
+    return f"exported {when:%Y-%m-%d %H:%M}"
+
+
+def check_shipped_files_there(source: Path) -> None:
+    """Refuse a dev folder without the Toolbox's folder, the README template or a root file."""
+    missing = [path for path in (README_TEMPLATE, *ROOT_FILES) if not (source / path).is_file()]
+    if not (source / FOLDER).is_dir():
+        missing.insert(0, f"{FOLDER}/")
+    if missing:
+        raise ExportRefused(f"main ships what dev holds, but this commit doesn't have "
+                            f"{', '.join(missing)}. Commit it on dev.")
+
+
+def toolbox_version_of(source: Path) -> str:
+    """The version dev's `version.txt` names, such as "0.1.0"; refuses a file holding anything
+    but that one line."""
+    path = f"{FOLDER}/{VERSION_FILE}"
+    found = None
+    if (source / path).is_file():
+        found = DEV_VERSION.fullmatch(shipped_text(source / path, path))
+    if found is None:
+        raise ExportRefused(
+            f'{path} must hold one line on dev, the Toolbox and its version, such as '
+            f'"{PRODUCT} 0.1.0": the export adds when and from which commit. Put it back, and '
+            "commit it. Only the user sets the version.")
+    return found["version"]
+
+
+def toolbox_files(source: Path) -> list[str]:
+    """Each file of dev's Toolbox folder, by name: exactly the files the registry lists. Refuses
+    anything else in the folder, a folder inside it among them, and a file the registry lists
+    that the folder lacks."""
+    folder = source / FOLDER
+    unregistered = toolbox_registry.files_unregistered(folder)
+    if unregistered:
+        raise ExportRefused(
+            f"dev holds {', '.join(f'{FOLDER}/{name}' for name in unregistered)}, but "
+            "tools/toolbox_registry.py's FILES doesn't list it: the Toolbox is one flat folder "
+            "of the files FILES lists. Add it to FILES, or move it out of the folder on dev.")
+    missing = toolbox_registry.files_missing(folder)
+    if missing:
+        raise ExportRefused(
+            f"tools/toolbox_registry.py's FILES lists "
+            f"{', '.join(f'{FOLDER}/{name}' for name in missing)}, but this commit doesn't "
+            "have it. Commit it on dev, or take it out of FILES.")
+    return sorted(toolbox_registry.FILES)
+
+
+def copilot_files(source: Path) -> list[str]:
+    """Each Copilot file dev holds, as a sorted path from dev's top, such as
+    "copilot/00-start-here.md", Python's caches left out; none before dev has the folder."""
+    folder = source / COPILOT
+    if not folder.is_dir():
+        return []
+    return sorted(path.relative_to(source).as_posix() for path in folder.rglob("*")
+                  if path.is_file() and "__pycache__" not in path.parts)
+
+
+def version_file_text(version: str, when: datetime.datetime, commit: str) -> str:
+    """Main's version.txt: the Toolbox and its version, then when and from which dev commit it
+    was exported."""
+    return (f"{PRODUCT} {version}\n"
+            f"{exported_on(when)} from dev commit {commit}\n")
+
+
+def readme_text(template: str, version: str, when: datetime.datetime) -> str:
+    """Main's README: the template with the version put in, below a line saying it was
+    generated."""
+    if template.count(VERSION_MARKER) != 1:
+        raise ExportRefused(f"{README_TEMPLATE} must have `{VERSION_MARKER}` exactly once, "
+                            "where the export puts in the version.")
+    stamp = (f"<!-- {PRODUCT} {version}, {exported_on(when)} by "
+             "tools/export_main.py from dev: don't edit it here -->")
+    return f"{stamp}\n{template.replace(VERSION_MARKER, f'{PRODUCT} {version}')}"
+
+
+def shipped_text(file: Path, path: str) -> str:
+    """The text of the file main ships at `path`, read from `file`, with LF line ends; refuses
+    a file that isn't UTF-8 text."""
+    try:
+        return file.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise ExportRefused(f"{path} isn't UTF-8 text, which every file main ships must be: "
+                            f"{error.reason} at byte {error.start}. Save it as UTF-8 on "
+                            "dev.") from error
+
+
+def copy_file(source: Path, into: Path, path: str) -> None:
+    """Copy the file at `path` from `source` into `into`, as UTF-8 with LF line ends."""
+    write_file(into / path, shipped_text(source / path, path))
+
+
+def write_file(target: Path, text: str) -> None:
+    """Write `text` into `target`, as UTF-8 with LF line ends, making its folder."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8", newline="\n")
+
+
+# --- Reading main's tree, before anything in it runs ------------------------------------------
+
+
+def check_tree(into: Path) -> None:
+    """Refuse main's tree, built in `into`, on anything a reader finds in its files: a file
+    outside the allowlist, a local path, anything that could reach the network, anything the
+    code audit finds, or a Toolbox import the registry doesn't allow. It reads only text, so
+    nothing in the tree has run yet."""
+    outside = outside_allowlist(files_in(into))
+    if outside:
+        raise ExportRefused(f"main's tree holds files outside its allowlist: "
+                            f"{', '.join(outside)}.")
+    found_paths = local_paths.scan_tree(into)
+    if found_paths:
+        raise ExportRefused(local_paths.refusal(found_paths) + " Take each out on dev.")
+    check_offline(into)
+    audited = code_audit.audit(into)
+    if audited:
+        raise ExportRefused("The code audit (tools/code_audit.py) found, as main would hold "
+                            "it:\n" + findings_text(audited) + "Take each out on dev.")
+    imports = toolbox_registry.imports_outside(into / FOLDER)
+    if imports:
+        raise ExportRefused(
+            "The Toolbox may import only the standard library and what "
+            "tools/toolbox_registry.py allows each file: "
+            f"{'; '.join(f'{FOLDER}/{found}' for found in imports)}. Take each out on dev.")
+
+
+def outside_allowlist(paths: list[str]) -> list[str]:
+    """The paths main may not hold: it holds the Toolbox's flat folder, the Copilot files, the
+    README, and the root files, and nothing else."""
+    outside = []
+    for path in paths:
+        parts = path.split("/")
+        is_in_the_toolbox = len(parts) == 2 and parts[0] == FOLDER
+        is_a_copilot_file = len(parts) > 1 and parts[0] == COPILOT
+        if path == README or path in ROOT_FILES or is_in_the_toolbox or is_a_copilot_file:
+            continue
+        outside.append(path)
+    return outside
+
+
+def check_offline(into: Path) -> None:
+    """Refuse main's tree, in `into`, if any file holds anything that could reach the network,
+    as `tools/offline_policy.py` reads it under main's path: code as code, in the Toolbox with
+    only the reviewed sites of ALLOWED, and every other file (Markdown, plain text, the
+    license) as a page, for what a preview of it would load."""
+    found = offline_policy.scan(into)
+    for path in files_in(into):
+        if not path.lower().endswith(offline_policy.READ_FILES):
+            text = (into / path).read_text(encoding="utf-8")
+            found += offline_policy.page_findings(text, path)
+    if found:
+        raise ExportRefused(
+            "main's tree holds something that could reach the network, but nothing main ships "
+            "may reach one. tools/offline_policy.py found, as main would hold it:\n"
+            + findings_text(found)
+            + "Take each out on dev. A Toolbox site that must stay needs a reviewed entry in "
+            "ALLOWED, in tools/offline_policy.py, with the user's OK.")
+
+
+def findings_text(found: list[offline_policy.Finding]) -> str:
+    """One indented line per finding, as the readers print them."""
+    return "".join(f"  {finding}\n" for finding in found)
+
+
+def files_in(folder: Path) -> list[str]:
+    """Every file under `folder`, as sorted paths from it, such as ".github/README.md"."""
+    return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*")
+                  if path.is_file())
+
+
+# --- Importing the Toolbox --------------------------------------------------------------------
+
+
+def check_imports(into: Path) -> None:
+    """Refuse a Toolbox that doesn't import in a fresh Python, in main's tree in `into`, and
+    copied on its own, as a user pastes it into a folder of theirs."""
+    check_imports_in(into, "in main's tree")
+    with tempfile.TemporaryDirectory() as alone:
+        shutil.copytree(into / FOLDER, Path(alone) / FOLDER)
+        check_imports_in(Path(alone), "copied on its own")
+
+
+def check_imports_in(folder: Path, which_copy: str) -> None:
+    """Refuse a Toolbox that doesn't import in a fresh Python started in `folder`, or that
+    imports from somewhere other than `folder`'s copy, its `__init__.py`. `which_copy` names
+    the copy in the message, such as "in main's tree"."""
+    process = run_in_fresh_python(folder, f"import {FOLDER}; print({FOLDER}.__file__)")
+    if process.returncode != 0:
+        raise ExportRefused(f"The Toolbox doesn't import {which_copy}, so nothing was "
+                            f"exported:\n{last_error(process.stderr)}")
+    imported = process.stdout.strip()
+    expected = (folder / FOLDER / "__init__.py").resolve()
+    # A folder without __init__.py imports as a namespace package, whose __file__ is None.
+    is_its_init_file = imported != "None"
+    if is_its_init_file:
+        is_its_init_file = Path(imported).resolve() == expected
+    if not is_its_init_file:
+        raise ExportRefused(f"Importing the Toolbox {which_copy} didn't import its "
+                            f"{FOLDER}/__init__.py, but {imported}. Commit "
+                            f"{FOLDER}/__init__.py on dev.")
+
+
+def run_in_fresh_python(folder: Path, code: str) -> subprocess.CompletedProcess[str]:
+    """Run `code` in a fresh Python started in `folder`: this same Python, isolated from the
+    environment's variables and the user's site folder, writing no .pyc, with only `folder`
+    put on its path."""
+    return subprocess.run(
+        [sys.executable, "-I", "-B", "-X", "utf8", "-c",
+         f"import sys; sys.path.insert(0, '.'); {code}"],
+        cwd=folder, capture_output=True, text=True, encoding="utf-8", check=False)
+
+
+def last_error(stderr: str) -> str:
+    """The last line of a traceback, which names the error and its message."""
+    lines = stderr.strip().splitlines()
+    if not lines:
+        return "Python gave no message."
+    return lines[-1]
+
+
+# --- Committing to main -----------------------------------------------------------------------
+
+
+def export(repo: Path, when: datetime.datetime) -> str:
+    """Build main's tree from the commit `dev` points at in `repo`, and commit it to `main`, on
+    top of the old `main`; return the new commit's hash. Nothing is pushed."""
+    check_main_not_checked_out(repo)
+    dev = git(repo, "rev-parse", "--verify", f"{DEV}^{{commit}}")
+    still_open = open_drift_items(git(repo, "show", f"{dev}:{DRIFT_LIST}"))
+    if still_open:
+        raise ExportRefused(f"Drift items {', '.join(still_open)} are still open in dev's "
+                            f"{DRIFT_LIST}. Fix them on dev first: drift never reaches main.")
+    old_main = git(repo, "for-each-ref", "--format=%(objectname)", MAIN)
+    with tempfile.TemporaryDirectory() as temporary:
+        source = extract_committed_files(repo, dev, Path(temporary) / "dev")
+        built = build(source, Path(temporary) / "main", when, dev)
+        tree = store_tree(repo, Path(temporary) / "main", Path(temporary) / "index")
+    message = (f"{built}\n\nGenerated from dev {dev} by tools/export_main.py. Never edit this "
+               "branch by hand.")
+    parents = []
+    if old_main:
+        parents = ["-p", old_main]
+    commit = git(repo, "commit-tree", tree, *parents, "-m", message)
+    # Moves main only if it still points where it did when the export started; "" means it
+    # must not exist yet.
+    git(repo, "update-ref", MAIN, commit, old_main)
+    return commit
+
+
+def preview(repo: Path, into: Path, when: datetime.datetime) -> str:
+    """Build main's tree from the checkout `repo`, uncommitted changes included, into the new
+    or empty folder `into`, and commit nothing; return what the tree is."""
+    head = git(repo, "rev-parse", "HEAD")
+    return build(repo, into, when, f"{head} (a preview of the checkout)")
+
+
+def check_main_not_checked_out(repo: Path) -> None:
+    """Refuse while `main` is checked out in any of the repo's worktrees, since the export
+    moves it."""
+    if f"branch {MAIN}" in git(repo, "worktree", "list", "--porcelain").splitlines():
+        raise ExportRefused("main is checked out in one of this repo's worktrees. Check out "
+                            "another branch there first, since the export moves main.")
+
+
+def open_drift_items(drift_text: str) -> list[str]:
+    """The open items in `.scratch/drift.md`, such as ["D5"], read only under `## Items`: the
+    indented lines above it show the format, and are not items."""
+    text = "\n" + drift_text.replace("\r\n", "\n")
+    if "\n## Items\n" not in text:
+        raise ExportRefused(f"{DRIFT_LIST} has no `## Items` heading, so the export can't tell "
+                            "whether a drift item is open. Put the heading back on dev.")
+    items = text.split("\n## Items\n", 1)[1].split("\n## ", 1)[0]
+    return re.findall(r"^- \[ \] (D\d+)\b", items, re.MULTILINE)
+
+
+def extract_committed_files(repo: Path, commit: str, into: Path) -> Path:
+    """Write what `commit` holds of the files main ships, and of the README template, into
+    `into`, and return it.
+
+    The build reads these, not the checkout, so neither an uncommitted change nor a file git
+    ignores can reach main. A file the commit lacks is left out, for the build to refuse.
+    """
+    into.mkdir()
+    listed = git(repo, "ls-tree", "-r", "-z", "--name-only", commit, "--", FOLDER, COPILOT,
+                 README_TEMPLATE, *ROOT_FILES)
+    paths = [path for path in listed.split("\0") if path]
+    if not paths:
+        return into
+    archive = into.parent / "dev.tar"
+    git(repo, "archive", "--format=tar", f"--output={archive}", commit, *paths)
+    with tarfile.open(archive) as files:
+        files.extractall(into, filter="data")
+    return into
+
+
+def store_tree(repo: Path, into: Path, index: Path) -> str:
+    """Store main's tree, built in `into`, in the repo's objects, byte for byte, and return the
+    tree's hash.
+
+    It uses an index file of its own, so the checkout's index is never touched.
+    """
+    git_dir = git(repo, "rev-parse", "--absolute-git-dir")
+    environment = dict(os.environ, GIT_INDEX_FILE=str(index))
+    where = ["-c", "core.autocrlf=false", "--git-dir", git_dir, "--work-tree", str(into)]
+    git(into, *where, "add", "--all", "--force", environment=environment)
+    tree = git(into, *where, "write-tree", environment=environment)
+    stored = git(repo, "ls-tree", "-r", "-z", "--name-only", tree).split("\0")
+    stored = [path for path in stored if path]
+    built_paths = files_in(into)
+    if stored != built_paths:
+        raise ExportRefused(f"git stored {stored}, but the export built {built_paths}.")
+    return tree
+
+
+def git(repo: Path, *args: str, environment: dict[str, str] | None = None) -> str:
+    """Run git in `repo` and return what it prints, stripped; a failure refuses the export."""
+    process = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                             encoding="utf-8", env=environment, check=False)
+    if process.returncode != 0:
+        raise ExportRefused(f"`git {' '.join(args)}` failed: {process.stderr.strip()}")
+    return process.stdout.strip()
+
+
+def main(arguments: list[str]) -> int:
+    try:
+        if len(arguments) == 2 and arguments[0] == "--preview":
+            built = preview(ROOT, Path(arguments[1]), datetime.datetime.now())
+            print(f"Built {built} into {arguments[1]}. Nothing was committed.")
+            return 0
+        if arguments:
+            print(__doc__)
+            return 2
+        commit = export(ROOT, datetime.datetime.now())
+    except ExportRefused as why:
+        print(f"Export refused, and main is as it was: {why}", file=sys.stderr)
+        return 1
+    print(f"main is now {commit[:7]}: {git(ROOT, 'log', '-1', '--format=%s', commit)}.")
+    print("Nothing was pushed. Push main yourself, once you have checked it.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

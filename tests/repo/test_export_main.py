@@ -1,0 +1,473 @@
+"""The export to `main`, `tools/export_main.py`: main's tree, built from a dev commit, checked,
+and committed to `main` locally, never pushed.
+
+Each test builds its own synthetic dev tree, or a git repo holding one, in a temporary folder,
+so none depends on what the repo's `eda_helper/` holds.
+"""
+
+from __future__ import annotations
+
+import datetime
+from pathlib import Path
+
+import pytest
+
+import export_main
+import toolbox_registry
+
+WHEN = datetime.datetime(2026, 12, 3, 14, 5)
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+# A near-empty Toolbox, as dev holds it.
+TOOLBOX = {
+    "__init__.py": '"""A synthetic Toolbox."""\n\nANSWER = 42\n',
+    "version.txt": "EDA Helper 0.1.0\n",
+}
+DEV_FILES = {
+    "docs/main-readme.md": "# EDA Helper\n\nThis is <!-- VERSION -->.\n",
+    "CHANGES.md": "# Changes\n\n## 0.1.0\n\n- The first export.\n",
+    "LICENSE": "MIT No Attribution\n\nPermission is hereby granted.\n",
+    "requirements.txt": "# Pins.\nnumpy==2.1.3\n",
+    ".scratch/drift.md": "# Drift\n\n## Items\n\n## Reviewed commits\n",
+    "tools/a_dev_tool.py": "x = 1\n",
+    "tests/test_something.py": "def test_x() -> None:\n    pass\n",
+}
+
+
+def write_files(folder: Path, files: dict[str, str]) -> None:
+    """Write each of `files`, a path under `folder` with its text."""
+    for path, text in files.items():
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_text(text, encoding="utf-8", newline="\n")
+
+
+@pytest.fixture
+def registered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The registry lists the synthetic Toolbox's files."""
+    monkeypatch.setattr(toolbox_registry, "FILES", tuple(TOOLBOX))
+
+
+@pytest.fixture
+def dev(tmp_path: Path, registered: None) -> Path:
+    """A synthetic dev tree: the Toolbox, the README template, the root files, and files of
+    dev's own that main never ships."""
+    folder = tmp_path / "dev"
+    write_files(folder, {f"eda_helper/{name}": text for name, text in TOOLBOX.items()})
+    write_files(folder, DEV_FILES)
+    return folder
+
+
+def files_in(folder: Path) -> list[str]:
+    """Every file under `folder`, as sorted paths from it."""
+    return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*")
+                  if path.is_file())
+
+
+def test_main_s_tree_holds_the_allowlist_and_nothing_else(dev: Path, tmp_path: Path) -> None:
+    built = export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
+
+    assert built == "EDA Helper 0.1.0, exported 2026-12-03 14:05"
+    assert files_in(tmp_path / "main") == [
+        ".github/README.md", "CHANGES.md", "LICENSE", "eda_helper/__init__.py",
+        "eda_helper/version.txt", "requirements.txt"]
+
+
+def test_version_txt_says_which_version_and_when_and_from_which_dev_commit(
+        dev: Path, tmp_path: Path) -> None:
+    export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
+
+    assert (tmp_path / "main/eda_helper/version.txt").read_text(encoding="utf-8") == (
+        "EDA Helper 0.1.0\n"
+        "exported 2026-12-03 14:05 from dev commit 0123456789abcdef0123456789abcdef01234567\n")
+
+
+def test_the_readme_is_the_template_with_the_version_put_in(dev: Path, tmp_path: Path) -> None:
+    export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
+
+    lines = (tmp_path / "main/.github/README.md").read_text(encoding="utf-8").splitlines()
+    assert lines[0].startswith("<!-- EDA Helper 0.1.0, exported 2026-12-03 14:05")
+    assert lines[1:] == ["# EDA Helper", "", "This is EDA Helper 0.1.0."]
+
+
+@pytest.mark.parametrize("path", ["eda_helper/__init__.py", "CHANGES.md", "LICENSE",
+                                  "requirements.txt"])
+def test_every_other_file_is_dev_s_word_for_word(dev: Path, tmp_path: Path, path: str) -> None:
+    export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
+
+    assert (tmp_path / "main" / path).read_bytes() == (dev / path).read_bytes()
+
+
+def test_a_file_dev_wrote_with_crlf_ships_with_lf(dev: Path, tmp_path: Path) -> None:
+    (dev / "CHANGES.md").write_bytes(b"# Changes\r\n\r\n- One.\r\n")
+
+    export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
+
+    assert (tmp_path / "main/CHANGES.md").read_bytes() == b"# Changes\n\n- One.\n"
+
+
+def test_the_copilot_files_ship_at_dev_s_paths_once_dev_has_them(
+        dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"copilot/00-start-here.md": "# Start here\n",
+                      "copilot/examples/cleaning.py": "x = 1\n"})
+
+    export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
+
+    assert [path for path in files_in(tmp_path / "main") if path.startswith("copilot/")] == [
+        "copilot/00-start-here.md", "copilot/examples/cleaning.py"]
+    assert (tmp_path / "main/copilot/examples/cleaning.py").read_text(encoding="utf-8") == (
+        "x = 1\n")
+
+
+def refusal_of(dev: Path, into: Path) -> str:
+    """The message of the build's refusal of `dev`."""
+    with pytest.raises(export_main.ExportRefused) as refused:
+        export_main.build(dev, into, WHEN, COMMIT)
+    return str(refused.value)
+
+
+def test_a_folder_that_isn_t_empty_is_refused(dev: Path, tmp_path: Path) -> None:
+    write_files(tmp_path / "main", {"left.txt": "left over\n"})
+
+    assert "isn't empty" in refusal_of(dev, tmp_path / "main")
+
+
+def test_a_commit_without_the_toolbox_is_refused(dev: Path, tmp_path: Path) -> None:
+    for name in TOOLBOX:
+        (dev / "eda_helper" / name).unlink()
+    (dev / "eda_helper").rmdir()
+
+    assert "doesn't have eda_helper/" in refusal_of(dev, tmp_path / "main")
+
+
+@pytest.mark.parametrize("text", ["0.1.0\n", "EDA Helper 0.1\n", "EDA Helper 0.1.0\nmore\n",
+                                  "EDA Helper 0.1.0\nexported 2026-12-03 14:05\n"])
+def test_a_version_file_that_isn_t_one_line_naming_the_version_is_refused(
+        dev: Path, tmp_path: Path, text: str) -> None:
+    write_files(dev, {"eda_helper/version.txt": text})
+
+    assert 'such as "EDA Helper 0.1.0"' in refusal_of(dev, tmp_path / "main")
+
+
+def test_a_folder_inside_the_toolbox_is_refused(dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"eda_helper/inner/x.py": "x = 1\n"})
+
+    assert "one flat folder" in refusal_of(dev, tmp_path / "main")
+
+
+def test_a_toolbox_file_the_registry_doesn_t_list_is_refused(dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"eda_helper/stray.py": "x = 1\n"})
+
+    message = refusal_of(dev, tmp_path / "main")
+    assert "eda_helper/stray.py" in message
+    assert "doesn't list" in message
+
+
+def test_a_file_the_registry_lists_but_the_toolbox_lacks_is_refused(
+        dev: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(toolbox_registry, "FILES", (*TOOLBOX, "guide.html"))
+
+    message = refusal_of(dev, tmp_path / "main")
+    assert "eda_helper/guide.html" in message
+    assert "doesn't have" in message
+
+
+@pytest.mark.parametrize("path", ["CHANGES.md", "LICENSE", "requirements.txt",
+                                  "docs/main-readme.md"])
+def test_a_commit_without_a_file_main_ships_is_refused(
+        dev: Path, tmp_path: Path, path: str) -> None:
+    (dev / path).unlink()
+
+    assert f"doesn't have {path}" in refusal_of(dev, tmp_path / "main")
+
+
+@pytest.mark.parametrize("template", ["# EDA Helper\n", "<!-- VERSION --> <!-- VERSION -->\n"])
+def test_a_readme_template_without_its_marker_exactly_once_is_refused(
+        dev: Path, tmp_path: Path, template: str) -> None:
+    write_files(dev, {"docs/main-readme.md": template})
+
+    assert "<!-- VERSION -->` exactly once" in refusal_of(dev, tmp_path / "main")
+
+
+def test_a_file_that_isn_t_utf_8_is_refused(dev: Path, tmp_path: Path) -> None:
+    (dev / "CHANGES.md").write_bytes(b"caf\xe9\n")
+
+    assert "CHANGES.md isn't UTF-8" in refusal_of(dev, tmp_path / "main")
+
+
+# A user's own folder, put together here so that this file holds none.
+A_USER_PATH = "/".join(["", "home", "jo", "data.csv"])
+ZERO_WIDTH = "\u200b"
+
+
+def test_a_local_path_in_a_file_main_ships_is_refused(dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"CHANGES.md": f"# Changes\n\nRead {A_USER_PATH}.\n"})
+
+    message = refusal_of(dev, tmp_path / "main")
+    assert "CHANGES.md:3 user path" in message
+
+
+def test_a_local_path_in_a_file_main_doesn_t_ship_is_left_to_dev(
+        dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"tools/a_dev_tool.py": f"x = {A_USER_PATH!r}\n"})
+
+    export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
+
+
+def test_a_toolbox_file_that_could_reach_the_network_is_refused(
+        dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"eda_helper/__init__.py": "import socket\n"})
+
+    message = refusal_of(dev, tmp_path / "main")
+    assert "could reach the network" in message
+    assert "eda_helper/__init__.py:1 network" in message
+
+
+def test_a_copilot_file_that_could_reach_the_network_is_refused(
+        dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"copilot/examples/fetch.py": "import urllib.request\n"})
+
+    assert "copilot/examples/fetch.py:1 network" in refusal_of(dev, tmp_path / "main")
+
+
+def test_a_readme_that_embeds_a_picture_from_outside_is_refused(
+        dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"docs/main-readme.md":
+                      "# <!-- VERSION -->\n\n![logo](https://example.com/logo.png)\n"})
+
+    assert ".github/README.md:4 page reference" in refusal_of(dev, tmp_path / "main")
+
+
+def test_hidden_text_in_a_file_main_ships_is_refused(dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"copilot/00-start-here.md": f"# Start{ZERO_WIDTH} here\n"})
+
+    message = refusal_of(dev, tmp_path / "main")
+    assert "code audit" in message
+    assert "copilot/00-start-here.md:1 hidden text" in message
+
+
+def test_a_toolbox_import_the_registry_doesn_t_allow_is_refused(
+        dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"eda_helper/__init__.py": "import sqlglot\n"})
+
+    assert "__init__.py imports sqlglot" in refusal_of(dev, tmp_path / "main")
+
+
+def test_a_toolbox_that_stops_on_import_is_refused(dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"eda_helper/__init__.py": "raise ValueError('a stop on import')\n"})
+
+    message = refusal_of(dev, tmp_path / "main")
+    assert "doesn't import in main's tree" in message
+    assert "ValueError: a stop on import" in message
+
+
+def test_a_toolbox_that_imports_only_beside_main_s_other_files_is_refused(
+        dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"eda_helper/__init__.py":
+                      "from pathlib import Path\n\n"
+                      "LICENSE = (Path(__file__).parent.parent / 'LICENSE').read_text()\n"})
+
+    assert "doesn't import copied on its own" in refusal_of(dev, tmp_path / "main")
+
+
+def test_a_toolbox_without_its_init_file_is_refused(
+        dev: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (dev / "eda_helper/__init__.py").unlink()
+    monkeypatch.setattr(toolbox_registry, "FILES", ("version.txt",))
+
+    assert "eda_helper/__init__.py" in refusal_of(dev, tmp_path / "main")
+
+
+def test_the_built_toolbox_imports_and_leaves_no_cache_behind(
+        dev: Path, tmp_path: Path) -> None:
+    export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
+
+    assert not list((tmp_path / "main").rglob("__pycache__"))
+
+
+def test_anything_outside_the_allowlist_is_named() -> None:
+    paths = [".github/README.md", "CHANGES.md", "LICENSE", "requirements.txt",
+             "eda_helper/__init__.py", "copilot/00-start-here.md", "copilot/examples/a.py",
+             "eda_helper/inner/x.py", "tools/export_main.py", ".scratch/drift.md", "README.md"]
+
+    assert export_main.outside_allowlist(paths) == [
+        "eda_helper/inner/x.py", "tools/export_main.py", ".scratch/drift.md", "README.md"]
+
+
+# --- Committing to main ---------------------------------------------------------------------
+
+
+def commit_all(repo: Path, message: str) -> str:
+    """Commit everything in `repo`'s checkout, and return the commit's hash."""
+    export_main.git(repo, "add", "--all")
+    export_main.git(repo, "commit", "--quiet", "-m", message)
+    return export_main.git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def repo(dev: Path) -> Path:
+    """A git repo whose `dev` branch holds the synthetic dev tree, and whose `main` holds an
+    earlier commit."""
+    export_main.git(dev, "init", "--quiet", "--initial-branch=dev")
+    export_main.git(dev, "config", "user.name", "Test")
+    export_main.git(dev, "config", "user.email", "test@example.com")
+    write_files(dev, {"README.md": "# dev\n"})
+    commit_all(dev, "the first commit")
+    export_main.git(dev, "branch", "main")
+    write_files(dev, {"tools/another_dev_tool.py": "y = 2\n"})
+    commit_all(dev, "the commit to export")
+    return dev
+
+
+def main_ref(repo: Path) -> str:
+    """The commit `main` points at, or "" if there is none."""
+    return export_main.git(repo, "for-each-ref", "--format=%(objectname)", "refs/heads/main")
+
+
+def tree_of(repo: Path, commit: str) -> list[str]:
+    """Every file `commit` holds, as sorted paths."""
+    return export_main.git(repo, "ls-tree", "-r", "--name-only", commit).splitlines()
+
+
+def test_the_export_commits_main_s_tree_on_top_of_main(repo: Path) -> None:
+    old_main = main_ref(repo)
+    dev_commit = export_main.git(repo, "rev-parse", "dev")
+
+    commit = export_main.export(repo, WHEN)
+
+    assert main_ref(repo) == commit
+    assert export_main.git(repo, "rev-parse", f"{commit}^") == old_main
+    assert tree_of(repo, commit) == [
+        ".github/README.md", "CHANGES.md", "LICENSE", "eda_helper/__init__.py",
+        "eda_helper/version.txt", "requirements.txt"]
+    version = export_main.git(repo, "show", f"{commit}:eda_helper/version.txt")
+    assert version.splitlines()[1] == f"exported 2026-12-03 14:05 from dev commit {dev_commit}"
+    message = export_main.git(repo, "log", "-1", "--format=%B", commit)
+    assert message.startswith("EDA Helper 0.1.0, exported 2026-12-03 14:05\n")
+    assert dev_commit in message
+
+
+def test_the_export_leaves_the_checkout_on_dev_as_it_was(repo: Path) -> None:
+    head = export_main.git(repo, "rev-parse", "HEAD")
+
+    export_main.export(repo, WHEN)
+
+    assert export_main.git(repo, "symbolic-ref", "HEAD") == "refs/heads/dev"
+    assert export_main.git(repo, "rev-parse", "HEAD") == head
+    assert export_main.git(repo, "status", "--porcelain") == ""
+
+
+def test_the_first_export_starts_main(repo: Path) -> None:
+    export_main.git(repo, "branch", "--delete", "--force", "main")
+
+    commit = export_main.export(repo, WHEN)
+
+    assert main_ref(repo) == commit
+    assert export_main.git(repo, "rev-list", "--count", commit) == "1"
+
+
+def test_the_export_ships_what_dev_committed_not_what_the_checkout_holds(repo: Path) -> None:
+    write_files(repo, {"CHANGES.md": "# Changes, not committed\n",
+                       "eda_helper/stray.py": "x = 1\n"})
+
+    commit = export_main.export(repo, WHEN)
+
+    assert export_main.git(repo, "show", f"{commit}:CHANGES.md") == (
+        DEV_FILES["CHANGES.md"].strip())
+    assert "eda_helper/stray.py" not in tree_of(repo, commit)
+
+
+def test_the_export_takes_dev_while_another_branch_is_checked_out(repo: Path) -> None:
+    export_main.git(repo, "switch", "--quiet", "--create", "elsewhere")
+    write_files(repo, {"CHANGES.md": "# Changes on another branch\n"})
+    commit_all(repo, "another branch")
+
+    commit = export_main.export(repo, WHEN)
+
+    assert export_main.git(repo, "show", f"{commit}:CHANGES.md") == (
+        DEV_FILES["CHANGES.md"].strip())
+
+
+def test_the_export_refuses_while_a_drift_item_is_open(repo: Path) -> None:
+    write_files(repo, {".scratch/drift.md": "# Drift\n\n## Items\n\n"
+                       "- [ ] D1 | 1a2b3c4 | glossary | a word drifted\n"})
+    commit_all(repo, "a drift item")
+    old_main = main_ref(repo)
+
+    with pytest.raises(export_main.ExportRefused, match="D1"):
+        export_main.export(repo, WHEN)
+    assert main_ref(repo) == old_main
+
+
+def test_only_open_items_under_the_items_heading_count() -> None:
+    text = ("# Drift\n\n    - [ ] D3 | 1a2b3c4 | glossary | the format's example\n\n"
+            "## Items\n\n- [x] D1 | 1a2b3c4 | version | closed - closed by 9f8e7d6\n"
+            "- [ ] D2 | 1a2b3c4 | docs | still open\n\n"
+            "## Reviewed commits\n\n- [ ] D4 | not an item\n")
+
+    assert export_main.open_drift_items(text) == ["D2"]
+
+
+def test_a_drift_list_without_its_items_heading_is_refused() -> None:
+    with pytest.raises(export_main.ExportRefused, match="## Items"):
+        export_main.open_drift_items("# Drift\n\n- [ ] D1 | 1a2b3c4 | x | y\n")
+
+
+def test_the_export_refuses_while_main_is_checked_out_in_a_worktree(
+        repo: Path, tmp_path: Path) -> None:
+    export_main.git(repo, "worktree", "add", "--quiet", str(tmp_path / "on-main"), "main")
+    old_main = main_ref(repo)
+
+    with pytest.raises(export_main.ExportRefused, match="checked out"):
+        export_main.export(repo, WHEN)
+    assert main_ref(repo) == old_main
+
+
+def test_a_refused_build_leaves_main_as_it_was(repo: Path) -> None:
+    write_files(repo, {"eda_helper/__init__.py": "import socket\n"})
+    commit_all(repo, "network code")
+    old_main = main_ref(repo)
+
+    with pytest.raises(export_main.ExportRefused, match="network"):
+        export_main.export(repo, WHEN)
+    assert main_ref(repo) == old_main
+
+
+def test_a_preview_builds_the_checkout_and_commits_nothing(repo: Path, tmp_path: Path) -> None:
+    write_files(repo, {"CHANGES.md": "# Changes, not committed\n"})
+    old_main = main_ref(repo)
+
+    built = export_main.preview(repo, tmp_path / "preview", WHEN)
+
+    assert built == "EDA Helper 0.1.0, exported 2026-12-03 14:05"
+    assert (tmp_path / "preview/CHANGES.md").read_text(encoding="utf-8") == (
+        "# Changes, not committed\n")
+    assert "a preview of the checkout" in (
+        tmp_path / "preview/eda_helper/version.txt").read_text(encoding="utf-8")
+    assert main_ref(repo) == old_main
+
+
+def test_a_preview_runs_while_a_drift_item_is_open(repo: Path, tmp_path: Path) -> None:
+    write_files(repo, {".scratch/drift.md": "# Drift\n\n## Items\n\n- [ ] D1 | a | b | c\n"})
+
+    export_main.preview(repo, tmp_path / "preview", WHEN)
+
+
+@pytest.mark.parametrize("arguments", [["--preview"], ["--push"], ["a", "b"]])
+def test_anything_but_no_arguments_or_a_preview_folder_shows_how_to_run_it(
+        arguments: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    assert export_main.main(arguments) == 2
+    assert "--preview <folder>" in capsys.readouterr().out
+
+
+# --- The sources on dev ---------------------------------------------------------------------
+
+
+def test_the_license_main_ships_is_mit_no_attribution() -> None:
+    text = (export_main.ROOT / "LICENSE").read_text(encoding="utf-8")
+
+    assert text.splitlines()[0] == "MIT No Attribution"
+
+
+def test_the_readme_template_has_the_version_marker_once() -> None:
+    text = (export_main.ROOT / export_main.README_TEMPLATE).read_text(encoding="utf-8")
+
+    assert text.count(export_main.VERSION_MARKER) == 1

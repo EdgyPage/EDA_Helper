@@ -12,11 +12,6 @@ EDA Helper v1 is charted through the wayfinder map at `.scratch/eda-helper-v1/ma
 its Notes before working any of its tickets. The rules here are ported from the sibling repo
 SQL-Composer (`../SQL-Composer`), adapted to this one.
 
-**Being ported.** The map's ticket 05 ports the last of SQL-Composer's guards. Until it
-lands, `tools/export_main.py` doesn't exist yet, and the rules it holds are kept by hand and by
-review wherever this file or `docs/agents/standards.md` names it. Drop this paragraph when
-ticket 05 is resolved.
-
 ## Checks
 
 `pytest` holds every principle a test can hold, so run `.venv/Scripts/python -m pytest`, which

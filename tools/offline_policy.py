@@ -244,6 +244,15 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed("tests/repo/test_standard.py", "<module>", "process", "subprocess", IMPORTS_RUFF),
     Allowed("tests/repo/test_standard.py", "test_ruff_passes_with_the_standard_s_rules",
             "process", "subprocess.run", "runs ruff, in this same Python, on the repo"),
+    # All three reviewed with the user, 2026-12-03 (ticket 05).
+    Allowed("tools/export_main.py", "<module>", "process", "subprocess",
+            "imports subprocess, to run git on the repo and this same Python on main's tree"),
+    Allowed("tools/export_main.py", "git", "process", "subprocess.run",
+            "runs git on the repo: reads the dev commit, stores main's tree and commit, and "
+            "moves refs/heads/main; it never pushes"),
+    Allowed("tools/export_main.py", "run_in_fresh_python", "process", "subprocess.run",
+            "runs this same Python, isolated, to import the exported Toolbox, whose files the "
+            "offline policy and the code audit have read first"),
 )
 
 
