@@ -1,0 +1,17 @@
+# Augmentation and selection as standard practice
+
+Type: grilling
+Status: open
+Blocked by: 10, 22
+
+## Question
+
+How do augmentation and selection become standard practice, kept only where they make a model
+better, without spending the Report's honesty? From 22's findings, settle which techniques the
+Toolbox tries by default and for which models and Targets; that they touch the Training part
+only; how a variant is chosen on the Validation part (with the winner's curse sentence v1 already
+gives), and how the chosen one is confirmed once on the Confirmation part beside the plain fit;
+how calibration is checked and repaired after resampling; that every test, interval and n in the
+Report counts real rows only; the search's cost and its cap in the Run summary; how the Run file
+turns a technique on, off or pins it; and how a Model card records the augmentation and selection
+a model was fitted with. Fitting with weights, from the fog, is settled here.

@@ -20,8 +20,9 @@ each one able to say where it came from.
 A 0.2 spec for EDA Helper, ready to build ticket by ticket in its own build map, as v1's was:
 the Python and HTML standards and the tests that hold them, the performance rule and the work
 list from profiling at size, the Model library and how a Run file chooses from it, the Graph
-menu and Graph requests with a Source line on every graph, Analyst notes, the Run summary, and
-using a run's models afterwards.
+menu and Graph requests with a Source line on every graph, Analyst notes, the Run summary,
+using a run's models afterwards, graphical models, and augmentation and selection kept where
+they make models better.
 When it is built and exported, the Toolbox is 0.2.0; the user raises the version.
 
 ## Notes
@@ -60,7 +61,9 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
   grilling: test-held standards in a Python part and an HTML part, a row-loop rule, the Model
   library chosen by `suite.only`, Graph requests drawn from a `graphs` section, Analyst notes
   in `notes.md`, and a Run summary in UTC that names no computer; later, a Model card, an exact
-  refit and a hash-checked pickle per fitted model, to predict on new data after the run.
+  refit and a hash-checked pickle per fitted model, to predict on new data after the run;
+  probabilistic graphical models (Markov blankets, a Bayesian network, a Gaussian graphical
+  model); and data augmentation and selection explored, to become standard where they help.
 - [Each method's stated cost](issues/06-each-method-s-stated-cost.md): big O for every model and heavy method in the Toolbox's sizes; the uncapped 2,000-resample intervals, not the models, look like the cost at size.
 
 ## Not yet specified
@@ -72,10 +75,11 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - **Comparing runs**: a graph or table across two runs of one Study (before and after a change),
   if the Run summary and Graph requests make it cheap.
 
-- **Fitting with weights**: the Split's stratum weights in each model's fit, beside the
-  weighted overall scores v1 now gives (Q22).
-
 ## Out of scope
+
+- **Energy-based models, HMMs and general Markov random fields on mixed data**: ruled out in [The
+  0.2 themes](issues/01-the-0.2-themes.md) (Q25): no honest likelihood, scores or intervals, or a
+  library beyond the five. They join the Model library's "out" rows with those reasons.
 
 - **A person's own models**, a file in the Study with a `fit` and a `predict`: a later version
   (the user, 2026-12-04: "not yet, that'll be a newer version"). The honesty checks and stated
