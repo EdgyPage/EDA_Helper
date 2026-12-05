@@ -98,14 +98,16 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - **Comparing runs**: a graph or table across two runs of one Study (before and after a change),
   if the Run summary and Graph requests make it cheap.
 
-- **Explore's Segments by Period** (from the whiteboard review, Q5): Segments by each Period
-  column and by Grouping column x Period, in the Segments step and the Confirmation's
-  re-forming, once the Run plan offers Period sections to explore again.
 - **A category exposure's effect per level** (Q13): one estimate per level in place of a refusal.
 - **A claim's test and p-value** (Q29): `Claim` records the test that ran and its p-value, as
   the Holm and Benjamini-Hochberg entries say a claim shows; likely with the Source line work.
 
 ## Out of scope
+
+- **Explore's Segments by Period** (the whiteboard review, Q5): Segments by each Period column
+  and by Grouping column x Period. Periods are optional, found in the data, named by the person
+  or left out (the user, 2026-12-05: "Don't invest too much in to it as it doesn't always have
+  to be there"), so v1's fix only stops the Run plan offering Period sections to explore.
 
 - **Energy-based models, HMMs and general Markov random fields on mixed data**: ruled out in [The
   0.2 themes](issues/01-the-0.2-themes.md) (Q25): no honest likelihood, scores or intervals, or a

@@ -280,7 +280,8 @@ _Avoid_: preview, dry run
 - A **Study** holds many **Objectives**; each run of a **Workflow** answers one **Objective**
   and writes one **Report**. Only its declared hypotheses, and the Confirmation part's
   checks of them, are primary findings; everything else the run finds is exploratory.
-- A **Period** is found in the data, never imposed: by default a dataset is one **Period**.
+- A **Period** is found in the data or named by the person, or left out: by default a dataset
+  is one **Period**, and no run needs Periods.
 - A **Workflow** always runs its full list of steps; the **Objective** frames the results,
   never skips a step.
 - An Analysis run's suite waits on a **Decision** about its **Run plan**; a **Run plan**

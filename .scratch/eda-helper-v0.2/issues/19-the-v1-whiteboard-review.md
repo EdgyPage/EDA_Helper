@@ -26,8 +26,10 @@ Thirty decisions, from `.scratch/eda-helper-v1-build/whiteboard.md`; items alrea
   10-bin adjustment.
 - Q5 For v1 the Run plan stops offering Period sections to explore; per-Period Segments are 0.2
   fog (below).
-- Q6 The example Study's data change: staffing keyed by site, Periods long enough to keep, so
-  periods writes the Derived set the README promises.
+- Q6 The example Study's staffing is keyed by site. Its Periods are left as they are: the
+  README's periods paragraph says a periods run writes a Period set only when it keeps a
+  Period, which the example may not (trimmed by the user, 2026-12-05: Periods are optional,
+  "Don't invest too much in to it").
 - Q7 The README says, where it shows Leads, that every Lead in two years is partial.
 - Q8 Explore's models step waits for its Decisions before Segments and the Confirmation part.
 - Q9 Weekly means on an I-MR chart in place of weekly X-bar charts.
@@ -62,6 +64,6 @@ stratum and buffer; lines for "cluster" in its statistical sense and "subgroup" 
 charts; `raw/` in the Study; the Checkpoint reworded; a Unit's example widened; the Segment's
 wording.
 
-**For 0.2:** per-Period Segments in explore (Q5); one estimate per level for a category
-exposure (Q13); `Claim` gains the test that ran and its p-value (Q29). Each is in the map's
-Not yet specified.
+**For 0.2:** one estimate per level for a category
+exposure (Q13); `Claim` gains the test that ran and its p-value (Q29), each in the map's Not
+yet specified. Per-Period Segments in explore (Q5) are out of scope: Periods are optional.
