@@ -1,11 +1,41 @@
 # Standards
 
 What the code reviewer judges on `dev`: what no test can check. A rule a test can hold lives
-in `pytest` instead; the last paragraph of "Simple over short" lists those rules only so the
-reviewer knows what to skip. The `code-review` skill reads this file as the repo's coding
-standards. Ported from SQL-Composer's standards and rewritten for EDA Helper.
+in `pytest` instead; this file names those rules only so the reviewer knows what to skip. The
+`code-review` skill reads this file as the repo's coding standards. Ported from SQL-Composer's
+standards and rewritten for EDA Helper.
 
-## Simple over short
+The file is in two parts: the Python part, for the code and the words it writes (docstrings,
+messages, Report sentences), and the HTML part, for the pages the Toolbox writes. Each part
+opens with which of its rules a test holds and which the reviewer judges. A rule held by a
+test (to come) is the reviewer's until its test lands.
+
+## The Python part
+
+### What a test holds here, and what the reviewer judges
+
+A test holds these, so the reviewer skips them:
+
+- **"Simple over short"'s shape rules:** ruff, as `pyproject.toml` selects, and
+  `tests/repo/test_standard.py` (listed at the end of that section).
+- **Layers (to come):** a module imports its own layer or a lower one, and no import cycle
+  ("Layers" below).
+- **The one-way rows marked "Test (to come)",** once their test lands: "One way per recurring
+  choice" below marks each row.
+- **The row-loop forms:** the forms "No Python loop over rows" lists, refused by a test (to
+  come).
+- **Memory at size's budget:** `tests/toolbox/test_memory_budget.py` ("Memory at size").
+- **The planning words a test can find:** `tests/repo/test_no_planning_references.py` and the
+  export's `check_tree` ("What ships names no planning record").
+- **Network code:** the offline policy's test and hook ("Nothing reaches the network").
+
+The reviewer judges the rest of this part: one function per recurring task, the one-way rows
+marked "Reviewer", the row loops no test can see, names, plain expressions, readability for the
+Green Belt reader, the glossary's words, the planning words a test can't find, type hints, no
+machinery to study first, lists for everything a Workflow takes in, memory at size beyond the
+budget test, Lineage, guide entries, public names, and the offline policy's new entries.
+
+### Simple over short
 
 Write the version a reader follows in one pass, even when it takes more lines. Share a function
 only when the same job recurs and the function's name says the whole job; otherwise repeat the
@@ -21,16 +51,17 @@ Which code follows what:
   done in two places is done by one function.
 
 ruff (as `pyproject.toml` selects) and `tests/repo/test_standard.py` hold every rule of this
-file that a test can: a function body of at most 50 lines, its docstring left out; no
+section that a test can: a function body of at most 50 lines, its docstring left out; no
 conditional expression inside another; no `next(...)` with a default; a comprehension with one
 `for`, at most one `if` and no comprehension inside it; no walrus; a lambda only as a `key=`.
 What follows here is what only a reader can judge.
 
-## One function per recurring task
+### One function per recurring task
 
 Each recurring task of the Toolbox has one function, and every place that does the task calls
-it. Build ticket 01 seeded the table with every recurring task the v1 build plan knows of, each
-function stubbed with its signature in its file until the ticket in brackets writes it:
+it. v1's build ticket 01 seeded the table with every recurring task the v1 build plan knows of,
+each function stubbed with its signature in its file until the v1 build ticket in brackets wrote
+it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 
 | Task | The one function |
 |---|---|
@@ -67,14 +98,14 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | Whether a group is small or skewed for its mean to be near normal | `effect_sizes.is_small_or_skewed` (11) |
 | A run's Run plan, the first step of explore, effects and periods | `run_plan.run_plan_result` (31) |
 | A Decision on the Run plan | `run_plan.check_run_plan_decision` (31) |
-| The next version name in a Study | `study.next_version_name` (32) |
+| The next version name in a Study | `paths.next_version_name` (32; moved from `study` by 0.2's 01) |
 | A run's step fingerprints | `study.step_fingerprints_of` (32) |
 | A Segment's error measures | `segments.error_measures_of` (28) |
 | Which Validation rows are large misses | `segments.large_misses_of` (28) |
 | A 90th-percentile miss | `segments.p90_miss_of` (41) |
 | A statistic with its Unit-resampled interval, the estimate alone with one Unit | `intervals.estimate_with_unit_interval_of` (41) |
 | The Unit keys a Clean dataset's prepare run marked | `run_plan.unit_keys_of` (31, 41) |
-| Writing a number on a page | `page.number_text` (45) |
+| Writing a number in text a person reads (a page, a caption, a message) | `text.number_text` (45; moved from `page` by 0.2's 01) |
 | An Artifact id's name, from a column's or a dataset's name | `artifacts.id_name_of` (06, 40) |
 | An explore Artifact's id, from its prefix and the names in it | `artifacts.artifact_id_of` (41, 45) |
 | A number as an Artifact's JSON holds it (None where missing or endless) | `artifacts.json_number_of` (16, 41) |
@@ -101,7 +132,7 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | Dates as day numbers (days since 1970-01-01) | `period_search.days_of` (16, 42) |
 | The Monday starting each day's week | `period_search.mondays_of` (16, 41, 42) |
 | A Period's cost, the distances within its groups of weeks | `period_search.cost_of_groups` (16, 29) |
-| An Artifact of an earlier step's result | `run_plan.artifact_of` (41, 42) |
+| An Artifact of an earlier step's result | `artifacts.artifact_of` (41, 42; moved from `run_plan` by 0.2's 01) |
 | Gathering one step's results into another | `run_plan.add_result` (37, 41, 42) |
 | Each column's type, from a column folder's index | `run_plan.column_types_of` (31, 42) |
 | The units the Objective names for each Target | `run_file.target_units_of` (56, 61) |
@@ -112,7 +143,78 @@ function stubbed with its signature in its file until the ticket in brackets wri
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.
 
-## Names
+While the 0.2 build runs, a ticket that adds a recurring task doesn't edit this table, which
+several tickets would otherwise change at once: it writes the task's row, in this table's
+form, under "Rows for the one-function table" in its own Comments, beside the function it adds.
+The release check (0.2's build ticket 47) adds every such row here. Until then, a builder looking
+for a task's function reads this table and those Comments
+(`.scratch/eda-helper-v0.2-build/issues/`); "use the function a ticket's Comments name" is a
+finding too.
+
+### One way per recurring choice
+
+Where the Toolbox makes the same choice again and again, there is one allowed way to make it,
+so a reader learns it once. "Test (to come)" marks a row a test will hold,
+`tests/repo/test_one_way.py` (0.2's build ticket 09), and the reviewer holds until it lands;
+"Reviewer" marks a row only a reader can judge. The HTML part has the rows for pages.
+
+| Choice | The one way | Who holds it |
+|---|---|---|
+| Writing a record | `@dataclass(frozen=True, kw_only=True)`, imported as `from dataclasses import dataclass`. Frozen, so a record isn't changed after it is made; `kw_only`, so a field without a default may follow one with a default, and every record is built by name. | Test (to come) |
+| A record or a dict | A record, as above. A plain `dict` only where JSON is read or written: a Run file's section, a saved checkpoint, an Artifact's JSON. | Reviewer |
+| An error | `refusals.refuse(...)` for anything a person can fix, its message saying what to change; `raise ValueError(...)` only for a bug in the code, which no person's input can reach. No other `raise`, but the one `raise Refused` inside `refuse` and a bare `raise` that re-raises after cleaning up. | Test (to come): `raise` only through `refuse` or `ValueError`. Reviewer: which of the two. |
+| A number in text a person reads | `text.number_text`, in a page, a caption, a Proposal, a refusal message or a Report sentence; never an f-string format spec such as `{x:,.2f}` there. | Reviewer |
+| A path | `pathlib`. The Toolbox's own folder, the Study's folder names and the fixed file names (`run.json`, `lineage.json`, `packet`, `version.txt`) are written only in `paths.py`, and every other file uses its names. | Test (to come) |
+| A text file | `path.read_text(encoding="utf-8")` and `path.write_text(text, encoding="utf-8", newline="\n")`. | Reviewer |
+| A JSON file | Written as `path.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")`, read as `json.loads(path.read_text(encoding="utf-8"))`; never `json.dump` or `json.load` on an open file. JSON that isn't a file (a hash's input, JSON in a page's script) leaves out `indent`. | Reviewer |
+| Building a string | An f-string. `.format()` only for a template filled in later, such as `notebooks.QUESTION`; no `%` formatting and no `+` joining text. | Reviewer |
+| A random generator | `np.random.default_rng(seed)`, with a list `[seed, draw]` where one seed needs several streams; scikit-learn is given `random_state=seed`. Never numpy's global `np.random.*` functions. | Reviewer |
+| Each row's Unit as a code | `intervals.unit_codes_of`; no private Unit-code maker beside it. | Reviewer |
+| An Artifact id | `artifacts.artifact_id_of`; no f-string starting `table:` or `graph:` anywhere else. | Test (to come) |
+
+### No Python loop over rows
+
+The Toolbox works on 1,000,000 rows, so no Python loop or list steps over them: a job done on
+every row is a numpy or pandas operation. A loop over columns, models or pieces (a chunk of
+streamed rows, a step's piece) is fine, as long as each pass inside it is a numpy or pandas
+operation.
+
+A test (to come: `tests/repo/test_row_loops.py`, 0.2's build ticket 09) refuses these anywhere
+in the Toolbox, and the reviewer refuses them until it lands:
+
+- `.iterrows()`;
+- `apply(axis=1)`;
+- `applymap` and `DataFrame.map`;
+- `np.vectorize` and `np.frompyfunc`;
+- `Series.map` with a callable (with a dict, pandas looks each value up, not a Python call per
+  row);
+- a comprehension straight over a Series or a column;
+- `.itertuples()`, except in `page.py` and the two chart modules, which step over summary
+  tables.
+
+What no test can see, the reviewer judges. Each of these is a finding:
+
+- **`.str` on every value.** A pandas `.str` method calls Python once per value. Work on the
+  distinct values (or a Categorical's categories) and map the answer back.
+- **A loop over distinct values that could be rows.** Levels, Units or keys look small, but a
+  column of a million distinct values makes the loop a row loop.
+- **`.tolist()` feeding a loop.** It turns an array back into one Python object per row.
+
+A change that adds a loop over a count, or changes a hot path, adds a scaling test: doubling
+the rows from 250,000 to 500,000, and doubling the count, each takes at most 2.5 times as long.
+A loop over a count with no such test is a finding, as "Memory at size" says of its memory.
+
+### Layers
+
+A test holds this rule (to come: 0.2's build ticket 01 writes the table and its two tests), and
+the reviewer holds it until then. `tools/toolbox_registry.py`'s `LAYERS` table puts each
+Toolbox file in a layer: L0 foundation,
+L1 storage and reading, L2 statistics, L3 pages and graphs, L4 steps, L5 Workflow Reports, L6
+running and the Study. A module imports its own layer or a lower one, never a higher one, and
+no import makes a cycle. `tests/repo/test_toolbox_registry.py` holds both, with no list of known
+breaks; a function two layers need lives in the lower one.
+
+### Names
 
 - A function that only returns a value is named for what it returns: `skew_of`,
   `proposal_text`, `quantiles_of`. One that acts (writes a file, refuses, changes what it
@@ -124,13 +226,13 @@ Before writing a helper, look here: "use the table's function" is a finding.
 - Public names keep theirs; renaming one is a ticket's decision ("No new public name without a
   ticket").
 
-## Plain expressions
+### Plain expressions
 
 - `or` and `and` join bools. For a default where a value may be None or empty, write an `if`,
   not `value or default`. No test can tell a bool from a value, so this one is the reader's.
 - A conditional expression a reader must stop to unpick is an `if`, even one the test passes.
 
-## Reader readability
+### Reader readability
 
 The Toolbox's user knows Python and pandas well, and statistics at Six Sigma Green Belt level.
 Read every change as they would, on first contact: a docstring, a Proposal's wording, a refusal
@@ -144,13 +246,13 @@ Workflow notebook's text cell, the Cleaning script template) is written to
 `docs/agents/instruction-rules.md`: steps with a goal, an action and a transition, explicit
 if/then decision rules, an output contract, more than one example, and a final self-check.
 
-## Glossary words
+### Glossary words
 
 Code, docstrings, refusal messages and Report sentences use the words in `CONTEXT.md`, and none
 of the words it says to avoid. A new domain word is added to the glossary in the same change, or
 not used.
 
-## What ships names no planning record and no "work computer"
+### What ships names no planning record and no "work computer"
 
 A person who gets `main` has none of this repo's planning records, so nothing the export puts
 there (the Toolbox, the Statistics guide, the Copilot files, the README template, `CHANGES.md`,
@@ -159,13 +261,13 @@ reading of a map, ADR, wayfinder, whiteboard or build map. A decision's citation
 the reason matters to the code, the reason itself is written in plain words. Another module is
 named by its name, never by the ticket that wrote it. "The work computer" is written as the
 plain thing meant: "your computer", "the computer you run the Toolbox on", or, for memory, "the
-1 GB (2 GB at peak) the Toolbox is built to use". `tests/repo/test_no_planning_references.py`
+1 GB (2 GB at peak) the Toolbox is built to stay within". `tests/repo/test_no_planning_references.py`
 and the export's `check_tree` find the words they can; the reviewer judges the rest, such as a
 citation in other words ("as decided in round 3") or a gap's bare id ("(G3)"). Dev-only files
 (`CLAUDE.md`, `.scratch/`, `docs/agents/`, `tools/`, `tests/`, `.claude/`) keep their planning
 words.
 
-## No abstraction to study first
+### No abstraction to study first
 
 No class hierarchy, decorator, metaclass, registry or other machinery the user has to learn
 before they can run a Workflow. A plain function with plain arguments wins over a cleverer
@@ -173,7 +275,7 @@ shape, and in code a user copies, even at the cost of some repetition ("Simple o
 where the Toolbox's insides share a function instead). Inside the Toolbox, machinery is allowed
 only where an ADR in `docs/adr/` records why; a user never has to study it.
 
-## Type hints
+### Type hints
 
 Every function hints each argument (but `self` and `cls`) and its return, `-> None` included:
 in the Toolbox first, and in its tools, hooks and tests, and in the code a user reads and
@@ -196,15 +298,15 @@ code allows. No test or type checker holds them: the reviewer does.
   with a comment saying so. Each Toolbox file imports only what `tools/toolbox_registry.py`
   allows it.
 
-## Everything a Workflow takes in is a list
+### Everything a Workflow takes in is a list
 
 Everything a Workflow takes in is a list, even of one: Targets, Predictors, Nodes, datasets,
 Segments. Code is written for the general case; one Target, one Node or one dataset is the
 list-of-one case of it, never a branch of its own.
 
-## Memory at size
+### Memory at size
 
-The Toolbox is built to use 1 GB, and 2 GB at peak, at 1,000,000 rows by 40 columns. Rows are
+The Toolbox is built to stay within 1 GB, and 2 GB at peak, at 1,000,000 rows by 40 columns. Rows are
 not the only thing that grows: so do the counts a step loops over (Predictors, Targets, models,
 Segments, Periods), and a cost that multiplies by one of them stays hidden in a test that grows
 only the rows. Each of these is a finding:
@@ -231,14 +333,59 @@ columns wide and holds each step's peak under 1 GB, each run's under 2 GB and ea
 nearly flat as the count grows, as `tests/toolbox/test_suite_tests.py` holds `grid_of` with 8
 Predictors against 1. A loop over a count with no such test is a finding.
 
-## Lineage
+### Lineage
 
 No step changes a Predictor without adding to its Lineage: the step, its reason, the Artifact
 that is its evidence, and the Decision that accepted it. Leaving a Predictor as it was, where a
 Proposal offered a change, is recorded too. A change that alters a Predictor and leaves its
 Lineage short is a finding, however small the change.
 
-## HTML pages
+### Every method has a Statistics guide entry
+
+Each test, transform, model and measure the Toolbox can run has an entry in the Statistics
+guide, and a Report section that uses it links to that entry. A change that adds a method adds
+its entry in the same change; a change to what a method does (its assumptions, its effect size,
+when it is proposed) changes its entry in the same change.
+
+### No new public name without a ticket
+
+The Toolbox's public names are decided in the tracker. A change that adds, removes or renames
+one points at the ticket that decided it.
+
+### Nothing reaches the network
+
+A new entry in `ALLOWED`, in `tools/offline_policy.py`, gives its reason and has the user's OK,
+asked for in the session or the ticket. A change that adds an entry without both fails review,
+however local the site looks.
+
+## The HTML part
+
+### What a test holds here, and what the reviewer judges
+
+A test holds these, so the reviewer skips them:
+
+- **Colours and `style=` in the code:** `tests/repo/test_colours_and_styles.py` reads every
+  Toolbox file and `tools/build_guide.py`, which builds the Statistics guide, and refuses,
+  anywhere but `page.COLOURS`: a hex colour, a colour function such as `rgb()`, or a colour
+  name given to a colour property, attribute or keyword; a `style=` attribute; and a script's
+  `element.style` for anything but `.left` and `.top`. It reads the code's string literals,
+  docstrings and comments left out. `tools/claude_usage.py` is left out by name: it keeps its
+  own palette for the dev-only usage report, which never ships.
+- **Colours and `style=` in each built page:** `page.problems_in_page`, which the page tests
+  run on the pages they build: each Workflow's Report, the Dashboard, the Study overview, the
+  charts and the Statistics guide.
+- **Offline:** `tools/offline_policy.py`'s `external_references`, run on the pages, and the
+  offline policy's test and hook on the code.
+- **The Dashboard's rule logic, written twice:** the parity tests in
+  `tests/toolbox/test_dashboard.py` and `test_dashboard_graph_and_plan.py` hold the page's
+  script to the Python it restates.
+- **"Reports are honest"'s checks:** `tests/toolbox/report_checks.py`, as that section lists.
+- **The page rows of "One way" marked "Test (to come)",** once their test lands: below.
+
+The reviewer judges the rest of this part: one page module, text escaped, no build step, plain
+words, the page rows marked "Reviewer", and what only a reader of a rendered Report sees.
+
+### HTML pages
 
 A Report, the Dashboard and every other page the Toolbox writes are written to the same
 care as its Python.
@@ -247,9 +394,11 @@ care as its Python.
   tokens, its base CSS and each kind's CSS. A page adds its own CSS and script as pieces after
   the module's; a piece two pages need moves into the module, never copied into a second page.
 - **Colours only through named tokens.** A colour is written once, in the module's colour
-  table; CSS names it as `var(--name)`. A palette change is an edit to that table alone.
-- **No inline `style=`.** A look is a class and a CSS rule. A script may set a size it works
-  out, through `element.style`, but never a colour.
+  table, `page.COLOURS`; CSS names it as `var(--name)`. A palette change is an edit to that
+  table alone.
+- **No inline `style=`.** A look is a class and a CSS rule. A script may set a position it
+  works out, through `element.style.left` and `element.style.top` in px, and nothing else
+  through `element.style`: never a colour, never a size.
 - **Offline.** A page loads nothing from outside its own file: no font, script, stylesheet or
   image fetched. Data a page shows is embedded in it.
 - **Text escaped.** Every text a page shows from the user's data or Run file goes through
@@ -261,7 +410,17 @@ care as its Python.
 - **Plain words.** What a page says is as plain as the Python's messages, in the glossary's
   words.
 
-## Reports are honest
+### One way per recurring choice, in a page
+
+The page rows of the one-way table, marked as the Python part's are.
+
+| Choice | The one way | Who holds it |
+|---|---|---|
+| An HTML table | `page.data_table`, the one table builder; `<table` is written only in `page.py`. | Test (to come) |
+| An element a script builds | One element builder, a script piece in `page.py` (the Dashboard's `make(tag, properties, children)` and `svgElement`, moved there by 0.2's build ticket 04), which every page's script uses; no `createElement` outside it. | Reviewer |
+| The Dashboard's rule data | The field lists, limits and sentences the Dashboard restates from Python live in one JSON file, `eda_helper/rules.json`, read in Python only through `rules.py` and embedded in the Dashboard for its script. The rule logic stays written twice, in Python and in the script, held together by the parity tests. | Reviewer (the logic: the parity tests) |
+
+### Reports are honest
 
 Every Report is built in the Report's shell, `eda_helper/report.py`, from its steps' results and
 Artifacts, and computes nothing more than it shows (v1-13, v1-18). What a test can hold,
@@ -290,21 +449,3 @@ reader would:
 - **Nothing hidden.** What every Report shows (rows dropped, every Decision, every sample,
   the Confirmation part's openings, run times, versions, the Test ledger) is never trimmed
   for length; a long part is collapsed, not cut.
-
-## Every method has a Statistics guide entry
-
-Each test, transform, model and measure the Toolbox can run has an entry in the Statistics
-guide, and a Report section that uses it links to that entry. A change that adds a method adds
-its entry in the same change; a change to what a method does (its assumptions, its effect size,
-when it is proposed) changes its entry in the same change.
-
-## No new public name without a ticket
-
-The Toolbox's public names are decided in the tracker. A change that adds, removes or renames
-one points at the ticket that decided it.
-
-## Nothing reaches the network
-
-A new entry in `ALLOWED`, in `tools/offline_policy.py`, gives its reason and has the user's OK,
-asked for in the session or the ticket. A change that adds an entry without both fails review,
-however local the site looks.
