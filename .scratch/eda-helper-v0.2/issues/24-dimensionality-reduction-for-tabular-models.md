@@ -1,8 +1,9 @@
 # Dimensionality reduction for tabular models
 
 Type: research
-Status: open
+Status: resolved
 Blocked by: -
+Findings: branch `research/24-dimensionality-reduction`, file `.scratch/eda-helper-v0.2/research/24-dimensionality-reduction-for-tabular-models.md`
 
 ## Question
 
@@ -28,3 +29,28 @@ encoding inside folds, entity-embedding-style encodings and the hashing trick fo
 columns; random trees embedding and random Fourier features; and singular spectrum analysis and
 functional PCA for a time series (perhaps the periods Workflow's, not the model search's). Out,
 with reasons: autoencoders, LLE and Laplacian eigenmaps.
+
+## Answer
+
+Resolved 2026-12-04 by research (commit `ccb14c7` on `research/24-dimensionality-reduction`, with
+the widened scope; never merged). No large study tests reduction before each kind of model on
+tabular data, so the verdicts rest on narrower evidence and some algebra, marked so in the file.
+Recommended defaults, each kept only where it beats the plain fit on Validation:
+
+- **Cluster means:** where a VIF is over 10, each collinear group becomes the mean of its
+  standardized members, so names survive; the only default for the trees.
+- **PCA, or FAMD for mixed columns, at 90% of variance:** always tried for kNN, naive Bayes, the
+  linear SVM, LDA and QDA; for the GLMs only at a VIF over 10 or past about 100 terms (a judgement
+  for ticket 23).
+- **A supervised projection, cross-fitted in Unit-grouped folds:** PLS for a number or count
+  Target, LDA's projection for three classes or more.
+- **Target encoding in the Toolbox's own Unit-grouped folds** (scikit-learn's `TargetEncoder`
+  cross-fits without Unit groups): categories of over about 10 levels, for kNN, the linear SVM and
+  naive Bayes.
+
+The rest are named, in the overnight sweep, or out. Singular spectrum analysis and functional PCA
+belong to the periods Workflow, not the model search. What surprised: rotating the data takes away
+the trees' lead (Grinsztajn and others, 2022); random projection needs 11,841 dimensions at a
+million rows; nearly every linear technique can be built from the cross-product pass
+`collinearity.py` already makes; Isomap and LLE can place new rows, and it is their cost that
+rules them out.

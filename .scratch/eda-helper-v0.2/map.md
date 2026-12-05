@@ -77,6 +77,7 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
   rote features per column type.
 - [Each method's stated cost](issues/06-each-method-s-stated-cost.md): big O for every model and heavy method in the Toolbox's sizes; the uncapped 2,000-resample intervals, not the models, look like the cost at size.
 - [Tabular data augmentation](issues/22-tabular-data-augmentation.md): class weights with a prior shift and rare-class-keeping samples by default, SMOTE only when named, synthetic rows out; balancing rarely helps a strong learner and breaks calibration.
+- [Dimensionality reduction for tabular models](issues/24-dimensionality-reduction-for-tabular-models.md): cluster means where collinear, PCA or FAMD for the weak learners, PLS or LDA projections, and Unit-grouped target encoding by default; rotation costs the trees their lead.
 
 ## Not yet specified
 
