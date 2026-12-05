@@ -1,18 +1,25 @@
 """Types inferred from strings, `eda_helper/column_types.py`: the Toolbox's own string pass
 proposes each column's type from chunks of Raw data strings, holding only counts, a capped set
-of distinct values and examples. Every test makes its own synthetic chunks."""
+of distinct values and examples, and checks each different value once, or a column of too many
+on a sample. Every test makes its own synthetic chunks, but one that reads the example's."""
 
 from __future__ import annotations
 
+import functools
 import json
+from collections.abc import Callable
 from dataclasses import FrozenInstanceError, asdict
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
+import scaling
 from eda_helper import column_types
 from eda_helper.column_types import ColumnProfile
+from eda_helper.example import write_example_raw_data
+from eda_helper.read import raw_chunks
 from eda_helper.records import Proposal
 
 
@@ -359,3 +366,227 @@ def test_the_identifier_name_patterns_are_read_in_their_stated_case() -> None:
         assert isinstance(in_any_case, bool)
     assert column_types.is_identifier("Order ID", 0.0, 0)
     assert not column_types.is_identifier("ordersid", 0.0, 0)
+
+
+# --- Each different value checked once; too many checked on a sample --------------------------
+
+
+def values_checked(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """How many different values each run of the number checks is given, as the pass goes."""
+    sizes = []
+    number_readings = column_types._number_readings
+
+    def counted(tally: object, values: pd.Series, counts: pd.Series) -> object:
+        sizes.append(len(values))
+        return number_readings(tally, values, counts)
+
+    monkeypatch.setattr(column_types, "_number_readings", counted)
+    return sizes
+
+
+def test_each_different_value_is_checked_once_however_many_rows_and_chunks_hold_it(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    sizes = values_checked(monkeypatch)
+    levels = [f"supplier-{number:04d}" for number in range(300)]
+    values = list(RNG.choice(levels, 30_000)) + ["N/A"] * 40 + [None, "", " NULL "] * 20
+    profile = profile_of(values, size=1_000)
+    # 30 chunks of 1,000 rows, each holding nearly every level, and 301 values checked.
+    assert sum(sizes) == 301
+    assert profile.rows == profile.rows_checked == len(values)
+    assert profile.missing == 60
+    assert profile.values == 30_040
+
+
+# Columns with something for each check to find: markers, values that don't read, NULL and
+# empty values, formats found only in later chunks, time zones, and many levels.
+MESSY_COLUMNS = [
+    strings(RNG.integers(0, 40, 4_000), "{}") + ["N/A"] * 50 + [None, "", "  "] * 30,
+    strings(RNG.normal(2000, 600, 4_000), "${:,.2f}") + ["about $5", "n.a."] * 3,
+    dates("2024-01-01", 12, "%d/%m/%Y") * 200 + dates("2024-01-13", 900, "%d/%m/%Y"),
+    dates("2024-01-01", 900, "%Y-%m-%dT08:30:00+05:00") + dates("2024-01-01", 900,
+                                                                "%Y-%m-%dT08:30:00Z"),
+    [f"site {number}" for number in RNG.integers(0, 120, 4_000)] + ["-"] * 9,
+    strings(RNG.integers(0, 100, 3_956), "{}.5") + [f"{number}kg" for number in range(44)],
+]
+
+
+@pytest.mark.parametrize("values", [values for values, _ in NINE_TYPES] + MESSY_COLUMNS)
+def test_checking_each_value_once_proposes_what_checking_each_chunk_s_values_does(
+        values: list[str | None], monkeypatch: pytest.MonkeyPatch) -> None:
+    once = profile_of(values, size=700)
+    # Holding no levels, the pass checks each chunk's values as the chunk comes: the way it
+    # read every column before it counted each value first.
+    monkeypatch.setattr(column_types, "MOST_LEVELS_HELD", 0)
+    each_chunk = profile_of(values, size=700)
+    assert asdict(once) == asdict(each_chunk)
+    assert proposals_of(once) == proposals_of(each_chunk)
+
+
+def test_every_type_proposal_on_the_example_is_what_checking_each_chunk_s_values_gives(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (orders, *_) = write_example_raw_data(tmp_path)
+
+    def proposals() -> list[Proposal]:
+        chunks = [chunk for _, chunk in raw_chunks([orders])]
+        profiles = column_types.column_profiles(chunks)
+        return column_types.type_proposals(profiles) + column_types.role_proposals(profiles)
+
+    once = proposals()
+    monkeypatch.setattr(column_types, "MOST_LEVELS_HELD", 0)
+    assert once == proposals()
+
+
+def small_sample(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A column with more than 500 different values is checked on its first rows holding
+    2,000 values, so a test of the sample stays small."""
+    monkeypatch.setattr(column_types, "MOST_LEVELS_HELD", 500)
+    monkeypatch.setattr(column_types, "SAMPLE_VALUES", 2_000)
+
+
+def test_a_column_of_too_many_different_values_is_checked_on_its_first_rows(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    small_sample(monkeypatch)
+    numbers = strings(RNG.normal(100, 20, 6_000), "{:.2f}")
+    # Values that don't read come only after the sample, and some rows have no value.
+    values = [None] * 300 + numbers[:2_000] + ["", None] * 50 + numbers[2_000:] + ["kg"] * 9
+    profile = profile_of(values, size=1_000)
+    assert profile.rows == len(values)
+    assert profile.rows_checked == 2_300
+    assert profile.missing == 300
+    assert profile.values == profile.parsed == 2_000
+    assert profile.failed == 0
+    assert profile.change == {"type": "numeric"}
+    evidence = proposals_of(profile)["type:x"].evidence
+    assert evidence.startswith(
+        "x has more than 500 distinct values, too many to check one by one, so only its "
+        "first 2,300 of 6,409 rows were checked: the rows up to its 2,000th value present, the "
+        "top of the data rather than a random sample. The counts that follow are of those "
+        "rows; a value in a later row that doesn't read as the type accepted becomes missing, "
+        "and the Lineage records how many.")
+    assert "100% of its 2,000 values (300 of 2,300 rows NULL or empty aside)" in evidence
+    assert column_types.sampled_columns_sentence(["x"]) == (
+        "x has more than 500 distinct values, so only its first rows were checked, the rows "
+        "up to its 2,000th value present, the top of the data rather than a random sample, and "
+        "its line in this form describes those rows.")
+    assert column_types.sampled_columns_sentence(["x", "y"]).startswith(
+        "x and y each have more than 500 distinct values, so only the first rows of each were "
+        "checked")
+
+
+def test_a_category_and_missing_markers_read_from_the_first_rows_say_so(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    small_sample(monkeypatch)
+    codes = profile_of([f"K{code:04d}" for code in RNG.integers(0, 900, 6_000)], size=1_000)
+    numbers = strings(RNG.normal(100, 20, 6_000), "{:.2f}")
+    weights = profile_of(numbers[:1_980] + ["N/A"] * 20 + numbers, size=1_000)
+    assert (codes.proposed_type, weights.missing_markers) == ("categorical", {"N/A": 20})
+    for profile, ids in ((codes, ["type:x"]), (weights, ["type:x", "missing:x"])):
+        assert profile.rows_checked < profile.rows
+        sample = column_types.sample_sentence("x", profile.rows_checked, profile.rows)
+        proposals = proposals_of(profile)
+        for proposal_id in ids:
+            assert proposals[proposal_id].evidence.startswith(sample)
+
+
+def test_a_column_checked_on_every_row_says_nothing_of_a_sample(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    small_sample(monkeypatch)
+    profile = profile_of(strings(RNG.normal(100, 20, 1_900), "{:.2f}"))
+    assert profile.rows_checked == profile.rows == 1_900
+    assert "sample" not in proposals_of(profile)["type:x"].evidence
+    assert column_types.sample_sentence("x", 1_900, 1_900) == ""
+
+
+def test_the_sample_ends_at_the_same_row_whatever_the_chunks_size(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    small_sample(monkeypatch)
+    values = strings(RNG.normal(100, 20, 5_000), "{:.3f}")
+    for row in range(0, 5_000, 7):
+        values[row] = None
+    values[2_100] = "N/A"
+    profiles = [profile_of(values, size=size) for size in (300, 1_700, 5_000)]
+    for profile in profiles[1:]:
+        assert profile.rows_checked == profiles[0].rows_checked
+        assert profile.missing == profiles[0].missing
+        assert profile.parsed == profiles[0].parsed
+        assert profile.failures == profiles[0].failures
+        assert profile.examples == profiles[0].examples
+
+
+def test_a_column_with_no_value_in_its_first_rows_is_checked_on_its_first_values(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """A column added part way through the data, missing before it, is still read from
+    2,000 of its values, not from 2,000 rows of none."""
+    small_sample(monkeypatch)
+    values = [None] * 4_000 + strings(RNG.normal(100, 20, 3_000), "{:.2f}")
+    profile = profile_of(values, size=1_000)
+    assert profile.rows_checked == 6_000
+    assert profile.values == 2_000
+    assert profile.change == {"type": "numeric"}
+
+
+def test_a_column_that_passes_the_levels_held_after_its_sample_is_read_from_the_sample(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    small_sample(monkeypatch)
+    few = list(RNG.choice([f"supplier-{number:03d}" for number in range(100)], 4_000))
+    values = few + [f"new-{number:05d}" for number in range(3_000)]
+    profile = profile_of(values, size=1_000)
+    first = profile_of(values[:2_000], size=1_000)
+    assert asdict(profile) == {**asdict(first), "rows": len(values)}
+    assert profile.rows_checked == 2_000
+
+
+@pytest.mark.parametrize(("column", "values"), [
+    ("order_id", [f"ORD-{number:07d}" for number in RNG.permutation(60_000)]),
+    ("reference", strings(RNG.permutation(60_000) + 1_000_000, "{}")),
+    ("customer_id", [f"C{number:05d}" for number in RNG.integers(0, 40_000, 60_000)]),
+])
+def test_an_identifier_s_type_proposal_is_the_same_from_its_sample_as_from_every_row(
+        column: str, values: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(column_types, "SAMPLE_VALUES", 20_000)
+    sampled = profile_of(values, column=column, size=5_000)
+    assert sampled.rows_checked == 20_000
+    monkeypatch.setattr(column_types, "SAMPLE_VALUES", len(values))
+    every_row = profile_of(values, column=column, size=5_000)
+    assert every_row.rows_checked == len(values)
+    assert sampled.change == {"type": "identifier"}
+    assert proposals_of(sampled) == proposals_of(every_row)
+
+
+def profiling_job_at(columns_at: Callable[[int], dict[str, list[str]]]
+                     ) -> Callable[[int], Callable[[], object]]:
+    """The scaling check's job maker: profiling the columns `columns_at` makes at a size, in
+    chunks of 10,000 rows, the chunks made before the job is timed."""
+
+    def job_at(size: int) -> Callable[[], object]:
+        chunks = chunks_of(columns_at(size), 10_000)
+        return functools.partial(column_types.column_profiles, chunks)
+
+    return job_at
+
+
+def columns_of_rows(rows: int) -> dict[str, list[str]]:
+    """An identifier, a number of many different values, and a category of 3,000 levels,
+    `rows` of each."""
+    rng = np.random.default_rng(5)
+    levels = [f"supplier-{number:04d}" for number in range(3_000)]
+    return {"order_id": [f"ORD-{number:07d}" for number in range(rows)],
+            "amount": strings(rng.lognormal(4, 1, rows), "{:.2f}"),
+            "supplier": list(rng.choice(levels, rows))}
+
+
+def columns_of_levels(levels: int) -> dict[str, list[str]]:
+    """A category of `levels` levels over 500,000 rows."""
+    rng = np.random.default_rng(5)
+    names = [f"supplier-{number:05d}" for number in range(levels)]
+    return {"supplier": list(rng.choice(names, scaling.ROWS[1]))}
+
+
+@pytest.mark.slow
+def test_profiling_takes_at_most_two_and_a_half_times_as_long_at_twice_the_rows() -> None:
+    scaling.check_time_scales(profiling_job_at(columns_of_rows), scaling.ROWS)
+
+
+@pytest.mark.slow
+def test_profiling_takes_at_most_two_and_a_half_times_as_long_at_twice_the_levels() -> None:
+    scaling.check_time_scales(profiling_job_at(columns_of_levels), (3_000, 6_000))

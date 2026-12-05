@@ -8,6 +8,14 @@ asked to guess types, since it guesses each chunk apart and its answer changes f
 to version. `type_proposals` and `role_proposals` turn the profiles into Proposals, each with
 its evidence in plain words.
 
+A value is checked when it is read as each type, to count how many values read as which.
+Each distinct value is checked once, however many rows hold it: the pass counts each value
+as the chunks come and checks the distinct values once every chunk is read, so a million
+rows of 3,000 distinct values take 3,000 checks. A column with more than 20,000 distinct
+values, such as an identifier or a measurement written to many decimals, would cost as much
+memory to count as the column itself, so only its first rows are checked, up to its
+200,000th value present, and its profile and Proposals say so.
+
 The nine types: numeric (float64), integer, boolean, date, timestamp, categorical, ordinal,
 identifier and free text. A type is proposed when at least 99% of the values present read as
 it, and every value that doesn't is counted, with up to 10 examples. Dates and timestamps are
@@ -28,7 +36,7 @@ import pandas as pd
 from .cache import BOOLEAN_CODES
 from .records import Proposal
 from .text import number_text
-from .wording import count_of
+from .wording import count_of, joined_as_list
 
 # The patterns of a column name that ends in "id" as a word of its own, each with whether it
 # is read in any case: "id", "order_id", "Order ID" and "site.id" by the first; "orderId" and
@@ -37,6 +45,11 @@ IDENTIFIER_NAME_PATTERNS = ((r"(^|[_ .-])id$", True), (r"[a-z](Id|ID)$", False))
 # The most distinct values a column's profile counts one by one. Past it, values already
 # counted keep counting, new ones only add to the total.
 DISTINCT_CAP = 1000
+# The most distinct values the pass counts in a column, so that each is checked once. A
+# column with more is checked on its first rows only, up to its SAMPLE_VALUES-th value
+# present.
+MOST_LEVELS_HELD = 20_000
+SAMPLE_VALUES = 200_000
 # How many values that don't read as a type are listed, each with its count.
 FAILURE_EXAMPLES = 10
 # How many example values the profile keeps, for the column cards and the Types form.
@@ -124,11 +137,15 @@ class ColumnProfile:
     """What the string pass read of one column, and the type it proposes: data for prepare's
     column cards, the Types form and `profile.json`, every field a JSON value.
 
-    Counting: `rows` is every row read; `missing` counts the values NULL, empty or
-    whitespace-only (always missing); `missing_markers` counts each other value proposed as
-    missing, such as {"N/A": 30}; `values` is the rest. Of `values`, `parsed` read as the
-    proposed type and `failed` didn't; `failures` lists up to 10 of those, each with its
-    count. So `rows` is always `missing` + the markers + `parsed` + `failed`.
+    Counting: `rows` is every row read, and `rows_checked` the rows every other field is of,
+    the distinct counts included: every row, or, for a column with more than
+    MOST_LEVELS_HELD distinct values, its first rows only, up to its SAMPLE_VALUES-th value
+    present. Of the rows checked, `missing` counts the
+    values NULL, empty or whitespace-only (always missing); `missing_markers` counts each
+    other value proposed as missing, such as {"N/A": 30}; `values` is the rest. Of `values`,
+    `parsed` read as the proposed type and `failed` didn't; `failures` lists up to 10 of
+    those, each with its count. So `rows_checked` is always `missing` + the markers +
+    `parsed` + `failed`.
 
     Distinct values: `distinct` is how many were counted one by one, all of them when
     `distinct_is_exact`, else the first DISTINCT_CAP. `distinct_share` is `distinct` over
@@ -152,6 +169,7 @@ class ColumnProfile:
 
     column: str
     rows: int
+    rows_checked: int
     missing: int
     missing_markers: dict[str, int]
     values: int
@@ -224,6 +242,35 @@ class _Tally:
     zones: _Counts = field(default_factory=_example_counts)
 
 
+def _no_value_counted() -> pd.Series:
+    """No value counted yet."""
+    return pd.Series(dtype=np.int64)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ColumnRead:
+    """One column as the pass reads it.
+
+    `rows` counts every row read and `values` every value present. `levels` holds each
+    different value's count, in the order first seen, while the column has at most
+    MOST_LEVELS_HELD of them; the checks wait until every chunk is read. Beside it, `missing`
+    counts the rows with no value, and `chunk_distinct` adds up the different values of each
+    piece read. Past MOST_LEVELS_HELD values, `levels` is None.
+
+    `sample` is the tally of the column's first rows, as many as hold SAMPLE_VALUES values:
+    what the profile is read from once `levels` is None. It is kept two ways. Once `levels`
+    is dropped, each piece of those rows is tallied as it comes. And when the last of those
+    rows is read while `levels` is still kept, the tally is made from `levels` then, in case
+    the column passes MOST_LEVELS_HELD later."""
+
+    rows: int = 0
+    values: int = 0
+    missing: int = 0
+    chunk_distinct: int = 0
+    levels: pd.Series | None = field(default_factory=_no_value_counted)
+    sample: _Tally | None = None
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Candidate:
     """A type the values may read as: its change, the values that don't read as it, whether
@@ -239,14 +286,21 @@ class _Candidate:
 def column_profiles(chunks: Iterable[pd.DataFrame]) -> list[ColumnProfile]:
     """Each column's profile, in the order the columns first appear, read from chunks of Raw
     data strings one chunk at a time. Only counts, capped sets of values and examples are
-    held, never a column, so the profile's size doesn't grow with the rows."""
-    tallies: dict[str, _Tally] = {}
+    held, never a column, so the profile's size doesn't grow with the rows; each different
+    value is checked once, or, past MOST_LEVELS_HELD of them, the first SAMPLE_VALUES."""
+    reads: dict[str, _ColumnRead] = {}
     for chunk in chunks:
         for column in chunk.columns:
-            if column not in tallies:
-                tallies[column] = _Tally()
-            tallies[column] = _tally_with_strings(tallies[column], chunk[column])
-    return [_profile_of(column, tally) for column, tally in tallies.items()]
+            if column not in reads:
+                reads[column] = _ColumnRead()
+            reads[column] = _read_with_strings(reads[column], chunk[column])
+    profiles = []
+    for column, read in reads.items():
+        tally = read.sample
+        if read.levels is not None:
+            tally = _tally_of_levels(read)
+        profiles.append(_profile_of(column, tally, read.rows))
+    return profiles
 
 
 def type_proposals(profiles: list[ColumnProfile]) -> list[Proposal]:
@@ -292,6 +346,37 @@ def role_proposals(profiles: list[ColumnProfile]) -> list[Proposal]:
     return proposals
 
 
+def sample_sentence(column: str, rows_checked: int, rows: int) -> str:
+    """Why a column's counts are of its first rows only, said where it has too many distinct
+    values to check every row; empty where every row was checked."""
+    if rows_checked == rows:
+        return ""
+    return (f"{column} has more than {number_text(MOST_LEVELS_HELD)} distinct values, too many "
+            f"to check one by one, so only its first {number_text(rows_checked)} of "
+            f"{number_text(rows)} rows were checked: {_first_rows_words()}. The counts that "
+            "follow are of those rows; a value in a later row that doesn't read as the type "
+            "accepted becomes missing, and the Lineage records how many.")
+
+
+def sampled_columns_sentence(columns: list[str]) -> str:
+    """The Types form's sentence naming the columns of which only the first rows were
+    checked."""
+    many = number_text(MOST_LEVELS_HELD)
+    if len(columns) == 1:
+        return (f"{columns[0]} has more than {many} distinct values, so only its first rows "
+                f"were checked, {_first_rows_words()}, and its line in this form describes "
+                "those rows.")
+    return (f"{joined_as_list(columns)} each have more than {many} distinct values, so only "
+            f"the first rows of each were checked, {_first_rows_words()}, and each one's line "
+            "in this form describes those rows.")
+
+
+def _first_rows_words() -> str:
+    """Which rows of a column with too many distinct values are checked."""
+    return (f"the rows up to its {number_text(SAMPLE_VALUES)}th value present, the top of the "
+            "data rather than a random sample")
+
+
 def is_identifier(column: str, distinct_share: float, values: int) -> bool:
     """Whether a column read as whole numbers or text is an identifier: named as one ("id",
     "order_id", "Order ID", "orderId"), or nearly unique per row (at least 95% of its values
@@ -323,14 +408,81 @@ def _has_identifier_name(column: str) -> bool:
 # The pass over the chunks
 
 
-def _tally_with_strings(tally: _Tally, strings: pd.Series) -> _Tally:
-    """`tally` with one chunk of one column's strings counted in."""
-    present = strings[strings.notna()].astype(str)
-    trimmed = present.str.strip()
-    always_missing = ((trimmed == "") | (trimmed.str.upper() == "NULL")).to_numpy()
-    rows = tally.rows + len(strings)
-    missing = tally.missing + len(strings) - len(present) + int(always_missing.sum())
-    counts = present[~always_missing].value_counts(sort=False)
+def _read_with_strings(read: _ColumnRead, strings: pd.Series) -> _ColumnRead:
+    """`read` with one chunk of one column's strings read in. A chunk that holds the last
+    value of the column's sample is read as two pieces, split after that value's row, so the
+    sample ends at the same row whatever the chunks' size."""
+    present = _present_values(strings.reset_index(drop=True))
+    room = SAMPLE_VALUES - read.values
+    if 0 < room < len(present):
+        end = int(present.index[room - 1]) + 1
+        read = _read_piece(read, end, present.iloc[:room])
+        return _read_piece(read, len(strings) - end, present.iloc[room:])
+    return _read_piece(read, len(strings), present)
+
+
+def _present_values(strings: pd.Series) -> pd.Series:
+    """The values present in `strings`, as text, indexed by their row: every value but those
+    NULL, empty or whitespace-only, which are always missing. The rows are tested by numpy's
+    string functions on the whole column at once, never a Python call per value."""
+    written = strings[strings.notna()].astype(str)
+    text = written.to_numpy(dtype=object).astype(np.dtypes.StringDType())
+    trimmed = np.strings.strip(text)
+    return written[(trimmed != "") & (np.strings.upper(trimmed) != "NULL")]
+
+
+def _read_piece(read: _ColumnRead, rows: int, present: pd.Series) -> _ColumnRead:
+    """`read` with a piece of a chunk read in: `rows` rows, whose values present are
+    `present`. A piece lies wholly inside the column's sample or wholly after it."""
+    is_in_sample = read.values < SAMPLE_VALUES
+    values = read.values + len(present)
+    if read.levels is None and not is_in_sample:
+        return replace(read, rows=read.rows + rows, values=values)
+    counts = present.value_counts(sort=False)
+    missing = rows - len(present)
+    sample = read.sample
+    levels = read.levels
+    if levels is not None:
+        levels = _levels_with(levels, counts)
+    if levels is None and is_in_sample:
+        if sample is None:
+            sample = _tally_of_levels(read)
+        sample = _tally_with_values(sample, counts, rows=rows, missing=missing,
+                                    chunk_distinct=len(counts))
+    read = _ColumnRead(rows=read.rows + rows, values=values, missing=read.missing + missing,
+                       chunk_distinct=read.chunk_distinct + len(counts), levels=levels,
+                       sample=sample)
+    if levels is not None and is_in_sample and values >= SAMPLE_VALUES:
+        read = replace(read, sample=_tally_of_levels(read))
+    return read
+
+
+def _levels_with(levels: pd.Series, counts: pd.Series) -> pd.Series | None:
+    """`levels` (each value's count, in the order first seen) with `counts` added, the values
+    new to it after the rest; None where that makes more than MOST_LEVELS_HELD values."""
+    is_new = ~counts.index.isin(levels.index)
+    if len(levels) + int(is_new.sum()) > MOST_LEVELS_HELD:
+        return None
+    added = levels + counts.reindex(levels.index, fill_value=0)
+    if not is_new.any():
+        return added
+    return pd.concat([added, counts[is_new]])
+
+
+def _tally_of_levels(read: _ColumnRead) -> _Tally:
+    """The tally of the rows `read` has counted in its levels, each value checked once."""
+    return _tally_with_values(_Tally(), read.levels, rows=read.rows, missing=read.missing,
+                              chunk_distinct=read.chunk_distinct)
+
+
+def _tally_with_values(tally: _Tally, counts: pd.Series, *, rows: int, missing: int,
+                       chunk_distinct: int) -> _Tally:
+    """`tally` with more rows counted in: `rows` rows, `missing` of them always missing, the
+    rest's values in `counts` (each value's count, indexed by value, in the order first seen),
+    found as `chunk_distinct` distinct values in the pieces they were read in. Each value is
+    checked once, whatever its count."""
+    rows = tally.rows + rows
+    missing = tally.missing + missing
     if len(counts) == 0:
         return replace(tally, rows=rows, missing=missing)
     # Each distinct value as Python's own str: one made by numpy, a numpy.str_, isn't one.
@@ -340,7 +492,7 @@ def _tally_with_strings(tally: _Tally, strings: pd.Series) -> _Tally:
     undated, formats, zones = _date_readings(tally, values, counts)
     return _Tally(
         rows=rows, missing=missing, distinct=_counts_with(tally.distinct, counts),
-        chunk_distinct=tally.chunk_distinct + len(counts),
+        chunk_distinct=tally.chunk_distinct + chunk_distinct,
         length=tally.length + int((values.str.len().to_numpy() * counts.to_numpy()).sum()),
         spaced=tally.spaced + int(counts[values.str.contains(r"\s").to_numpy()].sum()),
         failures=failures, strip_characters=strip_characters, formats=formats,
@@ -406,7 +558,7 @@ def _date_readings(tally: _Tally, values: pd.Series,
     if is_iso.any():
         written_zones = values[is_iso].str.extract(ISO_TIMESTAMP)["zone"].fillna(NO_ZONE)
         by_zone = pd.Series(counts.to_numpy()[is_iso], index=written_zones.to_numpy())
-        zones = _counts_with(tally.zones, by_zone.groupby(level=0).sum())
+        zones = _counts_with(tally.zones, by_zone.groupby(level=0, sort=False).sum())
     return undated, formats, zones
 
 
@@ -465,8 +617,8 @@ def _keys_of_readings(formats: tuple[str, ...], reads: list[np.ndarray]) -> np.n
 # What the counts propose
 
 
-def _profile_of(column: str, tally: _Tally) -> ColumnProfile:
-    """The column's profile, from its tally once every chunk is read."""
+def _profile_of(column: str, tally: _Tally, rows: int) -> ColumnProfile:
+    """The column's profile, from its tally once every chunk is read, of its `rows` rows."""
     present = tally.distinct.total
     candidates = _typed_candidates(tally)
     chosen = _chosen_candidate(candidates, present)
@@ -485,8 +637,8 @@ def _profile_of(column: str, tally: _Tally) -> ColumnProfile:
     levels = {value: count for value, count in tally.distinct.by_value.items()
               if value not in markers}
     return ColumnProfile(
-        column=column, rows=tally.rows, missing=tally.missing, missing_markers=markers,
-        values=values, parsed=values - failed, failed=failed,
+        column=column, rows=rows, rows_checked=tally.rows, missing=tally.missing,
+        missing_markers=markers, values=values, parsed=values - failed, failed=failed,
         failures=_most_common(failures.by_value, markers, FAILURE_EXAMPLES),
         distinct=len(levels), distinct_is_exact=tally.distinct.is_whole,
         distinct_share=share, top_levels=_most_common(levels, {}, TOP_LEVEL_COUNT),
@@ -738,6 +890,12 @@ def _type_evidence(profile: ColumnProfile) -> str:
     """Why the type is proposed, in plain sentences: what reads as it, what doesn't, and what
     else the column shows."""
     sentences = [_reading_sentence(profile)]
+    # The evidence says first that its counts are of the first rows only, where they are; an
+    # identifier's says only that nearly every value differs, which its first rows show as
+    # well as every row.
+    sample = sample_sentence(profile.column, profile.rows_checked, profile.rows)
+    if sample != "" and profile.proposed_type != "identifier":
+        sentences.insert(0, sample)
     if profile.failed > 0:
         sentences.append(f"{number_text(profile.failed)} don't, such as "
                          f"{_quoted(profile.failures)}. Accepting turns them into missing "
@@ -793,7 +951,8 @@ def _text_reading_sentence(profile: ColumnProfile) -> str:
 
 def _missing_words(profile: ColumnProfile) -> str:
     """How many values are NULL or empty, as a Proposal says it."""
-    return f"{number_text(profile.missing)} of {number_text(profile.rows)} rows NULL or empty"
+    rows = number_text(profile.rows_checked)
+    return f"{number_text(profile.missing)} of {rows} rows NULL or empty"
 
 
 def _typed_reading_sentence(profile: ColumnProfile) -> str:
@@ -900,9 +1059,11 @@ def _marker_evidence(profile: ColumnProfile) -> str:
         which = "are the only values that keep"
         looks = "each looks like a mark for missing"
         proposed = "each is proposed as a missing marker"
-    return (f"{_quoted(profile.missing_markers)} {which} {profile.column} from reading as "
-            f"{TYPE_WORDS[profile.proposed_type]}, and {looks} (a word such as N/A or none, or "
-            f"no letter or digit at all), so {proposed}: read as missing, like NULL and empty.")
+    sample = sample_sentence(profile.column, profile.rows_checked, profile.rows)
+    return (f"{sample} {_quoted(profile.missing_markers)} {which} {profile.column} from "
+            f"reading as {TYPE_WORDS[profile.proposed_type]}, and {looks} (a word such as N/A "
+            f"or none, or no letter or digit at all), so {proposed}: read as missing, like "
+            "NULL and empty.").lstrip()
 
 
 def _unit_key_evidence(profile: ColumnProfile) -> str:

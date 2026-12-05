@@ -211,11 +211,14 @@ def type_proposals(inputs: StepInputs) -> StepResult:
     return StepResult(proposals=proposals, artifacts=[
         ArtifactData(id=TYPES_FORM_ID, kind="table", title="The Types form",
                      caption="One row per column: its proposed type, the share of its values "
-                             "present that read as that type (a percent, rounded down), the "
-                             "values proposed as missing markers, how many different values it "
-                             "has, and up to five example values. It holds no other row of "
-                             "the data, so it can be pasted into Copilot in place of data "
-                             "rows.",
+                             "present that read as that type (a percent, rounded down), how "
+                             "many rows were checked (all of them, or only the first rows "
+                             "where it has more than "
+                             f"{number_text(column_types.MOST_LEVELS_HELD)} distinct values), "
+                             "the values proposed as missing markers, how many different "
+                             "values it has, and up to five example values. It holds no other "
+                             "row of the data, so it can be pasted into Copilot in place of "
+                             "data rows.",
                      n=rows, data=_types_form(profiles)),
         ArtifactData(id=PROFILE_ID, kind="test result", title="Each column's profile",
                      caption="Each column's profile, as the Cleaning scripts leave it: what "
@@ -247,11 +250,14 @@ def column_proposals(inputs: StepInputs) -> StepResult:
         proposals=proposals,
         artifacts=[ArtifactData(
             id=COLUMN_SUMMARY_ID, kind="table", title="Each column once its type is decided",
-            caption="Each column's decided type; its rows; those missing once read (NULL or "
-                    "empty, a missing marker, or a value that didn't read as its proposed "
-                    "type) and their share (a fraction); how many different values it has "
-                    "(counted up to 1,000); and whether every value present is the same, or "
-                    "it is an identifier.",
+            caption="Each column's decided type; its rows; how many rows were checked (all "
+                    "of them, or only the first rows where it has more than "
+                    f"{number_text(column_types.MOST_LEVELS_HELD)} distinct values); the "
+                    "rows missing once read, of the rows checked (NULL or empty, a missing "
+                    "marker, or a value that didn't read as its proposed type) and their "
+                    "share (a "
+                    "fraction); how many different values it has (counted up to 1,000); and "
+                    "whether every value present is the same, or it is an identifier.",
             n=_rows_of(profiles), data=summary)],
         lineage_entries=_cast_entries(profiles, decided, decisions),
         study_items=[ColumnCacheToWrite(name=name, chunks=chunks, column_types=decided)])
@@ -543,11 +549,12 @@ def _types_form(profiles: list[ColumnProfile]) -> pd.DataFrame:
         if not profile.distinct_is_exact:
             distinct = f"{distinct} or more"
         rows.append({"column": profile.column, "proposed_type": profile.proposed_type,
-                     "share_parsed": share,
+                     "share_parsed": share, "rows_checked": profile.rows_checked,
                      "missing_markers": "; ".join(profile.missing_markers),
                      "distinct": distinct, "examples": "; ".join(profile.examples)})
     return pd.DataFrame(rows, columns=["column", "proposed_type", "share_parsed",
-                                       "missing_markers", "distinct", "examples"])
+                                       "rows_checked", "missing_markers", "distinct",
+                                       "examples"])
 
 
 def _kind_hint_sentence(profile: ColumnProfile, kind: str) -> str:
@@ -727,18 +734,22 @@ def _missing_rows(profile: ColumnProfile) -> int:
 def _was_missing_proposals(profile: ColumnProfile,
                            column_type: dict[str, object]) -> list[Proposal]:
     """`was_missing:<column>` for a column with at least 1% of its rows missing once read
-    (but an identifier, or one with nothing or one value present)."""
+    (but an identifier, or one with nothing or one value present), of the rows checked."""
     column = profile.column
     missing = _missing_rows(profile)
-    if profile.rows == 0 or missing < WAS_MISSING_SHARE * profile.rows:
+    rows = profile.rows_checked
+    if rows == 0 or missing < WAS_MISSING_SHARE * rows:
         return []
     if profile.values == 0 or profile.is_constant or column_type["type"] == "identifier":
         return []
+    opening = f"{number_text(missing)} of {column}'s {number_text(rows)} rows"
+    sample = column_types.sample_sentence(column, rows, profile.rows)
+    if sample != "":
+        opening = f"{sample} {number_text(missing)} of the {number_text(rows)} rows checked"
     return [Proposal(
         id=f"was_missing:{column}", step="column_proposals", columns=[column],
         change={"new_column": f"{column}_was_missing"},
-        evidence=f"{number_text(missing)} of {column}'s {number_text(profile.rows)} rows "
-                 f"({number_text(100 * missing / profile.rows)}%, 1% or more) are missing "
+        evidence=f"{opening} ({number_text(100 * missing / rows)}%, 1% or more) are missing "
                  "once its type is read: NULL or empty, a missing marker, or a value that "
                  "doesn't read as its type. Accepting makes a yes/no column beside it, "
                  f"{column}_was_missing, true where {column} is missing, so a model can "
@@ -761,15 +772,17 @@ def _column_summary(profiles: list[ColumnProfile],
     for profile in profiles:
         missing = _missing_rows(profile)
         share = None
-        if profile.rows > 0:
-            share = round(missing / profile.rows, 4)
+        if profile.rows_checked > 0:
+            share = round(missing / profile.rows_checked, 4)
         rows.append({"column": profile.column,
                      "decided_type": decided[profile.column]["type"],
-                     "rows": profile.rows, "missing": missing, "missing_share": share,
+                     "rows": profile.rows, "rows_checked": profile.rows_checked,
+                     "missing": missing, "missing_share": share,
                      "distinct": profile.distinct, "constant": profile.is_constant,
                      "identifier": decided[profile.column]["type"] == "identifier"})
-    return pd.DataFrame(rows, columns=["column", "decided_type", "rows", "missing",
-                                       "missing_share", "distinct", "constant", "identifier"])
+    return pd.DataFrame(rows, columns=["column", "decided_type", "rows", "rows_checked",
+                                       "missing", "missing_share", "distinct", "constant",
+                                       "identifier"])
 
 
 def _predictors_of(decided: dict[str, dict[str, object]],
