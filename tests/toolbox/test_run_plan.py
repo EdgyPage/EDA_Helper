@@ -412,7 +412,7 @@ def test_with_no_unit_key_the_floors_count_rows_alone(tmp_path: Path) -> None:
 def test_one_level_holding_over_95_percent_of_rows_warns(tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table({"north": 1960, "south": 40}), TYPES)
     warnings = counted_proposal(tmp_path, ["site"]).warn
-    assert any("north holds 98.0% of the rows" in warning for warning in warnings)
+    assert any("north holds 98% of the rows" in warning for warning in warnings)
 
 
 # The Decision on a plan

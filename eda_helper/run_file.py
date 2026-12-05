@@ -92,74 +92,78 @@ from pathlib import Path
 
 from .records import Decision, Proposal
 from .refusals import refuse
+from .rules import RULES, sentence_of
 from .wording import joined_as_list
 
-WORKFLOWS = ("prepare", "explore", "effects", "periods")
-# Each section, in its fixed order.
-SECTIONS = ("workflow", "objective", "inputs", "columns", "split", "suite", "combinations",
-            "effects", "periods", "cleaning_scripts", "proposals", "decisions")
+# The Run file's rule data, from the shared rule data (`rules.py`), which the Dashboard's
+# check reads too: its sections and keys in their fixed order, the values each option may
+# take, its limits and patterns, the examples its sentences give, and its check's sentences.
+RUN_FILE_RULES = RULES["run_file"]
+KEYS = RUN_FILE_RULES["keys"]
+ALLOWED_VALUES = RUN_FILE_RULES["allowed_values"]
 
+# Each section, in its fixed order.
+SECTIONS = tuple(RUN_FILE_RULES["sections"])
 # The keys of each section that is an object, in their fixed order; `starting_run_file`
 # writes them in this order, and the check holds every Run file to them.
-OBJECTIVE_KEYS = ("question", "targets", "hypotheses", "notes")
-INPUT_KEYS = ("clean_datasets", "raw_data_sources", "batch_folders", "derived_sets",
-              "causal_graphs")
-INPUTS_KEYS = (*INPUT_KEYS, "notes")
-COLUMNS_KEYS = ("grouping_columns", "period_columns", "kinds", "notes")
-SPLIT_KEYS = ("method", "shares", "date_column", "cycle", "min_cycles_forward", "block",
-              "buffer_days", "held_out_run", "unit_key", "hold_out_units", "strata",
-              "cluster_strata", "min_stratum_blocks", "floors", "seed", "rebalance",
-              "partition_column", "partition_map", "notes")
-SUITE_KEYS = ("add", "notes")
-EFFECTS_KEYS = ("outcome_time_column", "follow_up_days", "keyless_lag_days",
-                "search_time_limit_minutes", "notes")
-PERIODS_KEYS = ("grain", "notes")
-SECTION_KEYS = {"objective": OBJECTIVE_KEYS, "inputs": INPUTS_KEYS, "columns": COLUMNS_KEYS,
-                "split": SPLIT_KEYS, "suite": SUITE_KEYS, "effects": EFFECTS_KEYS,
-                "periods": PERIODS_KEYS}
+SECTION_KEYS = {section: tuple(keys)
+                for section, keys in RUN_FILE_RULES["section_keys"].items()}
+OBJECTIVE_KEYS = SECTION_KEYS["objective"]
+INPUTS_KEYS = SECTION_KEYS["inputs"]
+# The inputs themselves, without the section's notes.
+INPUT_KEYS = tuple(KEYS["input"])
+COLUMNS_KEYS = SECTION_KEYS["columns"]
+SPLIT_KEYS = SECTION_KEYS["split"]
+SUITE_KEYS = SECTION_KEYS["suite"]
+EFFECTS_KEYS = SECTION_KEYS["effects"]
+PERIODS_KEYS = SECTION_KEYS["periods"]
 # The keys of each object inside a section, in their fixed order.
-TARGET_KEYS = ("target", "predictors", "units", "notes")
+TARGET_KEYS = tuple(KEYS["target"])
 # The keys of a Target that may be left out: its units, where the person names none.
-OPTIONAL_TARGET_KEYS = ("units",)
-HYPOTHESIS_KEYS = ("target", "predictors", "claim", "notes")
-KIND_KEYS = ("column", "kind")
-COMBINATION_KEYS = ("name", "operation", "columns", "notes")
-FLOORS_KEYS = ("rows", "units")
-REBALANCE_KEYS = ("max_draws", "floors_met", "max_abs_smd", "max_share_gap")
-CLUSTER_STRATA_KEYS = ("k", "predictors")
+OPTIONAL_TARGET_KEYS = tuple(KEYS["optional_target"])
+HYPOTHESIS_KEYS = tuple(KEYS["hypothesis"])
+KIND_KEYS = tuple(KEYS["kind"])
+COMBINATION_KEYS = tuple(KEYS["combination"])
+FLOORS_KEYS = tuple(KEYS["floors"])
+REBALANCE_KEYS = tuple(KEYS["rebalance"])
+CLUSTER_STRATA_KEYS = tuple(KEYS["cluster_strata"])
 # The three parts of a Split, as `partition_map` names them.
-PARTS = ("training", "validation", "confirmation")
+PARTS = tuple(KEYS["parts"])
+# A Proposal's and a Decision's keys are their records' fields.
 PROPOSAL_KEYS = tuple(field.name for field in dataclasses.fields(Proposal))
 DECISION_KEYS = tuple(field.name for field in dataclasses.fields(Decision)
                       if field.name != "proposal_id")
 
 # The values each option of a fixed few may take.
-SPLIT_METHODS = ("auto", "forward_cycles", "blocked_season", "units_within_segments",
-                 "stratified_random", "column")
-TIME_SPLIT_METHODS = ("forward_cycles", "blocked_season")
-CYCLES = ("year",)
-BLOCKS = ("day", "week", "month")
-KINDS = ("category", "number", "date")
-OPERATIONS = ("ratio", "product", "difference", "sum")
+WORKFLOWS = tuple(ALLOWED_VALUES["workflows"])
+SPLIT_METHODS = tuple(ALLOWED_VALUES["split_methods"])
+TIME_SPLIT_METHODS = tuple(ALLOWED_VALUES["time_split_methods"])
+CYCLES = tuple(ALLOWED_VALUES["cycles"])
+BLOCKS = tuple(ALLOWED_VALUES["blocks"])
+KINDS = tuple(ALLOWED_VALUES["kinds"])
+OPERATIONS = tuple(ALLOWED_VALUES["operations"])
 # The operations that take exactly two columns, in order: the first divided by, or less,
 # the second.
-TWO_COLUMN_OPERATIONS = ("ratio", "difference")
-GRAINS = ("week", "day")
-ANSWERS = ("accept", "change", "reject")
+TWO_COLUMN_OPERATIONS = tuple(ALLOWED_VALUES["two_column_operations"])
+GRAINS = tuple(ALLOWED_VALUES["grains"])
+ANSWERS = tuple(ALLOWED_VALUES["answers"])
 
 # The largest whole number JavaScript holds exactly; a larger one would change in the Dashboard.
-LARGEST_WHOLE_NUMBER = 2**53 - 1
+LARGEST_WHOLE_NUMBER = RUN_FILE_RULES["largest_whole_number"]
 # How far three shares may add up away from 1, for the rounding of decimals.
-SHARES_TOLERANCE = 1e-9
+SHARES_TOLERANCE = RUN_FILE_RULES["shares_tolerance"]
+# The least whole number each whole-number option takes, by the label the check names it by.
+LEAST = RUN_FILE_RULES["least"]
+# The example each list's sentence gives, by the list's label.
+EXAMPLES = RUN_FILE_RULES["examples"]
 
-# An exact version of a Study item, by its kind in `inputs`.
-VERSION_NAMES = {
-    "clean_datasets": (re.compile(r"clean-.+-[1-9][0-9]*"), "clean-orders-3"),
-    "derived_sets": (re.compile(r".+-.+-[1-9][0-9]*"), "periods-weekly-2"),
-    "causal_graphs": (re.compile(r"causal-graph-[1-9][0-9]*"), "causal-graph-2"),
-}
+# An exact version of a Study item, by its kind in `inputs`: its pattern, and an example.
+VERSION_NAMES = {key: (re.compile(pattern), example)
+                 for key, (pattern, example) in RUN_FILE_RULES["version_names"].items()}
 # A Cleaning script's file name, `<raw source>-<n>.py`.
-CLEANING_SCRIPT_NAME = re.compile(r"(.+)-[1-9][0-9]*\.py")
+CLEANING_SCRIPT_NAME = re.compile(RUN_FILE_RULES["cleaning_script_name"])
+# A day, written as 2026-12-03.
+DATE_PATTERN = re.compile(RUN_FILE_RULES["date_pattern"])
 HISTORY_FOLDER = "history"
 
 
@@ -331,7 +335,7 @@ def _keep_in_history(path: Path) -> None:
     there, such as `run-3.json`, so it is never overwritten."""
     history = path.parent / HISTORY_FOLDER
     history.mkdir(exist_ok=True)
-    kept = re.compile(re.escape(path.stem) + r"-([0-9]+)\.json")
+    kept = re.compile(rf"{re.escape(path.stem)}-([0-9]+)\.json")
     last = 0
     for old in history.iterdir():
         matched = kept.fullmatch(old.name)
@@ -390,10 +394,12 @@ def _json_text(value: object, indent: str = "") -> str:
     if isinstance(value, dict) and value:
         items = [f"{inner}{json.dumps(key, ensure_ascii=False)}: {_json_text(item, inner)}"
                  for key, item in value.items()]
-        return "{\n" + ",\n".join(items) + "\n" + indent + "}"
+        joined = ",\n".join(items)
+        return f"{{\n{joined}\n{indent}}}"
     if isinstance(value, list) and value:
-        items = [inner + _json_text(item, inner) for item in value]
-        return "[\n" + ",\n".join(items) + "\n" + indent + "]"
+        items = [f"{inner}{_json_text(item, inner)}" for item in value]
+        joined = ",\n".join(items)
+        return f"[\n{joined}\n{indent}]"
     if isinstance(value, float):
         return _number_text(value)
     return json.dumps(value, ensure_ascii=False)
@@ -411,18 +417,18 @@ def _number_text(number: float) -> str:
     # The number is 0.<digits> times 10 to the power `point`.
     point = exponent + len(digits)
     if len(digits) <= point <= 21:
-        text = digits + "0" * (point - len(digits))
+        text = f"{digits}{'0' * (point - len(digits))}"
     elif 0 < point <= 21:
-        text = digits[:point] + "." + digits[point:]
+        text = f"{digits[:point]}.{digits[point:]}"
     elif -6 < point <= 0:
-        text = "0." + "0" * -point + digits
+        text = f"0.{'0' * -point}{digits}"
     else:
         mantissa = digits[0]
         if len(digits) > 1:
-            mantissa = digits[0] + "." + digits[1:]
+            mantissa = f"{digits[0]}.{digits[1:]}"
         text = f"{mantissa}e{point - 1:+d}"
     if sign:
-        return "-" + text
+        return f"-{text}"
     return text
 
 
@@ -430,19 +436,18 @@ def _number_text(number: float) -> str:
 
 def problems_in_run_file(run_file: object) -> list[str]:
     """Every reason `run_file` isn't a valid Run file, each a plain sentence that starts with
-    the section it is about and says what to write instead; none when it is valid.
+    the section it is about and says what to write instead; none when it is valid. Each
+    sentence is the shared rule data's, which the Dashboard's check says too.
 
     It checks the shape and the values a Run file may hold, not whether a run is ready: a new
     run's Run file, with no Target named yet, is valid.
     """
     if not isinstance(run_file, dict):
-        return [f"The Run file needs to be a JSON object of sections, {{...}}, not "
-                f"{_json_of(run_file)}."]
-    problems = [f"{section}: missing. Every Run file holds every section, even when empty; "
-                f"copy it back from the run's history/ folder." for section in SECTIONS
+        return [_sentence("not_a_run_file", value=_json_of(run_file))]
+    problems = [_sentence("section_missing", section=section) for section in SECTIONS
                 if section not in run_file]
     sections = _quoted_list(SECTIONS, "and")
-    problems += [f"{key}: not a Run file section. The sections are {sections}."
+    problems += [_sentence("not_a_section", key=key, sections=sections)
                  for key in run_file if key not in SECTIONS]
     section_problems = {
         "workflow": _workflow_problems, "objective": _objective_problems,
@@ -468,6 +473,11 @@ def check_run_file(run_file: object, source: str) -> None:
                f"what you did:\n{reasons}")
 
 
+def _sentence(name: str, /, **values: object) -> str:
+    """The check's sentence `name`, from the shared rule data, filled from `values`."""
+    return sentence_of("run_file", name, **values)
+
+
 def _workflow_problems(workflow: object) -> list[str]:
     """Why `workflow` isn't one of the four Workflows."""
     return _one_of_problems("workflow", workflow, WORKFLOWS)
@@ -480,13 +490,11 @@ def _objective_problems(objective: object) -> list[str]:
     if problems:
         return problems
     if not isinstance(objective["question"], str):
-        problems.append(f"objective.question: needs the question in one sentence, in quotes, "
-                        f"not {_json_of(objective['question'])}.")
+        problems.append(_sentence("question", value=_json_of(objective["question"])))
     problems += _items_problems("objective.targets", objective["targets"],
-                                '[{"target": "revenue", "predictors": ["site"], "notes": ""}]')
+                                EXAMPLES["objective.targets"])
     problems += _items_problems("objective.hypotheses", objective["hypotheses"],
-                                '[{"target": "revenue", "predictors": ["site"], '
-                                '"claim": "...", "notes": ""}]')
+                                EXAMPLES["objective.hypotheses"])
     if problems:
         return problems
     offered = {}
@@ -495,8 +503,7 @@ def _objective_problems(objective: object) -> list[str]:
         if isinstance(target, dict) and _is_text(target.get("target")):
             offered.setdefault(target["target"], target.get("predictors"))
     names = _values_under("target", objective["targets"])
-    problems += [f'objective.targets: "{name}" is listed more than once; list each Target '
-                 f"once, with every Predictor offered for it." for name in _repeated(names)]
+    problems += [_sentence("target_listed_twice", name=name) for name in _repeated(names)]
     for number, hypothesis in enumerate(objective["hypotheses"], start=1):
         problems += _hypothesis_problems(f"objective.hypotheses item {number}", hypothesis,
                                          offered)
@@ -509,19 +516,15 @@ def _target_problems(label: str, target: object) -> list[str]:
     if problems:
         return problems
     if not _is_text(target["target"]):
-        return [f"{label}: target needs the Target's column name, not "
-                f"{_json_of(target['target'])}."]
+        return [_sentence("target_column", label=label, value=_json_of(target["target"]))]
     if "units" in target and not _is_text(target["units"]):
-        return [f"{label}.units: needs the Target's units in words, such as \"dollars\" or "
-                f"\"minutes\", not {_json_of(target['units'])}; leave units out where it has "
-                "none."]
-    problems = _names_problems(f"{label}.predictors", target["predictors"], '["site", "staff"]')
+        return [_sentence("units", label=label, value=_json_of(target["units"]))]
+    problems = _names_problems(f"{label}.predictors", target["predictors"],
+                               EXAMPLES["objective.targets.predictors"])
     if not problems and not target["predictors"]:
-        problems.append(f'{label}.predictors: offers no Predictor for "{target["target"]}"; '
-                        f"name at least one column to explain it.")
+        problems.append(_sentence("no_predictor", label=label, target=target["target"]))
     if not problems and target["target"] in target["predictors"]:
-        problems.append(f'{label}.predictors: "{target["target"]}" is offered as a Predictor '
-                        f"of itself; take it out of its own list.")
+        problems.append(_sentence("predictor_of_itself", label=label, target=target["target"]))
     return problems
 
 
@@ -533,17 +536,15 @@ def _hypothesis_problems(label: str, hypothesis: object,
     if problems:
         return problems
     if not _is_text(hypothesis["claim"]):
-        problems.append(f"{label}: claim needs the hypothesis in one sentence, written before "
-                        f"the run sees its results.")
-    problems += _names_problems(f"{label}.predictors", hypothesis["predictors"], '["staff"]')
+        problems.append(_sentence("claim", label=label))
+    problems += _names_problems(f"{label}.predictors", hypothesis["predictors"],
+                                EXAMPLES["objective.hypotheses.predictors"])
     target = hypothesis["target"]
     if not isinstance(target, str) or target not in offered:
-        return [*problems, f"{label}: target {_json_of(target)} isn't one of the Objective's "
-                           f"Targets; a declared hypothesis is about one of them."]
+        return [*problems, _sentence("hypothesis_target", label=label, value=_json_of(target))]
     if problems or not isinstance(offered[target], list):
         return problems
-    return [f'{label}.predictors: "{name}" isn\'t offered as a Predictor for "{target}"; '
-            f"offer it in objective.targets, or take it out of the hypothesis."
+    return [_sentence("predictor_not_offered", label=label, name=name, target=target)
             for name in hypothesis["predictors"] if name not in offered[target]]
 
 
@@ -553,12 +554,11 @@ def _inputs_problems(inputs: object) -> list[str]:
     if problems:
         return problems
     for key in INPUT_KEYS:
-        problems += _names_problems(f"inputs.{key}", inputs[key], '["orders.zip"]')
+        problems += _names_problems(f"inputs.{key}", inputs[key], EXAMPLES["inputs"])
     if problems:
         return problems
     for key, (pattern, example) in VERSION_NAMES.items():
-        problems += [f'inputs.{key}: "{name}" doesn\'t name an exact version; name it as the '
-                     f'Study does, such as "{example}", never "latest".'
+        problems += [_sentence("not_an_exact_version", key=key, name=name, example=example)
                      for name in inputs[key] if not pattern.fullmatch(name)]
     return problems
 
@@ -570,25 +570,22 @@ def _columns_problems(columns: object) -> list[str]:
     if problems:
         return problems
     problems += _names_problems("columns.grouping_columns", columns["grouping_columns"],
-                                '["site"]')
+                                EXAMPLES["columns.grouping_columns"])
     problems += _names_problems("columns.period_columns", columns["period_columns"],
-                                '["order_date"]')
-    problems += _items_problems("columns.kinds", columns["kinds"],
-                                '[{"column": "site", "kind": "category"}]')
+                                EXAMPLES["columns.period_columns"])
+    problems += _items_problems("columns.kinds", columns["kinds"], EXAMPLES["columns.kinds"])
     if problems:
         return problems
     for number, kind in enumerate(columns["kinds"], start=1):
         label = f"columns.kinds item {number}"
         found = _object_problems(label, kind, KIND_KEYS)
         if not found and not _is_text(kind["column"]):
-            found.append(f"{label}: column needs a column name, not "
-                         f"{_json_of(kind['column'])}.")
+            found.append(_sentence("kind_column", label=label, value=_json_of(kind["column"])))
         if not found:
             found += _one_of_problems(f"{label}.kind", kind["kind"], KINDS)
         problems += found
     tagged = _values_under("column", columns["kinds"])
-    problems += [f'columns.kinds: "{name}" is tagged more than once; give each column one '
-                 f"kind." for name in _repeated(tagged)]
+    problems += [_sentence("tagged_twice", name=name) for name in _repeated(tagged)]
     return problems
 
 
@@ -601,20 +598,24 @@ def _split_problems(split: object) -> list[str]:
     problems += _one_of_problems("split.cycle", split["cycle"], CYCLES)
     problems += _one_of_problems("split.block", split["block"], BLOCKS)
     problems += _whole_number_problems("split.min_cycles_forward",
-                                       split["min_cycles_forward"], 3)
-    problems += _whole_number_problems("split.buffer_days", split["buffer_days"], 0,
-                                       null_allowed=True)
-    problems += _whole_number_problems("split.held_out_run", split["held_out_run"], 1)
+                                       split["min_cycles_forward"],
+                                       LEAST["split.min_cycles_forward"])
+    problems += _whole_number_problems("split.buffer_days", split["buffer_days"],
+                                       LEAST["split.buffer_days"], null_allowed=True)
+    problems += _whole_number_problems("split.held_out_run", split["held_out_run"],
+                                       LEAST["split.held_out_run"])
     problems += _whole_number_problems("split.min_stratum_blocks",
-                                       split["min_stratum_blocks"], 1)
-    problems += _whole_number_problems("split.seed", split["seed"], 0, null_allowed=True)
+                                       split["min_stratum_blocks"],
+                                       LEAST["split.min_stratum_blocks"])
+    problems += _whole_number_problems("split.seed", split["seed"], LEAST["split.seed"],
+                                       null_allowed=True)
     for key in ("date_column", "unit_key", "partition_column"):
         problems += _name_or_null_problems(f"split.{key}", split[key])
     if not isinstance(split["hold_out_units"], bool):
-        problems.append(f"split.hold_out_units: needs true or false, not "
-                        f"{_json_of(split['hold_out_units'])}.")
+        problems.append(_sentence("true_or_false", label="split.hold_out_units",
+                                  value=_json_of(split["hold_out_units"])))
     if split["strata"] is not None:
-        problems += _names_problems("split.strata", split["strata"], '["site"]')
+        problems += _names_problems("split.strata", split["strata"], EXAMPLES["split.strata"])
     problems += _shares_problems(split["shares"])
     problems += _split_object_problems(split)
     if problems:
@@ -628,9 +629,7 @@ def _shares_problems(shares: object) -> list[str]:
                         and all(_is_json_number(share) and share > 0 for share in shares))
     if is_three_numbers and abs(sum(shares) - 1) <= SHARES_TOLERANCE:
         return []
-    return [f"split.shares: needs three shares above 0 that add to 1, for the Training, "
-            f"Validation and Confirmation parts, such as [0.6, 0.2, 0.2], not "
-            f"{_json_of(shares)}."]
+    return [_sentence("shares", value=_json_of(shares))]
 
 
 def _split_object_problems(split: dict[str, object]) -> list[str]:
@@ -642,7 +641,7 @@ def _split_object_problems(split: dict[str, object]) -> list[str]:
         if not problems:
             for key in FLOORS_KEYS:
                 problems += _whole_number_problems(f"split.floors.{key}", split["floors"][key],
-                                                   1)
+                                                   LEAST["split.floors"])
     if split["rebalance"] is not None:
         problems += _rebalance_problems(split["rebalance"])
     if split["cluster_strata"] is not None:
@@ -657,14 +656,15 @@ def _rebalance_problems(rebalance: object) -> list[str]:
     problems = _object_problems("split.rebalance", rebalance, REBALANCE_KEYS)
     if problems:
         return problems
-    problems += _whole_number_problems("split.rebalance.max_draws", rebalance["max_draws"], 1)
+    problems += _whole_number_problems("split.rebalance.max_draws", rebalance["max_draws"],
+                                       LEAST["split.rebalance.max_draws"])
     if not isinstance(rebalance["floors_met"], bool):
-        problems.append(f"split.rebalance.floors_met: needs true or false, not "
-                        f"{_json_of(rebalance['floors_met'])}.")
+        problems.append(_sentence("true_or_false", label="split.rebalance.floors_met",
+                                  value=_json_of(rebalance["floors_met"])))
     for key in ("max_abs_smd", "max_share_gap"):
         if not (_is_json_number(rebalance[key]) and rebalance[key] > 0):
-            problems.append(f"split.rebalance.{key}: needs a number above 0, not "
-                            f"{_json_of(rebalance[key])}.")
+            problems.append(_sentence("number_above_zero", label=f"split.rebalance.{key}",
+                                      value=_json_of(rebalance[key])))
     return problems
 
 
@@ -674,12 +674,13 @@ def _cluster_strata_problems(cluster_strata: object) -> list[str]:
     problems = _object_problems("split.cluster_strata", cluster_strata, CLUSTER_STRATA_KEYS)
     if problems:
         return problems
-    problems += _whole_number_problems("split.cluster_strata.k", cluster_strata["k"], 2)
+    problems += _whole_number_problems("split.cluster_strata.k", cluster_strata["k"],
+                                       LEAST["split.cluster_strata.k"])
     problems += _names_problems("split.cluster_strata.predictors",
-                                cluster_strata["predictors"], '["staff", "orders"]')
+                                cluster_strata["predictors"],
+                                EXAMPLES["split.cluster_strata.predictors"])
     if not problems and not cluster_strata["predictors"]:
-        problems.append("split.cluster_strata.predictors: names no Predictor; name the "
-                        "columns the clusters are found from, or set cluster_strata to null.")
+        problems.append(_sentence("no_cluster_predictor"))
     return problems
 
 
@@ -691,17 +692,15 @@ def _partition_map_problems(partition_map: object) -> list[str]:
         return problems
     for part in PARTS:
         problems += _names_problems(f"split.partition_map.{part}", partition_map[part],
-                                    '["2025"]')
+                                    EXAMPLES["split.partition_map"])
         if not problems and not partition_map[part]:
-            problems.append(f"split.partition_map.{part}: sends no value to the {part} part; "
-                            f"each part needs at least one.")
+            problems.append(_sentence("part_without_values", part=part))
     if problems:
         return problems
     every_value = []
     for part in PARTS:
         every_value += partition_map[part]
-    return [f'split.partition_map: "{value}" is sent to more than one part; send each value '
-            f"to one." for value in _repeated(every_value)]
+    return [_sentence("value_in_two_parts", value=value) for value in _repeated(every_value)]
 
 
 def _split_method_problems(split: dict[str, object]) -> list[str]:
@@ -709,28 +708,19 @@ def _split_method_problems(split: dict[str, object]) -> list[str]:
     method = split["method"]
     problems = []
     if method in TIME_SPLIT_METHODS and split["date_column"] is None:
-        problems.append(f'split.date_column: method "{method}" cuts by time, so it needs the '
-                        f"date column to cut on.")
+        problems.append(_sentence("needs_date_column", method=method))
     has_unit_key_or_date = split["unit_key"] is not None or split["date_column"] is not None
     if method == "stratified_random" and has_unit_key_or_date:
-        problems.append('split.method: "stratified_random" draws single rows, at random within '
-                        "each stratum, so it is only for data with no unit_key and no "
-                        "date_column: otherwise one Unit's rows, or the rows of one block of "
-                        'time, would land in different parts. Use "auto".')
+        problems.append(_sentence("stratified_random"))
     has_partition = split["partition_column"] is not None and split["partition_map"] is not None
     if method == "column" and not has_partition:
-        problems.append('split.method: "column" needs partition_column, the column whose '
-                        "values decide the parts, and partition_map, which values go to "
-                        "which part.")
+        problems.append(_sentence("column_needs_partition"))
     has_any_partition = (split["partition_column"] is not None
                          or split["partition_map"] is not None)
     if method != "column" and has_any_partition:
-        problems.append(f'split.partition_column: is only used by method "column", not '
-                        f'"{method}"; set partition_column and partition_map to null, or '
-                        f'the method to "column".')
+        problems.append(_sentence("partition_only_for_column", method=method))
     if split["hold_out_units"] and split["unit_key"] is None:
-        problems.append("split.hold_out_units: needs the unit_key, the column that names "
-                        "each Unit, to keep Units out of the Training part.")
+        problems.append(_sentence("hold_out_needs_unit_key"))
     return problems
 
 
@@ -739,21 +729,18 @@ def _suite_problems(suite: object) -> list[str]:
     problems = _object_problems("suite", suite, SUITE_KEYS)
     if problems:
         return problems
-    return _names_problems("suite.add", suite["add"], '["naive_bayes"]')
+    return _names_problems("suite.add", suite["add"], EXAMPLES["suite.add"])
 
 
 def _combinations_problems(combinations: object) -> list[str]:
     """Why `combinations` aren't Predictors each made from columns by one operation."""
-    problems = _items_problems("combinations", combinations,
-                               '[{"name": "revenue_per_order", "operation": "ratio", '
-                               '"columns": ["revenue", "orders"], "notes": ""}]')
+    problems = _items_problems("combinations", combinations, EXAMPLES["combinations"])
     if problems:
         return problems
     for number, combination in enumerate(combinations, start=1):
         problems += _combination_problems(f"combinations item {number}", combination)
     names = _values_under("name", combinations)
-    problems += [f'combinations: "{name}" is the name of more than one combination; give '
-                 f"each its own." for name in _repeated(names)]
+    problems += [_sentence("combination_named_twice", name=name) for name in _repeated(names)]
     return problems
 
 
@@ -763,21 +750,20 @@ def _combination_problems(label: str, combination: object) -> list[str]:
     if problems:
         return problems
     if not _is_text(combination["name"]):
-        problems.append(f"{label}: name needs the new Predictor's name, such as "
-                        f'"revenue_per_order".')
+        problems.append(_sentence("combination_name", label=label))
     problems += _one_of_problems(f"{label}.operation", combination["operation"], OPERATIONS)
     problems += _names_problems(f"{label}.columns", combination["columns"],
-                                '["revenue", "orders"]')
+                                EXAMPLES["combinations.columns"])
     if problems:
         return problems
     operation = combination["operation"]
     count = len(combination["columns"])
     if operation in TWO_COLUMN_OPERATIONS and count != 2:
-        problems.append(f"{label}.columns: a {operation} takes exactly two columns, in order, "
-                        f"not {count}.")
+        problems.append(_sentence("two_columns_exactly", label=label, operation=operation,
+                                  count=count))
     if operation not in TWO_COLUMN_OPERATIONS and count < 2:
-        problems.append(f"{label}.columns: a {operation} takes two columns or more, not "
-                        f"{count}.")
+        problems.append(_sentence("two_columns_or_more", label=label, operation=operation,
+                                  count=count))
     return problems
 
 
@@ -788,14 +774,13 @@ def _effects_problems(effects: object) -> list[str]:
         return problems
     problems += _name_or_null_problems("effects.outcome_time_column",
                                        effects["outcome_time_column"])
-    problems += _whole_number_problems("effects.follow_up_days", effects["follow_up_days"], 1,
-                                       null_allowed=True)
+    problems += _whole_number_problems("effects.follow_up_days", effects["follow_up_days"],
+                                       LEAST["effects.follow_up_days"], null_allowed=True)
     problems += _whole_number_problems("effects.keyless_lag_days", effects["keyless_lag_days"],
-                                       0)
+                                       LEAST["effects.keyless_lag_days"])
     limit = effects["search_time_limit_minutes"]
     if not (_is_json_number(limit) and limit > 0):
-        problems.append(f"effects.search_time_limit_minutes: needs a number of minutes above "
-                        f"0, such as 10, not {_json_of(limit)}.")
+        problems.append(_sentence("search_time_limit", value=_json_of(limit)))
     return problems
 
 
@@ -810,33 +795,32 @@ def _periods_problems(periods: object) -> list[str]:
 def _cleaning_scripts_problems(cleaning_scripts: object) -> list[str]:
     """Why `cleaning_scripts` aren't the Cleaning scripts' file names, one per Raw data
     source."""
-    problems = _names_problems("cleaning_scripts", cleaning_scripts, '["orders-1.py"]')
+    problems = _names_problems("cleaning_scripts", cleaning_scripts,
+                               EXAMPLES["cleaning_scripts"])
     if problems:
         return problems
     sources = []
     for name in cleaning_scripts:
         matched = CLEANING_SCRIPT_NAME.fullmatch(name)
         if matched is None:
-            problems.append(f'cleaning_scripts: "{name}" isn\'t a Cleaning script\'s name; '
-                            f"name the file in cleaning/, and here, for its Raw data source "
-                            f'and the script\'s number, such as "orders-1.py".')
+            problems.append(_sentence("not_a_cleaning_script", name=name))
         else:
             sources.append(matched.group(1))
-    problems += [f'cleaning_scripts: more than one script for the Raw data source "{source}"; '
-                 f"a run uses one script per source." for source in _repeated(sources)]
+    problems += [_sentence("two_scripts_for_source", source=source)
+                 for source in _repeated(sources)]
     return problems
 
 
 def _proposals_problems(proposals: object) -> list[str]:
     """Why `proposals` aren't the Proposals the Toolbox wrote."""
-    problems = _items_problems("proposals", proposals, "[]")
+    problems = _items_problems("proposals", proposals, EXAMPLES["proposals"])
     if problems:
         return problems
     for number, proposal in enumerate(proposals, start=1):
         problems += _proposal_problems(f"proposals item {number}", proposal)
     ids = _values_under("id", proposals)
-    problems += [f'proposals: the id "{proposal_id}" is used more than once; each Proposal '
-                 f"has its own." for proposal_id in _repeated(ids)]
+    problems += [_sentence("proposal_id_twice", proposal_id=proposal_id)
+                 for proposal_id in _repeated(ids)]
     return problems
 
 
@@ -846,18 +830,16 @@ def _proposal_problems(label: str, proposal: object) -> list[str]:
     if problems:
         return problems
     if not _is_proposal_id(proposal["id"]):
-        problems.append(f"{label}.id: {_json_of(proposal['id'])} isn't a Proposal id, such as "
-                        f'"type:order_date".')
+        problems.append(_sentence("not_a_proposal_id", label=f"{label}.id",
+                                  value=_json_of(proposal["id"])))
     if not _is_text(proposal["step"]):
-        problems.append(f"{label}.step: needs the name of the step that made it.")
+        problems.append(_sentence("step", label=label))
     for key in ("columns", "artifact_ids", "refuse", "warn"):
         problems += _texts_problems(f"{label}.{key}", proposal[key])
     if not isinstance(proposal["evidence"], str):
-        problems.append(f"{label}.evidence: needs a sentence, in quotes.")
+        problems.append(_sentence("evidence", label=label))
     if not isinstance(proposal["change"], dict):
-        problems.append(f"{label}.change: needs an object saying what would change, such as "
-                        f'{{"type": "date"}}. Only the Toolbox writes proposals: copy them '
-                        f"back from the run's history/ folder.")
+        problems.append(_sentence("change", label=label))
     else:
         problems += _json_value_problems(f"{label}.change", proposal["change"])
     return problems
@@ -866,14 +848,12 @@ def _proposal_problems(label: str, proposal: object) -> list[str]:
 def _decisions_problems(decisions: object) -> list[str]:
     """Why `decisions` aren't the person's Decisions, keyed by Proposal id."""
     if not isinstance(decisions, dict):
-        return [f"decisions: needs an object keyed by Proposal id, such as "
-                f'{{"type:order_date": {{"answer": "accept", ...}}}}, not '
-                f"{_json_of(decisions)}."]
+        return [_sentence("decisions_object", value=_json_of(decisions))]
     problems = []
     for proposal_id, decision in decisions.items():
         if not _is_proposal_id(proposal_id):
-            problems.append(f"decisions: {_json_of(proposal_id)} isn't a Proposal id, such as "
-                            f'"type:order_date".')
+            problems.append(_sentence("not_a_proposal_id", label="decisions",
+                                      value=_json_of(proposal_id)))
         problems += _decision_problems(f'decisions."{proposal_id}"', decision)
     return problems
 
@@ -885,21 +865,18 @@ def _decision_problems(label: str, decision: object) -> list[str]:
         return problems
     problems += _one_of_problems(f"{label}.answer", decision["answer"], ANSWERS)
     if not isinstance(decision["reason"], str):
-        problems.append(f"{label}.reason: needs the reason in quotes, or \"\" for none.")
+        problems.append(_sentence("reason", label=label))
     if not _is_date(decision["date"]):
-        problems.append(f"{label}.date: needs the day it was made, such as \"2026-12-03\", "
-                        f"not {_json_of(decision['date'])}.")
+        problems.append(_sentence("date", label=label, value=_json_of(decision["date"])))
     for key in ("made_in_bulk", "stale"):
         if not isinstance(decision[key], bool):
-            problems.append(f"{label}.{key}: needs true or false, not "
-                            f"{_json_of(decision[key])}.")
+            problems.append(_sentence("true_or_false", label=f"{label}.{key}",
+                                      value=_json_of(decision[key])))
     is_change = decision["answer"] == "change"
     if is_change and decision["new_value"] is None:
-        problems.append(f'{label}.new_value: an answer of "change" needs the value to use '
-                        f"instead.")
+        problems.append(_sentence("change_needs_value", label=label))
     if not is_change and decision["new_value"] is not None:
-        problems.append(f'{label}.new_value: is only for an answer of "change"; set it to '
-                        f"null, or the answer to \"change\".")
+        problems.append(_sentence("value_only_for_change", label=label))
     problems += _json_value_problems(f"{label}.new_value", decision["new_value"])
     return problems
 
@@ -911,21 +888,21 @@ def _object_problems(label: str, value: object, keys: tuple[str, ...], *,
     """Why `value` isn't an object holding exactly `keys`, with text in its `notes`; a key in
     `optional` may be left out."""
     if not isinstance(value, dict):
-        return [f"{label}: needs an object holding {_quoted_list(keys, 'and')}, not "
-                f"{_json_of(value)}."]
+        return [_sentence("needs_object", label=label, keys=_quoted_list(keys, "and"),
+                          value=_json_of(value))]
     problems = []
     missing = [key for key in keys if key not in value and key not in optional]
     if missing:
-        problems.append(f"{label}: missing {_quoted_list(missing, 'and')}.")
+        problems.append(_sentence("missing", label=label, keys=_quoted_list(missing, "and")))
     unknown = [key for key in value if key not in keys]
     if unknown:
-        verb = "isn't"
+        name = "not_part_of_it"
         if len(unknown) > 1:
-            verb = "aren't"
-        problems.append(f"{label}: {_quoted_list(unknown, 'and')} {verb} part of it; it holds "
-                        f"only {_quoted_list(keys, 'and')}.")
+            name = "not_parts_of_it"
+        problems.append(_sentence(name, label=label, keys=_quoted_list(unknown, "and"),
+                                  allowed=_quoted_list(keys, "and")))
     if "notes" in keys and "notes" in value and not isinstance(value["notes"], str):
-        problems.append(f'{label}.notes: needs text in quotes, even empty: "".')
+        problems.append(_sentence("notes", label=label))
     return problems
 
 
@@ -933,7 +910,7 @@ def _items_problems(label: str, value: object, example: str) -> list[str]:
     """Why `value` isn't a list, even of one, such as `example`."""
     if isinstance(value, list):
         return []
-    return [f"{label}: needs a list, even of one, such as {example}, not {_json_of(value)}."]
+    return [_sentence("needs_list", label=label, example=example, value=_json_of(value))]
 
 
 def _names_problems(label: str, value: object, example: str) -> list[str]:
@@ -941,9 +918,9 @@ def _names_problems(label: str, value: object, example: str) -> list[str]:
     problems = _items_problems(label, value, example)
     if problems:
         return problems
-    problems = [f"{label}: {_json_of(item)} isn't a name; each item is a name in "
-                f"quotes." for item in value if not _is_text(item)]
-    problems += [f'{label}: "{name}" is listed more than once.' for name in _repeated(value)]
+    problems = [_sentence("not_a_name", label=label, value=_json_of(item))
+                for item in value if not _is_text(item)]
+    problems += [_sentence("listed_twice", label=label, name=name) for name in _repeated(value)]
     return problems
 
 
@@ -951,14 +928,15 @@ def _texts_problems(label: str, value: object) -> list[str]:
     """Why `value` isn't a list of text, which may be empty."""
     if isinstance(value, list) and all(isinstance(item, str) for item in value):
         return []
-    return [f"{label}: needs a list of text in quotes, even empty: [], not {_json_of(value)}."]
+    return [_sentence("needs_texts", label=label, value=_json_of(value))]
 
 
 def _one_of_problems(label: str, value: object, allowed: tuple[str, ...]) -> list[str]:
     """Why `value` isn't one of the `allowed` values."""
     if value in allowed and isinstance(value, str):
         return []
-    return [f"{label}: {_json_of(value)} isn't one of {_quoted_list(allowed, 'or')}."]
+    return [_sentence("not_one_of", label=label, value=_json_of(value),
+                      allowed=_quoted_list(allowed, "or"))]
 
 
 def _whole_number_problems(label: str, value: object, least: int, *,
@@ -968,17 +946,17 @@ def _whole_number_problems(label: str, value: object, least: int, *,
         return []
     if _is_whole_number(value) and value >= least:
         return []
-    needs = f"a whole number, {least} or more"
+    name = "whole_number"
     if null_allowed:
-        needs = f"{needs}, or null"
-    return [f"{label}: needs {needs}, not {_json_of(value)}."]
+        name = "whole_number_or_null"
+    return [_sentence(name, label=label, least=least, value=_json_of(value))]
 
 
 def _name_or_null_problems(label: str, value: object) -> list[str]:
     """Why `value` isn't a column name or null."""
     if value is None or _is_text(value):
         return []
-    return [f"{label}: needs a column name in quotes, or null, not {_json_of(value)}."]
+    return [_sentence("name_or_null", label=label, value=_json_of(value))]
 
 
 def _json_value_problems(label: str, value: object) -> list[str]:
@@ -986,7 +964,7 @@ def _json_value_problems(label: str, value: object) -> list[str]:
     finite number (a whole one no larger than JavaScript holds exactly), true or false, null,
     or lists and objects of them."""
     if isinstance(value, dict):
-        problems = [f"{label}: the key {_json_of(key)} isn't text." for key in value
+        problems = [_sentence("key_not_text", label=label, key=_json_of(key)) for key in value
                     if not isinstance(key, str)]
         for key, item in value.items():
             problems += _json_value_problems(f"{label}.{key}", item)
@@ -998,8 +976,7 @@ def _json_value_problems(label: str, value: object) -> list[str]:
         return problems
     if value is None or isinstance(value, str | bool) or _is_json_number(value):
         return []
-    return [f"{label}: {_json_of(value)} isn't a value a Run file can hold: text, a number, "
-            f"true, false, null, or a list or object of them."]
+    return [_sentence("json_value", label=label, value=_json_of(value))]
 
 
 def _is_text(value: object) -> bool:
@@ -1028,7 +1005,7 @@ def _is_proposal_id(value: object) -> bool:
 
 def _is_date(value: object) -> bool:
     """Whether `value` is a day written as 2026-12-03."""
-    if not (isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value)):
+    if not (isinstance(value, str) and DATE_PATTERN.fullmatch(value)):
         return False
     try:
         datetime.date.fromisoformat(value)

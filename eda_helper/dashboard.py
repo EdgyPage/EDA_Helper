@@ -37,17 +37,20 @@ What the page does, in plain JavaScript with nothing to install and nothing fetc
   after the latest one opened, never over one, its text as `graph.causal_graph_text` writes
   it.
 
-The key orders, the values each option may take, the check's patterns, which sections each
-Workflow reads, a Causal graph's keys and the Run plan's sections and captions are read here
-from the Toolbox's own modules and embedded in the page, so the page and the Python never hold
-two copies.
+The rule data both sides read, `rules.json` (the Run file's key orders, the values each option
+may take, its limits, examples and sentences; a Causal graph's keys and sentences; the Run
+plan's sections and sentences), is embedded in the page whole, with the check's patterns,
+which sections each Workflow reads and the Run plan's captions, read from the Toolbox's own
+modules, so the page and the Python never hold two copies. The logic of each rule is written
+twice, here and in Python, and the parity tests hold the two alike. The element builder,
+`make` and `svgElement`, comes from the page module.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from . import artifacts, clean_dataset, column_types, graph, page, run_file, run_plan
+from . import artifacts, clean_dataset, column_types, page, rules, run_file, run_plan
 from . import steps_effects, workflows
 from .paths import DASHBOARD, PACKET_FOLDER, TOOLBOX_FOLDER
 from .records import StepInputs
@@ -317,25 +320,6 @@ PANELS: list[dict[str, object]] = [
      "field": DECISIONS_FIELD},
 ]
 
-KEY_ORDERS = {
-    "sections": run_file.SECTIONS, "section_keys": run_file.SECTION_KEYS,
-    "input": run_file.INPUT_KEYS, "target": run_file.TARGET_KEYS,
-    "optional_target": run_file.OPTIONAL_TARGET_KEYS, "hypothesis": run_file.HYPOTHESIS_KEYS,
-    "kind": run_file.KIND_KEYS,
-    "combination": run_file.COMBINATION_KEYS, "floors": run_file.FLOORS_KEYS,
-    "rebalance": run_file.REBALANCE_KEYS, "cluster_strata": run_file.CLUSTER_STRATA_KEYS,
-    "parts": run_file.PARTS, "proposal": run_file.PROPOSAL_KEYS,
-    "decision": run_file.DECISION_KEYS,
-}
-
-ALLOWED_VALUES = {
-    "workflows": run_file.WORKFLOWS, "split_methods": run_file.SPLIT_METHODS,
-    "time_split_methods": run_file.TIME_SPLIT_METHODS, "cycles": run_file.CYCLES,
-    "blocks": run_file.BLOCKS, "kinds": run_file.KINDS, "operations": run_file.OPERATIONS,
-    "two_column_operations": run_file.TWO_COLUMN_OPERATIONS, "grains": run_file.GRAINS,
-    "answers": run_file.ANSWERS,
-}
-
 # The page's own CSS, after the page module's: colours only through the tokens.
 DASHBOARD_CSS = """\
 main{max-width:980px}
@@ -528,16 +512,47 @@ CHECK_SCRIPT = r"""
 // graph, checked as graph.py checks it. Text from a file is added to the page as text, never
 // as markup.
 
-// What dashboard.py embeds, read from the Toolbox's own Python: the Run file's key orders,
-// the values each option may take, the check's rules, the panels to draw, a Causal graph's
-// keys and the Run plan's sections and captions.
+// What dashboard.py embeds, read from the Toolbox's own Python: the rule data of rules.json
+// (the Run file's key orders, the values each option may take, its limits and sentences, a
+// Causal graph's keys and sentences, the Run plan's sections and sentences), a Proposal's and
+// a Decision's keys, the check's patterns, the panels to draw and the Run plan's captions.
 const DATA = JSON.parse(document.getElementById('dashboard-data').textContent);
-const ORDERS = DATA.orders;
-const ALLOWED_VALUES = DATA.allowed_values;
 const RULES = DATA.rules;
+const RUN_FILE = RULES.run_file;
+const ORDERS = {sections: RUN_FILE.sections, section_keys: RUN_FILE.section_keys,
+  ...RUN_FILE.keys, ...DATA.record_keys};
+const ALLOWED_VALUES = RUN_FILE.allowed_values;
+const LEAST = RUN_FILE.least;
+const EXAMPLES = RUN_FILE.examples;
+const GRAPH_RULES = RULES.graph;
+const PLAN_RULES = RULES.run_plan;
 const GRAPH = DATA.graph;
 const PLAN = DATA.run_plan;
 const CLEAN_DATASET = DATA.clean_dataset;
+
+// The sentence `name` of the rule data's `section`, its {placeholders} filled from `values`
+// and each {{ or }} written as one brace, as Python's str.format fills it: in one pass, so a
+// value is never read again as a placeholder.
+function sentenceOf(section, name, values = {}) {
+  const sentence = RULES[section].sentences[name];
+  if (sentence === undefined) {
+    throw new Error(`The rule data's ${section} section holds no sentence "${name}".`);
+  }
+  return sentence.replace(/\{\{|\}\}|\{(\w+)\}/g, (whole, key) => {
+    if (key === undefined) {
+      return whole[0];
+    }
+    if (!hasKey(values, key)) {
+      throw new Error(`The sentence "${name}" of ${section} needs the value ${key}.`);
+    }
+    return String(values[key]);
+  });
+}
+
+// The Run file check's sentence `name`, filled from `values`.
+function checkSentence(name, values = {}) {
+  return sentenceOf('run_file', name, values);
+}
 
 // --- The check: run_file.problems_in_run_file, rule for rule and sentence for sentence ------
 
@@ -556,7 +571,7 @@ function isText(value) {
 
 // Whether `value` is a whole number that Python reads back as the same whole number.
 function isWholeNumber(value) {
-  return Number.isInteger(value) && Math.abs(value) <= RULES.largest_whole_number;
+  return Number.isInteger(value) && Math.abs(value) <= RUN_FILE.largest_whole_number;
 }
 
 // Whether `value` is a number that Python reads back unchanged. A whole number is written in
@@ -567,7 +582,7 @@ function isNumber(value) {
     return false;
   }
   const size = Math.abs(value);
-  return !Number.isInteger(value) || size <= RULES.largest_whole_number || size >= 1e21;
+  return !Number.isInteger(value) || size <= RUN_FILE.largest_whole_number || size >= 1e21;
 }
 
 // Whether `value` is a Proposal id: text, never digits alone, which JavaScript would move to
@@ -578,7 +593,7 @@ function isProposalId(value) {
 
 // Whether `value` is a day written as 2026-12-03.
 function isDate(value) {
-  if (typeof value !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) {
+  if (typeof value !== 'string' || !matchesWhole(RUN_FILE.date_pattern, value)) {
     return false;
   }
   const [year, month, day] = value.split('-').map(Number);
@@ -641,24 +656,25 @@ function jsonOf(value) {
 
 function objectProblems(label, value, keys, optional = []) {
   if (!isObject(value)) {
-    return [`${label}: needs an object holding ${listed(keys, 'and')}, not ${jsonOf(value)}.`];
+    return [checkSentence('needs_object',
+      {label, keys: listed(keys, 'and'), value: jsonOf(value)})];
   }
   const problems = [];
   const missing = keys.filter(key => !hasKey(value, key) && !optional.includes(key));
   if (missing.length > 0) {
-    problems.push(`${label}: missing ${listed(missing, 'and')}.`);
+    problems.push(checkSentence('missing', {label, keys: listed(missing, 'and')}));
   }
   const unknown = Object.keys(value).filter(key => !keys.includes(key));
   if (unknown.length > 0) {
-    let verb = "isn't";
+    let name = 'not_part_of_it';
     if (unknown.length > 1) {
-      verb = "aren't";
+      name = 'not_parts_of_it';
     }
-    problems.push(`${label}: ${listed(unknown, 'and')} ${verb} part of it; it holds only `
-      + `${listed(keys, 'and')}.`);
+    problems.push(checkSentence(name,
+      {label, keys: listed(unknown, 'and'), allowed: listed(keys, 'and')}));
   }
   if (keys.includes('notes') && hasKey(value, 'notes') && typeof value.notes !== 'string') {
-    problems.push(`${label}.notes: needs text in quotes, even empty: "".`);
+    problems.push(checkSentence('notes', {label}));
   }
   return problems;
 }
@@ -667,7 +683,7 @@ function itemsProblems(label, value, example) {
   if (Array.isArray(value)) {
     return [];
   }
-  return [`${label}: needs a list, even of one, such as ${example}, not ${jsonOf(value)}.`];
+  return [checkSentence('needs_list', {label, example, value: jsonOf(value)})];
 }
 
 function namesProblems(label, value, example) {
@@ -676,8 +692,8 @@ function namesProblems(label, value, example) {
     return problems;
   }
   const notNames = value.filter(item => !isText(item)).map(
-    item => `${label}: ${jsonOf(item)} isn't a name; each item is a name in quotes.`);
-  const twice = repeated(value).map(name => `${label}: "${name}" is listed more than once.`);
+    item => checkSentence('not_a_name', {label, value: jsonOf(item)}));
+  const twice = repeated(value).map(name => checkSentence('listed_twice', {label, name}));
   return [...notNames, ...twice];
 }
 
@@ -685,14 +701,15 @@ function textsProblems(label, value) {
   if (Array.isArray(value) && value.every(item => typeof item === 'string')) {
     return [];
   }
-  return [`${label}: needs a list of text in quotes, even empty: [], not ${jsonOf(value)}.`];
+  return [checkSentence('needs_texts', {label, value: jsonOf(value)})];
 }
 
 function oneOfProblems(label, value, allowed) {
   if (typeof value === 'string' && allowed.includes(value)) {
     return [];
   }
-  return [`${label}: ${jsonOf(value)} isn't one of ${listed(allowed, 'or')}.`];
+  return [checkSentence('not_one_of',
+    {label, value: jsonOf(value), allowed: listed(allowed, 'or')})];
 }
 
 function wholeNumberProblems(label, value, least, nullAllowed = false) {
@@ -702,18 +719,18 @@ function wholeNumberProblems(label, value, least, nullAllowed = false) {
   if (isWholeNumber(value) && value >= least) {
     return [];
   }
-  let needs = `a whole number, ${least} or more`;
+  let name = 'whole_number';
   if (nullAllowed) {
-    needs = `${needs}, or null`;
+    name = 'whole_number_or_null';
   }
-  return [`${label}: needs ${needs}, not ${jsonOf(value)}.`];
+  return [checkSentence(name, {label, least, value: jsonOf(value)})];
 }
 
 function nameOrNullProblems(label, value) {
   if (value === null || isText(value)) {
     return [];
   }
-  return [`${label}: needs a column name in quotes, or null, not ${jsonOf(value)}.`];
+  return [checkSentence('name_or_null', {label, value: jsonOf(value)})];
 }
 
 function jsonValueProblems(label, value) {
@@ -728,22 +745,19 @@ function jsonValueProblems(label, value) {
   if (isPlain || isNumber(value)) {
     return [];
   }
-  return [`${label}: ${jsonOf(value)} isn't a value a Run file can hold: text, a number, `
-    + 'true, false, null, or a list or object of them.'];
+  return [checkSentence('json_value', {label, value: jsonOf(value)})];
 }
 
 // Every reason `runFile` isn't a valid Run file, as run_file.problems_in_run_file says each.
 function problemsInRunFile(runFile) {
   if (!isObject(runFile)) {
-    return ['The Run file needs to be a JSON object of sections, {...}, not '
-      + `${jsonOf(runFile)}.`];
+    return [checkSentence('not_a_run_file', {value: jsonOf(runFile)})];
   }
   const problems = ORDERS.sections.filter(section => !hasKey(runFile, section)).map(
-    section => `${section}: missing. Every Run file holds every section, even when empty; `
-      + "copy it back from the run's history/ folder.");
+    section => checkSentence('section_missing', {section}));
+  const sections = listed(ORDERS.sections, 'and');
   problems.push(...Object.keys(runFile).filter(key => !ORDERS.sections.includes(key)).map(
-    key => `${key}: not a Run file section. The sections are `
-      + `${listed(ORDERS.sections, 'and')}.`));
+    key => checkSentence('not_a_section', {key, sections})));
   const sectionProblems = {
     workflow: workflowProblems, objective: objectiveProblems, inputs: inputsProblems,
     columns: columnsProblems, split: splitProblems, suite: suiteProblems,
@@ -769,13 +783,12 @@ function objectiveProblems(objective) {
     return problems;
   }
   if (typeof objective.question !== 'string') {
-    problems.push('objective.question: needs the question in one sentence, in quotes, not '
-      + `${jsonOf(objective.question)}.`);
+    problems.push(checkSentence('question', {value: jsonOf(objective.question)}));
   }
   problems.push(...itemsProblems('objective.targets', objective.targets,
-    '[{"target": "revenue", "predictors": ["site"], "notes": ""}]'));
+    EXAMPLES['objective.targets']));
   problems.push(...itemsProblems('objective.hypotheses', objective.hypotheses,
-    '[{"target": "revenue", "predictors": ["site"], "claim": "...", "notes": ""}]'));
+    EXAMPLES['objective.hypotheses']));
   if (problems.length > 0) {
     return problems;
   }
@@ -787,8 +800,7 @@ function objectiveProblems(objective) {
     }
   });
   problems.push(...repeated(valuesUnder('target', objective.targets)).map(
-    name => `objective.targets: "${name}" is listed more than once; list each Target once, `
-      + 'with every Predictor offered for it.'));
+    name => checkSentence('target_listed_twice', {name})));
   objective.hypotheses.forEach((hypothesis, index) => {
     problems.push(...hypothesisProblems(`objective.hypotheses item ${index + 1}`, hypothesis,
       offered));
@@ -802,20 +814,18 @@ function targetProblems(label, target) {
     return problems;
   }
   if (!isText(target.target)) {
-    return [`${label}: target needs the Target's column name, not ${jsonOf(target.target)}.`];
+    return [checkSentence('target_column', {label, value: jsonOf(target.target)})];
   }
   if (hasKey(target, 'units') && !isText(target.units)) {
-    return [`${label}.units: needs the Target's units in words, such as "dollars" or `
-      + `"minutes", not ${jsonOf(target.units)}; leave units out where it has none.`];
+    return [checkSentence('units', {label, value: jsonOf(target.units)})];
   }
-  problems = namesProblems(`${label}.predictors`, target.predictors, '["site", "staff"]');
+  problems = namesProblems(`${label}.predictors`, target.predictors,
+    EXAMPLES['objective.targets.predictors']);
   if (problems.length === 0 && target.predictors.length === 0) {
-    problems.push(`${label}.predictors: offers no Predictor for "${target.target}"; name at `
-      + 'least one column to explain it.');
+    problems.push(checkSentence('no_predictor', {label, target: target.target}));
   }
   if (problems.length === 0 && target.predictors.includes(target.target)) {
-    problems.push(`${label}.predictors: "${target.target}" is offered as a Predictor of `
-      + 'itself; take it out of its own list.');
+    problems.push(checkSentence('predictor_of_itself', {label, target: target.target}));
   }
   return problems;
 }
@@ -826,21 +836,19 @@ function hypothesisProblems(label, hypothesis, offered) {
     return problems;
   }
   if (!isText(hypothesis.claim)) {
-    problems.push(`${label}: claim needs the hypothesis in one sentence, written before the `
-      + 'run sees its results.');
+    problems.push(checkSentence('claim', {label}));
   }
-  problems.push(...namesProblems(`${label}.predictors`, hypothesis.predictors, '["staff"]'));
+  problems.push(...namesProblems(`${label}.predictors`, hypothesis.predictors,
+    EXAMPLES['objective.hypotheses.predictors']));
   const target = hypothesis.target;
   if (typeof target !== 'string' || !offered.has(target)) {
-    return [...problems, `${label}: target ${jsonOf(target)} isn't one of the Objective's `
-      + 'Targets; a declared hypothesis is about one of them.'];
+    return [...problems, checkSentence('hypothesis_target', {label, value: jsonOf(target)})];
   }
   if (problems.length > 0 || !Array.isArray(offered.get(target))) {
     return problems;
   }
   return hypothesis.predictors.filter(name => !offered.get(target).includes(name)).map(
-    name => `${label}.predictors: "${name}" isn't offered as a Predictor for "${target}"; `
-      + 'offer it in objective.targets, or take it out of the hypothesis.');
+    name => checkSentence('predictor_not_offered', {label, name, target}));
 }
 
 function inputsProblems(inputs) {
@@ -849,15 +857,14 @@ function inputsProblems(inputs) {
     return problems;
   }
   for (const key of ORDERS.input) {
-    problems.push(...namesProblems(`inputs.${key}`, inputs[key], '["orders.zip"]'));
+    problems.push(...namesProblems(`inputs.${key}`, inputs[key], EXAMPLES.inputs));
   }
   if (problems.length > 0) {
     return problems;
   }
-  for (const [key, [pattern, example]] of Object.entries(RULES.version_names)) {
+  for (const [key, [pattern, example]] of Object.entries(RUN_FILE.version_names)) {
     problems.push(...inputs[key].filter(name => !matchesWhole(pattern, name)).map(
-      name => `inputs.${key}: "${name}" doesn't name an exact version; name it as the Study `
-        + `does, such as "${example}", never "latest".`));
+      name => checkSentence('not_an_exact_version', {key, name, example})));
   }
   return problems;
 }
@@ -868,11 +875,10 @@ function columnsProblems(columns) {
     return problems;
   }
   problems.push(...namesProblems('columns.grouping_columns', columns.grouping_columns,
-    '["site"]'));
+    EXAMPLES['columns.grouping_columns']));
   problems.push(...namesProblems('columns.period_columns', columns.period_columns,
-    '["order_date"]'));
-  problems.push(...itemsProblems('columns.kinds', columns.kinds,
-    '[{"column": "site", "kind": "category"}]'));
+    EXAMPLES['columns.period_columns']));
+  problems.push(...itemsProblems('columns.kinds', columns.kinds, EXAMPLES['columns.kinds']));
   if (problems.length > 0) {
     return problems;
   }
@@ -880,7 +886,7 @@ function columnsProblems(columns) {
     const label = `columns.kinds item ${index + 1}`;
     const found = objectProblems(label, kind, ORDERS.kind);
     if (found.length === 0 && !isText(kind.column)) {
-      found.push(`${label}: column needs a column name, not ${jsonOf(kind.column)}.`);
+      found.push(checkSentence('kind_column', {label, value: jsonOf(kind.column)}));
     }
     if (found.length === 0) {
       found.push(...oneOfProblems(`${label}.kind`, kind.kind, ALLOWED_VALUES.kinds));
@@ -888,7 +894,7 @@ function columnsProblems(columns) {
     problems.push(...found);
   });
   problems.push(...repeated(valuesUnder('column', columns.kinds)).map(
-    name => `columns.kinds: "${name}" is tagged more than once; give each column one kind.`));
+    name => checkSentence('tagged_twice', {name})));
   return problems;
 }
 
@@ -901,21 +907,23 @@ function splitProblems(split) {
   problems.push(...oneOfProblems('split.cycle', split.cycle, ALLOWED_VALUES.cycles));
   problems.push(...oneOfProblems('split.block', split.block, ALLOWED_VALUES.blocks));
   problems.push(...wholeNumberProblems('split.min_cycles_forward', split.min_cycles_forward,
-    3));
-  problems.push(...wholeNumberProblems('split.buffer_days', split.buffer_days, 0, true));
-  problems.push(...wholeNumberProblems('split.held_out_run', split.held_out_run, 1));
+    LEAST['split.min_cycles_forward']));
+  problems.push(...wholeNumberProblems('split.buffer_days', split.buffer_days,
+    LEAST['split.buffer_days'], true));
+  problems.push(...wholeNumberProblems('split.held_out_run', split.held_out_run,
+    LEAST['split.held_out_run']));
   problems.push(...wholeNumberProblems('split.min_stratum_blocks', split.min_stratum_blocks,
-    1));
-  problems.push(...wholeNumberProblems('split.seed', split.seed, 0, true));
+    LEAST['split.min_stratum_blocks']));
+  problems.push(...wholeNumberProblems('split.seed', split.seed, LEAST['split.seed'], true));
   for (const key of ['date_column', 'unit_key', 'partition_column']) {
     problems.push(...nameOrNullProblems(`split.${key}`, split[key]));
   }
   if (typeof split.hold_out_units !== 'boolean') {
-    problems.push('split.hold_out_units: needs true or false, not '
-      + `${jsonOf(split.hold_out_units)}.`);
+    problems.push(checkSentence('true_or_false',
+      {label: 'split.hold_out_units', value: jsonOf(split.hold_out_units)}));
   }
   if (split.strata !== null) {
-    problems.push(...namesProblems('split.strata', split.strata, '["site"]'));
+    problems.push(...namesProblems('split.strata', split.strata, EXAMPLES['split.strata']));
   }
   problems.push(...sharesProblems(split.shares));
   problems.push(...splitObjectProblems(split));
@@ -930,13 +938,11 @@ function sharesProblems(shares) {
     && shares.every(share => isNumber(share) && share > 0);
   if (isThreeNumbers) {
     const total = shares.reduce((sum, share) => sum + share, 0);
-    if (Math.abs(total - 1) <= RULES.shares_tolerance) {
+    if (Math.abs(total - 1) <= RUN_FILE.shares_tolerance) {
       return [];
     }
   }
-  return ['split.shares: needs three shares above 0 that add to 1, for the Training, '
-    + 'Validation and Confirmation parts, such as [0.6, 0.2, 0.2], not '
-    + `${jsonOf(shares)}.`];
+  return [checkSentence('shares', {value: jsonOf(shares)})];
 }
 
 function splitObjectProblems(split) {
@@ -945,7 +951,8 @@ function splitObjectProblems(split) {
     problems.push(...objectProblems('split.floors', split.floors, ORDERS.floors));
     if (problems.length === 0) {
       for (const key of ORDERS.floors) {
-        problems.push(...wholeNumberProblems(`split.floors.${key}`, split.floors[key], 1));
+        problems.push(...wholeNumberProblems(`split.floors.${key}`, split.floors[key],
+          LEAST['split.floors']));
       }
     }
   }
@@ -966,15 +973,16 @@ function rebalanceProblems(rebalance) {
   if (problems.length > 0) {
     return problems;
   }
-  problems.push(...wholeNumberProblems('split.rebalance.max_draws', rebalance.max_draws, 1));
+  problems.push(...wholeNumberProblems('split.rebalance.max_draws', rebalance.max_draws,
+    LEAST['split.rebalance.max_draws']));
   if (typeof rebalance.floors_met !== 'boolean') {
-    problems.push('split.rebalance.floors_met: needs true or false, not '
-      + `${jsonOf(rebalance.floors_met)}.`);
+    problems.push(checkSentence('true_or_false',
+      {label: 'split.rebalance.floors_met', value: jsonOf(rebalance.floors_met)}));
   }
   for (const key of ['max_abs_smd', 'max_share_gap']) {
     if (!(isNumber(rebalance[key]) && rebalance[key] > 0)) {
-      problems.push(`split.rebalance.${key}: needs a number above 0, not `
-        + `${jsonOf(rebalance[key])}.`);
+      problems.push(checkSentence('number_above_zero',
+        {label: `split.rebalance.${key}`, value: jsonOf(rebalance[key])}));
     }
   }
   return problems;
@@ -986,12 +994,12 @@ function clusterStrataProblems(clusterStrata) {
   if (problems.length > 0) {
     return problems;
   }
-  problems.push(...wholeNumberProblems('split.cluster_strata.k', clusterStrata.k, 2));
+  problems.push(...wholeNumberProblems('split.cluster_strata.k', clusterStrata.k,
+    LEAST['split.cluster_strata.k']));
   problems.push(...namesProblems('split.cluster_strata.predictors', clusterStrata.predictors,
-    '["staff", "orders"]'));
+    EXAMPLES['split.cluster_strata.predictors']));
   if (problems.length === 0 && clusterStrata.predictors.length === 0) {
-    problems.push('split.cluster_strata.predictors: names no Predictor; name the columns the '
-      + 'clusters are found from, or set cluster_strata to null.');
+    problems.push(checkSentence('no_cluster_predictor'));
   }
   return problems;
 }
@@ -1003,48 +1011,38 @@ function partitionMapProblems(partitionMap) {
   }
   for (const part of ORDERS.parts) {
     problems.push(...namesProblems(`split.partition_map.${part}`, partitionMap[part],
-      '["2025"]'));
+      EXAMPLES['split.partition_map']));
     if (problems.length === 0 && partitionMap[part].length === 0) {
-      problems.push(`split.partition_map.${part}: sends no value to the ${part} part; each `
-        + 'part needs at least one.');
+      problems.push(checkSentence('part_without_values', {part}));
     }
   }
   if (problems.length > 0) {
     return problems;
   }
   const everyValue = ORDERS.parts.flatMap(part => partitionMap[part]);
-  return repeated(everyValue).map(value => `split.partition_map: "${value}" is sent to more `
-    + 'than one part; send each value to one.');
+  return repeated(everyValue).map(value => checkSentence('value_in_two_parts', {value}));
 }
 
 function splitMethodProblems(split) {
   const method = split.method;
   const problems = [];
   if (ALLOWED_VALUES.time_split_methods.includes(method) && split.date_column === null) {
-    problems.push(`split.date_column: method "${method}" cuts by time, so it needs the date `
-      + 'column to cut on.');
+    problems.push(checkSentence('needs_date_column', {method}));
   }
   const hasUnitKeyOrDate = split.unit_key !== null || split.date_column !== null;
   if (method === 'stratified_random' && hasUnitKeyOrDate) {
-    problems.push('split.method: "stratified_random" draws single rows, at random within '
-      + 'each stratum, so it is only for data with no unit_key and no date_column: otherwise '
-      + "one Unit's rows, or the rows of one block of time, would land in different parts. "
-      + 'Use "auto".');
+    problems.push(checkSentence('stratified_random'));
   }
   const hasPartition = split.partition_column !== null && split.partition_map !== null;
   if (method === 'column' && !hasPartition) {
-    problems.push('split.method: "column" needs partition_column, the column whose values '
-      + 'decide the parts, and partition_map, which values go to which part.');
+    problems.push(checkSentence('column_needs_partition'));
   }
   const hasAnyPartition = split.partition_column !== null || split.partition_map !== null;
   if (method !== 'column' && hasAnyPartition) {
-    problems.push('split.partition_column: is only used by method "column", not '
-      + `"${method}"; set partition_column and partition_map to null, or the method to `
-      + '"column".');
+    problems.push(checkSentence('partition_only_for_column', {method}));
   }
   if (split.hold_out_units && split.unit_key === null) {
-    problems.push('split.hold_out_units: needs the unit_key, the column that names each '
-      + 'Unit, to keep Units out of the Training part.');
+    problems.push(checkSentence('hold_out_needs_unit_key'));
   }
   return problems;
 }
@@ -1054,13 +1052,11 @@ function suiteProblems(suite) {
   if (problems.length > 0) {
     return problems;
   }
-  return namesProblems('suite.add', suite.add, '["naive_bayes"]');
+  return namesProblems('suite.add', suite.add, EXAMPLES['suite.add']);
 }
 
 function combinationsProblems(combinations) {
-  const problems = itemsProblems('combinations', combinations,
-    '[{"name": "revenue_per_order", "operation": "ratio", "columns": ["revenue", "orders"], '
-    + '"notes": ""}]');
+  const problems = itemsProblems('combinations', combinations, EXAMPLES.combinations);
   if (problems.length > 0) {
     return problems;
   }
@@ -1068,8 +1064,7 @@ function combinationsProblems(combinations) {
     problems.push(...combinationProblems(`combinations item ${index + 1}`, combination));
   });
   problems.push(...repeated(valuesUnder('name', combinations)).map(
-    name => `combinations: "${name}" is the name of more than one combination; give each `
-      + 'its own.'));
+    name => checkSentence('combination_named_twice', {name})));
   return problems;
 }
 
@@ -1079,13 +1074,12 @@ function combinationProblems(label, combination) {
     return problems;
   }
   if (!isText(combination.name)) {
-    problems.push(`${label}: name needs the new Predictor's name, such as `
-      + '"revenue_per_order".');
+    problems.push(checkSentence('combination_name', {label}));
   }
   problems.push(...oneOfProblems(`${label}.operation`, combination.operation,
     ALLOWED_VALUES.operations));
   problems.push(...namesProblems(`${label}.columns`, combination.columns,
-    '["revenue", "orders"]'));
+    EXAMPLES['combinations.columns']));
   if (problems.length > 0) {
     return problems;
   }
@@ -1093,11 +1087,10 @@ function combinationProblems(label, combination) {
   const count = combination.columns.length;
   const takesTwo = ALLOWED_VALUES.two_column_operations.includes(operation);
   if (takesTwo && count !== 2) {
-    problems.push(`${label}.columns: a ${operation} takes exactly two columns, in order, not `
-      + `${count}.`);
+    problems.push(checkSentence('two_columns_exactly', {label, operation, count}));
   }
   if (!takesTwo && count < 2) {
-    problems.push(`${label}.columns: a ${operation} takes two columns or more, not ${count}.`);
+    problems.push(checkSentence('two_columns_or_more', {label, operation, count}));
   }
   return problems;
 }
@@ -1109,14 +1102,13 @@ function effectsProblems(effects) {
   }
   problems.push(...nameOrNullProblems('effects.outcome_time_column',
     effects.outcome_time_column));
-  problems.push(...wholeNumberProblems('effects.follow_up_days', effects.follow_up_days, 1,
-    true));
+  problems.push(...wholeNumberProblems('effects.follow_up_days', effects.follow_up_days,
+    LEAST['effects.follow_up_days'], true));
   problems.push(...wholeNumberProblems('effects.keyless_lag_days', effects.keyless_lag_days,
-    0));
+    LEAST['effects.keyless_lag_days']));
   const limit = effects.search_time_limit_minutes;
   if (!(isNumber(limit) && limit > 0)) {
-    problems.push('effects.search_time_limit_minutes: needs a number of minutes above 0, '
-      + `such as 10, not ${jsonOf(limit)}.`);
+    problems.push(checkSentence('search_time_limit', {value: jsonOf(limit)}));
   }
   return problems;
 }
@@ -1130,30 +1122,28 @@ function periodsProblems(periods) {
 }
 
 function cleaningScriptsProblems(cleaningScripts) {
-  const problems = namesProblems('cleaning_scripts', cleaningScripts, '["orders-1.py"]');
+  const problems = namesProblems('cleaning_scripts', cleaningScripts,
+    EXAMPLES.cleaning_scripts);
   if (problems.length > 0) {
     return problems;
   }
-  const scriptName = new RegExp('^(?:' + RULES.cleaning_script_name + ')$');
+  const scriptName = new RegExp(`^(?:${RUN_FILE.cleaning_script_name})$`);
   const sources = [];
   for (const name of cleaningScripts) {
     const matched = scriptName.exec(name);
     if (matched === null) {
-      problems.push(`cleaning_scripts: "${name}" isn't a Cleaning script's name; name the `
-        + 'file in cleaning/, and here, for its Raw data source and the script\'s number, '
-        + 'such as "orders-1.py".');
+      problems.push(checkSentence('not_a_cleaning_script', {name}));
     } else {
       sources.push(matched[1]);
     }
   }
   problems.push(...repeated(sources).map(
-    source => 'cleaning_scripts: more than one script for the Raw data source '
-      + `"${source}"; a run uses one script per source.`));
+    source => checkSentence('two_scripts_for_source', {source})));
   return problems;
 }
 
 function proposalsProblems(proposals) {
-  const problems = itemsProblems('proposals', proposals, '[]');
+  const problems = itemsProblems('proposals', proposals, EXAMPLES.proposals);
   if (problems.length > 0) {
     return problems;
   }
@@ -1161,7 +1151,7 @@ function proposalsProblems(proposals) {
     problems.push(...proposalProblems(`proposals item ${index + 1}`, proposal));
   });
   problems.push(...repeated(valuesUnder('id', proposals)).map(
-    id => `proposals: the id "${id}" is used more than once; each Proposal has its own.`));
+    id => checkSentence('proposal_id_twice', {proposal_id: id})));
   return problems;
 }
 
@@ -1171,22 +1161,20 @@ function proposalProblems(label, proposal) {
     return problems;
   }
   if (!isProposalId(proposal.id)) {
-    problems.push(`${label}.id: ${jsonOf(proposal.id)} isn't a Proposal id, such as `
-      + '"type:order_date".');
+    problems.push(checkSentence('not_a_proposal_id',
+      {label: `${label}.id`, value: jsonOf(proposal.id)}));
   }
   if (!isText(proposal.step)) {
-    problems.push(`${label}.step: needs the name of the step that made it.`);
+    problems.push(checkSentence('step', {label}));
   }
   for (const key of ['columns', 'artifact_ids', 'refuse', 'warn']) {
     problems.push(...textsProblems(`${label}.${key}`, proposal[key]));
   }
   if (typeof proposal.evidence !== 'string') {
-    problems.push(`${label}.evidence: needs a sentence, in quotes.`);
+    problems.push(checkSentence('evidence', {label}));
   }
   if (!isObject(proposal.change)) {
-    problems.push(`${label}.change: needs an object saying what would change, such as `
-      + '{"type": "date"}. Only the Toolbox writes proposals: copy them back from the run\'s '
-      + 'history/ folder.');
+    problems.push(checkSentence('change', {label}));
   } else {
     problems.push(...jsonValueProblems(`${label}.change`, proposal.change));
   }
@@ -1195,15 +1183,13 @@ function proposalProblems(label, proposal) {
 
 function decisionsProblems(decisions) {
   if (!isObject(decisions)) {
-    return ['decisions: needs an object keyed by Proposal id, such as '
-      + '{"type:order_date": {"answer": "accept", ...}}, not '
-      + `${jsonOf(decisions)}.`];
+    return [checkSentence('decisions_object', {value: jsonOf(decisions)})];
   }
   const problems = [];
   for (const [proposalId, decision] of Object.entries(decisions)) {
     if (!isProposalId(proposalId)) {
-      problems.push(`decisions: ${jsonOf(proposalId)} isn't a Proposal id, such as `
-        + '"type:order_date".');
+      problems.push(checkSentence('not_a_proposal_id',
+        {label: 'decisions', value: jsonOf(proposalId)}));
     }
     problems.push(...decisionProblems(`decisions."${proposalId}"`, decision));
   }
@@ -1217,24 +1203,23 @@ function decisionProblems(label, decision) {
   }
   problems.push(...oneOfProblems(`${label}.answer`, decision.answer, ALLOWED_VALUES.answers));
   if (typeof decision.reason !== 'string') {
-    problems.push(`${label}.reason: needs the reason in quotes, or "" for none.`);
+    problems.push(checkSentence('reason', {label}));
   }
   if (!isDate(decision.date)) {
-    problems.push(`${label}.date: needs the day it was made, such as "2026-12-03", not `
-      + `${jsonOf(decision.date)}.`);
+    problems.push(checkSentence('date', {label, value: jsonOf(decision.date)}));
   }
   for (const key of ['made_in_bulk', 'stale']) {
     if (typeof decision[key] !== 'boolean') {
-      problems.push(`${label}.${key}: needs true or false, not ${jsonOf(decision[key])}.`);
+      problems.push(checkSentence('true_or_false',
+        {label: `${label}.${key}`, value: jsonOf(decision[key])}));
     }
   }
   const isChange = decision.answer === 'change';
   if (isChange && decision.new_value === null) {
-    problems.push(`${label}.new_value: an answer of "change" needs the value to use instead.`);
+    problems.push(checkSentence('change_needs_value', {label}));
   }
   if (!isChange && decision.new_value !== null) {
-    problems.push(`${label}.new_value: is only for an answer of "change"; set it to null, or `
-      + 'the answer to "change".');
+    problems.push(checkSentence('value_only_for_change', {label}));
   }
   problems.push(...jsonValueProblems(`${label}.new_value`, decision.new_value));
   return problems;
@@ -1423,19 +1408,11 @@ const FIELD_ELEMENTS = {
   whole: textField, whole_or_null: textField, number: textField,
 };
 const NUMBER_TEXT = /^-?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$/;
-const ARTIFACT_ID = new RegExp('^(?:' + RULES.artifact_id + ')$');
-const RUN_FOLDER = new RegExp('^(?:' + RULES.run_folder + ')$');
+const ARTIFACT_ID = new RegExp(`^(?:${DATA.patterns.artifact_id})$`);
+const RUN_FOLDER = new RegExp(`^(?:${DATA.patterns.run_folder})$`);
 const ANSWER_WORDS = {'': 'No Decision yet (the run waits for one)', accept: 'Accept',
   change: 'Change it', reject: 'Reject'};
 let idCount = 0;
-
-// A new element: `tag`, with `properties` set on it (such as className or textContent), and
-// `children` added, each an element or text. Text is added as text, never as markup.
-function make(tag, properties, children) {
-  const element = Object.assign(document.createElement(tag), properties);
-  element.append(...children);
-  return element;
-}
 
 function nextId() {
   idCount += 1;
@@ -1946,7 +1923,7 @@ function drawPanels() {
   document.getElementById('save-panel').hidden = false;
   document.getElementById('save-message').textContent = '';
   const planPanel = document.getElementById('plan-panel');
-  planPanel.hidden = !PLAN.workflows.includes(current.edited.workflow);
+  planPanel.hidden = !PLAN_RULES.workflows.includes(current.edited.workflow);
   if (!planPanel.hidden) {
     snippet.predictors = new Set(current.edited.objective.targets.flatMap(
       target => target.predictors));
@@ -2108,13 +2085,17 @@ function loopIn(graph) {
   }
 }
 
+// The Causal graph rules' sentence `name`, filled from `values`.
+function graphSentence(name, values = {}) {
+  return sentenceOf('graph', name, values);
+}
+
 // Why graph.py would refuse `version` as a Causal graph's version name; '' where it wouldn't.
 function versionRefusal(version) {
-  if (matchesWhole(GRAPH.version_pattern, version)) {
+  if (matchesWhole(GRAPH_RULES.version_pattern, version)) {
     return '';
   }
-  return `"${version}" isn't a Causal graph's version name. A version is named `
-    + 'causal-graph-<n>, such as causal-graph-2, and saved as causal-graph-2.json.';
+  return graphSentence('version_name', {version});
 }
 
 // Why graph.check_causal_graph would refuse `graph` saved as `version`, in its words, naming
@@ -2125,14 +2106,12 @@ function graphRefusal(graph, version) {
     return badVersion;
   }
   if (graph.nodes.length === 0) {
-    return `${version} has no Node. A Causal graph needs at least one, the last holding the `
-      + 'Target.';
+    return graphSentence('no_node', {version});
   }
   const names = nodeNamesOf(graph);
   const twice = names.find(name => names.indexOf(name) !== names.lastIndexOf(name));
   if (twice !== undefined) {
-    return `${version} draws the Node "${twice}" twice. Each Node is drawn once; rename one, `
-      + 'or join them into one Node.';
+    return graphSentence('node_twice', {version, name: twice});
   }
   const edgeRefusal = edgesRefusal(graph.edges, names, version);
   if (edgeRefusal !== '') {
@@ -2140,8 +2119,7 @@ function graphRefusal(graph, version) {
   }
   const target = graph.nodes[graph.nodes.length - 1];
   if (!target.can_be_measured) {
-    return `"${target.name}", the last Node of ${version}, holds the Target, so it must be `
-      + 'measured: attach the Clean dataset that holds the Target to it.';
+    return graphSentence('last_node_unmeasured', {version, name: target.name});
   }
   for (const node of graph.nodes) {
     const refusal = nodeRefusal(node, version);
@@ -2158,18 +2136,14 @@ function edgesRefusal(edges, names, version) {
   for (const {cause, effect} of edges) {
     const times = edges.filter(edge => edge.cause === cause && edge.effect === effect).length;
     if (times > 1) {
-      return `${version} draws the edge from "${cause}" to "${effect}" twice. Each edge is `
-        + 'drawn once: remove one.';
+      return graphSentence('edge_twice', {version, cause, effect});
     }
     const notDrawn = [cause, effect].find(end => !names.includes(end));
     if (notDrawn !== undefined) {
-      return `${version} has an edge from "${cause}" to "${effect}", but no Node named `
-        + `"${notDrawn}". Draw the Node, or remove the edge.`;
+      return graphSentence('edge_to_no_node', {version, cause, effect, end: notDrawn});
     }
     if (cause === names[names.length - 1]) {
-      return `${version} has an edge from "${cause}", its last Node, to "${effect}". The last `
-        + 'Node holds the Target, and nothing drawn comes after it: remove the edge, or move '
-        + "the Target's Node to the end.";
+      return graphSentence('edge_from_last_node', {version, cause, effect});
     }
   }
   return '';
@@ -2179,21 +2153,19 @@ function edgesRefusal(edges, names, version) {
 // one that can, or an exposure or a column recorded before them that it doesn't hold.
 function nodeRefusal(node, version) {
   if (!node.can_be_measured && node.datasets.length > 0) {
-    return `In ${version}, "${node.name}" is marked as a Node that can't be measured, but has `
-      + 'datasets attached. Remove them, or mark it as measured.';
+    return graphSentence('unmeasured_with_datasets', {version, name: node.name});
   }
   const columns = columnsOf(node);
   if (node.can_be_measured && columns.length === 0) {
-    return `In ${version}, "${node.name}" has no columns attached. Attach the columns of a `
-      + "Clean dataset that measure it, or mark it as a Node that can't be measured.";
+    return graphSentence('no_columns', {version, name: node.name});
   }
-  const listed = [[node.exposures, 'a column whose influence on the Target to estimate'],
-    [node.recorded_before_exposure, 'recorded before those columns']];
+  const listed = [[node.exposures, graphSentence('as_exposure')],
+    [node.recorded_before_exposure, graphSentence('as_recorded_before')]];
   for (const [names, asWhat] of listed) {
     const notHeld = names.find(column => !columns.includes(column));
     if (notHeld !== undefined) {
-      return `In ${version}, "${node.name}" names "${notHeld}" as ${asWhat}, but it isn't one `
-        + "of the Node's columns. Attach the dataset that holds it, or remove the name.";
+      return graphSentence('column_not_held',
+        {version, name: node.name, column: notHeld, as_what: asWhat});
     }
   }
   return '';
@@ -2206,8 +2178,7 @@ function loopRefusal(graph, version) {
   if (loop.length === 0) {
     return '';
   }
-  return `${version} has a loop: ${loop.join(' → ')}. A Causal graph's edges follow time, so `
-    + "one Node can't lead back to itself, even through others. Remove one of these edges.";
+  return graphSentence('loop', {version, loop: loop.join(' → ')});
 }
 
 // Why graph.py would refuse `graph`, saved as `version`, with an edge from `cause` to
@@ -2228,8 +2199,8 @@ function newEdgeRefusal(graph, version, cause, effect) {
 class GraphFileRefused extends Error {}
 
 function refuseFile(source, what) {
-  throw new GraphFileRefused(`${source} can't be read as a Causal graph: ${what} `
-    + GRAPH.again);
+  const again = graphSentence('again');
+  throw new GraphFileRefused(graphSentence('file_refused', {source, what, again}));
 }
 
 // `value`, refused unless it is a JSON object holding exactly `keys`.
@@ -2237,7 +2208,7 @@ function checkedObject(value, keys, what, source) {
   const holdsExactly = isObject(value) && Object.keys(value).length === keys.length
     && keys.every(key => hasKey(value, key));
   if (!holdsExactly) {
-    refuseFile(source, `${what} must be an object holding exactly ${keys.join(', ')}.`);
+    refuseFile(source, graphSentence('must_be_object', {what, keys: keys.join(', ')}));
   }
   return value;
 }
@@ -2245,7 +2216,7 @@ function checkedObject(value, keys, what, source) {
 // `value`, refused unless it is a list.
 function checkedList(value, what, source) {
   if (!Array.isArray(value)) {
-    refuseFile(source, `${what} must be a list.`);
+    refuseFile(source, graphSentence('must_be_list', {what}));
   }
   return value;
 }
@@ -2253,7 +2224,7 @@ function checkedList(value, what, source) {
 // `value`, refused unless it is text.
 function checkedText(value, what, source) {
   if (typeof value !== 'string') {
-    refuseFile(source, `${what} must be text.`);
+    refuseFile(source, graphSentence('must_be_text', {what}));
   }
   return value;
 }
@@ -2261,45 +2232,51 @@ function checkedText(value, what, source) {
 // `value`, refused unless it is a list of texts.
 function checkedTexts(value, what, source) {
   for (const each of checkedList(value, what, source)) {
-    checkedText(each, `each of ${what}`, source);
+    checkedText(each, graphSentence('each_of', {what}), source);
   }
   return value;
 }
 
 // The graph a file's JSON `values` hold, read as graph.py reads them, in the same order;
-// throws GraphFileRefused for values of the wrong shape.
+// throws GraphFileRefused for values of the wrong shape. PARTS names each part as a refusal
+// says it.
 function graphFromValues(values, source) {
-  const graphValues = checkedObject(values, GRAPH.keys.graph, 'The file', source);
-  const nodes = checkedList(graphValues.nodes, 'nodes', source).map(
+  const parts = GRAPH_RULES.parts;
+  const keys = GRAPH_RULES.keys;
+  const graphValues = checkedObject(values, keys.graph, parts.file, source);
+  const nodes = checkedList(graphValues.nodes, parts.nodes, source).map(
     each => nodeFromValues(each, source));
-  const edges = checkedList(graphValues.edges, 'edges', source).map(each => {
-    const edge = checkedObject(each, GRAPH.keys.edge, 'Each edge', source);
-    return {cause: checkedText(edge.cause, "An edge's cause", source),
-      effect: checkedText(edge.effect, "An edge's effect", source)};
+  const edges = checkedList(graphValues.edges, parts.edges, source).map(each => {
+    const edge = checkedObject(each, keys.edge, parts.edge, source);
+    return {cause: checkedText(edge.cause, parts.cause, source),
+      effect: checkedText(edge.effect, parts.effect, source)};
   });
-  return {nodes: nodes, edges: edges, notes: checkedText(graphValues.notes, 'notes', source)};
+  const notes = checkedText(graphValues.notes, parts.notes, source);
+  return {nodes: nodes, edges: edges, notes: notes};
 }
 
 function nodeFromValues(values, source) {
-  const node = checkedObject(values, GRAPH.keys.node, 'Each Node', source);
+  const parts = GRAPH_RULES.parts;
+  const keys = GRAPH_RULES.keys;
+  const node = checkedObject(values, keys.node, parts.node, source);
   if (typeof node.can_be_measured !== 'boolean') {
-    refuseFile(source, "a Node's can_be_measured must be true or false.");
+    refuseFile(source, graphSentence('must_be_true_or_false'));
   }
-  const datasets = checkedList(node.datasets, "A Node's datasets", source).map(each => {
-    const dataset = checkedObject(each, GRAPH.keys.dataset, 'Each attached dataset', source);
+  const datasets = checkedList(node.datasets, parts.datasets, source).map(each => {
+    const dataset = checkedObject(each, keys.dataset, parts.dataset, source);
     if (dataset.unit_key !== null) {
-      checkedText(dataset.unit_key, "A dataset's unit_key", source);
+      checkedText(dataset.unit_key, parts.unit_key, source);
     }
-    return {dataset: checkedText(dataset.dataset, "A dataset's name", source),
-      columns: checkedTexts(dataset.columns, "A dataset's columns", source),
+    return {dataset: checkedText(dataset.dataset, parts.dataset_name, source),
+      columns: checkedTexts(dataset.columns, parts.dataset_columns, source),
       unit_key: dataset.unit_key};
   });
-  return {name: checkedText(node.name, "A Node's name", source),
+  return {name: checkedText(node.name, parts.node_name, source),
     can_be_measured: node.can_be_measured, datasets: datasets,
-    exposures: checkedTexts(node.exposures, "A Node's exposures", source),
+    exposures: checkedTexts(node.exposures, parts.exposures, source),
     recorded_before_exposure: checkedTexts(node.recorded_before_exposure,
-      "A Node's recorded_before_exposure", source),
-    notes: checkedText(node.notes, "A Node's notes", source)};
+      parts.recorded_before_exposure, source),
+    notes: checkedText(node.notes, parts.node_notes, source)};
 }
 
 // The Causal graph `version` a file's `text` holds, read as graph.read_causal_graph reads it:
@@ -2313,8 +2290,8 @@ function graphFromFile(text, version) {
   try {
     values = JSON.parse(text);
   } catch (error) {
-    return {graph: null, refusal: `${version}.json isn't valid JSON, so it can't be read. `
-      + 'Save the graph again from the Dashboard, as the next version.'};
+    return {graph: null,
+      refusal: graphSentence('not_json', {version, again: graphSentence('again')})};
   }
   try {
     const graph = graphFromValues(values, `${version}.json`);
@@ -2331,13 +2308,14 @@ function graphFromFile(text, version) {
 // order, JSON indented by two spaces, and a newline.
 function graphText(graph) {
   const nodes = graph.nodes.map(node => {
-    const ordered = keysInOrder(node, GRAPH.keys.node);
-    ordered.datasets = node.datasets.map(dataset => keysInOrder(dataset, GRAPH.keys.dataset));
+    const ordered = keysInOrder(node, GRAPH_RULES.keys.node);
+    ordered.datasets = node.datasets.map(
+      dataset => keysInOrder(dataset, GRAPH_RULES.keys.dataset));
     return ordered;
   });
   const values = {nodes: nodes, edges: graph.edges.map(edge => keysInOrder(edge,
-    GRAPH.keys.edge)), notes: graph.notes};
-  return JSON.stringify(keysInOrder(values, GRAPH.keys.graph), null, 2) + '\n';
+    GRAPH_RULES.keys.edge)), notes: graph.notes};
+  return JSON.stringify(keysInOrder(values, GRAPH_RULES.keys.graph), null, 2) + '\n';
 }
 
 // The version name of the graph saved as number `number`, such as causal-graph-2.
@@ -2606,7 +2584,7 @@ function planSectionsOf(roles, workflow) {
       }
     }
   }
-  return sections.filter(section => hasKey(PLAN.makes[workflow], sectionKindOf(section)));
+  return sections.filter(section => hasKey(PLAN_RULES.makes[workflow], sectionKindOf(section)));
 }
 
 // A section's name, as the Report's contents show it: "revenue", "revenue by site",
@@ -2651,32 +2629,24 @@ function isIdentifierName(column) {
 function shapeOnlyPlan(runFile, workflow) {
   const roles = planRolesOf(runFile);
   const sections = planSectionsOf(roles, workflow).map(
-    section => [sectionNameOf(section), PLAN.makes[workflow][sectionKindOf(section)]]);
+    section => [sectionNameOf(section), PLAN_RULES.makes[workflow][sectionKindOf(section)]]);
   const refuse = [];
   const warn = [];
   for (const column of roles.grouping) {
     if (roles.targets.includes(column)) {
-      refuse.push(`${column} can't be a Grouping column: it is a Target of this run, and a `
-        + "run never groups by what it explains. Remove it from the Run file's "
-        + 'grouping_columns, or from its Targets.');
+      refuse.push(sentenceOf('run_plan', 'target_grouping', {column}));
     } else if (roles.kinds.get(column) === 'number') {
-      warn.push(`${column} is a number column used as a Grouping column: each of its values `
-        + 'becomes a group of its own, and values next to each other, such as 7 and 8, count '
-        + 'as no closer than any other two. Group by it only if its numbers are codes for '
-        + 'categories; otherwise offer it as a Predictor.');
+      const values = sentenceOf('run_plan', 'each_value');
+      warn.push(sentenceOf('run_plan', 'number_grouping', {column, values}));
     } else if (isIdentifierName(column)) {
-      warn.push(`${column}'s name marks it as an identifier, which can't be a Grouping `
-        + 'column. If prepare types it as an identifier, the Run plan will refuse it; if its '
-        + 'values are categories, such as site codes, type it categorical in prepare.');
+      warn.push(sentenceOf('run_plan', 'identifier_name', {column}));
     }
   }
   for (const column of roles.periods) {
     const kind = roles.kinds.get(column);
     if (kind === 'category' || kind === 'number') {
-      refuse.push(`${column} can't be a Period column: it is tagged ${kind}, neither a date `
-        + 'nor a column of a Period set (a Derived set a periods run wrote, such as '
-        + "periods-weekly-2). Name a date column, or a Period set's column, in the Run file's "
-        + 'period_columns.');
+      const whatItIs = sentenceOf('run_plan', 'tagged', {kind});
+      refuse.push(sentenceOf('run_plan', 'period_refused', {column, what_it_is: whatItIs}));
     }
   }
   return {sections: sections, refuse: refuse, warn: warn};
@@ -2915,7 +2885,7 @@ function madePlanTableElement(proposal) {
   if (Array.isArray(named) && named.length === 0) {
     caption = PLAN.shape_caption;
   }
-  const numbers = PLAN.counts.map(count => PLAN.table_columns.indexOf(count));
+  const numbers = PLAN_RULES.counts.map(count => PLAN.table_columns.indexOf(count));
   return make('div', {}, [make('p', {}, [make('b', {}, ['The Run plan\'s table.']), ' ',
     caption]), planTable(PLAN.table_columns, madePlanTable.rows, numbers)]);
 }
@@ -2961,17 +2931,6 @@ const ARROW_LENGTH = 9;
 const LONGEST_LABEL = 22;
 // How far, in the drawing's units, the pointer moves before a press on a Node is a drag.
 const DRAG_DISTANCE = 4;
-
-// A new SVG element `tag`, in the drawing's own namespace, with `attributes` and `children`.
-function svgElement(tag, attributes, children) {
-  const namespace = document.getElementById('graph-drawing').namespaceURI;
-  const element = document.createElementNS(namespace, tag);
-  for (const [name, value] of Object.entries(attributes)) {
-    element.setAttribute(name, String(value));
-  }
-  element.append(...children);
-  return element;
-}
 
 // The left edge of the Node in place `index`, left to right.
 function nodeLeft(index) {
@@ -3698,18 +3657,16 @@ def sections_of_workflows() -> dict[str, list[str]]:
 
 
 def dashboard_data() -> dict[str, object]:
-    """What the page embeds for its script, each part read from the Toolbox's own modules."""
-    rules = {
-        "largest_whole_number": run_file.LARGEST_WHOLE_NUMBER,
-        "shares_tolerance": run_file.SHARES_TOLERANCE,
-        "version_names": {key: [pattern.pattern, example]
-                          for key, (pattern, example) in run_file.VERSION_NAMES.items()},
-        "cleaning_script_name": run_file.CLEANING_SCRIPT_NAME.pattern,
+    """What the page embeds for its script, each part read from the Toolbox's own modules:
+    the rule data of `rules.json` whole, the keys of a Proposal and of a Decision (from their
+    records), and the patterns of an Artifact's id and a run's folder."""
+    record_keys = {"proposal": run_file.PROPOSAL_KEYS, "decision": run_file.DECISION_KEYS}
+    patterns = {
         # JavaScript names a group (?<name>...), where Python writes (?P<name>...).
         "artifact_id": artifacts.ARTIFACT_ID.pattern.replace("(?P<", "(?<"),
         "run_folder": RUN_FOLDER_PATTERN.pattern,
     }
-    return {"orders": KEY_ORDERS, "allowed_values": ALLOWED_VALUES, "rules": rules,
+    return {"rules": rules.RULES, "record_keys": record_keys, "patterns": patterns,
             "panels": PANELS, "sections_of_workflows": sections_of_workflows(),
             "artifact_suffixes": ARTIFACT_SUFFIXES, "packet_folder": PACKET_FOLDER,
             "graph": graph_data(), "clean_dataset": clean_dataset_data(),
@@ -3717,15 +3674,10 @@ def dashboard_data() -> dict[str, object]:
 
 
 def graph_data() -> dict[str, object]:
-    """What the Causal graph's panel embeds from `graph.py`: the keys of a graph's file, of each
-    Node, attached dataset and edge, in order; a version name's pattern; and the fix every
-    refusal of a file of the wrong shape ends with. From `steps_effects.py`: the graph
-    search's step, whose Proposal the panel draws to save, and how a searched graph's notes
-    open, which a later effects run knows it by."""
-    keys = {"graph": graph.GRAPH_KEYS, "node": graph.NODE_KEYS,
-            "dataset": graph.DATASET_KEYS, "edge": graph.EDGE_KEYS}
-    return {"keys": keys, "version_pattern": graph.VERSION_PATTERN.pattern,
-            "again": graph.AGAIN, "search_step": steps_effects.graph_search.__name__,
+    """What the Causal graph's panel embeds from `steps_effects.py`, beyond the graph rules
+    `rules.json` holds: the graph search's step, whose Proposal the panel draws to save, and
+    how a searched graph's notes open, which a later effects run knows it by."""
+    return {"search_step": steps_effects.graph_search.__name__,
             "searched_notes": steps_effects.SEARCHED_GRAPH_NOTES}
 
 
@@ -3738,20 +3690,18 @@ def clean_dataset_data() -> dict[str, object]:
 
 
 def run_plan_data() -> dict[str, object]:
-    """What the Run plan panel embeds from `run_plan.py`: the Workflows that make a Run plan,
-    its Proposal's and its table's ids, what each kind of section makes, the table's columns
-    and counts, its captions (from the Run file alone, and counted, by Workflow), and how a
-    name marks an identifier; and how many of a snippet's rows it shows, and of its file's
-    bytes it reads."""
+    """What the Run plan panel embeds from `run_plan.py`, beyond the Run plan's shape
+    `rules.json` holds: its Proposal's and its table's ids, the table's columns, its captions
+    (from the Run file alone, and counted, by Workflow), and how a name marks an identifier;
+    and how many of a snippet's rows it shows, and of its file's bytes it reads."""
     shape = run_plan.run_plan_result(StepInputs(run_file=SHAPE_RUN_FILE), "explore")
     table = shape.artifacts[0]
     # The counted caption is the one text the plan's table carries that no plan from the Run
     # file alone shows, so it is read from run_plan.py's own function for it.
     counted_captions = {workflow: run_plan.counted_caption(workflow)
                         for workflow in run_plan.WORKFLOWS}
-    return {"workflows": run_plan.WORKFLOWS, "proposal_id": run_plan.PROPOSAL_ID,
-            "table_id": run_plan.PLAN_ARTIFACT_ID, "makes": run_plan.MAKES,
-            "table_columns": list(table.data.columns), "counts": run_plan.COUNTS,
+    return {"proposal_id": run_plan.PROPOSAL_ID, "table_id": run_plan.PLAN_ARTIFACT_ID,
+            "table_columns": list(table.data.columns),
             "shape_caption": table.caption, "counted_captions": counted_captions,
             "identifier_name_patterns": IDENTIFIER_NAME_PATTERNS,
             "snippet_rows": SNIPPET_ROWS, "snippet_bytes": SNIPPET_BYTES}

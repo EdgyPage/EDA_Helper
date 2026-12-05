@@ -206,6 +206,30 @@ def test_the_shell_puts_the_page_s_pieces_after_the_module_s_and_its_scripts_las
     assert written.rstrip().endswith("</script></body></html>")
 
 
+def test_a_page_with_a_script_holds_the_element_builder_before_its_own_pieces() -> None:
+    written = page.page("Report", "<p>body</p>", [], ["// one"])
+    assert written.count(page.ELEMENT_SCRIPT) == 1
+    assert written.index(page.ELEMENT_SCRIPT) < written.index("// one")
+    for builder in ("function make(tag, properties, children)",
+                    "function svgElement(tag, attributes, children)"):
+        assert builder in page.ELEMENT_SCRIPT
+
+
+def test_the_element_builder_writes_no_markup_and_no_address() -> None:
+    """Text is added as text, and an SVG element takes the namespace of the page's own <svg>,
+    so the builder writes no address the offline policy would refuse."""
+    for writes_markup in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+        assert writes_markup not in page.ELEMENT_SCRIPT
+    assert offline_policy.URL.search(page.ELEMENT_SCRIPT) is None
+
+
+def test_only_the_element_builder_creates_an_element() -> None:
+    """The one element builder: no other script piece the page module writes makes its own
+    element, and the chip's preview box is made by `make`."""
+    assert "createElement" not in page.CITATION_SCRIPT
+    assert "make('div'" in page.CITATION_SCRIPT
+
+
 def test_a_page_with_no_script_piece_has_no_script() -> None:
     assert "<script" not in page.page("Report", "<p>body</p>", [], [])
 

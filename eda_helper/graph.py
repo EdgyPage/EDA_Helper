@@ -54,23 +54,30 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NoReturn
 
 from .records import Proposal
 from .refusals import refuse
+from .rules import RULES, sentence_of
 from .wording import joined_as_list
 
+# The Causal graph's rule data, from the shared rule data (`rules.py`), which the Dashboard's
+# Causal graph panel reads too: its version name, its file's keys, what its file's refusals
+# call each part of the file, and the sentences of its check and its file's reader.
+GRAPH_RULES = RULES["graph"]
 # A Causal graph's version name, such as "causal-graph-2", whose file is causal-graph-2.json.
-VERSION_PATTERN = re.compile(r"causal-graph-[1-9][0-9]*")
+VERSION_PATTERN = re.compile(GRAPH_RULES["version_pattern"])
 # The keys of the graph's file, of each Node, each attached dataset and each edge, in order.
-GRAPH_KEYS = ("nodes", "edges", "notes")
-NODE_KEYS = ("name", "can_be_measured", "datasets", "exposures", "recorded_before_exposure",
-             "notes")
-DATASET_KEYS = ("dataset", "columns", "unit_key")
-EDGE_KEYS = ("cause", "effect")
+GRAPH_KEYS = tuple(GRAPH_RULES["keys"]["graph"])
+NODE_KEYS = tuple(GRAPH_RULES["keys"]["node"])
+DATASET_KEYS = tuple(GRAPH_RULES["keys"]["dataset"])
+EDGE_KEYS = tuple(GRAPH_RULES["keys"]["edge"])
+# What a refusal of a file of the wrong shape calls each part of it, such as "Each edge".
+FILE_PARTS = GRAPH_RULES["parts"]
 # The Node a Calendar Node proposal names, and what it measures.
 CALENDAR = "Calendar"
 # The fix every refusal of a file of the wrong shape ends with.
-AGAIN = "Save the graph again from the Dashboard, as the next version."
+AGAIN = sentence_of("graph", "again")
 CALENDAR_MEASURES = ("trend", "time of year", "weekday")
 
 
@@ -191,25 +198,25 @@ def check_causal_graph(graph: CausalGraph) -> None:
     can't be measured, a Node's columns out of step with it, or a loop."""
     _check_version(graph.version)
     if not graph.nodes:
-        refuse(f"{graph.version} has no Node. A Causal graph needs at least one, the last "
-               "holding the Target.")
+        refuse(_sentence("no_node", version=graph.version))
     names = node_names_of(graph)
     for name in names:
         if names.count(name) > 1:
-            refuse(f'{graph.version} draws the Node "{name}" twice. Each Node is drawn once; '
-                   "rename one, or join them into one Node.")
+            refuse(_sentence("node_twice", version=graph.version, name=name))
     _check_edges(graph, names)
     target = graph.nodes[-1]
     if not target.can_be_measured:
-        refuse(f'"{target.name}", the last Node of {graph.version}, holds the Target, so it '
-               "must be measured: attach the Clean dataset that holds the Target to it.")
+        refuse(_sentence("last_node_unmeasured", version=graph.version, name=target.name))
     for node in graph.nodes:
         _check_node(graph.version, node)
     loop = _loop_in(graph)
     if loop:
-        refuse(f"{graph.version} has a loop: {' → '.join(loop)}. A Causal graph's edges follow "
-               "time, so one Node can't lead back to itself, even through others. Remove one "
-               "of these edges.")
+        refuse(_sentence("loop", version=graph.version, loop=" → ".join(loop)))
+
+
+def _sentence(name: str, /, **values: object) -> str:
+    """The graph rules' sentence `name`, from the shared rule data, filled from `values`."""
+    return sentence_of("graph", name, **values)
 
 
 def _check_edges(graph: CausalGraph, names: list[str]) -> None:
@@ -217,43 +224,37 @@ def _check_edges(graph: CausalGraph, names: list[str]) -> None:
     Node."""
     for cause, effect in graph.edges:
         if graph.edges.count((cause, effect)) > 1:
-            refuse(f'{graph.version} draws the edge from "{cause}" to "{effect}" twice. Each '
-                   "edge is drawn once: remove one.")
+            refuse(_sentence("edge_twice", version=graph.version, cause=cause, effect=effect))
         for end in (cause, effect):
             if end not in names:
-                refuse(f'{graph.version} has an edge from "{cause}" to "{effect}", but no Node '
-                       f'named "{end}". Draw the Node, or remove the edge.')
+                refuse(_sentence("edge_to_no_node", version=graph.version, cause=cause,
+                                 effect=effect, end=end))
         if cause == names[-1]:
-            refuse(f'{graph.version} has an edge from "{cause}", its last Node, to "{effect}". '
-                   "The last Node holds the Target, and nothing drawn comes after it: remove "
-                   "the edge, or move the Target's Node to the end.")
+            refuse(_sentence("edge_from_last_node", version=graph.version, cause=cause,
+                             effect=effect))
 
 
 def _check_version(version: str) -> None:
     """Refuse a version name not of the form causal-graph-<n>."""
     if not VERSION_PATTERN.fullmatch(version):
-        refuse(f'"{version}" isn\'t a Causal graph\'s version name. A version is named '
-               "causal-graph-<n>, such as causal-graph-2, and saved as causal-graph-2.json.")
+        refuse(_sentence("version_name", version=version))
 
 
 def _check_node(version: str, node: Node) -> None:
     """Refuse a Node whose datasets don't fit whether it can be measured, or that lists an
     exposure or a column recorded before it that isn't one of its columns."""
     if not node.can_be_measured and node.datasets:
-        refuse(f'In {version}, "{node.name}" is marked as a Node that can\'t be measured, but '
-               "has datasets attached. Remove them, or mark it as measured.")
+        refuse(_sentence("unmeasured_with_datasets", version=version, name=node.name))
     columns = columns_of(node)
     if node.can_be_measured and not columns:
-        refuse(f'In {version}, "{node.name}" has no columns attached. Attach the columns of a '
-               "Clean dataset that measure it, or mark it as a Node that can't be measured.")
-    listed = [(node.exposures, "a column whose influence on the Target to estimate"),
-              (node.recorded_before_exposure, "recorded before those columns")]
+        refuse(_sentence("no_columns", version=version, name=node.name))
+    listed = [(node.exposures, _sentence("as_exposure")),
+              (node.recorded_before_exposure, _sentence("as_recorded_before"))]
     for names, as_what in listed:
         for column in names:
             if column not in columns:
-                refuse(f'In {version}, "{node.name}" names "{column}" as {as_what}, but it '
-                       "isn't one of the Node's columns. Attach the dataset that holds it, or "
-                       "remove the name.")
+                refuse(_sentence("column_not_held", version=version, name=node.name,
+                                 column=column, as_what=as_what))
 
 
 def _loop_in(graph: CausalGraph) -> list[str]:
@@ -304,8 +305,7 @@ def read_causal_graph(study_folder: Path, version: str) -> CausalGraph:
     try:
         values = json.loads(path.read_text(encoding="utf-8"))
     except ValueError:
-        refuse(f"{version}.json isn't valid JSON, so it can't be read. Save the graph again "
-               "from the Dashboard, as the next version.")
+        refuse(_sentence("not_json", version=version, again=AGAIN))
     drawn = _graph_from_values(values, version)
     check_causal_graph(drawn)
     return drawn
@@ -317,12 +317,10 @@ def write_causal_graph(graph: CausalGraph, study_folder: Path) -> None:
     a Causal graph is never changed once written."""
     check_causal_graph(graph)
     path = study_folder / f"{graph.version}.json"
-    try:
-        with path.open("x", encoding="utf-8") as file:
-            file.write(causal_graph_text(graph))
-    except FileExistsError:
+    if path.exists():
         refuse(f"The Study already holds {graph.version}.json, and a Causal graph is never "
                "changed once written. Save the change as the next version.")
+    path.write_text(causal_graph_text(graph), encoding="utf-8", newline="\n")
 
 
 def causal_graph_text(graph: CausalGraph) -> str:
@@ -338,69 +336,73 @@ def causal_graph_text(graph: CausalGraph) -> str:
                       "notes": node.notes})
     edges = [{"cause": cause, "effect": effect} for cause, effect in graph.edges]
     values = {"nodes": nodes, "edges": edges, "notes": graph.notes}
-    return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
+    return f"{json.dumps(values, indent=2, ensure_ascii=False)}\n"
 
 
 def _graph_from_values(values: object, version: str) -> CausalGraph:
     """The graph a file's JSON values hold; refuses values of the wrong shape."""
     source = f"{version}.json"
-    graph_values = _checked_object(values, GRAPH_KEYS, "The file", source)
+    graph_values = _checked_object(values, GRAPH_KEYS, FILE_PARTS["file"], source)
     nodes = [_node_from_values(each, source)
-             for each in _checked_list(graph_values["nodes"], "nodes", source)]
+             for each in _checked_list(graph_values["nodes"], FILE_PARTS["nodes"], source)]
     edges = []
-    for each in _checked_list(graph_values["edges"], "edges", source):
-        edge = _checked_object(each, EDGE_KEYS, "Each edge", source)
-        edges.append((_checked_text(edge["cause"], "An edge's cause", source),
-                      _checked_text(edge["effect"], "An edge's effect", source)))
-    notes = _checked_text(graph_values["notes"], "notes", source)
+    for each in _checked_list(graph_values["edges"], FILE_PARTS["edges"], source):
+        edge = _checked_object(each, EDGE_KEYS, FILE_PARTS["edge"], source)
+        edges.append((_checked_text(edge["cause"], FILE_PARTS["cause"], source),
+                      _checked_text(edge["effect"], FILE_PARTS["effect"], source)))
+    notes = _checked_text(graph_values["notes"], FILE_PARTS["notes"], source)
     return CausalGraph(version=version, nodes=nodes, edges=edges, notes=notes)
 
 
 def _node_from_values(values: object, source: str) -> Node:
     """The Node a file's JSON values hold; refuses values of the wrong shape."""
-    node = _checked_object(values, NODE_KEYS, "Each Node", source)
+    node = _checked_object(values, NODE_KEYS, FILE_PARTS["node"], source)
     if not isinstance(node["can_be_measured"], bool):
-        refuse(f"{source} can't be read as a Causal graph: a Node's can_be_measured must be "
-               f"true or false. {AGAIN}")
+        _refuse_file(source, _sentence("must_be_true_or_false"))
     datasets = []
-    for each in _checked_list(node["datasets"], "A Node's datasets", source):
-        dataset = _checked_object(each, DATASET_KEYS, "Each attached dataset", source)
+    for each in _checked_list(node["datasets"], FILE_PARTS["datasets"], source):
+        dataset = _checked_object(each, DATASET_KEYS, FILE_PARTS["dataset"], source)
         unit_key = dataset["unit_key"]
         if unit_key is not None:
-            unit_key = _checked_text(unit_key, "A dataset's unit_key", source)
+            unit_key = _checked_text(unit_key, FILE_PARTS["unit_key"], source)
         datasets.append(AttachedDataset(
-            dataset=_checked_text(dataset["dataset"], "A dataset's name", source),
-            columns=_checked_texts(dataset["columns"], "A dataset's columns", source),
+            dataset=_checked_text(dataset["dataset"], FILE_PARTS["dataset_name"], source),
+            columns=_checked_texts(dataset["columns"], FILE_PARTS["dataset_columns"], source),
             unit_key=unit_key))
-    return Node(name=_checked_text(node["name"], "A Node's name", source),
+    return Node(name=_checked_text(node["name"], FILE_PARTS["node_name"], source),
                 can_be_measured=node["can_be_measured"], datasets=datasets,
-                exposures=_checked_texts(node["exposures"], "A Node's exposures", source),
+                exposures=_checked_texts(node["exposures"], FILE_PARTS["exposures"], source),
                 recorded_before_exposure=_checked_texts(
-                    node["recorded_before_exposure"], "A Node's recorded_before_exposure",
+                    node["recorded_before_exposure"], FILE_PARTS["recorded_before_exposure"],
                     source),
-                notes=_checked_text(node["notes"], "A Node's notes", source))
+                notes=_checked_text(node["notes"], FILE_PARTS["node_notes"], source))
+
+
+def _refuse_file(source: str, what_is_wrong: str) -> NoReturn:
+    """Refuse the file `source` as a Causal graph's, saying `what_is_wrong` with it and how
+    to fix it."""
+    refuse(_sentence("file_refused", source=source, what=what_is_wrong, again=AGAIN))
 
 
 def _checked_object(value: object, keys: tuple[str, ...], what: str,
                     source: str) -> dict[str, object]:
     """`value`, refused unless it is a JSON object holding exactly `keys`."""
     if not isinstance(value, dict) or set(value) != set(keys):
-        refuse(f"{source} can't be read as a Causal graph: {what} must be an object holding "
-               f"exactly {', '.join(keys)}. {AGAIN}")
+        _refuse_file(source, _sentence("must_be_object", what=what, keys=", ".join(keys)))
     return value
 
 
 def _checked_list(value: object, what: str, source: str) -> list[object]:
     """`value`, refused unless it is a JSON list."""
     if not isinstance(value, list):
-        refuse(f"{source} can't be read as a Causal graph: {what} must be a list. {AGAIN}")
+        _refuse_file(source, _sentence("must_be_list", what=what))
     return value
 
 
 def _checked_text(value: object, what: str, source: str) -> str:
     """`value`, refused unless it is text."""
     if not isinstance(value, str):
-        refuse(f"{source} can't be read as a Causal graph: {what} must be text. {AGAIN}")
+        _refuse_file(source, _sentence("must_be_text", what=what))
     return value
 
 
@@ -408,7 +410,7 @@ def _checked_texts(value: object, what: str, source: str) -> list[str]:
     """`value`, refused unless it is a list of texts."""
     values = _checked_list(value, what, source)
     for each in values:
-        _checked_text(each, f"each of {what}", source)
+        _checked_text(each, _sentence("each_of", what=what), source)
     return values
 
 

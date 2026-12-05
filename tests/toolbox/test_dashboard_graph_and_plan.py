@@ -92,12 +92,14 @@ def test_the_edge_being_dragged_lets_the_pointer_through_to_the_node_under_it() 
 # --- One source: graph.py's and run_plan.py's rules, embedded ------------------------------
 
 def test_the_page_writes_a_graph_s_keys_in_graph_py_s_order() -> None:
-    data = page_data()["graph"]
+    data = page_data()["rules"]["graph"]
     assert data["keys"] == {"graph": list(graph.GRAPH_KEYS), "node": list(graph.NODE_KEYS),
                             "dataset": list(graph.DATASET_KEYS),
                             "edge": list(graph.EDGE_KEYS)}
     assert data["version_pattern"] == graph.VERSION_PATTERN.pattern
-    assert data["again"] == graph.AGAIN
+    assert data["sentences"]["again"] == graph.AGAIN
+    assert page_data()["graph"] == {"search_step": steps_effects.graph_search.__name__,
+                                    "searched_notes": steps_effects.SEARCHED_GRAPH_NOTES}
 
 
 def test_the_page_reads_a_clean_dataset_s_columns_as_the_toolbox_writes_them() -> None:
@@ -110,12 +112,13 @@ def test_the_page_plans_with_run_plan_py_s_sections_and_captions() -> None:
     data = page_data()["run_plan"]
     shape = run_plan.run_plan_result(
         StepInputs(run_file=dashboard.SHAPE_RUN_FILE), "explore").artifacts[0]
-    assert data["workflows"] == list(run_plan.WORKFLOWS)
+    shape_rules = page_data()["rules"]["run_plan"]
+    assert shape_rules["workflows"] == list(run_plan.WORKFLOWS)
+    assert shape_rules["makes"] == run_plan.MAKES
+    assert shape_rules["counts"] == list(run_plan.COUNTS)
     assert data["proposal_id"] == run_plan.PROPOSAL_ID
     assert data["table_id"] == run_plan.PLAN_ARTIFACT_ID
-    assert data["makes"] == run_plan.MAKES
     assert data["table_columns"] == list(shape.data.columns)
-    assert data["counts"] == list(run_plan.COUNTS)
     assert data["shape_caption"] == shape.caption
     assert set(data["counted_captions"]) == set(run_plan.WORKFLOWS)
     assert data["snippet_rows"] == 20
