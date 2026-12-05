@@ -428,6 +428,7 @@ def thirty_columns() -> tuple[graph_data.CrossProductTable, graph_data.CrossProd
 # How many times v1-27's measured times a GitHub shared runner may take.
 SHARED_RUNNER_ROOM = 3
 
+@pytest.mark.slow
 def test_the_search_recovers_the_true_skeleton_of_thirty_columns_within_v1_27_s_times(
         thirty_columns: tuple[graph_data.CrossProductTable, graph_data.CrossProductTable,
                               dict[str, list[str]], set[frozenset[str]], float]) -> None:

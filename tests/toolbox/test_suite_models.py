@@ -826,6 +826,7 @@ SCORING_SECONDS_BEFORE = {"numeric": 47.1, "boolean": 25.7}
 SHARED_RUNNER_ROOM = 3
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("target_type", ["numeric", "boolean"])
 def test_the_scores_at_250_000_rows_take_at_most_twice_their_time_before(
         target_type: str) -> None:
@@ -844,6 +845,7 @@ def test_the_scores_at_250_000_rows_take_at_most_twice_their_time_before(
     assert seconds < 2 * SCORING_SECONDS_BEFORE[target_type] * room
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("rows", [250_000, 1_000_000])
 def test_a_million_row_number_target_fits_with_memory_flat_as_rows_grow(rows: int) -> None:
     columns = million_row_columns(rows)

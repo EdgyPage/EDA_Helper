@@ -42,6 +42,15 @@ os.environ["GIT_CONFIG_PARAMETERS"] = "'core.fsmonitor=false'"
 # The most workers `-n auto` starts: the suite is small, and each worker costs a Python's start.
 MOST_WORKERS = 4
 
+# The test files too heavy to run on every ticket: the million-row runs and whole Studies end
+# to end. With the tests using SLOW_FIXTURES and those marked `slow` (timed scaling bounds, fits
+# at a million rows), plain `pytest` leaves them out, and `pytest --full` runs everything, as
+# CI and the check after each build stage do (CLAUDE.md, "Checks").
+SLOW_FILES = ("test_memory_budget.py", "test_end_to_end.py")
+# The fixtures that each walk a whole example Study through several Workflows: a test using
+# one is slow too (the README's tutorial walk, periods' three years of a recurring Period).
+SLOW_FIXTURES = ("walked", "three_years")
+
 # The workers that said they ran without the offline trap.
 workers_without_the_trap: list[str] = []
 
@@ -52,6 +61,40 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
     if cpus is None:
         return 1
     return min(cpus, MOST_WORKERS)
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """`--full` runs the slow tests too."""
+    parser.addoption("--full", action="store_true",
+                     help="run the slow tests too (SLOW_FILES and tests marked slow)")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Register the `slow` mark."""
+    config.addinivalue_line("markers", "slow: left out of a plain run; `pytest --full` runs it")
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Without `--full`, leave out every slow test, reporting them as deselected."""
+    if config.getoption("--full"):
+        return
+    kept = []
+    slow = []
+    for item in items:
+        if is_slow(item):
+            slow.append(item)
+        else:
+            kept.append(item)
+    if slow:
+        config.hook.pytest_deselected(items=slow)
+        items[:] = kept
+
+
+def is_slow(item: pytest.Item) -> bool:
+    """Whether `item` is in SLOW_FILES, uses a SLOW_FIXTURES fixture, or is marked slow."""
+    if item.path.name in SLOW_FILES or item.get_closest_marker("slow") is not None:
+        return True
+    return any(name in SLOW_FIXTURES for name in getattr(item, "fixturenames", ()))
 
 
 @pytest.hookimpl(optionalhook=True)

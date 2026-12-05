@@ -150,7 +150,7 @@ def test_ci_runs_each_python_the_work_computer_may_run_at_the_floor_and_the_newe
 def test_ci_installs_dev_then_the_matrix_s_libraries_over_it_then_runs_the_tests() -> None:
     assert workflow_steps() == [f"python -m pip install -r {DEV}",
                                 "python -m pip install -r ${{ matrix.libraries }}",
-                                "python -m pytest"]
+                                "python -m pytest --full"]
 
 
 def test_no_ci_job_may_fail_unseen() -> None:

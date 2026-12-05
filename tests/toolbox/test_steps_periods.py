@@ -281,6 +281,7 @@ def test_planted_periods_are_found_kept_and_proposed_as_a_period_column(
     assert "kept" in north["evidence"] and "Accepting writes" in north["evidence"]
 
 
+@pytest.mark.slow
 def test_three_years_of_a_recurring_period_are_tested_on_the_held_out_year(
         tmp_path: Path) -> None:
     # ISO years 2024 to 2026: 157 weeks, each year low in weeks 1 to 12, high in 13 to 30.

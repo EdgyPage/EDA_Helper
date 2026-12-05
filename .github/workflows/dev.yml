@@ -3,6 +3,7 @@
 # Toolbox may import (requirements.txt, which dev tests on too) and at the newest release of
 # each (requirements-newest.txt, installed over the floor). CLAUDE.md: "CI runs both".
 # tests/repo/test_requirements.py holds this file to those lists.
+# It runs every test, the slow ones too (`--full`; tests/conftest.py).
 # `main` has no CI: export only a commit whose four jobs passed here.
 # Each action is pinned to the commit its tag named on 2026-12-03 (ticket 04), so a moved tag
 # runs nothing new, and the jobs may only read the repo.
@@ -33,4 +34,4 @@ jobs:
           python-version: "${{ matrix.python }}"
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip install -r ${{ matrix.libraries }}
-      - run: python -m pytest
+      - run: python -m pytest --full

@@ -75,8 +75,10 @@ ticket and changed only by 23 and 47.
 - `.github/workflows/dev.yml`: 23 only.
 
 **Done, for every ticket.** Tests first with the `tdd` skill, on synthetic data the test makes;
-then the Definition of done in `CLAUDE.md`: `.venv/Scripts/python -m pytest` passes (CI's jobs
-before any export), the `code-review` skill run with the ticket as its spec and its findings
+then the Definition of done in `CLAUDE.md`: `.venv/Scripts/python -m pytest` passes, which
+leaves out the slow tests (the user, 2026-12-05: the fast run per ticket, `--full` once per stage
+after its merge and on CI), with `--full` too where the ticket changes memory, run time, Report
+size or a whole Workflow's run (CI's jobs before any export), the `code-review` skill run with the ticket as its spec and its findings
 fixed or answered in the ticket, no open item in `.scratch/drift.md`, and the beginner
 reader's report linked from the ticket wherever something a user sees changed. Nothing that
 ships names a planning record: no D or build ticket, question id, gap, map or "work
