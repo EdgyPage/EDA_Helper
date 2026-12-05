@@ -1,0 +1,441 @@
+"""End to end (build ticket 54): the four Workflows run in order on one example Study
+(`eh.example_study`), as a person runs them, each through its real steps and its real Report.
+
+- **prepare**, twice: the orders (`orders.zip`), its Run file written through a Dashboard edit
+  (`run.edit.json`, applied with `apply_edit`), then `go`, `accept_all` and a Decision on the
+  day-or-month date, to its Clean dataset `clean-orders-1`; and the staffing files, to
+  `clean-staffing-1`.
+- **explore** on `clean-orders-1`: two Targets, a number and a yes/no, a declared hypothesis,
+  and site as the Grouping column.
+- **periods** on `clean-orders-1`, along `order_date`, site the Grouping column.
+- **effects** on both Clean datasets, under a Causal graph from staffing to orders, both
+  Targets.
+
+Each Report passes every check of `report_checks.py` (every Citation and every other packet
+link opening its file among them), stays under gap G9's 5 MB, and lists each step's run time
+and memory peak. A second effects run, stopped inside a step and run again, writes the same
+Report; a third takes a Dashboard edit that changes what its next `go` does.
+
+The example Study's Periods are never kept by the timeline's test (its blocks of neighbouring
+weeks are long), so periods proposes no Period column and writes no Derived set on it.
+
+Each run is made once for the file, and the whole file runs on one pytest-xdist worker
+(`--dist loadscope`, in `pyproject.toml`), so no run is built twice at once. The suite's
+bootstraps draw `RESAMPLES` resamples here rather than 2,000, as every example run of the suite
+does; the steps are the real ones. The memory budget at a million rows is
+`test_memory_budget.py`'s.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import csv
+import dataclasses
+import functools
+import io
+import json
+import re
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+import eda_helper as eh
+import report_checks
+from eda_helper import associations, intervals, run_file, workflows
+from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
+from eda_helper.records import StepInputs, StepResult
+from eda_helper.run import Run
+from eda_helper.study import Study
+
+RESAMPLES = 20
+# G9: each Report of the example Study stays under this many bytes.
+MOST_BYTES = 5 * 1024 * 1024
+# The most memory, in MiB, any step's piece may peak at on the example's 50,000 orders: far
+# under the work computer's 1 GB, which the million rows of test_memory_budget.py measure.
+MOST_MIB_ON_THE_EXAMPLE = 500
+# More stops than any run here makes: a run still waiting after these never ends.
+MOST_STOPS = 8
+BILLING_FORMAT = {"type": "date", "format": "%d/%m/%Y"}
+BILLING_REASON = "Billing is on the first of each month."
+WARNED_REASON = "Checked; the numbers are as expected."
+ORDER_PREDICTORS = ["site", "channel", "priority", "items", "distance_km", "travel_minutes",
+                    "fuel_cost"]
+EFFECTS_TARGETS = ["late", "order_value"]
+GRAPH = "causal-graph-1"
+STAFFING_ROWS_A_DAY = "staffing has more than one row on"
+STEP_TIMES_FILE = "packet/table/step-run-times.csv"
+
+
+@dataclasses.dataclass
+class Ran:
+    """A run done to its end: the run, its Workflow, what each call printed, its Report, and
+    the runner's record of each step's time and memory."""
+
+    run: Run
+    workflow: str
+    printed: list[str]
+
+    @property
+    def folder(self) -> Path:
+        return self.run._folder
+
+    @property
+    def report_file(self) -> Path:
+        return self.folder / "report.html"
+
+    @property
+    def text(self) -> str:
+        return self.report_file.read_text(encoding="utf-8")
+
+    @property
+    def step_times(self) -> list[dict[str, object]]:
+        record = json.loads((self.folder / "run-record.json").read_text(encoding="utf-8"))
+        return record["step_times"]
+
+
+# --- How a person runs a Workflow ------------------------------------------------------------
+
+
+def printed_by(call: Callable[[], object]) -> str:
+    """What `call` prints."""
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        call()
+    return printed.getvalue()
+
+
+def new_run(study: Study, workflow: str, name: str) -> Run:
+    """A new run of `workflow` in `study`, started quietly."""
+    started = []
+    printed_by(lambda: started.append(study.new_run(workflow, name)))
+    return started[0]
+
+
+def edit_run_file(run: Run, change: Callable[[dict[str, object]], None]) -> None:
+    """Change the run's Run file by hand, as a text editor would."""
+    path = run._folder / "run.json"
+    content = run_file.read_run_file(path)
+    change(content)
+    run_file.write_run_file(content, path)
+
+
+def apply_dashboard_edit(run: Run, change: Callable[[dict[str, object]], None]) -> str:
+    """Change the run's Run file as the Dashboard does: the edit saved as `run.edit.json` with
+    the hash of the Run file it read, then applied with `apply_edit`; return what it printed."""
+    path = run._folder / "run.json"
+    current = run_file.read_run_file(path)
+    proposed = json.loads(json.dumps(current))
+    change(proposed)
+    edit = run._folder / "run.edit.json"
+    edit.write_text(json.dumps({"base_hash": run_file.hash_of(current), "run_file": proposed}),
+                    encoding="utf-8")
+    return printed_by(lambda: run.apply_edit(edit))
+
+
+def answer_what_waits(run: Run) -> None:
+    """Accept every Proposal that needs no reason, change the day-or-month date to day first,
+    and accept each warned Proposal with a reason, as the README walks them."""
+    printed_by(run.accept_all)
+    content = run_file.read_run_file(run._folder / "run.json")
+    for proposal in content["proposals"]:
+        if proposal["id"] in content["decisions"]:
+            continue
+        if proposal["id"] == "type:billing_date":
+            printed_by(lambda: run.decide("type:billing_date", BILLING_FORMAT,
+                                          reason=BILLING_REASON))
+        elif proposal["warn"]:
+            printed_by(lambda proposal=proposal: run.decide(proposal["id"], "accept",
+                                                            reason=WARNED_REASON))
+
+
+def go_to_the_end(run: Run, workflow: str) -> Ran:
+    """Call `go`, and after each stop answer what waits, until the run is done."""
+    printed = []
+    for _ in range(MOST_STOPS):
+        printed.append(printed_by(run.go))
+        if "The run is done" in printed[-1]:
+            return Ran(run=run, workflow=workflow, printed=printed)
+        answer_what_waits(run)
+    raise AssertionError("The run never finished:\n" + "\n".join(printed))
+
+
+@contextlib.contextmanager
+def fewer_resamples() -> Iterator[None]:
+    """The suite's bootstraps at RESAMPLES resamples, for as long as the block runs."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(intervals, "RESAMPLES", RESAMPLES)
+        patch.setattr(associations, "RESAMPLES", RESAMPLES)
+        yield
+
+
+# --- Each run, made once ----------------------------------------------------------------------
+
+
+def name_the_orders(content: dict[str, object]) -> None:
+    content["inputs"]["raw_data_sources"] = ["orders.zip"]
+    content["split"]["date_column"] = "order_date"
+
+
+def name_the_staffing(content: dict[str, object]) -> None:
+    content["inputs"]["raw_data_sources"] = ["staffing-1.csv", "staffing-2.csv"]
+    content["split"]["date_column"] = "date"
+
+
+def explore_the_orders(content: dict[str, object]) -> None:
+    content["objective"]["question"] = "What goes with an order's value, and with its lateness?"
+    content["objective"]["targets"] = [
+        {"target": "order_value", "predictors": ORDER_PREDICTORS, "notes": ""},
+        {"target": "late", "predictors": ["site", "channel", "priority", "items"],
+         "notes": ""}]
+    content["objective"]["hypotheses"] = [
+        {"target": "order_value", "predictors": ["priority"],
+         "claim": "Orders of higher priority are worth more.", "notes": ""}]
+    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+    content["columns"]["grouping_columns"] = ["site"]
+
+
+def search_the_orders(content: dict[str, object]) -> None:
+    content["objective"]["targets"] = [
+        {"target": "order_value", "predictors": ["channel", "items", "distance_km"],
+         "notes": ""}]
+    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+    content["columns"]["period_columns"] = ["order_date"]
+    content["columns"]["grouping_columns"] = ["site"]
+
+
+def estimate_staffing(content: dict[str, object]) -> None:
+    content["objective"]["question"] = "How much do staff on shift and items change an order?"
+    content["objective"]["targets"] = [
+        {"target": target, "predictors": ["staff_scheduled", "items"], "notes": ""}
+        for target in EFFECTS_TARGETS]
+    content["inputs"]["clean_datasets"] = ["clean-staffing-1", "clean-orders-1"]
+    content["inputs"]["causal_graphs"] = [GRAPH]
+    content["columns"]["grouping_columns"] = ["site"]
+    content["effects"]["outcome_time_column"] = "order_date"
+
+
+def staffing_graph() -> CausalGraph:
+    """The Causal graph the README has a person draw: staffing, then orders, which holds both
+    Targets."""
+    nodes = [
+        Node(name="staffing", datasets=[AttachedDataset(
+            dataset="clean-staffing-1", columns=["date", "staff_scheduled"])],
+            exposures=["staff_scheduled"]),
+        Node(name="orders", datasets=[AttachedDataset(
+            dataset="clean-orders-1",
+            columns=["order_date", "items", "priority", "site", *EFFECTS_TARGETS],
+            unit_key="order_id")], exposures=["items"]),
+    ]
+    return CausalGraph(version=GRAPH, nodes=nodes, edges=[("staffing", "orders")])
+
+
+@pytest.fixture(scope="module")
+def study(tmp_path_factory: pytest.TempPathFactory) -> Study:
+    return eh.example_study(tmp_path_factory.mktemp("end-to-end") / "practice")
+
+
+@pytest.fixture(scope="module")
+def prepared(study: Study) -> Ran:
+    run = new_run(study, "prepare", "orders")
+    applied = apply_dashboard_edit(run, name_the_orders)
+    assert "raw_data_sources" in applied
+    return go_to_the_end(run, "prepare")
+
+
+@pytest.fixture(scope="module")
+def staffing_prepared(study: Study, prepared: Ran) -> Ran:
+    run = new_run(study, "prepare", "staffing")
+    edit_run_file(run, name_the_staffing)
+    return go_to_the_end(run, "prepare")
+
+
+@pytest.fixture(scope="module")
+def explored(study: Study, prepared: Ran) -> Ran:
+    run = new_run(study, "explore", "orders")
+    edit_run_file(run, explore_the_orders)
+    with fewer_resamples():
+        return go_to_the_end(run, "explore")
+
+
+@pytest.fixture(scope="module")
+def searched(study: Study, prepared: Ran) -> Ran:
+    run = new_run(study, "periods", "busy-weeks")
+    edit_run_file(run, search_the_orders)
+    return go_to_the_end(run, "periods")
+
+
+@pytest.fixture(scope="module")
+def estimated(study: Study, prepared: Ran, staffing_prepared: Ran) -> Ran:
+    write_causal_graph(staffing_graph(), study._folder)
+    run = new_run(study, "effects", "staffing")
+    edit_run_file(run, estimate_staffing)
+    return go_to_the_end(run, "effects")
+
+
+EVERY_RUN = ["prepared", "staffing_prepared", "explored", "searched", "estimated"]
+
+
+def run_named(request: pytest.FixtureRequest, name: str) -> Ran:
+    """The run the fixture `name` made, once for the file."""
+    return request.getfixturevalue(name)
+
+
+# --- Every Report -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", EVERY_RUN)
+def test_each_report_passes_every_report_check(request: pytest.FixtureRequest,
+                                               name: str) -> None:
+    done = run_named(request, name)
+    assert report_checks.problems_in_report(done.report_file,
+                                            is_effects=done.workflow == "effects") == []
+
+
+@pytest.mark.parametrize("name", EVERY_RUN)
+def test_each_report_stays_under_g9_s_5_mb(request: pytest.FixtureRequest, name: str) -> None:
+    assert run_named(request, name).report_file.stat().st_size < MOST_BYTES
+
+
+@pytest.mark.parametrize("name", EVERY_RUN)
+def test_every_citation_and_packet_link_opens_its_file(request: pytest.FixtureRequest,
+                                                       name: str) -> None:
+    done = run_named(request, name)
+    links = re.findall(r'href="(packet/[^"]+)"', done.text)
+    assert links
+    assert report_checks.unresolved_citations_in(done.text, done.folder) == []
+    assert all((done.folder / link).is_file() for link in links)
+
+
+@pytest.mark.parametrize("name", EVERY_RUN)
+def test_each_report_lists_every_step_s_run_time_and_memory_peak(
+        request: pytest.FixtureRequest, name: str) -> None:
+    done = run_named(request, name)
+    steps = [step.function.__name__ for step in workflows.WORKFLOWS[done.workflow].steps]
+    with (done.folder / STEP_TIMES_FILE).open(encoding="utf-8", newline="") as file:
+        listed = list(csv.DictReader(file))
+    assert {row["step"] for row in listed} == set(steps)
+    assert all(float(row["seconds"]) >= 0 and float(row["memory_peak_mib"]) >= 0
+               for row in listed)
+    assert STEP_TIMES_FILE in done.text
+
+
+@pytest.mark.parametrize("name", EVERY_RUN)
+def test_every_step_keeps_far_under_the_memory_budget_on_the_example(
+        request: pytest.FixtureRequest, name: str) -> None:
+    for entry in run_named(request, name).step_times:
+        assert entry["memory_peak_mib"] < MOST_MIB_ON_THE_EXAMPLE, entry
+
+
+# --- Each Workflow's run ----------------------------------------------------------------------
+
+
+def test_prepare_writes_each_clean_dataset_the_later_runs_read(
+        study: Study, prepared: Ran, staffing_prepared: Ran, explored: Ran, searched: Ran,
+        estimated: Ran) -> None:
+    folder = study._folder
+    assert (folder / "clean-orders-1").is_dir()
+    assert (folder / "clean-staffing-1").is_dir()
+    for later in (explored, searched):
+        assert "Clean datasets: clean-orders-1." in later.text
+    assert "Clean datasets: clean-staffing-1, clean-orders-1;" in estimated.text
+
+
+def test_explore_finds_the_lead_planted_at_harbour(explored: Ran) -> None:
+    assert "site = harbour" in explored.text
+    assert "Partial Lead for qualitative research" in explored.text
+
+
+def test_periods_takes_the_orders_as_one_period_and_raises_the_harbour_lead(
+        searched: Ran) -> None:
+    # The orders carry no planted Periods, so each search's timeline test keeps none; no
+    # Period column is proposed, so no Derived set is written.
+    assert "the data are taken as one Period" in searched.text
+    leads = packet_rows(searched, "table/leads-clean-orders-1-order_value-site.csv")
+    assert "site = harbour" in {row["segment"] for row in leads}
+    assert not list(searched.folder.parent.glob("periods-*"))
+
+
+def test_effects_estimates_each_node_under_the_drawn_graph_and_warns_of_staffing_s_rows(
+        estimated: Ran) -> None:
+    assert "If the drawn graph is right" in estimated.text
+    # staffing has a row per site per day, and every Unit takes the day's last row.
+    assert STAFFING_ROWS_A_DAY in estimated.text
+
+
+def packet_rows(done: Ran, path: str) -> list[dict[str, str]]:
+    """A table Artifact in the run's Data packet, one dict of text per row."""
+    with (done.folder / "packet" / path).open(encoding="utf-8", newline="") as file:
+        return list(csv.DictReader(file))
+
+
+# --- A run stopped inside a step, and run again -----------------------------------------------
+
+
+class Stopped(Exception):
+    """The kernel stopping mid-step, as a person's interrupt or a full memory stops it."""
+
+
+@contextlib.contextmanager
+def stopped_at(workflow: str, step_name: str, target: str) -> Iterator[None]:
+    """`workflow` with its step `step_name` stopping when it reaches `target`'s piece, for as
+    long as the block runs."""
+    real = workflows.WORKFLOWS[workflow]
+
+    def stop_at_the_target(step_function: Callable[[StepInputs], StepResult]
+                           ) -> Callable[[StepInputs], StepResult]:
+        @functools.wraps(step_function)
+        def stopping(inputs: StepInputs) -> StepResult:
+            if inputs.run_file["objective"]["targets"][0]["target"] == target:
+                raise Stopped(f"stopped inside {step_name} at {target}")
+            return step_function(inputs)
+        return stopping
+
+    steps = tuple(dataclasses.replace(step, function=stop_at_the_target(step.function))
+                  if step.function.__name__ == step_name else step for step in real.steps)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(workflows.WORKFLOWS, workflow, dataclasses.replace(real, steps=steps))
+        yield
+
+
+def comparable_text_of(done: Ran) -> str:
+    """The Report's text with what differs from run to run taken out: the run's own name and
+    folder, and its run-times section, whose times differ every run."""
+    text = done.text.replace(done.folder.name, "<run>")
+    return re.sub(r'<section id="run-times-and-versions">.*?</section>', "", text,
+                  flags=re.DOTALL)
+
+
+def test_a_run_stopped_inside_a_step_carries_on_and_writes_the_same_report(
+        study: Study, estimated: Ran) -> None:
+    run = new_run(study, "effects", "staffing")
+    edit_run_file(run, estimate_staffing)
+    answered = run_file.read_run_file(estimated.folder / "run.json")["decisions"]
+    edit_run_file(run, lambda content: content.update(decisions=answered))
+    with stopped_at("effects", "node_effects", "order_value"), pytest.raises(Stopped):
+        printed_by(run.go)
+    assert not (run._folder / "report.html").is_file()
+    resumed = go_to_the_end(run, "effects")
+    assert "late: done before, kept from its Checkpoint." in resumed.printed[0]
+    assert comparable_text_of(resumed) == comparable_text_of(estimated)
+
+
+# --- A Dashboard edit -------------------------------------------------------------------------
+
+
+def test_a_dashboard_edit_changes_what_the_next_go_does(study: Study, estimated: Ran) -> None:
+    run = new_run(study, "effects", "staffing-by-priority")
+    edit_run_file(run, estimate_staffing)
+    first = go_to_the_end(run, "effects")
+    assert "site = harbour" in first.text
+    printed = apply_dashboard_edit(run, lambda content: content["columns"].update(
+        grouping_columns=["priority"]))
+    assert "grouping_columns" in printed
+    # The Run plan's Decision went stale with the change, so the next go stops there again.
+    again = printed_by(run.go)
+    assert "run-plan" in again and "The run is done" not in again
+    # Its estimates are made again, so the Confirmation part opens a second time, and says so.
+    with pytest.warns(UserWarning, match="opened 2 times"):
+        edited = go_to_the_end(run, "effects")
+    assert "priority = High" in edited.text
+    assert "site = harbour" not in edited.text

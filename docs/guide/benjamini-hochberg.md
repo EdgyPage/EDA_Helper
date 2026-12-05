@@ -16,8 +16,9 @@ may be a false alarm.
 ## When the Toolbox runs or proposes it
 
 Over every finding of a run that answers no declared hypothesis: each Target's Predictors in
-explore's test grid, Segments' gaps, and the differences between Periods. The family is one
-Objective's findings. It always runs.
+explore's test grid, Segments' gaps, and the differences between Periods. The effects Workflow
+also uses it on each Node's estimates across the groups of a Grouping column or of Periods. The
+family is one Objective's findings. It always runs.
 
 ## What it assumes, and how the Toolbox checks
 

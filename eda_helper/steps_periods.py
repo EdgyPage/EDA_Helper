@@ -60,6 +60,7 @@ from .refusals import refuse
 from .run_file import read_run_file
 from .run_plan import LEADS_MODEL_TYPES, PERIOD_SET_KIND, artifact_of, column_types_of
 from .run_plan import run_plan_result, unit_keys_of
+from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_control_charts import CHARTS, LARGEST_RANGE_SUBGROUP, ControlChart, charts_for
 from .suite_control_charts import i_mr_chart_of_means
 from .period_search import PeriodSearch, id_name_of_parts, searches_of
@@ -559,14 +560,19 @@ def _add_leads(result: StepResult, dataset: _Dataset, targets: list[dict[str, ob
 
 def _misses_of(dataset: _Dataset, target: str, predictors: list[str]) -> _Misses:
     """The always-run models of `target` fitted on the Training part from `predictors`, and
-    their predictions for the complete Validation rows; or why there are none."""
+    their predictions for the complete Validation rows, the rows the Split left out
+    (`split_left_out`, where the Clean dataset has it) taken out, as explore's models take
+    them out; or why there are none."""
     target_type = dataset.types[target]
     if target_type not in LEADS_MODEL_TYPES:
         return _Misses(why_none=f"Leads are found for a Target that is a number or a yes or "
                                 f"no, and {target} is typed {target_type}.")
+    left_out = None
+    if LEFT_OUT_COLUMN in dataset.columns:
+        left_out = LEFT_OUT_COLUMN
     rows = suite_models.model_rows_of(dataset.columns, target, target_type,
                                       {"full": predictors}, unit_key=dataset.unit_key,
-                                      seed=SEED)
+                                      seed=SEED, left_out=left_out)
     fits = suite_models.fitted_models_of(rows).fits
     positions = np.flatnonzero(rows.part == suite_models.VALIDATION)
     if len(fits) < 2 or len(positions) == 0:

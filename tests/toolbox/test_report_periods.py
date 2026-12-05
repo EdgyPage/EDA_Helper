@@ -13,26 +13,23 @@ Each fixture is one run, made once for the file, from ticket 42's synthetic shif
 - `three_years`: Periods planted at north over three full ISO years, never in the same weeks
   of two years, so none recurs, and no Lead is raised.
 
-The last test runs prepare and periods on the example Study (about four minutes).
+periods on the example Study, prepare's Clean dataset before it, is `test_end_to_end.py`'s.
 """
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import html
 import re
-from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-import eda_helper as eh
 import report_checks
 import test_steps_periods as periods_study
-from eda_helper import leads, period_search, period_tests, report_periods, workflows
+from eda_helper import leads, period_search, period_tests, report_periods
 from eda_helper.run import Run
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
@@ -48,8 +45,6 @@ THREE_YEARS_PLANTED_WEEKS = [45, 40, 45, 27]
 # The flat run's unusual week: every row's volume this much higher.
 UNUSUAL_WEEK = "2024-04-15"
 UNUSUAL_SHIFT = 8.0
-# G9: the example Study's Report stays under this many bytes.
-MOST_BYTES = 5 * 1024 * 1024
 SECTION = re.compile(r'<section id="([^"]+)"><h2>.*?</h2>\n(.*?)\n</section>', re.DOTALL)
 PACKET_LINK = re.compile(r'href="(packet/[^"]+)"')
 
@@ -70,17 +65,6 @@ class Written:
     def packet_rows(self, artifact_id: str) -> list[dict[str, str]]:
         """A table Artifact the run wrote, one dict of text per row."""
         return periods_study.packet_rows(self.run, artifact_id)
-
-
-@contextlib.contextmanager
-def prepare_stubbed() -> Iterator[None]:
-    """prepare's Workflow with a stub Report, for the example; periods' Report is the real
-    one."""
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setitem(workflows.WORKFLOWS, "prepare",
-                      dataclasses.replace(workflows.PREPARE,
-                                          report=periods_study.stub_report))
-        yield
 
 
 def written_to_the_end(run: Run) -> Written:
@@ -292,55 +276,3 @@ def test_a_level_built_to_break_the_page_is_escaped(flat: Written) -> None:
     assert "onmouseover=\"y\"" not in flat.text
     assert html.escape(HOSTILE, quote=False)[:20] in flat.text
 
-
-# --- The example Study ------------------------------------------------------------------------
-
-
-def test_the_example_study_s_report_passes_every_check_within_the_size_budget(
-        tmp_path: Path) -> None:
-    study = eh.example_study(tmp_path / "study")
-    prepare = None
-
-    def start_prepare() -> None:
-        nonlocal prepare
-        prepare = study.new_run("prepare", "first-look")
-
-    periods_study.printed_by(start_prepare)
-
-    def name_the_raw_data(content: dict[str, object]) -> None:
-        content["inputs"]["raw_data_sources"] = ["orders.zip"]
-        content["split"]["date_column"] = "order_date"
-
-    periods_study.edit_run_file(prepare, name_the_raw_data)
-    with prepare_stubbed():
-        for _ in range(8):
-            if "The run is done" in periods_study.printed_by(prepare.go):
-                break
-            periods_study.printed_by(prepare.accept_all)
-            if "type:billing_date" not in periods_study.read_content(prepare)["decisions"]:
-                periods_study.printed_by(lambda: prepare.decide(
-                    "type:billing_date", {"type": "date", "format": "%d/%m/%Y"},
-                    reason="Billing is on the first of each month."))
-    periods = None
-
-    def start_periods() -> None:
-        nonlocal periods
-        periods = study.new_run("periods", "busy-weeks")
-
-    periods_study.printed_by(start_periods)
-
-    def name_the_data(content: dict[str, object]) -> None:
-        content["objective"]["targets"] = [
-            {"target": "order_value", "predictors": ["channel", "items", "distance_km"],
-             "notes": ""}]
-        content["inputs"]["clean_datasets"] = ["clean-orders-1"]
-        content["columns"]["period_columns"] = ["order_date"]
-        content["columns"]["grouping_columns"] = ["site"]
-
-    periods_study.edit_run_file(periods, name_the_data)
-    written = written_to_the_end(periods)
-    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
-    assert written.report_file.stat().st_size < MOST_BYTES
-    # The example Study's orders carry no planted Periods, so its Summary opens on each
-    # search's timeline test saying the data are taken as one Period, with no strip.
-    assert "the data are taken as one Period" in shown_text(written.section("summary"))

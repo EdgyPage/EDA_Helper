@@ -15,20 +15,19 @@ chances mean what they say has the two close in every bin: of the rows given abo
 
 ## When the Toolbox runs or proposes it
 
-explore draws one for every model that gives chances (a yes/no Target, and each class of a
+explore makes one for every model that gives chances (a yes/no Target, and each class of a
 Target of several classes against the rest), on the Validation part, beside its AUC and its
-calibration measure.
+calibration measure. The Report shows it as a table, one row per bin, in each model's collapsed
+"How this was computed" details.
 
 ## What it assumes, and how the Toolbox checks
 
 Enough rows in each bin for its share to settle: with a few hundred Validation rows, each bin's
-share moves by several points by chance alone. The Report's chart shows each bin's rows and its
-share's 95% Wilson score interval, which treats the rows as independent, so it may be narrower
-than an interval resampling whole Units. In the calibration table, each bin's two shares are
-weighted by the Split's stratum weights (`split_stratum_weight`), so they estimate the mix of
-strata in all the data even where the Split drew a small stratum into the Validation part beyond
-its share of all the data. The bins still hold about equal rows, and the Report's calibration
-chart counts each row once, unweighted.
+share moves by several points by chance alone. The table shows each bin's rows but no
+interval, so read a small bin with care. Each bin's two shares are weighted by the Split's stratum weights
+(`split_stratum_weight`), so they estimate the mix of strata in all the data even where the
+Split drew a small stratum into the Validation part beyond its share of all the data. The bins
+still hold about equal rows.
 
 ## Its effect size, and how to read it
 
@@ -57,7 +56,3 @@ the Segment measures, is the overall share of yes less the mean chance.
 - scikit-learn's API reference, "sklearn.calibration.calibration_curve",
   scikit-learn.org/stable/modules/generated/sklearn.calibration.calibration_curve.html: its
   `quantile` strategy, bins with the same number of rows.
-- Wikipedia, "Binomial proportion confidence interval",
-  en.wikipedia.org/wiki/Binomial_proportion_confidence_interval: section "Wilson score
-  interval", closer to its stated coverage than the normal-approximation interval, and usable
-  with small samples and shares near 0 or 1.

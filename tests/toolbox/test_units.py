@@ -286,6 +286,27 @@ def test_a_day_whose_keyless_value_is_missing_is_counted_too() -> None:
     assert any("staffing had no staff" in warning for warning in result.warnings)
 
 
+def test_a_keyless_node_with_several_rows_a_day_is_warned_about_and_its_last_row_taken(
+) -> None:
+    # Build 54: the example Study's staffing has a row per site per day, and every Unit took
+    # the day's last row without a word.
+    nodes = _nodes()
+    staffing = nodes[3].events
+    nodes[3].events = pd.concat([staffing, pd.DataFrame({
+        "day": _times("2025-01-01 18:00", "2025-01-02 18:00"), "staff": [8.0, 10.0]})],
+        ignore_index=True)
+    result = _unit_table(nodes)
+    assert _column(result, "staffing: staff on the day at pick") == [8.0, 8.0, 10.0, None]
+    assert ("staffing has more than one row on 2 of its 4 days, such as one per site. A Node "
+            "with no Unit key is read as one row a day, so each Unit takes its day's last row "
+            "(by time, then by its place in the file), whatever else that row holds: a Unit "
+            "may take another site's value." in result.warnings)
+
+
+def test_a_keyless_node_with_one_row_a_day_gives_no_such_warning() -> None:
+    assert not any("more than one row" in warning for warning in _unit_table().warnings)
+
+
 def test_an_edge_no_unit_has_both_times_for_is_said_to_be_unchecked() -> None:
     nodes = _nodes()
     nodes[1].events = nodes[1].events[nodes[1].events["order_id"] == "u9"]  # no pick events

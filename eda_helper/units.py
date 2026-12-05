@@ -583,7 +583,8 @@ def _add_keyless_predictors(parts: _UnitTableParts, keyless: NodeEvents, into: s
                             first_times: np.ndarray, lag_days: int) -> None:
     """Add, for each measured column of `keyless`, a Node with no Unit key, its value on the
     day each Unit was first at `into`, less `lag_days` (its last value that day where it has
-    several); and that day, to cluster on. Warn of Units whose day has no value."""
+    several, which it warns of); and that day, to cluster on. Warn of Units whose day has no
+    value."""
     units_count = len(first_times)
     unit_days = (first_times.astype("datetime64[D]") - np.timedelta64(lag_days, "D")).astype(
         SECONDS)
@@ -593,6 +594,13 @@ def _add_keyless_predictors(parts: _UnitTableParts, keyless: NodeEvents, into: s
     value_days = pd.DatetimeIndex(days[codes])
     with_a_day = ~np.isnat(unit_days)
     name = keyless.node
+    crowded_days = int((np.bincount(day_codes[day_codes >= 0]) > 1).sum())
+    if crowded_days:
+        parts.warnings.append(
+            f"{name} has more than one row on {crowded_days} of its {len(days)} days, such as "
+            f"one per site. A Node with no Unit key is read as one row a day, so each Unit "
+            f"takes its day's last row (by time, then by its place in the file), whatever "
+            f"else that row holds: a Unit may take another site's value.")
     on_the_day = _on_the_day_text(lag_days, into)
     for column in keyless.columns:
         values = keyless.events[column].iloc[rows].set_axis(value_days).reindex(

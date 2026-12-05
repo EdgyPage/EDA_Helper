@@ -63,7 +63,16 @@ their own Period is 80% less than to all the weeks (distance: how differently th
 are distributed). Shuffled in blocks of 2 weeks (how long neighbouring weeks stay alike in these
 rows, so the length can differ from one search or Segment to another) and searched again, 0 of
 199 shuffles did as well (the shuffles' median: 39% less; p = 0.005, seed 7), so the 5 Periods
-are kept." That 80% is the share of one Period's cost the 5 Periods take off.
+are kept." Read it in three parts:
+
+- **80% less:** each week sits that much closer to the weeks of its own Period than to all the
+  weeks. It is the search's own measure: the weeks are 80% less spread out within the 5 Periods
+  than with all the weeks as one Period.
+- **Blocks of 2 weeks:** how the weeks were shuffled, in runs of 2 neighbouring weeks, a length
+  read from these rows.
+- **0 of 199 shuffles did as well:** no shuffle's own Periods took off as much (half of them
+  took off less than 39%), so p = (1 + 0) / (1 + 199) = 0.005, at most 1 in 20, and the 5
+  Periods are kept.
 
 The size of each change between neighbouring Periods is measured separately, for each Predictor
 in its own units, as the difference in the median of its weekly medians (for a category, of a

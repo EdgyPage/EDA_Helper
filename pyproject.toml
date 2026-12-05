@@ -7,7 +7,11 @@ minversion = "9.0"
 testpaths = ["tests"]
 pythonpath = [".", "tools", "tests"]
 # pytest-xdist: `-n auto` runs the suite on a few workers (tests/conftest.py says how many).
-addopts = "-q --strict-markers --strict-config -rs -n auto"
+# `--dist loadscope` sends each test file to one worker, so a run a file makes once for all its
+# tests (a module-scoped fixture, such as an example Study's explore run) is built once, never
+# on several workers at once. (`--dist loadgroup` would group by an `xdist_group` mark, but
+# pytest-xdist 3.8 can't mark pytest 9.2's test ids, so its groups are ignored.)
+addopts = "-q --strict-markers --strict-config -rs -n auto --dist loadscope"
 filterwarnings = [
     # A warning nobody reads is indistinguishable from success, so the suite fails on one.
     "error",

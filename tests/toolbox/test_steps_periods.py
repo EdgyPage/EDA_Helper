@@ -2,10 +2,10 @@
 (ticket 37) as a person runs them: `go`, a Decision on the Run plan, `go` again, then a
 Decision on each Period column proposed, and `go` to the end.
 
-Most tests make a small synthetic dated Clean dataset with Periods the test plants, written
-as prepare exports one; the last runs prepare and then periods on the example Study
-(`eh.example_study`), and holds each step's memory. periods' Report is ticket 46's, so each
-run here writes a stub Report in its place.
+The tests make a small synthetic dated Clean dataset with Periods the test plants, written
+as prepare exports one. periods' Report is ticket 46's, so each run here writes a stub Report in
+its place. prepare and then periods on the example Study (`eh.example_study`), with each step's
+memory, is `test_end_to_end.py`'s.
 """
 
 from __future__ import annotations
@@ -485,6 +485,39 @@ def test_at_day_grain_day_of_week_groups_are_tested_and_proposed(tmp_path: Path)
 # --- Refusals ---------------------------------------------------------------------------------
 
 
+def test_the_leads_models_leave_out_the_rows_the_split_left_out(tmp_path: Path) -> None:
+    # Build 54: periods' Leads fitted and scored on the rows the Split marks to leave out
+    # (buffer rows beside a held-out span), which explore's models never read.
+    table = shifts_table({"north": np.full(7 * 30, 1.0), "south": np.full(7 * 30, 2.0)},
+                         seed=5, weeks=30, lead_site="south")
+    study_folder = tmp_path / "study"
+    eh.new_study(study_folder)
+    cache_folder = study_folder / "typed-columns-shifts"
+    cache.write_column_cache([table], TYPES, cache_folder)
+    prepared = run_file.starting_run_file("prepare")
+    prepared["split"]["unit_key"] = "worker_id"
+    prepare_path = tmp_path / "prepare.json"
+    run_file.write_run_file(prepared, prepare_path)
+    part = pd.Series(parts_of(table["shift_date"]))
+    left_out = pd.Series(np.arange(len(table)) % 2 == 0)
+    clean_dataset.write_clean_dataset(
+        study_folder / CLEAN, cache_folder=cache_folder, cached_columns=list(table),
+        new_columns={"split_left_out": left_out}, part=part,
+        lineage={"entries": [], "cleaning_scripts": []}, profile={}, run_file=prepare_path)
+    sections = {
+        "objective": {"question": "", "hypotheses": [], "targets": [
+            {"target": "staffing", "predictors": ["volume", "channel"], "notes": ""}]},
+        "inputs": {"clean_datasets": [CLEAN], "derived_sets": [], "raw_data_sources": [],
+                   "causal_graphs": []},
+        "columns": {"grouping_columns": ["site"], "period_columns": ["shift_date"]}}
+    result = steps_periods.dated_clean_dataset(StepInputs(run_file=sections,
+                                                          study_folder=study_folder))
+    (found,) = [artifact for artifact in result.artifacts
+                if artifact.id == "table:leads-clean-shifts-1-staffing-site"]
+    kept_validation_rows = int(((part == "validation") & ~left_out).sum())
+    assert found.n == kept_validation_rows
+
+
 def test_a_run_with_no_date_column_to_search_along_is_refused(tmp_path: Path) -> None:
     table = shifts_table({"north": np.full(7 * 30, 1.0)}, seed=1, weeks=30)
     run = new_periods_run(tmp_path, table, grouping=[])
@@ -542,59 +575,3 @@ def texts_in(saved: object) -> list[str]:
             found += texts_in(value)
     return found
 
-
-# --- The example Study, end to end, within the memory budget ----------------------------------
-
-
-def test_the_example_study_runs_through_periods_within_the_memory_budget(
-        tmp_path: Path) -> None:
-    folder = tmp_path / "study"
-    study = eh.example_study(folder)
-    prepare = None
-
-    def start_prepare() -> None:
-        nonlocal prepare
-        prepare = study.new_run("prepare", "first-look")
-
-    printed_by(start_prepare)
-
-    def name_the_raw_data(content: dict[str, object]) -> None:
-        content["inputs"]["raw_data_sources"] = ["orders.zip"]
-        content["split"]["date_column"] = "order_date"
-
-    edit_run_file(prepare, name_the_raw_data)
-    with stub_report_in_place():
-        for _ in range(8):
-            if "The run is done" in printed_by(prepare.go):
-                break
-            printed_by(prepare.accept_all)
-            if "type:billing_date" not in read_content(prepare)["decisions"]:
-                printed_by(lambda: prepare.decide(
-                    "type:billing_date", {"type": "date", "format": "%d/%m/%Y"},
-                    reason="Billing is on the first of each month."))
-        periods = None
-
-        def start_periods() -> None:
-            nonlocal periods
-            periods = study.new_run("periods", "busy-weeks")
-
-        printed_by(start_periods)
-
-        def name_the_data(content: dict[str, object]) -> None:
-            content["objective"]["targets"] = [
-                {"target": "order_value", "predictors": ["channel", "items", "distance_km"],
-                 "notes": ""}]
-            content["inputs"]["clean_datasets"] = ["clean-orders-1"]
-            content["columns"]["period_columns"] = ["order_date"]
-            content["columns"]["grouping_columns"] = ["site"]
-
-        edit_run_file(periods, name_the_data)
-        go_to_the_end(periods)
-    record = json.loads((periods._folder / "run-record.json").read_text(encoding="utf-8"))
-    steps = {entry["step"] for entry in record["step_times"]}
-    assert {"dated_clean_dataset", "weekly_distances", "found_periods", "held_out_tests",
-            "period_column_proposal"} <= steps
-    for entry in record["step_times"]:
-        assert entry["memory_peak_mib"] < 500, entry
-    found = packet_rows(periods, "table:leads-clean-orders-1-order_value-site")
-    assert "site = harbour" in {row["segment"] for row in found}

@@ -75,7 +75,10 @@ weeks of their own Period is 75% less than to all of 2026's weeks (distance: how
 their Predictors are distributed), and 0 of 199 shuffles of 2026's weeks in blocks of 9 weeks
 (how long neighbouring weeks stay alike in these rows, so the length can differ from one search
 or Segment to another) did as well (the shuffles' median: 17% less; p = 0.005, seed 2), and
-2026's own search put each boundary within 2 weeks of theirs."
+2026's own search put each boundary within 2 weeks of theirs." That is: the frozen Periods take
+75% off one Period's cost on 2026; no shuffle of 2026's weeks, in runs of 9 neighbouring weeks,
+took off as much, so p = (1 + 0) / (1 + 199) = 0.005; and 2026's own search put each boundary
+within 2 weeks of theirs.
 
 ## What it can't tell you
 

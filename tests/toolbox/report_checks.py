@@ -286,7 +286,10 @@ def _without_names(text: str, names: list[str]) -> str:
     """`text` with each of `names` taken out where it stands as a whole name, the longest
     first."""
     for name in sorted(names, key=len, reverse=True):
-        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", text)
+        # Only a name the text holds is searched for: a prepare Report lists hundreds of
+        # names over thousands of blocks.
+        if name in text:
+            text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", text)
     return text
 
 

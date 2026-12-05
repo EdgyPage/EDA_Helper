@@ -20,7 +20,9 @@ regression instead), on the full and the pruned lists of Predictors (the pruned 
 left once the collinearity step has dropped Predictors that repeat each other; see the entry on
 VIF pruning), both shown. It reads every complete row of the Training part, a chunk of rows at a
 time (about 8 MB of values each), so it never holds a million rows at once, and it is scored on
-the Validation part beside the other models.
+the Validation part beside the other models. The periods Workflow also fits it, on the
+Predictors it searches, as one of the models whose misses in each group point to Leads. The
+effects Workflow fits it for a number Target as each Node's total-effect model (see that entry).
 
 ## What it assumes, and how the Toolbox checks
 

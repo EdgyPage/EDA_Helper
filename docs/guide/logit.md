@@ -18,7 +18,9 @@ explore always fits it for a yes/no Target, on the full and the pruned lists of 
 pruned list is what is left once the collinearity step has dropped Predictors that repeat each
 other; see the entry on VIF pruning). It reads every complete row of the Training part a chunk
 of rows at a time, and is scored on the Validation part by AUC and calibration, with a
-calibration curve.
+calibration curve. The periods Workflow also fits it, on the Predictors it searches, as one of
+the models whose misses in each group point to Leads. The effects Workflow fits it for a yes/no
+Target as each Node's total-effect model (see that entry).
 
 ## What it assumes, and how the Toolbox checks
 
