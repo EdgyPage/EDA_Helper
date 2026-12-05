@@ -34,7 +34,6 @@ from eda_helper import (
     graph_data,
     run_file,
     steps_effects,
-    study,
     units,
     wording,
     workflows,
@@ -45,6 +44,7 @@ from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_gr
 from eda_helper.report import ReportPage
 from eda_helper.records import Proposal, StepInputs, StepResult
 from eda_helper.refusals import Refused
+from eda_helper.run import step_fingerprints_of
 
 STUB_REPORT = "<!DOCTYPE html><title>effects' stub Report</title>"
 SEED = 43
@@ -222,7 +222,7 @@ class Finished:
 def results_of(run_folder: Path) -> dict[str, StepResult]:
     """Each step's whole result, read back from its Checkpoint."""
     content = run_file.read_run_file(run_folder / "run.json")
-    fingerprints = study.step_fingerprints_of(run_folder.parent, content)
+    fingerprints = step_fingerprints_of(run_folder.parent, content)
     results = {}
     for name, fingerprint in fingerprints.items():
         result = saved_result(run_folder, name, fingerprint)

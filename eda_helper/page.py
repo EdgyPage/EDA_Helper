@@ -7,11 +7,13 @@ from here, and `css` and `script` are the page's own pieces after them, in order
 each graph kind's CSS from the chart files, and those it takes from here, such as
 CAUSAL_GRAPH_CSS and CITATION_SCRIPT.
 
-- **Colours:** COLOURS is the one place a colour is written: Okabe–Ito for categories,
-  viridis for scales, never jet or a rainbow. CSS names each as `var(--name)`, so a palette
-  change is an edit to COLOURS alone. Text takes only the `text` tokens, never a series or
-  scale colour, and colour is never the only cue: a mark also differs by shape, line or
-  label.
+- **Colours:** COLOURS, written in `text.py` and re-exported here with `tokens_css`, is the
+  one place a colour is written: Okabe–Ito for categories, viridis for scales, never jet or
+  a rainbow. CSS names each as `var(--name)`, so a palette change is an edit to COLOURS
+  alone. Text takes only the `text` tokens, never a series or scale colour, and colour is
+  never the only cue: a mark also differs by shape, line or label.
+- **Numbers:** `number_text`, with `MINUS`, also from `text.py` and re-exported here, writes
+  every number a page shows.
 - **The article's parts**, which every page may use: `article` (a sticky contents rail, one
   column below about 900 px),
   `collapsed` (a closed `<details>`), `figure` (a graph with its caption and data table) and
@@ -38,62 +40,9 @@ import numpy as np
 import pandas as pd
 
 from .records import ArtifactData
-
-# Every colour a page uses, by its name: the one place a colour is written. The CSS names each
-# as var(--name). Two names may hold the same colour, each for its own job.
-COLOURS: dict[str, str] = {
-    # Text: the only colours text takes, none of them a series or scale colour.
-    "text": "#1a1a1a",
-    "text-muted": "#595959",  # quieter text: a caption, a note
-    "text-link": "#1d4e89",
-    "text-on-dark": "#ffffff",  # text on a dark fill, such as a scale's darker steps
-    # The page
-    "page": "#f7f7f7",  # the page's background
-    "surface": "#ffffff",  # behind a figure, a table, a collapsed section, a preview
-    "rule": "#d9d9d9",  # a border, the header's line
-    "rule-faint": "#ececec",  # a table's lines, a figure's border
-    "code-fill": "#f0f0f0",  # behind a block of code
-    "focus": "#1a1a1a",  # the ring round what the keyboard is on
-    "shadow": "#c4c4c4",  # under a preview
-    "chip-fill": "#e3ebf5",  # behind a Citation chip under the mouse or the keyboard
-    # A claim's badge, a greyed claim, and a Proposal's edge (each also says so in words)
-    "primary-fill": "#dbe8f6",
-    "exploratory-fill": "#ececec",
-    "greyed-fill": "#f2f2f2",
-    "proposal-edge": "#8a8a8a",
-    "open-edge": "#1a1a1a",  # an open Proposal, waiting for its Decision
-    # A graph's frame and its plain marks
-    "grid": "#e6e6e6",
-    "axis": "#9e9e9e",
-    "reference": "#595959",  # a zero line, a no-effect line, a control chart's centre line
-    "limit": "#7a7a7a",  # a control chart's limits, drawn dashed
-    "band": "#cfe3f3",  # a quantile band or an interval's area
-    "flagged": "#d55e00",  # a point a rule flags, also drawn in its own shape
-    # Categories: the Okabe–Ito set, told apart with colour blindness, in the order a graph
-    # takes them. Past eight, a graph labels each mark directly.
-    "series-1": "#0072b2",  # blue
-    "series-2": "#e69f00",  # orange
-    "series-3": "#009e73",  # bluish green
-    "series-4": "#cc79a7",  # reddish purple
-    "series-5": "#56b4e9",  # sky blue
-    "series-6": "#d55e00",  # vermillion
-    "series-7": "#f0e442",  # yellow
-    "series-8": "#000000",  # black
-    # Scales: viridis in seven steps, dark to light, its lightness rising evenly. Text on
-    # steps 1 to 3 takes text-on-dark.
-    "scale-1": "#440154",
-    "scale-2": "#443a83",
-    "scale-3": "#31688e",
-    "scale-4": "#21908c",
-    "scale-5": "#35b779",
-    "scale-6": "#8fd744",
-    "scale-7": "#fde725",
-    # The Causal graph: a Node and the edges between them
-    "node-fill": "#eef4fa",
-    "node-edge": "#4d4d4d",
-    "edge": "#7a7a7a",
-    "edge-lit": "#1a1a1a",  # an edge on the path the person picked
-}
+# Re-exported: numbers and colour tokens live in text.py, below the statistics modules
+# that write numbers too.
+from .text import COLOURS, MINUS, number_text, tokens_css  # noqa: F401
 
 # The CSS every page starts with, after its tokens: the page, and the article's parts.
 BASE_CSS = """\
@@ -227,8 +176,6 @@ LEAVES_THE_FOLDER = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|[/\\]")
 
 # The column of a table that holds a draw's seed, which a table writes with no commas.
 SEED_COLUMN = "seed"
-# The minus sign a page writes before a negative number: a true minus, not a hyphen.
-MINUS = "\u2212"
 
 # What json_in_script writes in place of each character that could end a <script> or a line
 # of JavaScript.
@@ -257,11 +204,6 @@ def page(title: str, body: str, css: list[str], script: list[str]) -> str:
     if not script:
         return f"{head}{body}\n</body></html>\n"
     return f"{head}{body}\n<script>\n" + "\n".join(script) + "\n</script></body></html>\n"
-
-
-def tokens_css() -> str:
-    """The CSS that defines each colour token, as var(--name) names it."""
-    return ":root{" + ";".join(f"--{name}:{value}" for name, value in COLOURS.items()) + "}"
 
 
 def escaped_text(text: str) -> str:
@@ -336,26 +278,6 @@ def _table_cell(value: object, is_seed: bool) -> str:
             return f'<td class="num">{round(number)}</td>'
         return f'<td class="num">{number_text(number)}</td>'
     return f"<td>{escaped_text(str(value))}</td>"
-
-
-def number_text(value: float) -> str:
-    """`value` as a page's tables write it, the format of every number a Report shows: a
-    whole number with commas (12,345), one of 1,000 or more rounded to a whole number with
-    commas, any other to four significant figures (0.2500 is 0.25), a negative with a true
-    minus sign (U+2212), "no value" for NaN and "endless" for infinity. It is the one
-    function for writing a number on a page: the graphs' labels and tooltips, the Report's
-    claims and its Test ledger call it too. The Data packet's files keep every digit."""
-    if math.isnan(value):
-        return "no value"
-    if math.isinf(value):
-        return "endless"
-    if value == round(value) and abs(value) < 1e15:
-        text = f"{round(value):,}"
-    elif abs(value) >= 1000:
-        text = f"{value:,.0f}"
-    else:
-        text = f"{value:.4g}"
-    return text.replace("-", MINUS)
 
 
 def collapsed(summary: str, body: str) -> str:

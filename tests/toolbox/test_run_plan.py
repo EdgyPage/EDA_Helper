@@ -567,16 +567,6 @@ def test_an_effects_plan_has_its_own_caption_and_counts(tmp_path: Path) -> None:
 # --- A step's result, read by the later steps -------------------------------------------------
 
 
-def test_an_artifact_is_found_by_its_id_and_a_missing_one_is_a_fault() -> None:
-    table = ArtifactData(id="table:a", kind="table", title="A", caption="A.", n=1,
-                         data=pd.DataFrame({"a": [1]}))
-    result = StepResult(artifacts=[table])
-    assert run_plan.artifact_of(result, "table:a") is table
-    assert run_plan.artifact_of(result, "table:b", missing_ok=True) is None
-    with pytest.raises(ValueError, match="No Artifact table:b"):
-        run_plan.artifact_of(result, "table:b")
-
-
 def test_adding_a_result_adds_everything_it_holds() -> None:
     first = StepResult(artifacts=[ArtifactData(id="table:a", kind="table", title="A",
                                                caption="A.", n=1, data=pd.DataFrame())])

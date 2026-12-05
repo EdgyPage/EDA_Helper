@@ -15,7 +15,7 @@ import pytest
 
 import offline_policy
 from eda_helper import artifacts, page
-from eda_helper.records import ArtifactData
+from eda_helper.records import ArtifactData, StepResult
 from eda_helper.refusals import Refused
 
 # The SVG namespace every standalone SVG file carries: an XML name, never fetched.
@@ -275,3 +275,18 @@ def test_a_page_links_an_artifact_s_files_by_the_packet_s_naming_rule() -> None:
     nameless.id = "Not An Id"
     with pytest.raises(ValueError, match="can't name a file"):
         artifacts.packet_path_of(nameless, "packet")
+
+
+def test_an_earlier_step_s_artifact_is_found_by_its_id_and_a_missing_one_is_a_fault() -> None:
+    table = a_table()
+    result = StepResult(artifacts=[table])
+    assert artifacts.artifact_of(result, table.id) is table
+    assert artifacts.artifact_of(result, "table:missing", missing_ok=True) is None
+    with pytest.raises(ValueError, match="No Artifact table:missing"):
+        artifacts.artifact_of(result, "table:missing")
+
+
+def test_a_run_plan_check_has_one_name_in_the_test_ledger() -> None:
+    # The Run plan writes its warnings to the Test ledger under this name, and the Report's
+    # shell lists it among the data checks by it.
+    assert artifacts.CHECK_METHOD == "Run plan check"

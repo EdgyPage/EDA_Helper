@@ -77,7 +77,7 @@ import numpy as np
 import pandas as pd
 
 from . import intervals, period_search
-from .artifacts import artifact_id_of, json_number_of
+from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .associations import association_matrix
 from .cache import exact_quantiles, read_column_index
 from .charts_distributions import left_out_sentence
@@ -85,11 +85,12 @@ from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
 from .collinearity import condition_indices, pruning_proposals, vif_table
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .lineage import raw_columns_of, read_lineage
+from .paths import RUN_FILE
 from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, Proposal, Sample
 from .records import StepInputs, StepResult
 from .refusals import refuse
 from .run_file import read_run_file, target_units_of
-from .run_plan import add_result, artifact_of, column_types_of, run_plan_result, unit_keys_of
+from .run_plan import add_result, column_types_of, run_plan_result, unit_keys_of
 from .segments import (
     Segment,
     best_models_of,
@@ -393,7 +394,7 @@ def _profile_of_dataset(study_folder: Path, dataset: str, derived: list[str], ta
                         predictors: list[str], types: dict[str, str]) -> dict[str, object]:
     """`_profile_made`'s profile, from the Clean dataset `dataset` that holds the Target."""
     folder = study_folder / dataset
-    prepare_run_file = read_run_file(folder / "run.json")
+    prepare_run_file = read_run_file(folder / RUN_FILE)
     lineage, _ = read_lineage(folder)
     columns = open_clean_dataset(folder)
     unit_keys = [key for key in unit_keys_of(prepare_run_file) if key in columns]

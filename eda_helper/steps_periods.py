@@ -40,11 +40,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import leads, period_search, period_tests, segments, study, suite_models
-from .artifacts import json_number_of
+from . import leads, period_search, period_tests, segments, suite_models
+from .artifacts import artifact_of, json_number_of
 from .cache import read_column_index
 from .charts_distributions import left_out_sentence
 from .clean_dataset import PART_COLUMN, open_clean_dataset
+from .paths import RUN_FILE, next_version_name
 from .records import (
     ArtifactData,
     ChangeRecord,
@@ -58,7 +59,7 @@ from .records import (
 )
 from .refusals import refuse
 from .run_file import read_run_file
-from .run_plan import LEADS_MODEL_TYPES, PERIOD_SET_KIND, artifact_of, column_types_of
+from .run_plan import LEADS_MODEL_TYPES, PERIOD_SET_KIND, column_types_of
 from .run_plan import run_plan_result, unit_keys_of
 from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_control_charts import CHARTS, ControlChart, charts_for, i_mr_chart_of_means
@@ -298,7 +299,7 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
             made_from_it.append(derived)
             columns.update(open_clean_dataset(study_folder / derived))
             types.update(column_types_of(read_column_index(study_folder / derived)))
-    held_keys = [key for key in unit_keys_of(read_run_file(folder / "run.json"))
+    held_keys = [key for key in unit_keys_of(read_run_file(folder / RUN_FILE))
                  if key in columns]
     unit_key = None
     if len(held_keys) > 0:
@@ -1259,7 +1260,7 @@ def _derived_set_names(study_folder: Path, datasets: list[str]) -> dict[str, str
     taken: dict[str, int] = {}
     for dataset in datasets:
         stem = f"{PERIOD_SET_KIND}-{re.sub(r'-[0-9]+$', '', dataset.removeprefix('clean-'))}"
-        version = int(study.next_version_name(study_folder, stem).rsplit("-", 1)[1])
+        version = int(next_version_name(study_folder, stem).rsplit("-", 1)[1])
         version = max(version, taken.get(stem, 0) + 1)
         taken[stem] = version
         names[dataset] = f"{stem}-{version}"

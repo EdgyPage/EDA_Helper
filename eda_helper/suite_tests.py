@@ -53,7 +53,7 @@ from scipy import special, stats
 from statsmodels.stats.oneway import anova_oneway
 from statsmodels.stats.proportion import confint_proportions_2indep, proportions_ztest
 
-from . import associations, page
+from . import associations
 from .associations import Association, kind_of
 from .cache import exact_quantiles, file_names_of
 # Cochran's rule and a group's skew are effect_sizes' own, used here rather than written
@@ -65,6 +65,7 @@ from .effect_sizes import (SMALL_OR_SKEWED, Effect, epsilon_squared, hedges_g,
 from .intervals import RESAMPLES, benjamini_hochberg_adjusted, bootstrap_interval
 from .records import ArtifactData, Claim, LedgerEntry, StepResult
 from .refusals import refuse
+from .text import number_text
 
 # Where a test and the rank test beside it part: one p-value under this and the other not.
 # It decides nothing else.
@@ -1485,7 +1486,7 @@ def _effects_sentence(outcome: Outcome, points: bool, target_units: str) -> str:
         if points and not standardized:
             effect, unit = _in_points(effect), " percentage points"
         low, high = effect.interval
-        interval = f"95% CI {page.number_text(low)} to {page.number_text(high)}"
+        interval = f"95% CI {number_text(low)} to {number_text(high)}"
         if math.isnan(low):
             interval = "no interval"
         measure = effect.measure
@@ -1496,7 +1497,7 @@ def _effects_sentence(outcome: Outcome, points: bool, target_units: str) -> str:
         elif compared:
             measure = f"{compared}, {measure}"
             compared = ""
-        parts.append(f"{measure} {page.number_text(effect.estimate)}{unit} "
+        parts.append(f"{measure} {number_text(effect.estimate)}{unit} "
                      f"({interval})")
     return "; ".join(parts)
 
@@ -1506,9 +1507,9 @@ def _test_sentence(outcome: Outcome) -> str:
     row = _row_of(outcome.test)
     degrees = ""
     if outcome.df:
-        degrees = f", df = {' and '.join(page.number_text(df) for df in outcome.df)}"
+        degrees = f", df = {' and '.join(number_text(df) for df in outcome.df)}"
     title = row.title[:1].upper() + row.title[1:]
-    return (f"{title}: {row.statistic} = {page.number_text(outcome.statistic)}{degrees}, "
+    return (f"{title}: {row.statistic} = {number_text(outcome.statistic)}{degrees}, "
             f"p = {outcome.p_value:.2g}, n = {outcome.n:,}")
 
 

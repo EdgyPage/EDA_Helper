@@ -33,7 +33,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import column_types, study
+from . import column_types
 from .cache import (
     DATE_TYPES,
     MEASURE_TYPES,
@@ -48,6 +48,7 @@ from .checkpoints import fingerprint_of
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .cleaning import cleaned_raw_chunks, cleaning_script_records
 from .column_types import TYPE_WORDS, ColumnProfile, column_profiles
+from .paths import CLEANING_FOLDER, RAW_FOLDER, next_version_name, toolbox_version
 from .read import raw_chunks
 from .lineage import decision_in
 from .records import (
@@ -156,7 +157,7 @@ def cleaning_scripts(inputs: StepInputs) -> StepResult:
     batch = _batch_of(inputs.run_file["inputs"]["batch_folders"])
     sources = inputs.run_file["inputs"]["raw_data_sources"]
     paths = [_source_path(inputs.study_folder, batch, source) for source in sources]
-    records = cleaning_script_records(paths, inputs.study_folder / study.CLEANING_FOLDER,
+    records = cleaning_script_records(paths, inputs.study_folder / CLEANING_FOLDER,
                                       scripts)
     artifact_id = _with_batch(CLEANING_SCRIPTS_ID, batch)
     columns_read = {}
@@ -405,8 +406,8 @@ def _source_path(study_folder: Path, batch: str | None, source: str) -> Path:
     """Where the Raw data source `source` is: in the Study's raw/ folder, or in its Split
     folder `batch` there."""
     if batch is None:
-        return study_folder / study.RAW_FOLDER / source
-    return study_folder / study.RAW_FOLDER / batch / source
+        return study_folder / RAW_FOLDER / source
+    return study_folder / RAW_FOLDER / batch / source
 
 
 def _with_batch(artifact_id: str, batch: str | None) -> str:
@@ -449,7 +450,7 @@ def _cleaned_stream(study_folder: Path,
     for read in _batches_read(earlier):
         paths = {source["source"]: source["path"] for source in read["sources"]}
         files = [study_folder / path for path in paths.values()]
-        for source, chunk in cleaned_raw_chunks(files, study_folder / study.CLEANING_FOLDER,
+        for source, chunk in cleaned_raw_chunks(files, study_folder / CLEANING_FOLDER,
                                                 scripts):
             yield paths[source], chunk
 
@@ -656,8 +657,7 @@ def _typed_columns_name(earlier: dict[str, StepResult],
         sources += [source["path"] for source in read["sources"]]
     scripts = [f"{record.file_name} {record.script_hash}"
                for record in earlier["cleaning_scripts"].cleaning_scripts]
-    version_file = study.TOOLBOX_FOLDER / study.VERSION_FILE
-    version = version_file.read_text(encoding="utf-8").strip()
+    version = toolbox_version()
     fingerprint = fingerprint_of(TYPED_COLUMNS, sources + scripts, {"column_types": decided},
                                  version, earlier_fingerprint="")
     return f"{TYPED_COLUMNS}-{_dataset_name(earlier)}-{fingerprint[:NAME_DIGITS]}"
@@ -937,7 +937,7 @@ def _split_evidence(split: Split, counts: pd.Series, named: list[str], block: st
 def _clean_name_of(inputs: StepInputs) -> str:
     """The Clean dataset's name, with its next version, such as `clean-orders-1`; the Split
     takes the same version, such as `split-orders-1`."""
-    return study.next_version_name(inputs.study_folder,
+    return next_version_name(inputs.study_folder,
                                    f"clean-{_dataset_name(inputs.earlier)}")
 
 

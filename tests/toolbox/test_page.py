@@ -1,5 +1,5 @@
 """The page module, `eda_helper/page.py`: every page the Toolbox writes is built from its colour
-table, base CSS, page shell, the article's parts, the Causal graph's CSS, figure captions, the
+tokens, base CSS, page shell, the article's parts, the Causal graph's CSS, figure captions, the
 Citation chip and its preview, and its two escapes. The tests read pages the module builds."""
 
 from __future__ import annotations
@@ -19,10 +19,6 @@ from eda_helper.records import ArtifactData
 # Text from the person's data that would break a page if written as it is: it ends a script,
 # opens a tag with a handler, and opens a comment.
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
-OKABE_ITO = {"#000000", "#e69f00", "#56b4e9", "#009e73", "#f0e442", "#0072b2", "#d55e00",
-             "#cc79a7"}
-# R's viridis(7), dark to light.
-VIRIDIS_7 = ["#440154", "#443a83", "#31688e", "#21908c", "#35b779", "#8fd744", "#fde725"]
 
 
 def graph_artifact(artifact_id: str, title: str) -> ArtifactData:
@@ -92,34 +88,7 @@ def elements_of(text: str) -> Elements:
     return parser
 
 
-# --- The colour table -----------------------------------------------------------------------
-
-
-def test_every_colour_is_a_hex_value_written_once_in_the_table() -> None:
-    for name, value in page.COLOURS.items():
-        assert re.fullmatch(r"[a-z0-9-]+", name), name
-        assert re.fullmatch(r"#[0-9a-f]{6}", value), f"{name}: {value}"
-    tokens = page.tokens_css()
-    for name, value in page.COLOURS.items():
-        assert f"--{name}:{value}" in tokens
-
-
-def test_categories_take_the_okabe_ito_set_and_scales_viridis_from_dark_to_light() -> None:
-    series = [value for name, value in page.COLOURS.items() if name.startswith("series-")]
-    assert set(series) == OKABE_ITO
-    assert len(series) == 8
-    scale = [value for name, value in page.COLOURS.items() if name.startswith("scale-")]
-    assert scale == VIRIDIS_7
-
-
-def test_no_text_colour_shares_a_series_or_scale_colour_s_value() -> None:
-    series_and_scale_colours = set()
-    for name, value in page.COLOURS.items():
-        if name.startswith(("series-", "scale-")):
-            series_and_scale_colours.add(value)
-    for name, value in page.COLOURS.items():
-        if name.startswith("text"):
-            assert value not in series_and_scale_colours, name
+# --- The module's CSS, which names the colour tokens (their table's tests: test_text.py) ---
 
 
 def test_the_module_s_own_css_names_each_colour_only_as_a_token() -> None:
@@ -287,14 +256,8 @@ def test_a_table_is_written_with_its_text_escaped_and_its_numbers_right_aligned(
     assert '<td class="num">0.25</td>' in table and table.count("<td></td>") == 2
 
 
-def test_a_number_is_written_as_every_report_number_is() -> None:
-    # Four significant figures, thousands with commas, and a true minus (U+2212), as the
-    # graphs' labels, the claims and the Test ledger write them.
-    assert page.number_text(12_345) == "12,345"
-    assert page.number_text(12_345.678) == "12,346"
-    assert page.number_text(-0.0123456) == "−0.01235"
-    assert page.number_text(3.14159) == "3.142"
-    assert page.number_text(float("nan")) == "no value"
+def test_a_table_writes_a_negative_number_with_a_true_minus() -> None:
+    # text.number_text writes each number; its own tests are in test_text.py.
     table = page.data_table(pd.DataFrame({"gap": [-1.5]}))
     assert '<td class="num">−1.5</td>' in table
 

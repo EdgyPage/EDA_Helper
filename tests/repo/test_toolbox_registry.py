@@ -66,3 +66,47 @@ def test_an_optional_library_is_imported_only_where_its_absence_is_caught(
     assert toolbox_registry.imports_outside(folder) == [
         "careless.py imports pyarrow outside a try that catches ImportError",
         "wrong_catch.py imports matplotlib outside a try that catches ImportError"]
+
+
+def test_every_python_file_of_the_toolbox_has_one_layer() -> None:
+    modules = [name.removesuffix(".py") for name in toolbox_registry.FILES
+               if name.endswith(".py")]
+    layered = [module for _, layer_modules in toolbox_registry.LAYERS
+               for module in layer_modules]
+    assert sorted(layered) == sorted(modules)
+
+
+def test_no_toolbox_module_imports_one_of_a_higher_layer() -> None:
+    assert toolbox_registry.upward_imports(ROOT / toolbox_registry.FOLDER) == []
+
+
+def test_no_toolbox_module_imports_itself_through_others() -> None:
+    assert toolbox_registry.import_cycles(ROOT / toolbox_registry.FOLDER) == []
+
+
+def test_an_import_of_a_higher_layer_is_found(tmp_path: Path) -> None:
+    # `records` is L0 and `page` L3: `page` importing `records` points down, which is allowed.
+    folder = planted(tmp_path, {
+        "records.py": "from . import page\nfrom .refusals import refuse\n",
+        "page.py": "from .records import ArtifactData\n",
+        "refusals.py": ""})
+    assert toolbox_registry.upward_imports(folder) == [
+        "records.py (L0 foundation) imports page (L3 pages and graphs)"]
+
+
+def test_an_import_inside_a_function_is_read_too(tmp_path: Path) -> None:
+    folder = planted(tmp_path, {"text.py": "def f() -> None:\n    from . import report\n",
+                                "report.py": ""})
+    assert toolbox_registry.upward_imports(folder) == [
+        "text.py (L0 foundation) imports report (L3 pages and graphs)"]
+
+
+def test_an_import_cycle_is_found(tmp_path: Path) -> None:
+    # Three modules of one layer, each importing the next: no import points up, but together
+    # they close a cycle.
+    folder = planted(tmp_path, {"run.py": "from . import study\n",
+                                "study.py": "from .workflows import WORKFLOWS\n",
+                                "workflows.py": "from .run import Run\n",
+                                "notebooks.py": "from .workflows import WORKFLOWS\n"})
+    assert toolbox_registry.upward_imports(folder) == []
+    assert toolbox_registry.import_cycles(folder) == ["run -> study -> workflows -> run"]

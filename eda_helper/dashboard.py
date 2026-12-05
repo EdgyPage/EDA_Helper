@@ -47,17 +47,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import artifacts, clean_dataset, column_types, graph, page, run_file, run_plan, study
+from . import artifacts, clean_dataset, column_types, graph, page, run_file, run_plan
 from . import steps_effects, workflows
+from .paths import DASHBOARD, PACKET_FOLDER, TOOLBOX_FOLDER
 from .records import StepInputs
+from .run import RUN_FOLDER_PATTERN
 
 TITLE = "The Dashboard"
-PAGE_PATH = Path(__file__).parent / "dashboard.html"
+PAGE_PATH = TOOLBOX_FOLDER / DASHBOARD
 # The sections the Dashboard never edits: a run keeps its Workflow, and only the Toolbox
 # writes Proposals (`run_file.read_edit` refuses an edit that changes either).
 NOT_EDITED = ("workflow", "proposals")
-# The folder of a run that holds its Data packet.
-PACKET_FOLDER = "packet"
 # The file a Citation of an Artifact opens, by its id's prefix: a graph's SVG, a table's CSV, a
 # test result's JSON. The page can't look inside the packet, so for any other prefix it links
 # the packet's folder of that name.
@@ -3707,7 +3707,7 @@ def dashboard_data() -> dict[str, object]:
         "cleaning_script_name": run_file.CLEANING_SCRIPT_NAME.pattern,
         # JavaScript names a group (?<name>...), where Python writes (?P<name>...).
         "artifact_id": artifacts.ARTIFACT_ID.pattern.replace("(?P<", "(?<"),
-        "run_folder": study.RUN_FOLDER_PATTERN.pattern,
+        "run_folder": RUN_FOLDER_PATTERN.pattern,
     }
     return {"orders": KEY_ORDERS, "allowed_values": ALLOWED_VALUES, "rules": rules,
             "panels": PANELS, "sections_of_workflows": sections_of_workflows(),

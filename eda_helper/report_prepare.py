@@ -42,6 +42,7 @@ from .charts_distributions import CSS as CHART_CSS
 from .charts_distributions import MOST_LEVELS, histogram_chart_of, level_counts_chart_of_counts
 from .clean_dataset import PART_COLUMN
 from .lineage import run_lineage_of
+from .paths import RUN_FILE
 from .records import ArtifactData, LineageEntry, Proposal, StepInputs, StepResult
 from .run_file import read_run_file
 from .steps_prepare import (
@@ -195,7 +196,7 @@ def _clean_dataset_name(inputs: StepInputs) -> str | None:
     if inputs.study_folder is None:
         return None
     made = [folder for folder in inputs.study_folder.glob("clean-*")
-            if _is_made_by(folder / "run.json", inputs)]
+            if _is_made_by(folder / RUN_FILE, inputs)]
     if len(made) == 0:
         return None
     return max(made, key=_version_of).name
