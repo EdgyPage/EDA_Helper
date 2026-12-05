@@ -20,3 +20,11 @@ Validation), its cost and memory at 1,000,000 rows by 40 columns, the leakage tr
 model on components can still claim about a named Predictor (through its loadings), and whether
 scikit-learn 1.5.2 or numpy can do it. End with a recommended default set, the rest named or in
 the overnight sweep. Sources by the user's rule.
+
+Widened the same day, with the user's yes: sparse PCA; variable clustering and feature
+agglomeration (the model still speaks in named columns); sufficient dimension reduction (sliced
+inverse regression, SAVE); reduced-rank regression and CCA across several Targets; target
+encoding inside folds, entity-embedding-style encodings and the hashing trick for category
+columns; random trees embedding and random Fourier features; and singular spectrum analysis and
+functional PCA for a time series (perhaps the periods Workflow's, not the model search's). Out,
+with reasons: autoencoders, LLE and Laplacian eigenmaps.
