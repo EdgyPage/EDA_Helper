@@ -33,6 +33,7 @@ from .paths import (CLEANING_FOLDER, CLEANING_TEMPLATE, DASHBOARD, RAW_FOLDER, R
 from .refusals import refuse
 from .run import Run, RunFolder, runs_of, step_fingerprints_of, write_overview
 from .run_file import read_run_file, starting_run_file, write_run_file
+from .wording import joined_as_list
 from .workflows import WORKFLOWS
 
 # A run's name, as `new_run` takes it: lowercase words of letters and digits, joined by
@@ -78,8 +79,8 @@ class Study:
         >>> run = study.new_run("explore", "first-look")
         """
         if workflow not in WORKFLOWS:
-            refuse(f'"{workflow}" isn\'t a Workflow; use "prepare", "explore", "effects" or '
-                   '"periods".')
+            names = joined_as_list([f'"{name}"' for name in WORKFLOWS], "or")
+            refuse(f'"{workflow}" isn\'t a Workflow; use {names}.')
         if (RUN_NAME_PATTERN.fullmatch(name) is None
                 or VERSION_ENDING_PATTERN.search(name) is not None):
             refuse(f'"{name}" can\'t name a run: use lowercase letters, digits and hyphens, '

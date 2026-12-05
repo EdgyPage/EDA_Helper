@@ -69,6 +69,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import page, run_plan
+from .report import RUN_FOLDER_SECTION
 from .artifacts import write_artifact
 from .cache import is_column_folder, write_column_cache
 from .checkpoints import (
@@ -766,7 +767,9 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     ])
     for artifact in run_record.artifacts:
         write_artifact(artifact, run_folder / PACKET_FOLDER)
-    sections = run_file_sections(workflow.report_reads, content)
+    # The run's folder name goes with the sections: each graph's Source line names it.
+    sections = {**run_file_sections(workflow.report_reads, content),
+                RUN_FOLDER_SECTION: run_folder.name}
     inputs = StepInputs(columns=dict(columns), run_file=sections,
                         earlier={**results, RUN_RECORD: run_record},
                         study_folder=run_folder.parent)

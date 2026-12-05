@@ -706,7 +706,9 @@ def test_the_report_is_given_the_run_times_and_every_earlier_result(
         report_reads=("objective", "decisions")))
     run, _ = started_run(tmp_path)
     run.go()
-    assert list(given[0].run_file) == ["objective", "decisions"]
+    # The sections it reads, then the run's folder name, which each graph's Source line names.
+    assert list(given[0].run_file) == ["objective", "decisions", "run_folder"]
+    assert given[0].run_file["run_folder"] == run._folder.name
     assert list(given[0].earlier) == ["tests", "run_record"]
     assert [artifact.id for artifact in given[0].earlier["run_record"].artifacts] == [
         "table:step-run-times", "table:confirmation-openings"]
