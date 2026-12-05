@@ -224,6 +224,18 @@ A column a run explains or predicts. An explore, effects or periods run has at l
 a describe run none; each Target is analysed on its own, against the Predictors offered for it.
 _Avoid_: response, dependent variable, label, y
 
+**Best level**:
+The level of a category, such as one site, whose Target result is best in the direction the
+Objective calls good, against which every other level is compared. A level the comparison can't
+tell from it is tied for best.
+_Avoid_: top performer, reference level
+
+**Shift and spread reading**:
+Each level's place on two measures side by side, whether it is best (or tied) and whether it is
+the most consistent (or tied): Benchmark when both, Erratic best when best but not consistent,
+Steady but off target when consistent but not best, Improvement candidate when neither.
+_Avoid_: quadrant, performance matrix
+
 **Predictor**:
 A column offered to explain a Target.
 _Avoid_: feature, independent variable, input, x
