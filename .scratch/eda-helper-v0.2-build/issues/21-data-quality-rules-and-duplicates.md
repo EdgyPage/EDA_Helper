@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 11, 13, 17, G5
+Blocked by: 11, 13, 17, 52, G5
 
 ## What to build
 

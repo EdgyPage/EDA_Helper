@@ -250,8 +250,9 @@ share a file.
 - **Stage 4**: 12 stated costs; 13 the confidence level through every interval (D49).
 - **Stage 5**: 14 the Run summary; 15 quantile fits once; 16 Games-Howell and the odds ratio;
   17 prepare's checks per distinct value.
-- **Stage 6**: 18 the time estimate; 19 the `.npz` Checkpoint; 20 the confidence level in
-  words; 21 data quality rules; 22 the take-away Dashboard.
+- **Stage 6**: 52 each step's sizes; 19 the `.npz` Checkpoint; 20 the confidence level in
+  words; 22 the take-away Dashboard.
+- **Stage 6b**: 18 the time estimate; 21 data quality rules (each waits on 52's files).
 - **Stage 7**: 23 performance at size; 24 one-sided declared hypotheses; 25 the leakage audit.
 - **Stage 8**: 26 the Model library's rows; 27 comparing runs; 28 the missingness profile.
 - **Stage 9**: 29 two SVM rows; 48 the leaderboard for every model choice; 31 the `describe`
@@ -291,6 +292,7 @@ flowchart LR
   14 --> 18 & 19 & 20 & 22 & 27 & 34
   16 --> 20 & 24
   17 --> 21
+  14 & 15 & 17 --> 52 --> 18 & 21 & 24
   15 & 16 & 17 & 18 & 19 --> 23
   15 & 20 --> 24
   18 & 21 --> 25
@@ -373,6 +375,7 @@ flowchart LR
 - [50 Explore's Segments by Period](issues/50-explore-s-segments-by-period.md)
 - [48 The leaderboard for every model choice](issues/48-the-leaderboard.md)
 - [51 Numbers and minus signs as a person reads them](issues/51-numbers-and-minus-signs.md)
+- [52 Each step's sizes, so every stated cost is counted](issues/52-each-step-s-sizes.md)
 
 ## Decisions so far
 
