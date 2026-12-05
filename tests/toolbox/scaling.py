@@ -34,6 +34,10 @@ SHARED_RUNNER_ROOM = 3
 FLAT_PEAK_GROWTH = 1.5
 # How many times each job is timed; the fastest is kept, as the least disturbed.
 TIMINGS = 3
+# The shortest batch of runs a timing reads, in seconds: a job quicker than this is run again
+# and again until its runs add up to it, and its time per run kept, since one run of a few
+# milliseconds is mostly the clock's and a busy machine's noise.
+SHORTEST_TIMING = 0.05
 
 
 def allowed_growth() -> float:
@@ -49,7 +53,7 @@ def check_time_scales(job_at: Callable[[int], Callable[[], object]],
     """Fail unless the job `job_at` gives at the second of `sizes` takes at most
     `allowed_growth()` times as long as the one at the first. The second size must be twice
     the first: `ROWS` for rows, or a count and its double. Each job is timed `TIMINGS` times
-    and the fastest kept."""
+    and the fastest kept, a quick job over a batch of runs."""
     smaller, larger = sizes
     if larger != 2 * smaller:
         raise ValueError(f"A scaling test doubles its size, so {larger} must be twice "
@@ -78,12 +82,20 @@ def check_peak_flat(job_at: Callable[[int], Callable[[], object]],
 
 
 def _fastest_seconds_of(job: Callable[[], object]) -> float:
-    """The fewest seconds `job` took in `TIMINGS` runs."""
+    """The fewest seconds one run of `job` took, in `TIMINGS` timings: each a batch of runs,
+    doubled until the batch takes at least `SHORTEST_TIMING`, divided by its runs."""
     fastest = float("inf")
+    runs = 1
     for _ in range(TIMINGS):
-        started = time.perf_counter()
-        job()
-        fastest = min(fastest, time.perf_counter() - started)
+        while True:
+            started = time.perf_counter()
+            for _ in range(runs):
+                job()
+            took = time.perf_counter() - started
+            if took >= SHORTEST_TIMING:
+                break
+            runs *= 2
+        fastest = min(fastest, took / runs)
     return fastest
 
 

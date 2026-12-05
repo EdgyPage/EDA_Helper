@@ -88,6 +88,18 @@ def test_on_ci_the_second_size_gets_the_shared_runner_s_room(
     assert scaling.allowed_growth() == 2.5
 
 
+def test_a_job_too_quick_to_time_once_is_timed_over_runs_that_add_up_to_a_measurable_time(
+) -> None:
+    # A job of a few microseconds is mostly the clock's and the machine's noise when timed
+    # once, so a busy machine could fail a linear job. Its runs are batched until the batch
+    # takes at least SHORTEST_TIMING, and the time per run is what's compared.
+    calls = []
+    scaling._fastest_seconds_of(lambda: calls.append(1))
+    assert len(calls) > scaling.TIMINGS
+    seconds = scaling._fastest_seconds_of(lambda: None)
+    assert 0 < seconds < scaling.SHORTEST_TIMING
+
+
 def test_the_second_size_must_be_twice_the_first() -> None:
     with pytest.raises(ValueError, match="twice"):
         scaling.check_time_scales(linear_job, (250_000, 400_000))
