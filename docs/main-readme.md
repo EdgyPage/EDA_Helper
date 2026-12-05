@@ -144,7 +144,8 @@ You get: the folder `practice/`, beside `eda_helper/`, holding:
   six sites, one row per order, with the columns `order_id`, `order_date`, `billing_date`,
   `site`, `channel`, `priority`, `supplier`, `items`, `distance_km`, `travel_minutes`,
   `fuel_cost`, `order_value`, `late` and `currency`. `staffing-1.csv` and `staffing-2.csv`
-  hold each site's staff per day.
+  hold the staff each order's site had on the order's day, one row per order, each row naming
+  its order by `order_id`.
 - `cleaning/`: `cleaning_template.py`, the template for a **Cleaning script**, a short Python
   file you write only when your own Raw data needs a fix the Toolbox can't offer, such as its
   own mark for a missing value.
@@ -544,10 +545,14 @@ You get: `run.edit.json changes the Run file so:`, each change section by sectio
 Done when it prints `Applied.`; put the `# ` back at the start of the last line, so the same
 edit isn't applied twice, and go to step 17.
 
-- If it says `run.json` has changed since the Dashboard opened it, open `run.json` in the
-  Dashboard again, redo the edit, save and move it, and run the cell again.
-- If it prints `run.edit.json changes nothing in the Run file`, the edit is applied already:
-  put the `# ` back, and go to step 17.
+- If it says `run.json` has changed since the Dashboard opened it, open `run.json` in a text
+  editor. If it already holds the values step 15 shows, this cell applied the edit before, and
+  it is applied already: put the `# ` back, and go to step 17.
+- If it says `run.json` has changed since the Dashboard opened it, and `run.json` doesn't hold
+  the values step 15 shows, open `run.json` in the Dashboard again, redo the edit, save and
+  move it, and run the cell again.
+- If it prints `run.edit.json changes nothing in the Run file`, the edit was saved with none of
+  your changes in it: redo the edit as step 15 says, save and move it, and run the cell again.
 
 ### Step 17. Run explore to its first stop
 
@@ -644,7 +649,9 @@ You get: a page in these parts:
 
 Read "Leads" closely. The Report words each Lead as a pointer to something the data may not
 measure, to follow up outside the Toolbox, never as a broken model, and says which of its
-checks it could not make. Several Leads here name the site `harbour`, where the example hides
+checks it could not make. With two years of data, as here, every Lead is marked Partial:
+whether a Lead's extra miss persists into later data is tested only with three years or more.
+Several Leads here name the site `harbour`, where the example hides
 something no column holds. The Data packet holds them all in
 `packet/table/leads-order_value.csv`, each with its 90th-percentile miss there and overall.
 
@@ -729,9 +736,13 @@ what to write in its Run file.
   weeks after a staffing change; your data may have none. It
   reads a dated Clean dataset, named in `inputs.clean_datasets`, along the date column in
   `columns.period_columns`, such as `["order_date"]`. It tests each Period it finds against
-  shuffled weeks or on a held-out year, and once you accept its Period column it writes a
-  **Derived set**, a versioned set of columns a run made from a Clean dataset, row for row,
-  which later runs read beside it. Start one with `study.new_run("periods", "busy-weeks")`.
+  shuffled weeks or on a held-out year. A **Derived set** is a versioned set of columns a run
+  made from a Clean dataset, row for row, which later runs read beside it. A periods run
+  writes a **Period set**, the Derived set holding its Period column, only when it keeps a
+  Period, which the example may not: a Period it keeps, one that passes its test, is proposed
+  as a Period column, and
+  the Period set is written once you accept it. Start one with
+  `study.new_run("periods", "busy-weeks")`.
 - **effects** reads a **Causal graph**: a drawing of which business quantities you believe
   affect which, each quantity a **Node**, with the Clean datasets attached to the Nodes they
   measure. It estimates how much each Node, such as staff on shift, changes the Target measured
@@ -739,7 +750,8 @@ what to write in its Run file.
   right". On the example: run prepare on `staffing-1.csv` and `staffing-2.csv`, named together
   in `inputs.raw_data_sources`, which writes `clean-staffing-1`; draw the graph in the
   Dashboard's Causal graph panel, Nodes left to right in time order, each with its Clean
-  dataset; your browser saves `causal-graph-1.json` in its downloads folder, which you move
+  dataset and its Unit key, `order_id`, so each order takes its own site's staff; your browser
+  saves `causal-graph-1.json` in its downloads folder, which you move
   into the Study's folder, `practice/`; then name it in the effects run's
   `inputs.causal_graphs`. Start one with `study.new_run("effects", "staffing")`.
 

@@ -150,7 +150,8 @@ RUN_FILE_LINES = {
         '- `inputs.causal_graphs`: each Causal graph to compare, by its version, such as '
         '`["causal-graph-1"]`, or two side by side: `["causal-graph-1", "causal-graph-2"]`. '
         "Draw each in the Dashboard's Causal graph panel: place its Nodes left to right in "
-        "time order, attach each Node's Clean dataset and columns, and save it. Your browser "
+        "time order, attach each Node's Clean dataset and columns, and its Unit key where "
+        "the dataset has one, and save it. Your browser "
         "saves `causal-graph-<n>.json` in its downloads folder: move it into the Study's "
         "folder.",
         '- `inputs.clean_datasets`: every Clean dataset the graphs attach to their Nodes, '
@@ -342,12 +343,16 @@ def _open_text() -> str:
              "- If it prints what the edit changes, then `Applied.`, put the `# ` back at the "
              "start of the last line, so running this cell again doesn't apply the same "
              "edit twice.",
-             f"- If it prints `{EDIT_FILE} changes nothing in the Run file`, the edit is "
-             "applied already, or saved before your changes: put the `# ` back, and redo the "
-             "edit in the Dashboard if it is missing.",
+             f"- If it prints `{EDIT_FILE} changes nothing in the Run file`, the edit was "
+             "saved with none of your changes in it: open `run.json` in the Dashboard again, "
+             "redo the edit, save it, and run the cell again.",
              "- If it says `run.json` has changed since the Dashboard opened it, open "
-             "`run.json` in the Dashboard again, redo the edit, save it, and run the cell "
-             "again.",
+             "`run.json` in a text editor. If it already holds what you wrote in the "
+             "Dashboard, this cell applied the edit before, and it is applied already: put "
+             "the `# ` back, and go to step 3.",
+             "- If it says `run.json` has changed since the Dashboard opened it, and "
+             "`run.json` doesn't hold what you wrote, open `run.json` in the Dashboard again, "
+             "redo the edit, save it, and run the cell again.",
              "- If Python says there is no module named `eda_helper`, the Toolbox isn't in "
              'the folder that holds the Study: write the path of the folder that holds '
              '`eda_helper/` in place of `"../.."` in the cell\'s `sys.path` line, and run '
@@ -469,7 +474,9 @@ def _self_check_text(workflow: Workflow) -> str:
     """The self-check that closes the notebook, each check one you can see."""
     lines = ["## Self-check", "",
              f"- Step 3's last run printed `{RUN_IS_DONE}` and the Report's path.",
-             "- In `run.json`, each Proposal in `proposals` has a Decision in `decisions`.",
+             "- In `run.json`, each Proposal in `proposals` has a Decision in `decisions`, "
+             "or is one the Report's Summary lists as still open: a step not marked ◆ "
+             "doesn't wait for its Proposals, so the run went on without them.",
              "- Each Decision on a Proposal that carries a warning holds your reason.",
              "- `report.html` opens in a browser from this run's folder.",
              "- Step 2's cell has the `# ` back at the start of its last line."]

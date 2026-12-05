@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import csv
 import dataclasses
 import html
 import io
@@ -42,6 +43,8 @@ import eda_helper as eh
 import export_main
 import local_paths
 from eda_helper import associations, intervals, run_file, wording
+from eda_helper import leads as leads_module
+from eda_helper.refusals import Refused
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE = ROOT / export_main.README_TEMPLATE
@@ -101,6 +104,14 @@ MODELS_LEFT_OPEN = ["model:order_value:gamma", "model:order_value:log_ols",
                     "model:order_value:robust_regression"]
 # File names the brief sections give as examples, which the walk doesn't make.
 EXAMPLES_NOT_WALKED = ["clean-staffing-1", "causal-graph-1.json", "run-periods-busy-weeks-1"]
+# Why every Lead of the example is partial, as the README's step 20 says it: two years of data,
+# and a Lead's persistence is tested only from three (`leads.YEARS_TO_TEST_PERSISTENCE`).
+EVERY_LEAD_PARTIAL = ("With two years of data, as here, every Lead is marked Partial: whether "
+                      "a Lead's extra miss persists into later data is tested only with three "
+                      "years or more.")
+# What the periods paragraph says of the Period set a periods run may not write.
+PERIOD_SET_ONLY_WHEN_KEPT = ("writes a **Period set**, the Derived set holding its Period "
+                             "column, only when it keeps a Period, which the example may not")
 
 
 def readme_text() -> str:
@@ -346,6 +357,72 @@ def test_the_lead_the_tutorial_points_to_is_in_the_report(walked: Walked) -> Non
              / "leads-order_value.csv").read_text(encoding="utf-8")
     assert "harbour" in leads
     assert "harbour" in readme_text()
+
+
+def test_every_lead_is_partial_as_the_readme_says_since_two_years_are_too_few(
+        walked: Walked) -> None:
+    path = (walked.work / "practice" / "run-explore-order-value-1" / "packet" / "table"
+            / "leads-order_value.csv")
+    with path.open(encoding="utf-8", newline="") as file:
+        leads = list(csv.DictReader(file))
+    assert leads
+    for lead in leads:
+        assert lead["sentence"].startswith("Partial Lead"), lead["segment"]
+        assert "persistence_not_testable" in lead["not_passed"], lead["segment"]
+    assert leads_module.YEARS_TO_TEST_PERSISTENCE == 3
+    assert EVERY_LEAD_PARTIAL in re.sub(r"\s+", " ", readme_text())
+
+
+def test_the_periods_paragraph_says_a_period_set_is_written_only_when_a_period_is_kept(
+        ) -> None:
+    periods = re.sub(r"\s+", " ", readme_text()).split("- **periods** ")[1].split("- **")[0]
+    assert PERIOD_SET_ONLY_WHEN_KEPT in periods
+
+
+def step_of(text: str, number: int) -> str:
+    """The README's step `number`, from its heading to the next heading."""
+    (step,) = [step for step in steps_of(text) if step.startswith(f"### Step {number}. ")]
+    return step
+
+
+def rules_quoting(text: str, printed: str) -> list[str]:
+    """The if/then rules of `text` whose condition, the first words it quotes in backticks,
+    `printed` holds."""
+    rules = []
+    # A rule wrapped onto lines indented by two is read as one line.
+    for line in text.replace("\n  ", " ").splitlines():
+        quoted = re.search(r"`([^`]+)`", line)
+        if line.startswith("- If ") and quoted is not None and quoted.group(1) in printed:
+            rules.append(line)
+    return rules
+
+
+def test_step_16_s_rules_say_what_applying_the_edit_again_and_an_empty_edit_print(
+        tmp_path: Path) -> None:
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        run = eh.new_study(tmp_path / "practice").new_run("explore", "order-value")
+    run_folder = tmp_path / "practice" / "run-explore-order-value-1"
+    current = run_file.read_run_file(run_folder / "run.json")
+    unchanged = {"base_hash": run_file.hash_of(current), "run_file": current}
+    (run_folder / "run.edit.json").write_text(json.dumps(unchanged), encoding="utf-8")
+    with contextlib.redirect_stdout(printed):
+        run.apply_edit(run_folder / "run.edit.json")
+    nothing_printed = printed.getvalue().splitlines()[-1]
+    written_run_file({"objective": {"question": "What goes with order value?"}}, run_folder,
+                     as_an_edit=True)
+    with contextlib.redirect_stdout(printed):
+        run.apply_edit(run_folder / "run.edit.json")
+    assert "Applied." in printed.getvalue()
+    with pytest.raises(Refused) as again:
+        run.apply_edit(run_folder / "run.edit.json")
+    step = step_of(readme_text(), 16)
+    refused_rules = rules_quoting(step, str(again.value))
+    assert len(refused_rules) == 2
+    (applied_again,) = [rule for rule in refused_rules if "applied already" in rule]
+    assert "applied the edit before" in applied_again
+    (nothing,) = rules_quoting(step, nothing_printed)
+    assert "applied already" not in nothing
 
 
 def test_what_the_readme_quotes_the_toolbox_printed(walked: Walked) -> None:

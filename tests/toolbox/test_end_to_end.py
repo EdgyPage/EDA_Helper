@@ -9,7 +9,8 @@
   and site as the Grouping column.
 - **periods** on `clean-orders-1`, along `order_date`, site the Grouping column.
 - **effects** on both Clean datasets, under a Causal graph from staffing to orders, both
-  Targets.
+  Targets. The staffing names each order by its Unit key, so each order takes its own site's
+  staff.
 
 Each Report passes every check of `report_checks.py` (every Citation and every other packet
 link opening its file among them), stays under gap G9's 5 MB, and lists each step's run time
@@ -63,7 +64,10 @@ ORDER_PREDICTORS = ["site", "channel", "priority", "items", "distance_km", "trav
                     "fuel_cost"]
 EFFECTS_TARGETS = ["late", "order_value"]
 GRAPH = "causal-graph-1"
+# What effects warns of a dataset with no Unit key: a day's rows of several sites, and the
+# Unit key it lacks.
 STAFFING_ROWS_A_DAY = "staffing has more than one row on"
+STAFFING_HAS_NO_UNIT_KEY = "staffing has no Unit key"
 STEP_TIMES_FILE = "packet/table/step-run-times.csv"
 
 
@@ -217,11 +221,11 @@ def estimate_staffing(content: dict[str, object]) -> None:
 
 def staffing_graph() -> CausalGraph:
     """The Causal graph the README has a person draw: staffing, then orders, which holds both
-    Targets."""
+    Targets, each Node's dataset keyed by `order_id`."""
     nodes = [
         Node(name="staffing", datasets=[AttachedDataset(
-            dataset="clean-staffing-1", columns=["date", "staff_scheduled"])],
-            exposures=["staff_scheduled"]),
+            dataset="clean-staffing-1", columns=["date", "staff_scheduled"],
+            unit_key="order_id")], exposures=["staff_scheduled"]),
         Node(name="orders", datasets=[AttachedDataset(
             dataset="clean-orders-1",
             columns=["order_date", "items", "priority", "site", *EFFECTS_TARGETS],
@@ -356,11 +360,20 @@ def test_periods_takes_the_orders_as_one_period_and_raises_the_harbour_lead(
     assert not list(searched.folder.parent.glob("periods-*"))
 
 
-def test_effects_estimates_each_node_under_the_drawn_graph_and_warns_of_staffing_s_rows(
+def test_effects_gives_each_order_its_own_site_s_staff_with_no_keyless_warning(
         estimated: Ran) -> None:
     assert "If the drawn graph is right" in estimated.text
-    # staffing has a row per site per day, and every Unit takes the day's last row.
-    assert STAFFING_ROWS_A_DAY in estimated.text
+    # staffing is keyed by order_id, so no Unit takes another site's row of the day.
+    assert STAFFING_ROWS_A_DAY not in estimated.text
+    assert STAFFING_HAS_NO_UNIT_KEY not in estimated.text
+    run = run_file.read_run_file(estimated.folder / "run.json")
+    assert not any(proposal["id"].startswith("calendar_node:")
+                   for proposal in run["proposals"])
+    # Every order counted at orders has its own staffing row counted too.
+    nodes = {row["Node"]: row for row in packet_rows(estimated, "table/units-by-node.csv")}
+    assert nodes["staffing"]["Unit key"] == "order_id"
+    assert (nodes["staffing"]["Units with an event counted"]
+            == nodes["orders"]["Units with an event counted"])
 
 
 def packet_rows(done: Ran, path: str) -> list[dict[str, str]]:

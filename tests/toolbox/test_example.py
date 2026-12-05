@@ -196,6 +196,7 @@ def readable_orders(orders: dict[str, list[str]]) -> pd.DataFrame:
     """The orders whose numbers and late all read, typed: the rows a model of the example
     would use."""
     table = pd.DataFrame({
+        "order_id": orders["order_id"],
         "date": pd.to_datetime(pd.Series(orders["order_date"])),
         "site": orders["site"],
         "channel": orders["channel"],
@@ -318,19 +319,30 @@ def test_distance_travel_time_and_fuel_cost_are_collinear(typed_orders: pd.DataF
         assert variance_inflation_of(typed_orders, column, others) > 10, column
 
 
-def test_staffing_is_an_upstream_dataset_with_no_unit_key(
+def test_staffing_names_each_order_once_with_its_own_site_and_day(
         staffing: dict[str, list[str]], orders: dict[str, list[str]]) -> None:
-    assert list(staffing) == ["date", "site", "staff_scheduled", "staff_absent"]
-    pairs = list(zip(staffing["date"], staffing["site"], strict=True))
-    assert len(set(pairs)) == len(pairs) == (366 + 365) * len(set(orders["site"]))
-    assert set(staffing["site"]) == set(orders["site"])
+    # Keyed by the Unit key, so an effects run joins each order to its own site's staff, not
+    # to whichever site's row a day-only join would take.
+    assert list(staffing) == ["order_id", "date", "site", "staff_scheduled", "staff_absent"]
+    assert staffing["order_id"] == orders["order_id"]
+    assert staffing["date"] == orders["order_date"]
+    assert staffing["site"] == orders["site"]
+
+
+def test_staffing_gives_every_order_of_a_site_and_day_the_same_staff(
+        staffing: dict[str, list[str]]) -> None:
+    rows = pd.DataFrame(staffing)
+    per_site_day = rows.groupby(["date", "site"])[["staff_scheduled", "staff_absent"]].nunique()
+    assert (per_site_day == 1).all().all()
+    assert rows["staff_absent"].eq("NULL").any()
 
 
 @pytest.fixture(scope="module")
 def typed_staffing(staffing: dict[str, list[str]]) -> pd.DataFrame:
-    """The staffing rows whose numbers read, typed, with the staff on shift each day (at
-    least one)."""
+    """The staffing rows whose numbers read, typed, with the staff on shift each order's day
+    (at least one)."""
     table = pd.DataFrame({
+        "order_id": staffing["order_id"],
         "date": pd.to_datetime(pd.Series(staffing["date"])),
         "site": staffing["site"],
         "staff_scheduled": [number_of(value) for value in staffing["staff_scheduled"]],
@@ -352,11 +364,11 @@ def test_the_staffing_plan_steps_up_in_the_same_spans_each_year(
 
 @pytest.fixture(scope="module")
 def orders_with_load(typed_orders: pd.DataFrame, typed_staffing: pd.DataFrame) -> pd.DataFrame:
-    """The readable orders joined to their site's staffing that day by date and site, as a
-    keyless upstream dataset joins, with `load`: the day's orders per person on shift."""
+    """The readable orders joined to their staffing by `order_id`, the Unit key, as an
+    effects run joins them, with `load`: the day's orders per person on shift."""
     per_day = typed_orders.groupby(["date", "site"]).size().rename("day_orders").reset_index()
     joined = typed_orders.merge(per_day, on=["date", "site"]).merge(
-        typed_staffing[["date", "site", "on_shift"]], on=["date", "site"])
+        typed_staffing[["order_id", "on_shift"]], on="order_id")
     return joined.assign(load=joined["day_orders"] / joined["on_shift"])
 
 

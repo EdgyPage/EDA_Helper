@@ -16,16 +16,19 @@ export writes it in chunks:
   distances that don't read as numbers, a date that reads day first or month first
   (`billing_date`), an ordinal (`priority`: Low, Medium, High), a category of 150 levels
   (`supplier`) and a column that never changes (`currency`).
-- `staffing-1.csv` and `staffing-2.csv`: each site's staff per day, an upstream dataset with
-  no Unit key. The staffing plan schedules more staff in the same weeks each year, for the
-  periods Workflow to find as Periods; and an order is late more often where each person on
-  shift has more orders, an effect for the effects Workflow to estimate.
+- `staffing-1.csv` and `staffing-2.csv`: the staff each order's site had on the order's day,
+  one row per order, keyed by `order_id` so an effects run gives each order its own site's
+  staff (a dataset with no Unit key is joined by day alone, which would give an order
+  another site's staff). The staffing plan schedules more staff in the same weeks each year,
+  for the periods Workflow to find as Periods; and an order is late more often where each
+  person on shift has more orders, an effect for the effects Workflow to estimate.
 
 Nothing in it is real.
 """
 
 from __future__ import annotations
 
+import math
 import zipfile
 from pathlib import Path
 
@@ -90,9 +93,9 @@ STAFF_ABSENT_NULL_SHARE = 0.01
 # for a few rows so none looks like a missing marker; and the share of distances replaced.
 UNREADABLE_DISTANCES = ("12..5", "30 km", "~18", "approx 25", "15-20", "9.O")
 UNREADABLE_SHARE = 0.004
-# Rows per CSV member of orders.zip, and per staffing CSV file.
+# Rows per CSV member of orders.zip, and how many CSV files the staffing is cut into.
 ORDER_ROWS_PER_MEMBER = 10_000
-STAFFING_ROWS_PER_FILE = 2_500
+STAFFING_FILES = 2
 # The time stamp every zip member carries, so the same seed writes the same bytes.
 ZIP_MEMBER_TIME = (2024, 1, 1, 0, 0, 0)
 
@@ -103,7 +106,8 @@ def example_study(folder: str | Path) -> Study:
 
     The Study's `raw/` folder, where a Study keeps its Raw data, holds made-up Raw data, the
     same every time: `orders.zip`, a zip of CSV files with about 50,000 orders from six sites
-    over 2024 and 2025, and `staffing-1.csv` and `staffing-2.csv`, each site's staff per day.
+    over 2024 and 2025, and `staffing-1.csv` and `staffing-2.csv`, the staff each order's site
+    had that day, one row per order.
     Every value is a string, as a database export writes it, with several problems real Raw
     data often has (missing values written as `NULL`, empty or `N/A`, money written as
     "$1,234.56", a date that reads day first or month first), so each kind of Proposal
@@ -127,8 +131,9 @@ def write_example_raw_data(raw_folder: Path, seed: int = SEED) -> list[Path]:
     orders = _orders_table(site_days, rng)
     paths = [_write_zip_of_csvs(_raw_orders(orders, rng), raw_folder / "orders.zip",
                                 ORDER_ROWS_PER_MEMBER, "orders")]
-    paths += _write_csv_files(_raw_staffing(site_days, rng), raw_folder,
-                              STAFFING_ROWS_PER_FILE, "staffing")
+    staffing = _raw_staffing(orders, site_days, rng)
+    paths += _write_csv_files(staffing, raw_folder, math.ceil(len(staffing) / STAFFING_FILES),
+                              "staffing")
     return paths
 
 
@@ -178,7 +183,8 @@ def _staff_plan_factors(date: pd.DatetimeIndex) -> np.ndarray:
 
 
 def _orders_table(site_days: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
-    """One row per order, in date then site order, from each site-day's count of orders."""
+    """One row per order, in date then site order, from each site-day's count of orders, with
+    `site_day_row`, the row of `site_days` it came from."""
     rows = np.repeat(np.arange(len(site_days)), site_days["orders"].to_numpy())
     day = site_days.iloc[rows].reset_index(drop=True)
     count = len(day)
@@ -204,6 +210,7 @@ def _orders_table(site_days: pd.DataFrame, rng: np.random.Generator) -> pd.DataF
     })
     orders["order_value"] = _order_values(orders, day, rng)
     orders["late"] = _late_flags(orders, day, rng)
+    orders["site_day_row"] = rows
     return orders
 
 
@@ -277,17 +284,23 @@ def _raw_orders(orders: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
     return raw
 
 
-def _raw_staffing(site_days: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
-    """Each site's staff per day as Raw data, every value a string, a few absences missing
-    as `NULL`."""
-    raw = pd.DataFrame({
-        "date": site_days["date"].dt.strftime("%Y-%m-%d"),
-        "site": site_days["site"],
-        "staff_scheduled": site_days["staff_scheduled"].astype(str),
-        "staff_absent": site_days["staff_absent"].astype(str),
+def _raw_staffing(orders: pd.DataFrame, site_days: pd.DataFrame,
+                  rng: np.random.Generator) -> pd.DataFrame:
+    """The staff each order's site had on its day as Raw data, one row per order, every
+    value a string; a few site-days' absences missing as `NULL`, on each of their orders."""
+    site_day_rows = orders["site_day_row"].to_numpy()
+    day = site_days.iloc[site_day_rows].reset_index(drop=True)
+    absent = day["staff_absent"].astype(str).to_numpy(dtype=object)
+    site_day_absent_missing = rng.random(len(site_days)) < STAFF_ABSENT_NULL_SHARE
+    order_absent_missing = site_day_absent_missing[site_day_rows]
+    absent[order_absent_missing] = "NULL"
+    return pd.DataFrame({
+        "order_id": orders["order_id"],
+        "date": day["date"].dt.strftime("%Y-%m-%d"),
+        "site": day["site"],
+        "staff_scheduled": day["staff_scheduled"].astype(str),
+        "staff_absent": absent,
     }, dtype=object)
-    raw.loc[rng.random(len(raw)) < STAFF_ABSENT_NULL_SHARE, "staff_absent"] = "NULL"
-    return raw
 
 
 def _csv_chunks(raw: pd.DataFrame, rows_per_chunk: int, stem: str) -> list[tuple[str, str]]:

@@ -30,6 +30,7 @@ import copilot_eval
 import eda_helper as eh
 import local_paths
 from eda_helper import associations, intervals, notebooks, report_explore, run_file, wording
+from eda_helper.refusals import Refused
 from eda_helper.study import Study
 from eda_helper.workflows import WORKFLOWS
 
@@ -237,6 +238,59 @@ def test_the_first_cell_opens_the_run_and_prints_how_far_it_got(
         encoding="utf-8")
 
 
+def step_text(notebook: dict[str, object], number: int) -> str:
+    """The text cell of the notebook's own step `number`."""
+    (text,) = [text for text in cell_texts(notebook, "markdown")
+               if text.startswith(f"## Step {number}. ")]
+    return text
+
+
+def rules_quoting(text: str, printed: str) -> list[str]:
+    """The if/then rules of `text` whose condition, the first words it quotes in backticks,
+    `printed` holds."""
+    rules = []
+    for line in text.splitlines():
+        quoted = re.search(r"`([^`]+)`", line)
+        if line.startswith("- If ") and quoted is not None and quoted.group(1) in printed:
+            rules.append(line)
+    return rules
+
+
+@pytest.mark.parametrize("workflow", list(WORKFLOWS))
+def test_step_2_s_rules_say_what_applying_an_edit_again_and_an_empty_edit_print(
+        workflow: str, tmp_path: Path) -> None:
+    study = eh.new_study(tmp_path / STUDY)
+    with contextlib.redirect_stdout(io.StringIO()):
+        run = study.new_run(workflow, "first-look")
+    run_folder = tmp_path / STUDY / run_name_of(workflow)
+    current = run_file.read_run_file(run_folder / "run.json")
+    unchanged = {"base_hash": run_file.hash_of(current), "run_file": current}
+    (run_folder / "unchanged.json").write_text(json.dumps(unchanged), encoding="utf-8")
+    proposed = json.loads(json.dumps(current))
+    proposed["objective"]["question"] = "What goes with late orders?"
+    edit = {"base_hash": run_file.hash_of(current), "run_file": proposed}
+    (run_folder / notebooks.EDIT_FILE).write_text(json.dumps(edit), encoding="utf-8")
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        run.apply_edit(run_folder / "unchanged.json")
+        run.apply_edit(run_folder / notebooks.EDIT_FILE)
+    nothing_printed, applied_printed = printed.getvalue().split("\n", 1)
+    assert "Applied." in applied_printed
+    with pytest.raises(Refused) as again:
+        run.apply_edit(run_folder / notebooks.EDIT_FILE)
+    text = step_text(notebook_of(workflow), 2)
+    # Applied a second time, the same edit is refused: its Run file has changed since. The
+    # rule that says so tells it apart by the Run file already holding the edit.
+    refused_rules = rules_quoting(text, str(again.value))
+    (applied_again,) = [rule for rule in refused_rules if "applied already" in rule]
+    assert "applied the edit before" in applied_again
+    assert len(refused_rules) == 2
+    # An edit that changes nothing was saved with no change in it: it isn't applied already.
+    (nothing,) = rules_quoting(text, nothing_printed.replace("unchanged.json",
+                                                             notebooks.EDIT_FILE))
+    assert "applied already" not in nothing
+
+
 # --- Its text: the instruction rules ----------------------------------------------------------
 
 
@@ -431,6 +485,24 @@ def test_what_the_text_quotes_and_no_walk_prints_is_in_the_toolbox_s_text() -> N
     for phrase in notebooks.OTHER_QUOTED:
         assert phrase in toolbox, phrase
         assert phrase in text, phrase
+
+
+def test_the_self_check_holds_on_a_run_that_leaves_a_proposal_open(walked: Walked) -> None:
+    # A step not marked ◆ may leave a Proposal open: the run goes on without it, and the
+    # Report's Summary lists it as still open. (Explore leaves none open once its models
+    # step is marked ◆, ticket 59's Q8; the walk then holds the self-check trivially.)
+    content = run_file.read_run_file(walked.explore_folder / "run.json")
+    left_open = [proposal["id"] for proposal in content["proposals"]
+                 if proposal["id"] not in content["decisions"]]
+    written = html.unescape((walked.explore_folder / "report.html").read_text(encoding="utf-8"))
+    summary = written.split('<section id="summary">')[1].split("</section>")[0]
+    for proposal_id in left_open:
+        assert proposal_id in summary, proposal_id
+    for workflow in WORKFLOWS:
+        self_check = cell_texts(notebook_of(workflow), "markdown")[-1]
+        (decisions_line,) = [line for line in self_check.splitlines() if "`decisions`" in line]
+        assert "still open" in decisions_line, workflow
+        assert "Summary" in decisions_line, workflow
 
 
 def test_the_written_notebooks_hold_no_local_path(walked: Walked) -> None:
