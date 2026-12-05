@@ -161,7 +161,29 @@ Each reconciles two decided things; none adds a behaviour.
 
 ### Gaps: questions for the user
 
-Each blocks the tickets named; the recommendation is the answer a builder would take.
+Each blocks the tickets named. **The user answered them on 2026-12-05:** every gap takes its
+*Recommended* answer, with these exceptions. A ticket's `Blocked by: Gn` is met by this
+answer.
+
+- **G3, the budget, as the user changed it:** `suite.budget` is written in minutes only, and
+  shown with a plain hour conversion beside it ("90 minutes (1.5 hours)"). The search turns
+  the minutes into an allowance of operations, extrapolating from this run's own earlier steps
+  (their measured seconds against their stated costs), and spends that allowance by each
+  candidate's stated cost. The Search plan and the search's path show each stage's *relative*
+  cost (its share of the operations), not clock estimates: timing must not distract, and the
+  relative costs must be honest. `suite.pin`'s keys are as recommended.
+- **G4, made redundant by G3:** there is no "overnight" word. A larger budget simply lets the
+  search do more. What "overnight" added (25 interactions, iterative fills, oversampling for
+  the weak learners) joins the search when the allowance covers its stated cost, and a person
+  can still name each one. D22's Out list stays out.
+- **G6, made redundant:** no new glossary word. The computing side is always "stated cost" or
+  "operations", both glossary words already, so D34's are plainly the costs of wrong decisions
+  (`objective.costs`). The module's name is the builder's.
+- **G15, made redundant by G3:** the default budget is the minutes that keep explore within
+  its 30 minutes at 1,000,000 rows by 40 columns, by stated cost; 41 measures it.
+- **G17:** left out of this build, for a later release's decision ticket.
+- **G21:** takes its *Instead*: the runner computes the paired difference and hands
+  `comparing.py` the numbers, so no `ALLOWED` entry moves.
 
 - **G1. Where rote features are made** (blocks 07, 08, 09, 15, 30). D27 has frequency counts,
   target encoding and group aggregates "from Training rows only", which needs the Split; v1

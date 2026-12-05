@@ -36,3 +36,5 @@ D28 Q13, Q15, Q17; D23 Q20; D25 Q2 (stage 1).
 - The Definition of done; nothing that ships names a planning record.
 
 ## Comments
+
+- **The user's gap answers** (2026-12-05, the map's "Gaps" section) overrule this ticket's text where they differ: `suite.budget` in minutes only, spent as an allowance of operations by stated cost, with relative costs shown and no clock estimates (G3); no "overnight" word or `suite.search` value for it, so its additions join the search as the allowance covers them (G4); no new glossary word for D34's costs (G6); the default budget keeps explore within 30 minutes (G15).
