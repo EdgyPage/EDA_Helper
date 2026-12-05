@@ -58,7 +58,7 @@ SLICE_ROWS = 100_000
 MOST_BINS = 100
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class CacheStatistics:
     """What the convert-and-cache pass learned in its one pass over the rows.
 
@@ -101,7 +101,7 @@ def write_column_cache(chunks: Iterable[pd.DataFrame],
     """
     _check_column_types(column_types)
     _check_cache_folder(cache_folder)
-    partial = cache_folder.with_name(cache_folder.name + ".partial")
+    partial = cache_folder.with_name(f"{cache_folder.name}.partial")
     if partial.exists():
         shutil.rmtree(partial)
     partial.mkdir(parents=True)
@@ -156,7 +156,7 @@ def exact_quantiles(values: np.ndarray, probabilities: list[float]) -> list[floa
     return [float(quantile) for quantile in quantiles]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Histogram:
     """A measure's histogram: `counts[i]` values fall from `edges[i]` up to `edges[i + 1]`,
     the last bin taking its top edge too. `n` is the values counted, missing ones left out;
@@ -253,14 +253,14 @@ def read_column_entry(folder: Path, column: str) -> dict[str, str]:
 
 def write_column_index(folder: Path, index: dict[str, object]) -> None:
     """Write `index` as the `columns.json` of the column folder `folder`."""
-    text = json.dumps(index, indent=1, ensure_ascii=False)
-    (folder / COLUMN_INDEX_FILE).write_text(text, encoding="utf-8")
+    text = json.dumps(index, ensure_ascii=False, indent=1)
+    (folder / COLUMN_INDEX_FILE).write_text(text, encoding="utf-8", newline="\n")
 
 
 def write_levels(folder: Path, file: str, levels: list[str]) -> None:
     """Write a coded column's `levels`, in code order, beside its `.npy` file `file`."""
-    text = json.dumps(levels, indent=1, ensure_ascii=False)
-    (folder / f"{file}.levels.json").write_text(text, encoding="utf-8")
+    text = json.dumps(levels, ensure_ascii=False, indent=1)
+    (folder / f"{file}.levels.json").write_text(text, encoding="utf-8", newline="\n")
 
 
 def file_names_of(columns: list[str]) -> dict[str, str]:
@@ -294,7 +294,7 @@ def code_dtype_of(level_count: int) -> np.dtype:
     return np.dtype(np.int32)
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Tally:
     """What the pass over the chunks has counted so far. `shift` is a value near each
     measure's mean, taken from the first chunk that holds it; `means` are kept less it, so
@@ -323,15 +323,14 @@ def _pass_over(chunks: Iterable[pd.DataFrame], column_types: dict[str, dict[str,
         for chunk in chunks:
             _check_chunk(chunk, column_types)
             typed = {}
+            failed = {}
             for column, column_type in column_types.items():
-                values, failed = _typed_values(chunk[column], column_type,
-                                               tally.level_codes.get(column))
-                values.tofile(handles[column])
-                tally.missing[column] += int(np.sum(_is_missing(values)))
-                tally.failed[column] += failed
-                typed[column] = values
-            _add_chunk(tally, typed, measures)
-            tally.rows += len(chunk)
+                # A coded column's levels grow here as new values are seen, in the order
+                # they first appear: the one part of the tally the pass writes into.
+                typed[column], failed[column] = _typed_values(chunk[column], column_type,
+                                                              tally.level_codes.get(column))
+                typed[column].tofile(handles[column])
+            tally = _tally_with_chunk(tally, typed, failed, measures)
     finally:
         for handle in handles.values():
             handle.close()
@@ -355,38 +354,47 @@ def _finish_cache(folder: Path, tally: _Tally, column_types: dict[str, dict[str,
     return statistics
 
 
-def _add_chunk(tally: _Tally, typed: dict[str, np.ndarray], measures: list[str]) -> None:
-    """Merge one chunk's moments and level counts into `tally`."""
+def _tally_with_chunk(tally: _Tally, typed: dict[str, np.ndarray], failed: dict[str, int],
+                      measures: list[str]) -> _Tally:
+    """`tally` with one chunk merged in: its rows, each column's missing and `failed` values,
+    the measures' moments and the level counts. `typed` holds each column's values."""
     rows = len(next(iter(typed.values())))
     block = np.empty((rows, len(measures)), dtype=np.float64)
     for position, column in enumerate(measures):
         block[:, position] = typed[column]
-    _set_shift(tally, block)
-    counts, means, comoments = _moments_of_chunk(block, tally.shift)
+    shift, has_shift = _shift_with(tally, block)
+    counts, means, comoments = _moments_of_chunk(block, shift)
     total = tally.counts + counts
     delta = means - tally.means
     share = np.divide(counts, total, out=np.zeros_like(total), where=total > 0)
-    tally.comoments = (tally.comoments + comoments
-                       + delta * delta.T * tally.counts * share)
-    tally.means = tally.means + delta * share
-    tally.counts = total
+    level_counts = {}
     for column, counted in tally.level_counts.items():
         codes = typed[column]
         found = np.bincount(codes[codes >= 0], minlength=len(tally.level_codes[column]))
         grown = np.zeros(len(found), dtype=np.int64)
         grown[:len(counted)] = counted
-        tally.level_counts[column] = grown + found
+        level_counts[column] = grown + found
+    missing = {column: count + int(np.sum(_is_missing(typed[column])))
+               for column, count in tally.missing.items()}
+    failed_so_far = {column: count + failed[column] for column, count in tally.failed.items()}
+    merged_comoments = tally.comoments + comoments + delta * delta.T * tally.counts * share
+    return _Tally(rows=tally.rows + rows, level_codes=tally.level_codes, shift=shift,
+                  has_shift=has_shift, counts=total, means=tally.means + delta * share,
+                  comoments=merged_comoments, missing=missing, failed=failed_so_far,
+                  level_counts=level_counts)
 
 
-def _set_shift(tally: _Tally, block: np.ndarray) -> None:
-    """Give each measure seen for the first time in `block` its shift: its mean in `block`.
-    Every pair it is in has counted no rows before, so nothing counted moves."""
+def _shift_with(tally: _Tally, block: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each measure's shift, and whether it has one, once `block` is seen: a measure seen for
+    the first time in `block` takes its mean in `block`. Every pair it is in has counted no
+    rows before, so nothing counted moves."""
     present = ~np.isnan(block)
     found = present.sum(axis=0)
     new = ~tally.has_shift & (found > 0)
     sums = np.where(present, block, 0.0).sum(axis=0)
-    tally.shift[new] = sums[new] / found[new]
-    tally.has_shift |= new
+    shift = tally.shift.copy()
+    shift[new] = sums[new] / found[new]
+    return shift, tally.has_shift | new
 
 
 def _moments_of_chunk(block: np.ndarray,
@@ -437,8 +445,8 @@ def _write_statistics(folder: Path, statistics: CacheStatistics) -> None:
     saved = dict(vars(statistics))
     for name in ("counts", "means", "comoments"):
         saved[name] = saved[name].tolist()
-    text = json.dumps(saved, indent=1, ensure_ascii=False)
-    (folder / "statistics.json").write_text(text, encoding="utf-8")
+    text = json.dumps(saved, ensure_ascii=False, indent=1)
+    (folder / "statistics.json").write_text(text, encoding="utf-8", newline="\n")
 
 
 def _empty_tally(column_types: dict[str, dict[str, object]], measure_count: int) -> _Tally:

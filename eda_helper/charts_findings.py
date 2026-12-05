@@ -74,6 +74,7 @@ from .page import CAUSAL_GRAPH_CSS, escaped_text
 from .period_search import TimelinePeriods, TimeTable
 from .records import ArtifactData
 from .segments import FLOOR_ROWS, FLOOR_UNITS
+from .text import number_text
 from .suite_control_charts import (
     LIMIT_SIGMAS,
     RUN_RULES,
@@ -201,7 +202,7 @@ CSS = [FRAME_CSS, DOTS_CSS, CALIBRATION_CSS, CONTROL_CHART_CSS, PERIOD_TIMELINE_
 # --- Dots with intervals ------------------------------------------------------------------
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _DotPanel:
     """One column of a dots graph: its heading, the name a tooltip gives it and its axis
     title; each row's estimate and 95% interval (NaN where it has none) and what its tooltip
@@ -219,7 +220,7 @@ class _DotPanel:
     reference_name: str
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _DotBlock:
     """A block of a dots graph's rows: each row's label and whether its dot is hollow, and
     the block's panels side by side. A graph stacks its blocks one under another."""
@@ -243,7 +244,7 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
     _check_measures(table, measures)
     overall = table.iloc[0]
     shown = table.iloc[1:]
-    notes = [_rows_and_units_text(row, part) for _, row in shown.iterrows()]
+    notes = _rows_and_units_texts(shown, part)
     panels = [_measure_panel(shown, measure, target, float(overall[measure]), "overall",
                              notes) for measure in measures]
     block = _DotBlock(labels=shown["segment"].tolist(),
@@ -294,7 +295,7 @@ def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: s
     overall.insert(0, "model", list(tables))
     _check_measures(overall, measures)
     base = tables[baseline].iloc[0]
-    notes = [_rows_and_units_text(row, part) for _, row in overall.iterrows()]
+    notes = _rows_and_units_texts(overall, part)
     panels = [_measure_panel(overall, measure, target, float(base[measure]), "baseline",
                              notes) for measure in measures]
     block = _DotBlock(labels=list(tables), hollow=[False] * len(tables), panels=panels)
@@ -340,13 +341,19 @@ def _measure_panel(rows: pd.DataFrame, measure: str, target: str, reference: flo
                      reference=reference, reference_name=reference_name)
 
 
-def _rows_and_units_text(row: pd.Series, part: str) -> str:
-    """What a Segment's or a model's tooltip adds after its measure: its rows of the part
-    scored, `part`, and its Units, and its note where it has one."""
-    text = f"{int(row['rows']):,} {part} rows from {count_of(int(row['units']), 'Unit')}"
-    if "note" in row and row["note"]:
-        text += f". {row['note']}"
-    return text
+def _rows_and_units_texts(table: pd.DataFrame, part: str) -> list[str]:
+    """What each Segment's or model's tooltip adds after its measure, one for each row of
+    `table`, a summary table of Segments or models: its rows of the part scored, `part`, and
+    its Units, and its note where it has one."""
+    texts = []
+    for row in table.itertuples(index=False):
+        units = count_of(int(row.units), "Unit")
+        text = f"{number_text(int(row.rows))} {part} rows from {units}"
+        note = getattr(row, "note", "")
+        if note:
+            text += f". {note}"
+        texts.append(text)
+    return texts
 
 
 def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: str) -> Chart:
@@ -494,7 +501,7 @@ def _effect_size_block(pairs: list[tuple[str, Effect]], unit: str) -> _DotBlock:
                       estimates=[effect.estimate for _, effect in pairs],
                       lows=[effect.interval[0] for _, effect in pairs],
                       highs=[effect.interval[1] for _, effect in pairs],
-                      notes=[f"n = {effect.n:,}; {effect.interval_method}"
+                      notes=[f"n = {number_text(effect.n)}; {effect.interval_method}"
                              for _, effect in pairs],
                       reference=reference, reference_name="")
     return _DotBlock(labels=[name for name, _ in pairs], hollow=[False] * len(pairs),
@@ -550,8 +557,7 @@ def _dots_svg(kind: str, artifact_id: str, title: str, blocks: list[_DotBlock], 
     for block in blocks:
         parts += _dot_block_marks(block, left, top, panel_width, shared)
         top += 36 + DOT_ROW_HEIGHT * len(block.labels) + 52
-    return (svg_start(f"dots {kind}", width, top, artifact_id, title) + "".join(parts)
-            + "</svg>")
+    return f"{svg_start(f'dots {kind}', width, top, artifact_id, title)}{''.join(parts)}</svg>"
 
 
 def _range_of(panels: list[_DotPanel]) -> tuple[float, float]:
@@ -598,7 +604,7 @@ def _dot_panel_marks(panel: _DotPanel, frame: Frame, ticks: list[float],
         across = x_of(frame, panel.reference)
         parts.append(line_mark("reference", across, frame.top - 4, across,
                            frame.top + frame.height))
-        reference_text = f"{panel.reference_name} {page.number_text(panel.reference)}".strip()
+        reference_text = f"{panel.reference_name} {number_text(panel.reference)}".strip()
         parts.append(text_mark(across, frame.top - 7, reference_text, anchor="middle"))
     for position, label in enumerate(block.labels):
         middle = frame.top + (position + 0.5) * DOT_ROW_HEIGHT
@@ -611,7 +617,7 @@ def _dot_panel_marks(panel: _DotPanel, frame: Frame, ticks: list[float],
 
 def _thinned(ticks: list[float], width: float) -> list[float]:
     """An axis's ticks, every other one left out until their labels fit `width` px."""
-    longest = max(len(page.number_text(tick)) for tick in ticks)
+    longest = max(len(number_text(tick)) for tick in ticks)
     every = 1
     while len(ticks[::every]) * (longest + 2) * CHARACTER_WIDTH > width and every < len(ticks):
         every += 1
@@ -627,14 +633,14 @@ def _dot_row(panel: _DotPanel, position: int, frame: Frame, middle: float, openi
     note = panel.notes[position]
     if math.isnan(estimate):
         words = f"{opening}no estimate; {note}"
-        return (f'<g class="dot-row"><title>{escaped_text(words)}</title>'
-                + text_mark(frame.left + 4, middle + 4, "no estimate") + "</g>")
-    words = f"{opening}{page.number_text(estimate)}"
+        no_estimate = text_mark(frame.left + 4, middle + 4, "no estimate")
+        return f'<g class="dot-row"><title>{escaped_text(words)}</title>{no_estimate}</g>'
+    words = f"{opening}{number_text(estimate)}"
     marks = []
     if math.isnan(low) or math.isnan(high):
         words += " (no interval: rows of one Unit)"
     else:
-        words += f" (95% interval {page.number_text(low)} to {page.number_text(high)})"
+        words += f" (95% interval {number_text(low)} to {number_text(high)})"
         marks.append(line_mark("interval", x_of(frame, low), middle, x_of(frame, high), middle))
     dot_class = "dot"
     if hollow:
@@ -723,7 +729,7 @@ def _calibration_svg(data: pd.DataFrame, models: list[str], artifact_id: str,
                        width=side, height=side)
         bins = data[data["model"] == model]
         parts.append(text_mark(frame.left, frame.top - 12,
-                           cut_text(f"{model}, n = {int(bins['rows'].sum()):,}",
+                           cut_text(f"{model}, n = {number_text(int(bins['rows'].sum()))}",
                                 int(side / CHARACTER_WIDTH)), "heading"))
         parts += y_axis(frame, ticks, "share of yes")
         parts.append(line_mark("identity", x_of(frame, 0.0), y_of(frame, 0.0), x_of(frame, 1.0),
@@ -743,17 +749,17 @@ def _calibration_marks(bins: pd.DataFrame, frame: Frame, model: str) -> list[str
     parts = [f'<polyline class="curve" points="{points}"/>']
     for row in bins.to_dict("records"):
         across = x_of(frame, row["mean chance"])
-        words = (f"{model}, chances {page.number_text(row['chance from'])} to "
-                 f"{page.number_text(row['chance to'])}: {row['rows']:,} rows, mean chance "
-                 f"{page.number_text(row['mean chance'])}, share of yes "
-                 f"{page.number_text(row['share of yes'])} (95% interval "
-                 f"{page.number_text(row['low'])} "
-                 f"to {page.number_text(row['high'])})")
-        parts.append(f'<g class="calibration-bin"><title>{escaped_text(words)}</title>'
-                     + line_mark("interval", across, y_of(frame, row["low"]), across,
+        words = (f"{model}, chances {number_text(row['chance from'])} to "
+                 f"{number_text(row['chance to'])}: {number_text(row['rows'])} rows, mean "
+                 f"chance {number_text(row['mean chance'])}, share of yes "
+                 f"{number_text(row['share of yes'])} (95% interval "
+                 f"{number_text(row['low'])} "
+                 f"to {number_text(row['high'])})")
+        interval = line_mark("interval", across, y_of(frame, row["low"]), across,
                              y_of(frame, row["high"]))
-                     + f'<circle class="point" cx="{px(across)}" '
-                       f'cy="{px(y_of(frame, row["share of yes"]))}" r="3.5"/></g>')
+        parts.append(f'<g class="calibration-bin"><title>{escaped_text(words)}</title>'
+                     f'{interval}<circle class="point" cx="{px(across)}" '
+                     f'cy="{px(y_of(frame, row["share of yes"]))}" r="3.5"/></g>')
     return parts
 
 
@@ -882,9 +888,9 @@ def _control_point(panel: ChartPanel, position: int, label: str, size: int,
     value = float(panel.points[position])
     across = x_of(frame, position)
     down = y_of(frame, value)
-    words = (f"{label}: {panel.statistic} {page.number_text(value)}, {count_of(size, 'row')}; "
-             f"limits {page.number_text(float(panel.lower[position]))} to "
-             f"{page.number_text(float(panel.upper[position]))}")
+    words = (f"{label}: {panel.statistic} {number_text(value)}, {count_of(size, 'row')}; "
+             f"limits {number_text(float(panel.lower[position]))} to "
+             f"{number_text(float(panel.upper[position]))}")
     for rule in rules:
         words += f"; {RUN_RULE_WORDS[rule]}"
     tooltip = f"<title>{escaped_text(words)}</title>"
@@ -1143,12 +1149,12 @@ def _distance_cells(distances: np.ndarray, largest: float, cell: float) -> list[
     parts = []
     for step, rectangles in runs.items():
         if rectangles:
-            reach = (f"{page.number_text(largest * (step - 1) / SCALE_STEPS)} to "
-                     f"{page.number_text(largest * step / SCALE_STEPS)}")
+            reach = (f"{number_text(largest * (step - 1) / SCALE_STEPS)} to "
+                     f"{number_text(largest * step / SCALE_STEPS)}")
             cells = int((steps == step).sum())
             parts.append(f'<path class="cells {scale_class_of(step)}" '
                          f'd="{"".join(rectangles)}"><title>Distance {reach}: '
-                         f"{cells:,} cells</title></path>")
+                         f"{number_text(cells)} cells</title></path>")
     return parts
 
 
@@ -1184,7 +1190,7 @@ def _distance_key(largest: float, top: float) -> list[str]:
         parts.append(f'<rect class="swatch {scale_class_of(step)}" x="{px(across)}" '
                      f'y="{px(top + 8)}" width="14" height="12"/>')
         parts.append(text_mark(across + 18, top + 18,
-                           f"{page.number_text(largest * step / SCALE_STEPS)}"))
+                           f"{number_text(largest * step / SCALE_STEPS)}"))
     parts.append(text_mark(HEATMAP_LEFT, top + 40, "Each swatch's number is the top of its "
                                                "range."))
     parts.append(text_mark(HEATMAP_LEFT, top + 55, "Solid lines: the Periods proposed; dashed: "

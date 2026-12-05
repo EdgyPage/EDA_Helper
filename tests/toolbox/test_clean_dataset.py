@@ -86,6 +86,15 @@ def test_a_clean_dataset_holds_its_columns_split_and_records(tmp_path: Path) -> 
     assert [path.name for path in tmp_path.iterdir() if "partial" in path.name] == []
 
 
+def test_a_clean_dataset_s_json_files_are_written_the_toolbox_s_one_way(
+        tmp_path: Path) -> None:
+    # Indented one space, each character as it is, each line ending in \n on every computer.
+    folder = write_example(tmp_path)
+    assert (folder / "profile.json").read_bytes() == b'{\n "rows": 4\n}'
+    assert (folder / "columns.json").read_bytes().startswith(b'{\n "kind": ')
+    assert b"\r" not in (folder / "lineage.json").read_bytes()
+
+
 def test_opening_a_clean_dataset_maps_its_columns_without_reading_them(
         tmp_path: Path) -> None:
     folder = write_example(tmp_path)

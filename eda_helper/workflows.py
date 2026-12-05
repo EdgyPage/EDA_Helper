@@ -335,4 +335,5 @@ def _sections_text(sections: tuple[str, ...]) -> str:
 def _label(text: str) -> str:
     """Text as a Mermaid label holds it: in double quotes, any of its own written as Mermaid's
     code for one."""
-    return '"' + text.replace('"', "#quot;") + '"'
+    quoted = text.replace('"', "#quot;")
+    return f'"{quoted}"'

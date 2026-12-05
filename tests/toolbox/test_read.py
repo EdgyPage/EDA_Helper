@@ -8,6 +8,9 @@ larger file, with values that rarely repeat, as real Raw data's money and keys d
 
 from __future__ import annotations
 
+import math
+import os
+import time
 import tracemalloc
 import zipfile
 from collections.abc import Callable
@@ -422,3 +425,38 @@ def test_reading_holds_one_chunk_at_a_time_within_the_measured_peak(
     assert peak <= MOST_PEAK_BYTES
     assert whole_bytes > MOST_PEAK_BYTES
     assert peak * 2 < whole_bytes
+
+
+# How many times as long a GitHub shared runner may take, against this computer, for a timed
+# bound that compares two of its own runs.
+SHARED_RUNNER_ROOM = 3
+
+
+def fastest_read_seconds(csv: Path) -> float:
+    """The fastest of three reads of every chunk of `csv`, in seconds."""
+    fastest = math.inf
+    for _ in range(3):
+        started = time.perf_counter()
+        for _, chunk in read.raw_chunks([csv]):
+            del chunk
+        fastest = min(fastest, time.perf_counter() - started)
+    return fastest
+
+
+@pytest.mark.slow
+def test_reading_twice_the_rows_takes_at_most_two_and_a_half_times_as_long(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Marking whitespace-only values missing is one operation on each whole column, never a
+    # Python call per value, so the time grows with the rows and no faster.
+    monkeypatch.setattr(read, "free_memory_bytes", lambda: WORK_COMPUTER_FREE_BYTES)
+    write_large_raw_csv(tmp_path / "quarter.csv", rows=250_000, seed=1)
+    write_large_raw_csv(tmp_path / "half.csv", rows=500_000, seed=2)
+    list(read.raw_chunks([tmp_path / "quarter.csv"]))
+    room = 1
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        room = SHARED_RUNNER_ROOM
+
+    quarter = fastest_read_seconds(tmp_path / "quarter.csv")
+    half = fastest_read_seconds(tmp_path / "half.csv")
+
+    assert half <= 2.5 * quarter * room

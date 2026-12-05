@@ -6,6 +6,7 @@ Every test makes its own synthetic data."""
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 import tracemalloc
@@ -18,6 +19,7 @@ import pytest
 
 import offline_policy
 from eda_helper import artifacts, cache, page
+from eda_helper.text import MINUS, number_text
 from eda_helper import charts_distributions as charts
 from eda_helper.associations import association_matrix
 from eda_helper.suite_distributions import fits_of
@@ -110,6 +112,51 @@ def memmapped(folder: Path, name: str, values: np.ndarray) -> np.ndarray:
 
 def skewed(rows: int, seed: int) -> np.ndarray:
     return np.random.default_rng(seed).lognormal(mean=1.0, sigma=0.6, size=rows)
+
+
+# --- Numbers a graph writes -------------------------------------------------------------------
+
+
+def test_an_axis_s_labels_are_numbers_written_as_a_page_writes_them() -> None:
+    # Ticks 0, 0.2, ... 1 and counts with commas: "0" and "1", never "0.0" and "1.0".
+    values = np.linspace(0.0, 1.0, 5_001)
+    chart = charts.histogram_chart(values, "share", "graph:share-histogram")
+    texts = [element.text for element in drawn(chart).iter("text")]
+    assert {"0", "0.2", "0.4", "0.6", "0.8", "1"} <= set(texts)
+    assert "0.0" not in texts and "1.0" not in texts
+
+
+def label_value(label: str) -> float:
+    return float(label.replace(",", "").replace(MINUS, "-"))
+
+
+@pytest.mark.parametrize("low, high", [(1000.1, 1002.0), (100.0, 101.25), (-3.0, 2.0)])
+def test_a_range_s_labels_each_say_their_own_number_exactly(low: float, high: float) -> None:
+    # Past 1,000 a number is written whole and below it to four significant figures, so
+    # labels half a unit apart near 1,000 or a quarter apart near 100 would be rounded:
+    # the range steps no finer than its labels can say.
+    _, _, ticks = charts.nice_range(low, high)
+    labels = [page.number_text(value) for value in ticks]
+    assert len(ticks) >= 2
+    assert [label_value(label) for label in labels] == pytest.approx(ticks)
+
+
+def test_a_narrow_histogram_s_axis_labels_are_each_their_own_number() -> None:
+    chart = charts.histogram_chart(np.linspace(1000.1, 1002.0, 500), "weight",
+                                   "graph:weight-histogram")
+    labels = [element.text for element in drawn(chart).iter("text")
+              if element.text and element.text.startswith("1,00")]
+    assert labels and len(labels) == len(set(labels))
+    assert all(label_value(label) == round(label_value(label)) for label in labels)
+
+
+def test_a_graph_s_records_are_frozen_once_made() -> None:
+    chart = charts.histogram_chart(np.linspace(0.0, 1.0, 50), "share", "graph:share")
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        chart.method = "another"
+    frame = charts.Frame(left=0.0, top=0.0, width=10.0, height=10.0)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        frame.left = 1.0
 
 
 # --- Histograms -------------------------------------------------------------------------------
@@ -608,7 +655,8 @@ def test_the_heatmap_shades_each_cell_by_size_with_its_measure_and_sign_in_text(
     distance_rating = matrix[(matrix["first"] == "distance") & (matrix["second"] == "rating")]
     negative = distance_rating.iloc[0]["estimate"]
     assert negative < 0
-    assert f"−{abs(negative):.2f}" in labels
+    # Two places, written as every number a person reads is (0.4, never 0.40).
+    assert f"−{page.number_text(round(abs(negative), 2))}" in labels
     assert any(label.startswith("+") for label in labels)
     assert len(marks(tree, "rect", "diagonal")) == 4
     pd.testing.assert_frame_equal(chart.artifact.data, matrix)
@@ -658,7 +706,8 @@ def test_the_module_s_css_names_only_colour_tokens() -> None:
 
 
 def test_the_graphs_write_numbers_and_minus_signs_as_the_page_does() -> None:
-    # One format for every number on a page, `page.number_text`, and its true minus: the
-    # graphs keep no copy of their own.
-    assert not hasattr(charts, "number_text")
-    assert charts.MINUS == page.MINUS
+    # One format for every number a person reads, `text.number_text`, and its true minus: the
+    # graphs keep no copy of their own, nor a formatter beside it.
+    assert charts.number_text is number_text
+    assert charts.MINUS is MINUS
+    assert not hasattr(charts, "_tick_text")

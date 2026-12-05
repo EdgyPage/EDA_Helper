@@ -5,7 +5,7 @@ of distinct values and examples. Every test makes its own synthetic chunks."""
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import FrozenInstanceError, asdict
 
 import numpy as np
 import pandas as pd
@@ -140,13 +140,20 @@ def test_a_type_is_proposed_at_99_percent_with_every_failure_listed() -> None:
     assert at_99.failed == 10
     assert at_99.failures == dict.fromkeys(junk[:10], 1)
     evidence = proposals_of(at_99)["type:x"].evidence
-    assert "99.0% of its 1,000 values" in evidence
+    # A share is written as every number a person reads is: 99%, never 99.0%.
+    assert "99% of its 1,000 values" in evidence
     assert '"0kg" (1)' in evidence
     more_numbers = strings(RNG.integers(0, 100, 2000), "{}.5")
     over_ten = profile_of([*more_numbers, *junk, *junk[:2]])
     assert over_ten.failed == 17
     assert len(over_ten.failures) == 10
     assert over_ten.failures["0kg"] == 2
+
+
+def test_a_profile_is_frozen_once_made() -> None:
+    profile = profile_of(strings(RNG.integers(0, 100, 50), "{}.5"))
+    with pytest.raises(FrozenInstanceError):
+        profile.rows = 0
 
 
 def test_a_column_that_parses_at_98_9_percent_gets_no_proposal_of_that_type() -> None:

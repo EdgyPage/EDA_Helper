@@ -32,6 +32,7 @@ import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from .refusals import refuse
@@ -293,9 +294,11 @@ def _chunks_of_one_csv(file_name: str, handle: io.BufferedIOBase,
 
 
 def _mark_missing_values(chunk: pd.DataFrame) -> None:
-    """Make every `NULL`, empty or whitespace-only value in `chunk` missing, in place."""
+    """Make every `NULL`, empty or whitespace-only value in `chunk` missing, in place. Each
+    column is tested whole, by numpy's string functions on its values as numpy strings, never
+    with a Python call per value."""
     for column in chunk.columns:
         values = chunk[column]
-        missing = (values.isin(MISSING_VALUES).to_numpy()
-                   | values.map(str.isspace).to_numpy(dtype=bool))
+        as_strings = values.to_numpy(dtype=object).astype(np.dtypes.StringDType())
+        missing = values.isin(MISSING_VALUES).to_numpy() | np.strings.isspace(as_strings)
         chunk[column] = values.mask(missing)

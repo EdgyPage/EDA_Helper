@@ -232,8 +232,8 @@ def write_lineage(clean_folder: Path, lineage: list[LineageEntry],
     `lineage.json` in the Clean dataset's folder, `clean_folder`, and return that file."""
     saved = lineage_json_of(lineage, cleaning_scripts)
     lineage_file = clean_folder / LINEAGE_FILE
-    text = json.dumps(saved, indent=2, ensure_ascii=False) + "\n"
-    lineage_file.write_text(text, encoding="utf-8", newline="\n")
+    lineage_file.write_text(json.dumps(saved, ensure_ascii=False, indent=1), encoding="utf-8",
+                            newline="\n")
     return lineage_file
 
 

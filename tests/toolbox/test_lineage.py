@@ -286,6 +286,14 @@ def test_lineage_json_holds_every_entry_and_each_cleaning_script_s_hash(tmp_path
     assert saved["cleaning_scripts"][0]["script_hash"] == "ab" * 32
 
 
+def test_lineage_json_is_written_the_toolbox_s_one_way(tmp_path: Path) -> None:
+    # Indented one space, each character as it is: the way every JSON file is written.
+    lineage.write_lineage(tmp_path, the_example_lineage(), [a_cleaning_script()])
+    text = (tmp_path / "lineage.json").read_text(encoding="utf-8")
+    assert text.startswith('{\n "entries": [\n  {\n   "column": "price",\n')
+    assert text.endswith("\n}")
+
+
 def test_a_clean_dataset_without_lineage_json_is_refused(tmp_path: Path) -> None:
     with pytest.raises(Refused, match="lineage.json"):
         lineage.read_lineage(tmp_path)

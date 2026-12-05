@@ -20,13 +20,14 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import pandas as pd
 
 from .cache import BOOLEAN_CODES
 from .records import Proposal
+from .text import number_text
 from .wording import count_of
 
 # The patterns of a column name that ends in "id" as a word of its own, each with whether it
@@ -118,7 +119,7 @@ TYPE_WORDS = {"numeric": "numbers (numeric)", "integer": "whole numbers (integer
               "date": "dates (date)", "timestamp": "dates with times (timestamp)"}
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class ColumnProfile:
     """What the string pass read of one column, and the type it proposes: data for prepare's
     column cards, the Types form and `profile.json`, every field a JSON value.
@@ -177,7 +178,7 @@ class ColumnProfile:
     is_day_or_month_ambiguous: bool
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Counts:
     """Values counted across chunks: `total` counts every one, `by_value` at most `most`
     values one by one. `is_whole` is False once a value went uncounted one by one."""
@@ -203,7 +204,7 @@ def _number_failures() -> dict[str, _Counts]:
     return {name: _example_counts() for name in ("boolean", "integer", "numeric", "stripped")}
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Tally:
     """One column's counts so far, as the pass goes. `failures` holds the values that don't
     read as each of "boolean", "integer", "numeric" and "stripped" (numeric once $ , % are
@@ -223,7 +224,7 @@ class _Tally:
     zones: _Counts = field(default_factory=_example_counts)
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Candidate:
     """A type the values may read as: its change, the values that don't read as it, whether
     every value must read, and, for a format that could be day first or month first, the
@@ -244,7 +245,7 @@ def column_profiles(chunks: Iterable[pd.DataFrame]) -> list[ColumnProfile]:
         for column in chunk.columns:
             if column not in tallies:
                 tallies[column] = _Tally()
-            _add_strings(tallies[column], chunk[column])
+            tallies[column] = _tally_with_strings(tallies[column], chunk[column])
     return [_profile_of(column, tally) for column, tally in tallies.items()]
 
 
@@ -322,45 +323,50 @@ def _has_identifier_name(column: str) -> bool:
 # The pass over the chunks
 
 
-def _add_strings(tally: _Tally, strings: pd.Series) -> None:
-    """Count one chunk of one column's strings into its tally."""
-    tally.rows += len(strings)
+def _tally_with_strings(tally: _Tally, strings: pd.Series) -> _Tally:
+    """`tally` with one chunk of one column's strings counted in."""
     present = strings[strings.notna()].astype(str)
     trimmed = present.str.strip()
     always_missing = ((trimmed == "") | (trimmed.str.upper() == "NULL")).to_numpy()
-    tally.missing += len(strings) - len(present) + int(always_missing.sum())
+    rows = tally.rows + len(strings)
+    missing = tally.missing + len(strings) - len(present) + int(always_missing.sum())
     counts = present[~always_missing].value_counts(sort=False)
     if len(counts) == 0:
-        return
+        return replace(tally, rows=rows, missing=missing)
     # Each distinct value as Python's own str: one made by numpy, a numpy.str_, isn't one.
     values = pd.Series([str(value) for value in counts.index], dtype=object)
     counts = pd.Series(counts.to_numpy(), index=values.to_numpy())
-    _add_counts(tally.distinct, counts)
-    tally.chunk_distinct += len(counts)
-    tally.length += int((values.str.len().to_numpy() * counts.to_numpy()).sum())
-    tally.spaced += int(counts[values.str.contains(r"\s").to_numpy()].sum())
-    _add_number_readings(tally, values, counts)
-    _add_date_readings(tally, values, counts)
+    failures, strip_characters = _number_readings(tally, values, counts)
+    undated, formats, zones = _date_readings(tally, values, counts)
+    return _Tally(
+        rows=rows, missing=missing, distinct=_counts_with(tally.distinct, counts),
+        chunk_distinct=tally.chunk_distinct + len(counts),
+        length=tally.length + int((values.str.len().to_numpy() * counts.to_numpy()).sum()),
+        spaced=tally.spaced + int(counts[values.str.contains(r"\s").to_numpy()].sum()),
+        failures=failures, strip_characters=strip_characters, formats=formats,
+        undated=undated, zones=zones)
 
 
-def _add_counts(found: _Counts, counts: pd.Series) -> None:
-    """Add `counts` (each value's count, indexed by value) to `found`, counting new values one
-    by one only while there is room."""
-    found.total += int(counts.sum())
-    is_known = counts.index.isin(list(found.by_value))
+def _counts_with(found: _Counts, counts: pd.Series) -> _Counts:
+    """`found` with `counts` (each value's count, indexed by value) added, new values counted
+    one by one only while there is room."""
+    by_value = dict(found.by_value)
+    is_known = counts.index.isin(list(by_value))
     for value, count in counts[is_known].items():
-        found.by_value[value] += int(count)
+        by_value[value] += int(count)
     new = counts[~is_known]
-    room = found.most - len(found.by_value)
+    room = found.most - len(by_value)
     for value, count in new.iloc[:max(room, 0)].items():
-        found.by_value[value] = int(count)
-    if len(new) > room:
-        found.is_whole = False
+        by_value[value] = int(count)
+    return _Counts(most=found.most, by_value=by_value, total=found.total + int(counts.sum()),
+                   is_whole=found.is_whole and len(new) <= room)
 
 
-def _add_number_readings(tally: _Tally, values: pd.Series, counts: pd.Series) -> None:
-    """Count the values that don't read as a boolean, a whole number, a number, or a number
-    once $ , % are removed, and which of those characters the last reading removed."""
+def _number_readings(tally: _Tally, values: pd.Series,
+                     counts: pd.Series) -> tuple[dict[str, _Counts], set[str]]:
+    """The tally's counts of the values that don't read as a boolean, a whole number, a
+    number, or a number once $ , % are removed, with this chunk's added; and which of those
+    characters the last reading removed, in any chunk so far."""
     is_code = values.str.match(LEADING_ZERO).to_numpy()
     numbers = pd.to_numeric(values, errors="coerce").to_numpy(dtype=np.float64)
     without = values.str.replace(r"[$,%]", "", regex=True)
@@ -371,31 +377,37 @@ def _add_number_readings(tally: _Tally, values: pd.Series, counts: pd.Series) ->
         "numeric": np.isfinite(numbers) & ~is_code,
         "stripped": np.isfinite(stripped) & ~without.str.match(LEADING_ZERO).to_numpy(),
     }
-    for name, reads in readings.items():
-        _add_counts(tally.failures[name], counts[~reads])
+    failures = {name: _counts_with(tally.failures[name], counts[~reads])
+                for name, reads in readings.items()}
+    strip_characters = set(tally.strip_characters)
     for character in STRIPPED_CHARACTERS:
         if values[readings["stripped"]].str.contains(character, regex=False).any():
-            tally.strip_characters.add(character)
+            strip_characters.add(character)
+    return failures, strip_characters
 
 
-def _add_date_readings(tally: _Tally, values: pd.Series, counts: pd.Series) -> None:
-    """Count the values each date or timestamp format reads, the values none reads, and the
-    time zone each ISO 8601 timestamp is written in."""
+def _date_readings(tally: _Tally, values: pd.Series,
+                   counts: pd.Series) -> tuple[_Counts, dict[str, _Counts], _Counts]:
+    """The tally's counts, with this chunk's added, of the values no date or timestamp format
+    reads, of the values each format reads, and of the time zone each ISO 8601 timestamp is
+    written in."""
     keys = pd.Series(None, index=values.index, dtype=object)
     is_date_start = values.str.match(DATE_START).to_numpy()
     if is_date_start.any():
         keys[is_date_start] = _format_keys(values[is_date_start])
     is_dated = keys.notna().to_numpy()
-    _add_counts(tally.undated, counts[~is_dated])
+    undated = _counts_with(tally.undated, counts[~is_dated])
+    formats = dict(tally.formats)
     for key in keys[is_dated].unique():
-        if key not in tally.formats:
-            tally.formats[key] = _example_counts()
-        _add_counts(tally.formats[key], counts[(keys == key).to_numpy()])
+        so_far = formats.get(key, _example_counts())
+        formats[key] = _counts_with(so_far, counts[(keys == key).to_numpy()])
+    zones = tally.zones
     is_iso = (keys == ISO_FORMAT).to_numpy()
     if is_iso.any():
-        zones = values[is_iso].str.extract(ISO_TIMESTAMP)["zone"].fillna(NO_ZONE)
-        by_zone = pd.Series(counts.to_numpy()[is_iso], index=zones.to_numpy())
-        _add_counts(tally.zones, by_zone.groupby(level=0).sum())
+        written_zones = values[is_iso].str.extract(ISO_TIMESTAMP)["zone"].fillna(NO_ZONE)
+        by_zone = pd.Series(counts.to_numpy()[is_iso], index=written_zones.to_numpy())
+        zones = _counts_with(tally.zones, by_zone.groupby(level=0).sum())
+    return undated, formats, zones
 
 
 def _format_keys(values: pd.Series) -> np.ndarray:
@@ -518,13 +530,12 @@ def _date_candidates(tally: _Tally) -> list[_Candidate]:
                     if date_format not in formats]
     candidates = []
     for date_format in formats:
-        failures = _example_counts()
-        _merge_counts(failures, tally.undated)
+        failures = _merged_counts(_example_counts(), tally.undated)
         twin = None
         for key, counts in tally.formats.items():
             read_by = key.split(" or ")
             if date_format not in read_by:
-                _merge_counts(failures, counts)
+                failures = _merged_counts(failures, counts)
             elif len(read_by) == 2:
                 twin = read_by[1 - read_by.index(date_format)]
         kind = "date"
@@ -535,12 +546,14 @@ def _date_candidates(tally: _Tally) -> list[_Candidate]:
     return candidates
 
 
-def _merge_counts(found: _Counts, more: _Counts) -> None:
-    """Add the counts of `more` to `found`, keeping every value counted one by one."""
-    found.total += more.total
-    found.is_whole = found.is_whole and more.is_whole
+def _merged_counts(found: _Counts, more: _Counts) -> _Counts:
+    """The counts of `found` and `more` added together, keeping every value counted one by
+    one."""
+    by_value = dict(found.by_value)
     for value, count in more.by_value.items():
-        found.by_value[value] = found.by_value.get(value, 0) + count
+        by_value[value] = by_value.get(value, 0) + count
+    return _Counts(most=found.most, by_value=by_value, total=found.total + more.total,
+                   is_whole=found.is_whole and more.is_whole)
 
 
 def _failed_and_markers_of(candidate: _Candidate) -> tuple[int, int]:
@@ -702,12 +715,12 @@ def _most_common(counts: dict[str, int], leave_out: dict[str, int],
 def _percent(part: int, whole: int) -> str:
     """`part` of `whole` as a percentage to one place, rounded down, so 98.95% reads 98.9%,
     never the 99% it falls short of."""
-    return f"{part * 1000 // whole / 10:.1f}%"
+    return f"{number_text(part * 1000 // whole / 10)}%"
 
 
 def _quoted(counts: dict[str, int]) -> str:
     """Values with their counts, as "N/A" (30), "-" (2)."""
-    return ", ".join(f'"{value}" ({count:,})' for value, count in counts.items())
+    return ", ".join(f'"{value}" ({number_text(count)})' for value, count in counts.items())
 
 
 def _reading_words(change: dict[str, object]) -> str:
@@ -726,14 +739,16 @@ def _type_evidence(profile: ColumnProfile) -> str:
     else the column shows."""
     sentences = [_reading_sentence(profile)]
     if profile.failed > 0:
-        sentences.append(f"{profile.failed:,} don't, such as {_quoted(profile.failures)}. "
-                         "Accepting turns them into missing values, and the Lineage records "
-                         "how many; or a Cleaning script can fix them first.")
+        sentences.append(f"{number_text(profile.failed)} don't, such as "
+                         f"{_quoted(profile.failures)}. Accepting turns them into missing "
+                         "values, and the Lineage records how many; or a Cleaning script can "
+                         "fix them first.")
     if len(profile.missing_markers) > 0:
         sentences.append(f"Rejecting missing:{profile.column} leaves {_marker_words(profile)} "
                          "as values that don't read as this type.")
     if len(profile.formats) > 1:
-        found = ", ".join(f"{key} ({count:,})" for key, count in profile.formats.items())
+        found = ", ".join(f"{key} ({number_text(count)})"
+                          for key, count in profile.formats.items())
         sentences.append(f"Date formats found: {found}.")
     if profile.is_constant and profile.values > 0:
         sentences.append("Every value is the same, so it can tell no rows apart.")
@@ -766,10 +781,11 @@ def _text_reading_sentence(profile: ColumnProfile) -> str:
     kind = profile.proposed_type
     if kind == "ordinal":
         order = ", ".join(profile.change["order"])
-        return f"Its {profile.distinct} levels show their order: {order}."
+        return f"Its {number_text(profile.distinct)} levels show their order: {order}."
     if kind == "free text":
-        return (f"Its values are written text, with a mean of {profile.mean_length:.0f} "
-                "characters, most of them holding a space.")
+        mean_length = number_text(round(profile.mean_length))
+        return (f"Its values are written text, with a mean of {mean_length} characters, most "
+                "of them holding a space.")
     if kind == "identifier":
         return _identifier_sentence(profile)
     return f"Its values are text, with {_distinct_words(profile)}."
@@ -777,12 +793,13 @@ def _text_reading_sentence(profile: ColumnProfile) -> str:
 
 def _missing_words(profile: ColumnProfile) -> str:
     """How many values are NULL or empty, as a Proposal says it."""
-    return f"{profile.missing:,} of {profile.rows:,} rows NULL or empty"
+    return f"{number_text(profile.missing)} of {number_text(profile.rows)} rows NULL or empty"
 
 
 def _typed_reading_sentence(profile: ColumnProfile) -> str:
     """What share of the values read as the type proposed, and how."""
-    share = f"{_percent(profile.parsed, profile.values)} of its {profile.values:,} values"
+    share = (f"{_percent(profile.parsed, profile.values)} of its "
+             f"{number_text(profile.values)} values")
     if profile.missing > 0:
         share += f" ({_missing_words(profile)} aside)"
     if profile.is_day_or_month_ambiguous:
@@ -791,14 +808,15 @@ def _typed_reading_sentence(profile: ColumnProfile) -> str:
     if len(profile.missing_markers) > 0:
         sentence += (f", once {_marker_words(profile)} read as missing "
                      f"(missing:{profile.column})")
-    return sentence + "."
+    return f"{sentence}."
 
 
 def _distinct_words(profile: ColumnProfile) -> str:
     """How many distinct values the column has, as a Proposal says it."""
     if profile.distinct_is_exact:
-        return f"{count_of(profile.distinct, 'distinct value')} in {profile.values:,}"
-    return f"more than {DISTINCT_CAP:,} distinct values"
+        distinct = count_of(profile.distinct, "distinct value")
+        return f"{distinct} in {number_text(profile.values)}"
+    return f"more than {number_text(DISTINCT_CAP)} distinct values"
 
 
 def _identifier_sentence(profile: ColumnProfile) -> str:
@@ -809,7 +827,8 @@ def _identifier_sentence(profile: ColumnProfile) -> str:
     if profile.distinct_is_exact:
         return f"Nearly every value is different: {_distinct_words(profile)}."
     return (f"Nearly every value is different: {_distinct_words(profile)}, and at least "
-            f"{NEARLY_UNIQUE_SHARE:.0%} different within each batch of rows read at once.")
+            f"{number_text(round(100 * NEARLY_UNIQUE_SHARE))}% different within each batch of "
+            "rows read at once.")
 
 
 def _type_warnings(profile: ColumnProfile) -> list[str]:
@@ -819,7 +838,8 @@ def _type_warnings(profile: ColumnProfile) -> list[str]:
     if profile.is_day_or_month_ambiguous:
         warnings.append(_day_or_month_warning(profile))
     if profile.proposed_type == "timestamp" and len(profile.time_zones) > 1:
-        zones = ", ".join(f"{zone} ({count:,})" for zone, count in profile.time_zones.items())
+        zones = ", ".join(f"{zone} ({number_text(count)})"
+                          for zone, count in profile.time_zones.items())
         warning = (f"Its timestamps are written in {len(profile.time_zones)} time zones: "
                    f"{zones}, where Z means UTC. Accepting reads each as the moment it names, "
                    "in UTC.")
@@ -858,7 +878,8 @@ def _closest_warning(profile: ColumnProfile, change: dict[str, object], parsed: 
     return (f"{_percent(parsed, profile.values)} of its values read as "
             f"{_reading_words(change)}, short of the {PARSE_PERCENT}% a type needs, so it is "
             f"proposed as {profile.proposed_type} and offered in no other role. The "
-            f"{not_read:,} that don't read include {_quoted(profile.closest_failures)}. To "
+            f"{number_text(not_read)} that don't read include "
+            f"{_quoted(profile.closest_failures)}. To "
             f"read it as {change['type']} anyway, change this Proposal to "
             f"{json.dumps(change)}: those values become missing. Or fix them with a Cleaning "
             "script.")
@@ -896,8 +917,8 @@ def _grouping_evidence(profile: ColumnProfile) -> str:
     """Why the categorical column is offered as a Grouping column."""
     rows_each = profile.values / max(profile.distinct, 1)
     return (f"It has {_distinct_words(profile)}, over {MANY_LEVELS} levels, about "
-            f"{rows_each:,.0f} values each. As a Grouping column each level makes one Segment, "
-            "analysed apart from the rest. This is a Decision of its own: "
+            f"{number_text(round(rows_each))} values each. As a Grouping column each level "
+            "makes one Segment, analysed apart from the rest. This is a Decision of its own: "
             f"top_levels:{profile.column} decides how models use the column.")
 
 
@@ -906,7 +927,7 @@ def _top_levels_evidence(profile: ColumnProfile) -> str:
     held = sum(profile.top_levels.values())
     counted = "of its values"
     if not profile.distinct_is_exact:
-        counted = f"of its values, counting the first {DISTINCT_CAP:,} levels seen"
+        counted = f"of its values, counting the first {number_text(DISTINCT_CAP)} levels seen"
     evidence = (f"For models, its {len(profile.top_levels)} most common levels, which hold "
                 f"{_percent(held, profile.values)} {counted}, are kept, and every other level "
                 'is grouped as "other", holding the rest. This is a Decision of its own, '

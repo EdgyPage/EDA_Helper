@@ -66,7 +66,7 @@ def to_csv(clean_folder: str | Path, csv_path: str | Path) -> None:
         refuse(f"{csv_path.name} would be written inside the Clean dataset "
                f"{clean_folder.name}, which is never changed. Write it somewhere else.")
     columns = [_column_to_write(clean_folder, entry) for entry in index["columns"]]
-    partial = csv_path.with_name(csv_path.name + ".partial")
+    partial = csv_path.with_name(f"{csv_path.name}.partial")
     for start in range(0, index["rows"], SLICE_ROWS):
         frame = pd.DataFrame({name: _csv_values(values[start:start + SLICE_ROWS], kind, text)
                               for name, values, kind, text in columns})
@@ -132,8 +132,10 @@ def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: lis
     write_levels(partial, files[PART_COLUMN], PARTS)
     entries.append({"name": PART_COLUMN, "file": files[PART_COLUMN], "type": "categorical"})
     write_column_index(partial, {"kind": CLEAN_KIND, "rows": rows, "columns": entries})
-    _write_json(partial / LINEAGE_FILE, lineage)
-    _write_json(partial / "profile.json", profile)
+    (partial / LINEAGE_FILE).write_text(json.dumps(lineage, ensure_ascii=False, indent=1),
+                                        encoding="utf-8", newline="\n")
+    (partial / "profile.json").write_text(json.dumps(profile, ensure_ascii=False, indent=1),
+                                          encoding="utf-8", newline="\n")
     shutil.copyfile(run_file, partial / RUN_FILE)
     partial.rename(folder)
 
@@ -160,7 +162,8 @@ def write_derived_set(folder: Path, clean_folder: Path, columns: dict[str, pd.Se
                for column, series in columns.items()]
     write_column_index(partial, {"kind": DERIVED_KIND, "rows": rows,
                                  "clean_dataset": clean_folder.name, "columns": entries})
-    _write_json(partial / LINEAGE_FILE, lineage)
+    (partial / LINEAGE_FILE).write_text(json.dumps(lineage, ensure_ascii=False, indent=1),
+                                        encoding="utf-8", newline="\n")
     partial.rename(folder)
 
 
@@ -305,13 +308,8 @@ def _check_beside_its_clean_dataset(folder: Path, index: dict[str, object]) -> N
 def _empty_partial_folder(folder: Path) -> Path:
     """The folder beside `folder` that a Clean dataset or a Derived set is written into
     before it is renamed, emptied of anything a stopped write left."""
-    partial = folder.with_name(folder.name + ".partial")
+    partial = folder.with_name(f"{folder.name}.partial")
     if partial.exists():
         shutil.rmtree(partial)
     partial.mkdir(parents=True)
     return partial
-
-
-def _write_json(path: Path, values: dict[str, object]) -> None:
-    """Write `values` as JSON at `path`."""
-    path.write_text(json.dumps(values, indent=1, ensure_ascii=False), encoding="utf-8")

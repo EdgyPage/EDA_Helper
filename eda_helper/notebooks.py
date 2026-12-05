@@ -208,7 +208,8 @@ def notebook_text(workflow: str, run_folder_name: str, study_name: str) -> str:
         "nbformat": 4,
         "nbformat_minor": 4,
     }
-    return json.dumps(notebook, indent=1, ensure_ascii=False) + "\n"
+    # Jupyter's own layout: indented one space, ending in a new line, as Jupyter saves it.
+    return f"{json.dumps(notebook, ensure_ascii=False, indent=1)}\n"
 
 
 def _cell_json(kind: str, text: str) -> dict[str, object]:

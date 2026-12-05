@@ -18,7 +18,7 @@ labels, its samples' rows, its intervals as pairs. The JSON values a record hold
 Proposal's change, a test result) load back as JSON keeps them, as the records ask: a tuple
 inside them comes back a list, and a dict's keys come back as text. A table a Checkpoint
 can't hold exactly (a column of time-zoned dates, of periods, or labels on more than one
-level) is a bug in the step that made it, and raises TypeError before anything is written.
+level) is a bug in the step that made it, and raises ValueError before anything is written.
 """
 
 from __future__ import annotations
@@ -202,8 +202,8 @@ def _write_step_file(run_folder: Path, step: str, step_file: dict[str, object]) 
     folder = run_folder / CHECKPOINTS_FOLDER
     folder.mkdir(parents=True, exist_ok=True)
     partial = folder / f"{step}.json.partial"
-    with partial.open("w", encoding="utf-8") as file:
-        json.dump(step_file, file, ensure_ascii=False)
+    partial.write_text(json.dumps(step_file, ensure_ascii=False, indent=1), encoding="utf-8",
+                       newline="\n")
     partial.replace(folder / f"{step}.json")
 
 
@@ -213,8 +213,7 @@ def _read_step_file(run_folder: Path, step: str) -> dict[str, object] | None:
     if not path.exists():
         return None
     try:
-        with path.open(encoding="utf-8") as file:
-            return json.load(file)
+        return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
         refuse(f"The Checkpoint {path.name}, in {path.parent}, can't be read. Delete it, "
                f"and the next run.go() does the step {step}, and every step after it, "
@@ -294,8 +293,8 @@ def _sample_json(sample: Sample) -> dict[str, object]:
     # Its rows set aside first, so asdict doesn't copy the rows it only replaces.
     fields = dataclasses.asdict(dataclasses.replace(sample, rows=np.empty(0)))
     if sample.rows.dtype.kind not in "biuf":
-        raise TypeError(f"A Checkpoint can't save a sample's rows of dtype "
-                        f"{sample.rows.dtype}.")
+        raise ValueError(f"A Checkpoint can't save a sample's rows of dtype "
+                         f"{sample.rows.dtype}.")
     fields["rows"] = {"dtype": str(sample.rows.dtype), "shape": list(sample.rows.shape),
                       "values": sample.rows.ravel().tolist()}
     return fields
@@ -333,7 +332,7 @@ def _index_json(index: pd.Index) -> dict[str, object]:
     """A table's row or column labels as JSON values: a range as its start, stop and step,
     and any other labels as a column, with a date index's frequency."""
     if isinstance(index, pd.MultiIndex):
-        raise TypeError("A Checkpoint can't save a table with labels on more than one level.")
+        raise ValueError("A Checkpoint can't save a table with labels on more than one level.")
     if isinstance(index, pd.RangeIndex):
         return {"name": index.name, "range": [index.start, index.stop, index.step]}
     frequency = None
@@ -369,7 +368,8 @@ def _column_json(column: pd.Series) -> dict[str, object]:
     if str(dtype) in SAVED_PANDAS_TYPES:
         return {"dtype": str(dtype), "values": _values_with_none(column)}
     if not isinstance(dtype, np.dtype) or dtype.kind not in "biufmMO":
-        raise TypeError(f"A Checkpoint can't save the column {column.name!r} of dtype {dtype}.")
+        raise ValueError(f"A Checkpoint can't save the column {column.name!r} of dtype "
+                         f"{dtype}.")
     if dtype.kind in "mM":
         return {"dtype": str(dtype), "values": column.to_numpy().view("int64").tolist()}
     return {"dtype": str(dtype), "values": column.to_numpy().tolist()}
@@ -394,10 +394,4 @@ def _column_from(saved: dict[str, object]) -> pd.Series:
 def _values_with_none(column: pd.Series) -> list[object]:
     """A column's values as Python's, with None for pandas' missing value, which JSON can't
     hold."""
-    values = []
-    for value in column.astype(object).tolist():
-        if value is pd.NA:
-            values.append(None)
-        else:
-            values.append(value)
-    return values
+    return column.astype(object).where(column.notna(), None).tolist()
