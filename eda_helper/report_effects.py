@@ -40,8 +40,7 @@ from dataclasses import dataclass, replace
 import pandas as pd
 
 from . import page
-from .page import number_text
-from .artifacts import id_name_of
+from .artifacts import artifact_id_of
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import causal_graph_chart, effects_chart
 from .effects_models import EVERY_UNIT, YES_NO_UNITS, effects_table_of
@@ -69,6 +68,8 @@ from .steps_effects import (
     ADJUSTMENT_SETS_ID,
     CHECK_METHOD,
     CONFIRMATION_ID,
+    DRAWN_GRAPH_ID,
+    GRAPH_CHECK_ID,
     GRAPH_CHECKS_ID,
     GRAPH_SEARCH_ID,
     GRAPHS_READ_ID,
@@ -77,10 +78,10 @@ from .steps_effects import (
     ROBUSTNESS_ID,
     SEARCH_LINKS_ID,
     SEARCH_METHOD,
+    GRAPH_VERSION_STEM,
 )
-
-# The effects Artifacts' names follow one id-name rule, steps_effects'.
 from .suite_models import model_row
+from .text import number_text
 from .units import EDGES_ARTIFACT_ID, NODES_ARTIFACT_ID, REACHED_THE_END
 from .wording import banned_phrases_in, count_of, graph_conditional_sentence
 
@@ -147,7 +148,7 @@ def effects_report(inputs: StepInputs) -> ReportPage:
 # --- What the steps returned ------------------------------------------------------------------
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Read:
     """What the Report reads from the steps' results, gathered once.
 
@@ -263,7 +264,8 @@ def _opening_html(read: _Read, links: ReportLinks) -> str:
              f"it with {guide_link(CONDITIONAL_ENTRY, links)}.</p>"]
     for graph in read.graphs:
         findings = _findings_of(read.effects, graph)
-        chart = causal_graph_chart(graph, findings, f"graph:{graph.version}")
+        drawn_id = _graph_version_id_of(DRAWN_GRAPH_ID, graph.version)
+        chart = causal_graph_chart(graph, findings, drawn_id)
         shown.append(add_figure(chart, links))
         shown.append(f"<p>{_check_sentence_html(read, graph.version, links)}</p>")
     return "\n".join(shown)
@@ -292,9 +294,15 @@ def _findings_of(effects: pd.DataFrame, graph: CausalGraph) -> dict[str, list[st
     return findings
 
 
+def _graph_version_id_of(prefix: str, version: str) -> str:
+    """The id of an Artifact named for the Causal graph `version`: `prefix`, `DRAWN_GRAPH_ID`
+    or `GRAPH_CHECK_ID`, then the version's number, such as "check:causal-graph-1"."""
+    return artifact_id_of(prefix, version.removeprefix(f"{GRAPH_VERSION_STEM}-"))
+
+
 def _check_sentence_html(read: _Read, version: str, links: ReportLinks) -> str:
     """A graph's check against the data in its step's sentence, with its Citation chip."""
-    check_id = f"check:{version}"
+    check_id = _graph_version_id_of(GRAPH_CHECK_ID, version)
     sentence = read.artifacts[check_id].data["sentence"]
     return f"{page.escaped_text(sentence)} {citation_chips([check_id], links)}"
 
@@ -320,7 +328,8 @@ def _units_html(read: _Read, links: ReportLinks) -> str:
     units = int(record["units"])
     last = read.graphs[0].nodes[-1].name
     shown = [f"<p>The run followed {count_of(units, 'Unit')} across the Nodes. "
-             f"{record['dropped_out_share']:.1%} of the {units:,} Units hadn't reached "
+             f"{number_text(100 * record['dropped_out_share'])}% of the "
+             f"{number_text(units)} Units hadn't reached "
              f"{page.escaped_text(last)}, the last Node, by the data's last time, so they have "
              f"no Target value: each estimate on a Target holds for the Units that reached it, "
              f"and {REACHED_THE_END} is estimated as a Target of its own. "
@@ -345,7 +354,8 @@ def _edges_against_html(edge_orders: pd.DataFrame) -> str:
     of each edge against the times."""
     against = edge_orders[edge_orders[EDGE_AGAINST] > 0]
     sentences = [f"{count_of(int(row[EDGE_AGAINST]), 'Unit')} "
-                 f"({row[EDGE_AGAINST_SHARE]:.1%} of those with a time at both) were at "
+                 f"({number_text(100 * row[EDGE_AGAINST_SHARE])}% of those with a time at "
+                 "both) were at "
                  f"{page.escaped_text(row['to'])} first, before "
                  f"{page.escaped_text(row['from'])}, beyond the leeway: their times run "
                  f"against the edge {page.escaped_text(row['from'])} → "
@@ -371,7 +381,7 @@ def _checks_html(read: _Read, inputs: StepInputs, links: ReportLinks) -> str:
              f'<span class="method">Method: {guide_link(GRAPH_CHECK_ENTRY, links)}, '
              f"{guide_link(STRENGTH_ENTRY, links)}</span>.</p>", THRESHOLD_TEXT]
     for graph in read.graphs:
-        check = read.artifacts[f"check:{graph.version}"].data
+        check = read.artifacts[_graph_version_id_of(GRAPH_CHECK_ID, graph.version)].data
         pairs = "".join(f"<li>{page.escaped_text(sentence)}</li>"
                         for sentence in [*check["independences"], *check["untested"]])
         shown.append(f"<h3>{page.escaped_text(graph.version)}</h3>"
@@ -386,10 +396,9 @@ def _checks_html(read: _Read, inputs: StepInputs, links: ReportLinks) -> str:
 def _proposals_html(inputs: StepInputs, step: str, links: ReportLinks) -> list[str]:
     """Each Proposal of `step`, a graph's next version that no step waits on, as
     `_proposal_for_page` shows it, citing its evidence, and how to take it."""
-    return [proposal_html(_proposal_for_page(proposal),
-                          decision_of(proposal.id, inputs), links)
-            + f'<p class="muted">{GRAPH_PROPOSAL_NOTE}</p>'
-            for proposal in inputs.earlier[step].proposals]
+    shown = [proposal_html(_proposal_for_page(proposal), decision_of(proposal.id, inputs),
+                           links) for proposal in inputs.earlier[step].proposals]
+    return [f'{proposal}<p class="muted">{GRAPH_PROPOSAL_NOTE}</p>' for proposal in shown]
 
 
 def _proposal_for_page(proposal: Proposal) -> Proposal:
@@ -479,13 +488,14 @@ def _proposed_graph_html(read: _Read, change: dict[str, object], links: ReportLi
     for row in search_links[search_links["between_nodes"].astype(bool)].to_dict("records"):
         findings.setdefault(row["second_node"], []).append(
             f"from {row['first_node']}: {number_text(row['strength'])}")
-    chart = causal_graph_chart(proposed, findings, f"graph:proposed-{change['version']}")
+    chart = causal_graph_chart(proposed, findings,
+                               artifact_id_of("graph:proposed", str(change["version"])))
     return (f"<p>The graph the search proposes, {page.escaped_text(change['version'])}, is "
             "not one of this run's drawn graphs: each arrow is a link found in the data, "
             "which may run as drawn or come from something unmeasured. Each number in a box "
             "is the strength of a link found into that Node, at its weakest over the sets "
             "of other columns held fixed, on the Training part.</p>"
-            + add_figure(chart, links, sources=[read.artifacts[SEARCH_LINKS_ID]]))
+            f"{add_figure(chart, links, sources=[read.artifacts[SEARCH_LINKS_ID]])}")
 
 
 def _node_without_exposures(node: Node) -> Node:
@@ -501,6 +511,7 @@ def _estimates_html(read: _Read, links: ReportLinks) -> str:
     """The models' terms in plain words, the columns the estimates read, and each exposure's
     adjustment set."""
     columns = ", ".join(predictor_link(column) for column in links.predictors)
+    adjustment_sets = _adjustment_sets_for_page(read.artifacts[ADJUSTMENT_SETS_ID])
     return (f"<p>Each exposure's estimate comes from a model of its own, "
             f"{guide_link(EFFECT_ENTRY, links)}, holding fixed its adjustment set "
             f"({guide_link(ADJUSTMENT_ENTRY, links)}): the columns the graph says take out "
@@ -519,8 +530,7 @@ def _estimates_html(read: _Read, links: ReportLinks) -> str:
             f"of that graph: if the graph is right it should stay near 0, so it is given as a "
             f"check, never as an effect.</p>"
             f"<p>The columns these estimates read, each linking its Lineage: {columns}.</p>"
-            + artifact_table_html(
-                _adjustment_sets_for_page(read.artifacts[ADJUSTMENT_SETS_ID])))
+            f"{artifact_table_html(adjustment_sets)}")
 
 
 # --- Each Target ------------------------------------------------------------------------------
@@ -562,10 +572,11 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
 
 def _contradicted_html(read: _Read, version: str, links: ReportLinks) -> list[str]:
     """Where the data contradict the graph `version`, that its estimates rest on it."""
-    if not read.artifacts[f"check:{version}"].data["contradicted"]:
+    check_id = _graph_version_id_of(GRAPH_CHECK_ID, version)
+    if not read.artifacts[check_id].data["contradicted"]:
         return []
     return [f'<p class="muted">The data contradict {page.escaped_text(version)} '
-            f"{citation_chips([f'check:{version}'], links)}, so each estimate under it rests "
+            f"{citation_chips([check_id], links)}, so each estimate under it rests "
             "on a graph the data disagree with: read it as a check of the graph.</p>"]
 
 
@@ -574,18 +585,17 @@ def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLin
     with the Citation of the table it is read from."""
     unit = f"the units of {target}"
     # A table read back from its file holds NaN where the units were "".
-    units_written = [units for units in every_unit["units"]
-                     if isinstance(units, str) and units != ""]
+    units_written = every_unit["units"].dropna().astype(str)
+    units_written = units_written[units_written != ""].tolist()
     if units_written:
         # Percentage points for a yes/no Target, or the units the Run file names.
         unit = units_written[0]
     drawn = every_unit[list(effects_table_of([]).columns)].reset_index(drop=True)
     drawn["note"] = [_dot_note(row) for row in every_unit.to_dict("records")]
-    chart = effects_chart(drawn, target, unit,
-                          f"graph:effects-{id_name_of(target)}")
+    chart = effects_chart(drawn, target, unit, artifact_id_of("graph:effects", target))
     cited = list(dict.fromkeys(every_unit["artifact_id"]))
-    return (add_figure(chart, links)
-            + f"<p>Read from {citation_chips(cited, links)}, which holds every estimate with "
+    return (f"{add_figure(chart, links)}"
+            f"<p>Read from {citation_chips(cited, links)}, which holds every estimate with "
             "its model, its p-values and what it held fixed.</p>")
 
 
@@ -679,21 +689,22 @@ def _consistency_html(rows: pd.DataFrame, target: str, links: ReportLinks) -> st
                 "part has an earlier estimate to compare, so none has a verdict.</p>")
     consistent = int((effects["verdict"] == CONSISTENT).sum())
     sentence = (f"Of the {count_of(len(effects), 'estimate')} on {page.escaped_text(target)} "
-                f"made again with an earlier estimate to compare, {consistent:,} are "
-                "consistent with the earlier estimate on the Confirmation part and "
-                f"{len(effects) - consistent:,} are not. An estimate is consistent with the "
-                "earlier estimate where the 95% interval of the difference (the Confirmation "
-                "estimate less the earlier one) holds 0: over the same step of the exposure, "
-                "the two differ by no more than chance alone gives with this many Units in "
-                "each part. Consistent says the two don't differ measurably, not that the "
-                "Confirmation part shows the estimate on its own "
+                "made again with an earlier estimate to compare, "
+                f"{number_text(consistent)} are consistent with the earlier estimate on the "
+                f"Confirmation part and {number_text(len(effects) - consistent)} are not. An "
+                "estimate is consistent with the earlier estimate where the 95% interval of "
+                "the difference (the Confirmation estimate less the earlier one) holds 0: "
+                "over the same step of the exposure, the two differ by no more than chance "
+                "alone gives with this many Units in each part. Consistent says the two don't "
+                "differ measurably, not that the Confirmation part shows the estimate on its "
+                "own "
                 f"({guide_link(EFFECT_ENTRY, links)}).")
     if len(checks):
         unchanged = int((checks["verdict"] == CONSISTENT).sum())
         sentence += (f" Of the {count_of(len(checks), 'check')} of a graph made again, "
-                     f"{unchanged:,} show no measurable change from their estimates on the "
-                     "Training and Validation parts, by the same 95% interval of the "
-                     "difference.")
+                     f"{number_text(unchanged)} show no measurable change from their "
+                     "estimates on the Training and Validation parts, by the same 95% "
+                     "interval of the difference.")
     return f"<p>{sentence}</p>"
 
 
@@ -705,4 +716,4 @@ def _robustness_html(links: ReportLinks) -> str:
     entries = " and ".join(guide_link(entry, links) for entry in SENSITIVITY_ENTRIES)
     return (f'<p>How strong something unmeasured would have to be to bring each estimate to '
             f'zero: <span class="method">Method: {entries}</span>. Larger is sturdier.</p>'
-            + artifact_table_html(links.artifacts[ROBUSTNESS_ID]))
+            f"{artifact_table_html(links.artifacts[ROBUSTNESS_ID])}")

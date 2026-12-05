@@ -10,11 +10,13 @@ memory, is `test_end_to_end.py`'s.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import csv
 import dataclasses
 import io
 import json
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -24,7 +26,9 @@ import pytest
 
 import eda_helper as eh
 from eda_helper import cache, clean_dataset, leads, period_search, run_file, run_plan
-from eda_helper import period_tests, steps_periods, wording, workflows
+from eda_helper import period_tests, report_effects, report_explore, report_periods
+from eda_helper import report_prepare, steps_effects, steps_explore, steps_periods
+from eda_helper import steps_prepare, wording, workflows
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.lineage import lineage_of, read_lineage
 from eda_helper.report import ReportPage
@@ -592,4 +596,91 @@ def texts_in(saved: object) -> list[str]:
         for value in saved:
             found += texts_in(value)
     return found
+
+
+# --- One way per recurring choice -------------------------------------------------------------
+
+# The four Workflows' steps and Reports, which write their records, numbers, Artifact ids and
+# text one way each (`docs/agents/standards.md`, "One way per recurring choice").
+STEPS_AND_REPORTS = [steps_prepare, steps_explore, steps_periods, steps_effects, report_prepare,
+                     report_explore, report_periods, report_effects]
+
+
+def a_search(**changed: object) -> period_search.PeriodSearch:
+    """A search of the shifts along shift_date, from staffing's Predictors, on every row."""
+    search = period_search.PeriodSearch(
+        key="clean-shifts-1-shift_date-staffing", clean_dataset=CLEAN, derived_sets=[],
+        date_column="shift_date", target="staffing", predictors=["volume"],
+        types={"volume": "numeric"}, grouping_column=None, segment=None, rows=100,
+        column_stem="staffing")
+    return dataclasses.replace(search, **changed)
+
+
+@pytest.mark.parametrize("module", STEPS_AND_REPORTS, ids=lambda module: module.__name__)
+def test_each_record_of_the_steps_and_reports_is_frozen_and_built_by_keyword(
+        module: object) -> None:
+    for record in vars(module).values():
+        if isinstance(record, type) and dataclasses.is_dataclass(record) and (
+                record.__module__ == module.__name__):
+            assert record.__dataclass_params__.frozen, record
+            assert record.__dataclass_params__.kw_only, record
+
+
+@pytest.mark.parametrize("module", STEPS_AND_REPORTS, ids=lambda module: module.__name__)
+def test_the_steps_and_reports_write_numbers_ids_and_text_one_way(module: object) -> None:
+    assert one_way_findings(module) == []
+
+
+def one_way_findings(module: object) -> list[str]:
+    """Each line where `module` writes a number by an f-string format spec rather than
+    `text.number_text` (a date's format, such as `%Y-%m-%d`, is no number), builds an
+    Artifact id by hand rather than by `artifacts.artifact_id_of`, or joins text with `+`."""
+    tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FormattedValue) and node.format_spec is not None and not (
+                re.search(r"%[A-Za-z]", ast.unparse(node.format_spec))):
+            found.append(f"{node.lineno}: a format spec")
+        first = None
+        if isinstance(node, ast.JoinedStr) and node.values and isinstance(node.values[0],
+                                                                          ast.Constant):
+            first = str(node.values[0].value)
+        if first is not None and first.startswith(("table:", "graph:", "test:", "check:")):
+            found.append(f"{node.lineno}: an id made by hand")
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and any(
+                isinstance(side, ast.JoinedStr)
+                or (isinstance(side, ast.Constant) and isinstance(side.value, str))
+                for side in (node.left, node.right)):
+            found.append(f"{node.lineno}: text joined by +")
+    return found
+
+
+def test_two_searches_named_alike_take_their_date_columns_and_are_left_as_they_were() -> None:
+    searches = [a_search(), a_search(key="clean-shifts-1-paid_date-staffing",
+                                     date_column="paid date")]
+    unique = steps_periods._with_unique_stems(searches)
+    assert [search.column_stem for search in unique] == ["staffing_shift_date",
+                                                          "staffing_paid_date"]
+    assert [search.column_stem for search in searches] == ["staffing", "staffing"]
+
+
+def test_a_lead_s_misses_are_written_as_every_number_a_person_reads() -> None:
+    lead = leads.Lead(segment="site = south", error_here=1234.5678, error_overall=0.123456,
+                      gap_closed_by_columns=0.0, not_passed=[], data_problems=[])
+    sentence = steps_periods._lead_text(lead)
+    assert "1,235" in sentence
+    assert "0.1235" in sentence
+
+
+def test_a_test_ledger_entry_for_each_ranked_group_reads_its_row() -> None:
+    table = pd.DataFrame({"segment": ["overall", "site = north", "site = south"],
+                          "rows": [30, 10, 20], "ranked": [False, True, True],
+                          "p_value": [np.nan, np.nan, 0.01],
+                          "bh_adjusted_p_value": [np.nan, np.nan, 0.02]})
+    entries = steps_periods._segment_ledger_entries(
+        {"ols": table}, {"target": "staffing"}, "site", "table:leads-x")
+    assert [(entry.n, entry.p_value, entry.adjusted_p_value, entry.note)
+            for entry in entries] == [(10, None, None, "ols at site = north"),
+                                      (20, 0.01, 0.02, "ols at site = south")]
+    assert all(type(entry.n) is int for entry in entries)
 

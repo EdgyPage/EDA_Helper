@@ -58,7 +58,7 @@ import numpy as np
 import pandas as pd
 
 from . import graph_data
-from .artifacts import id_name_of
+from .artifacts import artifact_id_of
 from .cache import DATE_TYPES, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .effects_models import (
@@ -97,6 +97,7 @@ from .refusals import Refused, refuse
 from .run_file import target_units_of
 from .run_plan import run_plan_result
 from .steps_prepare import LEFT_OUT_COLUMN
+from .text import number_text
 from .units import (
     MADE_AS_LAST_VALUE,
     MADE_AS_VALUE_ON_THE_DAY,
@@ -122,6 +123,13 @@ ADJUSTMENT_SETS_ID = "table:adjustment-sets"
 ROBUSTNESS_ID = "table:robustness"
 NODE_EFFECTS_ID = "table:node-effects"
 CONFIRMATION_ID = "table:confirmation"
+# What a Causal graph's version name starts with, before its number (`graph.VERSION_PATTERN`).
+GRAPH_VERSION_STEM = "causal-graph"
+# A Causal graph's check, and the graph as effects' Report draws it, are named for its
+# version, such as "check:causal-graph-1" and "graph:causal-graph-1": each prefix, then the
+# version's number.
+GRAPH_CHECK_ID = "check:causal-graph"
+DRAWN_GRAPH_ID = "graph:causal-graph"
 # The confirmation table's verdict on each estimate made again with an earlier one beside it:
 # consistent where the 95% interval of their difference holds 0; and what the verdict's
 # sentence says chance gives.
@@ -132,6 +140,9 @@ CHANCE_TEXT = "chance alone gives with this many Units in each part"
 NO_PATH_CAPTION = ("Where a graph draws no path from a Node to the Target, the estimate under "
                    "it is not an effect but a check of that graph: if the graph is right, the "
                    "estimate should stay near 0 (reaches_target is False).")
+# node_effects' every-Unit estimates, as the confirmation step reads them: each row a dict of
+# its columns, by its graph, Node, exposure and Target.
+EarlierEstimates = dict[tuple[str, str, str, str], dict[str, object]]
 # The Split's parts, as a Clean dataset's `part` column names them, and as sentences do.
 TRAINING = "training"
 VALIDATION = "validation"
@@ -151,7 +162,7 @@ CHECK_METHOD = "graph check (binned partial correlation)"
 SEARCH_METHOD = "PC-stable search"
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Read:
     """What `graphs_and_units` read, as its record keeps it for the later steps: the Causal
     graphs' versions and the Run file's `effects` options."""
@@ -160,7 +171,7 @@ class _Read:
     effects: dict[str, object]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Units:
     """One row per Unit, as every step after the first reads it.
 
@@ -369,7 +380,7 @@ def node_effects(inputs: StepInputs) -> StepResult:
                "set, for every Unit and then each named Segment, on the Training and "
                "Validation parts. Each estimate is the Target's change as the exposure moves "
                "from its 25th to its 75th percentile (or from no to yes), in the Target's "
-               "units or in percentage points for a yes/no Target. " + NO_PATH_CAPTION)
+               f"units or in percentage points for a yes/no Target. {NO_PATH_CAPTION}")
     caption += _segments_caption(built.table, named)
     if searched:
         caption += (f" {', '.join(searched)} came from the graph search, so its estimates "
@@ -443,8 +454,8 @@ def confirmation(inputs: StepInputs) -> StepResult:
                "difference (the Confirmation estimate less the earlier one, difference_low "
                "to difference_high) holds 0, so the two differ by no more than chance alone "
                f"gives with this many Units in each part; \"{NOT_CONSISTENT}\" where it "
-               "leaves out 0; and nothing where there is no earlier estimate. "
-               + NO_PATH_CAPTION)
+               f"leaves out 0; and nothing where there is no earlier estimate. "
+               f"{NO_PATH_CAPTION}")
     artifacts = [ArtifactData(
         id=_confirmation_id_of(estimated), kind="table",
         title=f"Each estimate on {estimated}, made again on the Confirmation part",
@@ -467,8 +478,7 @@ def _effects_on(effects: list[NodeEffect], target: str) -> list[NodeEffect]:
 
 
 def _confirmation_table_of(compared: list[tuple[NodeEffect, str]], target: str,
-                           earlier: dict[tuple[str, str, str, str], pd.Series]
-                           ) -> pd.DataFrame:
+                           earlier: EarlierEstimates) -> pd.DataFrame:
     """The confirmation step's table of the effects in `compared` on `target`: each beside
     its earlier estimate, the difference between the two with its interval, whether it held
     up, and the sentence `compared` pairs it with, which sets the two side by side."""
@@ -491,17 +501,17 @@ def _confirmation_table_of(compared: list[tuple[NodeEffect, str]], target: str,
 def _node_effects_id_of(target: str) -> str:
     """The id of `node_effects`' Artifact for `target`, such as
     "table:node-effects-delivery_days"."""
-    return f"{NODE_EFFECTS_ID}-{id_name_of(target)}"
+    return artifact_id_of(NODE_EFFECTS_ID, target)
 
 
 def _confirmation_id_of(target: str) -> str:
     """The id of `confirmation`'s Artifact for `target`."""
-    return f"{CONFIRMATION_ID}-{id_name_of(target)}"
+    return artifact_id_of(CONFIRMATION_ID, target)
 
 
 def _graph_check_id_of(version: str) -> str:
-    """The id of a graph's check, such as "check:causal-graph-1"."""
-    return f"check:{version}"
+    """The id of the check of the Causal graph `version`, such as "check:causal-graph-1"."""
+    return artifact_id_of(GRAPH_CHECK_ID, version.removeprefix(f"{GRAPH_VERSION_STEM}-"))
 
 
 # --- What the run read ------------------------------------------------------------------------
@@ -1010,9 +1020,9 @@ def _not_supported_sentences(graph: CausalGraph, edges: list[tuple[str, str]],
                              f"{measured.why_not_testable}.")
         elif measured.strength < measured.threshold:
             sentence = unsupported_edge_sentence(
-                cause, effect, f"{measured.strength:.3f}",
-                (f"{measured.low:.3f}", f"{measured.high:.3f}"), others,
-                f"{measured.threshold:.3g}")
+                cause, effect, number_text(measured.strength),
+                (number_text(measured.low), number_text(measured.high)), others,
+                number_text(measured.threshold))
             sentences.append(f"{sentence} Measured "
                              f"{graph_data.measured_on_text(measured)}.")
         elif search_ran:
@@ -1028,8 +1038,8 @@ def _found_edge_text(link: graph_data.NodeLink) -> str:
     """A link the search found, in the fixed sentence, with its strength measured again on
     the Validation part."""
     weakest = link.strongest.weakest
-    sentence = found_edge_sentence(link.cause, link.effect, f"{weakest.strength:.3f}",
-                                   (f"{weakest.low:.3f}", f"{weakest.high:.3f}"))
+    sentence = found_edge_sentence(link.cause, link.effect, number_text(weakest.strength),
+                                   (number_text(weakest.low), number_text(weakest.high)))
     again = link.strongest.validation
     return (f"{sentence} Measured again on the Validation part, the "
             f"{graph_data.strength_text(again)}.")
@@ -1062,7 +1072,7 @@ def _search_links_artifact(found: graph_data.GraphSearch, units_count: int) -> A
 
 def _found_graph_proposal(proposal: Proposal, study_folder: Path) -> Proposal:
     """The search's Proposal, named as the Causal graph's next version in the Study."""
-    version = next_version_name(study_folder, "causal-graph")
+    version = next_version_name(study_folder, GRAPH_VERSION_STEM)
     links = len(proposal.change["edges"])
     evidence = (f"The graph the data suggest, from the search on the Training part: "
                 f"{count_of(links, 'link')} between Nodes. To use it, save it as {version}, "
@@ -1253,22 +1263,22 @@ def _effect_ledger_entry(effect: NodeEffect, artifact_id: str, part: str) -> Led
 
 
 def _earlier_estimates_of(earlier: dict[str, StepResult],
-                          targets: list[str]) -> dict[tuple[str, str, str, str], pd.Series]:
+                          targets: list[str]) -> EarlierEstimates:
     """node_effects' every-Unit estimates on `targets`, this piece's, by graph, Node, exposure
-    and Target."""
-    found = {}
+    and Target, each row as a dict of its columns; where two rows share a key, the later."""
+    found: EarlierEstimates = {}
     ids = [_node_effects_id_of(target) for target in targets]
     for artifact in earlier["node_effects"].artifacts:
         if artifact.id not in ids:
             continue
         table = artifact.data
-        for _, row in table[table["segment"] == EVERY_UNIT].iterrows():
+        for row in table[table["segment"] == EVERY_UNIT].to_dict("records"):
             found[(row["graph"], row["node"], row["exposure"], row["target"])] = row
     return found
 
 
-def _earlier_value(earlier: dict[tuple[str, str, str, str], pd.Series], effect: NodeEffect,
-                   column: str, missing: float) -> float:
+def _earlier_value(earlier: EarlierEstimates, effect: NodeEffect, column: str,
+                   missing: float) -> float:
     """`effect`'s value of `column` in node_effects' table, or `missing` where it has
     none (a graph the search found has no earlier estimate)."""
     key = (effect.graph, effect.node, effect.exposure, effect.target)
@@ -1277,8 +1287,7 @@ def _earlier_value(earlier: dict[tuple[str, str, str, str], pd.Series], effect: 
     return float(earlier[key][column])
 
 
-def _confirmation_sentence(effect: NodeEffect, earlier: dict[tuple[str, str, str, str],
-                                                             pd.Series],
+def _confirmation_sentence(effect: NodeEffect, earlier: EarlierEstimates,
                            searched: set[str]) -> str:
     """How `effect` reads on the Confirmation part, beside its estimate on the Training and
     Validation parts, over the same contrast."""
@@ -1349,7 +1358,7 @@ def _holds_zero(interval: tuple[float, float]) -> bool:
     return interval[0] <= 0.0 <= interval[1]
 
 
-def _difference_of(effect: NodeEffect, earlier: dict[tuple[str, str, str, str], pd.Series]
+def _difference_of(effect: NodeEffect, earlier: EarlierEstimates
                    ) -> tuple[float, tuple[float, float]]:
     """`effect`'s estimate on the Confirmation part less its earlier one, and the 95%
     interval of that difference (`effects_models.difference_from_earlier_of`); NaN where it
@@ -1364,7 +1373,7 @@ def _difference_of(effect: NodeEffect, earlier: dict[tuple[str, str, str, str], 
         earlier_days=_clustered_days_of(row))
 
 
-def _clustered_days_of(row: pd.Series) -> int | None:
+def _clustered_days_of(row: dict[str, object]) -> int | None:
     """The days a node_effects row's standard errors were clustered on, or None."""
     if row["standard_error_kind"] != "clustered":
         return None

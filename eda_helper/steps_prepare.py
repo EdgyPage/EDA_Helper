@@ -23,17 +23,19 @@ them into one Clean dataset, so every source must have the same columns.
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import math
 import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+from dataclasses import asdict, dataclass, replace
+
 import numpy as np
 import pandas as pd
 
 from . import column_types
+from .artifacts import artifact_id_of
 from .cache import (
     DATE_TYPES,
     MEASURE_TYPES,
@@ -73,6 +75,7 @@ from .suite_transforms import (
     power_transform_table,
     transform_row,
 )
+from .text import number_text
 from .wording import joined_as_list
 
 RAW_PROFILE_ID = "profile:raw-data"
@@ -112,6 +115,15 @@ DAY_SECONDS = 86_400
 NAME_DIGITS = 12
 
 
+@dataclass(frozen=True, kw_only=True)
+class _SourceRead:
+    """What reading one source's chunks has found so far: its rows, and its columns as its
+    first chunk names them."""
+
+    rows: int
+    columns: list[str]
+
+
 # --- The steps --------------------------------------------------------------------------------
 
 
@@ -126,16 +138,16 @@ def raw_data_profile(inputs: StepInputs) -> StepResult:
                'inputs.raw_data_sources, such as "orders.zip", and call run.go() again.')
     batch = _batch_of(inputs.run_file["inputs"]["batch_folders"])
     paths = [_source_path(inputs.study_folder, batch, source) for source in sources]
-    noted: dict[str, dict[str, object]] = {}
+    noted: dict[str, _SourceRead] = {}
     profiles = column_profiles(_chunks_noted(raw_chunks(paths), noted))
     read = []
     for path in paths:
         read.append({"source": path.name,
                      "path": path.relative_to(inputs.study_folder).as_posix(),
-                     "rows": noted[path.name]["rows"], "columns": noted[path.name]["columns"]})
+                     "rows": noted[path.name].rows, "columns": noted[path.name].columns})
     rows = sum(source["rows"] for source in read)
     data = {"batch": batch, "sources": read,
-            "profiles": [dataclasses.asdict(profile) for profile in profiles]}
+            "profiles": [asdict(profile) for profile in profiles]}
     caption = ("Each Raw data source read, with its rows and columns, and each column's "
                "profile as read, before any Cleaning script: its values counted, the type "
                "they read as, its missing markers and up to five example values.")
@@ -184,13 +196,14 @@ def type_proposals(inputs: StepInputs) -> StepResult:
     to be pasted into Copilot in place of data rows."""
     profiles = _cleaned_profiles(inputs.study_folder, inputs.earlier)
     hints = {entry["column"]: entry["kind"] for entry in inputs.run_file["columns"]["kinds"]}
-    proposals = column_types.type_proposals(profiles)
     by_column = {profile.column: profile for profile in profiles}
-    for proposal in proposals:
-        proposal.artifact_ids = [TYPES_FORM_ID]
+    proposals = []
+    for proposal in column_types.type_proposals(profiles):
+        evidence = proposal.evidence
         column = proposal.columns[0]
         if proposal.id.startswith("type:") and column in hints:
-            proposal.evidence += _kind_hint_sentence(by_column[column], hints[column])
+            evidence += _kind_hint_sentence(by_column[column], hints[column])
+        proposals.append(replace(proposal, artifact_ids=[TYPES_FORM_ID], evidence=evidence))
     rows = 0
     if len(profiles) > 0:
         rows = profiles[0].rows
@@ -206,7 +219,7 @@ def type_proposals(inputs: StepInputs) -> StepResult:
         ArtifactData(id=PROFILE_ID, kind="test result", title="Each column's profile",
                      caption="Each column's profile, as the Cleaning scripts leave it: what "
                              "the types and the Clean dataset's profile.json are read from.",
-                     n=rows, data={"profiles": [dataclasses.asdict(profile)
+                     n=rows, data={"profiles": [asdict(profile)
                                                 for profile in profiles]})])
 
 
@@ -225,8 +238,7 @@ def column_proposals(inputs: StepInputs) -> StepResult:
     for proposal in column_types.role_proposals(profiles):
         if _is_role_kept(proposal, decided[proposal.columns[0]]["type"]):
             proposals.append(proposal)
-    for proposal in proposals:
-        proposal.artifact_ids = [COLUMN_SUMMARY_ID]
+    proposals = [replace(proposal, artifact_ids=[COLUMN_SUMMARY_ID]) for proposal in proposals]
     name = _typed_columns_name(inputs.earlier, decided)
     chunks = _chunks_only(_cleaned_stream(inputs.study_folder, inputs.earlier))
     summary = _column_summary(profiles, decided)
@@ -271,8 +283,8 @@ def transform_proposals(inputs: StepInputs) -> StepResult:
                              "straightness of its normal Q–Q plot, before and after the power "
                              "transform that would make it less skewed, with λ and its "
                              "interval, read on a seeded sample of "
-                             f"{TRANSFORM_SAMPLE_ROWS:,} rows, stated in the table, where it "
-                             "has more (the Statistics guide's \"Skew and the Q–Q "
+                             f"{number_text(TRANSFORM_SAMPLE_ROWS)} rows, stated in the table, "
+                             "where it has more (the Statistics guide's \"Skew and the Q–Q "
                              "correlation\"). standard_inside says whether a standard "
                              "power, such as the log or the square root, lies inside λ's "
                              "interval, and so is proposed in its place.",
@@ -415,17 +427,17 @@ def _with_batch(artifact_id: str, batch: str | None) -> str:
     batch's Artifact has its own id."""
     if batch is None:
         return artifact_id
-    return f"{artifact_id}-{re.sub(r'[^A-Za-z0-9_.-]+', '-', batch)}"
+    return artifact_id_of(artifact_id, batch)
 
 
 def _chunks_noted(stream: Iterable[tuple[str, pd.DataFrame]],
-                  noted: dict[str, dict[str, object]]) -> Iterator[pd.DataFrame]:
+                  noted: dict[str, _SourceRead]) -> Iterator[pd.DataFrame]:
     """Each chunk of `stream`, while `noted` counts each source's rows and keeps its
     columns."""
     for source, chunk in stream:
         if source not in noted:
-            noted[source] = {"rows": 0, "columns": list(chunk.columns)}
-        noted[source]["rows"] += len(chunk)
+            noted[source] = _SourceRead(rows=0, columns=list(chunk.columns))
+        noted[source] = replace(noted[source], rows=noted[source].rows + len(chunk))
         yield chunk
 
 
@@ -476,9 +488,9 @@ def _cleaned_profiles(study_folder: Path,
         _check_same_columns({source["path"]: source["columns"]
                              for source in batches[0]["sources"]})
         return [ColumnProfile(**fields) for fields in batches[0]["profiles"]]
-    noted: dict[str, dict[str, object]] = {}
+    noted: dict[str, _SourceRead] = {}
     profiles = column_profiles(_chunks_noted(_cleaned_stream(study_folder, earlier), noted))
-    _check_same_columns({path: entry["columns"] for path, entry in noted.items()})
+    _check_same_columns({path: entry.columns for path, entry in noted.items()})
     return profiles
 
 
@@ -524,9 +536,9 @@ def _types_form(profiles: list[ColumnProfile]) -> pd.DataFrame:
         share = None
         if profile.values > 0:
             share = math.floor(1000 * profile.parsed / profile.values) / 10
-        distinct = f"{profile.distinct}"
+        distinct = number_text(profile.distinct)
         if not profile.distinct_is_exact:
-            distinct = f"{profile.distinct} or more"
+            distinct = f"{distinct} or more"
         rows.append({"column": profile.column, "proposed_type": profile.proposed_type,
                      "share_parsed": share,
                      "missing_markers": "; ".join(profile.missing_markers),
@@ -688,14 +700,15 @@ def _drop_proposals(profile: ColumnProfile) -> list[Proposal]:
     """`drop:<column>` for a column with no value present, or the same value in every row."""
     column = profile.column
     if profile.values == 0:
-        evidence = (f"Every one of {column}'s {profile.rows:,} values is missing, so it holds "
-                    "nothing to analyse. Accepting leaves it out of the Clean dataset; "
-                    "rejecting keeps it.")
+        evidence = (f"Every one of {column}'s {number_text(profile.rows)} values is missing, "
+                    "so it holds nothing to analyse. Accepting leaves it out of the Clean "
+                    "dataset; rejecting keeps it.")
     elif profile.is_constant:
         value = list(profile.top_levels)[0]
-        evidence = (f'Every value present in {column} is "{value}" ({profile.values:,} '
-                    "rows), so it can't tell one row from another. Accepting leaves it out of "
-                    "the Clean dataset; rejecting keeps it.")
+        evidence = (f'Every value present in {column} is "{value}" '
+                    f"({number_text(profile.values)} rows), so it can't tell one row from "
+                    "another. Accepting leaves it out of the Clean dataset; rejecting keeps "
+                    "it.")
     else:
         return []
     return [Proposal(id=f"drop:{column}", step="column_proposals", columns=[column],
@@ -721,13 +734,13 @@ def _was_missing_proposals(profile: ColumnProfile,
     return [Proposal(
         id=f"was_missing:{column}", step="column_proposals", columns=[column],
         change={"new_column": f"{column}_was_missing"},
-        evidence=f"{missing:,} of {column}'s {profile.rows:,} rows "
-                 f"({missing / profile.rows:.1%}, 1% or more) are missing once its type is "
-                 "read: NULL or "
-                 "empty, a missing marker, or a value that doesn't read as its type. "
-                 f"Accepting makes a yes/no column beside it, {column}_was_missing, true "
-                 f"where {column} is missing, so a model can learn from which rows lack a "
-                 f"value, which can matter in itself. {column} keeps its missing values.")]
+        evidence=f"{number_text(missing)} of {column}'s {number_text(profile.rows)} rows "
+                 f"({number_text(100 * missing / profile.rows)}%, 1% or more) are missing "
+                 "once its type is read: NULL or empty, a missing marker, or a value that "
+                 "doesn't read as its type. Accepting makes a yes/no column beside it, "
+                 f"{column}_was_missing, true where {column} is missing, so a model can "
+                 "learn from which rows lack a value, which can matter in itself. "
+                 f"{column} keeps its missing values.")]
 
 
 def _is_role_kept(proposal: Proposal, decided_type: str) -> bool:
@@ -821,7 +834,7 @@ def _days_histogram(dates: np.ndarray) -> tuple[Histogram, str]:
     if histogram.n == 0:
         return histogram, "days"
     first_day = math.floor(histogram.edges[0])
-    shifted = dataclasses.replace(histogram, edges=histogram.edges - first_day)
+    shifted = replace(histogram, edges=histogram.edges - first_day)
     return shifted, f"days since {np.datetime64(first_day, 'D')}"
 
 
@@ -904,7 +917,7 @@ def _split_of_typed_columns(inputs: StepInputs, folder: Path
     columns = open_clean_dataset(folder, named)
     split = split_of(columns, options, grouping_columns=_grouping_columns_of(inputs),
                      check_columns=strata,
-                     name="split-" + _clean_name_of(inputs).removeprefix("clean-"))
+                     name=f"split-{_clean_name_of(inputs).removeprefix('clean-')}")
     return split, options, named
 
 
@@ -915,18 +928,20 @@ def _split_evidence(split: Split, counts: pd.Series, named: list[str], block: st
     read = "no column"
     if len(named) > 0:
         read = ", ".join(named)
-    evidence = (f"The Training part holds {counts.get('training', 0):,} "
-                f"rows, the Validation part {counts.get('validation', 0):,} and the "
-                f"Confirmation part {counts.get('confirmation', 0):,}. It read {read}, and "
-                f"no other column. Drawn as {method_text(split.method, block)}, with the "
-                f"seed {split.seed}.")
+    evidence = (f"The Training part holds {number_text(counts.get('training', 0))} "
+                f"rows, the Validation part {number_text(counts.get('validation', 0))} and "
+                f"the Confirmation part {number_text(counts.get('confirmation', 0))}. It read "
+                f"{read}, and no other column. Drawn as {method_text(split.method, block)}, "
+                f"with the seed {split.seed}.")
     left_out = int(split.left_out.sum())
     if left_out > 0:
-        evidence += (f" {left_out:,} rows keep their part but are left out of fitting and "
-                     f"scoring, marked in {LEFT_OUT_COLUMN}: {split.buffer_rows:,} beside a "
-                     f"held-out span ({split.buffer_share_of_training:.0%} of the Training "
-                     f"part's rows), and {split.rows_of_units_held_out:,} whose Unit sits in "
-                     "another part.")
+        share = number_text(100 * split.buffer_share_of_training)
+        evidence += (f" {number_text(left_out)} rows keep their part but are left out of "
+                     f"fitting and scoring, marked in {LEFT_OUT_COLUMN}: "
+                     f"{number_text(split.buffer_rows)} beside a held-out span ({share}% of "
+                     f"the Training part's rows), and "
+                     f"{number_text(split.rows_of_units_held_out)} whose Unit sits in another "
+                     "part.")
     if split.rule_met is False:
         evidence += (f" None of {split.draws} draws met the balance rule of the Run file's "
                      "split section (its floors and rebalance), so the draw nearest it was "

@@ -35,14 +35,14 @@ are read from that caption (`FRAGILE_WORDS`, `DROPPED_WORDS`), so the strip mark
 
 from __future__ import annotations
 
-import dataclasses
 import re
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
 
 from . import page, report
-from .page import number_text
+from .artifacts import artifact_id_of
 from .charts_findings import CSS as CHART_CSS
 from .charts_findings import (
     BEYOND_THE_LIMITS,
@@ -51,7 +51,8 @@ from .charts_findings import (
     period_timeline_chart,
     segment_gaps_chart,
 )
-from .lineage import LINEAGE_FILE, read_lineage, run_lineage_of
+from .lineage import read_lineage, run_lineage_of
+from .paths import LINEAGE_FILE
 from .period_search import SHORTEST_WEEKS, PeriodSearch, TimelinePeriods, TimeTable
 from .period_search import id_name_of_parts, searches_of
 from .period_tests import HELD_OUT, IN_SAMPLE
@@ -60,6 +61,7 @@ from .run_plan import PROPOSAL_ID as RUN_PLAN_ID
 from .run_plan import STEP as RUN_PLAN_STEP
 from .steps_periods import DATED_DATA_ID, PERIOD_COLUMNS_ID, PROPOSAL_STEP, SEARCHES_ID
 from .suite_control_charts import CHARTS, ChartPanel, ControlChart
+from .text import number_text
 from .wording import count_of
 
 TITLE = "periods' Report"
@@ -234,7 +236,7 @@ def _guides(entries: list[str], links: report.ReportLinks) -> str:
 def _time_table_of(links: report.ReportLinks, search: PeriodSearch) -> TimeTable:
     """What the strip and the heatmap draw of a search's time table, from its bands: each
     step's first day and rows, and the steps cut short by the first or last date."""
-    bands = links.artifacts[f"table:bands-{search.key}"]
+    bands = links.artifacts[artifact_id_of("table:bands", search.key)]
     grain = str(bands.data.columns[0])
     dropped = []
     cut_short = DROPPED_WORDS.search(bands.caption)
@@ -251,7 +253,7 @@ def _periods_of(links: report.ReportLinks, search: PeriodSearch, table: TimeTabl
     """The search's Periods for each count, as step 4's table holds them, with its distances:
     the count at the cost curve's bend, the runner-up, the modified BIC's marker, and each
     first step the cross-check moves."""
-    found = links.artifacts[f"table:period-search-{search.key}"]
+    found = links.artifacts[artifact_id_of("table:period-search", search.key)]
     labels = [str(start) for start in table.starts]
     starts = {}
     for row in found.data.to_dict("records"):
@@ -261,7 +263,7 @@ def _periods_of(links: report.ReportLinks, search: PeriodSearch, table: TimeTabl
     if FRAGILE_WORDS in found.caption:
         moved = found.caption.split(FRAGILE_WORDS, 1)[1].rstrip(".")
         fragile = [labels.index(day) for day in moved.split(", ")]
-    distances = links.artifacts[f"table:distances-{search.key}"].data
+    distances = links.artifacts[artifact_id_of("table:distances", search.key)].data
     return TimelinePeriods(
         distances=distances.drop(columns=table.grain).to_numpy(dtype=float),
         costs=dict(zip(found.data["periods"], found.data["cost"], strict=True)),
@@ -279,7 +281,7 @@ def _count_where(found: pd.DataFrame, marked: str) -> int:
 
 def _timeline_test(links: report.ReportLinks, search: PeriodSearch) -> ArtifactData | None:
     """The search's timeline test, or None where it wasn't searched."""
-    return _artifact(links, f"test:timeline-{search.key}")
+    return _artifact(links, artifact_id_of("test:timeline", search.key))
 
 
 # --- The Summary's opening: the timeline strip -----------------------------------------------
@@ -303,7 +305,7 @@ def _opening_html(links: report.ReportLinks, searches: list[PeriodSearch]) -> st
             shown.append(f"{heading}<p>{page.escaped_text(_summary_sentence(links, search))}"
                          "</p>")
         elif test.data["kept"]:
-            shown.append(heading + _strip_html(links, search, test))
+            shown.append(f"{heading}{_strip_html(links, search, test)}")
         else:
             found = count_of(int(test.data["found_count"]), "Period")
             shown.append(f"{heading}<p>Taken as {ONE_PERIOD}: its test kept none of the "
@@ -323,10 +325,11 @@ def _summary_sentence(links: report.ReportLinks, search: PeriodSearch) -> str:
 def _strip_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactData) -> str:
     """The Periods a search's test kept, on a timeline."""
     table = _time_table_of(links, search)
-    periods = dataclasses.replace(_periods_of(links, search, table),
-                                  count=int(test.data["count"]))
-    chart = period_timeline_chart(table, periods, f"graph:timeline-{search.key}")
-    found = links.artifacts[f"table:period-search-{search.key}"]
+    periods = replace(_periods_of(links, search, table),
+                      count=int(test.data["count"]))
+    chart = period_timeline_chart(table, periods,
+                                  artifact_id_of("graph:timeline", search.key))
+    found = links.artifacts[artifact_id_of("table:period-search", search.key)]
     caption = f"{_where_long(search)}. {chart.artifact.caption}"
     return report.add_figure(chart, links, sources=[found, test], caption=caption)
 
@@ -373,10 +376,12 @@ def _search_html(inputs: StepInputs, links: report.ReportLinks, search: PeriodSe
     if test is None:
         shown.append(f"<p>{page.escaped_text(_summary_sentence(links, search))}</p>")
         return "\n".join(shown)
-    cited = [test.id, f"test:recurring-test-{search.key}", f"test:day-groups-{search.key}"]
+    cited = [test.id, artifact_id_of("test:recurring-test", search.key),
+             artifact_id_of("test:day-groups", search.key)]
     shown += [report.claim_html(claim, links) for claim in _claims_citing(inputs, cited)]
     shown.append(_distances_html(links, search, test))
-    shown.append(_effects_html(links, f"table:in-sample-effects-{search.key}", IN_SAMPLE))
+    shown.append(_effects_html(links, artifact_id_of("table:in-sample-effects", search.key),
+                               IN_SAMPLE))
     shown.append(_bands_html(links, search, test, says_bands))
     shown.append(_recurring_html(links, search))
     shown.append(_day_groups_html(links, search))
@@ -389,9 +394,10 @@ def _distances_html(links: report.ReportLinks, search: PeriodSearch, test: Artif
     boundaries drawn, and every count the search tried."""
     table = _time_table_of(links, search)
     periods = _periods_of(links, search, table)
-    chart = distance_heatmap_chart(table, periods, f"graph:distances-{search.key}")
-    distances = links.artifacts[f"table:distances-{search.key}"]
-    found = links.artifacts[f"table:period-search-{search.key}"]
+    chart = distance_heatmap_chart(table, periods,
+                                   artifact_id_of("graph:distances", search.key))
+    distances = links.artifacts[artifact_id_of("table:distances", search.key)]
+    found = links.artifacts[artifact_id_of("table:period-search", search.key)]
     caption = f"{_where_long(search)}. {chart.artifact.caption}"
     if not test.data["kept"]:
         caption += (f" The test kept none of these {count_of(periods.count, 'Period')}, so "
@@ -422,7 +428,7 @@ def _bands_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
     file instead, as the paragraph says, since each table has a column for every Predictor's
     percentile and every level's share. Where `says_bands`, a sentence first says what bands
     are; elsewhere, a link back to it."""
-    bands = links.artifacts[f"table:bands-{search.key}"]
+    bands = links.artifacts[artifact_id_of("table:bands", search.key)]
     table = _time_table_of(links, search)
     if says_bands:
         gloss = (f'<p id="{BANDS_ANCHOR}">'
@@ -445,17 +451,17 @@ def _bands_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
     firsts = _periods_of(links, search, table).starts[int(test.data["count"])]
     data.insert(1, "Period", [labels[position] for position in
                               np.searchsorted(firsts, np.arange(len(data)), "right") - 1])
-    shown = dataclasses.replace(bands, data=data)
+    shown = replace(bands, data=data)
     summary = (f"Each Predictor's bands, {count_of(len(data), table.grain)}, with the Period "
                "of each: open to read")
-    return gloss + page.collapsed(summary, report.artifact_table_html(shown))
+    return f"{gloss}{page.collapsed(summary, report.artifact_table_html(shown))}"
 
 
 def _recurring_html(links: report.ReportLinks, search: PeriodSearch) -> str:
     """The Periods each full year found on its own, and whether they recur, with any
     held-out effects."""
-    found = links.artifacts[f"test:recurring-{search.key}"]
-    tested = links.artifacts[f"test:recurring-test-{search.key}"]
+    found = links.artifacts[artifact_id_of("test:recurring", search.key)]
+    tested = links.artifacts[artifact_id_of("test:recurring-test", search.key)]
     years = found.data["first_weeks_by_year"]
     by_year = "; ".join(f"{year}: weeks {_listed(weeks)}" for year, weeks in years.items())
     searched = (f"Each full year searched on its own put its Periods' first ISO weeks at: "
@@ -463,11 +469,12 @@ def _recurring_html(links: report.ReportLinks, search: PeriodSearch) -> str:
     if not by_year:
         searched = "No full year was searched on its own."
     sentences = " ".join(tested.data["sentences"])
+    held_out = artifact_id_of("table:held-out-effects", search.key)
     return (f"<p><b>Recurring Periods.</b> {page.escaped_text(searched)} "
             f"{page.escaped_text(sentences)} "
             f"{_guides([HELD_OUT_ENTRY], links)}. Evidence: "
             f"{report.citation_chips([found.id, tested.id], links)}</p>"
-            f"{_effects_html(links, f'table:held-out-effects-{search.key}', HELD_OUT)}")
+            f"{_effects_html(links, held_out, HELD_OUT)}")
 
 
 def _listed(numbers: list[int]) -> str:
@@ -478,8 +485,8 @@ def _listed(numbers: list[int]) -> str:
 def _day_groups_html(links: report.ReportLinks, search: PeriodSearch) -> str:
     """The days of the week grouped, and whether the groups held on later weeks; empty at
     week grain."""
-    found = _artifact(links, f"test:day-groups-found-{search.key}")
-    tested = _artifact(links, f"test:day-groups-{search.key}")
+    found = _artifact(links, artifact_id_of("test:day-groups-found", search.key))
+    tested = _artifact(links, artifact_id_of("test:day-groups", search.key))
     if found is None or tested is None:
         return ""
     groups = " against ".join(", ".join(group) for group in found.data["groups"])
@@ -501,7 +508,7 @@ def _period_columns_html(inputs: StepInputs, links: report.ReportLinks,
         shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
                                           links))
         column = str(proposal.change["column"])
-        targets = _artifact(links, f"table:targets-by-period-{column}")
+        targets = _artifact(links, artifact_id_of("table:targets-by-period", column))
         if targets is not None:
             shown.append(f"<p>Accepted: its Lineage, {report.predictor_link(column)}.</p>"
                          f"{report.artifact_table_html(targets)}")
@@ -552,28 +559,29 @@ def _group_sizes_html(grid: ArtifactData, links: report.ReportLinks) -> str:
     sizes = data.groupby("group", sort=False).agg(
         rows=("rows", "sum"), validation_rows=("validation_rows", "sum"),
         weeks_with_rows=("week", "count")).reset_index()
+    collapsed = page.collapsed(
+        f"{grid.title}: {count_of(len(data), 'table row')}, open to read",
+        report.artifact_table_html(grid))
     return (f'<div class="numbers"><p><b>{page.escaped_text(grid.title)}</b>: each group\'s '
-            f'size over every week (<span class="n">n = {grid.n:,}</span> rows with a date). '
-            f"Evidence: {report.citation_chips([grid.id], links)}</p>"
-            f'<div class="table-scroll">{page.data_table(sizes)}</div></div>'
-            + page.collapsed(f"{grid.title}: {count_of(len(data), 'table row')}, open to read",
-                             report.artifact_table_html(grid)))
+            f'size over every week (<span class="n">n = {number_text(grid.n)}</span> rows '
+            f"with a date). Evidence: {report.citation_chips([grid.id], links)}</p>"
+            f'<div class="table-scroll">{page.data_table(sizes)}</div></div>{collapsed}')
 
 
 def _leads_html(inputs: StepInputs, links: report.ReportLinks, name: str, target: str) -> str:
     """One Target's misses in each group of a Grouping column, drawn as dots, and its Leads,
     each claim repeated; `name` names both tables."""
-    leads = links.artifacts[f"table:leads-{name}"]
+    leads = links.artifacts[artifact_id_of("table:leads", name)]
     shown = [f"<h3>{page.escaped_text(leads.title)}, for {page.escaped_text(target)}</h3>"]
-    misses = _artifact(links, f"table:segment-misses-{name}")
+    misses = _artifact(links, artifact_id_of("table:segment-misses", name))
     if misses is not None:
         measures = [measure for measure in MISS_MEASURES
                     if f"{measure}_low" in misses.data.columns]
         chart = segment_gaps_chart(misses.data, measures, target,
-                                   f"graph:segment-misses-{name}")
+                                   artifact_id_of("graph:segment-misses", name))
         caption = f"{misses.caption} {chart.artifact.caption}"
-        shown.append(f"<p>{_guides([MISSES_ENTRY, UNIT_INTERVAL_ENTRY], links)}.</p>"
-                     + report.add_figure(chart, links, sources=[misses], caption=caption))
+        figure = report.add_figure(chart, links, sources=[misses], caption=caption)
+        shown.append(f"<p>{_guides([MISSES_ENTRY, UNIT_INTERVAL_ENTRY], links)}.</p>{figure}")
     shown += [report.claim_html(claim, links) for claim in _claims_citing(inputs, [leads.id])]
     shown.append(report.artifact_table_html(leads))
     return "\n".join(shown)
@@ -590,8 +598,9 @@ def _control_charts_of(links: report.ReportLinks, searches: list[PeriodSearch]
         if search.segment is not None:
             continue
         for predictor in search.predictors:
-            name = id_name_of_parts(search.clean_dataset, search.date_column, predictor)
-            start = f"table:control-chart-{name}-"
+            name = artifact_id_of("table:control-chart", search.clean_dataset,
+                                  search.date_column, predictor)
+            start = f"{name}-"
             for artifact in _artifacts_starting(links, start):
                 charts[artifact.id] = (predictor, artifact)
     return list(charts.values())
@@ -639,11 +648,11 @@ def _week_by_week_html(links: report.ReportLinks, searches: list[PeriodSearch]) 
         name = _chart_name_of(artifact)
         chart = control_chart(_chart_of(artifact, name), predictor,
                               artifact.id.replace("table:", "graph:", 1))
+        figure = report.add_figure(chart, links, sources=[artifact],
+                                   caption=artifact.caption)
         shown.append(f"<p>{report.predictor_link(predictor)}: "
                      f"{_beyond_html(artifact.data)} "
-                     f"{_guides([guides[name], RUN_RULES_ENTRY], links)}.</p>"
-                     + report.add_figure(chart, links, sources=[artifact],
-                                         caption=artifact.caption))
+                     f"{_guides([guides[name], RUN_RULES_ENTRY], links)}.</p>{figure}")
     return "\n".join(shown)
 
 
@@ -652,8 +661,8 @@ def _beyond_html(data: pd.DataFrame) -> str:
     of them mean."""
     first = data[data["panel"] == data["panel"].iloc[0]]
     beyond = int(_beyond_the_limits(first).sum())
-    said = (f"{beyond} of its {count_of(len(first), 'week')} lie beyond the limits of its "
-            f"{page.escaped_text(str(first['panel'].iloc[0]))} panel.")
+    said = (f"{number_text(beyond)} of its {count_of(len(first), 'week')} lie beyond the "
+            f"limits of its {page.escaped_text(str(first['panel'].iloc[0]))} panel.")
     if beyond * MANY_BEYOND > len(first):
         said += (" That many weeks beyond the limits means the weeks differ by more than their "
                  "own week-to-week spread, as Periods would make them.")
@@ -675,8 +684,9 @@ def _calendar_html(links: report.ReportLinks, searches: list[PeriodSearch]) -> s
                "doesn't flag, isn't named: with Periods in the data, the limits drawn over "
                "every week put some ordinary weeks of a high or low Period beyond them.</p>")
     if not named:
-        return opening + "<p>No I-MR chart here has such a spike, so no week is named.</p>"
-    return opening + "\n".join(named)
+        return f"{opening}<p>No I-MR chart here has such a spike, so no week is named.</p>"
+    spikes = "\n".join(named)
+    return f"{opening}{spikes}"
 
 
 def _spikes_html(predictor: str, artifact: ArtifactData, links: report.ReportLinks
@@ -709,15 +719,18 @@ def _spikes_html(predictor: str, artifact: ArtifactData, links: report.ReportLin
                 f"{number_text(float(weeks['upper'].iloc[0]))}")
         shown.append(f'<p class="numbers">'
                      f"{page.escaped_text(report.calendar_effect_sentence(span, seen))} "
-                     f'<span class="n">n = {int(weeks["rows"].sum()):,}</span> rows. '
+                     f'<span class="n">n = {number_text(int(weeks["rows"].sum()))}</span> '
+                     "rows. "
                      f"Evidence: {report.citation_chips([artifact.id], links)}</p>")
     return shown
 
 
 def _beyond_the_limits(panel: pd.DataFrame) -> np.ndarray:
-    """Whether each week of a control chart's panel lies beyond its limits (run rule 1)."""
-    return np.array([BEYOND_THE_LIMITS in str(rules).split()
-                     for rules in panel["flagged"].fillna("")])
+    """Whether each week of a control chart's panel lies beyond its limits (run rule 1): its
+    `flagged` rules, each set apart by a space, name it."""
+    named = rf"(?:^|\s){re.escape(BEYOND_THE_LIMITS)}(?:\s|$)"
+    flagged = panel["flagged"].fillna("").astype(str)
+    return flagged.str.contains(named, regex=True).to_numpy(dtype=bool)
 
 
 def _runs_of(flags: np.ndarray) -> list[list[int]]:
@@ -764,7 +777,7 @@ def _data_names(inputs: StepInputs, links: report.ReportLinks, searches: list[Pe
             names += [str(column) for column in artifact.data.columns]
         for column in GROUP_COLUMNS:
             if column in artifact.data.columns:
-                names += [str(value) for value in artifact.data[column]]
+                names += artifact.data[column].astype(str).tolist()
     for decision in inputs.run_file["decisions"].values():
         names.append(str(decision["reason"]))
     return [name for name in dict.fromkeys(names) if name]

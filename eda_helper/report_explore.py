@@ -46,8 +46,8 @@ the runner's record, which no step can read.
 
 from __future__ import annotations
 
-import dataclasses
 import re
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -70,9 +70,10 @@ from .effect_sizes import Effect
 from .lineage import add_lineage_entry, read_lineage
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
 from .segments import FLOOR_ROWS, FLOOR_UNITS
-from .steps_explore import WEIGHTS_SENTENCE
+from .steps_explore import SCORE_DETAIL_IDS, WEIGHTS_SENTENCE
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_tests import STANDARD_TESTS, TESTS
+from .text import number_text
 from .wording import count_of, joined_as_list, unusual_point_sentence
 
 TITLE = "explore's Report"
@@ -147,7 +148,7 @@ border-left:4px solid var(--open-edge)}
 .lead p{margin:4px 0}"""
 
 
-@dataclasses.dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _View:
     """What one best model is chosen for: the whole Target (`label` empty) or one class of it
     against the rest (`label` the class); `whose` names it in a sentence ("priority = High");
@@ -193,12 +194,12 @@ def _with_openings_said(inputs: StepInputs, links: report.ReportLinks) -> StepIn
     for claim in inputs.earlier[CONFIRMATION].claims:
         count = _openings_count_of(links, str(claim.target))
         if count is not None:
-            claim = dataclasses.replace(
+            claim = replace(
                 claim, text=f"{claim.text} {_openings_sentence(count, str(claim.target))}")
         claims.append(claim)
     earlier = dict(inputs.earlier)
-    earlier[CONFIRMATION] = dataclasses.replace(inputs.earlier[CONFIRMATION], claims=claims)
-    return dataclasses.replace(inputs, earlier=earlier)
+    earlier[CONFIRMATION] = replace(inputs.earlier[CONFIRMATION], claims=claims)
+    return replace(inputs, earlier=earlier)
 
 
 def _openings_count_of(links: report.ReportLinks, target: str) -> int | None:
@@ -336,8 +337,8 @@ def _part_heading(target: str, key: str, heading: str) -> str:
 
 
 def _number_of(value: object) -> str:
-    """A number from a table as the page writes it (`page.number_text`)."""
-    return page.number_text(float(value))
+    """A number from a table as the page writes it (`text.number_text`)."""
+    return number_text(float(value))
 
 
 # --- The Summary's opening and the Run plan ---------------------------------------------------
@@ -439,15 +440,17 @@ def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
     dated = "It has no date, so no control chart is drawn."
     if profile["date_column"] is not None:
         dated = (f"Its date is <code>{page.escaped_text(str(profile['date_column']))}</code>, "
-                 f"over {float(profile['years_of_history']):.1f} years of history.")
+                 f"over {number_text(float(profile['years_of_history']))} years of "
+                 "history.")
     predictors = ", ".join(report.predictor_link(str(name)) for name in profile["predictors"])
     shown = [f"<p>{report.predictor_link(target)}, "
              f"{TYPE_WORDS.get(str(profile['target_type']), str(profile['target_type']))} "
              f"Target, read from the Clean dataset "
              f"{page.escaped_text(str(profile['dataset']))}: its Training part "
-             f"({parts['training']:,} rows) and Validation part ({parts['validation']:,} rows) "
-             f"in every step but the last, and its Confirmation part "
-             f"({parts['confirmation']:,} rows) in the last alone. {unit} {dated}</p>",
+             f"({number_text(parts['training'])} rows) and Validation part "
+             f"({number_text(parts['validation'])} rows) in every step but the last, and its "
+             f"Confirmation part ({number_text(parts['confirmation'])} rows) in the last "
+             f"alone. {unit} {dated}</p>",
              f"<p>Its Predictors, each linking its Lineage: {predictors}.</p>",
              _transforms_html(profile)]
     shown += _top_levels_html(profile)
@@ -837,7 +840,7 @@ def _associations_html(links: report.ReportLinks, target: str) -> str:
                                                                  target))
     entries = ("pearson-r", "spearman-rho", "correlation-ratio", "cramers-v")
     return (f"<p>{page.escaped_text(matrix.caption)} {_guide_links(entries, links)}</p>"
-            + _figure_drawn_from(chart, matrix, links))
+            f"{_figure_drawn_from(chart, matrix, links)}")
 
 
 def _collinearity_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> str:
@@ -940,8 +943,8 @@ def _score_details_html(links: report.ReportLinks, target: str, part_name: str,
     confusion matrix of each of `matrix_models`, collapsed on the Validation part, where
     every model's is shown, or the error distribution, its percentiles and a histogram of
     each of the `chosen` models."""
-    prefix = _id_prefix_of(part_name)
-    matrices = [links.artifacts.get(artifact_id_of(f"table:{prefix}confusion", target, model))
+    ids = SCORE_DETAIL_IDS[part_name.lower()]
+    matrices = [links.artifacts.get(artifact_id_of(ids.confusion, target, model))
                 for model in matrix_models]
     tables = "".join(report.artifact_table_html(matrix) for matrix in matrices
                      if matrix is not None)
@@ -951,22 +954,13 @@ def _score_details_html(links: report.ReportLinks, target: str, part_name: str,
                                     "open to read", tables))
     elif tables:
         shown.append(tables)
-    percentiles = links.artifacts.get(artifact_id_of(f"table:{prefix}error-percentiles",
-                                                     target))
+    percentiles = links.artifacts.get(artifact_id_of(ids.error_percentiles, target))
     if percentiles is None:
         return shown
     shown.append(_table_html(percentiles))
-    bins = links.artifacts[artifact_id_of(f"table:{prefix}error-bins", target)]
+    bins = links.artifacts[artifact_id_of(ids.error_bins, target)]
     shown += [_error_histogram(bins, target, model, links, part_name) for model in chosen]
     return shown
-
-
-def _id_prefix_of(part_name: str) -> str:
-    """How the ids of the models step's Artifacts begin for the part `part_name`: "" on the
-    Validation part and "confirmation-" on the Confirmation part."""
-    if part_name == VALIDATION_PART:
-        return ""
-    return "confirmation-"
 
 
 def _error_histogram(bins: ArtifactData, target: str, model: str, links: report.ReportLinks,
@@ -983,7 +977,7 @@ def _error_histogram(bins: ArtifactData, target: str, model: str, links: report.
                           rule=str(rows["bins"].iloc[0]))
     chart = histogram_chart_of(
         histogram, histogram.n, f"{model}'s errors",
-        artifact_id_of(f"graph:{_id_prefix_of(part_name)}error-bins", target, model),
+        artifact_id_of(SCORE_DETAIL_IDS[part_name.lower()].error_histogram, target, model),
         x_title=f"{target}'s actual less predicted value",
         added_caption=(f"Each error is {target}'s actual value less {model}'s prediction, on "
                        f"the {part_name} part: above 0 where the model predicts too low. "
@@ -1122,7 +1116,8 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object],
              "model's large misses gather, and groups of rows with similar Predictor values, "
              "found without the Target, which describe the data but are never ranked. A "
              "Segment is ranked, and gets its own best model, only with at least "
-             f"{FLOOR_ROWS:,} Validation rows and {FLOOR_UNITS:,} Units. "
+             f"{number_text(FLOOR_ROWS)} Validation rows and {number_text(FLOOR_UNITS)} "
+             "Units. "
              f"{_guide_links(SEGMENT_ENTRIES, links)}</p>"]
     for view in views:
         if view.label:
@@ -1164,17 +1159,18 @@ def _best_models_html(best: ArtifactData, overall: str, links: report.ReportLink
     similar Predictor values) named as using the overall model."""
     table = best.data
     segments = table[table["segment"] != "overall"]
-    unranked = [str(name) for name in segments.loc[~segments["ranked"], "segment"]]
+    unranked = segments.loc[~segments["ranked"], "segment"].astype(str).tolist()
     shown = (f"<p>Of {count_of(len(segments), 'Segment')}, "
-             f"{int(segments['ranked'].sum()):,} are ranked and each has its own best model. "
-             f"The other {len(unranked):,}, either too small to rank or grouped only by "
+             f"{number_text(int(segments['ranked'].sum()))} are ranked and each has its own "
+             f"best model. The other {number_text(len(unranked))}, either too small to rank "
+             "or grouped only by "
              f"similar Predictor values, use the overall model, "
              f"{page.escaped_text(overall)}.</p>")
     if unranked:
         items = "".join(f"<li>{page.escaped_text(name)}</li>" for name in unranked)
         shown += page.collapsed(f"The {count_of(len(unranked), 'Segment')} using the overall "
                                 f"model {overall}: open to read", f"<ul>{items}</ul>")
-    return shown + _table_html(best)
+    return f"{shown}{_table_html(best)}"
 
 
 def _segment_tables_html(links: report.ReportLinks, target: str, view: _View) -> str:
@@ -1227,7 +1223,8 @@ def _lead_html(row: dict[str, object], segments: pd.DataFrame, leads: ArtifactDa
     matched = segments[segments["segment"] == row["segment"]]
     size = ""
     if len(matched) > 0:
-        size = (f'<span class="n">n = {int(matched["rows"].iloc[0]):,}</span> Validation rows, '
+        size = (f'<span class="n">n = {number_text(int(matched["rows"].iloc[0]))}</span> '
+                "Validation rows, "
                 f"from {count_of(int(matched['units'].iloc[0]), 'Unit')}. ")
     problems = "The data checks found no problem here."
     if isinstance(row["data_problems"], str) and row["data_problems"].strip():
@@ -1325,7 +1322,7 @@ def _data_names(inputs: StepInputs, links: report.ReportLinks,
         if isinstance(artifact.data, pd.DataFrame):
             for column in ("level", "class", "group"):
                 if column in artifact.data.columns:
-                    names += [str(value) for value in artifact.data[column].dropna()]
+                    names += artifact.data[column].dropna().astype(str).tolist()
     for decision in inputs.run_file["decisions"].values():
         names.append(str(decision["reason"]))
     return [name for name in dict.fromkeys(names) if name]

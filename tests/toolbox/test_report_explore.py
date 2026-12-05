@@ -24,7 +24,7 @@ import pandas as pd
 import pytest
 
 import report_checks
-from eda_helper import page, report, report_explore, steps_explore, suite_tests, wording
+from eda_helper import page, report, report_explore, steps_explore, suite_tests, text, wording
 from eda_helper import workflows
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import Decision, StepInputs
@@ -203,10 +203,14 @@ def test_the_summary_counts_the_declared_hypotheses_apart_from_the_scores(
 def test_a_second_opening_of_the_confirmation_part_is_said_everywhere(
         example: Written) -> None:
     inputs = copy.deepcopy(example.inputs)
-    (openings,) = [item for item in inputs.earlier[report.RUN_RECORD].artifacts
-                   if item.id == report.OPENINGS_ID]
+    run_record = inputs.earlier[report.RUN_RECORD]
+    (openings,) = [item for item in run_record.artifacts if item.id == report.OPENINGS_ID]
     again = openings.data[openings.data["piece"] == "late"]
-    openings.data = pd.concat([openings.data, again], ignore_index=True)
+    twice = dataclasses.replace(openings,
+                                data=pd.concat([openings.data, again], ignore_index=True))
+    inputs.earlier[report.RUN_RECORD] = dataclasses.replace(
+        run_record, artifacts=[twice if item is openings else item
+                               for item in run_record.artifacts])
     written = written_again(example, inputs, "opened-twice.html")
     later = "a later opening's score may follow choices made after seeing the first"
     summary = shown(section_of(written.text, "summary"))
@@ -233,13 +237,17 @@ def test_the_run_plan_shows_its_proposal_and_decision(example: Written) -> None:
 def test_a_run_plan_warning_s_reason_shows_with_its_proposal_and_in_the_ledger(
         example: Written) -> None:
     inputs = copy.deepcopy(example.inputs)
-    (proposal,) = inputs.earlier["run_plan_proposal"].proposals
-    proposal.warn = ["site has one level over 95% of the rows."]
+    planned = inputs.earlier["run_plan_proposal"]
+    (proposal,) = planned.proposals
+    proposal = dataclasses.replace(proposal, warn=["site has one level over 95% of the rows."])
+    inputs.earlier["run_plan_proposal"] = dataclasses.replace(planned, proposals=[proposal])
     reason = "Checked with the sites' managers: one site does most of the work."
     inputs.run_file["decisions"]["run-plan"].update(reason=reason, made_in_bulk=False)
     decision = Decision(proposal_id="run-plan", **inputs.run_file["decisions"]["run-plan"])
-    inputs.earlier[report.RUN_RECORD].ledger_entries += warning_ledger_entries(proposal,
-                                                                               decision)
+    run_record = inputs.earlier[report.RUN_RECORD]
+    inputs.earlier[report.RUN_RECORD] = dataclasses.replace(
+        run_record, ledger_entries=[*run_record.ledger_entries,
+                                    *warning_ledger_entries(proposal, decision)])
     written = written_again(example, inputs, "warned.html")
     assert "site has one level over 95% of the rows." in section_of(written.text, "run-plan")
     assert html.escape(reason, quote=True) in section_of(written.text, "test-ledger")
@@ -548,3 +556,16 @@ def test_a_level_built_to_break_a_page_is_escaped(example: Written) -> None:
     assert HOSTILE not in written.text
     assert html.escape(HOSTILE, quote=True) in written.text
     assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+
+
+# --- One way per recurring choice -------------------------------------------------------------
+
+
+def test_what_explore_read_writes_its_years_and_rows_as_every_number_a_person_reads(
+        example: Written) -> None:
+    profile = artifact_of(example.inputs, artifact_id_of(steps_explore.PROFILE, "late")).data
+    read = shown(part_of(example.text, "late", "read"))
+    years = text.number_text(float(profile["years_of_history"]))
+    assert f"over {years} years of history." in read
+    training = text.number_text(profile["rows_by_part"]["training"])
+    assert f"Training part ({training} rows)" in read

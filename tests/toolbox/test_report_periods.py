@@ -324,3 +324,13 @@ def test_a_level_built_to_break_the_page_is_escaped(flat: Written) -> None:
     assert "onmouseover=\"y\"" not in flat.text
     assert html.escape(HOSTILE, quote=False)[:20] in flat.text
 
+
+# --- One way per recurring choice -------------------------------------------------------------
+
+
+def test_a_week_beyond_the_limits_is_read_from_its_flags_by_name_alone() -> None:
+    panel = pd.DataFrame({"flagged": ["western_electric_1", "western_electric_12", None,
+                                      "western_electric_2 western_electric_1", ""]})
+    assert report_periods._beyond_the_limits(panel).tolist() == [True, False, False, True,
+                                                                  False]
+

@@ -29,14 +29,15 @@ file.
 
 from __future__ import annotations
 
-import dataclasses
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from . import page, report
+from .artifacts import artifact_id_of
 from .cache import Histogram
 from .charts_distributions import CSS as CHART_CSS
 from .charts_distributions import MOST_LEVELS, histogram_chart_of, level_counts_chart_of_counts
@@ -64,6 +65,7 @@ from .steps_prepare import (
     TYPES_FORM_ID,
 )
 from .suite_transforms import transform_row
+from .text import number_text
 from .wording import count_of
 
 TITLE = "prepare's Report"
@@ -230,7 +232,7 @@ def _opening_html(inputs: StepInputs, links: report.ReportLinks, columns: list[s
     made = "a Clean dataset"
     if name is not None:
         made = f"the Clean dataset {name}"
-    return (f"<p>This prepare run read {rows:,} rows from "
+    return (f"<p>This prepare run read {number_text(rows)} rows from "
             f"{count_of(len(sources), 'Raw data source')}, with "
             f"{count_of(read_columns, 'column')} once any Cleaning script had run, and "
             f"exported {page.escaped_text(made)}: every row, in "
@@ -255,8 +257,8 @@ def _raw_data_html(inputs: StepInputs, links: report.ReportLinks) -> str:
         if read["batch"] is not None:
             where = f" from the Batch folder {page.escaped_text(str(read['batch']))}"
         shown.append(f'<div class="numbers"><p>Each source was read{where} with every '
-                     f'value as a string (<span class="n">n = {artifact.n:,}</span> rows). '
-                     "Evidence: "
+                     'value as a string (<span class="n">n = '
+                     f'{number_text(artifact.n)}</span> rows). Evidence: '
                      f"{report.citation_chips([artifact.id], links)}</p>"
                      f'<div class="table-scroll">{page.data_table(table)}</div></div>')
     scripts = _artifacts_of(inputs, "cleaning_scripts", CLEANING_SCRIPTS_ID)
@@ -367,24 +369,26 @@ def _counts_html(profile: dict[str, object], links: report.ReportLinks) -> str:
     """The column's rows: those NULL or empty, those read as missing through each marker,
     those present that didn't read as its type, how many are missing in all and how many
     read; and its distinct values, counted up to the profile's cap."""
-    parts = [f"{profile['missing']:,} NULL or empty"]
+    parts = [f"{number_text(profile['missing'])} NULL or empty"]
     missing = int(profile["missing"])
     for marker, count in profile["missing_markers"].items():
-        parts.append(f'{count:,} read as missing through the marker '
+        parts.append(f'{number_text(count)} read as missing through the marker '
                      f'"{page.escaped_text(marker)}"')
         missing += int(count)
     if profile["failed"] > 0:
-        parts.append(f"{profile['failed']:,} present that didn't read as "
+        parts.append(f"{number_text(profile['failed'])} present that didn't read as "
                      f"{page.escaped_text(str(profile['proposed_type']))}, so made missing")
         missing += int(profile["failed"])
     distinct = count_of(int(profile["distinct"]), "distinct value")
     if not profile["distinct_is_exact"]:
-        distinct = (f"{int(profile['distinct']):,} or more distinct values (counted up to "
-                    f"{int(profile['distinct']):,})")
-    read = f"{'; '.join(parts)}. So {missing:,} are missing in all, and {profile['parsed']:,}"
+        counted = number_text(int(profile["distinct"]))
+        distinct = f"{counted} or more distinct values (counted up to {counted})"
+    parsed = number_text(profile["parsed"])
+    read = f"{'; '.join(parts)}. So {number_text(missing)} are missing in all, and {parsed}"
     if missing == 0:
-        read = f"none is missing, and all {profile['parsed']:,}"
-    return (f'<p class="numbers">Of its rows (<span class="n">n = {profile["rows"]:,}</span>): '
+        read = f"none is missing, and all {parsed}"
+    rows = number_text(profile["rows"])
+    return (f'<p class="numbers">Of its rows (<span class="n">n = {rows}</span>): '
             f"{read} read as its type. It has {distinct}. Evidence: "
             f"{report.citation_chips([PROFILE_ID, COLUMN_SUMMARY_ID], links)}</p>")
 
@@ -395,7 +399,7 @@ def _failures_html(profile: dict[str, object]) -> str:
     failed = int(profile["failed"])
     if failed == 0:
         return ""
-    examples = ", ".join(f'"{page.escaped_text(value)}" ({count:,})'
+    examples = ", ".join(f'"{page.escaped_text(value)}" ({number_text(count)})'
                          for value, count in profile["failures"].items())
     which = "They are, with their counts:"
     if sum(profile["failures"].values()) < failed:
@@ -420,14 +424,14 @@ def _distribution_html(inputs: StepInputs, links: report.ReportLinks,
     shown = (f"<p>The first different values it holds, as read: "
              f"{page.escaped_text(examples)}.</p>")
     if decided in LEVEL_TYPES and profile["values"] > 0:
-        return shown + _levels_figure(inputs, links, profile, decided, position)
+        return f"{shown}{_levels_figure(inputs, links, profile, decided, position)}"
     shown += _histogram_figure(links, profile, position)
     measured = _row_for_column(links, POWER_TRANSFORMS_ID, "predictor", column)
     if measured is not None:
-        shown += (f'<p class="numbers">Its skew is {measured["skew"]:.2f}, and the '
+        shown += (f'<p class="numbers">Its skew is {number_text(measured["skew"])}, and the '
                   "correlation of its normal Q–Q plot is "
-                  f'{measured["qq_correlation"]:.3f}, where 1 is a straight line '
-                  f'(<span class="n">n = {int(measured["rows"]):,}</span>; '
+                  f'{number_text(measured["qq_correlation"])}, where 1 is a straight line '
+                  f'(<span class="n">n = {number_text(int(measured["rows"]))}</span>; '
                   f'<span class="method">{report.guide_link(SKEW_ENTRY, links)}</span>). '
                   f'{page.escaped_text(str(measured["reason"]))} Evidence: '
                   f"{report.citation_chips([POWER_TRANSFORMS_ID], links)}</p>")
@@ -436,7 +440,8 @@ def _distribution_html(inputs: StepInputs, links: report.ReportLinks,
         shown += (f'<p class="numbers">Its dates run from '
                   f'{page.escaped_text(str(dated["first_date"]))} to '
                   f'{page.escaped_text(str(dated["last_date"]))} (<span class="n">n = '
-                  f'{int(dated["rows_present"]):,}</span> rows with a date). Evidence: '
+                  f'{number_text(int(dated["rows_present"]))}</span> rows with a date). '
+                  "Evidence: "
                   f"{report.citation_chips([DATE_COLUMNS_ID], links)}</p>")
     return shown
 
@@ -465,7 +470,8 @@ def _levels_figure(inputs: StepInputs, links: report.ReportLinks, profile: dict[
     levels, rows, method = _levels_and_rows(inputs, profile, decided)
     no_value = int(profile["rows"]) - int(profile["values"])
     chart = level_counts_chart_of_counts(
-        rows, levels, no_value, column, f"graph:levels-{position}", ordered=method != "",
+        rows, levels, no_value, column, artifact_id_of("graph:levels", str(position)),
+        ordered=method != "",
         added_caption=(f"Each level is a value as read, after any Cleaning script. Counts "
                        f"from {PROFILE_ID}, linked here after the graph's own files."))
     if method == "":
@@ -493,14 +499,15 @@ def _histogram_figure(links: report.ReportLinks, profile: dict[str, object],
     histogram = Histogram(edges=edges, counts=counts, n=int(counts.sum()),
                           rule=str(rows["bins"].iloc[0]))
     chart = histogram_chart_of(
-        histogram, int(profile["rows"]), column, f"graph:histogram-{position}",
+        histogram, int(profile["rows"]), column,
+        artifact_id_of("graph:histogram", str(position)),
         x_title=str(rows["measured as"].iloc[0]),
         added_caption=f"Bins from {HISTOGRAMS_ID}, linked here after the graph's own "
                       "files.")
     figure = report.add_figure(chart, links, sources=[links.artifacts[HISTOGRAMS_ID]])
     if not histogram.rule.startswith(FREEDMAN_DIACONIS):
         return figure
-    return (figure + '<p><span class="method">The Statistics guide explains its bins: '
+    return (f'{figure}<p><span class="method">The Statistics guide explains its bins: '
             f"{report.guide_link(HISTOGRAM_ENTRY, links)}</span>.</p>")
 
 
@@ -524,7 +531,7 @@ def _levels_and_rows(inputs: StepInputs, profile: dict[str, object], decided: st
     levels_left = int(profile["distinct"]) - MOST_LEVELS
     other = f"Other ({count_of(levels_left, 'level')})"
     if not profile["distinct_is_exact"]:
-        other = f"Other ({levels_left:,} or more levels)"
+        other = f"Other ({number_text(levels_left)} or more levels)"
     kept_rows = rows[:MOST_LEVELS]
     return ([*levels[:MOST_LEVELS], other],
             [*kept_rows, int(profile["values"]) - sum(kept_rows)],
@@ -558,7 +565,7 @@ def _types_form_html(links: report.ReportLinks) -> str:
             "of it read as that type, its missing markers, its distinct values and up to five "
             "of its values. It holds no whole row of the data, so you can paste it into "
             "Copilot to describe the data without pasting the data.</p>"
-            + report.artifact_table_html(links.artifacts[TYPES_FORM_ID]))
+            f"{report.artifact_table_html(links.artifacts[TYPES_FORM_ID])}")
 
 
 def _transforms_html(inputs: StepInputs, links: report.ReportLinks) -> str:
@@ -616,7 +623,7 @@ def _without_the_sentence(proposal: Proposal) -> Proposal:
     Confirmation score, which the section shows whole just above it."""
     change = {key: value for key, value in proposal.change.items()
               if key != CONFIRMATION_SENTENCE_KEY}
-    return dataclasses.replace(proposal, change=change)
+    return replace(proposal, change=change)
 
 
 def _split_table_html(links: report.ReportLinks, artifact_id: str) -> str:
