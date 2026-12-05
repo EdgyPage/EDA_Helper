@@ -104,6 +104,7 @@ from .run_file import (
     mark_stale_decisions,
     read_edit,
     read_run_file,
+    warnings_in_run_file,
     write_run_file,
 )
 from .text import number_text
@@ -291,6 +292,9 @@ def _go(run_folder: Path) -> None:
     """Run the Workflow of the run in `run_folder`, as `Run.go` says."""
     run_path = run_folder / RUN_FILE
     content = read_run_file(run_path)
+    # A warning never stops the run: it is said first, and the run goes on as written.
+    for warning in warnings_in_run_file(content):
+        print(f"Warning: {warning}")
     workflow = WORKFLOWS[content["workflow"]]
     fingerprints = step_fingerprints_of(run_folder.parent, content)
     anything_to_run = len(steps_to_run(run_folder, list(fingerprints), fingerprints)) > 0

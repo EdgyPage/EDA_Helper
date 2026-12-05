@@ -44,3 +44,9 @@ D42 Q23, Q24, Q25 and its Comments; D18 Q12.
 - The Definition of done; nothing that ships names a planning record.
 
 ## Comments
+
+**From 11** (2026-12-05): a digits-only key (a column named `2024` in `columns.fills`, a model
+named by digits in `suite.settings`) is moved first by JavaScript's object key order, so the
+Dashboard's hash of such a Run file differs from the Toolbox's and its edit is refused as
+changed. Keep the keys' order in the Dashboard's script (pairs, or a `Map`), with a test that
+a Run file holding such a key hashes the same in both.

@@ -144,6 +144,24 @@ def test_go_runs_every_step_in_order_each_target_on_its_own_then_writes_the_repo
     assert "report.html" in printed
 
 
+def test_go_prints_each_run_file_warning_before_the_steps_and_runs_on(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = Calls()
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("read_data", calls), title="Read the data", reads=("inputs",)),
+    ])
+    run, run_folder = started_run(tmp_path)
+    edit_run_file(run_folder, lambda content: content["objective"].update(confidence=0.5))
+    capsys.readouterr()
+    run.go()
+    printed = capsys.readouterr().out
+    (warning,) = run_file.warnings_in_run_file(read_content(run_folder))
+    assert f"Warning: {warning}" in printed
+    assert printed.index("Warning:") < printed.index("Step 1 of 1")
+    assert calls.made == [("read_data", [])]
+
+
 def test_a_second_go_skips_every_step_done_and_writes_the_report_again(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = Calls()

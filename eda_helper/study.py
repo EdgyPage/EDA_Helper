@@ -53,9 +53,11 @@ class Study:
     def new_run(self, workflow: str, name: str) -> Run:
         """Start a new run of a Workflow and return it.
 
-        `workflow` is one of the four Workflows:
+        `workflow` is one of the five Workflows:
 
         - "prepare" reads your Raw data and makes a Clean dataset from it; always run first;
+        - "describe" shows each column's shape and how the columns relate to each other,
+          with no Target needed;
         - "explore" finds what relates to each Target in a Clean dataset;
         - "effects" estimates, from a Causal graph you draw in the Dashboard, how much each
           Node (one business quantity, such as staff on shift) changes the Target measured

@@ -21,6 +21,7 @@ D30, in the place and form G5 settles:
 ## Files
 
 - `eda_helper/data_quality.py`, `eda_helper/steps_prepare.py`, `eda_helper/report_prepare.py`
+- `eda_helper/workflows.py` (prepare's `data_quality` step and the keys it reads; from 11)
 - `docs/guide/data-quality-rules.md` (new)
 - `tests/toolbox/test_data_quality.py` (new), `test_steps_prepare.py`, `test_report_prepare.py`
 
@@ -40,3 +41,7 @@ D30 Q17; D01 Q35 (data quality rules and duplicates).
 - The Definition of done; nothing that ships names a planning record.
 
 ## Comments
+
+**From 11** (2026-12-05): the `data_quality` step joins prepare in `workflows.py`, which 11 left
+outside this ticket's Files; it is in them now, as no other open ticket lists it. `quality_rules`
+is read by prepare's Report only until this step reads it.
