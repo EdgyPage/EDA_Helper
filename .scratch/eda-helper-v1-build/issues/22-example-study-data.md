@@ -148,3 +148,9 @@ prepare's problems in the strings; the Targets, seasons, Lead, collinearity and 
 - The full suite's failures at commit time are in other tickets' unfinished files
   (`cache.py`'s ruff and tree rules, `test_checkpoints.py`); this ticket's tests and
   `tests/repo/` otherwise pass.
+
+- **From end to end and memory:**
+  the staffing has a row per site per day, so effects gives each order
+  some site's staff (now warned). The staffing plan's Periods are seen as recurring in both
+  years but never kept, since the timeline test's blocks run to 16 weeks over 104 weeks.
+  Periods on the example proposes no Period column and writes no Derived set.

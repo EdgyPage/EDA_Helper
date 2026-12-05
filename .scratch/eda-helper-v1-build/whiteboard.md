@@ -86,6 +86,25 @@ by the user unless it says so.
 - **"Something here may not be measured"** (cleanup sweep 2): the wording Q77 set is left as
   it was. Keep it? Also, Period ids now keep a dot in a name rather than dropping it.
 
+- **Explore ignores Period columns** (build 54, `1430634`): explore's Run plan offers "period"
+  and "grouping and period" sections and counts their Segments, but explore never reads
+  `period_columns`; its Segments cross each Grouping column with calendar months. Fix explore
+  (Segments by each Period column and by Grouping column x Period, in the Segments step and the
+  Confirmation's re-forming: not a small change), or stop the Run plan offering Period columns
+  to explore?
+
+- **The memory test's whole-process peak** (build 54, `1430634`): the million-row test holds
+  each step's own peak under 1 GiB from inside the test's Python, so the 2 GB whole-process
+  peak isn't held. Running each Workflow in a fresh Python would hold it, and needs two
+  `ALLOWED` entries for `subprocess` (listed in ticket 54). Add them, or keep the in-process
+  check?
+
+- **The example Study's staffing and Periods** (build 54, `1430634`): its staffing has a row
+  per site per day, so effects gives each order some site's staff (the Report now warns), and
+  periods on it keeps no Period, so it writes no Derived set though the README's periods
+  paragraph promises one. Change the example data (key staffing by site; Periods long enough
+  to keep), or change the README's effects and periods text?
+
 ## Open issues
 
 - **[Fixed in the fix wave, `8e0054e`] Honesty bugs found by the README walk** (build 52), fixed before v1 ends, in the fix wave
@@ -481,5 +500,14 @@ by the user unless it says so.
   number format everywhere. Listed as new features, not done: a weekly quantile-bands chart (24),
   explore emitting histogram, Q–Q, box and calibration data (41), the graph file's "cause" and
   "effect" keys (15), and fitting with weights (0.2's ticket 23).
+- **End to end and the memory budget** (build 54, `1430634`; the full suite passes at `-n 2`,
+  2,872 tests in about 24 minutes): all five runs on one example Study pass the Report checks,
+  stay under 5 MB (113 KB to 2.42 MB) and resume to the same Report. On a million orders each
+  step's peak is under 1 GiB: explore 423 s and 497 MiB, prepare 147 s and 263 MiB, periods 44 s
+  and 217 MiB, effects 19 s and 389 MiB. Fixed: periods' Leads read rows the Split left out;
+  effects silently took the day's last staffing row (now warned); the calibration guide entry
+  described a chart no Report draws; prepare Reports took 100 s to check (now 1.3 s). pytest now
+  runs `--dist loadscope`, since `xdist_group` does nothing on pytest 9.2, and each module's
+  runs are built once.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).

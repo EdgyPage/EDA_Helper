@@ -169,3 +169,7 @@ setting (a change to `run_file.py`, ticket 05's file).
   export the change kinds ("last value", "value on the day") as constants.
 
 - **Done in cleanup sweep 2 (`d922640`):** `units.MADE_AS_*` constants, used by `steps_effects.GRAPH_COLUMN_KINDS`.
+
+- **From end to end and memory:**
+  a keyless Node is joined by day alone. A join by day and a shared column,
+  such as site, is a new feature.

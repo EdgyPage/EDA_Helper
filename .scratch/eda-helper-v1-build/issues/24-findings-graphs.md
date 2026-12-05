@@ -215,3 +215,7 @@ figure ids are `page.figure`'s; "odds ratio of which outcome" is the caller's la
   "Measures in the Target's own units (priority's units)" for an ordered Target with none.
 
 - **Done in the fix wave (`600c6f8`):** `model_errors_chart` and `segment_gaps_chart` take `part=`; `effect_sizes_chart` says when every measure is free of units. The weekly quantile-bands chart is a new feature, listed.
+
+- **From end to end and memory:**
+  `calibration_chart` counts each row once. Give it the stratum
+  weights before a Report draws it, so it agrees with the weighted table.

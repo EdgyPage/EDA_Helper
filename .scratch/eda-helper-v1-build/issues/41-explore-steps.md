@@ -261,3 +261,10 @@ explain.
 - **Done in cleanup sweep 2 (`331eb72`):** `_mondays_of`, `_json_number`, `_artifact_of`, `_add_result` and the id-name helper are one function each.
 
 - **Done in the fix wave (`8e0054e`):** `artifact_id_of` public; named tests' and Confirmation claims carry their guide entries; a model `suite.add` names isn't proposed; found Segments re-formed on the Confirmation part by their rule; `i_mr_chart_of_means`; scores weighted by the stratum weights (`30ed683`). Emitting histogram, Q-Q, box and calibration data is a new feature, listed.
+
+- **From end to end and memory:**
+  explore never reads `columns.period_columns`, though its Run plan
+  promises models ranked in each Period and each group within each Period. Form naive
+  Segments by each Period column, and by Grouping column × Period, in the Segments step and
+  in the Confirmation's re-forming. Drawing the calibration chart is still your listed
+  feature.

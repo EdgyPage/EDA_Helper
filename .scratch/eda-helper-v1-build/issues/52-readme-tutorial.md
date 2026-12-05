@@ -145,3 +145,8 @@ are fixed; so are the three numberings, the placeholders a literal reader would 
   tells the person to leave them open; should step 6 wait for a Decision instead?
 - **The `sys.path` line:** keep it (the README teaches it), or drop it and have the README
   say where to put `eda_helper/` (see Readings).
+
+- **From end to end and memory:**
+  its effects paragraph walks staffing → orders on the example. The estimate
+  rests on some site's staff (the warning now says so). Its periods paragraph promises a
+  Derived set the example never offers.

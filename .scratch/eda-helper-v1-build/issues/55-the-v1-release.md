@@ -53,3 +53,8 @@ export).
   every file 00 names now exists in `copilot/`; the user's two
   decisions from build 50 (bold ids and tables in Copilot files; the CRLF count) apply to
   04 to 07 too: each sits at 8,973 to 8,986 characters with CRLF.
+
+- **From end to end and memory:**
+  the full suite takes about 25 minutes at -n 2, 11 of them the
+  memory file. The user decides the fresh-process `ALLOWED` entry (below). The million-row
+  numbers are in the Answer.
