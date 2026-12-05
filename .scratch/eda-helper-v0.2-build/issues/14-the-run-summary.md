@@ -44,3 +44,9 @@ D05 Q11 (each piece, versions, what is never held, sittings); D01 Q8; D07 Q5 (un
 - The Definition of done; nothing that ships names a planning record.
 
 ## Comments
+
+**From 09** (2026-12-05): `tests/repo/test_one_way.py` counts two breaks left for this ticket
+in its shrink-only `LEFT_FOR_THEIR_TICKETS`: the Study overview's hand-built `<table` in
+`run.py` (about line 909) and, unless 10 has converted it, the Test ledger's in `report.py`
+(about line 910). Build each with `page.data_table` (10 gives it HTML cells and row, column and
+table classes) and remove their entries.

@@ -50,3 +50,8 @@ D49 Q9, Q10, Q11 (round 9).
 - The Definition of done; nothing that ships names a planning record.
 
 ## Comments
+
+**From 09** (2026-12-05): `tests/repo/test_one_way.py` and `test_row_loops.py` count two breaks
+in `suite_tests.py` left for this ticket, in their shrink-only `LEFT_FOR_THEIR_TICKETS`: the
+`f"test:..."` id at about line 1234 (build it with `artifacts.artifact_id_of`) and the
+`.itertuples()` at about line 1429 (make it whole-column). Fix both and remove their entries.
