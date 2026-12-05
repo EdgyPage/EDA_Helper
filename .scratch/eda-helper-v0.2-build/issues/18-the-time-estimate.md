@@ -36,3 +36,10 @@ D07 Q6, Q7; D01 Q9.
 - The Definition of done; nothing that ships names a planning record.
 
 ## Comments
+
+- From ticket 12 (maintainer, 2026-12-05): `costs.py` counts every iterative method at its
+  iteration cap, so each stated cost is an upper bound. Quantile regression's cap makes it
+  dominate explore's models step until a run supplies measured passes. Turning operations
+  into seconds per step will therefore overestimate, and by about the same factor every
+  run, so fit the seconds per operation against the capped counts, or feed back measured
+  iteration counts.
