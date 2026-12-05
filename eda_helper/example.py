@@ -35,6 +35,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .paths import RAW_FOLDER
 from .study import Study, new_study
 
 # The seed `example_study` uses, so every example Study holds the same Raw data.
@@ -118,7 +119,7 @@ def example_study(folder: str | Path) -> Study:
     example through prepare, explore and the Report; every Workflow can run on it.
     """
     study = new_study(folder)
-    write_example_raw_data(Path(folder) / "raw")
+    write_example_raw_data(Path(folder) / RAW_FOLDER)
     return study
 
 
@@ -145,9 +146,10 @@ def _site_days_table(days: pd.DatetimeIndex, rng: np.random.Generator) -> pd.Dat
     site = np.tile(SITES, len(days))
     month_factor = MONTH_FACTORS[date.month - 1]
     busy = month_factor * _weekday_factors(month_factor, date.day_of_week.to_numpy())
-    orders = rng.poisson(np.array([QUIET_DAY_ORDERS[name] for name in site]) * busy)
-    staff_scheduled = (np.round(np.array([QUIET_DAY_STAFF[name] for name in site])
-                                * _staff_plan_factors(date))
+    quiet_day_orders = np.tile([QUIET_DAY_ORDERS[name] for name in SITES], len(days))
+    quiet_day_staff = np.tile([QUIET_DAY_STAFF[name] for name in SITES], len(days))
+    orders = rng.poisson(quiet_day_orders * busy)
+    staff_scheduled = (np.round(quiet_day_staff * _staff_plan_factors(date))
                        + rng.integers(0, 2, size=len(site)))
     staff_absent = rng.poisson(0.7, size=len(site))
     on_shift = np.maximum(staff_scheduled - staff_absent, 1)
@@ -190,13 +192,14 @@ def _orders_table(site_days: pd.DataFrame, rng: np.random.Generator) -> pd.DataF
     count = len(day)
     month_factor = day["month_factor"].to_numpy()
     supplier_weights = 1 / np.arange(1, len(SUPPLIERS) + 1)
-    typical_km = np.array([TYPICAL_DISTANCE_KM[name] for name in day["site"]])
+    typical_km = day["site"].map(TYPICAL_DISTANCE_KM).to_numpy(dtype=np.float64)
     # Travel time and fuel cost follow the distance closely: three columns, nearly one fact.
     distance_km = rng.lognormal(np.log(typical_km), 0.5)
     travel_minutes = np.maximum(np.round(1.6 * distance_km + rng.normal(0, 2.5, count)), 1)
     fuel_cost = np.maximum(0.21 * distance_km + rng.normal(0, 0.35, count), 0.1)
+    order_numbers = np.strings.zfill(np.arange(1, count + 1).astype(str), 6)
     orders = pd.DataFrame({
-        "order_id": [f"ORD-{number:06d}" for number in range(1, count + 1)],
+        "order_id": np.strings.add("ORD-", order_numbers).astype(object),
         "order_date": day["date"],
         "site": day["site"],
         "channel": _channel_of_each_order(_busy_month_strength(month_factor), rng),
@@ -332,6 +335,6 @@ def _write_csv_files(raw: pd.DataFrame, folder: Path, rows_per_file: int,
     paths = []
     for name, text in _csv_chunks(raw, rows_per_file, stem):
         path = folder / name
-        path.write_text(text, encoding="utf-8", newline="")
+        path.write_text(text, encoding="utf-8", newline="\n")
         paths.append(path)
     return paths

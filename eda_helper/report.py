@@ -49,7 +49,7 @@ from dataclasses import dataclass, field, replace
 import pandas as pd
 
 from . import page
-from .page import number_text
+from .text import number_text
 from .artifacts import CHECK_METHOD, packet_path_of
 from .charts_distributions import Chart
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
@@ -125,7 +125,7 @@ ol.lineage{margin:6px 0;padding-left:22px}
 #methods section h2{font-size:16px;margin-top:20px}"""
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class ReportLinks:
     """What a Report's parts link to, gathered once from the run's results: each Artifact a
     Citation chip may open, by its id; the Predictors, each with its Lineage on the page;
@@ -141,7 +141,7 @@ class ReportLinks:
     drawn: dict[str, Chart] = field(default_factory=dict)
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class ReportPage:
     """What a Workflow's Report function returns: the page's HTML, `text`, and each graph
     it drew from the steps' Artifacts, `charts`, which the runner writes into the Data packet
@@ -336,7 +336,7 @@ def _claim_numbers(claim: Claim) -> str:
         low, high = claim.interval
         parts[estimate_part] += f" (95% CI {number_text(low)} to {number_text(high)})"
     shown = page.escaped_text("; ".join(parts))
-    n_text = f'<span class="n">n = {claim.n:,}</span>'
+    n_text = f'<span class="n">n = {number_text(claim.n)}</span>'
     if not shown:
         return f"{n_text}."
     return f"Effect: {shown}; {n_text}."
@@ -489,7 +489,7 @@ def artifact_table_html(artifact: ArtifactData) -> str:
             f"{page.escaped_text(data_file.rsplit('/', 1)[-1])}</a>")
     return (f'<div class="artifact-table numbers"><p><b>{page.escaped_text(artifact.id)}</b> '
             f"{page.escaped_text(artifact.title)}. {page.escaped_text(artifact.caption)} "
-            f'<span class="n">n = {artifact.n:,}</span>. Data packet: {link}</p>'
+            f'<span class="n">n = {number_text(artifact.n)}</span>. Data packet: {link}</p>'
             f'<div class="table-scroll">{page.data_table(artifact.data)}</div></div>')
 
 
@@ -601,17 +601,18 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
             f'<script type="application/json" id="{NAMES_ID}">{names}</script>')
     # Each piece once: the graphs' modules share some, such as their frame's.
     css_pieces = list(dict.fromkeys([*css, page.CAUSAL_GRAPH_CSS, REPORT_CSS]))
-    text = page.page(title, _header_html(title, inputs, "") + main, css_pieces,
+    text = page.page(title, f"{_header_html(title, inputs, '')}{main}", css_pieces,
                      [page.CITATION_SCRIPT])
     charts = list(links.drawn.values())
     size = len(text.encode("utf-8"))
     if size <= WARN_BYTES:
         return ReportPage(text=text, charts=charts)
     # The first build only measured the page: the second carries the warning in its header.
-    warning = (f'<p class="notice size-warning">This Report is {size / MEBIBYTE:.1f} MiB, '
+    mebibytes = number_text(round(size / MEBIBYTE, 1))
+    warning = (f'<p class="notice size-warning">This Report is {mebibytes} MiB, '
                f"so it may open slowly. Each graph and table it cites is also a file in its "
                f"Data packet folder, {PACKET_FOLDER}/.</p>")
-    text = page.page(title, _header_html(title, inputs, warning) + main, css_pieces,
+    text = page.page(title, f"{_header_html(title, inputs, warning)}{main}", css_pieces,
                      [page.CITATION_SCRIPT])
     return ReportPage(text=text, charts=charts)
 
@@ -920,7 +921,7 @@ def _ledger_row(entry: LedgerEntry, links: ReportLinks, method_entries: dict[str
         classes = "ledger-row numbers"
     n_cell = "<td></td>"
     if entry.n is not None:
-        n_cell = f'<td class="n">n = {entry.n:,}</td>'
+        n_cell = f'<td class="n">n = {number_text(entry.n)}</td>'
     estimate = ""
     if entry.estimate is not None:
         estimate = number_text(entry.estimate)
@@ -955,7 +956,8 @@ def _ledger_method_cell(method: str, links: ReportLinks, method_entries: dict[st
 
 
 def _p_text(p_value: float | None) -> str:
-    """A p-value as the ledger writes it, exactly; empty where there is none."""
+    """A p-value as the ledger writes it, to four significant figures as number_text writes
+    any number; empty where there is none."""
     if p_value is None:
         return ""
     return number_text(p_value)
@@ -981,6 +983,7 @@ def _methods_html(linked: str, links: ReportLinks) -> str:
     if not names:
         return "<p>This Report links no Statistics guide entry.</p>"
     entries = "\n".join(entries_of(names))
+    opened = page.collapsed(f"Open the {count_of(len(names), 'explanation')}", entries)
     return ("<p>Each method and idea this Report links, copied from the Statistics guide when "
             "the Report was written, so it matches the version of the Toolbox that ran.</p>"
-            + page.collapsed(f"Open the {count_of(len(names), 'explanation')}", entries))
+            f"{opened}")

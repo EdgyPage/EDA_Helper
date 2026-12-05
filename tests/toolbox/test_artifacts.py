@@ -86,6 +86,14 @@ def test_a_test_result_is_a_json_file_under_its_id(tmp_path: Path) -> None:
         "groups": ["north", "south"]}
 
 
+def test_a_test_result_s_json_is_written_the_toolbox_s_one_way(tmp_path: Path) -> None:
+    # Indented one space, each character as it is: the way every JSON file is written.
+    result = a_test_result()
+    result.data = {"groups": ["café", "north"], "p_value": 0.5}
+    text = artifacts.write_artifact(result, tmp_path).read_text(encoding="utf-8")
+    assert text == '{\n "groups": [\n  "café",\n  "north"\n ],\n "p_value": 0.5\n}'
+
+
 def test_a_test_result_that_isn_t_json_is_a_bug(tmp_path: Path) -> None:
     result = a_test_result()
     result.data = {"p_value": float("nan")}

@@ -41,6 +41,7 @@ from __future__ import annotations
 import re
 
 from .records import Sample
+from .text import number_text
 
 # The banned wording everywhere, each a pattern matched whatever its case (see the module's
 # docstring for what to write instead).
@@ -120,7 +121,8 @@ def not_detected_sentence(looked_for: str, estimate: str, interval: tuple[str, s
     rows it was measured on."""
     low, high = interval
     return (f"Not detected: {looked_for}. The estimate is {estimate} (95% CI {low} to {high}, "
-            f"n = {n:,}), and the data are consistent with any value in that interval.")
+            f"n = {number_text(n)}), and the data are consistent with any value in that "
+            "interval.")
 
 
 # The opening of a Lead's sentence, after "Lead" or "Partial Lead".
@@ -244,9 +246,9 @@ def sample_size_text(sample: Sample) -> str:
     "n = 2,000 of 1,204,311 rows (simple random sample of rows, without replacement, seed
     7)"; a sample of every row says so."""
     if sample.size >= sample.population:
-        return f"n = {sample.size:,} rows (every row, no sample drawn)"
-    return (f"n = {sample.size:,} of {sample.population:,} rows ({sample.method}, "
-            f"seed {sample.seed})")
+        return f"n = {number_text(sample.size)} rows (every row, no sample drawn)"
+    return (f"n = {number_text(sample.size)} of {number_text(sample.population)} rows "
+            f"({sample.method}, seed {sample.seed})")
 
 
 def not_contradicted_sentence(graph: str, checks: int) -> str:
@@ -262,8 +264,8 @@ def not_contradicted_sentence(graph: str, checks: int) -> str:
     if checks == 1:
         pairs = "pair"
         for_each = "for that pair the data don't show"
-    return (f"Not contradicted by the data: {graph}. It leaves {checks:,} {pairs} of Nodes "
-            f"unjoined, and {for_each} a link as strong as the check's "
+    return (f"Not contradicted by the data: {graph}. It leaves {number_text(checks)} {pairs} "
+            f"of Nodes unjoined, and {for_each} a link as strong as the check's "
             f"threshold, holding fixed the Nodes drawn as pointing into either one. A check "
             f"like this can find a graph wrong but can't show it right.")
 
@@ -286,7 +288,7 @@ def count_of(count: int, noun: str) -> str:
     count with its noun; a noun whose plural isn't its "s" form is reworded to one that is."""
     if count == 1:
         return f"1 {noun}"
-    return f"{count:,} {noun}s"
+    return f"{number_text(count)} {noun}s"
 
 
 def joined_as_list(items: list[str], joining: str = "and") -> str:

@@ -182,13 +182,14 @@ def _run_to_open(study_folder: Path, runs: list[RunFolder], name: str) -> tuple[
                "Start one with the Study's new_run.")
     named = [run for run in runs if run.name == name]
     if not named:
+        every_run = ", ".join(run.folder_name for run in runs)
         refuse(f'No run of the Study {study_folder.name} is named "{name}". Its runs are: '
-               + ", ".join(run.folder_name for run in runs) + ". Give open_run the name "
-               "you gave new_run, or one of those folders' names.")
+               f"{every_run}. Give open_run the name you gave new_run, or one of those "
+               "folders' names.")
     if len({run.workflow for run in named}) > 1:
-        refuse(f'Runs of more than one Workflow are named "{name}": '
-               + ", ".join(run.folder_name for run in named) + ". Give open_run the "
-               "folder's name of the one to open.")
+        runs_named = ", ".join(run.folder_name for run in named)
+        refuse(f'Runs of more than one Workflow are named "{name}": {runs_named}. Give '
+               "open_run the folder's name of the one to open.")
     latest = max(named, key=lambda run: run.version)
     if len(named) == 1:
         return latest.folder_name, f"Opened the run {latest.folder_name}."

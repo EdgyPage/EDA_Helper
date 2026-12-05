@@ -43,6 +43,7 @@ from . import page
 from .page import caption_id_of, escaped_text
 from .records import ArtifactData, Sample
 from .suite_distributions import QQ_PROBABILITIES, Fit
+from .text import MINUS, number_text
 from .wording import count_of
 
 # Every graph is drawn this wide, in px: the page shows it at most this wide, so its text
@@ -72,9 +73,6 @@ SCALE_STEPS = 7
 DARK_STEPS = (5, 6, 7)
 # Tukey's whiskers reach this many interquartile ranges beyond the box.
 WHISKER_REACH = 1.5
-# The minus sign a graph writes, longer than a hyphen so a negative number reads as one: the
-# page's own, which `page.number_text` writes.
-MINUS = page.MINUS
 # The heatmap's short name for each association measure, and the words its key gives it.
 MEASURE_WORDS = {
     "Pearson r": ("r", "Pearson's r, how closely two numbers follow a straight line "
@@ -137,7 +135,7 @@ svg.chart.association-heatmap{width:auto;max-width:100%}
 CSS = [FRAME_CSS, BARS_CSS, HEXBIN_CSS, QUANTILE_BANDS_CSS, BOX_PLOT_CSS, QQ_CSS, HEATMAP_CSS]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Chart:
     """A graph drawn for a page. `artifact` is its Artifact: id, title, caption, n, the table
     it draws (its Data packet CSV file) and its SVG. `method` is what its caption states of
@@ -213,7 +211,8 @@ def raw_and_transformed_chart(raw_values: np.ndarray, transformed_values: np.nda
                                               f"After {transform}")):
         parts.append(text_mark(offset + 8, 14, cut_text(heading, 2 * LONGEST_LABEL - 8),
                                "heading"))
-        parts.append(text_mark(offset + 8, 30, f"{cut_text(name)}, n = {histogram.n:,}"))
+        parts.append(text_mark(offset + 8, 30,
+                               f"{cut_text(name)}, n = {number_text(histogram.n)}"))
         parts += _histogram_marks(histogram, _frame_at(offset + 56, 46, half - 70, height - 98),
                                   name)
     parts.append("</svg>")
@@ -256,8 +255,8 @@ def _histogram_marks(histogram: Histogram, place: Frame, x_title: str) -> list[s
         height = baseline - y_of(frame, float(count))
         parts.append(f'<rect class="bar" x="{px(left + gap / 2)}" '
                      f'y="{px(baseline - height)}" width="{px(width - gap)}" '
-                     f'height="{px(height)}"><title>{page.number_text(float(low))} to '
-                     f"{page.number_text(float(high))}: {count_of(int(count), 'row')}"
+                     f'height="{px(height)}"><title>{number_text(float(low))} to '
+                     f"{number_text(float(high))}: {count_of(int(count), 'row')}"
                      "</title></rect>")
     parts.append(line_mark("baseline", frame.left, baseline, frame.left + frame.width,
                            baseline))
@@ -278,8 +277,8 @@ def _bins_method(histogram: Histogram) -> str:
     width = float(histogram.edges[1] - histogram.edges[0])
     if len(histogram.counts) == MOST_BINS and "capped" in histogram.rule:
         return (f"{MOST_BINS} bins, the most a histogram draws (the Freedman–Diaconis rule "
-                f"asked for more), each {page.number_text(width)} wide")
-    return f"{histogram.rule}, each {page.number_text(width)} wide"
+                f"asked for more), each {number_text(width)} wide")
+    return f"{histogram.rule}, each {number_text(width)} wide"
 
 
 # --- The rows at each level of a category ---------------------------------------------------
@@ -345,9 +344,10 @@ def _level_rows_svg(names: list[str], rows: list[int], artifact_id: str, title: 
         parts.append(f'<rect class="bar" x="{px(frame.left)}" y="{px(top + 4)}" '
                      f'width="{px(width)}" height="{row_height - 8}"><title>'
                      f"{escaped_text(name)}: {count_of(count, 'row')} "
-                     f"({count / total:.1%})</title>"
+                     f"({number_text(round(100 * count / total, 1))}%)</title>"
                      "</rect>")
-        parts.append(text_mark(frame.left + width + 4, top + row_height / 2 + 4, f"{count:,}"))
+        parts.append(text_mark(frame.left + width + 4, top + row_height / 2 + 4,
+                               number_text(count)))
     parts.append(line_mark("baseline", frame.left, frame.top, frame.left,
                        frame.top + frame.height))
     parts += x_axis(frame, ticks, "rows")
@@ -433,7 +433,7 @@ def hexbin_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: str, y_co
     centre_x, centre_y, counts = _hexagon_counts(x_values, y_values, frame)
     sample = stated_sample(len(x_values), MOST_POINTS, seed)
     points = _sampled_points(x_values, y_values, sample)
-    label = f"Dots: {len(points[0]):,} of {rows:,} rows, drawn at random"
+    label = f"Dots: {number_text(len(points[0]))} of {number_text(rows)} rows, drawn at random"
     parts = [svg_start("hexbin", WIDTH, 34 + 300 + 52, artifact_id, title),
              text_mark(frame.left, 16, label, "label")]
     parts += y_axis(frame, _ticks_of(frame.y_low, frame.y_high), y_column)
@@ -441,16 +441,17 @@ def hexbin_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: str, y_co
     parts += _point_marks(points, frame, x_column, y_column)
     parts += x_axis(frame, _ticks_of(frame.x_low, frame.x_high), x_column)
     parts.append("</svg>")
-    caption = (f"Each hexagon is shaded by how many of the {rows:,} rows with both values "
-               f"fall in it, darker for more; the dots over it are {len(points[0]):,} of those "
-               f"rows, drawn at random. {left_out}")
-    method = (f"Hexagons shaded in steps even on a log scale; dots: {len(points[0]):,} of "
-              f"{rows:,} rows ({_sample_words(sample)})")
+    caption = (f"Each hexagon is shaded by how many of the {number_text(rows)} rows with both "
+               "values fall in it, darker for more; the dots over it are "
+               f"{number_text(len(points[0]))} of those rows, drawn at random. {left_out}")
+    method = ("Hexagons shaded in steps even on a log scale; dots: "
+              f"{number_text(len(points[0]))} of {number_text(rows)} rows "
+              f"({_sample_words(sample)})")
     data = _hexbin_table(centre_x, centre_y, counts, points, frame, x_column, y_column)
     cells = data[data["mark"] == "hexagon"]
     table = page.data_table(cells, f"Each hexagon's values are those of its centre. The "
-                                  f"{len(points[0]):,} dots are listed in the Data packet's "
-                                  "file with the hexagons.")
+                                  f"{number_text(len(points[0]))} dots are listed in the Data "
+                                  "packet's file with the hexagons.")
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=rows, data=data, svg="".join(parts))
     return Chart(artifact=artifact, method=method, data_table=table,
@@ -560,7 +561,8 @@ def _hexagon_paths(centre_x: np.ndarray, centre_y: np.ndarray, counts: np.ndarra
         shade = scale_class_of(shades[step])
         if corners:
             parts.append(f'<path class="hexagons {shade}" d="{corners}"><title>{reach} rows '
-                         f"in each hexagon: {int(shown.sum()):,} hexagons</title></path>")
+                         f"in each hexagon: {number_text(int(shown.sum()))} hexagons"
+                         "</title></path>")
         top = frame.top + 14 + 18 * step
         parts.append(f'<rect class="swatch {shade}" x="{px(key_left)}" y="{px(top)}" '
                      f'width="14" height="12"/>')
@@ -595,8 +597,8 @@ def scale_class_of(step: int) -> str:
 def _count_range_text(lowest: int, highest: int) -> str:
     """A run of counts as a key says it: "4" or "4 to 9"."""
     if lowest == highest:
-        return f"{lowest:,}"
-    return f"{lowest:,} to {highest:,}"
+        return number_text(lowest)
+    return f"{number_text(lowest)} to {number_text(highest)}"
 
 
 def _sampled_points(x_values: np.ndarray, y_values: np.ndarray, sample: Sample
@@ -618,8 +620,9 @@ def _point_marks(points: tuple[np.ndarray, np.ndarray, np.ndarray], frame: Frame
     x_name = escaped_text(x_column)
     y_name = escaped_text(y_column)
     return [f'<circle class="point" cx="{px(across[index])}" cy="{px(down[index])}" r="1.6">'
-            f"<title>row {int(rows[index]):,}: {x_name} {page.number_text(float(x[index]))}, "
-            f"{y_name} {page.number_text(float(y[index]))}</title></circle>"
+            f"<title>row {number_text(int(rows[index]))}: "
+            f"{x_name} {number_text(float(x[index]))}, "
+            f"{y_name} {number_text(float(y[index]))}</title></circle>"
             for index in range(len(rows))]
 
 
@@ -727,10 +730,10 @@ def _bands_svg(data: pd.DataFrame, artifact_id: str, title: str, x_column: str,
         top = y_of(frame, upper)
         parts.append(f'<rect class="band" x="{px(left)}" y="{px(top)}" '
                      f'width="{px(right - left)}" height="{px(y_of(frame, lower) - top)}">'
-                     f"<title>{x_name} {page.number_text(start)} to {page.number_text(end)}: "
+                     f"<title>{x_name} {number_text(start)} to {number_text(end)}: "
                      f"{count_of(rows, 'row')}; {y_name}: 5th percentile "
-                     f"{page.number_text(lower)}, median {page.number_text(middle)}, "
-                     f"95th percentile {page.number_text(upper)}"
+                     f"{number_text(lower)}, median {number_text(middle)}, "
+                     f"95th percentile {number_text(upper)}"
                      "</title>"
                      "</rect>")
         parts.append(line_mark("median", left, y_of(frame, middle), right, y_of(frame, middle)))
@@ -775,8 +778,8 @@ def box_plot_chart(values: np.ndarray, codes: np.ndarray, levels: list[str], col
                "lowest and highest values are circled, where they lie beyond the whiskers; "
                "each tooltip counts the rows beyond them, on both sides together. "
                f"{_other_sentence(names)}{left_out}")
-    method = (f"Exact quartiles and Tukey's whiskers at {WHISKER_REACH:g} interquartile "
-              f"ranges. {_levels_method(names, ordered)}")
+    method = (f"Exact quartiles and Tukey's whiskers at {number_text(WHISKER_REACH)} "
+              f"interquartile ranges. {_levels_method(names, ordered)}")
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=int(data["rows"].sum()), data=data,
                             svg=_boxes_svg(data, artifact_id, title, column))
@@ -815,7 +818,8 @@ def _boxes_svg(data: pd.DataFrame, artifact_id: str, title: str, column: str) ->
         middle = frame.top + position * row_height + row_height / 2
         parts.append(row_label(name, frame.left - 8, middle + 4))
         parts += _box_marks(box, frame, middle)
-        parts.append(text_mark(frame.left + frame.width + 8, middle + 4, f"n = {rows:,}"))
+        parts.append(text_mark(frame.left + frame.width + 8, middle + 4,
+                               f"n = {number_text(rows)}"))
     parts += x_axis(frame, ticks, column)
     parts.append("</svg>")
     return "".join(parts)
@@ -833,10 +837,10 @@ def _box_marks(box: tuple[str, int, float, float, float, float, float, float, fl
     left = x_of(frame, lower)
     parts.append(f'<rect class="box" x="{px(left)}" y="{px(middle - 7)}" '
                  f'width="{px(x_of(frame, upper) - left)}" height="14"><title>'
-                 f"{escaped_text(name)}: {rows:,} rows; lower quartile "
-                 f"{page.number_text(lower)}, median {page.number_text(median)}, "
-                 f"upper quartile {page.number_text(upper)}; "
-                 f"whiskers {page.number_text(low_end)} to {page.number_text(high_end)}; "
+                 f"{escaped_text(name)}: {number_text(rows)} rows; lower quartile "
+                 f"{number_text(lower)}, median {number_text(median)}, "
+                 f"upper quartile {number_text(upper)}; "
+                 f"whiskers {number_text(low_end)} to {number_text(high_end)}; "
                  f"{count_of(beyond, 'row')} beyond them, on both sides together"
                  "</title></rect>")
     parts.append(line_mark("median", x_of(frame, median), middle - 7, x_of(frame, median),
@@ -845,7 +849,7 @@ def _box_marks(box: tuple[str, int, float, float, float, float, float, float, fl
         if value != end:
             parts.append(f'<circle class="extreme" cx="{px(x_of(frame, value))}" '
                          f'cy="{px(middle)}" r="3"><title>{escaped_text(name)}: {word} '
-                         f"value {page.number_text(value)}; {count_of(beyond, 'row')} "
+                         f"value {number_text(value)}; {count_of(beyond, 'row')} "
                          "beyond the whiskers, on both sides together"
                          "</title></circle>")
     return parts
@@ -875,17 +879,18 @@ def qq_chart(fit: Fit, sample: Sample, column: str, artifact_id: str) -> Chart:
     parts.append(line_mark("identity", x_of(frame, low), y_of(frame, low), x_of(frame, high),
                        y_of(frame, high)))
     for probability, fitted, observed in data.itertuples(index=False):
+        percent = number_text(round(100 * probability, 1))
         parts.append(f'<circle class="point" cx="{px(x_of(frame, fitted))}" '
-                     f'cy="{px(y_of(frame, observed))}" r="3"><title>at {probability:.1%}: '
-                     f"fitted {page.number_text(fitted)}, observed "
-                     f"{page.number_text(observed)}</title>"
+                     f'cy="{px(y_of(frame, observed))}" r="3"><title>at {percent}%: '
+                     f"fitted {number_text(fitted)}, observed "
+                     f"{number_text(observed)}</title>"
                      "</circle>")
     parts += x_axis(frame, ticks, f"quantile of the fitted {distribution}")
     key_left = frame.left + side + 20
     for line, text in enumerate(("Dashed line: where", "the dots would lie", "if the fit were",
                                  "exact.", "", "How straight the dots", "lie (correlation,",
                                  "1 for a straight line):",
-                                 f"{fit.qq_correlation:.4f}")):
+                                 number_text(fit.qq_correlation))):
         parts.append(text_mark(key_left, frame.top + 12 + 15 * line, text))
     parts.append("</svg>")
     caption = (f"Each dot pairs a quantile of the fitted {distribution} with the same "
@@ -893,8 +898,8 @@ def qq_chart(fit: Fit, sample: Sample, column: str, artifact_id: str) -> Chart:
                "line mean the fit matches there. Dots above the line at the right end, or "
                "below it at the left, mean that tail of the data reaches further than the "
                "fit's; dots on the other side mean it stops short.")
-    method = (f"Fitted on {sample.size:,} of {sample.population:,} rows "
-              f"({_sample_words(sample)}), of which {fit.n:,} had a value")
+    method = (f"Fitted on {number_text(sample.size)} of {number_text(sample.population)} rows "
+              f"({_sample_words(sample)}), of which {number_text(fit.n)} had a value")
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=fit.n, data=data, svg="".join(parts))
     return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
@@ -934,7 +939,7 @@ def association_heatmap_chart(matrix: pd.DataFrame, artifact_id: str) -> Chart:
                "below holds both.")
     method = (f"Shaded in {SCALE_STEPS} even steps of size; n is the most rows behind a "
               f"pair, and each pair's own is in its tooltip, from "
-              f"{int(matrix['n'].min()):,} to {int(matrix['n'].max()):,}")
+              f"{number_text(int(matrix['n'].min()))} to {number_text(int(matrix['n'].max()))}")
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=int(matrix["n"].max()), data=data,
                             svg=_heatmap_svg(names, shown, artifact_id, title))
@@ -996,10 +1001,10 @@ def _heatmap_cell(row: dict[str, object] | None, first: str, second: str, left: 
         shade = scale_class_of(step)
         value = _measure_value_text(estimate, measure in SIGNED_MEASURES)
         # The tooltip gives the estimate as precisely as its interval, so it reads inside it.
-        tooltip = (f"{name} = {page.number_text(estimate)}, 95% interval "
-                   f"{page.number_text(float(row['low']))} to "
-                   f"{page.number_text(float(row['high']))}, "
-                   f"n = {int(row['n']):,}")
+        tooltip = (f"{name} = {number_text(estimate)}, 95% interval "
+                   f"{number_text(float(row['low']))} to "
+                   f"{number_text(float(row['high']))}, "
+                   f"n = {number_text(int(row['n']))}")
         if row["note"]:
             tooltip += f"; {row['note']}"
     ink = "on-light"
@@ -1012,14 +1017,16 @@ def _heatmap_cell(row: dict[str, object] | None, first: str, second: str, left: 
 
 
 def _measure_value_text(estimate: float, signed: bool) -> str:
-    """A measure's value to two decimals, with its sign where the measure has one: "+0.42",
-    "−0.42", or "0.42" for one with no sign, such as Cramér's V."""
-    text = f"{abs(estimate):.2f}"
-    if not signed or text == "0.00":
+    """A measure's value rounded to two decimals and written as any number is, with its sign
+    where the measure has one: "+0.42", "−0.4", or "0.42" for one with no sign, such as
+    Cramér's V."""
+    size = round(abs(estimate), 2)
+    text = number_text(size)
+    if not signed or size == 0:
         return text
     if estimate < 0:
-        return MINUS + text
-    return "+" + text
+        return f"{MINUS}{text}"
+    return f"+{text}"
 
 
 def _heatmap_key(left: float, top: float, key_lines: list[str]) -> list[str]:
@@ -1031,8 +1038,9 @@ def _heatmap_key(left: float, top: float, key_lines: list[str]) -> list[str]:
         across = left + (step - 1) * 66
         parts.append(f'<rect class="swatch {scale_class_of(step)}" x="{px(across)}" '
                      f'y="{px(top + 8)}" width="14" height="12"/>')
-        parts.append(text_mark(across + 18, top + 18, f"{(step - 1) / SCALE_STEPS:.2f}–"
-                                                  f"{step / SCALE_STEPS:.2f}"))
+        lowest = number_text(round((step - 1) / SCALE_STEPS, 2))
+        highest = number_text(round(step / SCALE_STEPS, 2))
+        parts.append(text_mark(across + 18, top + 18, f"{lowest}–{highest}"))
     for line, text in enumerate(key_lines):
         parts.append(text_mark(left, top + 40 + 15 * line, text))
     return parts
@@ -1057,7 +1065,7 @@ def _key_line_of(measure: str) -> str:
 # --- The frame every graph is drawn in ------------------------------------------------------
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Frame:
     """Where a graph's plot sits in its SVG, in px, and the values its edges stand for: x
     from `x_low` at its left to `x_high` at its right, y from `y_low` at its bottom to
@@ -1100,12 +1108,11 @@ def svg_start(kind: str, width: float, height: float, artifact_id: str, title: s
 def y_axis(frame: Frame, ticks: list[float], title: str) -> list[str]:
     """A grid line across the plot at each of `ticks`, labelled on the left, and the axis's
     title turned up the left side."""
-    step = _step_of(ticks)
     parts = []
     for value in ticks:
         down = y_of(frame, value)
         parts.append(line_mark("grid", frame.left, down, frame.left + frame.width, down))
-        parts.append(text_mark(frame.left - 6, down + 4, _tick_text(value, step), anchor="end"))
+        parts.append(text_mark(frame.left - 6, down + 4, number_text(value), anchor="end"))
     middle = frame.top + frame.height / 2
     parts.append(f'<text class="axis-title" transform="translate({px(frame.left - 48)},'
                  f'{px(middle)}) rotate(-90)" text-anchor="middle">{_short_text(title)}'
@@ -1121,11 +1128,10 @@ def x_grid(frame: Frame, ticks: list[float]) -> list[str]:
 
 def x_axis(frame: Frame, ticks: list[float], title: str) -> list[str]:
     """The axis line under the plot, labelled at each of `ticks`, and its title."""
-    step = _step_of(ticks)
     bottom = frame.top + frame.height
     parts = [line_mark("axis", frame.left, bottom, frame.left + frame.width, bottom)]
     for value in ticks:
-        parts.append(text_mark(x_of(frame, value), bottom + 15, _tick_text(value, step),
+        parts.append(text_mark(x_of(frame, value), bottom + 15, number_text(value),
                            anchor="middle"))
     parts.append(text_mark(frame.left + frame.width / 2, bottom + 34, title, "axis-title",
                        anchor="middle"))
@@ -1165,7 +1171,7 @@ def _short_text(name: str) -> str:
 def cut_text(text: str, most: int = LONGEST_LABEL) -> str:
     """`text` cut to `most` characters, ending in "…", where it is longer."""
     if len(text) > most:
-        return text[:most - 1] + "…"
+        return f"{text[:most - 1]}…"
     return text
 
 
@@ -1178,9 +1184,8 @@ def label_width(names: list[str]) -> float:
 def _no_values_chart(kind: str, artifact_id: str, title: str, data: pd.DataFrame,
                      left_out: str, css: list[str]) -> Chart:
     """A graph of a column with nothing to draw: its frame, saying so."""
-    svg = (svg_start(kind, WIDTH, 80, artifact_id, title)
-           + text_mark(WIDTH / 2, 44, "No values to draw.", "label", anchor="middle")
-           + "</svg>")
+    no_values = text_mark(WIDTH / 2, 44, "No values to draw.", "label", anchor="middle")
+    svg = f"{svg_start(kind, WIDTH, 80, artifact_id, title)}{no_values}</svg>"
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title,
                             caption=f"There were no values to draw. {left_out}", n=0,
                             data=data, svg=svg)
@@ -1210,7 +1215,8 @@ def left_out_sentence(count: int, why: str) -> str:
 
 def px(value: float) -> str:
     """A coordinate or a length, to six significant figures: close enough that a mark's
-    drawn size keeps its data's proportions, however small the mark."""
+    drawn size keeps its data's proportions, however small the mark. It is the SVG's own
+    markup, never text a person reads, which `number_text` writes."""
     return f"{float(value):.6g}"
 
 
@@ -1223,6 +1229,22 @@ def _round_step(rough: float) -> float:
     return 10.0 * power
 
 
+def _label_step(low: float, high: float) -> float:
+    """How far apart the labels from `low` to `high` are: about a fifth of the range, a round
+    number, and never finer than number_text writes the largest of them, so that each label
+    says its own number. Past 1,000 number_text writes whole numbers and below it four
+    significant figures, so labels 0.5 apart near 1,000 step 1 instead, and 0.25 apart near
+    100 step 0.5 instead of reading 100.2, 100.5, 100.8."""
+    step = _round_step((high - low) / 5)
+    size = max(abs(low), abs(high))
+    finest = 1.0 if size >= 1000 else 10.0 ** (math.floor(math.log10(size)) - 3)
+    if step < finest * (1 - 1e-9):
+        return finest
+    if math.isclose(step, 2.5 * finest):
+        return 5.0 * finest
+    return step
+
+
 def _spread(low: float, high: float) -> tuple[float, float]:
     """`low` and `high`, moved half a unit apart where they are one value."""
     if high > low:
@@ -1233,7 +1255,7 @@ def _spread(low: float, high: float) -> tuple[float, float]:
 def _ticks_of(low: float, high: float) -> list[float]:
     """About five round numbers from `low` to `high`, inside them, for an axis's labels."""
     low, high = _spread(low, high)
-    step = _round_step((high - low) / 5)
+    step = _label_step(low, high)
     first = math.ceil(low / step - 1e-9)
     last = math.floor(high / step + 1e-9)
     return [index * step for index in range(first, last + 1)]
@@ -1243,7 +1265,7 @@ def nice_range(low: float, high: float) -> tuple[float, float, list[float]]:
     """A range from a round number at or below `low` to one at or above `high`, and about
     five round numbers across it for its labels."""
     low, high = _spread(low, high)
-    step = _round_step((high - low) / 5)
+    step = _label_step(low, high)
     first = math.floor(low / step + 1e-9)
     last = math.ceil(high / step - 1e-9)
     ticks = [index * step for index in range(first, last + 1)]
@@ -1256,20 +1278,3 @@ def _ticks_from_zero(highest: int) -> list[float]:
     step = max(1.0, _round_step(max(highest, 1) / 5))
     last = max(1, math.ceil(highest / step - 1e-9))
     return [index * step for index in range(last + 1)]
-
-
-def _step_of(ticks: list[float]) -> float:
-    """How far apart an axis's labels are."""
-    if len(ticks) < 2:
-        return 1.0
-    return ticks[1] - ticks[0]
-
-
-def _tick_text(value: float, step: float) -> str:
-    """An axis label: `value` with as many decimals as its axis's `step` needs."""
-    decimals = 0
-    while decimals < 10 and abs(step * 10 ** decimals - round(step * 10 ** decimals)) > 1e-6:
-        decimals += 1
-    if abs(value) < step * 1e-9:
-        value = 0.0
-    return f"{value:,.{decimals}f}".replace("-", MINUS)

@@ -129,7 +129,8 @@ def _write_data(data: pd.DataFrame | dict[str, object], stem: Path) -> Path:
         data.to_csv(data_file, index=keeps_index, encoding="utf-8", lineterminator="\n")
         return data_file
     data_file = _file_of(stem, ".json")
-    text = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    # A test result is the Toolbox's own JSON, so a value JSON can't hold (NaN) is a bug.
+    text = json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False)
     data_file.write_text(text, encoding="utf-8", newline="\n")
     return data_file
 
@@ -186,8 +187,8 @@ def standalone_svg_of(svg: str, css: list[str]) -> str:
     graph = svg.strip()
     start_tag = graph[:start.end()]
     if "xmlns=" not in start_tag:
-        start_tag = '<svg xmlns="http://www.w3.org/2000/svg"' + start_tag[len("<svg"):]
-    return XML_DECLARATION + start_tag + style + graph[start.end():] + "\n"
+        start_tag = f'<svg xmlns="http://www.w3.org/2000/svg"{start_tag[len("<svg"):]}'
+    return f"{XML_DECLARATION}{start_tag}{style}{graph[start.end():]}\n"
 
 
 def packet_path_of(artifact: ArtifactData, packet_folder: str) -> list[str]:

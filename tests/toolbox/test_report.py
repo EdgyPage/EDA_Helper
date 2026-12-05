@@ -277,6 +277,12 @@ def test_every_check_passes_on_a_report_the_shell_builds(tmp_path: Path,
     assert report_checks.problems_in_report(report_file, is_effects=False) == []
 
 
+def test_a_report_page_is_frozen_once_made() -> None:
+    made = report.ReportPage(text="<p>A Report.</p>", charts=[])
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        made.text = "another"
+
+
 def test_the_page_keeps_the_page_rules_and_loads_nothing(report_text: str) -> None:
     assert page.problems_in_page(report_text) == []
     assert offline_policy.external_references(report_text) == []

@@ -4,6 +4,7 @@ quantiles, fixed-edge histograms and a seeded, stated sample."""
 
 from __future__ import annotations
 
+import dataclasses
 import tracemalloc
 from collections.abc import Iterator
 from pathlib import Path
@@ -263,6 +264,26 @@ def test_the_statistics_are_kept_with_the_cache_for_a_later_run(tmp_path: Path) 
     assert read.column_variances == written.column_variances
     assert read.missing == written.missing
     assert np.array_equal(read.comoments, written.comoments)
+
+
+def test_a_cache_s_json_files_end_each_line_the_same_way_on_every_computer(
+        tmp_path: Path) -> None:
+    folder = tmp_path / "cache"
+    cache.write_column_cache([pd.DataFrame({"x": ["1", "2"], "y": ["a", "b"]})],
+                             {"x": {"type": "numeric"}, "y": {"type": "categorical"}}, folder)
+    for path in folder.glob("*.json"):
+        assert b"\r" not in path.read_bytes(), path.name
+        assert path.read_bytes().startswith(b"{\n ") or path.name.endswith(".levels.json")
+
+
+def test_a_cache_s_records_are_frozen_once_made(tmp_path: Path) -> None:
+    statistics = cache.write_column_cache([pd.DataFrame({"x": ["1", "2"]})],
+                                          {"x": {"type": "numeric"}}, tmp_path / "cache")
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        statistics.rows = 3
+    histogram = cache.histogram_of(np.array([1.0, 2.0, 3.0]))
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        histogram.n = 4
 
 
 def test_a_cache_is_replaced_whole_and_nothing_else_is(tmp_path: Path) -> None:

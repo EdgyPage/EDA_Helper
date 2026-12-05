@@ -9,6 +9,7 @@ will, saves checkpoints, and asks which steps a run would run next.
 from __future__ import annotations
 
 import dataclasses
+import json
 from pathlib import Path
 
 import numpy as np
@@ -151,16 +152,43 @@ def test_a_table_s_labels_and_shape_load_back_exactly(tmp_path: Path,
 
 def test_a_table_it_can_t_save_exactly_is_an_error_not_a_loss(tmp_path: Path) -> None:
     # A step that returns a column a Checkpoint can't hold is a bug in the Toolbox: it raises
-    # Python's own error, and saves nothing.
+    # ValueError, the Toolbox's one error for a bug, and saves nothing.
     table = pd.DataFrame({"when": pd.date_range("2024-01-01", periods=2, tz="UTC")})
     artifact = ArtifactData(id="table:t", kind="table", title="T", caption="C.", n=2,
                             data=table)
 
-    with pytest.raises(TypeError, match="when"):
+    with pytest.raises(ValueError, match="when"):
         checkpoints.write_checkpoint(tmp_path, "distributions", "fingerprint-1",
                                      StepResult(artifacts=[artifact]))
 
     assert checkpoints.saved_result(tmp_path, "distributions", "fingerprint-1") is None
+
+
+def test_labels_on_two_levels_and_a_sample_of_text_rows_are_errors_too(
+        tmp_path: Path) -> None:
+    table = pd.DataFrame({"count": [1, 2]},
+                         index=pd.MultiIndex.from_tuples([("a", 1), ("b", 2)]))
+    artifact = ArtifactData(id="table:t", kind="table", title="T", caption="C.", n=2,
+                            data=table)
+    with pytest.raises(ValueError, match="more than one level"):
+        checkpoints.write_checkpoint(tmp_path, "distributions", "fingerprint-1",
+                                     StepResult(artifacts=[artifact]))
+    sample = Sample(rows=np.array(["a", "b"]), population=2, size=2,
+                    method="seeded random rows", seed=7)
+    with pytest.raises(ValueError, match="sample's rows"):
+        checkpoints.write_checkpoint(tmp_path, "distributions", "fingerprint-1",
+                                     StepResult(samples=[sample]))
+
+
+def test_a_checkpoint_file_is_json_written_the_toolbox_s_one_way(tmp_path: Path) -> None:
+    # Indented one space, each character as it is: the way every JSON file is written.
+    checkpoints.write_checkpoint(tmp_path, "distributions", "fingerprint-1",
+                                 every_kind_of_result())
+
+    text = (tmp_path / "checkpoints" / "distributions.json").read_text(encoding="utf-8")
+
+    assert text.startswith('{\n "step": "distributions",\n')
+    assert text == json.dumps(json.loads(text), ensure_ascii=False, indent=1)
 
 
 def a_fingerprint(**changed: object) -> str:
