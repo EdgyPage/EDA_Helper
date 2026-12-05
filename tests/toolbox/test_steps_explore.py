@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from statsmodels.regression.quantile_regression import QuantReg
 
 import eda_helper as eh
 from eda_helper import intervals, leads, report, run_file, segments
@@ -521,6 +522,45 @@ def test_a_model_the_suite_names_is_fitted_and_never_proposed() -> None:
     assert kept["reason"].iloc[2] == "Few terms."
     proposals = suite_models.model_proposals_of(kept, "table:model-checks-order_value")
     assert [proposal.id for proposal in proposals] == ["model:order_value:huber"]
+
+
+def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicted_after(
+        explored: Explored) -> None:
+    # The Segments and the Confirmation part's steps rebuild each quantile model from the
+    # coefficients the models step fitted: its fits took most of explore's model time at a
+    # million rows, three times over.
+    inputs = StepInputs(run_file=read_content(explored.run_folder), earlier=explored.results,
+                        study_folder=explored.study_folder)
+    quantiles = []
+    real_fit = QuantReg.fit
+
+    def counted_fit(model: QuantReg, *args: object, **kwargs: object) -> object:
+        quantiles.append(kwargs["q"])
+        return real_fit(model, *args, **kwargs)
+
+    with fewer_resamples(), pytest.MonkeyPatch.context() as patch:
+        patch.setattr(QuantReg, "fit", counted_fit)
+        steps_explore.models(inputs)
+        # order_value is the one number Target, its models on the full and pruned Predictors.
+        assert sorted(quantiles) == [0.5, 0.5, 0.9, 0.9]
+        quantiles.clear()
+        later = {step: getattr(steps_explore, step)(inputs)
+                 for step in ("segments_and_leads", "confirmation")}
+    assert quantiles == []
+    for step, result in later.items():
+        check_same_artifacts(result.artifacts, explored.results[step].artifacts)
+
+
+def check_same_artifacts(made: list[ArtifactData], kept: list[ArtifactData]) -> None:
+    """Fail unless the Artifacts `made` again are those `kept` from the run, each table and
+    value the same."""
+    assert [item.id for item in made] == [item.id for item in kept]
+    for again, before in zip(made, kept, strict=True):
+        if isinstance(before.data, pd.DataFrame):
+            pd.testing.assert_frame_equal(again.data, before.data, check_exact=True)
+        else:
+            assert again.data == before.data, before.id
+        assert (again.caption, again.n) == (before.caption, before.n), before.id
 
 
 def test_found_segments_are_scored_again_on_the_confirmation_part(explored: Explored) -> None:

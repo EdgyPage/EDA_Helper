@@ -11,13 +11,16 @@ import math
 import os
 import time
 import tracemalloc
+from collections.abc import Callable
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
+from typing import NoReturn
 
 import numpy as np
 import pandas as pd
 import pytest
+import scaling
 import statsmodels.api as sm
 from scipy import special
 from sklearn.ensemble import HistGradientBoostingRegressor
@@ -489,6 +492,60 @@ def test_the_quantile_models_state_the_share_of_rows_at_or_below_their_predictio
     assert math.isnan(table.at["ols (full)", "share_at_or_below"])
 
 
+def quantile_tables_of(fitted: suite_models.ModelFits) -> dict[str, pd.DataFrame]:
+    """Each quantile model's coefficients table, by model name, as explore's models step
+    leaves them for the later steps."""
+    return {fit.name: fit.coefficients for fit in fitted.fits
+            if fit.row in suite_models.QUANTILE_ROWS}
+
+
+def test_a_quantile_model_given_its_coefficients_is_not_fitted_again_and_predicts_the_same(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = model_rows("numeric")
+    first = fits("numeric")
+    tables = quantile_tables_of(first)
+    assert set(tables) == {"quantile_median (full)", "quantile_p90 (full)"}
+    calls = []
+    real_fit = QuantReg.fit
+
+    def counted_fit(model: QuantReg, *args: object, **kwargs: object) -> object:
+        calls.append(kwargs.get("q"))
+        return real_fit(model, *args, **kwargs)
+
+    monkeypatch.setattr(QuantReg, "fit", counted_fit)
+    again = suite_models.fitted_models_of(rows, quantile_coefficients=tables)
+    assert calls == []
+    assert [fit.name for fit in again.fits] == [fit.name for fit in first.fits]
+    validation = np.flatnonzero(rows.part == VALIDATION)
+    for before, after in zip(first.fits, again.fits, strict=True):
+        assert np.array_equal(suite_models.predictions_of(before, rows, validation),
+                              suite_models.predictions_of(after, rows, validation)), before.name
+        assert after.sample == before.sample
+        assert after.rows_used == before.rows_used
+    for name, table in tables.items():
+        rebuilt = {fit.name: fit for fit in again.fits}[name]
+        pd.testing.assert_frame_equal(rebuilt.coefficients, table)
+
+
+def refused_fit(model: QuantReg, *args: object, **kwargs: object) -> NoReturn:
+    """A quantile fit a test says must not run."""
+    pytest.fail("A quantile model was fitted again.")
+
+
+def test_a_quantile_model_that_failed_its_fit_is_not_fitted_again_when_reused(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # A fit that failed made no coefficients table, so the later steps have none to reuse: the
+    # model stays out, as fitting it again would fail again.
+    rows = model_rows("numeric")
+    tables = quantile_tables_of(fits("numeric"))
+    del tables["quantile_p90 (full)"]
+    monkeypatch.setattr(QuantReg, "fit", refused_fit)
+    names = [fit.name for fit in
+             suite_models.fitted_models_of(rows, quantile_coefficients=tables).fits]
+    assert "quantile_median (full)" in names
+    assert "quantile_p90 (full)" not in names
+
+
 def test_a_yes_no_target_is_scored_by_auc_and_calibration_with_a_calibration_curve() -> None:
     scores = suite_models.validation_scores_of(fits("boolean").fits, model_rows("boolean"),
                                                seed=11)
@@ -902,6 +959,79 @@ def test_a_quantile_model_keeps_none_of_the_rows_it_was_fitted_on(row: str) -> N
     assert held < design_bytes / 10, (held, design_bytes)
     predicted = suite_models.predictions_of(fit, model, np.arange(5))
     assert np.isfinite(predicted).all()
+
+
+def many_predictor_columns(rows: int, predictors: int) -> dict[str, pd.Series]:
+    """`rows` rows of a number Target with heavy tails on `predictors` numbers, `x0` onward,
+    each moving it less than the one before, and the Split's part (60/20/20)."""
+    rng = np.random.default_rng(9)
+    columns = {}
+    linear = np.zeros(rows)
+    for position in range(predictors):
+        values = rng.normal(size=rows)
+        columns[f"x{position}"] = pd.Series(values, name=f"x{position}")
+        linear += values / (position + 1)
+    columns["target"] = pd.Series(3.0 + linear + rng.standard_t(4, size=rows), name="target")
+    columns["part"] = _categories(rng.choice(3, size=rows, p=[0.6, 0.2, 0.2]), PARTS, "part")
+    return columns
+
+
+def many_predictor_rows(rows: int, predictors: int) -> suite_models.ModelRows:
+    """`many_predictor_columns` as the models read them, every Predictor in one list."""
+    names = [f"x{position}" for position in range(predictors)]
+    return suite_models.model_rows_of(many_predictor_columns(rows, predictors), "target",
+                                      "numeric", {"full": names}, seed=3, level=0.95)
+
+
+def quantile_path_at(rows: int, predictors: int) -> Callable[[], object]:
+    """Explore's quantile path on `rows` rows of `predictors` Predictors: each quantile model
+    fitted once, then predicting the Validation and Confirmation parts, as the Segments and
+    the Confirmation part's steps do from it. Its rows are made before it is timed."""
+    model = many_predictor_rows(rows, predictors)
+    later = np.flatnonzero(model.part > TRAINING)
+
+    def job() -> None:
+        for row in suite_models.QUANTILE_ROWS:
+            fit = suite_models.model_row(row).fit(model, "full")
+            suite_models.predictions_of(fit, model, later)
+
+    return job
+
+
+def quantile_path_at_rows(rows: int) -> Callable[[], object]:
+    """The quantile path on `rows` rows of 4 Predictors."""
+    return quantile_path_at(rows, 4)
+
+
+def quantile_path_at_predictors(predictors: int) -> Callable[[], object]:
+    """The quantile path on 250,000 rows of `predictors` Predictors."""
+    return quantile_path_at(scaling.ROWS[0], predictors)
+
+
+@pytest.mark.slow
+def test_the_quantile_path_at_most_2_5_times_as_long_doubling_the_rows() -> None:
+    # Measured at 1.9 s on 250,000 rows and 2.2 s on 500,000: the fits read a stated sample of
+    # at most 200,000 Training rows, and only the predictions grow with the rows.
+    scaling.check_time_scales(quantile_path_at_rows, scaling.ROWS)
+
+
+@pytest.mark.slow
+def test_the_quantile_path_at_most_2_5_times_as_long_doubling_the_predictors() -> None:
+    # Measured at 1.9 s with 4 Predictors and 2.9 s with 8.
+    scaling.check_time_scales(quantile_path_at_predictors, (4, 8))
+
+
+@pytest.mark.parametrize("row", suite_models.QUANTILE_ROWS)
+def test_a_quantile_model_kept_holds_memory_flat_as_the_predictors_double(row: str) -> None:
+    held = {}
+    for predictors in (4, 8):
+        model = many_predictor_rows(50_000, predictors)
+        tracemalloc.start()
+        fit = suite_models.model_row(row).fit(model, "full")
+        held[predictors] = tracemalloc.get_traced_memory()[0]
+        tracemalloc.stop()
+        assert len(fit.coefficients) == predictors + 1
+    assert held[8] <= scaling.FLAT_PEAK_GROWTH * held[4], held
 
 
 # --- What a user reads ------------------------------------------------------------------------
