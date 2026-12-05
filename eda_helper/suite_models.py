@@ -216,7 +216,8 @@ CHECK_COLUMNS = ("target", "model", "check", "measure", "estimate", "interval_lo
 OUT_REASONS = {
     "kernel_svm": ("it compares every row with every other, so its work grows with the "
                    "rows times the rows, and a million rows need far more memory than the "
-                   "Toolbox is built to use, about 1 GB and 2 GB at peak, on any computer"),
+                   "1 GB (2 GB at peak) the Toolbox is built to stay within, on any "
+                   "computer"),
     "uncapped_random_forest": ("its trees grow until each leaf holds a few rows, so its size "
                                "grows with the rows, past 2 GB at a million rows"),
     "hierarchical_clustering": ("it holds the distance between every two rows, about 4 TB "

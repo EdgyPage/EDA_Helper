@@ -115,6 +115,8 @@ BANDS_GLOSS = ("A Predictor's bands are the 5th, 25th, 50th (the median), 75th a
                "percentiles of each {grain}'s values, in the Predictor's own units, which mark "
                "out the middle half of them and the middle 90%; for a category, they are each "
                "level's share of the {grain}'s rows that hold a level.")
+# The id of the gloss's paragraph, which every later search's bands link back to.
+BANDS_ANCHOR = "what-bands-are"
 
 
 def periods_report(inputs: StepInputs) -> report.ReportPage:
@@ -419,11 +421,15 @@ def _bands_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
     collapsed, for the search on every row; a search in a Segment cites its bands' Data packet
     file instead, as the paragraph says, since each table has a column for every Predictor's
     percentile and every level's share. Where `says_bands`, a sentence first says what bands
-    are."""
+    are; elsewhere, a link back to it."""
     bands = links.artifacts[f"table:bands-{search.key}"]
     table = _time_table_of(links, search)
-    gloss = (f"<p>{page.escaped_text(BANDS_GLOSS.format(grain=table.grain))}</p>"
-             if says_bands else "")
+    if says_bands:
+        gloss = (f'<p id="{BANDS_ANCHOR}">'
+                 f"{page.escaped_text(BANDS_GLOSS.format(grain=table.grain))}</p>")
+    else:
+        gloss = (f'<p>For what bands are, see <a href="#{BANDS_ANCHOR}">where the page first '
+                 "shows them</a>.</p>")
     if search.segment is not None:
         return (f"{gloss}<p>Each Predictor's bands at {page.escaped_text(search.segment)}, "
                 f"{table.grain} by {table.grain} over "

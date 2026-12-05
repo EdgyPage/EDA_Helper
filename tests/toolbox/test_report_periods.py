@@ -237,6 +237,26 @@ def test_bands_are_glossed_once_where_the_report_first_says_the_word(
     assert f"each level's share of the {grain}'s rows" in first
 
 
+@pytest.mark.parametrize(("name", "pointers"), [("planted", 2), ("flat", 0)])
+def test_every_later_search_s_bands_link_back_to_the_gloss(
+        name: str, pointers: int, request: pytest.FixtureRequest) -> None:
+    # A reader who jumps to a later search, or a later Target's section, meets its bands with a
+    # link to the one sentence that says what they are. planted's bands: every row, then each
+    # site of its Grouping column, so the gloss and two links.
+    written: Written = request.getfixturevalue(name)
+    article = written.text.split("<article>", 1)[1]
+    anchor = report_periods.BANDS_ANCHOR
+    assert article.count(f'id="{anchor}"') == 1
+    gloss_at = article.index(f'id="{anchor}"')
+    assert shown_text(article[article.index(">", gloss_at) + 1:]).startswith(
+        "A Predictor's bands are ")
+    link = f'href="#{anchor}"'
+    assert article.count(link) == pointers
+    assert shown_text(article).count("Each Predictor's bands") == pointers + 1
+    if pointers:
+        assert article.index(link) > gloss_at
+
+
 def test_a_two_year_recurring_period_is_seen_in_both_years_and_never_primary(
         planted: Written) -> None:
     recurring = [claim for claim in claims_in(planted.text)

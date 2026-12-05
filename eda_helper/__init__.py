@@ -35,8 +35,8 @@ _THREAD_VARIABLES = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS
 if "numpy" in sys.modules:
     warnings.warn(
         "numpy was imported before eda_helper, so its maths libraries may have started one "
-        "thread per CPU core, which can take far more memory than the Toolbox is built to use. "
-        "Restart the kernel and import eda_helper first, before numpy, pandas, scipy, "
+        "thread per CPU core, which can take far more memory than the Toolbox is built to "
+        "stay within. Restart the kernel and import eda_helper first, before numpy, pandas, scipy, "
         "statsmodels or scikit-learn.", stacklevel=2)
 for _variable in _THREAD_VARIABLES:
     os.environ[_variable] = "1"
