@@ -10,7 +10,7 @@ any item is open.
 
 ## Items
 
-- [ ] D1 | 256ecb0 | standing-docs | CLAUDE.md, under Maintainer agents, says of the Copilot proxy "The evaluation that spawns it is still in the map's fog."; the evaluation is built (`tools/copilot_eval.py`, `docs/copilot-eval.md`, ticket 49) and the export calls its check (ticket 55). Change that sentence to point at `docs/copilot-eval.md`.
+- [x] D1 | 256ecb0 | standing-docs | CLAUDE.md, under Maintainer agents, says of the Copilot proxy "The evaluation that spawns it is still in the map's fog."; the evaluation is built (`tools/copilot_eval.py`, `docs/copilot-eval.md`, ticket 49) and the export calls its check (ticket 55). Change that sentence to point at `docs/copilot-eval.md`. - closed by 90bbfa7
 
 ## Reviewed commits
 
