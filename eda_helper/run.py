@@ -107,7 +107,7 @@ from .run_file import (
 )
 from .text import number_text
 from .wording import count_of
-from .workflows import WORKFLOWS, Step, Workflow
+from .workflows import WORKFLOWS, Step, Workflow, run_file_sections
 
 REPORT_FILE = "report.html"
 # The runner's own record of the run, in its folder: each piece's run time and memory peak,
@@ -341,7 +341,7 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
             print(f"  {_piece_text(piece)}: done before, kept from its Checkpoint.")
             results.append(saved)
             continue
-        sections = {section: piece_content[section] for section in step.reads}
+        sections = run_file_sections(step.reads, piece_content)
         inputs = StepInputs(columns=dict(columns), run_file=sections, earlier=dict(earlier),
                             study_folder=run_folder.parent)
         result = _take_piece_result(run_folder, step, piece, inputs, content)
@@ -766,7 +766,7 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     ])
     for artifact in run_record.artifacts:
         write_artifact(artifact, run_folder / PACKET_FOLDER)
-    sections = {section: content[section] for section in workflow.report_reads}
+    sections = run_file_sections(workflow.report_reads, content)
     inputs = StepInputs(columns=dict(columns), run_file=sections,
                         earlier={**results, RUN_RECORD: run_record},
                         study_folder=run_folder.parent)
@@ -823,9 +823,10 @@ def step_fingerprints_of(study_folder: Path, run_file: dict[str, object]) -> dic
     the runner and the Study's `open_run` both call.
 
     Each step's fingerprint (`checkpoints.fingerprint_of`) is made from the Run file sections
-    it reads; the Study items it reads, by their versions, when it reads `inputs`; each
-    Cleaning script, by its name and the hash of its text, when it reads `cleaning_scripts`,
-    since a person edits a script in place; the Toolbox's version; and the step before it."""
+    and keys it reads (`workflows.run_file_sections`); the Study items it reads, by their
+    versions, when it reads `inputs`; each Cleaning script, by its name and the hash of its
+    text, when it reads `cleaning_scripts`, since a person edits a script in place; the
+    Toolbox's version; and the step before it."""
     workflow = WORKFLOWS[run_file["workflow"]]
     version = toolbox_version()
     fingerprints = {}
@@ -838,7 +839,7 @@ def step_fingerprints_of(study_folder: Path, run_file: dict[str, object]) -> dic
         if "cleaning_scripts" in step.reads:
             data_versions += [_cleaning_script_version(study_folder, script)
                               for script in run_file["cleaning_scripts"]]
-        sections = {section: run_file[section] for section in step.reads}
+        sections = run_file_sections(step.reads, run_file)
         fingerprint = fingerprint_of(step.function.__name__, data_versions, sections,
                                      version, earlier_fingerprint=earlier_fingerprint)
         fingerprints[step.function.__name__] = fingerprint

@@ -1,6 +1,6 @@
 # Workflows
 
-The four Workflows, drawn from `eda_helper/workflows.py`, where each is defined once: what it
+The five Workflows, drawn from `eda_helper/workflows.py`, where each is defined once: what it
 starts from, its end goal, and its steps in order. **To change this page, change
 `workflows.py` and run the line below**, from the repo's top folder, which writes the page
 again. A test holds the page to what `workflows.py` draws.
@@ -13,11 +13,12 @@ again. A test holds the page to what `workflows.py` draws.
   writes the Report, is in `report_<workflow>.py`. A step takes what it reads (columns, the
   Run file sections in its row, which `eda_helper/run_file.py` defines, and the results of
   the steps before it) and returns its results; it writes nothing, and the runner writes what
-  it returns.
+  it returns. A row that names one key of a section, such as `suite.add`, reads that key
+  alone, so a change to the rest of the section doesn't run the step again.
 - A step marked ◆, drawn as a diamond, is a **Decision**: it makes Proposals, and the run waits
   for a Decision on each before the next step runs.
 - explore, effects and periods start with the **Run plan**, a Decision, so none of their suite
-  runs before it is decided.
+  runs before it is decided. describe needs no Target and has no Run plan.
 - A Workflow always runs its full list of steps. The Objective frames the results, primary or
   exploratory, and never switches a step off.
 
@@ -64,7 +65,7 @@ flowchart TD
 | 5 | Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target | `steps_prepare.transform_proposals` | combinations, decisions | ◆ |
 | 6 | Propose the Split into the Training, Validation and Confirmation parts | `steps_prepare.split_proposal` | columns, split, decisions | ◆ |
 | 7 | Export the Clean dataset | `steps_prepare.clean_dataset_export` | columns, split, decisions |  |
-| 8 | Write the Report | `report_prepare.prepare_report` | inputs, decisions |  |
+| 8 | Write the Report | `report_prepare.prepare_report` | inputs, quality_rules, compare_with, decisions |  |
 
 ## explore
 
@@ -104,15 +105,15 @@ flowchart TD
 
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
-| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore.run_plan_proposal` | objective, inputs, columns | ◆ |
+| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore.run_plan_proposal` | objective, inputs, columns.grouping_columns, columns.period_columns, columns.kinds | ◆ |
 | 2 | Read the Clean dataset and the Objective | `steps_explore.clean_dataset_and_objective` | objective, inputs |  |
-| 3 | Show each Predictor's whole distribution, with fits before and after its transform | `steps_explore.distributions` | objective, suite |  |
-| 4 | Test each Predictor against each Target, with its effect size | `steps_explore.predictors_against_targets` | objective, suite |  |
+| 3 | Show each Predictor's whole distribution, with fits before and after its transform | `steps_explore.distributions` | objective, suite.add |  |
+| 4 | Test each Predictor against each Target, with its effect size | `steps_explore.predictors_against_targets` | objective, suite.add |  |
 | 5 | Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF) | `steps_explore.collinearity_and_pruning` | objective | ◆ |
-| 6 | Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part, and propose models beyond those always run (such as the Gamma model or log-OLS) where the model checks find a reason | `steps_explore.models` | objective, suite, combinations, decisions | ◆ |
+| 6 | Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part, and propose models beyond those always run (such as the Gamma model or log-OLS) where the model checks find a reason | `steps_explore.models` | objective, columns.fills, suite, combinations, decisions | ◆ |
 | 7 | Find the Segments, groups of Units the models predict worse than the rest, and the Leads: Segments where every model does, pointing to something the data doesn't measure | `steps_explore.segments_and_leads` | objective, columns |  |
 | 8 | Score the best models, chosen on the Validation part, once on the Confirmation part | `steps_explore.confirmation` | objective |  |
-| 9 | Write the Report | `report_explore.explore_report` | objective, inputs, decisions |  |
+| 9 | Write the Report | `report_explore.explore_report` | objective, inputs, suite, graphs, compare_with, decisions |  |
 
 ## effects
 
@@ -155,15 +156,15 @@ flowchart TD
 
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
-| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_effects.run_plan_proposal` | objective, inputs, columns | ◆ |
-| 2 | Read the Causal graphs and their datasets, built into one row per Unit | `steps_effects.graphs_and_units` | objective, inputs, effects |  |
-| 3 | Compare each graph with the data: time order, Unit keys, coverage, and whether the pairs it leaves unjoined are unrelated once others are held fixed | `steps_effects.graph_checks` | effects |  |
-| 4 | Search the data for a graph, proposed as the next Causal graph version for a later run | `steps_effects.graph_search` | effects |  |
+| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_effects.run_plan_proposal` | objective, inputs, columns.grouping_columns, columns.period_columns, columns.kinds | ◆ |
+| 2 | Read the Causal graphs and their datasets, built into one row per Unit | `steps_effects.graphs_and_units` | objective, inputs, columns.fills, effects |  |
+| 3 | Compare each graph with the data: time order, Unit keys, coverage, and whether the pairs it leaves unjoined are unrelated once others are held fixed | `steps_effects.graph_checks` | objective.confidence, effects |  |
+| 4 | Search the data for a graph, proposed as the next Causal graph version for a later run | `steps_effects.graph_search` | objective.confidence, effects |  |
 | 5 | Find what each Node's effect must be adjusted for (its adjustment set), or why it can't be estimated | `steps_effects.adjustment_sets` | objective |  |
 | 6 | If the drawn graph is right, estimate how much each Node changes the Target in total, directly and through the Nodes after it: one model per Node | `steps_effects.node_effects` | objective, effects |  |
-| 7 | Measure how strong something unmeasured would have to be to explain each estimate away (its E-value or robustness value) | `steps_effects.robustness` | nothing |  |
+| 7 | Measure how strong something unmeasured would have to be to explain each estimate away (its E-value or robustness value) | `steps_effects.robustness` | objective.confidence |  |
 | 8 | Re-check each Node's estimate on the Confirmation part | `steps_effects.confirmation` | objective |  |
-| 9 | Write the Report | `report_effects.effects_report` | objective, inputs, decisions |  |
+| 9 | Write the Report | `report_effects.effects_report` | objective, inputs, graphs, compare_with, decisions |  |
 
 ## periods
 
@@ -199,10 +200,52 @@ flowchart TD
 
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
-| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_periods.run_plan_proposal` | objective, inputs, columns | ◆ |
+| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_periods.run_plan_proposal` | objective, inputs, columns.grouping_columns, columns.period_columns, columns.kinds | ◆ |
 | 2 | Read a dated Clean dataset | `steps_periods.dated_clean_dataset` | objective, inputs, columns |  |
 | 3 | Measure how far apart the Predictors' distributions are, week by week (day by day when the Run file asks) | `steps_periods.weekly_distances` | objective, periods |  |
-| 4 | Find Periods: one-off spans along the timeline, spans that recur from year to year, and day-of-week patterns | `steps_periods.found_periods` | periods |  |
-| 5 | Test the Periods: the timeline's against shuffled weeks, recurring Periods on a held-out year, day-of-week groups on later weeks | `steps_periods.held_out_tests` | periods |  |
+| 4 | Find Periods: one-off spans along the timeline, spans that recur from year to year, and day-of-week patterns | `steps_periods.found_periods` | objective.confidence, periods |  |
+| 5 | Test the Periods: the timeline's against shuffled weeks, recurring Periods on a held-out year, day-of-week groups on later weeks | `steps_periods.held_out_tests` | objective.confidence, periods |  |
 | 6 | Propose a Period column, written as a Derived set for later runs | `steps_periods.period_column_proposal` | decisions | ◆ |
-| 7 | Write the Report | `report_periods.periods_report` | objective, inputs, decisions |  |
+| 7 | Write the Report | `report_periods.periods_report` | objective, inputs, graphs, compare_with, decisions |  |
+
+## describe
+
+Starts from:
+
+- a Clean dataset, with no Target needed
+
+End goal: each column's shape and how the columns relate to each other, in a Report.
+
+```mermaid
+flowchart TD
+    m0(["a Clean dataset, with no Target needed"])
+    s1["1. Show each column's whole distribution, with the family of distributions that fits it best"]
+    s2["2. Profile where values are missing: how many in each column, and which columns go missing together"]
+    s3["3. Measure how strongly each pair of columns is associated, ranked by effect size, the strongest with intervals"]
+    s4["4. Find clusters of columns that overlap (collinearity), with each column's variance inflation factor (VIF)"]
+    s5["5. Find groups of rows alike, each described by how it differs from the rest"]
+    s6["6. Chart each column week by week (control charts), when the data has a date"]
+    s7["7. Measure the strongest pairs, found on the Training part, once on the Confirmation part"]
+    s8["8. Write the Report"]
+    goal(["each column's shape and how the columns relate to each other, in a Report"])
+    m0 --> s1
+    s1 --> s2
+    s2 --> s3
+    s3 --> s4
+    s4 --> s5
+    s5 --> s6
+    s6 --> s7
+    s7 --> s8
+    s8 --> goal
+```
+
+| # | Step | Function | Reads from the Run file | Decision |
+|---|---|---|---|---|
+| 1 | Show each column's whole distribution, with the family of distributions that fits it best | `steps_describe.distributions` | objective.confidence, inputs |  |
+| 2 | Profile where values are missing: how many in each column, and which columns go missing together | `steps_describe.missingness` | nothing |  |
+| 3 | Measure how strongly each pair of columns is associated, ranked by effect size, the strongest with intervals | `steps_describe.associations` | objective.confidence, columns.fills |  |
+| 4 | Find clusters of columns that overlap (collinearity), with each column's variance inflation factor (VIF) | `steps_describe.collinearity` | columns.fills |  |
+| 5 | Find groups of rows alike, each described by how it differs from the rest | `steps_describe.row_groups` | columns.grouping_columns |  |
+| 6 | Chart each column week by week (control charts), when the data has a date | `steps_describe.weekly_charts` | columns.period_columns |  |
+| 7 | Measure the strongest pairs, found on the Training part, once on the Confirmation part | `steps_describe.confirmation` | objective.confidence |  |
+| 8 | Write the Report | `report_describe.describe_report` | objective, inputs, graphs, compare_with |  |

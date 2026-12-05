@@ -108,7 +108,9 @@ def test_the_page_offers_the_values_the_check_allows() -> None:
         "time_split_methods": run_file.TIME_SPLIT_METHODS, "cycles": run_file.CYCLES,
         "blocks": run_file.BLOCKS, "kinds": run_file.KINDS, "operations": run_file.OPERATIONS,
         "two_column_operations": run_file.TWO_COLUMN_OPERATIONS, "grains": run_file.GRAINS,
-        "answers": run_file.ANSWERS}))
+        "answers": run_file.ANSWERS, "directions": run_file.DIRECTIONS,
+        "fills": run_file.FILLS, "graph_parts": run_file.GRAPH_PARTS,
+        "if_failing": run_file.IF_FAILING, "models": run_file.MODELS}))
 
 
 def test_the_page_checks_with_the_run_file_s_own_rules() -> None:
@@ -160,10 +162,13 @@ def test_every_one_of_field_names_a_list_of_allowed_values() -> None:
     while stack:
         field = stack.pop()
         stack += field.get("fields", [])
+        if field["kind"] in ("one_of", "pairs", "choices"):
+            assert field["allowed"] in data["rules"]["run_file"]["allowed_values"]
         if field["kind"] == "one_of":
             one_of_fields.append(field)
     assert {field["key"] for field in one_of_fields} == {"method", "cycle", "block", "kind",
-                                                         "operation", "grain"}
+                                                         "operation", "grain", "direction",
+                                                         "if_failing"}
     allowed_values = data["rules"]["run_file"]["allowed_values"]
     assert all(field["allowed"] in allowed_values for field in one_of_fields)
 
@@ -210,9 +215,13 @@ def test_a_field_holding_objects_edits_every_key_and_starts_new_ones_in_order(
 
 def test_combinations_and_cleaning_scripts_are_edited_whole() -> None:
     panels = panels_by_section()
-    assert panels["combinations"]["kind"] == "rows"
-    assert list(fields_by_key(panels["combinations"])) == list(run_file.COMBINATION_KEYS)
-    assert list(panels["combinations"]["new"]) == list(run_file.COMBINATION_KEYS)
+    for section, keys in [("combinations", run_file.COMBINATION_KEYS),
+                          ("quality_rules", run_file.QUALITY_RULE_KEYS),
+                          ("graphs", run_file.GRAPH_REQUEST_KEYS)]:
+        assert panels[section]["kind"] == "rows"
+        assert list(fields_by_key(panels[section])) == list(keys)
+        assert list(panels[section]["new"]) == list(keys)
+    assert panels["compare_with"]["kind"] == "name_or_null"
     assert panels["cleaning_scripts"]["kind"] == "names"
     assert panels["decisions"]["kind"] == "decisions"
 
@@ -253,9 +262,9 @@ def test_the_page_s_words_pass_the_banned_wording_check() -> None:
 def test_each_workflow_shows_the_sections_its_steps_and_report_read() -> None:
     shown = page_data()["sections_of_workflows"]
     for workflow in workflows.WORKFLOWS.values():
-        reads = set(workflow.report_reads)
+        reads = {read.partition(".")[0] for read in workflow.report_reads}
         for step in workflow.steps:
-            reads |= set(step.reads)
+            reads |= {read.partition(".")[0] for read in step.reads}
         assert shown[workflow.name] == [section for section in run_file.SECTIONS
                                         if section in reads and section not in NOT_EDITED]
     assert list(shown) == list(run_file.WORKFLOWS)
@@ -294,8 +303,8 @@ def edited_run_file() -> dict[str, object]:
 # What the page's script printed in Node 22 for `opened_run_file` and its edit: the hash it
 # computed of the opened Run file, the hash of the Run file it saved, and the Decision its
 # `decisionOf` wrote for "change" to a date read as day first, on 2026-12-03.
-NODE_BASE_HASH = "e02004684940e964e1e7828f9823437ebdaeb0ee4d858ceef08cd964e162f41d"
-NODE_PROPOSED_HASH = "c64ee207649a92ab8b9f60b0066a47138c819ff148809ea87446643d7caf0f32"
+NODE_BASE_HASH = "8de410c1272d7253882cb3dcd008f100410fb21aa22912def1573244dacfa693"
+NODE_PROPOSED_HASH = "5d601b92382e4e890ab64baa98e7e84d45844eafd4972af41f2e79c95c55cb5d"
 NODE_DECISION = {"answer": "change", "reason": "The site writes days first.",
                  "date": "2026-12-03", "new_value": {"type": "date", "format": "%d/%m/%Y"},
                  "made_in_bulk": False, "stale": False}
@@ -322,7 +331,7 @@ def test_an_edit_the_page_saves_applies_with_its_base_hash(tmp_path: Path) -> No
 
 # What the page's script printed in Node 22 for `edited_run_file` with its Target's units,
 # "dollars", named (its keys given out of order), and for units of 7 (0.2 ticket 19 Q16).
-NODE_UNITS_HASH = "6e58b524405f68eee72c80b319d29a41477ed132b9ccde0c0a76aeb0771a53d8"
+NODE_UNITS_HASH = "af6a3e0ce6bc2b0de07ddc724fe1758d270d92bf607995b43ef310d2b537750f"
 NODE_UNITS_PROBLEMS = [
     "objective.targets item 1.units: needs the Target's units in words, such as \"dollars\" "
     "or \"minutes\", not 7; leave units out where it has none."]
@@ -413,3 +422,171 @@ NODE_PROBLEMS = [
 
 def test_the_page_names_every_problem_as_the_toolbox_does() -> None:
     assert NODE_PROBLEMS == run_file.problems_in_run_file(broken_run_file())
+
+
+# --- The keys a Run file gained in 0.2 (0.2 build ticket 11) ----------------------------------
+
+def earlier_run_file() -> dict[str, object]:
+    """`edited_run_file` as a Run file written before the 0.2 keys: none of them in it."""
+    earlier = edited_run_file()
+    for section in run_file.LATER_KEYS["sections"]:
+        del earlier[section]
+    for section, keys in run_file.LATER_KEYS["section_keys"].items():
+        for key in keys:
+            del earlier[section][key]
+    return earlier
+
+
+def with_new_keys_broken() -> dict[str, object]:
+    """`edited_run_file` with each 0.2 key broken in a way the page's check must name as the
+    Toolbox does."""
+    broken = edited_run_file()
+    broken["objective"]["hypotheses"] = [{"target": "revenue", "predictors": ["staff"],
+                                          "claim": "More staff, more revenue.",
+                                          "direction": "up", "notes": ""}]
+    broken["columns"]["fills"] = {"price": "middle", " ": "mean"}
+    broken["suite"]["only"] = ["ols", "deep_thought"]
+    broken["suite"]["settings"] = {"ols": 3, "gradient_boosting": {"iterations": [300]}}
+    broken["suite"]["leaderboard"] = 0
+    broken["quality_rules"] = [{"rule": "0 <= discount", "if_failing": "drop", "notes": ""}]
+    broken["graphs"] = [{"kind": "", "y": 7, "x": None, "group": None,
+                         "parts": ["training", "confirmation"], "table": "model-scores"},
+                        {"kind": "box", "y": "revenue", "x": "site", "group": None,
+                         "parts": [], "table": None}]
+    broken["compare_with"] = 7
+    return broken
+
+
+def with_warnings() -> dict[str, object]:
+    """`edited_run_file`, valid, with each warning the page must give as the Toolbox does."""
+    warned = edited_run_file()
+    warned["objective"]["confidence"] = 0.5
+    warned["suite"]["add"] = ["ols"]
+    warned["suite"]["only"] = ["ols", "gradient_boosting"]
+    warned["suite"]["leaderboard"] = 60
+    box = {"kind": "box", "y": "revenue", "x": "site", "group": None,
+           "parts": ["training", "validation"], "table": None}
+    warned["graphs"] = [box, {**box, "parts": ["validation", "training"]}]
+    return warned
+
+
+def with_new_keys_set() -> dict[str, object]:
+    """`edited_run_file` with every 0.2 key set, its keys given out of order."""
+    chosen = edited_run_file()
+    chosen["objective"]["confidence"] = 0.9
+    chosen["objective"]["hypotheses"] = [{"notes": "", "direction": "greater",
+                                          "claim": "More staff, more revenue.",
+                                          "predictors": ["staff"], "target": "revenue"}]
+    chosen["columns"]["fills"] = {"staff": "median", "site": "missing_level"}
+    chosen["suite"] = {"leaderboard": 20,
+                       "settings": {"gradient_boosting": {"iterations": 300}},
+                       "only": "best", "add": [], "notes": ""}
+    chosen["graphs"] = [{"table": None, "parts": ["validation"], "group": "site",
+                         "x": None, "y": "revenue", "kind": "box"}]
+    chosen["compare_with"] = "run-explore-orders-1"
+    return chosen
+
+
+# What the page's script printed in Node 22: the hash of `earlier_run_file` and of
+# `with_new_keys_set`, every problem it named in `with_new_keys_broken`, every problem it named
+# in a prepare Run file holding a fill and a Graph request (and an earlier run to compare with,
+# which any Workflow may name), and every warning it gave on `with_warnings`.
+NODE_EARLIER_HASH = "5d601b92382e4e890ab64baa98e7e84d45844eafd4972af41f2e79c95c55cb5d"
+NODE_NEW_KEYS_HASH = "f073c04603696a3fccb969dc4adee0c5000c5b1dbf681dc8f2103921c5434e5b"
+NODE_NEW_KEYS_PROBLEMS = [
+    'objective.hypotheses item 1.direction: "up" isn\'t one of "two-sided", "greater" or '
+    '"less".',
+    'columns.fills."price": "middle" isn\'t one of "mean", "median", "mode" or '
+    '"missing_level".',
+    'columns.fills: " " isn\'t a column name; each key is the name of a column to fill.',
+    'suite.only: "deep_thought" isn\'t a model. The models are "baseline", "ols", "logit", '
+    '"multinomial_logit", "ordered_logit", "poisson", "gradient_boosting", "shallow_tree", '
+    '"quantile_median", "quantile_p90", "gamma", "log_ols", "negative_binomial", '
+    '"robust_regression", "elastic_net", "random_forest", "naive_bayes", "lda", "qda", '
+    '"knn", "linear_svm", "kernel_svm", "uncapped_random_forest", "hierarchical_clustering" '
+    'and "deep_learning".',
+    'suite.settings.ols: needs an object of that model\'s settings, such as '
+    '{"iterations": 300}, not 3.',
+    'suite.settings.gradient_boosting.iterations: needs a number, text in quotes, or true or '
+    'false, not [300].',
+    'suite.leaderboard: needs a whole number, 1 or more, not 0.',
+    'quality_rules item 1.if_failing: "drop" isn\'t one of "leave_out" or "refuse".',
+    'quality_rules: only "prepare" runs read it, so leave it [] in this explore run\'s Run '
+    'file.',
+    'graphs item 1.kind: needs the name of a kind of graph from the Graph menu, such as '
+    '"box", not "".',
+    'graphs item 1.y: needs a column name in quotes, or null, not 7.',
+    'graphs item 1.table: needs the id of a table in the run\'s Data packet, such as '
+    '"table:model-scores", or null to draw from the Clean dataset\'s columns, not '
+    '"model-scores".',
+    'graphs item 1.parts: the Confirmation part is opened only to confirm, so no graph draws '
+    'it; draw "training", "validation" or both.',
+    'graphs item 2.parts: names no part; draw "training", "validation" or both.',
+    'compare_with: needs the folder name of an earlier run in this Study, such as '
+    '"run-explore-orders-1", or null to compare with none, not 7.',
+]
+NODE_ONLY_IN_PROBLEMS = [
+    'objective.confidence: needs the confidence level as a number between 0 and 1, such as '
+    '0.95, not 1.5.',
+    'columns.fills: only "explore", "effects", "periods" and "describe" runs read it, so leave '
+    'it {} in this prepare run\'s Run file.',
+    'graphs: only "explore", "effects", "periods" and "describe" runs read it, so leave it [] '
+    'in this prepare run\'s Run file.',
+]
+NODE_WARNINGS = [
+    "objective.confidence: 0.5 is outside 0.8 to 0.999, the levels the intervals here are "
+    "made for (0.9, 0.95 and 0.99 are the usual ones). The run uses it as written, so check "
+    "it is the level you meant.",
+    "suite.leaderboard: 60 is outside 5 to 50, where a leaderboard reads well: fewer rows can "
+    "hide a family of models behind the winner, and more make a long table. The run uses it "
+    "as written.",
+    'suite.only and suite.add both name "ols", and it is fitted once; name it in one of them.',
+    "graphs: items 1 and 2 ask for the same graph, and the run draws it once; remove one.",
+]
+
+
+def prepare_with_analysis_keys() -> dict[str, object]:
+    """A prepare Run file naming keys only the Workflows after it read, and an earlier run
+    to compare with, which it may name, at a confidence level no interval has."""
+    prepare = run_file.starting_run_file("prepare")
+    prepare["columns"]["fills"] = {"price": "median"}
+    prepare["graphs"] = [{"kind": "box", "y": "price", "x": None, "group": None,
+                          "parts": ["training"], "table": None}]
+    prepare["compare_with"] = "run-prepare-orders-1"
+    prepare["objective"]["confidence"] = 1.5
+    return prepare
+
+
+def test_a_run_file_written_before_the_new_keys_hashes_as_one_with_them_at_their_defaults(
+        ) -> None:
+    assert run_file.hash_of(earlier_run_file()) == NODE_EARLIER_HASH
+    assert NODE_EARLIER_HASH == NODE_PROPOSED_HASH
+
+
+def test_the_page_writes_the_new_keys_as_the_toolbox_does() -> None:
+    assert run_file.problems_in_run_file(with_new_keys_set()) == []
+    assert run_file.hash_of(with_new_keys_set()) == NODE_NEW_KEYS_HASH
+
+
+def test_the_page_names_every_problem_of_the_new_keys_as_the_toolbox_does() -> None:
+    assert run_file.problems_in_run_file(with_new_keys_broken()) == NODE_NEW_KEYS_PROBLEMS
+    assert run_file.problems_in_run_file(prepare_with_analysis_keys()) == NODE_ONLY_IN_PROBLEMS
+
+
+def test_the_page_gives_every_warning_as_the_toolbox_does() -> None:
+    assert run_file.problems_in_run_file(with_warnings()) == []
+    assert run_file.warnings_in_run_file(with_warnings()) == NODE_WARNINGS
+    assert len(NODE_WARNINGS) == 4
+
+
+def test_a_warning_never_stops_the_edit_being_saved() -> None:
+    script = page_script()
+    assert "warningsInRunFile(current.edited)" in script
+    saving = re.search(r"save-edit'\)\.disabled = (.*?);", script).group(1)
+    assert saving == "problems.length > 0"
+
+
+def test_the_fills_show_only_in_a_run_of_a_workflow_that_reads_them() -> None:
+    fills = fields_by_key(panels_by_section()["columns"])["fills"]
+    assert fills["workflows"] == run_file.READ_IN["columns.fills"]
+    assert "prepare" not in fills["workflows"]

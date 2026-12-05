@@ -325,7 +325,9 @@ def glossary_terms() -> list[str]:
 
 @pytest.mark.parametrize("workflow", list(WORKFLOWS))
 def test_each_glossary_word_is_defined_where_it_is_first_used(workflow: str) -> None:
-    text = all_text(notebook_of(workflow))
+    # The title names the run by its folder, which holds its Workflow's name, such as
+    # describe, a glossary word the list of words just below defines.
+    _, text = all_text(notebook_of(workflow)).split("\n", 1)
     undefined = []
     for term in glossary_terms():
         first = re.search(rf"\b{re.escape(term)}s?\b", text)

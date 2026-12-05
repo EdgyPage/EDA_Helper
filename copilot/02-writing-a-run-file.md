@@ -7,13 +7,13 @@ Load this file alone, in a new chat.
 
 ## Terms
 
-- **Run file**: `run.json` in a run's folder, twelve sections in this order: `workflow`,
+- **Run file**: `run.json` in a run's folder, fifteen sections in this order: `workflow`,
   `objective`, `inputs`, `columns`, `split`, `suite`, `combinations`, `effects`, `periods`,
-  `cleaning_scripts`, `proposals`, `decisions`. The Toolbox refuses one that isn't valid,
-  saying why.
+  `cleaning_scripts`, `quality_rules`, `graphs`, `compare_with`, `proposals`, `decisions`.
+  The Toolbox refuses one that isn't valid, saying why.
 - **Study**: the folder of one business problem; its `raw/` holds each **Raw data source**.
 - **Workflow**: `"prepare"` (Raw data to a **Clean dataset**, such as `"clean-orders-1"`),
-  then `"explore"`, `"effects"` or `"periods"`, each reading one.
+  then `"explore"`, `"effects"`, `"periods"` or `"describe"`, each reading one.
 - **Target**: a column a run explains. **Predictor**: a column offered to explain it.
 - **Declared hypothesis**: a claim about a Target written before the run sees its results.
 - **Grouping column**: a category column each of whose values is analysed apart.
@@ -45,7 +45,7 @@ Load this file alone, in a new chat.
   (file `04-answering-proposals.md`).
 - **R3** Each object holds just the keys shown: a Target `{"target", "predictors", "notes"}`,
   and `"units"` if named; a hypothesis `{"target", "predictors", "claim", "notes"}`; a kind
-  `{"column", "kind"}` with `"category"`, `"number"` or `"date"`. `suite` holds `add`, `notes`.
+  `{"column", "kind"}` with `"category"`, `"number"` or `"date"`.
 - **R4** Every input is a list, even of one: `["orders.zip"]`. Each `notes` is text, `""`
   for none.
 - **R5** Each Target is listed once, with at least one Predictor, never itself.
@@ -67,13 +67,14 @@ Load this file alone, in a new chat.
   prepare run: prepare proposes the new column, and a later run lists its `name` as a
   Predictor.
 - **R11** `suite.add` adds to explore's defaults: a model such as `"naive_bayes"`, or
-  `"control_chart:<column>"`. A wrong name is refused with the list of names.
+  `"control_chart:<column>"`.
 - **R12** `effects` holds `outcome_time_column` (when each Unit's outcome is recorded, or
   `null`), `follow_up_days` (or `null`), `keyless_lag_days` (0 or more),
   `search_time_limit_minutes` and `notes`. Drawing a graph: file `06-the-causal-graph.md`.
 - **R13** `cleaning_scripts` is its own section, a list of file names in `cleaning/`, such as
   `"orders-1.py"` for `orders.csv`, at most one per Raw data source; never inside `inputs`.
-- **R14** `periods.grain` is `"week"` or `"day"`.
+- **R14** `periods.grain` is `"week"` or `"day"`. Leave `quality_rules` and `graphs` `[]`,
+  `compare_with` `null`.
 - **R15** Ask for the `run.json`, or its sections, and column names; never rows of data.
 
 ## Always
@@ -95,7 +96,7 @@ Load this file alone, in a new chat.
 }
 ```
 
-A second Target is another entry in `targets`. No hypothesis: `"hypotheses": []`.
+A second Target is another entry in `targets`.
 
 ### W2: prepare, what it reads, its date column and its Cleaning script
 
@@ -164,4 +165,4 @@ A second Target is another entry in `targets`. No hypothesis: `"hypotheses": []`
 - **C3** No `workflow`, `proposals` or `decisions` in the reply.
 - **C4** Each Target has a Predictor; each hypothesis names a Target and its Predictors.
 - **C5** Each Study item is an exact version; each script name ends `-<n>.py`.
-- **C6** No number appears that isn't the person's or `run.json`'s; one fenced block only.
+- **C6** No number appears that isn't the person's or `run.json`'s.

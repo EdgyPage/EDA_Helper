@@ -1,10 +1,11 @@
-"""The one place the four Workflows are defined (prepare, explore, effects, periods), and the
-overview drawn from them, `docs/workflows.md`.
+"""The one place the five Workflows are defined (prepare, explore, effects, periods,
+describe), and the overview drawn from them, `docs/workflows.md`.
 
 Each Workflow says what it starts from, its end goal, and its steps in order. Each step is one
 row of its Workflow's table: the plain function that does it, in the Workflow's
 `steps_<workflow>.py`; its title, as the Report and the Workflow notebook show it; the Run
-file sections it reads; and whether it is a Decision (◆ on the overview): a step
+file sections it reads, each whole or as the one key it reads, such as `suite.add`; and
+whether it is a Decision (◆ on the overview): a step
 whose Proposals the run waits on, so no later step runs until each has a Decision. After the
 last step, the Workflow's Report function, in `report_<workflow>.py`, writes the Report.
 
@@ -14,7 +15,16 @@ none of their suite runs before it is decided. explore's models step is a Decisi
 model Proposals are answered before Segments are found and the Confirmation part is scored: a
 model added after that would score the Confirmation part a second time. effects checks each
 drawn graph and searches the data for one on every run; the searched graph is a Proposal of the
-next Causal graph version, for a later run, so this run doesn't wait on it.
+next Causal graph version, for a later run, so this run doesn't wait on it. describe needs
+no Target and no Run plan: it describes each column and how the columns relate.
+
+A step reads a key rather than its whole section where a change to the rest of the section
+must not run it again: explore reads the models' choices (`suite.only`, `suite.settings`,
+`suite.leaderboard`) and `columns.fills` from its models step on, so a change to them keeps
+every step before. Graph requests (`graphs`) and `compare_with` are read by no step, only by
+the Report (every Workflow's Report can compare with an earlier run of its Workflow; prepare
+draws no Graph requests), and every step that judges an interval or a test reads the confidence
+level, `objective.confidence`. `run_file_sections` gives a step what its reads name.
 """
 
 from __future__ import annotations
@@ -23,10 +33,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from . import (
+    report_describe,
     report_effects,
     report_explore,
     report_periods,
     report_prepare,
+    steps_describe,
     steps_effects,
     steps_explore,
     steps_periods,
@@ -39,8 +51,9 @@ from .report import ReportPage
 @dataclass(frozen=True, kw_only=True)
 class Step:
     """One step of a Workflow: the function that does it, its title as the Report and the
-    Workflow notebook show it, the Run file sections it reads by section name, and whether it
-    is a Decision, whose Proposals the run waits on before the next step runs."""
+    Workflow notebook show it, the Run file sections it reads, each by its name or as one of
+    its keys (`section.key`), and whether it is a Decision, whose Proposals the run waits on
+    before the next step runs."""
 
     function: Callable[[StepInputs], StepResult]
     title: str
@@ -71,6 +84,10 @@ REPORT_TITLE = "Write the Report"
 RUN_PLAN_TITLE = ("Propose the Run plan: what the run will make for each Target, Grouping "
                   "column and Period, with a check of each column's use, for your Decision "
                   "before any of it runs")
+# What the Run plan reads: the Objective, the inputs and the columns' roles, never the fills,
+# which only a step that fits on the data reads.
+RUN_PLAN_READS = ("objective", "inputs", "columns.grouping_columns", "columns.period_columns",
+                  "columns.kinds")
 
 PREPARE = Workflow(
     name="prepare",
@@ -104,7 +121,7 @@ PREPARE = Workflow(
              reads=("columns", "split", "decisions")),
     ),
     report=report_prepare.prepare_report,
-    report_reads=("inputs", "decisions"),
+    report_reads=("inputs", "quality_rules", "compare_with", "decisions"),
 )
 
 EXPLORE = Workflow(
@@ -117,17 +134,17 @@ EXPLORE = Workflow(
     steps=(
         Step(function=steps_explore.run_plan_proposal,
              title=RUN_PLAN_TITLE,
-             reads=("objective", "inputs", "columns"), decision=True),
+             reads=RUN_PLAN_READS, decision=True),
         Step(function=steps_explore.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",
              reads=("objective", "inputs")),
         Step(function=steps_explore.distributions,
              title="Show each Predictor's whole distribution, with fits before and after its "
                    "transform",
-             reads=("objective", "suite")),
+             reads=("objective", "suite.add")),
         Step(function=steps_explore.predictors_against_targets,
              title="Test each Predictor against each Target, with its effect size",
-             reads=("objective", "suite")),
+             reads=("objective", "suite.add")),
         Step(function=steps_explore.collinearity_and_pruning,
              title="Measure how much the Predictors overlap (collinearity), and propose which "
                    "to prune by their variance inflation factor (VIF)",
@@ -136,7 +153,8 @@ EXPLORE = Workflow(
              title="Fit the models on every Predictor offered and on those kept after pruning, "
                    "scored on the Validation part, and propose models beyond those always run "
                    "(such as the Gamma model or log-OLS) where the model checks find a reason",
-             reads=("objective", "suite", "combinations", "decisions"), decision=True),
+             reads=("objective", "columns.fills", "suite", "combinations", "decisions"),
+             decision=True),
         Step(function=steps_explore.segments_and_leads,
              title="Find the Segments, groups of Units the models predict worse than the "
                    "rest, and the Leads: Segments where every model does, pointing to "
@@ -148,7 +166,7 @@ EXPLORE = Workflow(
              reads=("objective",)),
     ),
     report=report_explore.explore_report,
-    report_reads=("objective", "inputs", "decisions"),
+    report_reads=("objective", "inputs", "suite", "graphs", "compare_with", "decisions"),
 )
 
 EFFECTS = Workflow(
@@ -161,19 +179,19 @@ EFFECTS = Workflow(
     steps=(
         Step(function=steps_effects.run_plan_proposal,
              title=RUN_PLAN_TITLE,
-             reads=("objective", "inputs", "columns"), decision=True),
+             reads=RUN_PLAN_READS, decision=True),
         Step(function=steps_effects.graphs_and_units,
              title="Read the Causal graphs and their datasets, built into one row per Unit",
-             reads=("objective", "inputs", "effects")),
+             reads=("objective", "inputs", "columns.fills", "effects")),
         Step(function=steps_effects.graph_checks,
              title="Compare each graph with the data: time order, Unit keys, coverage, and "
                    "whether the pairs it leaves unjoined are unrelated once others are held "
                    "fixed",
-             reads=("effects",)),
+             reads=("objective.confidence", "effects")),
         Step(function=steps_effects.graph_search,
              title="Search the data for a graph, proposed as the next Causal graph version "
                    "for a later run",
-             reads=("effects",)),
+             reads=("objective.confidence", "effects")),
         Step(function=steps_effects.adjustment_sets,
              title="Find what each Node's effect must be adjusted for (its adjustment set), "
                    "or why it can't be estimated",
@@ -186,13 +204,13 @@ EFFECTS = Workflow(
         Step(function=steps_effects.robustness,
              title="Measure how strong something unmeasured would have to be to explain each "
                    "estimate away (its E-value or robustness value)",
-             reads=()),
+             reads=("objective.confidence",)),
         Step(function=steps_effects.confirmation,
              title="Re-check each Node's estimate on the Confirmation part",
              reads=("objective",)),
     ),
     report=report_effects.effects_report,
-    report_reads=("objective", "inputs", "decisions"),
+    report_reads=("objective", "inputs", "graphs", "compare_with", "decisions"),
 )
 
 PERIODS = Workflow(
@@ -204,7 +222,7 @@ PERIODS = Workflow(
     steps=(
         Step(function=steps_periods.run_plan_proposal,
              title=RUN_PLAN_TITLE,
-             reads=("objective", "inputs", "columns"), decision=True),
+             reads=RUN_PLAN_READS, decision=True),
         Step(function=steps_periods.dated_clean_dataset,
              title="Read a dated Clean dataset",
              reads=("objective", "inputs", "columns")),
@@ -215,27 +233,64 @@ PERIODS = Workflow(
         Step(function=steps_periods.found_periods,
              title="Find Periods: one-off spans along the timeline, spans that recur from "
                    "year to year, and day-of-week patterns",
-             reads=("periods",)),
+             reads=("objective.confidence", "periods")),
         Step(function=steps_periods.held_out_tests,
              title="Test the Periods: the timeline's against shuffled weeks, recurring "
                    "Periods on a held-out year, day-of-week groups on later weeks",
-             reads=("periods",)),
+             reads=("objective.confidence", "periods")),
         Step(function=steps_periods.period_column_proposal,
              title="Propose a Period column, written as a Derived set for later runs",
              reads=("decisions",), decision=True),
     ),
     report=report_periods.periods_report,
-    report_reads=("objective", "inputs", "decisions"),
+    report_reads=("objective", "inputs", "graphs", "compare_with", "decisions"),
+)
+
+DESCRIBE = Workflow(
+    name="describe",
+    start_materials=("a Clean dataset, with no Target needed",),
+    end_goal="each column's shape and how the columns relate to each other, in a Report",
+    steps=(
+        Step(function=steps_describe.distributions,
+             title="Show each column's whole distribution, with the family of distributions "
+                   "that fits it best",
+             reads=("objective.confidence", "inputs")),
+        Step(function=steps_describe.missingness,
+             title="Profile where values are missing: how many in each column, and which "
+                   "columns go missing together",
+             reads=()),
+        Step(function=steps_describe.associations,
+             title="Measure how strongly each pair of columns is associated, ranked by effect "
+                   "size, the strongest with intervals",
+             reads=("objective.confidence", "columns.fills")),
+        Step(function=steps_describe.collinearity,
+             title="Find clusters of columns that overlap (collinearity), with each column's "
+                   "variance inflation factor (VIF)",
+             reads=("columns.fills",)),
+        Step(function=steps_describe.row_groups,
+             title="Find groups of rows alike, each described by how it differs from the rest",
+             reads=("columns.grouping_columns",)),
+        Step(function=steps_describe.weekly_charts,
+             title="Chart each column week by week (control charts), when the data has a date",
+             reads=("columns.period_columns",)),
+        Step(function=steps_describe.confirmation,
+             title="Measure the strongest pairs, found on the Training part, once on the "
+                   "Confirmation part",
+             reads=("objective.confidence",)),
+    ),
+    report=report_describe.describe_report,
+    report_reads=("objective", "inputs", "graphs", "compare_with"),
 )
 
 # Every Workflow, by name, in the order the overview draws them.
-WORKFLOWS = {workflow.name: workflow for workflow in (PREPARE, EXPLORE, EFFECTS, PERIODS)}
+WORKFLOWS = {workflow.name: workflow
+             for workflow in (PREPARE, EXPLORE, EFFECTS, PERIODS, DESCRIBE)}
 
 # The top of `docs/workflows.md`, above the Workflows.
 OVERVIEW_HEAD = """\
 # Workflows
 
-The four Workflows, drawn from `eda_helper/workflows.py`, where each is defined once: what it
+The five Workflows, drawn from `eda_helper/workflows.py`, where each is defined once: what it
 starts from, its end goal, and its steps in order. **To change this page, change
 `workflows.py` and run the line below**, from the repo's top folder, which writes the page
 again. A test holds the page to what `workflows.py` draws.
@@ -250,14 +305,30 @@ newline='\\n')"
   writes the Report, is in `report_<workflow>.py`. A step takes what it reads (columns, the
   Run file sections in its row, which `eda_helper/run_file.py` defines, and the results of
   the steps before it) and returns its results; it writes nothing, and the runner writes what
-  it returns.
+  it returns. A row that names one key of a section, such as `suite.add`, reads that key
+  alone, so a change to the rest of the section doesn't run the step again.
 - A step marked ◆, drawn as a diamond, is a **Decision**: it makes Proposals, and the run waits
   for a Decision on each before the next step runs.
 - explore, effects and periods start with the **Run plan**, a Decision, so none of their suite
-  runs before it is decided.
+  runs before it is decided. describe needs no Target and has no Run plan.
 - A Workflow always runs its full list of steps. The Objective frames the results, primary or
   exploratory, and never switches a step off.
 """
+
+
+def run_file_sections(reads: tuple[str, ...], run_file: dict[str, object]
+                  ) -> dict[str, object]:
+    """What a step or Report whose reads are `reads` sees of `run_file`: each section it
+    names whole, and of each section it names by key, such as `suite.add`, those keys alone,
+    in the order `reads` names them."""
+    read: dict[str, object] = {}
+    for name in reads:
+        section, _, key = name.partition(".")
+        if key == "":
+            read[section] = run_file[section]
+        else:
+            read.setdefault(section, {})[key] = run_file[section][key]
+    return read
 
 
 def overview_text() -> str:

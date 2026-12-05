@@ -13,7 +13,8 @@ and write a Clean dataset out as a CSV file. Load this file alone, in a new chat
 - **Raw data**: the data as it left the database, every value a string, in CSV files or zips
   of them, in the Study's `raw/` folder.
 - **Workflow**: an ordered list of steps to one end goal: `"prepare"`, `"explore"`,
-  `"effects"` or `"periods"`. A **run** is one run of a Workflow, in a folder of its own.
+  `"effects"`, `"periods"` or `"describe"`. A **run** is one run of a Workflow, in a folder
+  of its own.
 - **Run file**: `run.json` in a run's folder, which says what the run reads and does.
 - **Workflow notebook**: the Jupyter notebook in a run's folder that the run is run from.
 - **Dashboard**: a page, opened in a browser, that edits a Run file.
@@ -69,8 +70,8 @@ Every cell calls these and nothing else from the Toolbox.
   named `eda_helper`, move the notebook into that folder.
 - **R2** Write each folder as a path from the notebook's folder, with forward slashes:
   `"q3-review"`, or `"studies/q3-review"` for a Study in a subfolder (R6).
-- **R3** `workflow` is exactly `"prepare"`, `"explore"`, `"effects"` or `"periods"`. `name` is
-  the person's own: lowercase letters, digits and hyphens, ending in a letter, or in digits
+- **R3** `workflow` is exactly `"prepare"`, `"explore"`, `"effects"`, `"periods"` or
+  `"describe"`. `name` is the person's own: lowercase letters, digits and hyphens, ending in a letter, or in digits
   after letters (`"first-look"`, `"2025-review"`; `"review-2025"` is refused).
 - **R4** `study.new_run` always starts a new run: a second `new_run("explore", "first-look")`
   makes `run-explore-first-look-2/`. To come back, `study.open_run("first-look")` opens the

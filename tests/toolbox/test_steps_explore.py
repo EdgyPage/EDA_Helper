@@ -559,8 +559,8 @@ def test_a_stop_inside_a_step_resumes_at_the_target_it_stopped_on(explored: Expl
     folder = tmp_path / "study"
     shutil.copytree(explored.study_folder, folder)
     run = _opened_run(folder, "first-look-explore")
-    # The suite's notes change, so every step that reads the suite runs again.
-    edit_run_file(run._folder, lambda content: content["suite"].update(notes="again"))
+    # The Objective's notes change, so every step that reads the Objective runs again.
+    edit_run_file(run._folder, lambda content: content["objective"].update(notes="again"))
     real_distributions_of = steps_explore._distributions_of
 
     def stops_at_late(inputs: StepInputs, target: str) -> StepResult:

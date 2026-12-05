@@ -46,7 +46,8 @@ WORDS = {
     "Study": "the folder for one business problem, `{study}`, one folder up from this run's "
              "folder. It holds your data and a folder for each run.",
     "Workflow": "an ordered list of steps that takes its start materials to one end goal. "
-                "There are four: prepare, explore, effects and periods. This run's is "
+                "There are five: prepare, explore, effects, periods and **describe**. This "
+                "run's is "
                 "{workflow}.",
     "Workflow notebook": "this notebook, which the Study's `new_run` wrote into this run's "
                          "folder. You run the run from it.",
@@ -166,6 +167,15 @@ RUN_FILE_LINES = {
         '`["order_date"]`.',
         '- `periods.grain`: `"week"` to measure week by week, or `"day"` for day by day.',
     ],
+    "describe": [
+        QUESTION.format(question="What does the orders data hold?"),
+        '- `inputs.clean_datasets`: the Clean dataset to describe, such as '
+        '`["clean-orders-1"]`. A describe run needs no Target: leave `objective.targets` as '
+        "`[]`.",
+        GROUPING,
+        '- `columns.period_columns`: a date column to chart each column week by week along, '
+        'such as `["order_date"]`; `[]` for none.',
+    ],
 }
 
 # What each Workflow writes beyond what every run writes, and what comes after its Report.
@@ -177,6 +187,7 @@ WRITES_TOO = {
     "periods": ["- In the Study, once you accept the Period column: a Derived set beside the "
                 "Clean dataset, holding it. `run.go()` prints its name after `Wrote the "
                 "Derived set`."],
+    "describe": [],
 }
 AFTER_THE_REPORT = {
     "prepare": "To analyse the Clean dataset, start an explore run from the notebook you "
@@ -191,6 +202,9 @@ AFTER_THE_REPORT = {
     "periods": "If you accepted the Period column, a later run reads it: name the Derived set "
                "in that run's Run file, `inputs.derived_sets`, and its Period column is then "
                "one of the columns it reads.",
+    "describe": "To look further at a pair of columns the Report finds associated, start an "
+                "explore run with one of them as its Target, from the notebook you made the "
+                "Study in, with the Study's `new_run`.",
 }
 
 

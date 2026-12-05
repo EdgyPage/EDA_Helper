@@ -13,11 +13,11 @@ from pathlib import Path
 
 import pytest
 
-from eda_helper import run_file
+from eda_helper import run_file, suite_models
 from eda_helper.records import Proposal
 from eda_helper.refusals import Refused
 
-WORKFLOWS = ["prepare", "explore", "effects", "periods"]
+WORKFLOWS = ["prepare", "explore", "effects", "periods", "describe"]
 
 
 def a_run_file() -> dict[str, object]:
@@ -28,7 +28,9 @@ def a_run_file() -> dict[str, object]:
         "targets": [{"target": "revenue", "predictors": ["site", "staff", "orders"],
                      "notes": ""}],
         "hypotheses": [{"target": "revenue", "predictors": ["staff"],
-                        "claim": "Sites with more staff have higher revenue.", "notes": ""}],
+                        "claim": "Sites with more staff have higher revenue.",
+                        "direction": "two-sided", "notes": ""}],
+        "confidence": 0.95,
         "notes": "Asked by the operations team.",
     }
     written["inputs"]["clean_datasets"] = ["clean-orders-3"]
@@ -54,18 +56,19 @@ def a_run_file() -> dict[str, object]:
 # Q57-Q59, v1-14 Q93 and Q96, v1-23 Q45 and Q46, v1-16 Q106, v1-17 Q85 and Q87, v1-20 Q63,
 # v1-21 Q70, Q71 and Q108, v1-31 Q126 and Q127, gap G2.
 SECTIONS = ["workflow", "objective", "inputs", "columns", "split", "suite", "combinations",
-            "effects", "periods", "cleaning_scripts", "proposals", "decisions"]
+            "effects", "periods", "cleaning_scripts", "quality_rules", "graphs",
+            "compare_with", "proposals", "decisions"]
 # Each section's keys, where it is an object; `notes` wherever a comment would go.
 SECTION_KEYS = {
-    "objective": ["question", "targets", "hypotheses", "notes"],
+    "objective": ["question", "targets", "hypotheses", "confidence", "notes"],
     "inputs": ["clean_datasets", "raw_data_sources", "batch_folders", "derived_sets",
                "causal_graphs", "notes"],
-    "columns": ["grouping_columns", "period_columns", "kinds", "notes"],
+    "columns": ["grouping_columns", "period_columns", "kinds", "fills", "notes"],
     "split": ["method", "shares", "date_column", "cycle", "min_cycles_forward", "block",
               "buffer_days", "held_out_run", "unit_key", "hold_out_units", "strata",
               "cluster_strata", "min_stratum_blocks", "floors", "seed", "rebalance",
               "partition_column", "partition_map", "notes"],
-    "suite": ["add", "notes"],
+    "suite": ["add", "only", "settings", "leaderboard", "notes"],
     "effects": ["outcome_time_column", "follow_up_days", "keyless_lag_days",
                 "search_time_limit_minutes", "notes"],
     "periods": ["grain", "notes"],
@@ -76,7 +79,7 @@ INPUTS = [("objective", "targets"), ("objective", "hypotheses"),
           ("inputs", "batch_folders"), ("inputs", "derived_sets"), ("inputs", "causal_graphs"),
           ("columns", "grouping_columns"), ("columns", "period_columns"),
           ("columns", "kinds"), ("suite", "add")]
-LIST_SECTIONS = ["combinations", "cleaning_scripts", "proposals"]
+LIST_SECTIONS = ["combinations", "cleaning_scripts", "quality_rules", "graphs", "proposals"]
 
 
 @pytest.mark.parametrize("workflow", WORKFLOWS)
@@ -192,6 +195,11 @@ def broken_run_file() -> dict[str, object]:
     broken["effects"]["keyless_lag_days"] = -1
     broken["periods"]["grain"] = "month"
     broken["cleaning_scripts"] = ["fix_orders.py"]
+    broken["quality_rules"] = [{"rule": "end_date >= start_date", "if_failing": "drop",
+                                "notes": ""}]
+    broken["graphs"] = [{"kind": "box", "y": "revenue", "x": "site", "group": None,
+                         "parts": ["confirmation"], "table": None}]
+    broken["compare_with"] = 7
     broken["proposals"][0]["change"] = "date"
     broken["decisions"]["type:order_date"]["answer"] = "maybe"
     return broken
@@ -205,8 +213,8 @@ def test_the_check_names_every_invalid_section() -> None:
 
 def test_each_reason_is_a_plain_sentence_that_says_what_to_write() -> None:
     problems = run_file.problems_in_run_file(broken_run_file())
-    assert problems[0] == ('workflow: "explor" isn\'t one of "prepare", "explore", "effects" '
-                           'or "periods".')
+    assert problems[0] == ('workflow: "explor" isn\'t one of "prepare", "explore", "effects", '
+                           '"periods" or "describe".')
     assert ('objective.targets item 1.predictors: "revenue" is offered as a Predictor of '
             "itself; take it out of its own list.") in problems
     assert ('inputs.clean_datasets: "clean-orders-latest" doesn\'t name an exact version; '
@@ -235,7 +243,7 @@ def test_a_run_file_holds_column_names_and_roles_never_rows_of_data() -> None:
     problems = run_file.problems_in_run_file(written)
     assert problems == [
         'columns: "rows" isn\'t part of it; it holds only "grouping_columns", '
-        '"period_columns", "kinds" and "notes".']
+        '"period_columns", "kinds", "fills" and "notes".']
     del written["columns"]["rows"]
     assert run_file.problems_in_run_file(written) == [
         'columns.kinds item 1: "examples" isn\'t part of it; it holds only "column" and '
@@ -660,6 +668,388 @@ def test_a_list_of_names_is_said_with_and_a_choice_with_or() -> None:
     assert run_file.problems_in_run_file(written) == [
         'suite: missing "add".',
         'periods.grain: "month" isn\'t one of "week" or "day".']
-    written["suite"] = {"add": [], "notes": "", "skip": ["ols"], "only": []}
+    written["suite"] = {"add": [], "notes": "", "skip": ["ols"], "drop": []}
     assert run_file.problems_in_run_file(written)[0] == (
-        'suite: "skip" and "only" aren\'t part of it; it holds only "add" and "notes".')
+        'suite: "skip" and "drop" aren\'t part of it; it holds only "add", "only", '
+        '"settings", "leaderboard" and "notes".')
+
+
+# --- The keys a Run file gained later, each read at its default --------------------------
+
+# Each key a Run file gained after the first release, by where it sits, with its default.
+LATER_SECTIONS = {"quality_rules": [], "graphs": [], "compare_with": None}
+LATER_SECTION_KEYS = {("objective", "confidence"): 0.95, ("columns", "fills"): {},
+                      ("suite", "only"): None, ("suite", "settings"): {},
+                      ("suite", "leaderboard"): 10}
+
+
+def an_earlier_run_file() -> dict[str, object]:
+    """`a_run_file` as a Run file written before the later keys: none of them in it."""
+    earlier = a_run_file()
+    for section in LATER_SECTIONS:
+        del earlier[section]
+    for section, key in LATER_SECTION_KEYS:
+        del earlier[section][key]
+    del earlier["objective"]["hypotheses"][0]["direction"]
+    return earlier
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS)
+def test_a_new_run_file_starts_each_later_key_at_its_default(workflow: str) -> None:
+    starting = run_file.starting_run_file(workflow)
+    for section, default in LATER_SECTIONS.items():
+        assert starting[section] == default, section
+    for (section, key), default in LATER_SECTION_KEYS.items():
+        assert starting[section][key] == default, (section, key)
+    assert run_file.warnings_in_run_file(starting) == []
+
+
+def test_a_run_file_written_before_the_later_keys_reads_with_each_at_its_default(
+        tmp_path: Path) -> None:
+    earlier = an_earlier_run_file()
+    assert run_file.problems_in_run_file(earlier) == []
+    path = tmp_path / "run.json"
+    path.write_text(json.dumps(earlier, indent=2), encoding="utf-8")
+    assert run_file.read_run_file(path) == a_run_file()
+    assert run_file.hash_of(earlier) == run_file.hash_of(a_run_file())
+    assert run_file.warnings_in_run_file(earlier) == []
+
+
+def test_a_describe_run_file_needs_no_target() -> None:
+    starting = run_file.starting_run_file("describe")
+    starting["inputs"]["clean_datasets"] = ["clean-orders-3"]
+    assert starting["objective"]["targets"] == []
+    assert run_file.problems_in_run_file(starting) == []
+
+
+def test_the_models_a_run_file_names_are_the_models_table_s() -> None:
+    assert run_file.MODELS == tuple(row.name for row in suite_models.MODELS)
+
+
+@pytest.mark.parametrize("direction", ["two-sided", "greater", "less"])
+def test_a_hypothesis_may_declare_its_direction(direction: str) -> None:
+    written = a_run_file()
+    written["objective"]["hypotheses"][0]["direction"] = direction
+    assert run_file.problems_in_run_file(written) == []
+
+
+def test_a_direction_that_isn_t_one_of_the_three_is_refused() -> None:
+    written = a_run_file()
+    written["objective"]["hypotheses"][0]["direction"] = "up"
+    assert run_file.problems_in_run_file(written) == [
+        'objective.hypotheses item 1.direction: "up" isn\'t one of "two-sided", "greater" '
+        'or "less".']
+
+
+def test_a_hypothesis_s_direction_is_written_after_its_claim(tmp_path: Path) -> None:
+    written = an_earlier_run_file()
+    written["objective"]["hypotheses"][0] = {
+        "notes": "", "direction": "greater", "claim": "Up.", "predictors": ["staff"],
+        "target": "revenue"}
+    path = tmp_path / "run.json"
+    run_file.write_run_file(written, path)
+    hypotheses = run_file.read_run_file(path)["objective"]["hypotheses"]
+    assert [list(hypothesis) for hypothesis in hypotheses] == [
+        ["target", "predictors", "claim", "direction", "notes"]]
+
+
+@pytest.mark.parametrize("level", [0.8, 0.9, 0.95, 0.99, 0.999])
+def test_a_confidence_level_from_0_8_to_0_999_runs_with_no_warning(level: float) -> None:
+    written = a_run_file()
+    written["objective"]["confidence"] = level
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == []
+
+
+@pytest.mark.parametrize("level", [0.5, 0.9999])
+def test_a_confidence_level_outside_0_8_to_0_999_warns_and_runs(level: float) -> None:
+    written = a_run_file()
+    written["objective"]["confidence"] = level
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == [
+        f"objective.confidence: {level} is outside 0.8 to 0.999, the levels the intervals "
+        "here are made for (0.9, 0.95 and 0.99 are the usual ones). The run uses it as "
+        "written, so check it is the level you meant."]
+
+
+@pytest.mark.parametrize("level", [0, 1, 1.5, -0.95, "95%", None, True, [0.95]])
+def test_a_confidence_level_that_isn_t_a_number_between_0_and_1_is_refused(
+        level: object) -> None:
+    written = a_run_file()
+    written["objective"]["confidence"] = level
+    assert run_file.problems_in_run_file(written) == [
+        "objective.confidence: needs the confidence level as a number between 0 and 1, such "
+        f"as 0.95, not {json.dumps(level)}."]
+
+
+@pytest.mark.parametrize("only", [None, "best", ["ols"], ["gradient_boosting", "knn"]])
+def test_suite_only_is_null_best_or_a_list_of_models(only: object) -> None:
+    written = a_run_file()
+    written["suite"]["only"] = only
+    assert run_file.problems_in_run_file(written) == []
+
+
+def test_suite_only_that_is_neither_is_refused_naming_what_it_takes() -> None:
+    written = a_run_file()
+    written["suite"]["only"] = "all"
+    assert run_file.problems_in_run_file(written) == [
+        'suite.only: needs null to fit every model the run fits by default, "best" for the '
+        "best of each family of models in the latest finished run of this Workflow, or a "
+        'list of model names, such as ["ols", "gradient_boosting"], not "all".']
+
+
+def test_an_unknown_model_stops_the_check_naming_the_models() -> None:
+    written = a_run_file()
+    written["suite"]["only"] = ["ols", "lasso"]
+    [problem] = run_file.problems_in_run_file(written)
+    models = ", ".join(f'"{name}"' for name in run_file.MODELS[:-1])
+    assert problem == (f'suite.only: "lasso" isn\'t a model. The models are {models} and '
+                       f'"{run_file.MODELS[-1]}".')
+
+
+@pytest.mark.parametrize(("only", "start"), [
+    ([], "suite.only: names no model; name at least one, or set it to null"),
+    (["ols", "ols"], 'suite.only: "ols" is listed more than once.'),
+    ([7], "suite.only: 7 isn't a name"),
+])
+def test_a_list_of_models_names_each_model_once(only: list[object], start: str) -> None:
+    written = a_run_file()
+    written["suite"]["only"] = only
+    [problem] = run_file.problems_in_run_file(written)
+    assert problem.startswith(start)
+
+
+def test_a_model_both_suite_only_and_suite_add_name_is_a_warning() -> None:
+    written = a_run_file()
+    written["suite"]["add"] = ["knn", "naive_bayes"]
+    written["suite"]["only"] = ["ols", "knn"]
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == [
+        'suite.only and suite.add both name "knn", and it is fitted once; name it in one of '
+        "them."]
+
+
+@pytest.mark.parametrize("settings", [{}, {"gradient_boosting": {"iterations": 300}},
+                                      {"knn": {"neighbours": 50, "rows": 20000},
+                                       "approximate_kernel_svm": {"gamma": "scale"}}])
+def test_suite_settings_is_an_object_of_models_each_an_object_of_settings(
+        settings: dict[str, object]) -> None:
+    written = a_run_file()
+    written["suite"]["settings"] = settings
+    assert run_file.problems_in_run_file(written) == []
+
+
+@pytest.mark.parametrize(("settings", "problem"), [
+    ([], 'suite.settings: needs an object of models, each an object of its settings, such as '
+         '{"gradient_boosting": {"iterations": 300}}, not [].'),
+    ({"gradient_boosting": 300},
+     "suite.settings.gradient_boosting: needs an object of that model's settings, such as "
+     '{"iterations": 300}, not 300.'),
+    ({"gradient_boosting": {"iterations": [300]}},
+     "suite.settings.gradient_boosting.iterations: needs a number, text in quotes, or true "
+     "or false, not [300]."),
+])
+def test_suite_settings_of_the_wrong_shape_are_refused(settings: object, problem: str) -> None:
+    written = a_run_file()
+    written["suite"]["settings"] = settings
+    assert run_file.problems_in_run_file(written) == [problem]
+
+
+@pytest.mark.parametrize("rows", [5, 10, 50])
+def test_a_leaderboard_of_5_to_50_runs_with_no_warning(rows: int) -> None:
+    written = a_run_file()
+    written["suite"]["leaderboard"] = rows
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == []
+
+
+@pytest.mark.parametrize("rows", [1, 4, 51])
+def test_a_leaderboard_outside_5_to_50_warns_and_runs(rows: int) -> None:
+    written = a_run_file()
+    written["suite"]["leaderboard"] = rows
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == [
+        f"suite.leaderboard: {rows} is outside 5 to 50, where a leaderboard reads well: "
+        "fewer rows can hide a family of models behind the winner, and more make a long "
+        "table. The run uses it as written."]
+
+
+@pytest.mark.parametrize("rows", [0, 2.5, "10", None])
+def test_a_leaderboard_that_isn_t_a_whole_number_is_refused(rows: object) -> None:
+    written = a_run_file()
+    written["suite"]["leaderboard"] = rows
+    assert run_file.problems_in_run_file(written) == [
+        f"suite.leaderboard: needs a whole number, 1 or more, not {json.dumps(rows)}."]
+
+
+@pytest.mark.parametrize("workflow", ["explore", "effects", "periods", "describe"])
+def test_an_analysis_run_file_names_a_fill_for_each_column_it_fills(workflow: str) -> None:
+    written = a_run_file()
+    written["workflow"] = workflow
+    written["columns"]["fills"] = {"price": "median", "units": "mean", "items": "mode",
+                                   "region": "missing_level"}
+    assert run_file.problems_in_run_file(written) == []
+
+
+@pytest.mark.parametrize(("fills", "problem"), [
+    ({"price": "average_of_rows"},
+     'columns.fills."price": "average_of_rows" isn\'t one of "mean", "median", "mode" or '
+     '"missing_level".'),
+    ({" ": "median"},
+     'columns.fills: " " isn\'t a column name; each key is the name of a column to fill.'),
+    (["price"], 'columns.fills: needs an object of columns, each with its fill, such as '
+                '{"price": "median"}, not ["price"].'),
+])
+def test_a_fill_that_isn_t_one_of_the_four_is_refused(fills: object, problem: str) -> None:
+    written = a_run_file()
+    written["columns"]["fills"] = fills
+    assert run_file.problems_in_run_file(written) == [problem]
+
+
+def a_graph_request(**changes: object) -> dict[str, object]:
+    """A Graph request for a box plot of revenue by site, with `changes`."""
+    return {"kind": "box", "y": "revenue", "x": "site", "group": None,
+            "parts": ["training", "validation"], "table": None, **changes}
+
+
+@pytest.mark.parametrize("request_", [
+    a_graph_request(), a_graph_request(parts=["training"]),
+    a_graph_request(parts=["validation"], group="channel"),
+    a_graph_request(kind="line", y="mae", x="model", table="table:model-scores"),
+    a_graph_request(kind="histogram", x=None)])
+def test_a_graph_request_names_its_kind_columns_parts_and_table(
+        request_: dict[str, object]) -> None:
+    written = a_run_file()
+    written["graphs"] = [request_]
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == []
+
+
+@pytest.mark.parametrize(("request_", "problem"), [
+    (a_graph_request(parts=["training", "confirmation"]),
+     'graphs item 1.parts: the Confirmation part is opened only to confirm, so no graph '
+     'draws it; draw "training", "validation" or both.'),
+    (a_graph_request(parts=[]),
+     'graphs item 1.parts: names no part; draw "training", "validation" or both.'),
+    (a_graph_request(parts=["test"]),
+     'graphs item 1.parts: "test" isn\'t one of "training" or "validation".'),
+    (a_graph_request(kind=""),
+     'graphs item 1.kind: needs the name of a kind of graph from the Graph menu, such as '
+     '"box", not "".'),
+    (a_graph_request(table="model-scores"),
+     "graphs item 1.table: needs the id of a table in the run's Data packet, such as "
+     '"table:model-scores", or null to draw from the Clean dataset\'s columns, not '
+     '"model-scores".'),
+    (a_graph_request(y=7), "graphs item 1.y: needs a column name in quotes, or null, not 7."),
+    ({"kind": "box", "y": "revenue"},
+     'graphs item 1: missing "x", "group", "parts" and "table".'),
+])
+def test_a_graph_request_of_the_wrong_shape_is_refused(request_: dict[str, object],
+                                                       problem: str) -> None:
+    written = a_run_file()
+    written["graphs"] = [request_]
+    assert run_file.problems_in_run_file(written) == [problem]
+
+
+def test_the_same_graph_asked_for_twice_is_a_warning() -> None:
+    written = a_run_file()
+    written["graphs"] = [a_graph_request(), a_graph_request(kind="violin"),
+                         a_graph_request(parts=["validation", "training"])]
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == [
+        "graphs: items 1 and 3 ask for the same graph, and the run draws it once; remove "
+        "one."]
+
+
+def test_more_than_50_graph_requests_is_a_warning() -> None:
+    written = a_run_file()
+    written["graphs"] = [a_graph_request(y=f"measure_{number}") for number in range(52)]
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == [
+        "graphs: 52 Graph requests, past the 50 a Report draws; the run draws the first 50 "
+        "and lists the rest by name."]
+
+
+@pytest.mark.parametrize("compare_with", [None, "run-explore-orders-1"])
+def test_compare_with_names_an_earlier_run_or_none(compare_with: str | None) -> None:
+    written = a_run_file()
+    written["compare_with"] = compare_with
+    assert run_file.problems_in_run_file(written) == []
+
+
+@pytest.mark.parametrize("compare_with", ["", 7, ["run-explore-orders-1"]])
+def test_compare_with_that_isn_t_a_run_s_name_is_refused(compare_with: object) -> None:
+    written = a_run_file()
+    written["compare_with"] = compare_with
+    assert run_file.problems_in_run_file(written) == [
+        "compare_with: needs the folder name of an earlier run in this Study, such as "
+        f'"run-explore-orders-1", or null to compare with none, not '
+        f"{json.dumps(compare_with)}."]
+
+
+def a_prepare_run_file() -> dict[str, object]:
+    """A prepare Run file naming one Raw data source."""
+    written = run_file.starting_run_file("prepare")
+    written["inputs"]["raw_data_sources"] = ["orders.zip"]
+    return written
+
+
+def test_a_prepare_run_file_states_its_data_quality_rules() -> None:
+    written = a_prepare_run_file()
+    written["quality_rules"] = [
+        {"rule": "end_date >= start_date", "if_failing": "leave_out", "notes": ""},
+        {"rule": "0 <= discount <= 1", "if_failing": "refuse", "notes": "Set by finance."}]
+    assert run_file.problems_in_run_file(written) == []
+
+
+@pytest.mark.parametrize(("rule", "problem"), [
+    ({"rule": " ", "if_failing": "leave_out", "notes": ""},
+     'quality_rules item 1.rule: needs the rule in quotes, comparing columns or numbers, such '
+     'as "end_date >= start_date" or "0 <= discount <= 1".'),
+    ({"rule": "a < b", "if_failing": "drop", "notes": ""},
+     'quality_rules item 1.if_failing: "drop" isn\'t one of "leave_out" or "refuse".'),
+    ({"rule": "a < b"}, 'quality_rules item 1: missing "if_failing" and "notes".'),
+])
+def test_a_data_quality_rule_of_the_wrong_shape_is_refused(rule: dict[str, object],
+                                                           problem: str) -> None:
+    written = a_prepare_run_file()
+    written["quality_rules"] = [rule]
+    assert run_file.problems_in_run_file(written) == [problem]
+
+
+@pytest.mark.parametrize(("workflow", "section", "key", "value", "problem"), [
+    ("prepare", "columns", "fills", {"price": "median"},
+     'columns.fills: only "explore", "effects", "periods" and "describe" runs read it, so '
+     "leave it {} in this prepare run's Run file."),
+    ("prepare", None, "graphs", [a_graph_request()],
+     'graphs: only "explore", "effects", "periods" and "describe" runs read it, so leave it '
+     "[] in this prepare run's Run file."),
+    ("explore", None, "quality_rules",
+     [{"rule": "a < b", "if_failing": "leave_out", "notes": ""}],
+     "quality_rules: only \"prepare\" runs read it, so leave it [] in this explore run's Run "
+     "file."),
+])
+def test_a_key_only_other_workflows_read_is_refused(workflow: str, section: str | None,
+                                                    key: str, value: object,
+                                                    problem: str) -> None:
+    written = run_file.starting_run_file(workflow)
+    if section is None:
+        written[key] = value
+    else:
+        written[section][key] = value
+    assert run_file.problems_in_run_file(written) == [problem]
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS)
+def test_a_run_of_any_workflow_may_name_an_earlier_run_to_compare_with(workflow: str) -> None:
+    # Whether it is a finished run of the same Workflow is read when the run writes its Report.
+    written = run_file.starting_run_file(workflow)
+    written["compare_with"] = f"run-{workflow}-orders-1"
+    assert run_file.problems_in_run_file(written) == []
+
+
+def test_warnings_are_said_for_a_valid_run_file_only() -> None:
+    written = a_run_file()
+    written["objective"]["confidence"] = 0.5
+    written["suite"]["leaderboard"] = "ten"
+    assert run_file.warnings_in_run_file(written) == []

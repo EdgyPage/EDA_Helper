@@ -10,19 +10,26 @@ newline, so the Dashboard computes the same hash from the same content.
 
 **The sections**, in their order. Every input is a list, even of one.
 
-- `workflow`: "prepare", "explore", "effects" or "periods".
+- `workflow`: "prepare", "explore", "effects", "periods" or "describe".
 - `objective`: the `question` in one sentence; the `targets`, each with the `predictors` offered
   for it and, if you name them, its `units`, such as "dollars", which explore's and effects'
   Reports write beside the Target's numbers (left out, explore writes "in revenue's units" and
   effects the bare number); the declared `hypotheses`, each a `claim` about one Target and the
-  Predictors it names, written before the run sees its results; and `notes`.
+  Predictors it names, written before the run sees its results, with its `direction`:
+  "two-sided" (either way, the default), "greater" or "less", the way it says the Predictor
+  moves the Target; the `confidence` level every interval and test of the run is judged at,
+  0.95 (from 0.8 to 0.999 it runs as written with no warning; outside them, with a
+  warning); and `notes`. A describe run needs no Target.
 - `inputs`: what the run reads, each Study item by its exact version, such as
   "clean-orders-3", never "latest": `clean_datasets`, `raw_data_sources` (file names in
   `raw/`), `batch_folders` (the Batch folders, subfolders of `raw/`, each read as one
   batch), `derived_sets` and `causal_graphs`.
 - `columns`: the `grouping_columns`; the `period_columns`; and `kinds`, the kind each
   column was tagged with in the Dashboard (category, number or date), a hint only, since
-  prepare's Proposals make the final call. Column names and roles only: never a row of data.
+  prepare's Proposals make the final call; and `fills`, how each column's missing values are
+  filled for a model, such as {"price": "median"}: "mean", "median", "mode" or
+  "missing_level", worked out on the Training part only, never in a prepare run. Column names
+  and roles only: never a row of data.
 - `split`, how the Split's three parts are made (Training, Validation, Confirmation):
   - `method`: "auto" picks one of the next three from the data: "forward_cycles" (whole
     years in time order, with 3 years or more), "blocked_season" (whole weeks held out
@@ -51,7 +58,13 @@ newline, so the Dashboard computes the same hash from the same content.
     null for one draw;
   - `partition_column` and `partition_map`, for method "column" only: the column, and which
     of its values go to "training", "validation" and "confirmation".
-- `suite`: `add` names methods to run beyond the defaults; it only adds, never skips.
+- `suite`: `add` names methods to run beyond the defaults; it only adds, never skips. `only`
+  narrows the models explore fits: null for every model it fits by default, "best" for the
+  best of each family in the latest finished run of the same Workflow, or a list of model
+  names. `settings` holds each model's settings by model, such as
+  {"gradient_boosting": {"iterations": 300}}. `leaderboard` is how many models a Report's
+  leaderboard shows, 10 (from 5 to 50 with no warning). A change to `only`, `settings` or
+  `leaderboard` reruns explore from its models step.
 - `combinations`: new Predictors, each a `name`, an `operation` ("ratio" or "difference" of
   two columns, in order; "product" or "sum" of two or more) and its `columns`.
 - `effects`: the `outcome_time_column`, the time each Unit's outcome is recorded at;
@@ -62,6 +75,16 @@ newline, so the Dashboard computes the same hash from the same content.
 - `cleaning_scripts`: the Cleaning scripts the run uses, by their file names in the Study's
   `cleaning/` folder: the Raw data source and the script's number, such as "orders-1.py".
   One per Raw data source.
+- `quality_rules`, prepare's only: each data quality rule, a `rule` comparing columns or
+  numbers, such as "end_date >= start_date" or "0 <= discount <= 1", and `if_failing`:
+  "leave_out" to leave a failing row out with a count, or "refuse" to stop the run.
+- `graphs`: the Graph requests, each a graph the Report draws from what the run read: its
+  `kind` from the Graph menu, its columns `y`, `x` and `group` (null where it takes none) or
+  a run `table` such as "table:model-scores", and the `parts` it draws, "training",
+  "validation" or both, never the Confirmation part. More than 50 warns. No step reads it,
+  so a request reruns no step.
+- `compare_with`: the folder name of an earlier run to compare this run's Report with, or
+  null. No step reads it either.
 - `proposals`: written by the Toolbox, never by hand: each Proposal's `id`, `step`,
   `columns`, `change`, `evidence`, `artifact_ids` and its `refuse` and `warn` checks.
 - `decisions`: the person's, keyed by Proposal id. Each holds the `answer` ("accept",
@@ -69,6 +92,11 @@ newline, so the Dashboard computes the same hash from the same content.
   `made_in_bulk` (true when `accept_all` wrote it) and `stale` (true when its Proposal has
   since changed, so it is asked again). `run.decide` writes one: an answer that is neither
   "accept" nor "reject" is written as "change" with that value.
+
+**Keys added later.** A Run file written before a key was added (`LATER_KEYS`) reads as one
+that holds it at its default, and is written with it. **Warnings.** `warnings_in_run_file`
+says what a valid Run file runs with but should be checked: a value outside the range it runs
+best in, a model named twice, a graph asked for twice, too many Graph requests.
 
 **The edit.** `run.edit.json` holds `base_hash`, the hash of the Run file the Dashboard
 opened, and `run_file`, the whole proposed Run file. `read_edit` refuses one whose base no
@@ -80,6 +108,7 @@ kept elsewhere).
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import datetime
 import hashlib
@@ -122,6 +151,8 @@ TARGET_KEYS = tuple(KEYS["target"])
 # The keys of a Target that may be left out: its units, where the person names none.
 OPTIONAL_TARGET_KEYS = tuple(KEYS["optional_target"])
 HYPOTHESIS_KEYS = tuple(KEYS["hypothesis"])
+GRAPH_REQUEST_KEYS = tuple(KEYS["graph_request"])
+QUALITY_RULE_KEYS = tuple(KEYS["quality_rule"])
 KIND_KEYS = tuple(KEYS["kind"])
 COMBINATION_KEYS = tuple(KEYS["combination"])
 FLOORS_KEYS = tuple(KEYS["floors"])
@@ -147,6 +178,22 @@ OPERATIONS = tuple(ALLOWED_VALUES["operations"])
 TWO_COLUMN_OPERATIONS = tuple(ALLOWED_VALUES["two_column_operations"])
 GRAINS = tuple(ALLOWED_VALUES["grains"])
 ANSWERS = tuple(ALLOWED_VALUES["answers"])
+# Which way a declared hypothesis says its Predictor moves its Target, "two-sided" for either.
+DIRECTIONS = tuple(ALLOWED_VALUES["directions"])
+# How a column's missing values are filled for a model: the mean, the median or the mode of a
+# number, or missing as its own level of a category.
+FILLS = tuple(ALLOWED_VALUES["fills"])
+# The parts of the Split a Graph request may draw, and those it never draws: the Confirmation
+# part is opened only to confirm.
+GRAPH_PARTS = tuple(ALLOWED_VALUES["graph_parts"])
+PARTS_NO_GRAPH_DRAWS = tuple(part for part in PARTS if part not in GRAPH_PARTS)
+# What a run does with a data quality rule's failing rows: leave them out, or refuse.
+IF_FAILING = tuple(ALLOWED_VALUES["if_failing"])
+# Every model `suite.only` may name: the models table's (`suite_models.MODELS`, which a
+# test holds alike).
+MODELS = tuple(ALLOWED_VALUES["models"])
+# What a Graph request's table begins with: it names a table of the run's Data packet.
+TABLE_PREFIX = "table:"
 
 # The largest whole number JavaScript holds exactly; a larger one would change in the Dashboard.
 LARGEST_WHOLE_NUMBER = RUN_FILE_RULES["largest_whole_number"]
@@ -156,6 +203,18 @@ SHARES_TOLERANCE = RUN_FILE_RULES["shares_tolerance"]
 LEAST = RUN_FILE_RULES["least"]
 # The example each list's sentence gives, by the list's label.
 EXAMPLES = RUN_FILE_RULES["examples"]
+# The range each option runs best in, by its label, as [lowest, highest]: outside it, a
+# warning, and the run uses the value as written.
+RANGES = RUN_FILE_RULES["ranges"]
+# The most Graph requests a Report draws; past it, a warning, and the rest are listed.
+MOST_GRAPHS = RUN_FILE_RULES["most_graphs"]
+# The keys a Run file gained after its first release, each with its default: a Run file
+# written before them is read with each at its default. By where each sits: whole sections,
+# keys of a section, and a declared hypothesis's keys.
+LATER_KEYS = RUN_FILE_RULES["later_keys"]
+# The Workflows that read each key only some read, by its label: in a Run file of another
+# Workflow, it stays at its default.
+READ_IN = RUN_FILE_RULES["read_in"]
 
 # An exact version of a Study item, by its kind in `inputs`: its pattern, and an example.
 VERSION_NAMES = {key: (re.compile(pattern), example)
@@ -169,11 +228,12 @@ HISTORY_FOLDER = "history"
 
 def starting_run_file(workflow: str) -> dict[str, object]:
     """A new run's Run file for `workflow`, every section in order at its default: nothing
-    named yet, the Split `auto`, the graph search's time limit 10 minutes, weekly Periods."""
+    named yet, the Split `auto`, the graph search's time limit 10 minutes, weekly Periods,
+    and each key a Run file gained later at its default (`LATER_KEYS`), such as the
+    confidence level 0.95."""
     if workflow not in WORKFLOWS:
-        refuse(f'"{workflow}" isn\'t a Workflow; use "prepare", "explore", "effects" or '
-               '"periods".')
-    return {
+        refuse(f'"{workflow}" isn\'t a Workflow; use {_quoted_list(WORKFLOWS, "or")}.')
+    return _in_fixed_order({
         "workflow": workflow,
         "objective": {"question": "", "targets": [], "hypotheses": [], "notes": ""},
         "inputs": {"clean_datasets": [], "raw_data_sources": [], "batch_folders": [],
@@ -196,7 +256,36 @@ def starting_run_file(workflow: str) -> dict[str, object]:
         "cleaning_scripts": [],
         "proposals": [],
         "decisions": {},
-    }
+    })
+
+
+def _with_later_keys(run_file: dict[str, object]) -> dict[str, object]:
+    """A copy of `run_file` holding each key a Run file gained later (`LATER_KEYS`), at its
+    default where it has none, so a Run file written before them reads as one that names
+    each at its default. A section or a hypothesis that isn't an object is left as it is, for
+    the check to say why."""
+    filled = copy.deepcopy(run_file)
+    for section, default in LATER_KEYS["sections"].items():
+        filled.setdefault(section, copy.deepcopy(default))
+    for section, defaults in LATER_KEYS["section_keys"].items():
+        if isinstance(filled.get(section), dict):
+            for key, default in defaults.items():
+                filled[section].setdefault(key, copy.deepcopy(default))
+    objective = filled.get("objective")
+    if isinstance(objective, dict) and isinstance(objective.get("hypotheses"), list):
+        for hypothesis in objective["hypotheses"]:
+            if isinstance(hypothesis, dict):
+                for key, default in LATER_KEYS["hypothesis"].items():
+                    hypothesis.setdefault(key, default)
+    return filled
+
+
+def _later_default(label: str) -> object:
+    """The default of the later key `label` names, such as "graphs" or "columns.fills"."""
+    section, _, key = label.partition(".")
+    if key == "":
+        return LATER_KEYS["sections"][section]
+    return LATER_KEYS["section_keys"][section][key]
 
 
 # --- Reading, writing and the hash --------------------------------------------------------
@@ -275,7 +364,10 @@ def changes_between(old: dict[str, object], new: dict[str, object]) -> dict[str,
     """What changes from the Run file `old` to `new`, by section, in the fixed order: for a
     section that is an object, one line per key that changes, such as
     'seed: was null, now 7'; for a list, one line with the whole list before and after. A
-    section that doesn't change isn't listed."""
+    section that doesn't change isn't listed. A key either lacks, as one written before the
+    key was, counts as at its default."""
+    old = _with_later_keys(old)
+    new = _with_later_keys(new)
     changes = {}
     for section in SECTIONS:
         before = old[section]
@@ -346,8 +438,10 @@ def _keep_in_history(path: Path) -> None:
 
 def _in_fixed_order(run_file: dict[str, object]) -> dict[str, object]:
     """A valid `run_file` with its sections, and the keys of every object in them, in the
-    fixed order. A Proposal's `change` and a Decision's `new_value` are the Toolbox's or the
-    person's own JSON, kept in the order they were given."""
+    fixed order, each key it gained later at its default where it has none. A Proposal's
+    `change`, a Decision's `new_value`, and the columns of `columns.fills` and the models of
+    `suite.settings` are the Toolbox's or the person's own, kept in the order given."""
+    run_file = _with_later_keys(run_file)
     ordered = {}
     for section in SECTIONS:
         value = run_file[section]
@@ -363,6 +457,10 @@ def _in_fixed_order(run_file: dict[str, object]) -> dict[str, object]:
                                    for kind in ordered["columns"]["kinds"]]
     ordered["combinations"] = [_keys_in_order(combination, COMBINATION_KEYS)
                                for combination in ordered["combinations"]]
+    ordered["quality_rules"] = [_keys_in_order(rule, QUALITY_RULE_KEYS)
+                                for rule in ordered["quality_rules"]]
+    ordered["graphs"] = [_keys_in_order(request, GRAPH_REQUEST_KEYS)
+                         for request in ordered["graphs"]]
     split = ordered["split"]
     split_objects = {"cluster_strata": CLUSTER_STRATA_KEYS, "floors": FLOORS_KEYS,
                      "rebalance": REBALANCE_KEYS, "partition_map": PARTS}
@@ -440,10 +538,12 @@ def problems_in_run_file(run_file: object) -> list[str]:
     sentence is the shared rule data's, which the Dashboard's check says too.
 
     It checks the shape and the values a Run file may hold, not whether a run is ready: a new
-    run's Run file, with no Target named yet, is valid.
+    run's Run file, with no Target named yet, is valid. A key a Run file gained later
+    (`LATER_KEYS`) may be left out, and is read at its default.
     """
     if not isinstance(run_file, dict):
         return [_sentence("not_a_run_file", value=_json_of(run_file))]
+    run_file = _with_later_keys(run_file)
     problems = [_sentence("section_missing", section=section) for section in SECTIONS
                 if section not in run_file]
     sections = _quoted_list(SECTIONS, "and")
@@ -454,12 +554,85 @@ def problems_in_run_file(run_file: object) -> list[str]:
         "inputs": _inputs_problems, "columns": _columns_problems, "split": _split_problems,
         "suite": _suite_problems, "combinations": _combinations_problems,
         "effects": _effects_problems, "periods": _periods_problems,
-        "cleaning_scripts": _cleaning_scripts_problems, "proposals": _proposals_problems,
+        "cleaning_scripts": _cleaning_scripts_problems,
+        "quality_rules": _quality_rules_problems, "graphs": _graphs_problems,
+        "compare_with": _compare_with_problems, "proposals": _proposals_problems,
         "decisions": _decisions_problems,
     }
     for section, problems_of_section in section_problems.items():
         if section in run_file:
             problems += problems_of_section(run_file[section])
+            problems += _read_in_problems(run_file, section)
+    return problems
+
+
+def warnings_in_run_file(run_file: object) -> list[str]:
+    """Every warning about a valid Run file, each a plain sentence that starts with what it is
+    about: a value the run uses as written, though outside the range it runs best in (the
+    confidence level, the leaderboard's rows); a model both `suite.only` and `suite.add` name;
+    a graph asked for twice; more Graph requests than a Report draws. The Dashboard says the
+    same. A Run file with problems has none: `problems_in_run_file` says what to fix first."""
+    if problems_in_run_file(run_file):
+        return []
+    run_file = _with_later_keys(run_file)
+    confidence = run_file["objective"]["confidence"]
+    warnings = _outside_range_warnings("objective.confidence", confidence,
+                                       "confidence_outside")
+    suite = run_file["suite"]
+    warnings += _outside_range_warnings("suite.leaderboard", suite["leaderboard"],
+                                        "leaderboard_outside")
+    if isinstance(suite["only"], list):
+        warnings += [_sentence("only_and_add", name=name) for name in suite["only"]
+                     if name in suite["add"]]
+    return warnings + _graphs_warnings(run_file["graphs"])
+
+
+def _outside_range_warnings(label: str, value: float, name: str) -> list[str]:
+    """The warning `name` when `value`, the option `label`, is outside its range (`RANGES`)."""
+    low, high = RANGES[label]
+    if low <= value <= high:
+        return []
+    return [_sentence(name, value=_json_of(value), low=_json_of(low), high=_json_of(high))]
+
+
+def _graphs_warnings(graphs: list[dict[str, object]]) -> list[str]:
+    """A warning for each Graph request that asks for the same graph as an earlier one (its
+    parts in any order), and one when there are more than a Report draws."""
+    warnings = []
+    first_asked = {}
+    for number, request in enumerate(graphs, start=1):
+        asked = json.dumps([request["kind"], request["y"], request["x"], request["group"],
+                            sorted(request["parts"]), request["table"]])
+        if asked in first_asked:
+            warnings.append(_sentence("graph_twice", first=first_asked[asked], second=number))
+        else:
+            first_asked[asked] = number
+    if len(graphs) > MOST_GRAPHS:
+        warnings.append(_sentence("past_most_graphs", count=len(graphs), most=MOST_GRAPHS))
+    return warnings
+
+
+def _read_in_problems(run_file: dict[str, object], section: str) -> list[str]:
+    """Why a key of `section` that only some Workflows read (`READ_IN`) isn't at its default
+    in a Run file of another Workflow."""
+    workflow = run_file["workflow"]
+    if workflow not in WORKFLOWS:
+        return []
+    problems = []
+    for label, workflows in READ_IN.items():
+        held_in, _, key = label.partition(".")
+        if held_in != section or workflow in workflows:
+            continue
+        default = _later_default(label)
+        value = run_file[section]
+        if key != "" and isinstance(value, dict):
+            value = value[key]
+        elif key != "":
+            value = default  # the section isn't an object, and the check has said why
+        if value != default:
+            problems.append(_sentence("only_in", label=label, workflow=workflow,
+                                      workflows=_quoted_list(workflows, "and"),
+                                      empty=_json_of(default)))
     return problems
 
 
@@ -479,7 +652,7 @@ def _sentence(name: str, /, **values: object) -> str:
 
 
 def _workflow_problems(workflow: object) -> list[str]:
-    """Why `workflow` isn't one of the four Workflows."""
+    """Why `workflow` isn't one of the Workflows."""
     return _one_of_problems("workflow", workflow, WORKFLOWS)
 
 
@@ -491,6 +664,9 @@ def _objective_problems(objective: object) -> list[str]:
         return problems
     if not isinstance(objective["question"], str):
         problems.append(_sentence("question", value=_json_of(objective["question"])))
+    confidence = objective["confidence"]
+    if not (_is_json_number(confidence) and 0 < confidence < 1):
+        problems.append(_sentence("confidence", value=_json_of(confidence)))
     problems += _items_problems("objective.targets", objective["targets"],
                                 EXAMPLES["objective.targets"])
     problems += _items_problems("objective.hypotheses", objective["hypotheses"],
@@ -537,6 +713,7 @@ def _hypothesis_problems(label: str, hypothesis: object,
         return problems
     if not _is_text(hypothesis["claim"]):
         problems.append(_sentence("claim", label=label))
+    problems += _one_of_problems(f"{label}.direction", hypothesis["direction"], DIRECTIONS)
     problems += _names_problems(f"{label}.predictors", hypothesis["predictors"],
                                 EXAMPLES["objective.hypotheses.predictors"])
     target = hypothesis["target"]
@@ -586,6 +763,19 @@ def _columns_problems(columns: object) -> list[str]:
         problems += found
     tagged = _values_under("column", columns["kinds"])
     problems += [_sentence("tagged_twice", name=name) for name in _repeated(tagged)]
+    return problems + _fills_problems(columns["fills"])
+
+
+def _fills_problems(fills: object) -> list[str]:
+    """Why `fills` isn't an object of columns, each with one of the fills."""
+    if not isinstance(fills, dict):
+        return [_sentence("fills", value=_json_of(fills))]
+    problems = []
+    for column, fill in fills.items():
+        if _is_text(column):
+            problems += _one_of_problems(f'columns.fills."{column}"', fill, FILLS)
+        else:
+            problems.append(_sentence("fill_column", value=_json_of(column)))
     return problems
 
 
@@ -725,11 +915,52 @@ def _split_method_problems(split: dict[str, object]) -> list[str]:
 
 
 def _suite_problems(suite: object) -> list[str]:
-    """Why `suite` doesn't name the methods it adds."""
+    """Why `suite` doesn't name the methods it adds, the models it fits only, each model's
+    settings and the leaderboard's rows."""
     problems = _object_problems("suite", suite, SUITE_KEYS)
     if problems:
         return problems
-    return _names_problems("suite.add", suite["add"], EXAMPLES["suite.add"])
+    problems = _names_problems("suite.add", suite["add"], EXAMPLES["suite.add"])
+    problems += _only_problems(suite["only"])
+    problems += _settings_problems(suite["settings"])
+    return problems + _whole_number_problems("suite.leaderboard", suite["leaderboard"],
+                                             LEAST["suite.leaderboard"])
+
+
+def _only_problems(only: object) -> list[str]:
+    """Why `only` isn't null (every model the run fits by default), "best", or a list of
+    models, each once."""
+    if only is None or only == "best":
+        return []
+    if not isinstance(only, list):
+        return [_sentence("only", value=_json_of(only))]
+    problems = _names_problems("suite.only", only, EXAMPLES["suite.only"])
+    if problems:
+        return problems
+    if not only:
+        return [_sentence("only_names_none")]
+    models = _quoted_list(MODELS, "and")
+    return [_sentence("not_a_model", label="suite.only", name=name, models=models)
+            for name in only if name not in MODELS]
+
+
+def _settings_problems(settings: object) -> list[str]:
+    """Why `settings` isn't an object of models, each an object of its settings, each setting
+    a number, text, or true or false. Which models and settings there are, and each one's
+    range, the models table holds."""
+    if not isinstance(settings, dict):
+        return [_sentence("settings", value=_json_of(settings))]
+    problems = []
+    for model, values in settings.items():
+        label = f"suite.settings.{model}"
+        if not isinstance(values, dict):
+            problems.append(_sentence("model_settings", label=label, value=_json_of(values)))
+            continue
+        problems += [_sentence("setting_value", label=f"{label}.{setting}",
+                               value=_json_of(value))
+                     for setting, value in values.items()
+                     if not (isinstance(value, str | bool) or _is_json_number(value))]
+    return problems
 
 
 def _combinations_problems(combinations: object) -> list[str]:
@@ -809,6 +1040,73 @@ def _cleaning_scripts_problems(cleaning_scripts: object) -> list[str]:
     problems += [_sentence("two_scripts_for_source", source=source)
                  for source in _repeated(sources)]
     return problems
+
+
+def _quality_rules_problems(quality_rules: object) -> list[str]:
+    """Why `quality_rules` aren't a prepare run's data quality rules, each a rule in quotes
+    and what to do with a row that fails it. The rule's own grammar is read when it runs."""
+    problems = _items_problems("quality_rules", quality_rules, EXAMPLES["quality_rules"])
+    if problems:
+        return problems
+    for number, rule in enumerate(quality_rules, start=1):
+        label = f"quality_rules item {number}"
+        found = _object_problems(label, rule, QUALITY_RULE_KEYS)
+        if not found:
+            if not _is_text(rule["rule"]):
+                found.append(_sentence("quality_rule", label=label))
+            found += _one_of_problems(f"{label}.if_failing", rule["if_failing"], IF_FAILING)
+        problems += found
+    return problems
+
+
+def _graphs_problems(graphs: object) -> list[str]:
+    """Why `graphs` aren't Graph requests. Which kinds there are, and which columns each
+    takes, the Graph menu holds."""
+    problems = _items_problems("graphs", graphs, EXAMPLES["graphs"])
+    if problems:
+        return problems
+    for number, request in enumerate(graphs, start=1):
+        problems += _graph_request_problems(f"graphs item {number}", request)
+    return problems
+
+
+def _graph_request_problems(label: str, request: object) -> list[str]:
+    """Why `request` isn't one Graph request: a kind, its columns or a run table, and the
+    parts it draws."""
+    problems = _object_problems(label, request, GRAPH_REQUEST_KEYS)
+    if problems:
+        return problems
+    if not _is_text(request["kind"]):
+        problems.append(_sentence("graph_kind", label=label, value=_json_of(request["kind"])))
+    for key in ("y", "x", "group"):
+        problems += _name_or_null_problems(f"{label}.{key}", request[key])
+    table = request["table"]
+    if not (table is None or (_is_text(table) and table.startswith(TABLE_PREFIX))):
+        problems.append(_sentence("graph_table", label=label, value=_json_of(table)))
+    return problems + _graph_parts_problems(label, request["parts"])
+
+
+def _graph_parts_problems(label: str, parts: object) -> list[str]:
+    """Why `parts`, of the Graph request `label` names, aren't the parts of the Split a graph
+    draws: Training, Validation or both, never the Confirmation part."""
+    problems = _names_problems(f"{label}.parts", parts, EXAMPLES["graphs.parts"])
+    if problems:
+        return problems
+    if not parts:
+        return [_sentence("no_part", label=label)]
+    if any(part in PARTS_NO_GRAPH_DRAWS for part in parts):
+        return [_sentence("confirmation_part", label=label)]
+    problems = []
+    for part in parts:
+        problems += _one_of_problems(f"{label}.parts", part, GRAPH_PARTS)
+    return problems
+
+
+def _compare_with_problems(compare_with: object) -> list[str]:
+    """Why `compare_with` isn't an earlier run's folder name, or null."""
+    if compare_with is None or _is_text(compare_with):
+        return []
+    return [_sentence("compare_with", value=_json_of(compare_with))]
 
 
 def _proposals_problems(proposals: object) -> list[str]:
