@@ -282,6 +282,38 @@ def _units_drawn_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
     return {"units drawn": unit_counts.sum(axis=1)}
 
 
+def test_several_estimates_come_from_every_unit_once_and_share_one_set_of_resamples() -> None:
+    values, units = _uneven_units(6)
+    unit_codes = intervals.unit_codes_of(units)
+    unit_sums = np.bincount(unit_codes, weights=values)
+    unit_rows = np.bincount(unit_codes)
+    calls = []
+
+    def statistics(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+        calls.append(len(unit_counts))
+        median = intervals.resampled_quantiles_of(values, unit_codes, unit_counts, [0.5])[0]
+        return {"mean": unit_counts @ unit_sums / (unit_counts @ unit_rows), "median": median}
+
+    found = intervals.estimates_with_unit_intervals_of(statistics, units, seed=8)
+    assert found["mean"][0] == pytest.approx(values.mean(), rel=1e-12)
+    assert found["median"][0] == pytest.approx(np.quantile(values, 0.5), rel=1e-12)
+    assert found["mean"][1:] == pytest.approx(
+        intervals.unit_resampled_interval(values, units, _mean_of, seed=8), rel=1e-12)
+    # One batch with every Unit once for the estimates, then the RESAMPLES resamples.
+    assert calls == [1, intervals.RESAMPLES]
+
+
+def test_several_estimates_of_one_unit_come_alone() -> None:
+    values = np.array([1.0, 2.0, 4.0])
+
+    def statistics(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+        return {"sum": unit_counts @ np.array([values.sum()])}
+
+    estimate, low, high = intervals.estimates_with_unit_intervals_of(
+        statistics, np.zeros(3), seed=1)["sum"]
+    assert estimate == 7.0 and np.isnan(low) and np.isnan(high)
+
+
 def test_weighted_unit_intervals_need_two_units() -> None:
     with pytest.raises(Refused, match="at least 2 Units"):
         intervals.unit_resampled_intervals_of(_units_drawn_of, np.zeros(4), seed=1)

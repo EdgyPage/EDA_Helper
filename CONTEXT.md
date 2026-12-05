@@ -23,6 +23,12 @@ A claim about a Target written into an Objective before the run sees its results
 declared hypotheses, and the Confirmation part's checks of them, can be primary findings.
 _Avoid_: prediction, guess, assumption
 
+**Checked on Confirmation**:
+A chosen model's score on the Confirmation part, an exploratory claim: the run chose that model
+itself on the Validation part, so its score there is never primary, though no choosing saw
+those rows; only a declared hypothesis's check is.
+_Avoid_: confirmed model, confirmatory score
+
 **Study**:
 The folder for one business problem: its Raw data (in `raw/`), Clean datasets, Causal graph,
 Objectives, and every run's Run file, Report and Data packet.
@@ -329,3 +335,6 @@ _Avoid_: preview, dry run
 - "primary" was given both to declared hypotheses and to any finding that answers the
   **Objective**. Resolved: only declared hypotheses, and the Confirmation part's checks of them,
   are primary.
+- A chosen model's score on the Confirmation part read as primary, since the Confirmation part
+  is where primary checks are made. Resolved: the run chose that model itself, so its score is
+  **Checked on Confirmation**, an exploratory claim.

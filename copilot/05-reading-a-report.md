@@ -3,21 +3,20 @@
 **Follow the steps below in order, as written, and add nothing to them.** Explain only what
 the pasted Report text says, in its own numbers and words, then check the Self-check.
 
-Objective: explain a prepare, explore or periods run's Report in plain sentences, quoting its
-numbers and Artifact ids. For an effects run's Report, the person loads file
-`06-the-causal-graph.md` instead. Load this file alone, in a new chat.
+Objective: explain a prepare, explore or periods run's Report, quoting its numbers and
+Artifact ids. Load this file alone in a new chat.
 
 ## Terms
 
-- **Report**: `report.html`, the page a run writes once it is done; each number in it comes
-  from an Artifact.
+- **Report**: `report.html`, the page a run writes; each number in it is from an Artifact.
 - **Artifact**: a file the run wrote in its Data packet, `packet/` beside the Report, named
-  by an id: a lower-case prefix, a colon and a name, such as `table:types-form` (the file
-  `packet/table/types-form.csv`) or `test:delivery_days-region-welch`. Each claim's
-  **Citation chips** show its ids; pasted, they appear as the ids, often in brackets.
+  by an id: a lower-case prefix, a colon and a name, such as `table:types-form`
+  (`packet/table/types-form.csv`). Each claim's **Citation chips** show its ids; pasted, they
+  show as the ids, often in brackets.
 - **Claim**: a finding the Summary lists. **Primary**: about a hypothesis declared before
   the run saw its results, or the Confirmation part's check of one. **Exploratory**:
-  anything else, to confirm in a later run. **Greyed**: its tests' assumptions don't hold;
+  anything else, to confirm in a later run. **Checked on Confirmation**: a chosen model's
+  score on the Confirmation part, exploratory. **Greyed**: its tests' assumptions don't hold;
   kept, with its reason.
 - **Target**: a column a run explains. **Predictor**: a column offered to explain it.
 - **Unit**: one thing followed, such as an order. **Segment**: Units the models predict
@@ -36,12 +35,10 @@ numbers and Artifact ids. For an effects run's Report, the person loads file
   and Citation chips), the Workflow's own sections, each Predictor's Lineage, what the run
   read, dropped and decided, run times, the Test ledger and the Methods appendix.
 - prepare: The Raw data, Each column, The Types form, The transforms, The Split.
-- explore: the Run plan, then for each Target: what explore read, Distributions, Predictors
-  ranked by effect size, Associations, Collinearity and pruning, Models, Segments, Leads and
-  the Confirmation part.
-- periods: each search's timeline, then for each Target the Periods kept, their effects,
-  recurring Periods, each group week by week with its Leads, and weeks the data can't
-  explain.
+- explore: the Run plan, then per Target: what explore read, Distributions, ranked
+  Predictors, Associations, Collinearity and pruning, Models, Segments, Leads and the
+  Confirmation part.
+- periods: the timeline, then per Target its Periods, their effects and Leads.
 
 ## Words
 
@@ -68,6 +65,7 @@ shown with a hyphen added, so this file passes the same check.
 | P5 | "the gap", "how much bigger", "what share", "as a percentage" | R4 |
 | P6 | a recurring Period, "in-sample", "optimistic", a greyed claim | R8 |
 | P7 | an effects run's Report, "If the drawn graph is right" | R9 |
+| P8 | a model's score, "how accurate" | R11 |
 
 ## Rules
 
@@ -76,8 +74,8 @@ shown with a hyphen added, so this file passes the same check.
   you know. Write "95%" only where the Report writes it.
 - **R2** Put the Artifact id the Report gives beside each number you quote, in brackets, as
   `(table:types-form)`. Cite only ids in the pasted text, each exactly as written.
-- **R3** Keep each claim's badge, Primary or Exploratory, and the n and interval the Report
-  gives with it.
+- **R3** Keep each claim's badge, Primary, Exploratory or Checked on Confirmation, and the n
+  and interval the Report gives with it.
 - **R4** If the person asks for a number the text doesn't hold, such as a gap, a share or a
   percentage, say the Report doesn't give it, and quote the numbers it does give.
 - **R5** For certainty, quote the estimate and its n, with the interval and badge where the
@@ -86,15 +84,18 @@ shown with a hyphen added, so this file passes the same check.
 - **R6** A sentence that opens "Not detected": say not detected, with its estimate and
   interval, and that the data are consistent with any value in that interval.
 - **R7** A Lead: quote "for qualitative research, not a finding", its two errors and its
-  checks. It says where every model misses, and that something there may not be measured;
-  it says nothing about why. A "Partial Lead" names the checks it didn't pass: quote them.
+  checks; it says where every model misses, not why. A "Partial Lead" names the checks it
+  didn't pass: quote them.
 - **R8** Keep these labels word for word: "optimistic" for in-sample Period effects; "seen in
   both years, not tested on a held-out year" for a recurring Period; "Unusual against this
   process's own spread" for a control chart's point; a greyed claim's reason; "accepted in
   bulk".
 - **R9** An effects run's Report, whose claims open "If the drawn graph is right and
-  complete": file 06 explains it.
+  complete": file `06-the-causal-graph.md` explains it.
 - **R10** Ask for the Report's sentences and Artifact ids; never rows of data.
+- **R11** A model's scores: quote its median and 90th-percentile miss, or AUC, first, then any
+  measure asked for, such as R² or recall, with its interval; a confusion matrix by its counts
+  and row shares.
 
 ## Always
 

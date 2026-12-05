@@ -703,6 +703,27 @@ def test_a_run_with_no_claim_says_so_once_without_the_badges_paragraph(
     assert "badge primary" not in summary
 
 
+def test_a_claim_checked_on_confirmation_has_its_own_badge_never_primary(
+        run_folder: Path) -> None:
+    inputs = _inputs(run_folder)
+    links = report.links_of(inputs, PREDICTORS)
+    checked = Claim(text="On the Confirmation part, ols predicts minutes.", n=40,
+                    primary=False, checked_on_confirmation=True, citations=[])
+    shown = report.claim_html(checked, links)
+    assert '<span class="badge checked">Checked on Confirmation</span>' in shown
+    assert "badge primary" not in shown and "badge exploratory" not in shown
+    summary = _section_of(_report_text(run_folder), "summary")
+    assert "Checked on Confirmation" not in summary
+    inputs.earlier["models"].claims.append(checked)
+    text = report.report_page(title="prepare", inputs=inputs, links=links, sections=[],
+                              lineage=_lineage(), method_entries=METHOD_ENTRIES,
+                              rows_dropped=[], data_names=[], css=[]).text
+    summary = _section_of(text, "summary")
+    assert ('A <span class="badge checked">Checked on Confirmation</span> claim is a chosen '
+            "model's score on the Confirmation part") in summary
+    assert "but exploratory, since the run chose that model itself" in summary
+
+
 def test_a_reason_ending_in_a_period_ends_in_one(run_folder: Path) -> None:
     inputs = _inputs(run_folder)
     inputs.run_file["decisions"]["transform:Average_wait"]["reason"] = "Raw minutes are read."

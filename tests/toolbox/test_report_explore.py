@@ -26,6 +26,7 @@ import pytest
 import report_checks
 from eda_helper import page, report, report_explore, steps_explore, suite_tests, wording
 from eda_helper import workflows
+from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import Decision, StepInputs
 from eda_helper.run_plan import warning_ledger_entries
 from test_steps_explore import (
@@ -188,11 +189,14 @@ def test_the_summary_counts_the_declared_hypotheses_apart_from_the_scores(
         example: Written) -> None:
     summary = shown(section_of(example.text, "summary"))
     scored = [claim for claim in example.inputs.earlier["confirmation"].claims
-              if claim.primary]
+              if claim.checked_on_confirmation]
     assert scored
-    assert ("these answer the Objective: 1 claim on a declared hypothesis and "
-            f"{wording.count_of(len(scored), 'claim')} on the chosen models' scores on the "
-            "Confirmation part. The rest are exploratory.") in summary
+    assert not any(claim.primary for claim in scored)
+    claims = report.claims_of(example.inputs)
+    assert (f"Of its {wording.count_of(len(claims), 'claim')}: 1 primary, on a declared "
+            f"hypothesis; {len(scored)} checked on the Confirmation part, the chosen models' "
+            "scores, exploratory since the run chose those models itself; and "
+            f"{len(claims) - 1 - len(scored)} exploratory.") in summary
     assert "It was opened once for each Target, the once it is meant for." in summary
 
 
@@ -389,12 +393,13 @@ def test_no_model_is_ranked_by_a_mean_alone(example: Written) -> None:
         models = part_of(example.text, target, "models")
         for measure in measures:
             assert measure in models
-    # The Targets' sections, where models are compared; the Methods appendix's guide entries
-    # may name a mean error to say why it isn't used.
-    text = shown("".join(section_of(example.text, report.target_anchor_of(target))
-                         for target in TARGETS))
-    for mean in re.finditer(r"\bmean (absolute |squared )?error\b", text, re.I):
-        assert "never" in text[mean.start() - 12:mean.start()], text[mean.start() - 80:]
+    # A number Target's mean errors sit beside its medians, which lead, and the page says why.
+    models = shown(part_of(example.text, "order_value", "models"))
+    assert models.index("median and 90th-percentile miss") < models.index(
+        "mean absolute error")
+    assert "so the medians lead" in models
+    assert 'href="#guide-why-no-mean-for-skewed-data"' in part_of(example.text, "order_value",
+                                                                  "models")
 
 
 def test_the_model_checks_show_their_reasons_and_decided_proposals_inline(
@@ -470,6 +475,52 @@ def test_the_confirmation_part_shows_its_openings_scores_and_claims(example: Wri
         assert not re.search(rf"misses {target}[^<]* on the Validation part", confirmation)
     assert "graph:segments-confirmation-order_value" in part_of(example.text, "order_value",
                                                                 "confirmation")
+
+
+def test_a_target_of_classes_shows_each_model_s_confusion_matrix_on_both_parts(
+        example: Written) -> None:
+    for target in ("late", "priority"):
+        models = part_of(example.text, target, "models")
+        scores = artifact_of(example.inputs, f"table:model-scores-{target}").data
+        for model in scores["model"].unique():
+            assert f"<b>{artifact_id_of('table:confusion', target, model)}</b>" in models
+        assert "most likely class" in models
+        for entry in ("confusion-matrix", "accuracy-and-balanced-accuracy",
+                      "precision-recall-f1", "log-loss"):
+            assert f'href="#guide-{entry}"' in models, (target, entry)
+        for measure in ("balanced_accuracy", "precision", "recall", "f1", "log_loss"):
+            assert f">{measure}<" in models, (target, measure)
+        confirmation = part_of(example.text, target, "confirmation")
+        assert f"<b>table:confirmation-confusion-{target}-" in confirmation
+        assert "error-percentiles" not in models + confirmation
+
+
+def test_a_number_target_shows_its_mean_errors_r_squared_and_error_distributions(
+        example: Written) -> None:
+    models = part_of(example.text, "order_value", "models")
+    for measure in ("mean_absolute_error", "root_mean_squared_error", "r_squared"):
+        assert f">{measure}<" in models
+    for entry in ("mae-and-rmse", "r-squared", "error-distribution", "freedman-diaconis-bins"):
+        assert f'href="#guide-{entry}"' in models, entry
+    assert "<b>table:error-percentiles-order_value</b>" in models
+    best = artifact_of(example.inputs, "table:best-models-order_value").data
+    for model in best["best_model"].unique():
+        graph = artifact_id_of("graph:error-bins", "order_value", model)
+        assert f"<b>{graph}</b>" in models
+    assert "Freedman–Diaconis" in shown(models)
+    confirmation = part_of(example.text, "order_value", "confirmation")
+    assert "<b>table:confirmation-error-percentiles-order_value</b>" in confirmation
+    assert "<b>graph:confirmation-error-bins-order_value-" in confirmation
+    assert "confusion" not in models + confirmation
+
+
+def test_the_chosen_models_scores_are_marked_checked_on_confirmation_never_primary(
+        example: Written) -> None:
+    for target in TARGETS:
+        confirmation = part_of(example.text, target, "confirmation")
+        assert '<span class="badge checked">Checked on Confirmation</span>' in confirmation
+        assert "badge primary" not in confirmation
+        assert "a primary claim" not in confirmation
 
 
 # --- The Test ledger, numbers and escaping ----------------------------------------------------

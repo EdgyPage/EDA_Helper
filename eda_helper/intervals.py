@@ -6,7 +6,9 @@ Every interval here is a 95% percentile interval from `RESAMPLES` resamples, see
 Report states the seed and the count beside it; the block bootstrap also gives the block
 length it chose. Each resample is drawn and measured one at a time, so memory stays at one
 resample's rows however many resamples there are; `unit_resampled_intervals_of` measures the
-same Unit resamples a batch at a time, as weights, its memory held to `WEIGHT_CELLS`.
+same Unit resamples a batch at a time, as weights, its memory held to `WEIGHT_CELLS`, and
+`estimates_with_unit_intervals_of` gives several statistics their estimates and intervals from
+one set of those resamples.
 `weighted_quantiles_of` gives a quantile with each row weighted, such as by the Split's stratum
 weights, and `resampled_quantiles_of` the same in each Unit resample. Each method's Statistics
 guide entry names its sources.
@@ -337,6 +339,25 @@ def estimate_with_unit_interval_of(values: np.ndarray, units: np.ndarray,
         return estimate, math.nan, math.nan
     low, high = unit_resampled_interval(values, units, statistic, seed)
     return estimate, low, high
+
+
+def estimates_with_unit_intervals_of(
+        statistics: Callable[[np.ndarray], dict[str, np.ndarray]], units: np.ndarray,
+        seed: int) -> dict[str, tuple[float, float, float]]:
+    """Each statistic `statistics` gives, by name, as its estimate and its 95% interval
+    resampling whole Units, every statistic measured on the same resamples
+    (`unit_resampled_intervals_of`, seeded by `seed`): the one function for several
+    statistics with their Unit-resampled intervals. `statistics` takes a batch of resamples'
+    Unit counts, as `unit_resampled_intervals_of` gives them. Each estimate is its statistic
+    on the rows as they are, each Unit counted once. With one Unit, which can't be
+    resampled, each estimate alone, `(estimate, nan, nan)`."""
+    unit_count = int(unit_codes_of(units).max()) + 1
+    every_unit_once = np.ones((1, unit_count), dtype=np.int32)
+    estimates = {name: float(values[0]) for name, values in statistics(every_unit_once).items()}
+    if unit_count < 2:
+        return {name: (estimate, math.nan, math.nan) for name, estimate in estimates.items()}
+    found = unit_resampled_intervals_of(statistics, units, seed)
+    return {name: (estimate, *found[name]) for name, estimate in estimates.items()}
 
 
 def _runs_of_rows(starts: np.ndarray, sizes: np.ndarray) -> np.ndarray:

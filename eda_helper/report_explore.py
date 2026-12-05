@@ -20,14 +20,18 @@ Its own sections, between the shell's Summary and its Lineage:
   - *Associations* (drawn) and *Collinearity and pruning*, with each pruning Proposal.
   - *Models*: the Predictors each list reads, each model's misses on the Validation part
     against the baseline, full and pruned, drawn as dots by their spread (never one mean
-    score), the scores, the checks with their reasons and Proposals, and each fit's details.
+    score), the scores, each model's confusion matrix (a Target of classes) or its error
+    distribution (a number Target: the percentiles, and a histogram for each model chosen on
+    the Validation part), the checks with their reasons and Proposals, and each fit's
+    details.
   - *Segments*: for each view (the Target, or each class against the rest) the best overall
     model's misses in each Segment, drawn as dots with intervals; the best model per Segment;
     the Segments under the floors named as using the overall model.
   - *Leads*, in their fixed wording (ticket 21), each with the share of its gap the columns
     close and its data problems.
   - *The Confirmation part*: how many times it was opened, the chosen models' scores there
-    (drawn), their claims, and the found Segments scored again.
+    (drawn), their confusion matrices or error distributions, their claims (each marked
+    "Checked on Confirmation", never primary), and the found Segments scored again.
 
 The shell adds the rest: the Summary with every claim, each Predictor's (and Target's) Lineage
 from its Raw data columns, rows dropped and why, every Decision and sample, run times, the Test
@@ -52,8 +56,10 @@ import pandas as pd
 
 from . import page, report
 from .artifacts import artifact_id_of
+from .cache import Histogram
 from .charts_distributions import CSS as DISTRIBUTION_CSS
-from .charts_distributions import Chart, association_heatmap_chart, level_counts_chart
+from .charts_distributions import (Chart, association_heatmap_chart, histogram_chart_of,
+                                   level_counts_chart)
 from .charts_findings import CSS as FINDINGS_CSS
 from .charts_findings import (
     CONTROL_CHART_WORDS,
@@ -116,6 +122,12 @@ RANKING_ENTRIES = ("benjamini-hochberg", "holm")
 COLLINEARITY_ENTRIES = ("vif", "gvif", "condition-indices", "vif-pruning")
 MODEL_ENTRIES = ("baseline-model", "skill-against-baseline", "unit-resampled-interval",
                  "why-no-stepwise")
+# The entries of the measures beside the misses' spread: a number Target's, with its error
+# distribution's, and a Target of classes'.
+NUMBER_SCORE_ENTRIES = ("mae-and-rmse", "r-squared", "why-no-mean-for-skewed-data",
+                        "error-distribution", "freedman-diaconis-bins")
+CLASS_SCORE_ENTRIES = ("confusion-matrix", "accuracy-and-balanced-accuracy",
+                       "precision-recall-f1", "log-loss")
 # The start of the id of the Confirmation part's scores table.
 CONFIRMATION_SCORES = "table:confirmation-scores-"
 # The parts of the Split a graph's rows were scored on, as ticket 24's graphs name them.
@@ -344,17 +356,18 @@ def _opening_html(inputs: StepInputs, links: report.ReportLinks,
         for profile in profiles)
     claims = report.claims_of(inputs)
     declared = len([claim for claim in inputs.earlier[TESTED].claims if claim.primary])
-    scored = len([claim for claim in inputs.earlier[CONFIRMATION].claims if claim.primary])
+    checked = len([claim for claim in inputs.earlier[CONFIRMATION].claims
+                   if claim.checked_on_confirmation])
     return (f"<p>This explore run read the Clean dataset "
             f"{page.escaped_text(', '.join(datasets))} for "
             f"{count_of(len(profiles), 'Target')}, each with its own section: {targets}. Every "
             "step but the last read only the Training and Validation parts; the last opened "
             "the Confirmation part to score the models chosen on the Validation part. "
             f"{page.escaped_text(_openings_said_of(links, profiles))} Of its "
-            f"{count_of(len(claims), 'claim')}, these answer the Objective: "
-            f"{count_of(declared, 'claim')} on a declared hypothesis and "
-            f"{count_of(scored, 'claim')} on the chosen models' scores on the Confirmation "
-            "part. The rest are exploratory.</p>")
+            f"{count_of(len(claims), 'claim')}: {declared} primary, on a declared hypothesis; "
+            f"{checked} checked on the Confirmation part, the chosen models' scores, "
+            "exploratory since the run chose those models itself; and "
+            f"{len(claims) - declared - checked} exploratory.</p>")
 
 
 def _openings_said_of(links: report.ReportLinks, profiles: list[dict[str, object]]) -> str:
@@ -857,15 +870,11 @@ def _collinearity_html(inputs: StepInputs, links: report.ReportLinks, target: st
 def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[LineageEntry],
                  profile: dict[str, object], views: list[_View]) -> str:
     """The models: the Predictors each list reads, the rows read, each model's misses on the
-    Validation part against the baseline (drawn, full and pruned), the scores, the checks
-    with their Proposals, the warnings, and each fit's details."""
+    Validation part against the baseline (drawn, full and pruned), the scores, each model's
+    confusion matrix or error distribution, the checks with their Proposals, the warnings,
+    and each fit's details."""
     target = str(profile["target"])
-    shown = ["<p>Every model is fitted on the Training part and scored on the Validation part, "
-             "by the spread of its misses (median and 90th-percentile miss, or AUC and "
-             "calibration for a yes/no), each with a 95% interval resampling whole Units, "
-             "never by one mean score. Skill is measured against the baseline model. Full and "
-             "pruned models are both shown, never picked between by a p-value. "
-             f"{_guide_links(MODEL_ENTRIES, links)}</p>"]
+    shown = [_models_opening_html(profile, links)]
     shown += _model_lists_html(links, lineage, target)
     setup = links.artifacts.get(artifact_id_of("profile:models", target))
     if setup is not None and setup.data["weights"] is not None:
@@ -878,12 +887,110 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         shown += [_errors_figure(scores, view, links) for view in views]
         shown.append(_not_compared_sentence(scores))
         shown.append(_table_html(scores))
+        models = [str(model) for model in scores.data["model"].unique()]
+        shown += _score_details_html(links, target, VALIDATION_PART, models,
+                                     _chosen_models_of(links, target, views))
     pooled = links.artifacts.get(artifact_id_of("table:pooled-levels", target))
     if pooled is not None:
         shown.append(_table_html(pooled))
     shown += _checks_html(inputs, links, profile)
     shown += _fit_details_html(inputs, target)
     return "\n".join(shown)
+
+
+def _models_opening_html(profile: dict[str, object], links: report.ReportLinks) -> str:
+    """What the models are scored by, the misses' spread leading, and why; the measures
+    beside it for the Target's type; and the guide entries of each."""
+    entries = MODEL_ENTRIES + CLASS_SCORE_ENTRIES
+    measures = ("The scores lead with each model's AUC and calibration, for each class "
+                "against the rest where there are several, never one mean score alone. Beside "
+                "them sit accuracy, balanced accuracy and each class's precision, recall and "
+                "F1, read from each row's predicted class, its most likely class (yes where "
+                "the chance of a yes is 0.5 or more), which each model's confusion matrix "
+                "shows; and log loss, read from the chances themselves.")
+    if str(profile["target_type"]) not in (*CLASS_TYPES, *YES_NO_TYPES):
+        entries = MODEL_ENTRIES + NUMBER_SCORE_ENTRIES
+        measures = ("The scores lead with the spread of each model's misses, its median and "
+                    "90th-percentile miss, never one mean score alone. Beside them sit the "
+                    "mean absolute error, the root mean squared error and R², the share of the "
+                    "Target's spread the model explains. A few large misses, which a skewed "
+                    "Target has, pull those three, so the medians lead. Each model's errors, "
+                    "actual less predicted, are shown whole too: their percentiles, and a "
+                    "histogram for each model chosen on the Validation part.")
+    return ("<p>Every model is fitted on the Training part and scored on the Validation part, "
+            "each measure with a 95% interval resampling whole Units, all of a model's "
+            f"measures read from the same resamples. {measures} Skill is measured against the "
+            "baseline model. Full and pruned models are both shown, never picked between by a "
+            f"p-value. {_guide_links(entries, links)}</p>")
+
+
+def _chosen_models_of(links: report.ReportLinks, target: str, views: list[_View]) -> list[str]:
+    """The models chosen on the Validation part, the best overall and in each Segment, for
+    every view, each once, as the best-models tables name them; none where they aren't
+    written."""
+    chosen = []
+    for view in views:
+        best = links.artifacts.get(artifact_id_of("table:best-models", target, view.label))
+        if best is not None:
+            chosen += [str(model) for model in best.data["best_model"]]
+    return list(dict.fromkeys(chosen))
+
+
+def _score_details_html(links: report.ReportLinks, target: str, part_name: str,
+                        matrix_models: list[str], chosen: list[str]) -> list[str]:
+    """What the scores' table can't show in one number, on the part `part_name`: the
+    confusion matrix of each of `matrix_models`, collapsed on the Validation part, where
+    every model's is shown, or the error distribution, its percentiles and a histogram of
+    each of the `chosen` models."""
+    prefix = _id_prefix_of(part_name)
+    matrices = [links.artifacts.get(artifact_id_of(f"table:{prefix}confusion", target, model))
+                for model in matrix_models]
+    tables = "".join(report.artifact_table_html(matrix) for matrix in matrices
+                     if matrix is not None)
+    shown = []
+    if tables and part_name == VALIDATION_PART:
+        shown.append(page.collapsed(f"Each model's confusion matrix on the {part_name} part: "
+                                    "open to read", tables))
+    elif tables:
+        shown.append(tables)
+    percentiles = links.artifacts.get(artifact_id_of(f"table:{prefix}error-percentiles",
+                                                     target))
+    if percentiles is None:
+        return shown
+    shown.append(_table_html(percentiles))
+    bins = links.artifacts[artifact_id_of(f"table:{prefix}error-bins", target)]
+    shown += [_error_histogram(bins, target, model, links, part_name) for model in chosen]
+    return shown
+
+
+def _id_prefix_of(part_name: str) -> str:
+    """How the ids of the models step's Artifacts begin for the part `part_name`: "" on the
+    Validation part and "confirmation-" on the Confirmation part."""
+    if part_name == VALIDATION_PART:
+        return ""
+    return "confirmation-"
+
+
+def _error_histogram(bins: ArtifactData, target: str, model: str, links: report.ReportLinks,
+                     part_name: str) -> str:
+    """The histogram of `model`'s errors for `target` on the part `part_name`, drawn with
+    the histogram chart from the bins the step counted, whose file its caption links; nothing
+    where the bins hold none for the model."""
+    rows = bins.data[bins.data["model"].astype(str) == model]
+    if len(rows) == 0:
+        return ""
+    edges = np.append(rows["bin start"].to_numpy(dtype=float), float(rows["bin end"].iloc[-1]))
+    counts = rows["rows"].to_numpy(dtype=np.int64)
+    histogram = Histogram(edges=edges, counts=counts, n=int(counts.sum()),
+                          rule=str(rows["bins"].iloc[0]))
+    chart = histogram_chart_of(
+        histogram, histogram.n, f"{model}'s errors",
+        artifact_id_of(f"graph:{_id_prefix_of(part_name)}error-bins", target, model),
+        x_title=f"{target}'s actual less predicted value",
+        added_caption=(f"Each error is {target}'s actual value less {model}'s prediction, on "
+                       f"the {part_name} part: above 0 where the model predicts too low. "
+                       f"Bins from {bins.id}, linked here after the graph's own files."))
+    return report.add_figure(chart, links, sources=[bins])
 
 
 def _model_lists_html(links: report.ReportLinks, lineage: list[LineageEntry],
@@ -1139,16 +1246,22 @@ def _lead_html(row: dict[str, object], segments: pd.DataFrame, leads: ArtifactDa
 def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
                        profile: dict[str, object], views: list[_View]) -> str:
     """How many times the Confirmation part was opened for the Target, the chosen models'
-    scores there (drawn, and their claims), and the found Segments scored again there."""
+    scores there (drawn, with their confusion matrices or error distributions, and their
+    claims), and the found Segments scored again there."""
     target = str(profile["target"])
     shown = [_openings_html(links, target)]
     scores = links.artifacts.get(artifact_id_of("table:confirmation-scores", target))
     if scores is not None:
         shown += [_errors_figure(scores, view, links) for view in views]
         shown.append(_table_html(scores))
+        chosen = _chosen_models_of(links, target, views)
+        shown += _score_details_html(links, target, CONFIRMATION_PART, chosen, chosen)
     claims = [claim for claim in inputs.earlier[CONFIRMATION].claims if claim.target == target]
     if claims:
-        shown.append("<p>Each chosen model's score there, a primary claim:</p>")
+        shown.append("<p>Each chosen model's score on the Confirmation part: a fair score, "
+                     "since no choosing saw these rows, but an exploratory claim, because the "
+                     "run chose these models itself on the Validation part and only a "
+                     "hypothesis the Objective declared before the run can be primary.</p>")
         shown.append(report.claims_html(claims, links))
     for view in views:
         again = links.artifacts.get(artifact_id_of("table:segments-confirmation", target,

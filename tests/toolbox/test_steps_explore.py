@@ -29,6 +29,7 @@ import eda_helper as eh
 from eda_helper import associations, intervals, leads, report, run_file, segments
 from eda_helper import steps_explore, suite_models
 from eda_helper import wording, workflows
+from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
@@ -440,12 +441,51 @@ def test_the_confirmation_part_is_opened_once_per_target(explored: Explored) -> 
     assert "opened once for" not in scores.caption
     assert steps_explore.OPENINGS_SENTENCE in scores.caption
     assert set(scores.data["model"]) >= {"baseline (full)"}
-    primary = [claim for claim in explored.results["confirmation"].claims if claim.primary]
-    assert primary
-    for claim in primary:
+    claims = explored.results["confirmation"].claims
+    assert claims
+    for claim in claims:
         assert claim.text.startswith("On the Confirmation part, ")
         assert "opened once" not in claim.text
         assert claim.guide_entries == ["skill-against-baseline", "unit-resampled-interval"]
+
+
+def test_a_chosen_model_s_confirmation_score_is_checked_there_never_primary(
+        explored: Explored) -> None:
+    # The run chose these models itself, on the Validation part; only a hypothesis the
+    # Objective declared before the run can be primary.
+    claims = explored.results["confirmation"].claims
+    assert claims
+    assert not any(claim.primary for claim in claims)
+    assert all(claim.checked_on_confirmation for claim in claims)
+
+
+def test_each_model_of_classes_gets_a_confusion_matrix_on_both_parts(
+        explored: Explored) -> None:
+    for target in ("late", "priority"):
+        for prefix, scores_id in (("table:confusion", "table:model-scores"),
+                                  ("table:confirmation-confusion",
+                                   "table:confirmation-scores")):
+            models = artifact(explored, f"{scores_id}-{target}").data["model"].unique()
+            for model in models:
+                matrix = artifact(explored, artifact_id_of(prefix, target, model))
+                assert "most likely class" in matrix.caption
+                assert "costs" in matrix.caption
+                assert matrix.n == int(matrix.data["rows"].sum())
+    for prefix in ("table:error-percentiles", "table:error-bins"):
+        assert not any(item.startswith(f"{prefix}-late") for item in artifact_ids(explored))
+
+
+def test_a_number_target_s_errors_are_shown_whole_on_both_parts(explored: Explored) -> None:
+    for part, scores_id in (("", "table:model-scores"),
+                            ("confirmation-", "table:confirmation-scores")):
+        models = set(artifact(explored, f"{scores_id}-order_value").data["model"])
+        percentiles = artifact(explored, f"table:{part}error-percentiles-order_value")
+        assert set(percentiles.data["model"]) == models
+        assert list(percentiles.data.columns) == ["model", "rows", "p5", "p25", "p50", "p75",
+                                                  "p95"]
+        bins = artifact(explored, f"table:{part}error-bins-order_value")
+        assert set(bins.data["model"]) == models
+        assert "actual value less its predicted value" in bins.caption
 
 
 def test_the_named_tests_claims_link_their_guide_entries(explored: Explored) -> None:

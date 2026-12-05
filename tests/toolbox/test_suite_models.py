@@ -6,6 +6,8 @@ million-row number Target fitted with memory flat as the rows grow."""
 from __future__ import annotations
 
 import math
+import os
+import time
 import tracemalloc
 from dataclasses import replace
 from functools import cache
@@ -17,11 +19,13 @@ import pytest
 import statsmodels.api as sm
 from scipy import special
 from sklearn.ensemble import HistGradientBoostingRegressor
-from sklearn.metrics import roc_auc_score
+from sklearn.metrics import (accuracy_score, balanced_accuracy_score, confusion_matrix,
+                             log_loss, mean_absolute_error, mean_squared_error,
+                             precision_recall_fscore_support, r2_score, roc_auc_score)
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 from statsmodels.regression.quantile_regression import QuantReg
 
-from eda_helper import segments, suite_models
+from eda_helper import intervals, segments, suite_models
 from eda_helper.clean_dataset import PARTS
 from eda_helper.refusals import Refused
 from eda_helper.wording import banned_phrases_in
@@ -487,6 +491,133 @@ def test_a_multi_class_target_is_scored_one_class_against_the_rest() -> None:
     assert (rows["auc"] > 0.6).all()
 
 
+def test_a_number_target_s_scores_add_mae_rmse_and_r_squared_beside_the_medians() -> None:
+    scores = numeric_scores()
+    actual = model_rows("numeric").values[scores.positions]
+    table = scores.table.set_index("model")
+    for name in ("ols (full)", "baseline (full)"):
+        predicted = scores.predictions[name]
+        expected = {"mean_absolute_error": mean_absolute_error(actual, predicted),
+                    "root_mean_squared_error": math.sqrt(mean_squared_error(actual, predicted)),
+                    "r_squared": r2_score(actual, predicted)}
+        for measure, value in expected.items():
+            assert table.at[name, measure] == pytest.approx(value, rel=1e-9)
+            low, high = table.loc[name, [f"{measure}_low", f"{measure}_high"]]
+            assert low <= table.at[name, measure] <= high
+    # The planted noise has a standard deviation of 1, so OLS explains most of the spread.
+    assert table.at["ols (full)", "r_squared"] > 0.8
+    assert table.at["ols (full)", "root_mean_squared_error"] == pytest.approx(1.0, abs=0.15)
+
+
+def test_every_measure_s_interval_resamples_whole_units_as_its_own_interval_would() -> None:
+    scores = numeric_scores()
+    rows = model_rows("numeric")
+    actual = rows.values[scores.positions]
+    units = rows.units[scores.positions]
+    predicted = scores.predictions["ols (full)"]
+
+    def mean_absolute_error_of(values: np.ndarray) -> float:
+        return float(np.mean(np.abs(values[:, 0] - values[:, 1])))
+
+    _, low, high = intervals.estimate_with_unit_interval_of(
+        np.column_stack([actual, predicted]), units, mean_absolute_error_of, seed=11)
+    row = scores.table.set_index("model").loc["ols (full)"]
+    assert (row["mean_absolute_error_low"], row["mean_absolute_error_high"]) == pytest.approx(
+        (low, high), rel=1e-9)
+
+
+def test_a_number_target_s_errors_are_shown_whole_by_percentiles_and_bins() -> None:
+    scores = numeric_scores()
+    actual = model_rows("numeric").values[scores.positions]
+    errors = actual - scores.predictions["ols (full)"]
+    percentiles = scores.error_percentiles.set_index("model").loc["ols (full)"]
+    expected = np.quantile(errors, [0.05, 0.25, 0.5, 0.75, 0.95])
+    assert percentiles[["p5", "p25", "p50", "p75", "p95"]].tolist() == pytest.approx(expected)
+    assert percentiles["rows"] == len(errors)
+    bins = scores.error_bins[scores.error_bins["model"] == "ols (full)"]
+    assert bins["rows"].sum() == len(errors)
+    assert bins["bin start"].iloc[0] == pytest.approx(errors.min())
+    assert bins["bin end"].iloc[-1] == pytest.approx(errors.max())
+    assert bins["bins"].iloc[0].startswith("Freedman–Diaconis")
+    assert set(scores.error_bins["model"]) == set(scores.table["model"])
+    assert scores.confusion == {}
+
+
+def test_a_yes_no_target_s_predicted_class_is_yes_at_a_chance_of_one_half_or_more() -> None:
+    scores = suite_models.validation_scores_of(fits("boolean").fits, model_rows("boolean"),
+                                               seed=11)
+    actual = model_rows("boolean").values[scores.positions]
+    chance = scores.predictions["logit (full)"]
+    said = (chance >= 0.5).astype(float)
+    row = scores.table.set_index("model").loc["logit (full)"]
+    precision, recall, f1, _ = precision_recall_fscore_support(actual, said, labels=[1],
+                                                               zero_division=np.nan)
+    expected = {"accuracy": accuracy_score(actual, said),
+                "balanced_accuracy": balanced_accuracy_score(actual, said),
+                "precision": precision[0], "recall": recall[0], "f1": f1[0],
+                "log_loss": log_loss(actual, np.column_stack([1 - chance, chance]))}
+    for measure, value in expected.items():
+        assert row[measure] == pytest.approx(value, rel=1e-9)
+        assert row[f"{measure}_low"] <= row[measure] <= row[f"{measure}_high"]
+    matrix = scores.confusion["logit (full)"]
+    assert list(matrix["actual"]) == ["no", "yes"]
+    counts = matrix[["predicted no", "predicted yes"]].to_numpy()
+    np.testing.assert_array_equal(counts, confusion_matrix(actual, said))
+    np.testing.assert_allclose(matrix[["share predicted no", "share predicted yes"]]
+                               .sum(axis=1), 1.0)
+    assert list(matrix["rows"]) == list(counts.sum(axis=1))
+    assert scores.error_percentiles.empty and scores.error_bins.empty
+
+
+def test_a_multi_class_target_s_predicted_class_is_its_most_likely_class() -> None:
+    scores = suite_models.validation_scores_of(fits("categorical").fits,
+                                               model_rows("categorical"), seed=11)
+    actual = model_rows("categorical").values[scores.positions]
+    chances = scores.predictions["multinomial_logit (full)"]
+    said = np.argmax(chances, axis=1)
+    rows = scores.table[scores.table["model"] == "multinomial_logit (full)"]
+    precision, recall, f1, _ = precision_recall_fscore_support(actual, said, labels=[0, 1, 2])
+    assert rows["precision"].tolist() == pytest.approx(precision, rel=1e-9)
+    assert rows["recall"].tolist() == pytest.approx(recall, rel=1e-9)
+    assert rows["f1"].tolist() == pytest.approx(f1, rel=1e-9)
+    # The model's own measures, over every class, are the same on each class's row.
+    for measure, value in [("accuracy", accuracy_score(actual, said)),
+                           ("balanced_accuracy", balanced_accuracy_score(actual, said)),
+                           ("log_loss", log_loss(actual, chances))]:
+        assert rows[measure].tolist() == pytest.approx([value] * 3, rel=1e-9)
+    matrix = scores.confusion["multinomial_logit (full)"]
+    assert list(matrix["actual"]) == CLASSES
+    np.testing.assert_array_equal(
+        matrix[[f"predicted {name}" for name in CLASSES]].to_numpy(),
+        confusion_matrix(actual, said, labels=[0, 1, 2]))
+
+
+def test_class_measures_are_weighted_to_the_real_mix() -> None:
+    rows, _, weighted, _ = floored_scores("boolean")
+    actual, weights = rows.values[weighted.positions], rows.weights[weighted.positions]
+    chance = weighted.predictions["logit (full)"]
+    said = (chance >= 0.5).astype(float)
+    row = weighted.table.set_index("model").loc["logit (full)"]
+    assert row["accuracy"] == pytest.approx(accuracy_score(actual, said,
+                                                           sample_weight=weights), rel=1e-9)
+    assert row["balanced_accuracy"] == pytest.approx(
+        balanced_accuracy_score(actual, said, sample_weight=weights), rel=1e-9)
+    assert row["log_loss"] == pytest.approx(
+        log_loss(actual, np.column_stack([1 - chance, chance]), sample_weight=weights),
+        rel=1e-9)
+
+
+def test_number_measures_are_weighted_to_the_real_mix() -> None:
+    rows, _, weighted, _ = floored_scores("numeric")
+    actual, weights = rows.values[weighted.positions], rows.weights[weighted.positions]
+    predicted = weighted.predictions["ols (full)"]
+    row = weighted.table.set_index("model").loc["ols (full)"]
+    assert row["mean_absolute_error"] == pytest.approx(
+        mean_absolute_error(actual, predicted, sample_weight=weights), rel=1e-9)
+    assert row["r_squared"] == pytest.approx(r2_score(actual, predicted,
+                                                      sample_weight=weights), rel=1e-9)
+
+
 def test_the_calibration_curve_of_true_chances_lies_near_the_line() -> None:
     rng = np.random.default_rng(5)
     chance = rng.random(20_000)
@@ -682,6 +813,35 @@ def million_row_columns(rows: int) -> dict[str, pd.Series]:
             "site": _categories(site, SITES, "site"), "target": pd.Series(target),
             "part": _categories(rng.choice(3, size=rows, p=[0.6, 0.2, 0.2]).astype(np.int8),
                                 PARTS, "part")}
+
+
+# The scoring step's time on the Validation part at 250,000 rows (about 50,000 Validation rows,
+# each its own Unit), the fastest of three runs on this repo's own computer, before the
+# confusion matrices, the class measures, MAE, RMSE, R² and the error distributions were
+# added, in seconds. The scores may take at most twice as long with them. Measured after, as
+# every measure of a model came to be read from one set of resamples: 31.7 s and 13.2 s.
+SCORING_SECONDS_BEFORE = {"numeric": 47.1, "boolean": 25.7}
+# How many times this computer's times a GitHub shared runner may take, as
+# test_graph_data.py gives its search.
+SHARED_RUNNER_ROOM = 3
+
+
+@pytest.mark.parametrize("target_type", ["numeric", "boolean"])
+def test_the_scores_at_250_000_rows_take_at_most_twice_their_time_before(
+        target_type: str) -> None:
+    columns = million_row_columns(250_000)
+    if target_type == "boolean":
+        columns["target"] = _categories((columns["target"].to_numpy() > 3.0).astype(int),
+                                        [False, True], "target")
+    rows = suite_models.model_rows_of(columns, "target", target_type, SETS, seed=3)
+    fitted = suite_models.fitted_models_of(rows).fits
+    started = time.perf_counter()
+    suite_models.validation_scores_of(fitted, rows, seed=5)
+    seconds = time.perf_counter() - started
+    room = 1
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        room = SHARED_RUNNER_ROOM
+    assert seconds < 2 * SCORING_SECONDS_BEFORE[target_type] * room
 
 
 @pytest.mark.parametrize("rows", [250_000, 1_000_000])

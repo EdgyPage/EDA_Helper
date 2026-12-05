@@ -12,12 +12,13 @@ the Confirmation part is scored once, elsewhere. The work runs in this order:
    Predictors, found by k-means clustering, as description only).
 3. `segment_table_of` gives one model's measures in every Segment, by
    `error_measures_of` (the one function for a Segment's error measures), each with an
-   interval resampling whole Units. It ranks only Segments with at least 100 Validation
-   rows and 5 Units, never one found by clustering, adjusts their p-values by
-   Benjamini-Hochberg, and marks
-   the worst-looking one, which `winners_curse_sentence` cautions about. A Segment's
-   measures count each row once; the models' overall scores (`suite_models`) weigh theirs by
-   the Split's stratum weights, through the same `error_measures_of`.
+   interval resampling whole Units; `error_statistics_of` gives the same measures for a
+   caller that measures more on the same resamples, as the models' overall scores do. It
+   ranks only Segments with at least 100 Validation rows and 5 Units, never one found by
+   clustering, adjusts their p-values by Benjamini-Hochberg, and marks the worst-looking
+   one, which `winners_curse_sentence` cautions about. A Segment's measures count each row
+   once; the models' overall scores (`suite_models`) weigh theirs by the Split's stratum
+   weights, through the same measures (`error_statistics_of`).
 4. `best_models_of` chooses the best model overall and in each ranked Segment from every
    model's table; a Segment that isn't ranked uses the overall best.
 
@@ -41,8 +42,9 @@ from sklearn.cluster import MiniBatchKMeans
 from sklearn.tree import DecisionTreeRegressor
 
 from .cache import exact_quantiles, stated_sample
-from .intervals import (benjamini_hochberg_adjusted, check_weights, resampled_quantiles_of,
-                        unit_codes_of, unit_resampled_intervals_of, weighted_quantiles_of)
+from .intervals import (benjamini_hochberg_adjusted, check_weights,
+                        estimates_with_unit_intervals_of, resampled_quantiles_of, unit_codes_of,
+                        weighted_quantiles_of)
 from .records import Sample
 from .wording import count_of
 from .refusals import refuse
@@ -177,28 +179,26 @@ def error_measures_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarr
     resample keeps its rows' weights. Without them, every row counts once.
 
     Rows of one Unit give each estimate with no interval, `(estimate, nan, nan)`."""
+    statistics = error_statistics_of(actual, predicted, units, overall_p90=overall_p90,
+                                     yes_no=yes_no, weights=weights)
+    return estimates_with_unit_intervals_of(statistics, units, seed)
+
+
+def error_statistics_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray, *,
+                        overall_p90: float | None = None, yes_no: bool = False,
+                        weights: np.ndarray | None = None
+                        ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
+    """A Segment's error measures (`error_measures_of` says which) as one function of a batch
+    of Unit resamples' counts (`intervals.unit_resampled_intervals_of`), giving each
+    measure on every resample at once: what `error_measures_of` measures, for a caller that
+    measures more on the same resamples, as the models' scores do. Refuses rows it can't
+    measure, as `error_measures_of` does."""
     _check_rows(actual, predicted, units, yes_no, weights)
     if overall_p90 is None:
         overall_p90 = p90_miss_of(actual - predicted, weights)
     if yes_no:
-        resampled = _resampled_yes_no_measures_of(actual, predicted, units, overall_p90,
-                                                  weights)
-    else:
-        resampled = _resampled_number_measures_of(actual, predicted, units, overall_p90,
-                                                  weights)
-    if weights is None:
-        statistics = _statistics_of(overall_p90, yes_no)
-        rows = np.column_stack([actual, predicted])
-        estimates = {name: statistic(rows) for name, statistic in statistics.items()}
-    else:
-        # Every Unit drawn once is the rows themselves.
-        every_unit_once = np.ones((1, int(unit_codes_of(units).max()) + 1), dtype=np.int32)
-        estimates = {name: float(values[0])
-                     for name, values in resampled(every_unit_once).items()}
-    if len(np.unique(units)) < 2:
-        return {name: (estimate, math.nan, math.nan) for name, estimate in estimates.items()}
-    found = unit_resampled_intervals_of(resampled, units, seed)
-    return {name: (estimate, *found[name]) for name, estimate in estimates.items()}
+        return _resampled_yes_no_measures_of(actual, predicted, units, overall_p90, weights)
+    return _resampled_number_measures_of(actual, predicted, units, overall_p90, weights)
 
 
 def _weighted(values: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
@@ -250,8 +250,8 @@ def _resampled_yes_no_measures_of(actual: np.ndarray, predicted: np.ndarray,
     """A yes/no Target's error measures on every resample of a batch at once, from the
     resamples' Unit counts, each the same as the measure's own statistic on the resample's
     rows, weighted by `weights` where given. The AUC counts, for each yes, the no rows with
-    a lower chance and half those with the same chance: the pairs the ranks count in
-    `_auc_of`, each pair counting as its two rows' weights multiplied."""
+    a lower chance and half those with the same chance: the pairs the Mann-Whitney U counts,
+    each pair counting as its two rows' weights multiplied."""
     unit_codes = unit_codes_of(units)
     unit_rows = np.bincount(unit_codes, weights=weights)
     is_large_miss = np.abs(actual - predicted) > overall_p90
@@ -319,31 +319,6 @@ def _check_rows(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
                    "measured.")
 
 
-def _statistics_of(overall_p90: float,
-                   yes_no: bool) -> dict[str, Callable[[np.ndarray], float]]:
-    """Each error measure's statistic, by name, over rows of [actual, predicted]."""
-
-    def large_miss_share(rows: np.ndarray) -> float:
-        return float(np.mean(np.abs(rows[:, 0] - rows[:, 1]) > overall_p90))
-
-    if yes_no:
-        return {"auc": _auc_of, "calibration": _calibration_of,
-                "large_miss_share": large_miss_share}
-    return {"median_error": _median_error_of, "p90_error": _p90_error_of,
-            "large_miss_share": large_miss_share, "bias": _bias_of, "skill": _skill_of}
-
-
-def _median_error_of(rows: np.ndarray) -> float:
-    """The median of how far each prediction misses, over rows of [actual, predicted]."""
-    return exact_quantiles(np.abs(rows[:, 0] - rows[:, 1]), [0.5])[0]
-
-
-def _p90_error_of(rows: np.ndarray) -> float:
-    """The 90th percentile of how far each prediction misses, over rows of [actual,
-    predicted]."""
-    return p90_miss_of(rows[:, 0] - rows[:, 1])
-
-
 def p90_miss_of(misses: np.ndarray, weights: np.ndarray | None = None) -> float:
     """The 90th percentile of how far each miss (actual less predicted) lies from 0: a
     90th-percentile miss, weighted by each row's weight in `weights` where given
@@ -351,42 +326,6 @@ def p90_miss_of(misses: np.ndarray, weights: np.ndarray | None = None) -> float:
     if weights is not None:
         return weighted_quantiles_of(np.abs(misses), weights, [LARGE_MISS_QUANTILE])[0]
     return exact_quantiles(np.abs(misses), [LARGE_MISS_QUANTILE])[0]
-
-
-def _bias_of(rows: np.ndarray) -> float:
-    """The median of actual less predicted: above 0 where the model predicts too low."""
-    return exact_quantiles(rows[:, 0] - rows[:, 1], [0.5])[0]
-
-
-def _skill_of(rows: np.ndarray) -> float:
-    """1 less the summed misses over the summed distances of the actual values from their own
-    median (scikit-learn's D² of the absolute error); NaN where every actual value is the
-    same."""
-    actual = rows[:, 0]
-    spread = np.abs(actual - exact_quantiles(actual, [0.5])[0]).sum()
-    if spread == 0:
-        return math.nan
-    return float(1 - np.abs(actual - rows[:, 1]).sum() / spread)
-
-
-def _auc_of(rows: np.ndarray) -> float:
-    """The share of yes-and-no pairs whose chances put the yes above the no, ties counting
-    half, from the chances' ranks (the Mann-Whitney U over the pairs); NaN without both a yes
-    and a no."""
-    is_yes = rows[:, 0] == 1
-    yes_count = int(is_yes.sum())
-    no_count = len(rows) - yes_count
-    if yes_count == 0 or no_count == 0:
-        return math.nan
-    ranks = stats.rankdata(rows[:, 1])
-    pairs_in_order = ranks[is_yes].sum() - yes_count * (yes_count + 1) / 2
-    return float(pairs_in_order / (yes_count * no_count))
-
-
-def _calibration_of(rows: np.ndarray) -> float:
-    """The share of yes less the mean chance of a yes: above 0 where the model gives too low
-    a chance."""
-    return float(rows[:, 0].mean() - rows[:, 1].mean())
 
 
 def naive_segments_of(table: pd.DataFrame, grouping_columns: list[str],

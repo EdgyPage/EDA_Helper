@@ -36,7 +36,7 @@ FIELDS = {
                     "interval", "p_value", "adjusted_p_value", "artifact_id", "note"],
     "Claim": ["text", "n", "primary", "citations", "target", "estimate", "interval",
               "effect_in_units", "units", "effect_standardized", "standardized_measure",
-              "guide_entries", "assumptions", "greyed_reason"],
+              "guide_entries", "assumptions", "greyed_reason", "checked_on_confirmation"],
     "ColumnCacheToWrite": ["name", "chunks", "column_types"],
     "CleanDatasetToWrite": ["name", "cache_name", "cached_columns", "new_columns", "part",
                             "profile"],

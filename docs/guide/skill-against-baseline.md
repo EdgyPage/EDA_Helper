@@ -2,8 +2,8 @@
 
 Level: Black Belt
 Kind: Method
-Runs as: `suite_models.skill_against_baseline_of`, `suite_models.validation_scores_of`,
-`suite_models.confirmation_scores_of`
+Runs as: `suite_models.number_statistics_of`, `suite_models.class_statistics_of`,
+`suite_models.validation_scores_of`, `suite_models.confirmation_scores_of`
 Source checked: yes
 
 ## What it is

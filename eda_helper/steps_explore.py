@@ -22,19 +22,20 @@ the Targets it is given, so a Decision step, given every Target, is the same cod
 5. `collinearity_and_pruning` (a Decision): each Target's VIFs and condition indices, and its
    pruning Proposals, `prune:<target>:<members>`.
 6. `models` (a Decision): the models on every Predictor offered ("full") and on those the
-   pruning Decisions keep ("pruned"), scored on the Validation part, with the checks that
-   propose more models (`model:<target>:<row>`), whose accepted Decisions add them when the
-   step runs again. Segments and the Confirmation part wait on these Decisions, so answering
-   one never opens the Confirmation part a second time (0.2 ticket 19, Q8).
+   pruning Decisions keep ("pruned"), scored on the Validation part (each model's confusion
+   matrix for a Target of classes, its error distribution for a number Target), with the
+   checks that propose more models (`model:<target>:<row>`), whose accepted Decisions add them
+   when the step runs again. Segments and the Confirmation part wait on these Decisions, so
+   answering one never opens the Confirmation part a second time (0.2 ticket 19, Q8).
 7. `segments_and_leads`: the Segments on the large misses of the model chosen best overall,
    every model's Segment table, the best model per Segment, and the Leads where the
    Confirmation part can't test their persistence (under three years of history).
-8. `confirmation`: the chosen models scored once on the Confirmation part, the found and
-   worst-looking Segments scored there again, and, with three years or more, the Leads, whose
-   persistence the Confirmation part tests: with three whole years prepare's Split puts the
-   latest year in the Confirmation part, so a gap there is a gap that lasted (v1-14 Q95); with
-   fewer, the parts share the same months, and every Lead says its persistence wasn't
-   testable.
+8. `confirmation`: the chosen models scored once on the Confirmation part, with their
+   confusion matrices or error distributions, the found and worst-looking Segments scored
+   there again, and, with three years or more, the Leads, whose persistence the Confirmation
+   part tests: with three whole years prepare's Split puts the latest year in the
+   Confirmation part, so a gap there is a gap that lasted (v1-14 Q95); with fewer, the parts
+   share the same months, and every Lead says its persistence wasn't testable.
 
 Steps 7 and 8 fit the models again, as step 6 did, with the same rows, lists and seed, so they
 are the same models: a fit costs far less than a score, and no step hands another a model.
@@ -60,8 +61,10 @@ each name checked against the suite's tables:
 
 **Multiplicity.** The grid's claims are exploratory, with Benjamini–Hochberg across a
 Target's Predictors. A Predictor a declared hypothesis names is tested apart: its claim is
-primary, and its tests take Holm's adjustment across the Target's declared hypotheses. The
-Confirmation part's scores answer the Objective, so their claims are primary too.
+primary, and its tests take Holm's adjustment across the Target's declared hypotheses. A
+chosen model's score on the Confirmation part is an exploratory claim marked "Checked on
+Confirmation", never primary: the run chose the model itself, on the Validation part, where
+only a hypothesis the Objective declared before the run can be primary.
 
 Decided in v1 tickets 13, 17, 23, 25, 31; written by build ticket 41.
 """
@@ -1040,8 +1043,67 @@ def _models_of(inputs: StepInputs, target: str) -> StepResult:
             complete_rows_sentence(rows), "Rows the Split left out are left out.",
             _weights_sentence_of(rows), _pruned_sentence_of(sets)] if sentence),
         n=len(scores.positions), data=scores.table))
+    result.artifacts += _score_details_of(rows, scores, "")
     add_result(result, _model_details_of(inputs.run_file, rows, fits, scores))
     return result
+
+
+def _score_details_of(rows: ModelRows, scores: ModelScores, prefix: str) -> list[ArtifactData]:
+    """What the scores' table can't show in one number, on the part `scores` were scored on:
+    each model's confusion matrix for a Target of classes, and for a number Target each
+    model's error distribution, its percentiles and its histogram's bins. `prefix` starts
+    each id's kind: "" for the Validation part's, "confirmation-" for the Confirmation
+    part's."""
+    target = rows.target
+    part = scores.part.capitalize()
+    artifacts = []
+    for model, matrix in scores.confusion.items():
+        artifacts.append(ArtifactData(
+            id=artifact_id_of(f"table:{prefix}confusion", target, model), kind="table",
+            title=f"{model}'s confusion matrix for {target}, on the {part} part",
+            caption=_confusion_caption_of(rows, model, part), n=int(matrix["rows"].sum()),
+            data=matrix))
+    if scores.error_percentiles.empty:
+        return artifacts
+    weighted = ""
+    if rows.weights is not None:
+        weighted = " Weighted by the Split's stratum weights, as the scores are."
+    errors = (f"each error {target}'s actual value less its predicted value, above 0 where the "
+              f"model predicts too low")
+    artifacts.append(ArtifactData(
+        id=artifact_id_of(f"table:{prefix}error-percentiles", target), kind="table",
+        title=f"The distribution of each model's errors for {target}, on the {part} part",
+        caption=(f"Each model's errors on the {part} part's complete rows, {errors}: their "
+                 "5th, 25th, 50th, 75th and 95th percentiles, which show the spread and skew "
+                 f"a single number hides.{weighted}"),
+        n=len(scores.positions), data=scores.error_percentiles))
+    artifacts.append(ArtifactData(
+        id=artifact_id_of(f"table:{prefix}error-bins", target), kind="table",
+        title=f"The bins of each model's histogram of errors for {target}, on the {part} part",
+        caption=(f"Each model's errors on the {part} part's complete rows, {errors}, in the "
+                 "bins of its histogram, as wide as the Freedman–Diaconis rule says (at most "
+                 "100 of them); each bin counts rows as they are, unweighted."),
+        n=len(scores.positions), data=scores.error_bins))
+    return artifacts
+
+
+def _confusion_caption_of(rows: ModelRows, model: str, part: str) -> str:
+    """A confusion matrix's caption: what its rows and columns count, how a row's class is
+    predicted, and that its counts are unweighted where the scores are weighted."""
+    predicted = "the most likely class"
+    if rows.target_type == "boolean":
+        predicted = "the most likely class: yes where the chance of a yes is 0.5 or more"
+    caption = (f"{model}'s predictions of {rows.target} on the {part} part's complete rows: "
+               "each line of the table is one actual class: how many of the part's rows are "
+               "of it, how many of those were predicted as each class, and each as a share of "
+               "them, so the share predicted as itself is that class's recall. A row's "
+               f"predicted class is {predicted}. Choosing it from what each kind of miss costs "
+               "isn't done yet: that comes in a later version of the Toolbox.")
+    if rows.weights is not None:
+        caption += (" The counts are rows as they are, not weighted by the Split's stratum "
+                    "weights as the scores are, so a recall here may differ a little from "
+                    "the scores'.")
+    return caption
 
 
 def _pruned_sentence_of(sets: dict[str, list[str]]) -> str:
@@ -1583,9 +1645,10 @@ def _later_views_of(rows: ModelRows, scores: ModelScores) -> list[_View]:
 
 def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScores,
                                 chosen: list[str], every_model: bool) -> StepResult:
-    """The Confirmation part's scores as an Artifact, its calibration curves, and a primary
-    claim for each chosen model, which answers the Objective. `every_model` says every
-    compared model was scored, for the Leads' persistence."""
+    """The Confirmation part's scores as an Artifact, its calibration curves, its confusion
+    matrices or error distributions, and a claim for each chosen model, marked as checked on
+    the Confirmation part: exploratory, never primary, since the run chose the model itself.
+    `every_model` says every compared model was scored, for the Leads' persistence."""
     scores_id = artifact_id_of("table:confirmation-scores", target)
     sentences = [f"The models chosen on the Validation part ({', '.join(chosen)}), scored "
                  f"together on the Confirmation part, with the baseline for their skill and "
@@ -1598,6 +1661,7 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
     result = StepResult(artifacts=[_table_artifact(
             scores_id, f"{target}'s chosen models on the "
             "Confirmation part", scores.table, caption)])
+    result.artifacts += _score_details_of(rows, scores, "confirmation-")
     for name, curve in scores.calibration.items():
         result.artifacts.append(_table_artifact(
                 artifact_id_of("table:confirmation-calibration", target, name),
@@ -1611,9 +1675,10 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
 
 
 def _confirmation_claim(target: str, row: dict[str, object], scores_id: str) -> Claim:
-    """A chosen model's score on the Confirmation part, as a primary claim. A step can't know
-    how many times the run has opened that part, which the runner counts: explore's Report
-    says it beside the claim."""
+    """A chosen model's score on the Confirmation part, as an exploratory claim marked as
+    checked there: the run chose the model on the Validation part, so its score is never
+    primary. A step can't know how many times the run has opened that part, which the runner
+    counts: explore's Report says it beside the claim."""
     measure = "median_error"
     if "auc" in row and json_number_of(row["auc"]) is not None:
         measure = "auc"
@@ -1624,7 +1689,8 @@ def _confirmation_claim(target: str, row: dict[str, object], scores_id: str) -> 
             f"{count_of(int(row['rows']), 'row')}, and skill against the baseline model "
             f"{row['skill_against_baseline']:.3g} (0 is no better than the baseline, 1 is no "
             "miss at all).")
-    return Claim(text=text, n=int(row["rows"]), primary=True, citations=[scores_id],
+    return Claim(text=text, n=int(row["rows"]), primary=False, checked_on_confirmation=True,
+                 citations=[scores_id],
                  target=target, estimate=json_number_of(row[measure]),
                  interval=_interval_of(row[f"{measure}_low"], row[f"{measure}_high"]),
                  guide_entries=list(CONFIRMATION_ENTRIES))

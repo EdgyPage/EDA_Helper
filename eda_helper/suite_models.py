@@ -27,13 +27,21 @@ The work runs in this order, and only the last step opens the Confirmation part:
 2. `fitted_models_of` fits every row the Target's type takes, on each list. A fit that fails
    or that the library warns about gives a warning with a proposed alternative, never a
    silent switch to another model.
-3. `validation_scores_of` scores each model on the Validation part with a Segment's error
-   measures (`segments.error_measures_of`) and its skill against the baseline, each with an
-   interval resampling whole Units; a model giving chances gets a calibration curve. Where
-   the rows carry the Split's stratum weights, every overall score is weighted by them, so it
-   estimates the real mix even where the Split's floors over-drew a small stratum.
+3. `validation_scores_of` scores each model on the Validation part, each measure with an
+   interval resampling whole Units, every measure of a model read from one set of resamples
+   (`intervals.estimates_with_unit_intervals_of`): a Segment's error measures
+   (`segments.error_statistics_of`, led by the median and 90th-percentile miss, or the AUC
+   and calibration) and the skill against the baseline; for a number Target the mean
+   absolute error, the root mean squared error and R² beside them, with each model's error
+   distribution (`error_distribution_of`); for a Target of classes accuracy, balanced
+   accuracy, each class's precision, recall and F1, and log loss, each row called its most
+   likely class (`predicted_classes_of`), with each model's confusion matrix
+   (`confusion_matrix_of`) and calibration curve. Where the rows carry the Split's stratum
+   weights, every overall score is weighted by them, so it estimates the real mix even where
+   the Split's floors over-drew a small stratum.
 4. `confirmation_scores_of` scores the chosen models (best overall and best per Segment, from
-   `segments.best_models_of`) once, together, on the Confirmation part.
+   `segments.best_models_of`) once, together, on the Confirmation part, by the same
+   measures.
 
 The other three tiers (ticket 35), each a row of the same shape:
 
@@ -88,13 +96,13 @@ from statsmodels.regression.quantile_regression import QuantReg, QuantRegResults
 from statsmodels.robust.norms import HuberT
 from statsmodels.robust.scale import mad
 
-from .cache import exact_quantiles, stated_sample
+from .cache import exact_quantiles, histogram_of, stated_sample
 from .clean_dataset import PART_COLUMN, PARTS
 from .column_types import MANY_LEVELS
-from .intervals import estimate_with_unit_interval_of
+from .intervals import estimates_with_unit_intervals_of, unit_codes_of, weighted_quantiles_of
 from .records import LineageEntry, Proposal, Sample
 from .refusals import Refused, refuse
-from .segments import error_measures_of
+from .segments import error_statistics_of
 from .streamed_fits import StreamedFit, glm_fit, ols_fit, sample_for_fit
 from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
 from .wording import count_of, joined_as_list
@@ -136,6 +144,17 @@ MOST_ITERATIONS = 500
 PREDICT_ROWS = 100_000
 # The equal-count bins of a calibration curve.
 CALIBRATION_BINS = 10
+# A yes/no Target's row is predicted yes where its chance of a yes is at least this: the most
+# likely class. Setting it from what each kind of miss costs isn't done yet.
+YES_AT = 0.5
+# How far the log loss holds each chance from 0 and 1, as scikit-learn's log_loss does: a
+# float's machine precision, so a chance of exactly 0 gives a large loss, not an endless one.
+LOG_LOSS_EPSILON = float(np.finfo(np.float64).eps)
+# The percentiles of a number Target's errors that its error distribution's table gives, and
+# that table's and its histogram bins' columns.
+ERROR_PERCENTILES = (0.05, 0.25, 0.5, 0.75, 0.95)
+ERROR_PERCENTILE_COLUMNS = ("model", "rows", "p5", "p25", "p50", "p75", "p95")
+ERROR_BIN_COLUMNS = ("model", "bin start", "bin end", "rows", "bins")
 # The share a 95% interval covers, for a sampled fit's coefficients.
 CONFIDENCE = 0.95
 COEFFICIENT_COLUMNS = ("class", "term", "coefficient", "standard_error", "p_value",
@@ -285,13 +304,19 @@ class ModelScores:
     `table` has one row per model (per model and class, for a Target of several classes), each
     measure with its 95% interval as `<measure>`, `<measure>_low` and `<measure>_high`;
     `predictions` holds each model's predictions for the rows at `positions`, for the
-    Segments' tables; `calibration` each chance model's calibration curve."""
+    Segments' tables; `calibration` each chance model's calibration curve, and `confusion`
+    each such model's confusion matrix (`confusion_matrix_of`), by model; for a number Target,
+    `error_percentiles` and `error_bins` hold each model's error distribution
+    (`error_distribution_of`), empty for a Target of classes."""
 
     part: str
     table: pd.DataFrame
     positions: np.ndarray
     predictions: dict[str, np.ndarray]
     calibration: dict[str, pd.DataFrame]
+    confusion: dict[str, pd.DataFrame]
+    error_percentiles: pd.DataFrame
+    error_bins: pd.DataFrame
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1492,28 +1517,46 @@ def _scores_of(fits: list[FittedModel], rows: ModelRows, part: int, seed: int) -
     table = []
     predictions = {}
     calibration = {}
+    confusion = {}
+    percentiles = []
+    bins = []
     for fit in fits:
         predicted = predictions_of(fit, rows, positions)
         predictions[fit.name] = predicted
-        for class_name, actual_here, predicted_here, baseline_here in _scored_columns_of(
-                rows, actual, predicted, baseline):
-            measured = _measures_of(fit, rows, (actual_here, predicted_here, baseline_here),
-                                    units, seed, weights)
+        for measured in _measured_rows_of(fit, rows, (actual, predicted, baseline), units,
+                                          seed, weights):
             table.append({"model": fit.name, "row": fit.row, "predictor_set": fit.predictor_set,
-                          "class": class_name, "rows": len(positions),
+                          "class": measured.pop("class"), "rows": len(positions),
                           "units": len(np.unique(units))} | measured)
-            if rows.target_type not in NUMBER_TYPES:
-                calibration[_curve_name(fit.name, class_name)] = calibration_curve_of(
-                    actual_here, predicted_here, weights)
+        if rows.target_type in NUMBER_TYPES:
+            found_percentiles, found_bins = error_distribution_of(fit.name, actual - predicted,
+                                                                  weights)
+            percentiles.append(found_percentiles)
+            bins.append(found_bins)
+            continue
+        for class_name, actual_here, predicted_here, _ in _scored_columns_of(
+                rows, actual, predicted, baseline):
+            calibration[_curve_name(fit.name, class_name)] = calibration_curve_of(
+                actual_here, predicted_here, weights)
+        confusion[fit.name] = confusion_matrix_of(
+            actual.astype(np.int64), predicted_classes_of(predicted, rows.target_type),
+            _class_names_of(rows))
+    error_bins = pd.DataFrame(columns=ERROR_BIN_COLUMNS)
+    if bins:
+        error_bins = pd.concat(bins, ignore_index=True)
     return ModelScores(part=PARTS[part], table=pd.DataFrame(table), positions=positions,
-                       predictions=predictions, calibration=calibration)
+                       predictions=predictions, calibration=calibration, confusion=confusion,
+                       error_percentiles=pd.DataFrame(percentiles,
+                                                      columns=ERROR_PERCENTILE_COLUMNS),
+                       error_bins=error_bins)
 
 
 def _scored_columns_of(rows: ModelRows, actual: np.ndarray, predicted: np.ndarray,
                        baseline: np.ndarray) -> list[tuple[str, np.ndarray, np.ndarray,
                                                            np.ndarray]]:
-    """What is scored, as (class, actual, predicted, baseline): the whole Target once, or
-    for a Target of several classes each class against the rest, as a yes/no Target."""
+    """What a calibration curve is drawn for, as (class, actual, predicted, baseline): the
+    whole Target once, or for a Target of several classes each class against the rest, as a
+    yes/no Target."""
     if rows.target_type not in CLASS_TYPES:
         return [("", actual, predicted, baseline)]
     return [(name, (actual == code).astype(np.float64), predicted[:, code], baseline[:, code])
@@ -1527,69 +1570,221 @@ def _curve_name(model: str, class_name: str) -> str:
     return f"{model}: {class_name}"
 
 
-def _measures_of(fit: FittedModel, rows: ModelRows,
-                 scored: tuple[np.ndarray, np.ndarray, np.ndarray], units: np.ndarray,
-                 seed: int, weights: np.ndarray | None) -> dict[str, float]:
+def _class_names_of(rows: ModelRows) -> list[str]:
+    """The Target's classes as a confusion matrix names them: each class, or "no" and "yes"
+    for a yes/no Target."""
+    if rows.target_type == "boolean":
+        return ["no", "yes"]
+    return list(rows.classes)
+
+
+def _measured_rows_of(fit: FittedModel, rows: ModelRows,
+                      scored: tuple[np.ndarray, np.ndarray, np.ndarray], units: np.ndarray,
+                      seed: int, weights: np.ndarray | None) -> list[dict[str, object]]:
     """One model's measures over `scored`, its rows' (actual, predicted, baseline), each with
-    its interval, weighted by `weights` where given: the Segment measures, the skill against
-    the baseline, and for a quantile regression the share of rows at or below it."""
+    its 95% interval resampling whole Units, every measure of a row measured on the same
+    resamples, weighted by `weights` where given: one row for a number or a yes/no Target,
+    and one per class for a Target of several classes, each with its `class` ("" for the
+    whole Target)."""
     actual, predicted, baseline = scored
-    is_number = rows.target_type in NUMBER_TYPES
-    measures = error_measures_of(actual, predicted, units, seed, yes_no=not is_number,
-                                 weights=weights)
-    measures["skill_against_baseline"] = skill_against_baseline_of(
-        actual, predicted, baseline, units, seed, chances=not is_number, weights=weights)
-    if is_number:
-        measures["share_at_or_below"] = (math.nan, math.nan, math.nan)
-    if fit.row in ("quantile_median", "quantile_p90"):
-        measures["share_at_or_below"] = estimate_with_unit_interval_of(
-            _with_weights(np.column_stack([actual, predicted]), weights), units,
-            _share_at_or_below, seed)
+    if rows.target_type in NUMBER_TYPES:
+        statistics = number_statistics_of(
+            actual, predicted, baseline, units, weights=weights,
+            quantile_row=fit.row in ("quantile_median", "quantile_p90"))
+        measures = estimates_with_unit_intervals_of(statistics, units, seed)
+        return [{"class": ""} | _measure_columns_of(measures)]
+    codes = actual.astype(np.int64)
+    chances = _chances_of(predicted, rows.target_type)
+    baselines = _chances_of(baseline, rows.target_type)
+    predicted_classes = predicted_classes_of(predicted, rows.target_type)
+    scored_classes = [(1, "")]
+    if rows.target_type in CLASS_TYPES:
+        scored_classes = list(enumerate(rows.classes))
+    measured = []
+    for code, class_name in scored_classes:
+        statistics = class_statistics_of(codes, chances, predicted_classes, code,
+                                         baselines[:, code], units, weights=weights)
+        measures = estimates_with_unit_intervals_of(statistics, units, seed)
+        measured.append({"class": class_name} | _measure_columns_of(measures))
+    return measured
+
+
+def _measure_columns_of(measures: dict[str, tuple[float, float, float]]) -> dict[str, float]:
+    """Each measure's (estimate, low, high) as the scores table's three columns:
+    `<measure>`, `<measure>_low` and `<measure>_high`."""
     flat = {}
     for name, (estimate, low, high) in measures.items():
         flat |= {name: estimate, f"{name}_low": low, f"{name}_high": high}
     return flat
 
 
-def skill_against_baseline_of(actual: np.ndarray, predicted: np.ndarray, baseline: np.ndarray,
-                              units: np.ndarray, seed: int, *, chances: bool,
-                              weights: np.ndarray | None = None) -> tuple[float, float, float]:
-    """How much of the baseline's miss a model takes away, with its 95% interval resampling
-    whole Units: 1 less the model's summed misses over the baseline's on the same rows. For a
-    number Target a miss is its distance from the actual value; for chances (`chances`) it is
-    the squared distance, the Brier score, so this is the Brier skill score. 0 is no better
-    than the baseline, 1 is no miss at all, below 0 worse than the baseline. `weights`, each
-    row's weight such as the Split's stratum weight, weighs each row's misses in both sums,
-    and in every resample."""
-    statistic = _absolute_skill_of
-    if chances:
-        statistic = _brier_skill_of
-    return estimate_with_unit_interval_of(
-        _with_weights(np.column_stack([actual, predicted, baseline]), weights), units,
-        statistic, seed)
+def _chances_of(predicted: np.ndarray, target_type: str) -> np.ndarray:
+    """Each row's chance of each class, one column per class: a yes/no model's chance of a
+    yes as the two columns no and yes, a model of several classes' as they are."""
+    if target_type == "boolean":
+        return np.column_stack([1 - predicted, predicted])
+    return predicted
 
 
-def _with_weights(values: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
-    """`values` with each row's weight as one more column, so a Unit resample keeps each
-    row's weight with it; `values` as they are with no weights."""
+def predicted_classes_of(predicted: np.ndarray, target_type: str) -> np.ndarray:
+    """Each row's predicted class, as its code: the most likely class, which for a yes/no
+    Target is yes (1) where its chance of a yes is `YES_AT` or more. Choosing the line from
+    what each kind of miss costs isn't done here."""
+    if target_type == "boolean":
+        return (predicted >= YES_AT).astype(np.int64)
+    return np.argmax(predicted, axis=1)
+
+
+def _unit_sums_of(columns: list[np.ndarray], units: np.ndarray,
+                  weights: np.ndarray | None) -> np.ndarray:
+    """Each Unit's sum of each of `columns`, each row times its weight where `weights` are
+    given: one row per Unit (numbered as `intervals.unit_codes_of` numbers them) and one
+    column per column. A Unit resample's sums are its Unit counts times these."""
+    unit_codes = unit_codes_of(units)
+    unit_count = int(unit_codes.max()) + 1
+    sums = []
+    for column in columns:
+        weighted = np.asarray(column, dtype=np.float64)
+        if weights is not None:
+            weighted = weighted * weights
+        sums.append(np.bincount(unit_codes, weights=weighted, minlength=unit_count))
+    return np.column_stack(sums)
+
+
+def number_statistics_of(actual: np.ndarray, predicted: np.ndarray, baseline: np.ndarray,
+                         units: np.ndarray, *, weights: np.ndarray | None,
+                         quantile_row: bool) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
+    """A number Target's measures as one function of a batch of Unit resamples' counts
+    (`intervals.unit_resampled_intervals_of`), every measure on every resample at once, each
+    row weighted by `weights` where given: a Segment's error measures
+    (`segments.error_statistics_of`), led by the median and 90th-percentile miss; then
+    `skill_against_baseline`, 1 less the summed misses over the baseline's;
+    `mean_absolute_error`; `root_mean_squared_error`, the square root of the mean squared
+    miss; `r_squared`, 1 less the summed squared misses over the summed squared distances of
+    the actual values from their mean; and `share_at_or_below`, the share of rows at or below
+    the prediction, for a quantile model (`quantile_row`) and NaN for any other."""
+    error_measures = error_statistics_of(actual, predicted, units, weights=weights)
+    misses = actual - predicted
+    # R² reads distances from the mean, which a shift leaves as they are; centred first, the
+    # sums of squares keep their digits.
+    centred = actual - actual.mean()
+    unit_sums = _unit_sums_of(
+        [np.ones(len(actual)), np.abs(misses), np.square(misses), centred, np.square(centred),
+         np.abs(actual - baseline), actual <= predicted], units, weights)
+
+    def statistics(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+        rows, absolute, squared, total, total_squares, baseline_absolute, at_or_below = (
+            unit_counts @ unit_sums).T
+        spread = total_squares - total ** 2 / rows
+        share = np.full(len(rows), math.nan)
+        if quantile_row:
+            share = at_or_below / rows
+        with np.errstate(invalid="ignore", divide="ignore"):
+            skill = 1 - absolute / baseline_absolute
+            r_squared = 1 - squared / spread
+        return error_measures(unit_counts) | {
+            "skill_against_baseline": np.where(baseline_absolute == 0, math.nan, skill),
+            "mean_absolute_error": absolute / rows,
+            "root_mean_squared_error": np.sqrt(squared / rows),
+            "r_squared": np.where(spread <= 0, math.nan, r_squared),
+            "share_at_or_below": share}
+
+    return statistics
+
+
+def class_statistics_of(codes: np.ndarray, chances: np.ndarray, predicted_classes: np.ndarray,
+                        code: int, baseline: np.ndarray, units: np.ndarray, *,
+                        weights: np.ndarray | None
+                        ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
+    """A Target of classes' measures for the class `code`, as one function of a batch of Unit
+    resamples' counts (`intervals.unit_resampled_intervals_of`), every measure on every
+    resample at once, each row weighted by `weights` where given. `codes` are each row's
+    actual class, `chances` each row's chance of each class (one column per class),
+    `predicted_classes` each row's predicted class (`predicted_classes_of`), and `baseline`
+    the baseline's chance of the class `code`.
+
+    The class against the rest, as a yes/no: a Segment's error measures
+    (`segments.error_statistics_of`: AUC, calibration, large-miss share) and
+    `skill_against_baseline`, the Brier skill score. The class's `precision` (the share of
+    rows predicted as it that are it), `recall` (the share of rows of it predicted as it)
+    and `f1` (their harmonic mean), NaN where nothing is predicted as it or nothing is it.
+    The model's own over every class, the same for each class: `accuracy`, the share
+    predicted right; `balanced_accuracy`, the mean of each class's recall over the classes
+    present; and `log_loss`, minus the mean of the log of each row's chance of its actual
+    class, each chance held `LOG_LOSS_EPSILON` from 0 and 1."""
+    is_class = (codes == code).astype(np.float64)
+    error_measures = error_statistics_of(is_class, chances[:, code], units, yes_no=True,
+                                 weights=weights)
+    classes = chances.shape[1]
+    is_right = predicted_classes == codes
+    chance_of_actual = np.clip(chances[np.arange(len(codes)), codes], LOG_LOSS_EPSILON,
+                               1 - LOG_LOSS_EPSILON)
+    columns = [np.ones(len(codes)), is_right, -np.log(chance_of_actual),
+               (predicted_classes == code) & (codes == code), predicted_classes == code,
+               is_class,
+               np.square(is_class - chances[:, code]), np.square(is_class - baseline)]
+    columns += [codes == level for level in range(classes)]
+    columns += [is_right & (codes == level) for level in range(classes)]
+    unit_sums = _unit_sums_of(columns, units, weights)
+
+    def statistics(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+        sums = unit_counts @ unit_sums
+        rows, right, loss, hits, predicted_as, actually, misses, baseline_misses = (
+            sums[:, :8].T)
+        in_class = sums[:, 8:8 + classes]
+        present = in_class > 0
+        recalls = sums[:, 8 + classes:] / np.where(present, in_class, 1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            measures = {"precision": hits / predicted_as, "recall": hits / actually,
+                        "f1": 2 * hits / (predicted_as + actually),
+                        "skill_against_baseline": 1 - misses / baseline_misses}
+        measures["skill_against_baseline"] = np.where(
+            baseline_misses == 0, math.nan, measures["skill_against_baseline"])
+        return error_measures(unit_counts) | measures | {
+            "accuracy": right / rows,
+            "balanced_accuracy": (recalls * present).sum(axis=1) / present.sum(axis=1),
+            "log_loss": loss / rows}
+
+    return statistics
+
+
+def confusion_matrix_of(codes: np.ndarray, predicted_classes: np.ndarray,
+                        classes: list[str]) -> pd.DataFrame:
+    """A confusion matrix: one row per actual class (`actual`, from `codes`), with its `rows`,
+    the rows of it predicted as each class (`predicted <class>`, from `predicted_classes`),
+    and each of those as a share of the row (`share predicted <class>`), so a row's shares
+    sum to 1 and its share predicted as itself is the class's recall. Counts rows as they
+    are, unweighted."""
+    counts = np.zeros((len(classes), len(classes)), dtype=np.int64)
+    np.add.at(counts, (codes, predicted_classes), 1)
+    totals = counts.sum(axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        shares = counts / totals[:, np.newaxis]
+    table = {"actual": classes, "rows": totals}
+    table |= {f"predicted {name}": counts[:, column] for column, name in enumerate(classes)}
+    table |= {f"share predicted {name}": shares[:, column]
+              for column, name in enumerate(classes)}
+    return pd.DataFrame(table)
+
+
+def error_distribution_of(model: str, errors: np.ndarray,
+                          weights: np.ndarray | None) -> tuple[dict[str, object], pd.DataFrame]:
+    """The distribution of a number Target's errors, each actual less predicted, for the
+    model `model`: its row of the percentiles table (its rows, then the 5th, 25th, 50th, 75th
+    and 95th percentiles, weighted by `weights` where given, as every overall score is) and
+    its histogram's bins (`cache.histogram_of`, the Freedman–Diaconis rule's, counting rows
+    as they are), one row per bin. A median above 0 says the model predicts too low."""
     if weights is None:
-        return values
-    return np.column_stack([values, weights])
-
-
-def _weights_in(values: np.ndarray, columns: int) -> np.ndarray | None:
-    """The rows' weights, the column after the first `columns` of `values`, or None where
-    `_with_weights` added none."""
-    if values.shape[1] > columns:
-        return values[:, columns]
-    return None
-
-
-def _weighted_sum_of(values: np.ndarray, weights: np.ndarray | None) -> float:
-    """The sum of `values`, each times its row's weight where `weights` are given."""
-    if weights is None:
-        return float(values.sum())
-    return float(values @ weights)
+        found = exact_quantiles(errors, list(ERROR_PERCENTILES))
+    else:
+        found = weighted_quantiles_of(errors, weights, list(ERROR_PERCENTILES))
+    percentiles = dict(zip(ERROR_PERCENTILE_COLUMNS, [model, len(errors), *found],
+                           strict=True))
+    histogram = histogram_of(errors)
+    bins = pd.DataFrame({"model": model, "bin start": histogram.edges[:-1],
+                         "bin end": histogram.edges[1:], "rows": histogram.counts,
+                         "bins": histogram.rule}, columns=ERROR_BIN_COLUMNS)
+    return percentiles, bins
 
 
 def _weighted_mean_of(values: np.ndarray, weights: np.ndarray | None) -> float:
@@ -1597,36 +1792,6 @@ def _weighted_mean_of(values: np.ndarray, weights: np.ndarray | None) -> float:
     if weights is None:
         return float(values.mean())
     return float(np.average(values, weights=weights))
-
-
-def _absolute_skill_of(values: np.ndarray) -> float:
-    """1 less the summed absolute misses of [actual, model, baseline]'s model over its
-    baseline's, each weighted by a fourth column of weights where there is one; NaN where the
-    baseline misses nothing."""
-    weights = _weights_in(values, 3)
-    baseline_misses = _weighted_sum_of(np.abs(values[:, 0] - values[:, 2]), weights)
-    if baseline_misses == 0:
-        return math.nan
-    return 1 - _weighted_sum_of(np.abs(values[:, 0] - values[:, 1]), weights) / baseline_misses
-
-
-def _brier_skill_of(values: np.ndarray) -> float:
-    """1 less the model's summed squared misses of chance over the baseline's, each weighted
-    by a fourth column of weights where there is one; NaN where the baseline misses
-    nothing."""
-    weights = _weights_in(values, 3)
-    baseline_misses = _weighted_sum_of(np.square(values[:, 0] - values[:, 2]), weights)
-    if baseline_misses == 0:
-        return math.nan
-    return 1 - _weighted_sum_of(np.square(values[:, 0] - values[:, 1]), weights) / (
-        baseline_misses)
-
-
-def _share_at_or_below(values: np.ndarray) -> float:
-    """The share of [actual, predicted] rows whose actual value is at or below the
-    prediction, weighted by a third column of weights where there is one: near 0.9 for a
-    good 90th-percentile model."""
-    return _weighted_mean_of(values[:, 0] <= values[:, 1], _weights_in(values, 2))
 
 
 def calibration_curve_of(actual: np.ndarray, chance: np.ndarray,

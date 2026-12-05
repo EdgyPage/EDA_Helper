@@ -7,8 +7,9 @@ sections from these parts and hands them to `report_page`, which writes the whol
 
 - **The header** names the Raw data or Clean datasets the run read, and warns when the page
   is over 10 MB (gap G9).
-- **Summary**, first: the Objective's question and every claim, each with its primary or
-  exploratory badge, its n, its effect in business units then standardized, each assumption
+- **Summary**, first: the Objective's question and every claim, each with its badge
+  (primary, exploratory, or "Checked on Confirmation" for an exploratory claim checked on the
+  Confirmation part), its n, its effect in business units then standardized, each assumption
   checked and whether it held, its Citation chips and its Statistics guide links
   (`claim_html`). A claim where no test's assumptions hold is shown greyed with its reason,
   never dropped. Open Proposals are counted.
@@ -114,6 +115,7 @@ border:1px solid var(--rule-faint);border-radius:8px}
 border-radius:10px;color:var(--text)}
 .badge.primary{background:var(--primary-fill)}
 .badge.exploratory{background:var(--exploratory-fill)}
+.badge.checked{background:var(--exploratory-fill);border:1px solid var(--proposal-edge)}
 .claim-numbers,.assumptions,.claim-links,.greyed-reason{font-size:13px}
 .proposal{margin:10px 0;padding:8px 12px;background:var(--surface);\
 border-left:4px solid var(--proposal-edge)}
@@ -286,11 +288,14 @@ def citation_chips(citations: list[str], links: ReportLinks) -> str:
 
 def claim_html(claim: Claim, links: ReportLinks) -> str:
     """One claim, as the Summary and the section of its evidence both show it: its badge
-    and text; its effect in business units, then standardized, with its 95% interval and n;
-    each assumption checked and whether it held; why it is greyed, where no test's
-    assumptions hold; its methods' guide links and its Citation chips."""
+    (Primary, Exploratory, or Checked on Confirmation) and text; its effect in business
+    units, then standardized, with its 95% interval and n; each assumption checked and
+    whether it held; why it is greyed, where no test's assumptions hold; its methods' guide
+    links and its Citation chips."""
     badge = '<span class="badge exploratory">Exploratory</span>'
     kind = "exploratory"
+    if claim.checked_on_confirmation:
+        badge = '<span class="badge checked">Checked on Confirmation</span>'
     if claim.primary:
         badge = '<span class="badge primary">Primary</span>'
         kind = "primary"
@@ -686,6 +691,11 @@ def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str) -> str:
                   "the run found: something to confirm on the Confirmation part or in a later "
                   "run's Objective. A greyed claim is one whose tests' "
                   "assumptions don't hold here: it is kept, and says why beside it.</p>")
+    if any(claim.checked_on_confirmation for claim in claims):
+        shown += ('<p class="muted">A <span class="badge checked">Checked on '
+                  "Confirmation</span> claim is a chosen model's score on the Confirmation "
+                  "part: a fair score, since no choosing saw those rows, but exploratory, "
+                  "since the run chose that model itself on the Validation part.</p>")
     return (shown + opening + _open_proposals_notice(inputs) + _reopened_notice(links)
             + claims_html(claims, links))
 

@@ -184,8 +184,11 @@ class Claim:
     in business units first (`effect_in_units`, in `units` such as "dollars"), then
     standardized (`effect_standardized`, by `standardized_measure` such as "Hedges' g").
     `primary` marks a claim about a declared hypothesis, or the Confirmation part's check of
-    one; any other is exploratory. `citations` are the ids of the Artifacts behind it;
-    `guide_entries` are the Statistics guide entries it links, such as `guide-welch-t`.
+    one; any other is exploratory. `checked_on_confirmation` marks a chosen model's score on
+    the Confirmation part, which a Report labels "Checked on Confirmation": the run chose the
+    model itself, so the claim is never primary, and `primary` stays False beside it.
+    `citations` are the ids of the Artifacts behind it; `guide_entries` are the Statistics
+    guide entries it links, such as `guide-welch-t`.
     `assumptions` maps each assumption checked to whether it held. `greyed_reason` says why
     the claim is shown greyed, where no test's assumptions hold.
     """
@@ -204,6 +207,7 @@ class Claim:
     guide_entries: list[str] = field(default_factory=list)
     assumptions: dict[str, bool] = field(default_factory=dict)
     greyed_reason: str | None = None
+    checked_on_confirmation: bool = False
 
 
 @dataclass(kw_only=True)

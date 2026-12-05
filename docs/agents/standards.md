@@ -105,6 +105,9 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | Gathering one step's results into another | `run_plan.add_result` (37, 41, 42) |
 | Each column's type, from a column folder's index | `run_plan.column_types_of` (31, 42) |
 | The units the Objective names for each Target | `run_file.target_units_of` (56, 61) |
+| Several statistics with their Unit-resampled intervals, all on the same resamples, each estimate from every Unit once | `intervals.estimates_with_unit_intervals_of` (62) |
+| A Segment's error measures on a batch of Unit resamples, for a caller that measures more on them | `segments.error_statistics_of` (62) |
+| Each row's predicted class, its most likely one | `suite_models.predicted_classes_of` (62) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.
