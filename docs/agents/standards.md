@@ -7,8 +7,7 @@ standards and rewritten for EDA Helper.
 
 The file is in two parts: the Python part, for the code and the words it writes (docstrings,
 messages, Report sentences), and the HTML part, for the pages the Toolbox writes. Each part
-opens with which of its rules a test holds and which the reviewer judges. A rule held by a
-test (to come) is the reviewer's until its test lands.
+opens with which of its rules a test holds and which the reviewer judges.
 
 ## The Python part
 
@@ -18,12 +17,12 @@ A test holds these, so the reviewer skips them:
 
 - **"Simple over short"'s shape rules:** ruff, as `pyproject.toml` selects, and
   `tests/repo/test_standard.py` (listed at the end of that section).
-- **Layers (to come):** a module imports its own layer or a lower one, and no import cycle
-  ("Layers" below).
-- **The one-way rows marked "Test (to come)",** once their test lands: "One way per recurring
-  choice" below marks each row.
-- **The row-loop forms:** the forms "No Python loop over rows" lists, refused by a test (to
-  come).
+- **Layers:** a module imports its own layer or a lower one, and no import cycle
+  (`tests/repo/test_toolbox_registry.py`, "Layers" below).
+- **The one-way rows marked "Test":** `tests/repo/test_one_way.py` ("One way per recurring
+  choice" below marks each row).
+- **The row-loop forms:** the forms "No Python loop over rows" lists as the test's,
+  `tests/repo/test_row_loops.py`.
 - **Memory at size's budget:** `tests/toolbox/test_memory_budget.py` ("Memory at size").
 - **The planning words a test can find:** `tests/repo/test_no_planning_references.py` and the
   export's `check_tree` ("What ships names no planning record").
@@ -154,23 +153,23 @@ finding too.
 ### One way per recurring choice
 
 Where the Toolbox makes the same choice again and again, there is one allowed way to make it,
-so a reader learns it once. "Test (to come)" marks a row a test will hold,
-`tests/repo/test_one_way.py` (0.2's build ticket 09), and the reviewer holds until it lands;
-"Reviewer" marks a row only a reader can judge. The HTML part has the rows for pages.
+so a reader learns it once. "Test" marks a row `tests/repo/test_one_way.py` holds, reading
+the Toolbox's code (its docstrings left out), so the reviewer skips it; "Reviewer" marks a row
+only a reader can judge. The HTML part has the rows for pages.
 
 | Choice | The one way | Who holds it |
 |---|---|---|
-| Writing a record | `@dataclass(frozen=True, kw_only=True)`, imported as `from dataclasses import dataclass`. Frozen, so a record isn't changed after it is made; `kw_only`, so a field without a default may follow one with a default, and every record is built by name. | Test (to come) |
+| Writing a record | `@dataclass(frozen=True, kw_only=True)`, imported as `from dataclasses import dataclass`. Frozen, so a record isn't changed after it is made; `kw_only`, so a field without a default may follow one with a default, and every record is built by name. | Test |
 | A record or a dict | A record, as above. A plain `dict` only where JSON is read or written: a Run file's section, a saved checkpoint, an Artifact's JSON. | Reviewer |
-| An error | `refusals.refuse(...)` for anything a person can fix, its message saying what to change; `raise ValueError(...)` only for a bug in the code, which no person's input can reach. No other `raise`, but the one `raise Refused` inside `refuse` and a bare `raise` that re-raises after cleaning up. | Test (to come): `raise` only through `refuse` or `ValueError`. Reviewer: which of the two. |
+| An error | `refusals.refuse(...)` for anything a person can fix, its message saying what to change; `raise ValueError(...)` only for a bug in the code, which no person's input can reach. No other `raise`, but the one `raise Refused` inside `refuse` and a bare `raise` that re-raises after cleaning up. | Test: `raise` only through `refuse` or `ValueError`. Reviewer: which of the two. |
 | A number in text a person reads | `text.number_text`, in a page, a caption, a Proposal, a refusal message or a Report sentence; never an f-string format spec such as `{x:,.2f}` there. | Reviewer |
-| A path | `pathlib`. The Toolbox's own folder, the Study's folder names and the fixed file names (`run.json`, `lineage.json`, `packet`, `version.txt`) are written only in `paths.py`, and every other file uses its names. | Test (to come) |
+| A path | `pathlib`. The Toolbox's own folder, the Study's folder names and the fixed file names (`run.json`, `lineage.json`, `packet`, `version.txt`) are written only in `paths.py`, and every other file uses its names. | Test: `__file__` and each name `paths.py` holds (but `RUN_PREFIX`, the word "run") as a whole string, only in `paths.py`. |
 | A text file | `path.read_text(encoding="utf-8")` and `path.write_text(text, encoding="utf-8", newline="\n")`. | Reviewer |
 | A JSON file | Written as `path.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")`, read as `json.loads(path.read_text(encoding="utf-8"))`; never `json.dump` or `json.load` on an open file. JSON that isn't a file (a hash's input, JSON in a page's script) leaves out `indent`. | Reviewer |
 | Building a string | An f-string. `.format()` only for a template filled in later, such as `notebooks.QUESTION`; no `%` formatting and no `+` joining text. | Reviewer |
 | A random generator | `np.random.default_rng(seed)`, with a list `[seed, draw]` where one seed needs several streams; scikit-learn is given `random_state=seed`. Never numpy's global `np.random.*` functions. | Reviewer |
 | Each row's Unit as a code | `intervals.unit_codes_of`; no private Unit-code maker beside it. | Reviewer |
-| An Artifact id | `artifacts.artifact_id_of`; no f-string starting `table:` or `graph:` anywhere else. | Test (to come) |
+| An Artifact id | `artifacts.artifact_id_of`; no f-string, `+` or `.format` starting `table:`, `graph:`, `test:` or `check:` anywhere else. A whole id written as one string, such as `"table:run-plan"`, builds nothing. | Test |
 
 ### No Python loop over rows
 
@@ -179,20 +178,33 @@ every row is a numpy or pandas operation. A loop over columns, models or pieces 
 streamed rows, a step's piece) is fine, as long as each pass inside it is a numpy or pandas
 operation.
 
-A test (to come: `tests/repo/test_row_loops.py`, 0.2's build ticket 09) refuses these anywhere
-in the Toolbox, and the reviewer refuses them until it lands:
+A test, `tests/repo/test_row_loops.py`, refuses these anywhere in the Toolbox:
 
 - `.iterrows()`;
 - `apply(axis=1)`;
 - `applymap` and `DataFrame.map`;
 - `np.vectorize` and `np.frompyfunc`;
-- `Series.map` with a callable (with a dict, pandas looks each value up, not a Python call per
-  row);
-- a comprehension straight over a Series or a column;
-- `.itertuples()`, except in `page.py` and the two chart modules, which step over summary
-  tables.
+- `Series.map` with a callable: a lambda, a function the file defines or imports, a method
+  such as `str.strip`, a `partial` (with a dict or a Series, pandas looks each value up, not a Python call per row;
+  a dict reached through an attribute is given a name first, since the test reads any
+  attribute as a method);
+- a comprehension or a `for` loop straight over a Series or a column, as the code's hints name
+  them: a name hinted `pd.Series`, a column of a name hinted `pd.DataFrame` (`table["value"]`,
+  `table[name]`), or a name set to such a column, alone, through `zip` or `enumerate`, or as
+  its `.values`, `.array`, `.to_numpy()`, `.tolist()`, `.to_list()` or `.items()`;
+- `.itertuples()`.
+
+`page.py` and the two chart modules step over summary tables (a table's rows written into a
+page, a mark drawn for each bin or pair), so `.itertuples()` and a loop over a column pass in
+those three files alone.
 
 What no test can see, the reviewer judges. Each of these is a finding:
+
+- **A loop over a column the hints don't name.** A column of a table read back from an
+  Artifact, a `groupby` group or a filtered table, and a Series a method returns
+  (`.dropna()`, `.loc[...]`), are columns the test can't see: `[str(v) for v in
+  rows["level"]]` is a row loop when the table is long. A summary table whose rows are a
+  count (models, Segments, bins) may be stepped over, as a loop over that count is.
 
 - **`.str` on every value.** A pandas `.str` method calls Python once per value. Work on the
   distinct values (or a Categorical's categories) and map the answer back.
@@ -206,11 +218,9 @@ A loop over a count with no such test is a finding, as "Memory at size" says of 
 
 ### Layers
 
-A test holds this rule (to come: 0.2's build ticket 01 writes the table and its two tests), and
-the reviewer holds it until then. `tools/toolbox_registry.py`'s `LAYERS` table puts each
-Toolbox file in a layer: L0 foundation,
-L1 storage and reading, L2 statistics, L3 pages and graphs, L4 steps, L5 Workflow Reports, L6
-running and the Study. A module imports its own layer or a lower one, never a higher one, and
+A test holds this rule, so the reviewer skips it. `tools/toolbox_registry.py`'s `LAYERS`
+table puts each Toolbox file in a layer: L0 foundation, L1 storage and reading, L2 statistics,
+L3 pages and graphs, L4 steps, L5 Workflow Reports, L6 running and the Study. A module imports its own layer or a lower one, never a higher one, and
 no import makes a cycle. `tests/repo/test_toolbox_registry.py` holds both, with no list of known
 breaks; a function two layers need lives in the lower one.
 
@@ -380,7 +390,7 @@ A test holds these, so the reviewer skips them:
   `tests/toolbox/test_dashboard.py` and `test_dashboard_graph_and_plan.py` hold the page's
   script to the Python it restates.
 - **"Reports are honest"'s checks:** `tests/toolbox/report_checks.py`, as that section lists.
-- **The page rows of "One way" marked "Test (to come)",** once their test lands: below.
+- **The page rows of "One way" marked "Test":** `tests/repo/test_one_way.py`, below.
 
 The reviewer judges the rest of this part: one page module, text escaped, no build step, plain
 words, the page rows marked "Reviewer", and what only a reader of a rendered Report sees.
@@ -416,7 +426,7 @@ The page rows of the one-way table, marked as the Python part's are.
 
 | Choice | The one way | Who holds it |
 |---|---|---|
-| An HTML table | `page.data_table`, the one table builder; `<table` is written only in `page.py`. | Test (to come) |
+| An HTML table | `page.data_table`, the one table builder; `<table` is written only in `page.py`. | Test |
 | An element a script builds | One element builder, a script piece in `page.py` (the Dashboard's `make(tag, properties, children)` and `svgElement`, moved there by 0.2's build ticket 04), which every page's script uses; no `createElement` outside it. | Reviewer |
 | The Dashboard's rule data | The field lists, limits and sentences the Dashboard restates from Python live in one JSON file, `eda_helper/rules.json`, read in Python only through `rules.py` and embedded in the Dashboard for its script. The rule logic stays written twice, in Python and in the script, held together by the parity tests. | Reviewer (the logic: the parity tests) |
 
