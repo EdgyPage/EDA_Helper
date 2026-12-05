@@ -1,18 +1,18 @@
-"""The Toolbox's own SVG graphs of findings, drawn in Python so a Report reads with scripts off
-(v1-18), as the graphs of distributions are (`charts_distributions`):
+"""The Toolbox's own SVG graphs of findings, drawn in Python so a Report reads with scripts off,
+as the graphs of distributions are (`charts_distributions`):
 
-- **Dots with intervals, never bars** (v1-25 Q76, the v1 map's "No washing out by the mean"):
-  the Segments' gaps (`segment_gaps_chart`), each model's error spread on the part scored
+- **Dots with intervals, never bars**, so no finding is washed out by its mean alone: the
+  Segments' gaps (`segment_gaps_chart`), each model's error spread on the part scored
   (`model_errors_chart`), each Node's effect under each Causal graph side by side
   (`effects_chart`, in business units) and the effect sizes of each Predictor
   (`effect_sizes_chart`). Each dot is an estimate and its line a 95% interval.
-- **Calibration curves** for a yes/no Target's models (`calibration_chart`, v1-17 Accept B).
-- **Control charts** with their limits and the points beyond them (`control_chart`, v1-17
-  Q86): unusual against the process's own spread, never a defect.
+- **Calibration curves** for a yes/no Target's models (`calibration_chart`).
+- **Control charts** with their limits and the points beyond them (`control_chart`):
+  unusual against the process's own spread, never a defect.
 - **The Periods' timeline strip** and **the week-by-week distance heatmap**
-  (`period_timeline_chart`, `distance_heatmap_chart`, v1-20 Q67).
+  (`period_timeline_chart`, `distance_heatmap_chart`).
 - **The Causal graph** in the Dashboard's layout, Nodes left to right in time order, each
-  carrying its findings (`causal_graph_chart`, v1-19 Q60), with the page module's graph CSS.
+  carrying its findings (`causal_graph_chart`), with the page module's graph CSS.
 
 Each function returns a `charts_distributions.Chart`: its Artifact (id, title, caption, n,
 the table it draws for the Data packet's CSV file, and its SVG), the method its caption
@@ -23,17 +23,15 @@ in a figure:
 
     page.figure(chart.artifact, chart.method, packet_files, chart.data_table)
 
-What every graph keeps (v1-08, v1-13 Q52), as the graphs of distributions do: marks where the
-data puts them (a position is a straight-line map of its value); its sizes stated; readable
-without colour or a mouse (`role="img"` named by its figure's caption, a data table, a native
+What every graph keeps, as the graphs of distributions do: marks where the data puts them (a
+position is a straight-line map of its value); its sizes stated; readable without colour or a
+mouse (`role="img"` named by its figure's caption, a data table, a native
 tooltip on every dot, point, Period, cell shade and Node); and the page rules (colours only
 through the page module's tokens, by class; no `style=`; every text from the data escaped by
 `page.escaped_text`; nothing loaded from outside).
 
 The frame every graph is drawn in (its text, axes, ticks, labels and numbers) is
 `charts_distributions`'s, imported from there so the two files draw alike.
-
-Written by build ticket 24 (graphs of findings).
 """
 
 from __future__ import annotations
@@ -233,16 +231,15 @@ class _DotBlock:
 
 def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
                        artifact_id: str, *, part: str = "Validation") -> Chart:
-    """The Segments' gaps (v1-25 Q76): `table` is one model's Segment table
-    (`segments.segment_table_of`), and each of `measures` (its columns, such as
-    "p90_error") is drawn side by side, each Segment a dot at its estimate with its 95%
-    interval resampling whole Units, from the columns `<measure>`, `<measure>_low` and
-    `<measure>_high`. The overall row is each column's dashed reference line; the Segments
-    keep the table's order, the largest gap first. A Segment that isn't ranked (under the
-    floors, or one found by grouping rows with similar Predictor values) is a hollow dot, its
-    tooltip saying why. `target` is the Target's name, for the axes, and `part` the part the
-    rows were scored on ("Validation" or "Confirmation"), for the caption and tooltips. Never
-    bars, never a mean alone."""
+    """The Segments' gaps: `table` is one model's Segment table (`segments.segment_table_of`),
+    and each of `measures` (its columns, such as "p90_error") is drawn side by side, each
+    Segment a dot at its estimate with its 95% interval resampling whole Units, from the columns
+    `<measure>`, `<measure>_low` and `<measure>_high`. The overall row is each column's dashed
+    reference line; the Segments keep the table's order, the largest gap first. A Segment that
+    isn't ranked (under the floors, or one found by grouping rows with similar Predictor values)
+    is a hollow dot, its tooltip saying why. `target` is the Target's name, for the axes, and
+    `part` the part the rows were scored on ("Validation" or "Confirmation"), for the caption
+    and tooltips. Never bars, never a mean alone."""
     _check_measures(table, measures)
     overall = table.iloc[0]
     shown = table.iloc[1:]
@@ -281,14 +278,12 @@ def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: s
                        artifact_id: str, *, yes_no: bool = False,
                        part: str = "Validation") -> Chart:
     """Each model's misses on the part scored, `part` ("Validation" or "Confirmation"), by its
-    spread and never one mean score
-    (v1-17 Q83, the v1 map's "No washing out by the mean"): `tables` holds each model's
-    Segment table by the model's name (`segments.segment_table_of`; only its overall row is
-    read), and each model is a row with its median and its 90th-percentile miss side by
-    side, each a dot with its 95% interval resampling whole Units. The model named
-    `baseline` is each column's dashed reference line. For a `yes_no` Target, the columns
-    are AUC and calibration. Name the full and the pruned model apart, such as "OLS, full"
-    and "OLS, pruned", and both are shown."""
+    spread and never one mean score: `tables` holds each model's Segment table by the model's
+    name (`segments.segment_table_of`; only its overall row is read), and each model is a row
+    with its median and its 90th-percentile miss side by side, each a dot with its 95% interval
+    resampling whole Units. The model named `baseline` is each column's dashed reference line.
+    For a `yes_no` Target, the columns are AUC and calibration. Name the full and the pruned
+    model apart, such as "OLS, full" and "OLS, pruned", and both are shown."""
     if baseline not in tables:
         raise ValueError(f"The baseline {baseline} isn't among the models: "
                          f"{', '.join(tables)}.")
@@ -355,8 +350,8 @@ def _rows_and_units_text(row: pd.Series, part: str) -> str:
 
 
 def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: str) -> Chart:
-    """Each Node's effect on the Target under each Causal graph side by side (v1-21 Q68), in
-    business units (v1-18's build note): `effects` has a row per graph, Node and exposure,
+    """Each Node's effect on the Target under each Causal graph side by side, in business
+    units: `effects` has a row per graph, Node and exposure,
     with the columns `graph` (its version), `node`, `exposure`, `contrast` (how the exposure
     moves, such as "from 8 to 14 staff, its 25th to 75th percentile"), `estimate`, `low` and
     `high` (the Target's change across the contrast, in `unit`, and its 95% interval), `n`
@@ -429,7 +424,7 @@ def _effect_note(row: dict[str, object], unit: str) -> str:
 
 def effect_sizes_chart(predictors: list[str], effects: list[Effect], unit: str,
                        artifact_id: str) -> Chart:
-    """Each Predictor's effect size on a Target with its 95% interval (v1-17 Q81): `effects`
+    """Each Predictor's effect size on a Target with its 95% interval: `effects`
     holds each of `predictors`' (`effect_sizes`' functions give them). Effects of one measure
     share an axis, those in the Target's own units, `unit`, first (business units first,
     standardized second; a Target with no units, such as an ordered category, has only
@@ -657,7 +652,7 @@ def _dot_row(panel: _DotPanel, position: int, frame: Frame, middle: float, openi
 def calibration_chart(actual: np.ndarray, chances: dict[str, np.ndarray], target: str,
                       artifact_id: str) -> Chart:
     """How well each model's chances of a yes match how often yes happens, for a yes/no
-    Target (v1-17 Accept B): `actual` holds each Validation row's Target, 0 or 1, and
+    Target: `actual` holds each Validation row's Target, 0 or 1, and
     `chances` each model's chance of a yes for those rows, by the model's name. Each model
     has its own square panel: its rows cut into `CALIBRATION_BINS` bins of about equal rows
     at the exact quantiles of its chances, each bin a dot at its mean chance across and its
@@ -766,7 +761,7 @@ def _calibration_marks(bins: pd.DataFrame, frame: Frame, model: str) -> list[str
 
 
 def control_chart(chart: ControlChart, column: str, artifact_id: str) -> Chart:
-    """A control chart of `column` (`suite_control_charts`' `ControlChart`, v1-17 Q86): each
+    """A control chart of `column` (`suite_control_charts`' `ControlChart`): each
     panel, one under the other, draws one point per subgroup in time order, joined by a line,
     with its centre line and its limits, each a step for each subgroup, since a subgroup of
     another size takes its own. A point beyond its limits (rule 1, always read) is a
@@ -941,8 +936,8 @@ def _control_rows(panel: ChartPanel, labels: list[str], sizes: np.ndarray
 
 def period_timeline_chart(table: TimeTable, periods: TimelinePeriods,
                           artifact_id: str) -> Chart:
-    """The Periods the search proposes on a timeline (v1-20 Q67, the strip a periods Report
-    opens on): `table` is `period_search.time_table`'s and `periods`
+    """The Periods the search proposes on a timeline (the strip a periods Report opens
+    on): `table` is `period_search.time_table`'s and `periods`
     `period_search.timeline_periods`'s. Each Period is a block from its first week's Monday
     to the next Period's, on a straight-line map of the days, labelled under the strip; a
     boundary the cross-check puts more than a week away is marked, since it may move."""
@@ -1071,7 +1066,7 @@ def _dropped_sentence(table: TimeTable) -> str:
 
 def distance_heatmap_chart(table: TimeTable, periods: TimelinePeriods,
                            artifact_id: str) -> Chart:
-    """How differently the Predictors are distributed in every two weeks (v1-20 Q67): the
+    """How differently the Predictors are distributed in every two weeks: the
     search's distance matrix, each cell shaded in 7 even steps from 0 to the largest
     distance, darker for further apart, with the proposed Periods' boundaries drawn solid and
     the runner-up count's dashed. Each shade is one path. Past `MOST_HEATMAP_STEPS` steps (a
@@ -1230,7 +1225,7 @@ def _period_distances_table(periods: TimelinePeriods, size: int, grain: str) -> 
 
 def causal_graph_chart(graph: CausalGraph, findings: dict[str, list[str]],
                        artifact_id: str) -> Chart:
-    """The Causal graph `graph` drawn as the Dashboard lays it out (v1-19 Q60), each Node
+    """The Causal graph `graph` drawn as the Dashboard lays it out, each Node
     carrying its findings: the Nodes left to right in time order, each a box with its name,
     whether it holds the Target, has no Unit key or can't be measured, and the short lines of
     `findings` for it, by Node name (such as each exposure's effect under this graph); each

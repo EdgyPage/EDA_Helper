@@ -1,5 +1,5 @@
 """The control charts table: one row per control chart the suite can draw, each with its
-function, the column types it applies to and its tier (ADR 0001), and a second table of the
+function, the column types it applies to and its tier, and a second table of the
 run rules that read a chart.
 
 A control chart follows a Target, or a Predictor the Run file names, through time, one point
@@ -20,8 +20,8 @@ copied from a table, and the tests hold them to the published ones.
 
 `charts_for` says which charts a Target's type and its subgroups' sizes take.
 `i_mr_chart_of_means` charts each subgroup's mean as one value on the I-MR chart instead, as
-explore and periods chart every week of a measure in place of an X-bar chart (0.2 ticket 19,
-Q9): an X-bar chart's limits come from the spread within the subgroups, over the square root
+explore and periods chart every week of a measure in place of an X-bar chart: an X-bar
+chart's limits come from the spread within the subgroups, over the square root
 of their rows, so narrow with the hundreds of rows a week business data hold that most weeks
 would fall beyond them, while the I-MR chart of the means takes its limits from the spread
 between them.
@@ -39,7 +39,7 @@ from scipy import integrate, special
 
 from .refusals import refuse
 
-# How a point beyond its limits is worded, wherever a claim names one (v1-17 Q86).
+# How a point beyond its limits is worded, wherever a claim names one.
 UNUSUAL = "unusual against this process's own spread"
 # How many sigmas from the centre line a chart's limits sit (NIST 6.3.2).
 LIMIT_SIGMAS = 3
@@ -53,8 +53,8 @@ FEWEST_SUBGROUPS_FOR_FIRM_LIMITS = 25
 # Below this average count per subgroup, the normal shape that 3-sigma limits lean on fits
 # counts poorly (NIST 6.3.3.1).
 SMALLEST_MEAN_COUNT = 5
-# The column types each family of charts applies to (ticket 03's type names), and the types of
-# the date a chart follows.
+# The column types each family of charts applies to (`column_types`' type names), and the
+# types of the date a chart follows.
 MEASURED_TYPES = ("numeric", "integer")
 COUNTED_TYPES = ("integer",)
 YES_OR_NO_TYPES = ("boolean",)
@@ -581,7 +581,7 @@ def _rules_named(names: list[str]) -> list[RunRuleRow]:
     return [rule for rule in RUN_RULES if rule.tier == "always" or rule.name in names]
 
 
-# The tables (ADR 0001)
+# The tables
 
 CHARTS = [
     ChartRow(name="i_mr", function=i_mr_chart, target_types=MEASURED_TYPES,

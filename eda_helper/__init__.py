@@ -27,8 +27,8 @@ import sys
 import warnings
 
 # The variables that set how many threads numpy's maths libraries start. Each thread reserves
-# memory, so a library left to start one per CPU core can take over a gigabyte at import
-# (v1-07): the Toolbox sets each to 1 before anything imports numpy.
+# memory, so a library left to start one per CPU core can take over a gigabyte at import:
+# the Toolbox sets each to 1 before anything imports numpy.
 _THREAD_VARIABLES = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
                      "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "BLIS_NUM_THREADS")
 

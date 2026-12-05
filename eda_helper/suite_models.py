@@ -1,8 +1,8 @@
 """The models table: one row per model the suite can fit, each with its two functions, the
-Target types it applies to and its tier (ADR 0001). Ticket 27 wrote the always-run rows;
-ticket 35 adds the proposed, named and out rows in the same shape.
+Target types it applies to and its tier: the always-run rows, and the proposed, named and out
+rows in the same shape.
 
-The always-run rows, fitted for every Target (v1-17 Q80, v1-09's shortlist):
+The always-run rows, fitted for every Target:
 
 - **the baseline**: the Training part's median for a number Target, each class's share
   otherwise (its most common class, as a chance);
@@ -11,7 +11,7 @@ The always-run rows, fitted for every Target (v1-17 Q80, v1-09's shortlist):
   `MOST_CLASSES` classes) and the ordered Logit, which has no constant;
 - **gradient boosting** (scikit-learn's HistGradientBoosting, on the Poisson loss for counts);
 - **a shallow tree**, readable as rules, whose pairs of columns split on together are
-  candidates for a combination Predictor (v1-17 Q85);
+  candidates for a combination Predictor;
 - for a number Target, **quantile regression** at the median and the 90th percentile.
 
 statsmodels explains (coefficients, standard errors, intervals) and scikit-learn predicts. OLS,
@@ -43,7 +43,7 @@ The work runs in this order, and only the last step opens the Confirmation part:
    `segments.best_models_of`) once, together, on the Confirmation part, by the same
    measures.
 
-The other three tiers (ticket 35), each a row of the same shape:
+The other three tiers, each a row of the same shape:
 
 - **proposed**, each fitted only once a Decision accepts its Proposal, never switched in
   silently: a Gamma model and log-OLS (with smearing) for a positive number Target whose
@@ -54,7 +54,7 @@ The other three tiers (ticket 35), each a row of the same shape:
   nothing; and a size-capped random forest where gradient boosting beats the straight-line
   model. `model_checks_of` makes the checks' table, the Artifact, after the Validation scores;
   `model_proposals_of` turns each check that fires into a Proposal citing it;
-- **run when named** in the Run file's `suite`, which only adds (v1-17 Q87): naive Bayes,
+- **run when named** in the Run file's `suite`, which only adds: naive Bayes,
   LDA, QDA, kNN and the linear SVM, each on a stated sample but naive Bayes, which streams;
 - **out**, never run, kept as rows so the Statistics guide says why: a kernel SVM, an
   uncapped random forest, hierarchical clustering on rows and deep learning.
@@ -107,9 +107,9 @@ from .streamed_fits import StreamedFit, glm_fit, ols_fit, sample_for_fit
 from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
 from .wording import count_of, joined_as_list
 
-# The table's tiers (v1-17 Q80): run for every Target its type allows; proposed when a check
+# The table's tiers: run for every Target its type allows; proposed when a check
 # finds the data calls for it, and fitted once a Decision accepts the Proposal; run only when
-# the Run file's `suite` names it (Q87: `suite` only adds, never leaves one out); and out,
+# the Run file's `suite` names it (`suite` only adds, never leaves one out); and out,
 # never run, a row only so the Statistics guide says why.
 ALWAYS_RUN = "always run"
 PROPOSED = "proposed"
@@ -118,7 +118,7 @@ OUT = "out"
 TIERS = (ALWAYS_RUN, PROPOSED, RUN_WHEN_NAMED, OUT)
 # The step a Lineage entry of pooled levels names.
 STEP = "models"
-# The Target types the models read (ticket 03's type names): numbers, whole-number counts,
+# The Target types the models read (`column_types`' type names): numbers, whole-number counts,
 # yes/no, categories and ordered categories.
 TARGET_TYPES = ("numeric", "integer", "boolean", "categorical", "ordinal")
 NUMBER_TYPES = ("numeric", "integer")
@@ -131,7 +131,7 @@ RARE_LEVEL_ROWS = 100
 # A category keeps at most this many levels, its largest; the Run plan warns past the same.
 MOST_LEVELS = MANY_LEVELS
 POOLED_LEVEL = "Other"
-# The most classes a multinomial Logit is fitted for (v1-09: "up to about six").
+# The most classes a multinomial Logit is fitted for: up to about six.
 MOST_CLASSES = 6
 # The shallow tree: how deep it grows, and the fewest rows a leaf holds, at least
 # TREE_LEAF_ROWS and TREE_LEAF_SHARE of the rows it is fitted on.
@@ -177,7 +177,7 @@ WIDER_SPREAD = 1.2
 # 95% interval lies wholly within these bounds, even below 1: λ that near 1, which leaves the
 # Target as it is, says the misses grow at most slightly with the Target's level. With many
 # rows the interval is narrow enough to leave out 1 even for growth that slight. The bounds are
-# the user's (0.2 ticket 19, Q14), with no published source.
+# the user's, with no published source.
 NEAR_ONE = (0.9, 1.1)
 # Elastic net is proposed for a list of Predictors of at least this many terms, a category
 # counting one term for each level after the first: a first guess with no source.
@@ -190,7 +190,7 @@ MANY_TERMS = 20
 ELASTIC_NET_L1_SHARE = 0.5
 ELASTIC_NET_FOLDS = 5
 ELASTIC_NET_ROWS = 50_000
-# The size-capped random forest (v1-09: an uncapped one passes 2 GB at a million rows): its
+# The size-capped random forest (an uncapped one passes 2 GB at a million rows): its
 # trees, the most leaves a tree grows, and the rows each tree is grown on, drawn with
 # replacement from the stated sample, so its size is the same whatever the rows.
 FOREST_TREES = 100
@@ -216,7 +216,7 @@ CHECK_COLUMNS = ("target", "model", "check", "measure", "estimate", "interval_lo
 OUT_REASONS = {
     "kernel_svm": ("it compares every row with every other, so its work grows with the "
                    "rows times the rows, and a million rows need far more memory than the "
-                   "work computer has"),
+                   "Toolbox is built to use, about 1 GB and 2 GB at peak, on any computer"),
     "uncapped_random_forest": ("its trees grow until each leaf holds a few rows, so its size "
                                "grows with the rows, past 2 GB at a million rows"),
     "hierarchical_clustering": ("it holds the distance between every two rows, about 4 TB "
@@ -241,7 +241,7 @@ class ModelRows:
     Unit key (each row is then its own Unit). `pooled` lists each level pooled, and `sample`
     is the stated sample of the complete Training rows the sampled fits read.
     `confirmation_openings` counts the times `confirmation_scores_of` opened the
-    Confirmation part, which the Report states and warns past one (v1-13). `left_out_column`
+    Confirmation part, which the Report states and warns past one. `left_out_column`
     is the column that marked rows to leave out, such as the Split's `split_left_out`, or
     None; `weights` is each row's weight, such as the Split's `split_stratum_weight`, or
     None. Every overall score on the Validation and Confirmation parts reads the weights
@@ -548,9 +548,8 @@ def _codes_after_pooling(codes: np.ndarray, kept: list[int], level_count: int) -
 
 def pooling_lineage_of(rows: ModelRows, artifact_id: str) -> list[LineageEntry]:
     """A Lineage entry for each Predictor whose rare levels were pooled for the models, citing
-    `artifact_id`, the Artifact of `rows.pooled`. Pooling is a rule of the always-run models
-    (v1-09, v1-17), not a Proposal, so no Decision accepts it; the Clean dataset keeps every
-    level."""
+    `artifact_id`, the Artifact of `rows.pooled`. Pooling is a rule of the always-run models,
+    not a Proposal, so no Decision accepts it; the Clean dataset keeps every level."""
     entries = []
     for name, group in rows.pooled.groupby("predictor", sort=False):
         listed = _first_five_listed([str(level) for level in group["level"]])
@@ -1012,7 +1011,7 @@ def _node_prediction_of(value: np.ndarray, rows: ModelRows) -> str:
 def _split_pairs_of(tree: DecisionTreeRegressor | DecisionTreeClassifier,
                     predictors: list[str]) -> list[tuple[str, str]]:
     """Each pair of different columns the tree splits on with one split directly below the
-    other, in name order, once each: candidates for a combination Predictor (v1-17 Q85)."""
+    other, in name order, once each: candidates for a combination Predictor."""
     nodes = tree.tree_
     pairs = set()
     for node in range(nodes.node_count):
@@ -1303,9 +1302,9 @@ def _folds_of(rows: ModelRows, positions: np.ndarray) -> int | list[tuple[np.nda
 
 def elastic_net_inference_of(fit: FittedModel, rows: ModelRows) -> pd.DataFrame:
     """Intervals for the terms elastic net kept, from the one part of the Split that played no
-    part in picking them (v1-10: Target-aware selection only behind a Split): OLS of the
-    Target on the kept terms, with HC3 standard errors, over the complete rows of the
-    Validation part. A coefficients table, as every explanatory model's is."""
+    part in picking them (a selection that reads the Target is honest only behind a Split):
+    OLS of the Target on the kept terms, with HC3 standard errors, over the complete rows of
+    the Validation part. A coefficients table, as every explanatory model's is."""
     table = fit.coefficients
     kept = [term for term, coefficient in zip(table["term"][1:], table["coefficient"][1:],
                                               strict=True) if coefficient != 0]
@@ -1481,7 +1480,7 @@ def confirmation_scores_of(fits: list[FittedModel], chosen: list[str], rows: Mod
     """The `chosen` models, by name (the best overall and the best in each Segment, from
     `segments.best_models_of`), scored together, once, on the complete rows of the
     Confirmation part, with the baseline for their skill. The one function that reads the
-    Confirmation part: a model is never praised on the data it was chosen on (v1-13). Each
+    Confirmation part: a model is never praised on the data it was chosen on. Each
     call counts one opening in `rows.confirmation_openings`. Scores are weighted by
     `rows.weights` where given, as `validation_scores_of`'s are."""
     by_name = {fit.name: fit for fit in fits}
@@ -1845,7 +1844,7 @@ class Overdispersion:
 
 def overdispersion_of(rows: ModelRows, fit: FittedModel) -> Overdispersion:
     """The overdispersion of a count Target around its Poisson regression `fit`, over every
-    complete Training row a chunk at a time, since statsmodels ships no such check (v1-09).
+    complete Training row a chunk at a time, since statsmodels ships no such check.
     Cameron and Trivedi's (1990) regression, without a constant, of ((y - μ)² - y) / μ on μ, μ
     each row's expected count: its slope is α, with a standard error robust to its misses'
     spread (HC0)."""
@@ -1899,7 +1898,7 @@ def _unchecked_row(rows: ModelRows, model: str, *, check: str, measure: str,
 
 
 def skew_checks_of(rows: ModelRows) -> list[dict[str, object]]:
-    """The check that proposes the Gamma model and log-OLS for a number Target (R4: chosen
+    """The check that proposes the Gamma model and log-OLS for a number Target (chosen
     from the residuals, never from the Target's own spread): Box–Cox λ from OLS's residuals on
     the first list of Predictors, on the stated sample (`suite_transforms
     .residual_box_cox_lambda`). Both are proposed when λ's 95% interval lies below 1, where 1
@@ -2201,7 +2200,7 @@ def rows_for(target_type: str, added: list[str] | None = None) -> list[ModelRow]
     """The rows a Target of `target_type` takes, in the table's order: every always-run row
     its type allows, and each row `added` names that its type allows (a model the Run file's
     `suite` names, or one whose Proposal a Decision accepted). Naming only adds: no always-run
-    row is ever left out (v1-17 Q87). An out row, or a name the table lacks, is refused."""
+    row is ever left out. An out row, or a name the table lacks, is refused."""
     _check_target_type(target_type)
     if added is None:
         added = []

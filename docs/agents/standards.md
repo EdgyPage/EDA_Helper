@@ -150,6 +150,21 @@ Code, docstrings, refusal messages and Report sentences use the words in `CONTEX
 of the words it says to avoid. A new domain word is added to the glossary in the same change, or
 not used.
 
+## What ships names no planning record and no "work computer"
+
+A person who gets `main` has none of this repo's planning records, so nothing the export puts
+there (the Toolbox, the Statistics guide, the Copilot files, the README template, `CHANGES.md`,
+`requirements.txt`) cites one: no ticket or build ticket, question id (Q57), `v1-<n>` id, gap or
+reading of a map, ADR, wayfinder, whiteboard or build map. A decision's citation is deleted; where
+the reason matters to the code, the reason itself is written in plain words. Another module is
+named by its name, never by the ticket that wrote it. "The work computer" is written as the
+plain thing meant: "your computer", "the computer you run the Toolbox on", or, for memory, "the
+1 GB (2 GB at peak) the Toolbox plans for". `tests/repo/test_no_planning_references.py` and the
+export's `check_tree` find the words they can; the reviewer judges the rest, such as a citation
+in other words ("as decided in round 3") or a gap's bare id ("(G3)"). Dev-only files
+(`CLAUDE.md`, `.scratch/`, `docs/agents/`, `tools/`, `tests/`, `.claude/`) keep their planning
+words.
+
 ## No abstraction to study first
 
 No class hierarchy, decorator, metaclass, registry or other machinery the user has to learn

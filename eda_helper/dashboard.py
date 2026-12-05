@@ -13,11 +13,11 @@ What the page does, in plain JavaScript with nothing to install and nothing fetc
   Toolbox writes. The Proposals panel answers each Proposal (accept, change or reject, with a
   reason), shown with its evidence and a link to each Artifact in the run's Data packet;
 - it checks every edit with the rules of `run_file.problems_in_run_file`, ported sentence for
-  sentence, and two rules of a Proposal's own checks (v1-31 Q129): one that refuses can't be
-  accepted, and one that warns needs a reason;
+  sentence, and two rules of a Proposal's own checks: one that refuses can't be accepted, and
+  one that warns needs a reason;
 - it saves `run.edit.json`: the whole proposed Run file, its keys in the fixed order, and the
   hash of the Run file it opened, computed as `run_file.hash_of` computes it (the SHA-256 of
-  `JSON.stringify(run_file, null, 2)` and a newline, which ticket 05 matched byte for byte);
+  `JSON.stringify(run_file, null, 2)` and a newline, byte for byte the text Python hashes);
 - it reads a Clean dataset's `columns.json`, the list of its columns and their types the
   Toolbox writes, for the Causal graph's Nodes and the Run plan's types;
 - **the Run plan** (explore, effects and periods): it reads a CSV snippet, picked or pasted,
@@ -41,10 +41,6 @@ The key orders, the values each option may take, the check's patterns, which sec
 Workflow reads, a Causal graph's keys and the Run plan's sections and captions are read here
 from the Toolbox's own modules and embedded in the page, so the page and the Python never hold
 two copies.
-
-Decided in v1 ticket 19 (Q57-Q60, and one Dashboard page for every Workflow), v1-14 Q99, v1-21
-(Q39, Q68) and v1-31 (Q127, Q128, Q130); built by build tickets 34 and 39, reading R1 of the
-build map.
 """
 
 from __future__ import annotations
@@ -58,18 +54,18 @@ from .records import StepInputs
 TITLE = "The Dashboard"
 PAGE_PATH = Path(__file__).parent / "dashboard.html"
 # The sections the Dashboard never edits: a run keeps its Workflow, and only the Toolbox
-# writes Proposals (ticket 05's read_edit refuses an edit that changes either).
+# writes Proposals (`run_file.read_edit` refuses an edit that changes either).
 NOT_EDITED = ("workflow", "proposals")
-# The folder of a run that holds its Data packet (v1-23 Q46, ticket 32).
+# The folder of a run that holds its Data packet.
 PACKET_FOLDER = "packet"
-# The file a Citation of an Artifact opens, by its id's prefix (ticket 06): a graph's SVG, a
-# table's CSV, a test result's JSON. The page can't look inside the packet, so for any other
-# prefix it links the packet's folder of that name.
+# The file a Citation of an Artifact opens, by its id's prefix: a graph's SVG, a table's CSV, a
+# test result's JSON. The page can't look inside the packet, so for any other prefix it links
+# the packet's folder of that name.
 ARTIFACT_SUFFIXES = {"graph": ".svg", "table": ".csv", "test": ".json"}
 # A new run's Run file, whose split options a box newly ticked starts from.
 STARTING_SPLIT = run_file.starting_run_file("prepare")["split"]
-# The most rows of a CSV snippet the Run plan panel shows as example values (v1-31 Q127), and
-# the most of a file it reads to find them: the start of a large file, never the whole.
+# The most rows of a CSV snippet the Run plan panel shows as example values, and the most of a
+# file it reads to find them: the start of a large file, never the whole.
 SNIPPET_ROWS = 20
 SNIPPET_BYTES = 1_048_576
 # A Run file with one Target and nothing else named: the Run plan the Toolbox makes of it

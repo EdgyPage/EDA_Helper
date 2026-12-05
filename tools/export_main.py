@@ -23,6 +23,9 @@ run, it reads every file, and refuses on any finding:
 - anything that could reach the network, as `tools/offline_policy.py` reads it, every file it
   doesn't read as code (Markdown, plain text, the license) read as a page;
 - anything `tools/code_audit.py` finds: hidden text, encoded payloads, reaches for credentials;
+- a planning record or "work computer", the repo's planning words, which mean nothing to a
+  person who gets main: a ticket, a build ticket, the wayfinder, the whiteboard, the build map,
+  an ADR, a gap's id, a question id such as Q57, or a `v1` id such as v1-29;
 - a Toolbox import that the registry doesn't allow;
 - a Statistics guide page, `eda_helper/guide.html`, older than its sources on dev (its
   Markdown entries in `docs/guide/` and the files that build it), or holding an entry whose
@@ -93,6 +96,16 @@ ROOT_FILES = ("CHANGES.md", "LICENSE", "requirements.txt")
 GUIDE_SOURCES = (build_guide.GUIDE_FOLDER, "tools/build_guide.py")
 # Dev's version.txt: one line, the Toolbox and its version, such as "EDA Helper 0.1.0".
 DEV_VERSION = re.compile(rf"{re.escape(PRODUCT)} (?P<version>\d+\.\d+\.\d+)\n?")
+# The planning words main never says, wherever a line breaks them: "work computer", and the
+# words that cite a planning record. "v1" names the planning effort (the Toolbox is 0.x), so a
+# v1 id such as v1-29 is found by its "v1".
+PLANNING_WORDS = re.compile(
+    r"\bwork[\s-]+computers?\b|\btickets?\b|\bwayfinder\b|\bwhiteboard\b|\bbuild\s+maps?\b"
+    r"|\bv1\b|\bADRs?\b|\bgaps?\s+G\d+\b", re.IGNORECASE)
+# A question id as the planning records write it: a capital Q and digits, standing alone, as
+# in "Q57", "(Q3)" or "Q57-Q60"; not inside a name, such as a Study's "Q3-review" or
+# "sales-Q3.csv".
+QUESTION_ID = re.compile(r"(?<![\w./-])Q\d+(?=-Q\d|\.(?!\w)|[^\w.-]|\Z)")
 
 
 class ExportRefused(Exception):
@@ -111,16 +124,14 @@ def build(source: Path, into: Path, when: datetime.datetime, commit: str) -> str
                             "folder.")
     check_shipped_files_there(source)
     version = toolbox_version_of(source)
-    for name in toolbox_files(source):
-        if name != VERSION_FILE:
-            copy_file(source, into, f"{FOLDER}/{name}")
-    write_file(into / FOLDER / VERSION_FILE, version_file_text(version, when, commit))
-    for path in copilot_files(source):
-        copy_file(source, into, path)
-    for name in ROOT_FILES:
-        copy_file(source, into, name)
-    template = shipped_text(source / README_TEMPLATE, README_TEMPLATE)
-    write_file(into / README, readme_text(template, version, when))
+    for path in shipped_sources(source):
+        if path == f"{FOLDER}/{VERSION_FILE}":
+            write_file(into / path, version_file_text(version, when, commit))
+        elif path == README_TEMPLATE:
+            template = shipped_text(source / README_TEMPLATE, README_TEMPLATE)
+            write_file(into / README, readme_text(template, version, when))
+        else:
+            copy_file(source, into, path)
     check_tree(into)
     check_guide(source, into)
     check_imports(into)
@@ -130,6 +141,15 @@ def build(source: Path, into: Path, when: datetime.datetime, commit: str) -> str
 def exported_on(when: datetime.datetime) -> str:
     """When the export ran, as main's files say it, such as "exported 2026-12-03 14:05"."""
     return f"exported {when:%Y-%m-%d %H:%M}"
+
+
+def shipped_sources(source: Path) -> list[str]:
+    """Each file of the dev folder `source` that main ships, as a path from dev's top, in the
+    order the build writes them: the Toolbox's files, the Copilot files, the root files, and the
+    README's template, `docs/main-readme.md`, which main ships as `.github/README.md`. Dev's
+    `version.txt` is listed too, though main's gains when and from which commit."""
+    return [*(f"{FOLDER}/{name}" for name in toolbox_files(source)), *copilot_files(source),
+            *ROOT_FILES, README_TEMPLATE]
 
 
 def check_shipped_files_there(source: Path) -> None:
@@ -233,8 +253,8 @@ def write_file(target: Path, text: str) -> None:
 def check_tree(into: Path) -> None:
     """Refuse main's tree, built in `into`, on anything a reader finds in its files: a file
     outside the allowlist, a local path, anything that could reach the network, anything the
-    code audit finds, or a Toolbox import the registry doesn't allow. It reads only text, so
-    nothing in the tree has run yet."""
+    code audit finds, a planning record or "work computer", or a Toolbox import the registry
+    doesn't allow. It reads only text, so nothing in the tree has run yet."""
     outside = outside_allowlist(files_in(into))
     if outside:
         raise ExportRefused(f"main's tree holds files outside its allowlist: "
@@ -247,12 +267,35 @@ def check_tree(into: Path) -> None:
     if audited:
         raise ExportRefused("The code audit (tools/code_audit.py) found, as main would hold "
                             "it:\n" + findings_text(audited) + "Take each out on dev.")
+    planning = []
+    for path in files_in(into):
+        planning += planning_references((into / path).read_text(encoding="utf-8"), path)
+    if planning:
+        raise ExportRefused(
+            'main names no planning record and no "work computer", which mean nothing to a '
+            "person who gets it, but holds:\n" + "".join(f"  {found}\n" for found in planning)
+            + "On dev, delete each decision's citation, or write its reason in plain words "
+            'where the reason matters, and write the plain thing for "the work computer", such '
+            'as "your computer".')
     imports = toolbox_registry.imports_outside(into / FOLDER)
     if imports:
         raise ExportRefused(
             "The Toolbox may import only the standard library and what "
             "tools/toolbox_registry.py allows each file: "
             f"{'; '.join(f'{FOLDER}/{found}' for found in imports)}. Take each out on dev.")
+
+
+def planning_references(text: str, path: str) -> list[str]:
+    """Each planning word in `text`, the file at `path`, as "path:line" and the words found,
+    such as 'CHANGES.md:3 "Q57"', in the order they stand."""
+    found = sorted([*PLANNING_WORDS.finditer(text), *QUESTION_ID.finditer(text)],
+                   key=lambda match: match.start())
+    references = []
+    for match in found:
+        line = text.count("\n", 0, match.start()) + 1
+        words = " ".join(match.group().split())
+        references.append(f'{path}:{line} "{words}"')
+    return references
 
 
 def outside_allowlist(paths: list[str]) -> list[str]:

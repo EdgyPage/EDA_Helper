@@ -1,7 +1,7 @@
 """Raw data read in chunks of strings: every CSV file, every CSV file in a folder, and every
 member of a zip of CSV files, in a stable order (source, then file, then row), each chunk
-tagged with its source, never a whole file held at once (v1-07). The chunk size is chosen
-from the memory free, read once at the start, never by the person (v1-14).
+tagged with its source, never a whole file held at once. The chunk size is chosen from the
+memory free, read once at the start, never by the person.
 
 - A Raw data source is one CSV file, a folder of CSV files, or a zip of CSV files, as the
   person's own script writes a table in chunks. The files of a folder or a zip are one table,
@@ -11,14 +11,14 @@ from the memory free, read once at the start, never by the person (v1-14).
 - Each file, or zip member, is opened on its own and read by pandas' C parser in chunks, every
   value as the string written: never the pyarrow engine, which can't read in chunks, and never
   `read_csv` on a zip, which pandas reads only when it holds one file.
-- `NULL`, an empty value and a value of only spaces or tabs are missing from the start
-  (v1-15 Q54). Every other value stays as written, `N/A` included: a type pass proposes
-  that as a column's missing marker.
+- `NULL`, an empty value and a value of only spaces or tabs are missing from the start.
+  Every other value stays as written, `N/A` included: a type pass proposes that as a
+  column's missing marker.
 - Each chunk's index is each row's number in its source, from 0, so a later pass and a
   Cleaning script name the same rows, and the last chunk's last number counts the rows.
 
-How big a chunk is: research v1-07 measured reading in chunks of strings at 25 to 83 MiB at
-its peak, about 12 times the chunk's text, whatever the file's size. Each chunk's text is held
+How big a chunk is: reading in chunks of strings was measured at 25 to 83 MiB at its peak,
+about 12 times the chunk's text, whatever the file's size. Each chunk's text is held
 to `MOST_TEXT_BYTES` (about 50 MiB at the peak), or a 256th of the memory free where that is
 less, and its rows worked out from the length of the file's first lines.
 """
@@ -47,7 +47,8 @@ CGROUP_V2_LIMIT = Path("/sys/fs/cgroup/memory.max")
 CGROUP_V2_USED = Path("/sys/fs/cgroup/memory.current")
 CGROUP_V1_LIMIT = Path("/sys/fs/cgroup/memory/memory.limit_in_bytes")
 CGROUP_V1_USED = Path("/sys/fs/cgroup/memory/memory.usage_in_bytes")
-# The memory free where the system doesn't say (on Windows, say): the work computer's 1 GB.
+# The memory free where the system doesn't say (on Windows, say): the 1 GB the Toolbox
+# plans for.
 ASSUMED_FREE_BYTES = 2**30
 # A chunk's text is at most this, and at most this share of the memory free.
 MOST_TEXT_BYTES = 4 * 2**20

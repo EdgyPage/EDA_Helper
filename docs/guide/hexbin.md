@@ -16,8 +16,8 @@ over.
 
 ## When the Toolbox runs or proposes it
 
-The Toolbox's hexbin, `hexbin_chart`, draws one measure against another. In v1 no Report draws
-it yet; this entry explains it for when a Report shows one.
+The Toolbox's hexbin, `hexbin_chart`, draws one measure against another. No Report draws it
+yet; this entry explains it for when a Report shows one.
 
 ## What it assumes, and how the Toolbox checks
 

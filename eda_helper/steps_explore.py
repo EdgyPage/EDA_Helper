@@ -1,4 +1,4 @@
-"""explore's steps, in the order build ticket 09's Workflow lists them: each a plain
+"""explore's steps, in the order its Workflow (`workflows`) lists them: each a plain
 function from `StepInputs` to `StepResult` that writes nothing; the runner writes what it
 returns.
 
@@ -26,7 +26,7 @@ the Targets it is given, so a Decision step, given every Target, is the same cod
    matrix for a Target of classes, its error distribution for a number Target), with the
    checks that propose more models (`model:<target>:<row>`), whose accepted Decisions add them
    when the step runs again. Segments and the Confirmation part wait on these Decisions, so
-   answering one never opens the Confirmation part a second time (0.2 ticket 19, Q8).
+   answering one never opens the Confirmation part a second time.
 7. `segments_and_leads`: the Segments on the large misses of the model chosen best overall,
    every model's Segment table, the best model per Segment, and the Leads where the
    Confirmation part can't test their persistence (under three years of history).
@@ -34,7 +34,7 @@ the Targets it is given, so a Decision step, given every Target, is the same cod
    confusion matrices or error distributions, the found and worst-looking Segments scored
    there again, and, with three years or more, the Leads, whose persistence the Confirmation
    part tests: with three whole years prepare's Split puts the latest year in the
-   Confirmation part, so a gap there is a gap that lasted (v1-14 Q95); with fewer, the parts
+   Confirmation part, so a gap there is a gap that lasted; with fewer, the parts
    share the same months, and every Lead says its persistence wasn't testable.
 
 Steps 7 and 8 fit the models again, as step 6 did, with the same rows, lists and seed, so they
@@ -65,8 +65,6 @@ primary, and its tests take Holm's adjustment across the Target's declared hypot
 chosen model's score on the Confirmation part is an exploratory claim marked "Checked on
 Confirmation", never primary: the run chose the model itself, on the Validation part, where
 only a hypothesis the Objective declared before the run can be primary.
-
-Decided in v1 tickets 13, 17, 23, 25, 31; written by build ticket 41.
 """
 
 from __future__ import annotations
@@ -163,7 +161,7 @@ CONTROL_CHART = "control_chart"
 TWO_WAY_ANOVA = "two_way_anova"
 INTERACTION = "interaction"
 # The model left out of choosing the best: its 90th-percentile prediction misses the middle
-# on purpose, so its median miss isn't comparable (build 27).
+# on purpose, so its median miss isn't comparable.
 NOT_COMPARED_ROWS = ("quantile_p90",)
 # The years of history from which a Lead's persistence is tested on the Confirmation part.
 YEARS_TO_TEST_PERSISTENCE = 3
@@ -836,8 +834,8 @@ def _weekly_chart_of(values: pd.Series, dates: pd.Series,
     """`values` charted week by week (weeks starting Monday) as each week's mean (for yes/no,
     its share of yes), one point a week on an I-MR chart, whose limits come from the spread
     between weeks: a week's own rows, hundreds of them, would give limits so narrow that many
-    weeks fall outside them (build 19; 0.2 ticket 19, Q9). With the rows behind each week;
-    None with fewer than 2 weeks."""
+    weeks fall outside them. Returned with the rows behind each week; None with fewer than 2
+    weeks."""
     days = dates.to_numpy().astype("datetime64[D]")
     dated = ~np.isnat(days)
     numbers = _numbers_of(values)[dated]

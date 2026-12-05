@@ -1,38 +1,36 @@
 """periods' Report, built in the Report's shell (`report.py`) from the results of periods' steps
-(`steps_periods.py`) and their Artifacts (v1-20 Q67, v1-18's Article).
+(`steps_periods.py`) and their Artifacts.
 
 The page, in order:
 
-- **The Summary opens on the timeline strip** (Q67): for each search, its Periods kept, drawn
-  on a timeline (`charts_findings.period_timeline_chart`), the week starting Monday stated
-  since the calendar is unknown (Q63); or the sentence saying its data are one Period, which
-  is the default. Then the shell's claims.
+- **The Summary opens on the timeline strip**: for each search, its Periods kept, drawn on a
+  timeline (`charts_findings.period_timeline_chart`), the week starting Monday stated since the
+  calendar is unknown; or the sentence saying its data are one Period, which is the default.
+  Then the shell's claims.
 - **What periods searched**: the Run plan, each Clean dataset's date column read, and every
   search with what its test said and the Period columns proposed from it.
-- **One section per Target**, each search from its Predictors (never the Target, Q64): the
+- **One section per Target**, each search from its Predictors (never the Target): the
   week-by-week distance heatmap with the runner-up count's boundaries
   (`charts_findings.distance_heatmap_chart`) and every count the search tried; the block
   permutation test that keeps the Periods or takes the data as one Period; each Predictor's
-  change from Period to Period, in-sample and labelled optimistic (v1-12), its interval
-  resting on the weeks counted; each Predictor's quantile bands, week by week, with the
+  change from Period to Period, in-sample and labelled optimistic, its interval resting on
+  the weeks counted; each Predictor's quantile bands, week by week, with the
   Period of each week; recurring Periods (with two years, "seen in both years, not tested on
-  a held-out year", never primary, Q111) and day-of-week groups, with their labels; each
+  a held-out year", never primary) and day-of-week groups, with their labels; each
   Period column's Proposal and, once accepted, the Target in each Period.
-- **The Grouping column week by week, and its Leads** (Q25): each group's size, the best
-  model's misses in each group (`charts_findings.segment_gaps_chart`) and its Leads, each
+- **The Grouping column week by week, and its Leads**: each group's size, the best model's
+  misses in each group (`charts_findings.segment_gaps_chart`) and its Leads, each
   with the share of its gap the Predictors close. With three years of history or more no
   Lead is raised, since a periods run never opens the Confirmation part, and the page says
   so.
 - **Each Predictor week by week**: its control chart (`charts_findings.control_chart`).
-- **Weeks the data can't explain** (Q34): a run of one or two weeks beyond a control chart's
+- **Weeks the data can't explain**: a run of one or two weeks beyond a control chart's
   limits, too short to be a Period, named plainly (`report.calendar_effect_sentence`).
 
 The shell adds the rest. Each graph is drawn from the Artifact of the Data packet that holds
 its data, and its caption links that file. Two things the step's Artifacts hold only in a
 caption, a boundary the cross-check moves and a week cut short by the first or last date,
 are read from that caption (`FRAGILE_WORDS`, `DROPPED_WORDS`), so the strip marks them.
-
-Decided in v1 tickets 12, 13, 18 and 20; written by build ticket 46.
 """
 
 from __future__ import annotations
@@ -633,7 +631,7 @@ def _beyond_html(data: pd.DataFrame) -> str:
 def _calendar_html(links: report.ReportLinks, searches: list[PeriodSearch]) -> str:
     """Each spike on an I-MR chart: a run of one or two weeks beyond its limits, too short to
     be a Period, whose jump in and jump back its moving range both flag; named plainly as a
-    calendar effect the data can't explain (v1-13 Q34)."""
+    calendar effect the data can't explain."""
     named = []
     for predictor, artifact in _control_charts_of(links, searches):
         named += _spikes_html(predictor, artifact, links)

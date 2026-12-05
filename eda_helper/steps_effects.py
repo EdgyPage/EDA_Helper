@@ -1,5 +1,6 @@
-"""effects' steps, in the order build ticket 09's Workflow lists them: each a plain function
-from `StepInputs` to `StepResult` that writes nothing; the runner writes what it returns.
+"""effects' steps, in the order its Workflow in `workflows.py` lists them: each a plain
+function from `StepInputs` to `StepResult` that writes nothing; the runner writes what it
+returns.
 
 **What flows from step to step.** An effects run reads a list of Causal graphs, each by its
 version, and the Clean dataset attached to each of their Nodes, and estimates how much each
@@ -26,28 +27,24 @@ no Decision but the Run plan: the drawn graph is the Decision, naming each Node'
 8. `confirmation`: every estimate made again on the Confirmation part, over its earlier
    contrast, with a verdict on whether it is consistent with the earlier estimate: whether
    the 95% interval of their difference holds 0, so the two differ by no more than chance
-   gives (`effects_models.difference_from_earlier_of`; 0.2 ticket 19, Q11). Under a graph
+   gives (`effects_models.difference_from_earlier_of`). Under a graph
    the search found (one whose notes open as the search's Proposal writes them), the
    Training and Validation parts chose the graph, so its effects are estimated here only,
    with no verdict.
 
 An estimate under a graph that draws no path from its Node to the Target is a check of that
 graph, not an effect: its claim gives its number in its text only, its ledger note says so, and
-the captions say how to read it (0.2 ticket 19, Q12).
+the captions say how to read it.
 
 **Pieces.** The runner calls a step that reads the Objective once per Target. The Unit table,
 the graphs' copies and the adjustment sets are the same for every Target, so only the
 Objective's first Target's piece returns them (the Run plan lists the Targets in order); that
-piece also estimates "reached the end", the second Target every effects run offers (v1-21
-Q72).
+piece also estimates "reached the end", the second Target every effects run offers.
 
 **Columns.** A Node's date columns say when its events happened: the first orders each Node's
 events (the Target's Node uses the Run file's `outcome_time_column`), and no date column is
 held fixed in a model or tested in a check. A keyless Node, one with no Unit key, gives each
 Unit its value on the day the Unit was first at the earliest Node it points into.
-
-Decided in v1 tickets 19 (Q60), 21 (Q68-Q73, Q79, Q108-Q110), 22, 23 (Q44), 25 (Q78) and 27;
-written by build ticket 43.
 """
 
 from __future__ import annotations
@@ -125,8 +122,8 @@ ROBUSTNESS_ID = "table:robustness"
 NODE_EFFECTS_ID = "table:node-effects"
 CONFIRMATION_ID = "table:confirmation"
 # The confirmation table's verdict on each estimate made again with an earlier one beside it:
-# consistent where the 95% interval of their difference holds 0 (the fix wave's decisions);
-# and what the verdict's sentence says chance gives.
+# consistent where the 95% interval of their difference holds 0; and what the verdict's
+# sentence says chance gives.
 CONSISTENT = "consistent with the earlier estimate"
 NOT_CONSISTENT = "not consistent with the earlier estimate"
 CHANCE_TEXT = "chance alone gives with this many Units in each part"

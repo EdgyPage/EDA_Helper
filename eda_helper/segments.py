@@ -1,6 +1,6 @@
 """Segments: naive Segments by Grouping column and time, supervised Segments on the
 Validation part's errors, Segments of rows alike (found by clustering) as description only,
-each Segment's error measures, and the best model per Segment (v1-24, v1-25).
+each Segment's error measures, and the best model per Segment.
 
 Everything here reads the Validation part's rows only, and each model's predictions for them;
 the Confirmation part is scored once, elsewhere. The work runs in this order:
@@ -22,9 +22,9 @@ the Confirmation part is scored once, elsewhere. The work runs in this order:
 4. `best_models_of` chooses the best model overall and in each ranked Segment from every
    model's table; a Segment that isn't ranked uses the overall best.
 
-The misses are summed up by medians and percentiles, never by a mean alone (v1-24,
-Gneiting 2011). Memory holds a few copies of one column per row (about 100 bytes a row),
-and each Segment's intervals measure their resamples a batch at a time, as weights, within
+The misses are summed up by medians and percentiles, never by a mean alone (Gneiting
+2011). Memory holds a few copies of one column per row (about 100 bytes a row), and each
+Segment's intervals measure their resamples a batch at a time, as weights, within
 `intervals.WEIGHT_CELLS`.
 """
 
@@ -53,7 +53,7 @@ from .suite_transforms import is_number_dtype
 # The share of the overall misses a large miss lies beyond: the 90th percentile.
 LARGE_MISS_QUANTILE = 0.9
 # The floors a Segment must meet in the Validation part to be ranked, and to have a model of
-# its own (v1-25 Q75, v1-26): below either, it uses the model chosen best overall.
+# its own: below either, it uses the model chosen best overall.
 FLOOR_ROWS = 100
 FLOOR_UNITS = 5
 # The tree on the errors: how deep it grows, and the smallest share of the rows a leaf holds
@@ -917,7 +917,7 @@ def _robustly_scaled(numbers: np.ndarray) -> np.ndarray:
 
 def best_models_of(tables: dict[str, pd.DataFrame], *, yes_no: bool) -> pd.DataFrame:
     """The best model overall and for each ranked Segment, chosen on the Validation part from
-    `tables`, each model's `segment_table_of` over the same Segments (v1-25 Q75). For a number
+    `tables`, each model's `segment_table_of` over the same Segments. For a number
     Target, the smallest median error, then the smallest 90th-percentile error; for a yes/no
     Target, the largest AUC, then the calibration nearest 0; a tie goes to the model named
     first. A Segment that isn't ranked uses the overall best model, and its `note` says why.

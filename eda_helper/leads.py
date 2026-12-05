@@ -1,6 +1,6 @@
 """Leads: a Segment where every model does measurably worse than elsewhere, raised only when
 every check holds, in the fixed Lead wording, as a pointer to something the data doesn't
-measure (v1-24, v1-25).
+measure.
 
 A Lead is for qualitative research, not a finding: it says where to look (visit the site, ask
 the team), never that a model is broken or that a site does badly. `leads_of` reads every
@@ -21,15 +21,14 @@ three checks the Lead's sentence names (`wording.LEAD_CHECKS`):
 2. **The gap persisted into later data.** With at least 3 years of history, a forward Split
    puts the latest year in the Confirmation part, and the gap must show again there, in every
    model, by the same rule as on the Validation part. With fewer years the parts share the
-   same months, so this is "not testable with this much history" and every Lead is partial
-   (v1-14 Q95).
+   same months, so this is "not testable with this much history" and every Lead is partial.
 3. **The data checks are clean.** A Predictor's missing values, and rows that repeat an
    earlier row exactly, must not be at least 5 percentage points more common in the Segment
    than in the other Validation rows (`DATA_CHECK_MARGIN`): either can make a gap that is
    really how the data were recorded.
 
 A Segment that fails a check is a partial Lead, and its sentence names each check it didn't
-pass (v1-25). For a yes/no Target a miss is how far each row's chance of a yes lies from its
+pass. For a yes/no Target a miss is how far each row's chance of a yes lies from its
 0 or 1, as in `segments.large_misses_of`.
 """
 
@@ -63,8 +62,7 @@ GAP_CLOSED_WORDS = (
     f"{GAP_SHARE_A_COLUMN_EXPLAINS} or more, a column checked may explain the gap; above 1, "
     "they close it and more; below 0, their predictions miss by more than the group's median "
     "miss alone, which is read as none of the gap closed.")
-# The years of history needed to test whether a gap persisted; with fewer, it isn't testable
-# (v1-14 Q95).
+# The years of history needed to test whether a gap persisted; with fewer, it isn't testable.
 YEARS_TO_TEST_PERSISTENCE = 3
 # How many groups the Segment's Units are cut into: each group's misses are predicted by trees
 # fitted on the other groups.
@@ -159,7 +157,7 @@ def leads_of(segments_found: list[Segment], tables: dict[str, pd.DataFrame],
 
 
 def lead_sentence_of(lead: Lead, error_here: str, error_overall: str) -> str:
-    """The Lead's sentence, in v1-25 Q77's fixed wording: `wording.lead_sentence` for a Lead
+    """The Lead's sentence, in its fixed wording: `wording.lead_sentence` for a Lead
     that passed every check, else `wording.partial_lead_sentence` naming each check it didn't.
     `error_here` and `error_overall` are `lead.error_here` and `lead.error_overall` written in
     the Target's units, such as "41 minutes", which only the caller knows."""

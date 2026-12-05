@@ -19,7 +19,7 @@ is the same on both sides.
 ## When the Toolbox runs or proposes it
 
 The Toolbox's box plot, `box_plot_chart`, draws one box for each level of a category: its 10
-levels with the most rows, and the rest together as Other. In v1 no Report draws it yet:
+levels with the most rows, and the rest together as Other. No Report draws it yet:
 explore's distributions step gives each level's box plot as a table of five numbers (minimum,
 quartiles, median and maximum), with no whiskers, since a Report draws only from what its Data
 packet holds, and that holds the five numbers, not the rows the whiskers need. This entry

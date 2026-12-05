@@ -1,18 +1,16 @@
 """The Workflow notebooks, written from code: `new_run` writes each run's notebook into the
 run's folder from its Workflow's own definition (`workflows.py`), so no notebook file ships in
-the Toolbox and nothing can drift (gap G1).
+the Toolbox and nothing can drift.
 
 A notebook is the plain JSON Jupyter reads (nbformat 4), its cells not yet run. Its code cells
 call only the eleven public names, but for one line in the first cell that lets Python find the
 Toolbox two folders up from the run's folder: `open_study`, `open_run`, which prints how far
-the run got, `apply_edit` for an edit saved from the Dashboard (v1-19 Q58, v1-14 Q97); then
-`go`, `accept_all` and `decide`, and for prepare `to_csv` (G3). Its text cells are written to
+the run got, `apply_edit` for an edit saved from the Dashboard; then `go`, `accept_all`
+and `decide`, and for prepare `to_csv`. Its text cells are written to
 `docs/agents/instruction-rules.md`: the words it uses, defined where first used; steps, each
 with its goal, its action and when it is done; if/then rules quoting what the Toolbox prints;
 what the run writes; and a self-check to close. A placeholder in angle brackets, such as
 `<proposal id>`, is what the person writes in.
-
-Written by build ticket 48.
 """
 
 from __future__ import annotations

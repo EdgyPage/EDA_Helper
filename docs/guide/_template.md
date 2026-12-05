@@ -1,9 +1,9 @@
 # <Name of the method or idea>
 
 <!--
-The template every Statistics guide entry copies (v1-29 Q118, Q120). One Markdown file per
+The template every Statistics guide entry copies. One Markdown file per
 entry in docs/guide/, named for its anchor: `welch-t.md` is shown at `#guide-welch-t`.
-tools/build_guide.py (build ticket 25) builds eda_helper/guide.html from these files, and
+tools/build_guide.py builds eda_helper/guide.html from these files, and
 supports only the Markdown this template uses: headings, paragraphs, lists, `code` and
 **bold**. Write for a reader at Six Sigma Green Belt level, in the glossary's words
 (CONTEXT.md), and never in the banned wording (eda_helper/wording.py). Explain more the further
@@ -13,7 +13,7 @@ an idea lies past Green Belt. Replace every <...>; delete this comment.
 Level: <Green Belt | Black Belt | Beyond>
 Kind: <Method | Idea>
 Runs as: <for a Method, its suite-table row, such as `suite_tests: welch_t`, or, with no row,
-its function, such as `collinearity.vif` (gap G5); for an Idea, "an Idea">
+its function, such as `collinearity.vif`; for an Idea, "an Idea">
 Source checked: <yes | no>
 
 ## What it is

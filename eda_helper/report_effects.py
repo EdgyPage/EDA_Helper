@@ -31,8 +31,6 @@ Causal words stand only inside "If the drawn graph is right and complete": a cla
 it, and the sentences after a claim use none. A step's reason why an effect wasn't estimated
 may be `graph.py`'s, which can describe the drawn graph in causal words; where it does, the
 page points to the table holding it instead (`_reason_text`).
-
-Written by build ticket 47 (effects' Report).
 """
 
 from __future__ import annotations
@@ -81,8 +79,7 @@ from .steps_effects import (
     SEARCH_METHOD,
 )
 
-# One id-name rule for the effects Artifacts' names, steps_effects', until ticket 40's hand-on
-# makes one helper for every Workflow's steps (ticket 43's Comments).
+# The effects Artifacts' names follow one id-name rule, steps_effects'.
 from .suite_models import model_row
 from .units import EDGES_ARTIFACT_ID, NODES_ARTIFACT_ID, REACHED_THE_END
 from .wording import banned_phrases_in, count_of, graph_conditional_sentence

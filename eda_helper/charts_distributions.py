@@ -1,7 +1,7 @@
 """The Toolbox's own SVG graphs of distributions, drawn in Python so a Report reads with scripts
-off (v1-11, v1-18): histograms, the rows at each level of a category, a hexbin of two measures
-with sampled dots over it, quantile bands, box plots per level, the Q–Q plot, a measure's raw
-view beside its transformed one, and the association heatmap.
+off: histograms, the rows at each level of a category, a hexbin of two measures with sampled
+dots over it, quantile bands, box plots per level, the Q–Q plot, a measure's raw view beside
+its transformed one, and the association heatmap.
 
 Each function returns a `Chart`: its Artifact (id, title, caption, n, the table it draws for
 the Data packet's CSV file, and its SVG), the method its caption states, the HTML table of its
@@ -11,7 +11,7 @@ as its `graph_css`, so the standalone SVG file draws as the Report does. Shown i
 
     page.figure(chart.artifact, chart.method, packet_files, chart.data_table)
 
-What every graph keeps (v1-08, v1-13 Q52):
+What every graph keeps:
 
 - **Marks where the data puts them.** Bars start at zero and their lengths keep the data's
   proportions (a lie factor of 1); a position is a straight-line map of its value. A count
@@ -27,8 +27,6 @@ What every graph keeps (v1-08, v1-13 Q52):
 Memory: a histogram and a hexbin count a slice of rows at a time; a histogram's quartiles, and
 the quantiles of bands and box plots, are exact, so each holds one copy of the measure's
 present values while it works (`cache.exact_quantiles`).
-
-Written by build ticket 23 (graphs of distributions).
 """
 
 from __future__ import annotations
@@ -58,7 +56,7 @@ LONGEST_LABEL = 24
 # A category shows this many levels, those with the most rows, and counts the rest together as
 # "Other", unless the rest is one level, which is then shown too.
 MOST_LEVELS = 10
-# About how many sampled rows a hexbin draws as dots over its hexagons (v1-18).
+# About how many sampled rows a hexbin draws as dots over its hexagons.
 MOST_POINTS = 2_000
 # Quantile bands cut their x column into this many bins of about equal rows.
 QUANTILE_BINS = 20
@@ -193,10 +191,10 @@ def histogram_chart_of(histogram: Histogram, rows: int, column: str, artifact_id
 def raw_and_transformed_chart(raw_values: np.ndarray, transformed_values: np.ndarray,
                               raw_column: str, transformed_column: str, transform: str,
                               artifact_id: str) -> Chart:
-    """A transformed Predictor's raw view beside its transformed one (v1-13 Q49, v1-18): the
-    histogram of `raw_column` as it was on the left, and of `transformed_column`, the new
-    column `transform` made from it (such as "the log"), on the right, each on its own bins
-    and its own count axis from zero.
+    """A transformed Predictor's raw view beside its transformed one: the histogram of
+    `raw_column` as it was on the left, and of `transformed_column`, the new column `transform`
+    made from it (such as "the log"), on the right, each on its own bins and its own count axis
+    from zero.
 
     Drawn only for a transformed Predictor, whose transform made a new column beside its raw
     one: the same column on both sides is a ValueError, a bug in the step that asked."""
@@ -291,9 +289,9 @@ def level_counts_chart(codes: np.ndarray, levels: list[str], column: str, artifa
                        *, ordered: bool = False) -> Chart:
     """The rows at each level of the category `column`, as bars from zero: its `MOST_LEVELS`
     levels with the most rows, most first, and the rest counted together as "Other", unless
-    the rest is one level (v1-11). `codes` are the column's codes into `levels`, -1 for a
-    missing value, as the column cache stores them; an `ordered` column's levels are shown in
-    their own order instead. `level_counts_chart_of_counts` draws the same from counts."""
+    the rest is one level. `codes` are the column's codes into `levels`, -1 for a missing
+    value, as the column cache stores them; an `ordered` column's levels are shown in their own
+    order instead. `level_counts_chart_of_counts` draws the same from counts."""
     per_level = _rows_per_level(codes, len(levels), None)
     return level_counts_chart_of_counts([int(rows) for rows in per_level[1:]], levels,
                                         int(per_level[0]), column, artifact_id,
@@ -419,8 +417,8 @@ def _levels_method(names: list[str], ordered: bool) -> str:
 
 def hexbin_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: str, y_column: str,
                  artifact_id: str, seed: int) -> Chart:
-    """Two measures against each other, for many rows (v1-11, v1-18): hexagons counting
-    every row with both values, shaded by how many fall in each and drawn as one path per
+    """Two measures against each other, for many rows: hexagons counting every row with both
+    values, shaded by how many fall in each and drawn as one path per
     shade, and over them about `MOST_POINTS` of those rows as dots, a seeded sample whose
     label states n of N. Both columns are read a slice of rows at a time, so a memmap is
     never read whole."""
@@ -650,8 +648,8 @@ def _hexbin_table(centre_x: np.ndarray, centre_y: np.ndarray, counts: np.ndarray
 
 def quantile_bands_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: str,
                          y_column: str, artifact_id: str) -> Chart:
-    """How `y_column` spreads across `x_column`, for many rows (v1-11): the x column cut
-    into QUANTILE_BINS bins of about equal rows at its exact quantiles, and in each bin a
+    """How `y_column` spreads across `x_column`, for many rows: the x column cut into
+    QUANTILE_BINS bins of about equal rows at its exact quantiles, and in each bin a
     band from the 5th to the 95th percentile of y, with its median and its rows. The
     quantiles are exact: one copy of the rows' x and y values is held while they are
     found."""
@@ -747,8 +745,8 @@ def _bands_svg(data: pd.DataFrame, artifact_id: str, title: str, x_column: str,
 def box_plot_chart(values: np.ndarray, codes: np.ndarray, levels: list[str], column: str,
                    category: str, artifact_id: str, *, ordered: bool = False) -> Chart:
     """A box plot of the measure `values`, named `column`, for each level of the category
-    `category` (v1-17 Q82): its MOST_LEVELS levels with the most rows and "Other" for the
-    rest, as `level_counts_chart` groups them. Each box runs from the lower to the upper
+    `category`: its MOST_LEVELS levels with the most rows and "Other" for the rest, as
+    `level_counts_chart` groups them. Each box runs from the lower to the upper
     quartile with a line at the median; Tukey's whiskers reach the furthest values within
     1.5 interquartile ranges of the box, and a circle marks the lowest or highest value
     beyond them, with how many rows lie beyond. The quartiles are exact: one copy of the
@@ -857,7 +855,7 @@ def _box_marks(box: tuple[str, int, float, float, float, float, float, float, fl
 
 
 def qq_chart(fit: Fit, sample: Sample, column: str, artifact_id: str) -> Chart:
-    """The Q–Q plot of a distribution `fit` to `column` (v1-17 Q82; `suite_distributions`
+    """The Q–Q plot of a distribution `fit` to `column` (`suite_distributions`
     gives its points): the fitted distribution's quantile against the column's at each of
     100 probabilities, both axes on one scale, with the dashed line the dots would lie on if
     the fit were exact. `sample` is the stated sample the fit was made on. Drawn before and
@@ -908,7 +906,7 @@ def qq_chart(fit: Fit, sample: Sample, column: str, artifact_id: str) -> Chart:
 
 def association_heatmap_chart(matrix: pd.DataFrame, artifact_id: str) -> Chart:
     """The association matrix (`associations.association_matrix`'s table) as a grid, each
-    pair of columns drawn on both sides of the diagonal (v1-18's build note): each cell
+    pair of columns drawn on both sides of the diagonal: each cell
     shaded by the size of its measure, 0 lightest to 1 darkest, and labelled with its
     measure and, for a measure with a sign, its sign. Where a pair has two measures (two
     number columns have Pearson's r and Spearman's rho) the cell shows the first; the data

@@ -1,5 +1,5 @@
 """prepare's Report, built in the Report's shell (`report.py`) from the results of prepare's
-steps and their Artifacts (v1-18, the Article; v1-15 Q56).
+steps and their Artifacts.
 
 Its own sections, between the shell's Summary and its Lineage:
 
@@ -25,8 +25,6 @@ The shell adds the rest: rows dropped at each step and why, every Decision, ever
 times, and each Clean dataset column's Lineage. The Report computes nothing beyond what it
 shows; each graph is drawn from an Artifact of the Data packet, and its caption links that
 file.
-
-Decided in v1 tickets 13, 14, 15, 18 and 26; written by build ticket 44.
 """
 
 from __future__ import annotations
@@ -77,7 +75,7 @@ SPLIT_ENTRIES = ("the-split", "standardized-mean-difference", "ks-statistic",
                  "stratum-weights")
 SKEW_ENTRY = "skew-and-qq-correlation"
 # The guide entry on a histogram's bins, which `cache.histogram_of` chooses by the
-# Freedman–Diaconis rule, its `rule` saying so (ticket 60's hand-on).
+# Freedman–Diaconis rule, its `rule` saying so.
 HISTOGRAM_ENTRY = "freedman-diaconis-bins"
 FREEDMAN_DIACONIS = "Freedman–Diaconis"
 # A table of the Split with more rows than this is shown collapsed.
@@ -456,8 +454,8 @@ def _row_for_column(links: report.ReportLinks, artifact_id: str, key: str,
 
 def _levels_figure(inputs: StepInputs, links: report.ReportLinks, profile: dict[str, object],
                    decided: str, position: int) -> str:
-    """A category's rows at each level, as ticket 23's level counts draw them, from the
-    counts its profile keeps. Where the profile counts every level, the chart draws them all
+    """A category's rows at each level, as `level_counts_chart_of_counts` draws them, from
+    the counts its profile keeps. Where the profile counts every level, the chart draws them all
     (its 10 with the most rows, then the rest as Other); where it keeps only its levels with
     the most rows, the 10 with the most rows are drawn and every other value present is one
     Other bar, its rows the values present less those counted. The graph's data is the
@@ -477,7 +475,7 @@ def _levels_figure(inputs: StepInputs, links: report.ReportLinks, profile: dict[
 
 def _histogram_figure(links: report.ReportLinks, profile: dict[str, object],
                       position: int) -> str:
-    """A number's or a date's histogram, as ticket 23's histogram draws it, from the bins
+    """A number's or a date's histogram, as `histogram_chart_of` draws it, from the bins
     the transform step counted over every row (a date's as days since its first day), whose
     file its caption links, then the guide entry on its bins where the Freedman–Diaconis rule
     chose them; nothing for a column it has no bins for."""
@@ -622,7 +620,7 @@ def _without_the_sentence(proposal: Proposal) -> Proposal:
 
 def _split_table_html(links: report.ReportLinks, artifact_id: str) -> str:
     """One of the Split's tables: cited where it is empty, collapsed where it is long (never
-    cut, v1-13 Q49), else shown."""
+    cut), else shown."""
     artifact = links.artifacts[artifact_id]
     table_rows = len(artifact.data)
     if table_rows == 0 and artifact_id == SPLIT_MERGES_ID:

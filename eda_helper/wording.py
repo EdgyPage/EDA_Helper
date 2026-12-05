@@ -1,7 +1,7 @@
 """The one banned-wording list a test reads, and the fixed sentences every Report reuses.
 
-**Banned wording** (v1-13 Q50). A Report never writes these, and `banned_phrases_in` finds
-each one in a text, whatever its case:
+**Banned wording.** A Report never writes these, and `banned_phrases_in` finds each one in a
+text, whatever its case:
 
 - "significant", in any form ("statistically significant", "significantly", "significance"):
   give the estimate with its 95% CI instead;
@@ -20,18 +20,17 @@ each one in a text, whatever its case:
   that clause. "Effect size" and "Causal graph" are allowed everywhere.
 
 A reviewer still judges subtler overclaiming. Copilot's explanations of a Report are held to
-the same list (v1-28 Q114).
+the same list.
 
 **Fixed sentences.** Each function below returns one sentence, or a short text, a Report
 reuses word for word, with its slots filled: "not detected" with its interval; a Lead and a
-partial Lead (v1-25 Q77); the clause every effect opens with (v1-22); a point "unusual against
-this process's own spread" (v1-17 Q86); a drawn edge "not supported by the data" and a found
-edge that "may affect" (v1-27); a recurring Period "seen in both years, not tested on a
-held-out year" (v1-20 Q111); "n of N" for a sample (v1-11); a passing graph "not contradicted"
-(v1-21 Q79). Each passes the banned check. A slot that holds a measured value takes it as
-text, already written in its units by the caller ("4.2 days", "$12.40"), since only the
-caller knows the units and the precision; a count is a number, written with thousands
-separators here.
+partial Lead; the clause every effect opens with; a point "unusual against this process's own
+spread"; a drawn edge "not supported by the data" and a found edge that "may affect"; a
+recurring Period "seen in both years, not tested on a held-out year"; "n of N" for a sample; a
+passing graph "not contradicted". Each passes the banned check. A slot that holds a measured
+value takes it as text, already written in its units by the caller ("4.2 days", "$12.40"),
+since only the caller knows the units and the precision; a count is a number, written with
+thousands separators here.
 
 **Counts.** `count_of` writes a count with its noun, plural unless the count is one ("1
 Proposal", "3 Proposals"): the one function every message and Report uses for it.
@@ -69,7 +68,7 @@ BANNED_OUTSIDE_THE_CONDITIONAL = [
     r"\beffects?\s+(?:of|on)\b",
 ]
 
-# The clause an effects run's causal claims sit inside (v1-22), and how a sentence opens
+# The clause an effects run's causal claims sit inside, and how a sentence opens
 # with it.
 GRAPH_CONDITIONAL = "If the drawn graph is right and complete"
 OPENS_WITH_THE_CONDITIONAL = re.compile(r"\s*if\s+the\s+drawn\s+graph\s+is\s+right\b",
@@ -124,12 +123,12 @@ def not_detected_sentence(looked_for: str, estimate: str, interval: tuple[str, s
             f"n = {n:,}), and the data are consistent with any value in that interval.")
 
 
-# The opening of a Lead's sentence, after "Lead" or "Partial Lead" (v1-25 Q77).
+# The opening of a Lead's sentence, after "Lead" or "Partial Lead".
 LEAD_OPENING = ("for qualitative research, not a finding: at {segment}, every model misses by "
                 "more (90th-percentile error {error_here} here, against {error_overall} "
                 "overall).")
 LEAD_CLOSING = "Something here may not be measured."
-# The checks a Lead needs beyond its gap (v1-24), in the order its sentence names them, each
+# The checks a Lead needs beyond its gap, in the order its sentence names them, each
 # as the sentence words it when the check passed.
 LEAD_CHECKS = {
     "columns": "no column checked explains the gap",
@@ -138,7 +137,7 @@ LEAD_CHECKS = {
 }
 # Each way a partial Lead may fall short, in the same order: the check it belongs to, and how
 # the sentence words it. With under 3 years of history, whether the gap persisted can't be
-# tested (v1-14 Q95).
+# tested.
 LEAD_CHECKS_NOT_PASSED = {
     "columns": ("columns", "a column checked may explain the gap"),
     "not_persisted": ("persisted", "the gap did not persist into later data"),
@@ -150,8 +149,8 @@ LEAD_CHECKS_NOT_PASSED = {
 
 
 def lead_sentence(segment: str, error_here: str, error_overall: str) -> str:
-    """A Lead's sentence, word for word as v1-25 Q77 decided but for "no column checked", where
-    Q77 said "no column we have", more than the check covers: the Segment, and its
+    """A Lead's sentence, in its fixed wording, saying "no column checked" rather than "no
+    column we have", which would claim more than the check covers: the Segment, and its
     90th-percentile error against the error overall, each written in the Target's units. A
     Lead passed every check; one that didn't is `partial_lead_sentence`'s."""
     opening = _lead_opening(segment, error_here, error_overall)
@@ -162,7 +161,7 @@ def lead_sentence(segment: str, error_here: str, error_overall: str) -> str:
 def partial_lead_sentence(segment: str, error_here: str, error_overall: str,
                           not_passed: list[str]) -> str:
     """A partial Lead's sentence: a Lead's, naming the checks it passed and each one it
-    didn't (v1-25). `not_passed` names each of those by its key in
+    didn't. `not_passed` names each of those by its key in
     `LEAD_CHECKS_NOT_PASSED`, such as ["persistence_not_testable"] for a Lead in two years of
     data."""
     _check_not_passed(not_passed)
@@ -201,14 +200,14 @@ def _check_not_passed(not_passed: list[str]) -> None:
 def graph_conditional_sentence(claim: str) -> str:
     """`claim`, an effect under a drawn Causal graph, given without its closing full stop,
     opened by the clause every such claim sits inside: "If the drawn graph is right and
-    complete, …" (v1-22)."""
+    complete, …"."""
     return f"{GRAPH_CONDITIONAL}, {claim}."
 
 
 def unusual_point_sentence(point: str, value: str, chart: str,
                            limits: tuple[str, str]) -> str:
     """The sentence for a point outside its control chart's limits: unusual against the
-    process's own spread, never a defect (v1-17 Q86). `point` names it (such as "the week of
+    process's own spread, never a defect. `point` names it (such as "the week of
     10 March 2025"), `value` is its value, `chart` the chart's name, and `limits` its lower and
     upper limits, each written in its units."""
     low, high = limits
@@ -221,10 +220,9 @@ def unsupported_edge_sentence(earlier: str, later: str, strength: str,
                               interval: tuple[str, str], given: list[str],
                               threshold: str) -> str:
     """The sentence for a drawn edge, from the Node `earlier` to `later`, that the data don't
-    support (v1-27): its strength (a binned partial correlation) with its 95% interval
-    given the Nodes in `given`, below the threshold, the smallest strength the search keeps
-    as a link. Its interval may leave out zero: a link that weak is real but too weak to keep
-    (v1-27)."""
+    support: its strength (a binned partial correlation) with its 95% interval given the Nodes
+    in `given`, below the threshold, the smallest strength the search keeps as a link. Its
+    interval may leave out zero: a link that weak is real but too weak to keep."""
     low, high = interval
     measure = f"{strength} (95% interval {low} to {high})"
     if given:
@@ -236,13 +234,13 @@ def unsupported_edge_sentence(earlier: str, later: str, strength: str,
 
 def recurring_period_sentence(period: str) -> str:
     """The sentence for a recurring Period found in two years of data, which can't be tested
-    on a held-out year, so it is always exploratory, never primary (v1-20 Q111)."""
+    on a held-out year, so it is always exploratory, never primary."""
     return (f"Recurring Period {period}: seen in both years, not tested on a held-out year, so "
             f"it is exploratory only, never a primary finding.")
 
 
 def sample_size_text(sample: Sample) -> str:
-    """"n of N" for a sample, with how it was drawn and its seed (v1-11, v1-13 Q49), such as
+    """"n of N" for a sample, with how it was drawn and its seed, such as
     "n = 2,000 of 1,204,311 rows (simple random sample of rows, without replacement, seed
     7)"; a sample of every row says so."""
     if sample.size >= sample.population:
@@ -252,8 +250,8 @@ def sample_size_text(sample: Sample) -> str:
 
 
 def not_contradicted_sentence(graph: str, checks: int) -> str:
-    """The sentence for a drawn Causal graph that passed its check against the data (v1-21
-    Q79, v1-27): `graph` is its versioned name, and `checks` the pairs of Nodes it leaves
+    """The sentence for a drawn Causal graph that passed its check against the data:
+    `graph` is its versioned name, and `checks` the pairs of Nodes it leaves
     unjoined, each tested once against its threshold. A passing graph is "not
     contradicted", never confirmed."""
     if checks < 1:
@@ -275,7 +273,7 @@ def found_edge_sentence(earlier: str, later: str, strength: str,
     """The sentence for an edge the graph search found, from the Node `earlier` to `later`,
     with its strength (a partial correlation, as the graph check names it) at its weakest over
     the sets of other Nodes held fixed, and its 95% CI: the earlier Node
-    may affect the later one, or something unmeasured affects both (v1-27)."""
+    may affect the later one, or something unmeasured affects both."""
     low, high = interval
     return (f"Found in the data: {earlier} may affect {later}, or something unmeasured affects "
             f"both (strength {strength}, 95% CI {low} to {high}, the weakest it "

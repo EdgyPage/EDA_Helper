@@ -2,10 +2,10 @@
 # may import that it supports (its floor), with the packages those need in turn, each pinned.
 # Install with: pip install -r requirements.txt
 #
-# The work computer's versions aren't known (ticket 01), so the Toolbox supports these floors
-# and the newest releases, and CI tests both (requirements-newest.txt holds the newest). Each
-# floor is the oldest minor release with wheels for both Python 3.12 and 3.13, at its last
-# patch (ticket 04). A newer version of any of these is fine; an older one is not tested.
+# The versions on the computer you run the Toolbox on aren't known, so the Toolbox supports
+# these floors and the newest releases, and CI tests both (requirements-newest.txt holds the
+# newest). Each floor is the oldest minor release with wheels for both Python 3.12 and 3.13,
+# at its last patch. A newer version of any of these is fine; an older one is not tested.
 # pyarrow and matplotlib are optional: the Toolbox runs without them.
 
 numpy==2.1.3

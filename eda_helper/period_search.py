@@ -72,7 +72,7 @@ NO_DAY = 7
 MISSING_DAY = np.iinfo(np.int64).min
 # The label of a row the Period column leaves unlabelled.
 OUTSIDE = "outside"
-# Q111: a recurring Period found in each of two years has no other year to be tested on.
+# A recurring Period found in each of two years has no other year to be tested on.
 SEEN_IN_BOTH_YEARS = "seen in both years, not tested on a held-out year"
 # The periods Workflow's list of its searches, the Artifact its second step makes, by that
 # step's name.

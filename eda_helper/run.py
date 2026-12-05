@@ -2,14 +2,14 @@
 
 A Run's `apply_edit`, `go`, `decide` and `accept_all` are what a Workflow notebook calls. The
 runner calls each step with its `records.StepInputs`, takes its `records.StepResult`, and
-writes what it returns; no step writes anything itself (v1-16 Q102).
+writes what it returns; no step writes anything itself.
 
 **What `go` does**, step by step in the Workflow's order (`workflows.py`):
 
 - **Skips a step done before**: one whose Checkpoint was saved under its fingerprint now
   (`study.step_fingerprints_of`, each fingerprint made from the one before), its result read
   back from the Checkpoint.
-- **Runs a step in pieces** (v1-16 Q106): a step that reads the Objective is called once for
+- **Runs a step in pieces**: a step that reads the Objective is called once for
   each Target, with the Objective narrowed to that Target and its declared hypotheses; a step
   that reads the inputs is called once for each Batch folder, as a batch. Each piece is
   checkpointed as it finishes, so a run that stops inside a step carries on at the piece it
@@ -19,9 +19,9 @@ writes what it returns; no step writes anything itself (v1-16 Q102).
   change record (`lineage.check_change_records`), or made from a Proposal no Decision accepts
   yet; writes each Artifact into the Data packet, `packet/` (`artifacts.write_artifact`);
   records the piece's run time and the memory Python allocated at its peak, and each opening
-  of the Confirmation part, warning past one (v1-13 Q48, v1-30 Q123); and prints its progress.
-- **Writes the Study items the step made** once every piece is done (v1-16 Q102: a step
-  writes nothing): a column cache (`cache.write_column_cache`), kept when one is already
+  of the Confirmation part, warning past one; and prints its progress.
+- **Writes the Study items the step made** once every piece is done (a step writes
+  nothing): a column cache (`cache.write_column_cache`), kept when one is already
   written under its name, which says what it is made from; a Clean dataset
   (`clean_dataset.write_clean_dataset`) or a Derived set (`write_derived_set`), each with the
   run's Lineage so far and a copy of its Run file, so the Study's overview traces it to its
@@ -30,7 +30,7 @@ writes what it returns; no step writes anything itself (v1-16 Q102).
   the Run file, first marking stale each Decision whose Proposal now proposes something
   else, and saves the step's Checkpoint.
 - **Stops at a Decision step** until each of its Proposals has a Decision that isn't stale, and
-  at a rejected Run plan (v1-31 Q131): no later step runs before. A Decision is held to its
+  at a rejected Run plan: no later step runs before. A Decision is held to its
   Proposal's checks (a Refuse is never accepted, a Warn needs a reason), and the Run plan's
   to `run_plan.check_run_plan_decision`, whether `decide`, `accept_all`, an edit or a hand
   wrote it.
@@ -45,9 +45,6 @@ opens a Clean dataset or Derived set it reads from the Study's folder itself. A 
 changes a column by putting it in the `columns` it was given, with its change record. Those
 columns live in memory only, so a step done before that made some runs again when a later
 step runs.
-
-Decided in v1 tickets 13, 14, 16, 19, 23, 30 and 31; written by build ticket 37, and its
-Study items by build ticket 40.
 """
 
 from __future__ import annotations
@@ -498,7 +495,7 @@ def _open_proposals_text(label: str, open_proposals: list[Proposal]) -> str:
 
 
 def _check_decision(proposal: Proposal, decision: Decision) -> None:
-    """Refuse a Decision its Proposal's checks don't allow (v1-31 Q131): accepting or
+    """Refuse a Decision its Proposal's checks don't allow: accepting or
     changing a Proposal that refuses; and, on one that warns, a Decision made in bulk or one
     without a reason. Rejecting a Proposal that refuses is allowed. The Run plan's Decision
     is checked by its own rule, `run_plan.check_run_plan_decision`, which says so in the

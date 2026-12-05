@@ -1,21 +1,20 @@
 """The one place the four Workflows are defined (prepare, explore, effects, periods), and the
-overview drawn from them, `docs/workflows.md` (v1-23 Q44).
+overview drawn from them, `docs/workflows.md`.
 
 Each Workflow says what it starts from, its end goal, and its steps in order. Each step is one
 row of its Workflow's table: the plain function that does it, in the Workflow's
-`steps_<workflow>.py` (v1-16 Q102); its title, as the Report and the Workflow notebook show
-it; the Run file sections it reads; and whether it is a Decision (◆ on the overview): a step
+`steps_<workflow>.py`; its title, as the Report and the Workflow notebook show it; the Run
+file sections it reads; and whether it is a Decision (◆ on the overview): a step
 whose Proposals the run waits on, so no later step runs until each has a Decision. After the
 last step, the Workflow's Report function, in `report_<workflow>.py`, writes the Report.
 
-A Workflow always runs its full list (v1-23 Q26): nothing here switches a step off, and the
-Objective only frames the results. explore, effects and periods start with the Run plan, a
-Decision, so none of their suite runs before it is decided (v1-31 Q130, Q131). explore's
-models step is a Decision too, so its model Proposals are answered before Segments are found
-and the Confirmation part is scored: a model added after that would score the Confirmation part
-a second time (0.2 ticket 19, Q8). effects checks each drawn graph and searches the data for
-one on every run (v1-21 Q79, Q108); the searched graph is a Proposal of the next Causal graph
-version, for a later run, so this run doesn't wait on it.
+A Workflow always runs its full list: nothing here switches a step off, and the Objective
+only frames the results. explore, effects and periods start with the Run plan, a Decision, so
+none of their suite runs before it is decided. explore's models step is a Decision too, so its
+model Proposals are answered before Segments are found and the Confirmation part is scored: a
+model added after that would score the Confirmation part a second time. effects checks each
+drawn graph and searches the data for one on every run; the searched graph is a Proposal of the
+next Causal graph version, for a later run, so this run doesn't wait on it.
 """
 
 from __future__ import annotations
@@ -67,8 +66,8 @@ class Workflow:
 # The title of every Workflow's last step, the one that writes its Report.
 REPORT_TITLE = "Write the Report"
 
-# The first step of explore, effects and periods (v1-31 Q130): each Workflow's own function,
-# with the same title.
+# The first step of explore, effects and periods: each Workflow's own function, with the same
+# title.
 RUN_PLAN_TITLE = ("Propose the Run plan: what the run will make for each Target, Grouping "
                   "column and Period, with a check of each column's use, for your Decision "
                   "before any of it runs")

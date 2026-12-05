@@ -31,7 +31,7 @@ import pandas as pd
 from .records import Sample
 from .refusals import refuse
 
-# The nine types a column can be decided as (build ticket 03), by how each is stored.
+# The nine types a column can be decided as, by how each is stored.
 MEASURE_TYPES = ("numeric", "integer")
 DATE_TYPES = ("date", "timestamp")
 CODED_TYPES = ("boolean", "categorical", "ordinal", "identifier", "free text")
@@ -591,7 +591,7 @@ def _check_column_types(column_types: dict[str, dict[str, object]]) -> None:
             refuse(f"{column!r} has the type {column_type.get('type')!r}, which isn't one of "
                    f"{', '.join(map(repr, known))}. Change its type Decision, in the Run "
                    "file, to one of these.")
-        # build ticket 03 proposes a date that reads both ways with its two formats to choose.
+        # A date that reads both ways is proposed with its two formats to choose from.
         is_format_unchosen = "format_choices" in column_type and "format" not in column_type
         if column_type["type"] in DATE_TYPES and is_format_unchosen:
             day_first, month_first = column_type["format_choices"]

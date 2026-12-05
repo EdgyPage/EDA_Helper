@@ -284,6 +284,61 @@ def test_the_built_toolbox_imports_and_leaves_no_cache_behind(
     assert not list((tmp_path / "main").rglob("__pycache__"))
 
 
+def test_the_files_main_ships_are_read_from_dev_s_paths(dev: Path) -> None:
+    write_files(dev, {"copilot/00-start-here.md": "# Start here\n"})
+
+    assert export_main.shipped_sources(dev) == [
+        "eda_helper/__init__.py", "eda_helper/version.txt", "copilot/00-start-here.md",
+        "CHANGES.md", "LICENSE", "requirements.txt", "docs/main-readme.md"]
+
+
+@pytest.mark.parametrize(("text", "found"), [
+    ("Runs on the work computer.", "work computer"),
+    ("Fits the work\n    computer's memory.", "work computer"),
+    ("Two work-computers.", "work-computers"),
+    ("Decided in ticket 19.", "ticket"),
+    ("Written by build ticket 23.", "ticket"),
+    ("As the Tickets say.", "Tickets"),
+    ("The wayfinder's map.", "wayfinder"),
+    ("From the whiteboard.", "whiteboard"),
+    ("Reading R1 of the build\nmap.", "build map"),
+    ("The user's answer (Q3).", "Q3"),
+    ("Settled in Q57-Q60.", "Q57"),
+    ("As Q120.", "Q120"),
+    ("Research v1-26 measured it.", "v1"),
+    ("The table (ADR 0001).", "ADR"),
+    ("A Report over 10 MB warns (gap G9).", "gap G9"),
+])
+def test_a_planning_reference_is_found_on_its_line(text: str, found: str) -> None:
+    assert export_main.planning_references(f"# A file\n{text}\n", "CHANGES.md") == [
+        f'CHANGES.md:2 "{found}"']
+
+
+@pytest.mark.parametrize("text", [
+    'study = eh.new_study("q3-review")', "studies/Q3-review/raw", "Read sales-Q3.csv.",
+    "The skewness G1 with bias=False.", "IQ3 and FAQ12 aren't ids.", "a v10 of it",
+    "a computer at work", "the build's map of names", "Worker computes it."])
+def test_a_name_that_only_looks_like_a_planning_reference_is_left(text: str) -> None:
+    assert export_main.planning_references(text, "CHANGES.md") == []
+
+
+def test_a_planning_reference_in_a_file_main_ships_is_refused(
+        dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"eda_helper/__init__.py":
+                      '"""A synthetic Toolbox, for the work computer (Q57)."""\n'})
+
+    message = refusal_of(dev, tmp_path / "main")
+    assert 'eda_helper/__init__.py:1 "work computer"' in message
+    assert 'eda_helper/__init__.py:1 "Q57"' in message
+
+
+def test_a_planning_reference_in_a_file_main_doesn_t_ship_is_left_to_dev(
+        dev: Path, tmp_path: Path) -> None:
+    write_files(dev, {"tools/a_dev_tool.py": "# Written by ticket 63 (Q57).\nx = 1\n"})
+
+    export_main.build(dev, tmp_path / "main", WHEN, COMMIT)
+
+
 def test_anything_outside_the_allowlist_is_named() -> None:
     paths = [".github/README.md", "CHANGES.md", "LICENSE", "requirements.txt",
              "eda_helper/__init__.py", "copilot/00-start-here.md", "copilot/examples/a.py",

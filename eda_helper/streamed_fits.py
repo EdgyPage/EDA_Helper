@@ -1,5 +1,5 @@
 """Fits that read every row in chunks and hold only a small state, since statsmodels has no
-streaming fit and its own fits need several copies of the rows at once (v1-07 measured +336 MiB
+streaming fit and its own fits need several copies of the rows at once (measured at +336 MiB
 to +1,783 MiB on a 168 MiB design).
 
 - `ols_fit`: least squares by incremental QR, with classical, HC3 or clustered standard
@@ -40,7 +40,7 @@ from .cache import stated_sample
 from .records import Sample
 from .refusals import refuse
 
-# How many rows a fit that can't stream is given, drawn at random with a stated seed (v1-17).
+# How many rows a fit that can't stream is given, drawn at random with a stated seed.
 SAMPLE_ROWS = 200_000
 # How many values one chunk's design holds at most, a constant and every term of each row:
 # 8 MB of float64, so a chunk and the few working copies a pass makes of it stay small.
@@ -532,7 +532,7 @@ def _merged_triangle(triangle: np.ndarray, block: np.ndarray) -> np.ndarray:
     """The upper triangle R of the QR decomposition of every row merged so far, `triangle`,
     with one more chunk's rows, `block`: the QR of the two stacked. Only R is kept, a square
     the width of `block`, so the state stays this small however many rows are merged (the
-    idea behind R's biglm package, which v1-07 measured)."""
+    idea behind R's biglm package)."""
     return np.linalg.qr(np.vstack([triangle, block]), mode="r")
 
 

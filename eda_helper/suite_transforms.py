@@ -1,5 +1,5 @@
 """The transforms table: one row per transform prepare can make, each with its function, the
-column types it applies to and its tier (ADR 0001), and the Proposals prepare makes from it.
+column types it applies to and its tier, and the Proposals prepare makes from it.
 
 Every transform reads Predictors alone, never a Target, and makes a new column beside its raw
 one, which stays, with the change record the runner needs for it (`NewColumn`). Each row's
@@ -19,7 +19,7 @@ of the Artifact that is its evidence.
 
 A power transform is proposed for a Predictor whose skew is beyond ±1, when its λ changes
 something and straightens its normal Q–Q plot: judged by sizes, never a normality test's
-p-value. Two helpers serve explore's proposed log-OLS model (ticket 35), which reads a Target
+p-value. Two helpers serve explore's proposed log-OLS model, which reads a Target
 and so is never prepare's: the Box–Cox λ from a model's residuals, and Duan's smearing
 estimate of a logged Target's means. Each method's Statistics guide entry names its source.
 """
@@ -142,8 +142,8 @@ def residual_box_cox_lambda(target: np.ndarray, design: np.ndarray) -> PowerLamb
     """The Box–Cox λ of a Target, every value above zero, that best fits a straight-line
     model on `design` (rows by model columns, its intercept column included): the λ whose
     model leaves the most normal, even residuals, not the λ of the Target's own spread
-    (the Statistics guide's "Box–Cox from a model's residuals" entry). For ticket 35's
-    log-OLS model, chosen from its residuals; prepare never calls it, since it reads a
+    (the Statistics guide's "Box–Cox from a model's residuals" entry). For explore's
+    proposed log-OLS model, chosen from its residuals; prepare never calls it, since it reads a
     Target.
 
     By maximum likelihood, Box and Cox's profile log-likelihood
@@ -689,7 +689,7 @@ def _power_text(lam: float) -> str:
     return f"(x^{lam:g} - 1) / {lam:g}"
 
 
-# The table (ADR 0001): a transform is added with one function, one row, one Statistics guide
+# The table: a transform is added with one function, one row, one Statistics guide
 # entry and one test. Every transform reads Predictors alone, never a Target, so a row names
 # only the column types it applies to.
 TRANSFORMS = (
@@ -704,7 +704,7 @@ TRANSFORMS = (
                  guide_entry="days-since-first-date"),
     TransformRow(name="combination", function=combination, column_types=MEASURE_TYPES,
                  tier="run when named", guide_entry="combination-predictors"),
-    # Proposed with the column's type by column_types.type_proposals (build ticket 03), as its
+    # Proposed with the column's type by column_types.type_proposals, as its
     # change's "strip"; the raw column is Raw data text, and "numeric" the type it becomes.
     TransformRow(name="strip_currency", function=strip_currency, column_types=("numeric",),
                  tier="proposed", guide_entry="currency-and-percentages"),

@@ -10,7 +10,7 @@ Grouping column with its rows and Units.
 **The sections** follow the Report's own contents: each Target, then that Target by each
 Grouping column, by each Period column, and by each Grouping column within each Period column.
 A Workflow plans only the kinds of section `MAKES` names for it: explore's Segments read no
-Period column in v1, so its plan has no section by a Period (0.2 ticket 19 Q5).
+Period column yet, so its plan has no section by a Period.
 Each row says what the section makes, and its counts: the rows and Units it reads, its groups,
 how many groups meet the floors, how many Predictor and Target pairs the test grid tests, and
 how many times each model is fitted (once on every row for a Target, and once for each group
@@ -36,8 +36,6 @@ accept while the plan refuses a column's role, `accept_all`'s included; never on
 nor one without a reason, while it warns. `warning_ledger_entries` records each warning and the
 Decision's reason for the Test ledger. No later step runs before the plan has its Decision: the
 runner holds that gate.
-
-Decided in v1 ticket 31, with the floors of v1 tickets 25 and 26.
 """
 
 from __future__ import annotations
@@ -67,7 +65,7 @@ STEP = "run_plan_proposal"
 PLAN_ARTIFACT_ID = "table:run-plan"
 GROUPS_ARTIFACT_ID = "table:run-plan-groups"
 # The floors a group meets, in the Validation part where models are ranked, to get models of
-# its own (v1-25 Q75, v1-26; build ticket 28 ranks on the Validation part).
+# its own.
 FLOOR_ROWS = 100
 FLOOR_UNITS = 5
 FLOOR_PART = "validation"

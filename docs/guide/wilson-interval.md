@@ -18,7 +18,7 @@ toward 50% than toward 0% or 100%, and it keeps a width when every row is yes or
 ## When the Toolbox runs or proposes it
 
 The Toolbox's calibration chart, `calibration_chart`, draws each bin of a yes/no Target's rows
-as its share of yes, with that share's 95% Wilson interval. In v1 no Report draws the chart yet:
+as its share of yes, with that share's 95% Wilson interval. No Report draws the chart yet:
 explore shows each calibration curve as a table, with no interval (the calibration curve's
 entry). This entry explains the interval for when a Report shows one.
 

@@ -5,7 +5,7 @@ starts a run of a Workflow and its `open_run` opens a run again. `next_version_n
 one function that names the next version of anything a Study keeps.
 
 **The folder** is flat, and everything in it but the two pages carries its version in its
-name and is never changed once written: a change writes the next version (v1-23 Q46, Q47).
+name and is never changed once written: a change writes the next version.
 
     <study>/
       raw/                         Raw data, never written to by the Toolbox
@@ -281,9 +281,9 @@ def _run_to_open(study_folder: Path, runs: list[RunFolder], name: str) -> tuple[
 
 
 def _run_in(run_folder: Path) -> Run:
-    """The Run kept in `run_folder`. Ticket 37 writes the Run's methods, which find its Run
-    file, Report and Data packet in that folder; until the Run has a constructor of its own
-    (ticket 32's Comments), the Study sets the folder it reads."""
+    """The Run kept in `run_folder`. The Run's methods find its Run file, Report and Data
+    packet in that folder; the Run has no constructor that takes it, so the Study sets the
+    folder it reads."""
     run = Run()
     run._folder = run_folder
     return run

@@ -1,4 +1,4 @@
-"""prepare's steps, in the order build ticket 09's Workflow lists them: each a plain
+"""prepare's steps, in the order its Workflow (`workflows`) lists them: each a plain
 function from `StepInputs` to `StepResult` that writes nothing; the runner writes what it
 returns, the Study items included.
 
@@ -19,8 +19,6 @@ them into one Clean dataset, so every source must have the same columns.
 5. `transform_proposals` and 6. `split_proposal` read the typed columns, never a Target.
 7. `clean_dataset_export` makes every new column a Decision accepted, draws the Split again
    with the same seed, and hands the runner the Clean dataset to write.
-
-Decided in v1 tickets 13, 14, 15, 17, 23, 28 and 30; written by build ticket 40.
 """
 
 from __future__ import annotations
@@ -93,7 +91,7 @@ SPLIT_MERGES_ID = "table:split-merges"
 SPLIT_PROPOSAL_ID = "split"
 # The key of the Split Proposal's change that holds what its Confirmation score will mean.
 CONFIRMATION_SENTENCE_KEY = "confirmation_sentence"
-# The Split's two columns beside `part`, which takes only its three parts (build ticket 12).
+# The Split's two columns beside `part`, which takes only its three parts.
 LEFT_OUT_COLUMN = "split_left_out"
 WEIGHT_COLUMN = "split_stratum_weight"
 # A column with at least this share of its rows missing, once read, is offered a "was

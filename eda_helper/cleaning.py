@@ -1,6 +1,5 @@
 """Running each Cleaning script on its Raw data source, as strings, after reading and before
-type inference, and recording each in the Lineage with its hash (gap G2; v1-15 Q35, v1-14
-Q100, v1-23 Q44).
+type inference, and recording each in the Lineage with its hash.
 
 A Cleaning script is a Python file in the Study's `cleaning/` folder, named
 `<raw source>-<n>.py` for the Raw data source it cleans: `orders-1.py` cleans `orders.csv`,
@@ -251,8 +250,8 @@ def _chunks_with_cleaned(
                        f'missing, such as chunk["note"] = None.')
             yield source, chunk, cleaned
             # pandas' `.str` and `.dt`, which scripts use, leave reference cycles that keep a
-            # chunk until a full garbage collection (build ticket 04), so a long source would
-            # pile its chunks up without one.
+            # chunk until a full garbage collection, so a long source would pile its chunks up
+            # without one.
             gc.collect()
 
 

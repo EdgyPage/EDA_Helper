@@ -44,5 +44,5 @@ with no network and about 1 GB of memory.
   Report, draw a Causal graph and fix a refusal. Start with `copilot/00-start-here.md`.
 - **The example Study**, `eh.example_study("practice")`: about 50,000 made-up orders from six
   sites, with each site's staffing, to learn on.
-- **The README** sets the Toolbox up on the work computer, then walks a first prepare run and
+- **The README** sets the Toolbox up on your computer, then walks a first prepare run and
   explore run on the example Study, step by step.

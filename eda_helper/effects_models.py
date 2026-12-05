@@ -1,6 +1,6 @@
 """Each Node's effect on the final Target: one total-effect model per Node and exposure, each
 holding fixed its own adjustment set from the drawn Causal graph, never one big model whose
-every coefficient is read as an effect (v1-22).
+every coefficient is read as an effect.
 
 For each Target, each Causal graph of the run's list, each Node and each of its `exposures`
 (the columns whose effect is estimated, one at a time), for every Unit and then each named
@@ -24,8 +24,7 @@ Segment:
   Segment's estimate uses the every-Unit contrast, so the Segments compare over one span.
   `difference_from_earlier_of` sets an estimate made again beside the earlier one: their
   difference and its 95% interval, which says whether it is consistent with the earlier
-  estimate: where that interval holds 0 (0.2 ticket 19, Q11; the wording, the fix wave's
-  decisions).
+  estimate: where that interval holds 0.
 - **The estimate is standardized** (the g-formula): the model's prediction for every row with
   the exposure set to the contrast's high end, less the same with it at the low end, the mean
   taken over the rows. For OLS, which holds no product of terms, that is the slope times the
@@ -34,8 +33,8 @@ Segment:
   covariance; the ratio of the two shares is given too.
 - **Sensitivity.** For a yes/no Target, the E-value (VanderWeele and Ding 2017) of that ratio
   and of its interval's end nearer 1; for a numeric one, the robustness value (Cinelli and
-  Hazlett 2020) of the exposure's plain t-statistic, as its authors define it. Ticket 53
-  checked both formulas against their sources, so `SENSITIVITY_FORMULAS_CHECKED` is True.
+  Hazlett 2020) of the exposure's plain t-statistic, as its authors define it. Both
+  formulas were checked against their sources, so `SENSITIVITY_FORMULAS_CHECKED` is True.
 - **Multiplicity.** Each Target's effects, under every graph, for every Unit and each named
   Segment, are one family, their p-values adjusted together by Benjamini-Hochberg.
 - **The words.** Each claim is one sentence inside "If the drawn graph is right and complete,
@@ -43,14 +42,12 @@ Segment:
   estimate says what goes with the days, not with any one Unit. Where the graph draws no path
   from the exposure's Node to the Target, the claim says the Target would stay as it is, and
   gives the estimate as a check of the graph; `reaches_target` marks it, so no later writer
-  shows it as an effect (0.2 ticket 19, Q12). The sentences this module writes after it
-  (the p-values, the sensitivity, the share of Units that never reached the end, the warnings)
-  use no causal word; the adjustment set's notes after them are `graph.py`'s. No effect is
-  split into direct and indirect parts.
+  shows it as an effect. The sentences this module writes after it (the p-values, the
+  sensitivity, the share of Units that never reached the end, the warnings) use no causal
+  word; the adjustment set's notes after them are `graph.py`'s. No effect is split into
+  direct and indirect parts.
 
 "Cluster" here is the statistical sense, as in `streamed_fits`: the rows of one day.
-
-Written by build ticket 30 (each Node's effect).
 """
 
 from __future__ import annotations
@@ -80,16 +77,16 @@ from .streamed_fits import StreamedFit, design_chunks, glm_fit, ols_fit
 from .units import REACHED_THE_END
 from .wording import joined_as_list, graph_conditional_sentence
 
-# The percentiles a numeric exposure moves between (v1-21 Accept B), and how a claim names them.
+# The percentiles a numeric exposure moves between, and how a claim names them.
 CONTRAST_PERCENTILES = [0.25, 0.75]
 PERCENTILES_TEXT = "its 25th to 75th percentile"
 # How a claim names a contrast `earlier_contrasts` gave, read on the earlier estimate's rows.
 EARLIER_CONTRAST_TEXT = "in the earlier estimate"
-# Below this many days, standard errors clustered by day run too small (v1-21 Accept B;
-# Cameron and Miller 2015).
+# Below this many days, standard errors clustered by day run too small (Cameron and Miller
+# 2015).
 FEWEST_DAYS = 30
-# Whether the E-value's and the robustness value's formulas are checked against their sources
-# (v1-21 Accept B): ticket 53 checked both (its sources record, batch M).
+# Whether the E-value's and the robustness value's formulas are checked against their sources:
+# both were.
 SENSITIVITY_FORMULAS_CHECKED = True
 # The Segment name of an effect on every Unit, before any named Segment.
 EVERY_UNIT = "every Unit"
@@ -333,7 +330,7 @@ def _held_within(adjustment: AdjustmentSet, rows: pd.DataFrame,
     """`adjustment` within a Segment's `rows`: a column held fixed that takes one value on
     every row there (such as the Segment's own column) holds nothing fixed, so it is left out,
     and the effect's `adjustment` says what was held. A column missing on some rows stays,
-    for the model to leave those rows out. Added by build ticket 43."""
+    for the model to leave those rows out."""
     if segment == EVERY_UNIT:
         return adjustment
     single_valued = {column for column in adjustment.columns
@@ -907,7 +904,7 @@ def _warning_sentences(effect: NodeEffect) -> list[str]:
 
 def _dropped_out_sentences(target: str, dropped_out_share: float) -> list[str]:
     """The share of the run's Units that never reached the end, which an estimate on the
-    Target leaves out (v1-21 Q72); none for "reached the end" itself, which every Unit has."""
+    Target leaves out; none for "reached the end" itself, which every Unit has."""
     if target == REACHED_THE_END or dropped_out_share == 0.0:
         return []
     return [f"{dropped_out_share:.1%} of the run's Units hadn't reached the end, so they "

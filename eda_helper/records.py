@@ -2,9 +2,9 @@
 
 A step is a plain function from a `StepInputs` to a `StepResult` that writes nothing: it returns
 its Proposals, its Artifacts as data, its change records and Lineage entries, its Test ledger
-entries and its claims, and one runner writes them all (v1-16 Q102). Every shape a step, the
-runner and a Report's writer pass between them is one of these records, so the build's tickets
-code against one contract. Each is a dataclass built by keyword, with nothing but its fields.
+entries and its claims, and one runner writes them all. Every shape a step, the runner and a
+Report's writer pass between them is one of these records, so every file codes against one
+contract. Each is a dataclass built by keyword, with nothing but its fields.
 
 Values bound for the Run file (a Proposal's change, a Decision's new value) are JSON values:
 text, numbers, true or false, None, and lists and dicts of them.
@@ -23,13 +23,13 @@ import pandas as pd
 @dataclass(kw_only=True)
 class Proposal:
     """A change the Toolbox suggests, with the evidence for it, written in the Run file's
-    `proposals` list (v1-14 Q96).
+    `proposals` list.
 
     `id` is stable from run to run, such as `type:order_date`, so a Decision keyed by it
     finds it again. `step` names the step that made it. `change` says what would change, as
     JSON values, such as `{"type": "date", "format": "%Y-%m-%d"}`. `evidence` sums up why, in
     a plain sentence, and `artifact_ids` are the Artifacts that show it. A Run plan's Proposal
-    also lists its checks (v1-31 Q129): each `refuse` sentence names a column role the
+    also lists its checks: each `refuse` sentence names a column role the
     Toolbox won't run, so the Proposal can't be accepted until it is fixed; each `warn`
     sentence needs a Decision with a reason.
     """
@@ -47,7 +47,7 @@ class Proposal:
 @dataclass(kw_only=True)
 class Decision:
     """The person's answer to a Proposal, written in the Run file's `decisions`, keyed by the
-    Proposal's id (v1-14 Q96, Q98).
+    Proposal's id.
 
     `answer` is "accept", "change" or "reject"; `new_value` is the changed value, as JSON
     values, for "change" only. `date` is the day it was made, written as 2026-12-03.
@@ -67,7 +67,7 @@ class Decision:
 @dataclass(kw_only=True)
 class ChangeRecord:
     """What a step returns for each column it adds or changes; the runner refuses a new or
-    changed column without one (v1-16 Q104).
+    changed column without one.
 
     `column` is the new or changed column; `raw_columns` are the Raw data columns it is made
     from; `reason` says why, in a plain sentence; `artifact_id` is the Artifact that is its
@@ -83,7 +83,7 @@ class ChangeRecord:
 
 @dataclass(kw_only=True)
 class LineageEntry:
-    """One step in a Predictor's Lineage, back to its Raw data columns (v1-13): a cast, a
+    """One step in a Predictor's Lineage, back to its Raw data columns: a cast, a
     cleaning, a transform, a combination, a pruning, or leaving it as it was.
 
     `decision_id` is the id of the Proposal whose Decision accepted the step, which is also
@@ -104,7 +104,7 @@ class LineageEntry:
 
 @dataclass(kw_only=True)
 class CleaningScriptRecord:
-    """What the Lineage records of one Cleaning script run on one Raw data source (gap G2):
+    """What the Lineage records of one Cleaning script run on one Raw data source:
     its file name, such as `orders-1.py`, and the hash of its text, `script_hash`; the rows
     that went in and came out; and the columns it added, removed or changed."""
 
@@ -120,7 +120,7 @@ class CleaningScriptRecord:
 
 @dataclass(kw_only=True)
 class ArtifactData:
-    """One Artifact as data, before the runner writes it into the Data packet (v1-16 Q105).
+    """One Artifact as data, before the runner writes it into the Data packet.
 
     `id` is stable, such as `table:revenue-quantiles`, and is what a Citation names. `kind` is
     "table", "test result" or "graph". `n` is the number of rows behind it, after every
@@ -139,8 +139,8 @@ class ArtifactData:
 
 @dataclass(kw_only=True)
 class Sample:
-    """A seeded sample of rows, for work that can't read every row, stated wherever it is used
-    (v1-13 Q49): the row numbers drawn, out of `population` rows (N), `size` of them (n), how
+    """A seeded sample of rows, for work that can't read every row, stated wherever it is used:
+    the row numbers drawn, out of `population` rows (N), `size` of them (n), how
     they were drawn, and the seed."""
 
     rows: np.ndarray
@@ -153,7 +153,7 @@ class Sample:
 @dataclass(kw_only=True)
 class LedgerEntry:
     """One test the run made, or one data Decision, for the Report's Test ledger, whether the
-    Report shows its result or not (v1-13 Q49).
+    Report shows its result or not.
 
     `method` is the test's name in its suite table; `columns` are the Predictors or other
     columns it read. `interval` is the estimate's 95% interval. `family` is "declared" (Holm
@@ -178,7 +178,7 @@ class LedgerEntry:
 
 @dataclass(kw_only=True)
 class Claim:
-    """One claim a Report makes, with everything it must carry (v1-13 Q49, Q51; v1-18).
+    """One claim a Report makes, with everything it must carry.
 
     `n` is after every filter; `interval` is the estimate's 95% interval. The effect is given
     in business units first (`effect_in_units`, in `units` such as "dollars"), then
@@ -212,8 +212,8 @@ class Claim:
 
 @dataclass(kw_only=True)
 class ColumnCacheToWrite:
-    """A column cache a step hands the runner to write, since a step writes nothing (v1-16
-    Q102): `name`, its folder in the Study; `chunks`, the Raw data strings, read only as the
+    """A column cache a step hands the runner to write, since a step writes nothing:
+    `name`, its folder in the Study; `chunks`, the Raw data strings, read only as the
     runner writes them; and `column_types`, each column's decided type, as
     `cache.write_column_cache` takes them. Its name says what it is made from, so the runner
     keeps a column cache already written under it rather than write it again."""
@@ -225,7 +225,7 @@ class ColumnCacheToWrite:
 
 @dataclass(kw_only=True)
 class CleanDatasetToWrite:
-    """A Clean dataset a step hands the runner to write (v1-14 Q100): `name`, its folder in
+    """A Clean dataset a step hands the runner to write: `name`, its folder in
     the Study with its version, such as `clean-orders-3`; `cache_name`, the column cache whose
     `cached_columns` it keeps; `new_columns`, the names of the columns the step made, each put
     in its `StepInputs.columns` with its change record; `part`, each row's part of the Split;
@@ -242,7 +242,7 @@ class CleanDatasetToWrite:
 
 @dataclass(kw_only=True)
 class DerivedSetToWrite:
-    """A Derived set a step hands the runner to write (v1-23 Q47): `name`, its folder in the
+    """A Derived set a step hands the runner to write: `name`, its folder in the
     Study with its version, such as `periods-weekly-2`; `clean_dataset`, the Clean dataset it
     is made from, row for row, such as `clean-orders-3`; and `columns`, the names of the
     columns the step made, each put in its `StepInputs.columns` with its change record. The
@@ -255,7 +255,7 @@ class DerivedSetToWrite:
 
 @dataclass(kw_only=True)
 class StepInputs:
-    """What a step reads (v1-16 Q102): the columns it reads, by name; its Run file sections,
+    """What a step reads: the columns it reads, by name; its Run file sections,
     by section name; the results of the steps before it, by step name; and the Study's folder,
     where a step that reads Raw data or a Clean dataset reads it, and never writes. A step
     that reads nothing from disk has no folder."""
@@ -268,7 +268,7 @@ class StepInputs:
 
 @dataclass(kw_only=True)
 class StepResult:
-    """What a step returns, for the runner to write (v1-16 Q102): its Proposals, its Artifacts
+    """What a step returns, for the runner to write: its Proposals, its Artifacts
     as data, a change record for each column it adds or changes, its Lineage entries, its Test
     ledger entries, its claims, a record of each Cleaning script it ran, each sample it drew,
     and the Study items it made (a column cache, a Clean dataset, a Derived set), which the

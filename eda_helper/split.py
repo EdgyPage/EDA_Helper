@@ -27,9 +27,8 @@ The Run file may also name "column", the person's own partition of one column's 
 **Units.** A Unit sits in one part. In the time shapes a Unit is placed whole by its first
 date, unless its rows span at least half the data's dates: such a long-lived Unit, such as a
 location, is seen in every part, and the Confirmation score answers "known Units, later
-time" (v1-14 Q89), unless `hold_out_units` keeps it out of all but one part. A Unit placed
-by its first date may have rows dated in another part's weeks: the Split counts those rows
-(research v1-26 §12).
+time", unless `hold_out_units` keeps it out of all but one part. A Unit placed
+by its first date may have rows dated in another part's weeks: the Split counts those rows.
 
 **Strata.** The Run file's `strata`, or the Grouping columns, crossed in the order given;
 with `cluster_strata`, k groups found from the named Predictors are one more. A stratum with
@@ -54,8 +53,6 @@ one energy distance per held-out part: a single number for how far apart the two
 number columns lie, taken together, 0 when they are alike), and one plain sentence on what
 the Confirmation score means. In a forward Split a difference between the parts is drift, a
 finding; in the others it is a failed match.
-
-Decided in v1-13 Q48 and Q61, v1-14 Q88-Q95, and research v1-26.
 """
 
 from __future__ import annotations
@@ -254,7 +251,7 @@ def split_of(columns: Mapping[str, pd.Series], options: dict[str, object], *,
 def extended_split(split: Split, columns: Mapping[str, pd.Series], options: dict[str, object],
                    *, grouping_columns: list[str], check_columns: list[str],
                    name: str) -> Split:
-    """`split`, a forward Split, extended over a new year of its Clean dataset (v1-14 Q94):
+    """`split`, a forward Split, extended over a new year of its Clean dataset:
     the Training part keeps its years, the old Confirmation part joins the Validation part,
     and the latest whole year, which the old Split never held, becomes the Confirmation
     part; any days between the old last day and that year join the Validation part, and the

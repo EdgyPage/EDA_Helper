@@ -1,12 +1,12 @@
 """The distributions table: one row per distribution the suite fits to a measure, each with its
 function, the column types it fits, the values it fits, its tier and its Statistics guide
-entry (ADR 0001).
+entry.
 
 explore calls `fits_of` on each measure, before and after its transform. It draws a stated,
 seeded sample of at most 200,000 rows, fits every row whose column types and range of values
 the column meets, and says why each other row wasn't fitted. Each fit is judged three ways,
-none of them a normality p-value, which at this many rows rejects any departure however small
-(v1-10):
+none of them a normality p-value, which at this many rows rejects any departure however
+small:
 
 - its Q–Q points: the fitted distribution's quantiles against the sample's, at 100
   probabilities, and the correlation between the two;
@@ -33,7 +33,7 @@ from .cache import CODED_TYPES, DATE_TYPES, MEASURE_TYPES, exact_quantiles, stat
 from .records import Sample
 from .refusals import refuse
 
-# The most rows a column is fitted on (v1-17 Q82); a longer column is sampled.
+# The most rows a column is fitted on; a longer column is sampled.
 MOST_ROWS = 200_000
 # The fewest present values a column is fitted on.
 FEWEST_VALUES = 20
@@ -368,7 +368,7 @@ VALUES_REASONS = {
                "column has other values"),
 }
 
-# The table (ADR 0001): a distribution is added with one function, one row, one Statistics
+# The table: a distribution is added with one function, one row, one Statistics
 # guide entry and one test.
 DISTRIBUTIONS = (
     DistributionRow(name="normal", function=fit_normal, column_types=MEASURE_TYPES,

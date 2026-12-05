@@ -1,4 +1,4 @@
-"""One row per Unit for an effects run, from each Node's dataset (v1-21 Q69-Q73; v1-22).
+"""One row per Unit for an effects run, from each Node's dataset.
 
 An effects run follows each Unit, such as an order, through the Nodes of a Causal graph. A
 Node's dataset holds events, any number per Unit, so before any effect is estimated each
@@ -25,8 +25,6 @@ refused.
 
 Unit keys become integer codes, and the table is parts one column at a time by placing each
 Unit's value at its code, so no join ever holds two Nodes' events side by side.
-
-Written by build ticket 17 (Units across Nodes).
 """
 
 from __future__ import annotations
@@ -40,20 +38,20 @@ from .records import ArtifactData, ChangeRecord, Proposal, StepResult
 from .wording import count_of
 from .refusals import refuse
 
-# The effects step whose work this is (build ticket 09's step names).
+# The effects step whose work this is (as `workflows` names the steps).
 STEP = "graphs_and_units"
-# The second Target every effects run is offered (v1-21 Q72).
+# The second Target every effects run is offered.
 REACHED_THE_END = "reached the end"
 # How far a Unit's times may run against an edge before they count as against it: clocks that
-# disagree a little and events logged late (research v1-22, section 8).
+# disagree a little and events logged late.
 EDGE_TOLERANCE = pd.Timedelta(hours=1)
-# The share of Units against an edge above which the run warns (research v1-22, section 8).
+# The share of Units against an edge above which the run warns.
 SHARE_AGAINST_WARNED = 0.01
 # The Artifacts this module makes, which its Proposals and change records cite.
 NODES_ARTIFACT_ID = "table:units-by-node"
 EDGES_ARTIFACT_ID = "table:units-edge-order"
 # How each Unit-table column was made from a Node's events, as its Proposal's
-# change["made_as"] says, and as effects' steps read it (ticket 17).
+# change["made_as"] says, and as effects' steps read it.
 MADE_AS_COUNT = "count"
 MADE_AS_HAPPENED = "happened"
 MADE_AS_LAST_VALUE = "last value"
@@ -632,7 +630,7 @@ def _add_keyless_predictors(parts: _UnitTableParts, keyless: NodeEvents, into: s
 def _edge_order_of(from_node: _KeyedNode | None, into_node: _KeyedNode | None,
                    from_name: str, into_name: str, tolerance: pd.Timedelta) -> EdgeOrder:
     """The edge `from_name` -> `into_name` against each Unit's first and last times at its two
-    Nodes: one subtraction over every Unit (research v1-22, section 8)."""
+    Nodes: one subtraction over every Unit."""
     note = _why_edge_unchecked(from_name, from_node)
     if not note:
         note = _why_edge_unchecked(into_name, into_node)

@@ -115,7 +115,7 @@ without showing it on its own.
 
 - Whether the graph is right: the estimate is only as good as the drawing.
 - How the total splits into a part through each later Node. That split needs stronger
-  assumptions than a drawn graph gives, and v1 doesn't make it.
+  assumptions than a drawn graph gives, and the Toolbox doesn't make them.
 - What happens beyond the contrast's span, or for one particular Unit; a keyless Node's
   estimate says what goes with the days, never why one order was late.
 - How the Units that never reached the end would have fared.

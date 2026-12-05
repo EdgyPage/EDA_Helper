@@ -1,5 +1,4 @@
-"""The one writer of the Data packet, and each Citation resolved to its file there (v1-16
-Q105, v1-18).
+"""The one writer of the Data packet, and each Citation resolved to its file there.
 
 Each Artifact is written under its id, which is stable from run to run, so a Citation, which
 is an Artifact's id, opens the same file on every run. An id is a lower-case prefix, a colon

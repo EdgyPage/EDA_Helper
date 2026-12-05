@@ -1,7 +1,6 @@
 """Everything that tests a Causal graph against the data, read off one cross-product table:
 the partial correlation with binned adjustment, the check of a drawn graph, and the
-tiered PC-stable search, proposed as a new graph version (research v1-27; v1-21 Q79,
-Q108-Q110).
+tiered PC-stable search, proposed as a new graph version.
 
 **The table.** `cross_product_table` reads each column once, over one part of the Split, and
 sums the cross-products of a small set of basis columns built from them: one table of a few
@@ -17,8 +16,8 @@ two ways:
   its values (10 bins, fewer when ties merge them). Adjusting for the bins removes any
   step-shaped curve the column has on the others, not only a straight line; the straight line
   removes what the column still does inside each bin, which in a chain of strong links would
-  otherwise leave the chain's ends related given its middle (0.2 ticket 19, Q4). A category
-  adjusts by its levels, its 9 most common and one for the rest.
+  otherwise leave the chain's ends related given its middle. A category adjusts by its levels,
+  its 9 most common and one for the rest.
 
 **The test.** `partial_correlation` measures how related two lists of columns stay once a
 third list is adjusted for: the largest correlation between what the adjustment leaves of each
@@ -28,7 +27,7 @@ would give at this many rows) and the threshold it is judged against: 0.02, or t
 floor where that is higher. At a million rows every p-value is tiny, so no p-value is given.
 
 **The check of a drawn graph.** `graph_check` measures each independence a drawn graph
-implies (ticket 14's `graph.implied_independences` makes the list); a graph none of whose
+implies (`graph.implied_independences` makes the list); a graph none of whose
 independences reaches its threshold is "not contradicted by the data".
 
 **The search.** `graph_search` runs PC-stable's search for links (Colombo and Maathuis 2014)
@@ -67,15 +66,15 @@ from .cache import exact_quantiles
 from .records import Proposal
 from .refusals import refuse
 
-# The weakest strength a link may have and still be kept (v1-21 Q109).
+# The weakest strength a link may have and still be kept.
 THRESHOLD = 0.02
-# How many bins a control column is adjusted in, at most (v1-21 Q110).
+# How many bins a control column is adjusted in, at most.
 BINS = 10
-# The time limit a search stops at, in seconds, unless the Run file sets another (Q108).
+# The time limit a search stops at, in seconds, unless the Run file sets another.
 TIME_LIMIT_SECONDS = 600
-# The largest set of control columns the search tries (research v1-27).
+# The largest set of control columns the search tries.
 DEEPEST_SET = 4
-# A threshold is never below this many noise floors (research v1-27, section 3c).
+# A threshold is never below this many noise floors.
 FLOORS_IN_A_THRESHOLD = 2
 # The normal quantile of a 95% interval, as Fisher's z interval is usually written.
 Z_95 = 1.96
@@ -473,8 +472,7 @@ def _adjusting_of(plans: list[_Column], tested_of: dict[str, list[int]],
     column's normal scores, as a straight line, beside its bins. A column still varies inside
     a bin, most in the open-ended top and bottom bins, so where two tested columns both follow
     it strongly, bins alone leave part of it behind: in a chain x → m → y with links of
-    correlation 0.7 and 0.8, about 0.05 between x and y given m (build 15; 0.2 ticket 19
-    Q4)."""
+    correlation 0.7 and 0.8, about 0.05 between x and y given m."""
     adjusting = {}
     for plan in plans:
         adjusting[plan.name] = list(dummies_of[plan.name])
@@ -799,10 +797,10 @@ def _is_below(measured: PartialCorrelation) -> bool:
 def graph_check(table: CrossProductTable, independences: list[tuple[str, str, list[str]]], *,
                 threshold: float = THRESHOLD) -> GraphCheck:
     """Each independence a drawn graph implies, measured on `table` (the Validation part's,
-    in an effects run): each is a first Node, a second, and the Nodes given (ticket 14's
-    `graph.implied_independences` lists them). The graph is "not contradicted by the data"
+    in an effects run): each is a first Node, a second, and the Nodes given
+    (`graph.implied_independences` lists them). The graph is "not contradicted by the data"
     when none reaches its threshold. No p-value is combined across them: at this many rows
-    every graph would fail (research v1-27, section 6)."""
+    every graph would fail."""
     checked = []
     for first, second, given in independences:
         _check_nodes(table, [first, second, *given])
@@ -1142,8 +1140,8 @@ def _dropped_sentence(training: CrossProductTable, rounds: _Rounds, cause: str,
 
 
 def _not_supported_sentence(cause: str, effect: str, measured: PartialCorrelation) -> str:
-    """A drawn link the data doesn't support, in the words research v1-27 fixed: its
-    strength, interval and set, then the threshold it fell below, then the rows it read."""
+    """A drawn link the data doesn't support, in fixed words: its strength, interval and set,
+    then the threshold it fell below, then the rows it read."""
     if measured.why_not_testable is not None:
         return f"{cause} → {effect} couldn't be tested: {measured.why_not_testable}."
     return (f"{cause} → {effect} is not supported by the data: {_figures_of(measured)} given "

@@ -1,6 +1,6 @@
 """Checkpoints: what each step of a run saves, with a fingerprint of its inputs, so a run
 that stops resumes at the first step whose fingerprint doesn't match; and how far a run
-got, for `open_run` and a Workflow notebook's first cell to print (v1-14 Q97).
+got, for `open_run` and a Workflow notebook's first cell to print.
 
 The runner, the one writer, uses them in this order:
 

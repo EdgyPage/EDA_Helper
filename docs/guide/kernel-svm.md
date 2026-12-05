@@ -15,10 +15,10 @@ straight boundary misses.
 
 Never: it is out of the suite. Naming it in the Run file's suite is refused, with what to run
 instead. Its fit compares every row with every other, so its time grows with the square of the
-rows or faster, and the table of those comparisons at a million rows is far past the work
-computer's memory, so the fit could only work through it a piece at a time. Gradient
-boosting, which always runs, follows bent shapes in memory that grows with the rows, not their
-square, and the linear SVM runs when named.
+rows or faster, and the table of those comparisons at a million rows is far past the 1 GB
+(2 GB at peak) the Toolbox plans for, so the fit could only work through it a piece at a
+time. Gradient boosting, which always runs, follows bent shapes in memory that grows with the
+rows, not their square, and the linear SVM runs when named.
 
 ## What it assumes, and how the Toolbox checks
 

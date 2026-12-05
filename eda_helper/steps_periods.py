@@ -1,13 +1,13 @@
-"""periods' steps, in the order build ticket 09's Workflow lists them: each a plain function
+"""periods' steps, in the order its Workflow (`workflows`) lists them: each a plain function
 from `StepInputs` to `StepResult` that writes nothing; the runner writes what it returns, the
 Derived set included.
 
 **What periods searches.** A search is one Clean dataset, along one of its date columns (the
 Run file's `columns.period_columns`), from one Target's Predictors: on every row, and on the
 rows of each named Segment apart, each group of a Grouping column the Run file names, such as
-"site = north" (v1-25 Q78). A Segment no Run file names is never searched. The search reads
-the date and the Predictors only, never a Target (v1-20 Q64). It finds Periods in the data;
-a Period may also be named by the person, or left out, and need not be seasonal. By default a
+"site = north". A Segment no Run file names is never searched. The search reads
+the date and the Predictors only, never a Target. It finds Periods in the data. A Period may
+also be named by the person, or left out, and need not be seasonal. By default a
 dataset is one Period.
 
 1. `run_plan_proposal` is the Run plan, `run_plan.run_plan_result`.
@@ -29,8 +29,6 @@ dataset is one Period.
 6. `period_column_proposal` proposes a Period column for each kept search (a Decision); once
    accepted, it hands the runner a Derived set, `periods-<dataset>-<n>`, row for row with its
    Clean dataset, and shows each Target per Period, only then.
-
-Decided in v1 tickets 20, 23 and 25; written by build ticket 42.
 """
 
 from __future__ import annotations
@@ -77,7 +75,7 @@ PROPOSAL_STEP = "period_column_proposal"
 # The charts a measured Predictor takes (`charts_for`), each drawn instead as each week's mean
 # on an I-MR chart, its limits from the spread between weeks: an X-bar chart's come from the
 # spread within weeks, which many rows a week make so narrow that, wherever weeks differ, most
-# weeks fall outside them (0.2 ticket 19, Q9).
+# weeks fall outside them.
 MEASURED_CHARTS = ("i_mr", "xbar_r", "xbar_s")
 # The quantiles each measured Predictor's weekly band shows, from the 100 stored a week.
 BAND_QUANTILES = (0.05, 0.25, 0.5, 0.75, 0.95)

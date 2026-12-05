@@ -1,4 +1,4 @@
-"""The Report's shell: the article layout every Workflow's Report is built in (v1-18), from
+"""The Report's shell: the article layout every Workflow's Report is built in, from
 the steps' results and their Artifacts only. It computes nothing beyond counting what the
 results hold; the one script is the Citation chips' preview.
 
@@ -6,7 +6,7 @@ A Workflow's Report function (`report_prepare.py` and the other three) builds it
 sections from these parts and hands them to `report_page`, which writes the whole page:
 
 - **The header** names the Raw data or Clean datasets the run read, and warns when the page
-  is over 10 MB (gap G9).
+  is over 10 MB.
 - **Summary**, first: the Objective's question and every claim, each with its badge
   (primary, exploratory, or "Checked on Confirmation" for an exploratory claim checked on the
   Confirmation part), its n, its effect in business units then standardized, each assumption
@@ -36,8 +36,6 @@ Every text from the person's data or Run file is escaped (`page.escaped_text`). 
 its data names and Predictors in a JSON block, `report-names`, for the honesty checks a test
 runs on it (`tests/toolbox/report_checks.py`), which this module's HTML is written for: see
 that module for the classes each check reads.
-
-Written by build ticket 38 (the Report's shell and its honesty checks).
 """
 
 from __future__ import annotations
@@ -73,14 +71,14 @@ OPENINGS_ID = "table:confirmation-openings"
 # Decision is on one says its column was transformed (an entry the export step made, of the
 # new column), or left as it was (the transform step's own, of the column offered one).
 TRANSFORM_PROPOSAL_PREFIX = "transform:"
-# A Report over this many bytes warns in its own header (gap G9).
+# A Report over this many bytes warns in its own header.
 WARN_BYTES = 10 * 1024 * 1024
 MEBIBYTE = 1024 * 1024
 # The id of the JSON block listing the page's data names and Predictors.
 NAMES_ID = "report-names"
 # The Test ledger's methods that record a data Decision, not a test: no guide entry.
 DATA_CHECKS = (CHECK_METHOD,)
-# The guide entry of each family's adjustment of its p-values (v1-13).
+# The guide entry of each family's adjustment of its p-values.
 ADJUSTMENTS = {"declared": ("holm", "Holm"),
                "exploratory": ("benjamini-hochberg", "Benjamini–Hochberg")}
 # The libraries whose versions a Report shows, by the names pip installs them by.
@@ -544,7 +542,7 @@ def _transform_of(predictor: str, lineage: list[LineageEntry]) -> tuple[str, str
 
 
 def calendar_effect_sentence(span: str, seen: str) -> str:
-    """The plain sentence for a calendar effect the data can't explain (v1-13 Q34): `span`
+    """The plain sentence for a calendar effect the data can't explain: `span`
     names when (such as "the weeks of 23 and 30 December 2024") and `seen` what the data show
     then (such as "minutes ran 40% above the rest of the year"). It is named, never modelled
     away."""
@@ -778,7 +776,7 @@ def _lineage_item(entry: LineageEntry, links: ReportLinks) -> str:
 
 def _what_it_read_html(inputs: StepInputs, links: ReportLinks,
                        rows_dropped: list[tuple[str, int, int, str]]) -> str:
-    """What every Report shows (v1-13 Q49): what the run read, the rows dropped at each step
+    """What every Report shows: what the run read, the rows dropped at each step
     and why, every Decision, every sample with its size and seed, and how many times the
     Confirmation part was opened."""
     return (f"<p>{_read_text(inputs)}</p>"
@@ -871,7 +869,7 @@ def _openings_html(links: ReportLinks) -> str:
 
 
 def _run_times_html(links: ReportLinks) -> str:
-    """Each step's run time and memory peak (v1-30 Q123), from the runner's record, and the
+    """Each step's run time and memory peak, from the runner's record, and the
     software that ran."""
     times = "<p>The runner's record of step times wasn't given.</p>"
     if STEP_TIMES_ID in links.artifacts:
@@ -984,7 +982,7 @@ def _adjusted_p_html(entry: LedgerEntry) -> str:
 def _methods_html(linked: str, links: ReportLinks) -> str:
     """The Methods appendix, collapsed: the Statistics guide's entry for each one `linked`,
     the page's HTML before it, links, in the order first linked, copied from the guide so it
-    matches the version that ran (v1-29 Q117)."""
+    matches the version that ran."""
     names = [name for name in dict.fromkeys(GUIDE_LINK.findall(linked))
              if name in links.guide_titles]
     if not names:

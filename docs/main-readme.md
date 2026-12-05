@@ -7,7 +7,7 @@ network and about 1 GB of memory. You put data in; it proposes each change with 
 changes nothing until you decide, and writes a page in which every claim links to the file that
 backs it.
 
-This page sets the folder up on your work computer, then walks you through a first look at
+This page sets the folder up on your computer, then walks you through a first look at
 made-up data the folder makes for you, from the data as it left a database to a page of
 findings you can read and check. **Follow the steps in order, as written.** Each step gives its
 goal, the action to take, what you get, and when it is done, with the step to go to next.
@@ -20,23 +20,23 @@ them, such as `Step 3 of 7`.
 
 ## What this download holds
 
-- `eda_helper/`: the **Toolbox**, the one folder of Python you paste onto the work computer and
+- `eda_helper/`: the **Toolbox**, the one folder of Python you paste onto your computer and
   import. Paste it whole; it is never installed.
 - `eda_helper/guide.html`: the **Statistics guide**, one page that opens in a browser with no
   network and explains each test, transform and model the Toolbox runs, for a reader at Six
   Sigma Green Belt level, saying more the further an idea lies past that level.
-- `copilot/`: the **Copilot files**, instruction files you load into Microsoft Copilot on the
-  work computer so it can help you run the Toolbox. Start with `copilot/00-start-here.md`.
+- `copilot/`: the **Copilot files**, instruction files you load into Microsoft Copilot on your
+  computer so it can help you run the Toolbox. Start with `copilot/00-start-here.md`.
 - `CHANGES.md`: what changed in each version, newest first.
 - `LICENSE`: the license, MIT No Attribution.
 - `requirements.txt`: the libraries the Toolbox needs beyond Python's standard library, each at
   the oldest version it is tested on.
 
-## Setting it up on the work computer
+## Setting it up on your computer
 
 ### Step 1. Paste the folder
 
-Goal: the Toolbox sits in a folder of your own on the work computer.
+Goal: the Toolbox sits in a folder of your own on your computer.
 
 Action: make a folder for this work, called `<work folder>` on this page, and copy
 `eda_helper/` whole into it.
@@ -95,8 +95,8 @@ Done when you have checked each version against the line for that library in
 `requirements.txt` name libraries these five need in turn, which pip installs with them.
 
 - If a version is the same as `requirements.txt` gives, or newer, that library is ready.
-- If a version is older, or the import fails, ask whoever looks after the work computer for that
-  version or newer: the Toolbox is tested at the version `requirements.txt` gives and at the
+- If a version is older, or the import fails, ask whoever looks after your computer for that version
+  or newer: the Toolbox is tested at the version `requirements.txt` gives and at the
   newest release, and not below.
 
 ## How the folders sit

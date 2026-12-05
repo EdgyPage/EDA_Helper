@@ -1,5 +1,5 @@
 """explore's Report, built in the Report's shell (`report.py`) from the results of explore's
-steps and their Artifacts (v1-18, the Article; v1-17 Q81-Q86; v1-25 Q75-Q77; v1-13 Q49-Q52).
+steps and their Artifacts.
 
 Its own sections, between the shell's Summary and its Lineage:
 
@@ -10,7 +10,7 @@ Its own sections, between the shell's Summary and its Lineage:
     its Lineage), the Unit key, the date and its years of history, the transforms prepare
     made, and the Target in the Training and Validation parts (`profile:explore-<t>`,
     `table:target-by-part-<t>`).
-  - *Distributions*, shown whole (the v1 map's "Distributions shown whole"): each measure's
+  - *Distributions*, shown whole rather than as one average: each measure's
     quantiles, each category's rows at each level (drawn), each measure's distribution fits
     as read and after its transform, the box plots' five numbers per level, and the weekly
     control charts (drawn), with a sentence for each week outside its limits.
@@ -27,7 +27,7 @@ Its own sections, between the shell's Summary and its Lineage:
   - *Segments*: for each view (the Target, or each class against the rest) the best overall
     model's misses in each Segment, drawn as dots with intervals; the best model per Segment;
     the Segments under the floors named as using the overall model.
-  - *Leads*, in their fixed wording (ticket 21), each with the share of its gap the columns
+  - *Leads*, in their fixed wording, each with the share of its gap the columns
     close and its data problems.
   - *The Confirmation part*: how many times it was opened, the chosen models' scores there
     (drawn), their confusion matrices or error distributions, their claims (each marked
@@ -42,8 +42,6 @@ beside the Report, then those Artifacts' files. What the Artifacts hold as numbe
 rows (the box plots' five numbers, the fits' measures, the calibration bands) is shown as
 tables. A score on the Confirmation part says how many times the run opened that part, from
 the runner's record, which no step can read.
-
-Decided in v1 tickets 13, 17, 18, 25 and 31; written by build ticket 45.
 """
 
 from __future__ import annotations
@@ -110,7 +108,7 @@ YES_NO_MEASURES = ["auc", "calibration"]
 TWO_WAY_ANOVA = ("two_way_anova", "two-way-anova")
 # The run rule that flags a point beyond its control chart's limits, always read.
 BEYOND_THE_LIMITS = "western_electric_1"
-# A table with more rows than this is shown collapsed, never cut (v1-13 Q49).
+# A table with more rows than this is shown collapsed, never cut.
 LONG_TABLE_ROWS = 30
 # A measure's comparison of two levels, written after it in brackets: "(harbour less west)".
 COMPARED_LEVELS = re.compile(r"^(.*\S) \(([^()]*)\)$")
@@ -130,7 +128,7 @@ CLASS_SCORE_ENTRIES = ("confusion-matrix", "accuracy-and-balanced-accuracy",
                        "precision-recall-f1", "log-loss")
 # The start of the id of the Confirmation part's scores table.
 CONFIRMATION_SCORES = "table:confirmation-scores-"
-# The parts of the Split a graph's rows were scored on, as ticket 24's graphs name them.
+# The parts of the Split a graph's rows were scored on, as `charts_findings`' graphs name them.
 VALIDATION_PART, CONFIRMATION_PART = "Validation", "Confirmation"
 SEGMENT_ENTRIES = ("segment-error-measures", "tree-on-errors-and-scan", "segment-clusters",
                    "unit-resampled-interval", "benjamini-hochberg")
@@ -299,7 +297,7 @@ def _guide_links(entries: tuple[str, ...], links: report.ReportLinks) -> str:
 
 def _table_html(artifact: ArtifactData) -> str:
     """A table Artifact as the page shows it: whole, or collapsed where it is long (never
-    cut, v1-13 Q49)."""
+    cut)."""
     rows = len(artifact.data)
     if rows > LONG_TABLE_ROWS:
         return page.collapsed(f"{artifact.title}: {count_of(rows, 'table row')}, open to read",
@@ -513,8 +511,8 @@ def _distributions_html(inputs: StepInputs, links: report.ReportLinks,
 
 def _level_figures(levels: ArtifactData, profile: dict[str, object],
                    links: report.ReportLinks) -> list[str]:
-    """Each category's rows at each level, drawn with ticket 23's level counts from the
-    levels table: the rows of the Training and Validation parts with no value are those the
+    """Each category's rows at each level, drawn with `charts_distributions`' level counts from
+    the levels table: the rows of the Training and Validation parts with no value are those the
     table doesn't count."""
     figures = []
     table = levels.data
@@ -644,8 +642,8 @@ def _unusual_weeks_html(chart: ControlChart, name: str) -> str:
 
 def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
                  profile: dict[str, object]) -> str:
-    """The Predictors ranked by the size of their effect, in the Target's units first (v1-17
-    Q81): their effect sizes drawn, the ranking tables (the declared hypotheses' first, with
+    """The Predictors ranked by the size of their effect, in the Target's units first: their
+    effect sizes drawn, the ranking tables (the declared hypotheses' first, with
     Holm's adjustment, then the rest, with Benjamini-Hochberg's), each Predictor opening to
     its claim, and the tests the Run file names."""
     target = str(profile["target"])
@@ -733,7 +731,7 @@ def _ranked_line(row: dict[str, object], points: bool) -> str:
 
 def _disagreement_text(row: dict[str, object]) -> str:
     """Where a ranking's `row` says its test and the rank test beside it disagree at the 5%
-    level (gap G8), the two tests and their p-values, as the claim says it; empty where they
+    level, the two tests and their p-values, as the claim says it; empty where they
     agree, or where no rank test ran beside it."""
     agree = row["tests agree"]
     if not isinstance(agree, (bool, np.bool_)) or agree:
@@ -765,11 +763,11 @@ def _is_number(value: object) -> bool:
 
 def _effects_figure(inputs: StepInputs, links: report.ReportLinks,
                     rankings: list[ArtifactData], profile: dict[str, object]) -> str:
-    """Each ranked Predictor's effect sizes with their intervals, in the Target's units (as
-    the Run file names them, or "<Target>'s units" where it names none) and standardized,
-    drawn with ticket 24's effect sizes from each ranked test's Artifact; empty where no test
-    gave one. A measure comparing two levels names them beside its Predictor,
-    so Predictors of one measure share an axis."""
+    """Each ranked Predictor's effect sizes with their intervals, in the Target's units (as the
+    Run file names them, or "<Target>'s units" where it names none) and standardized, drawn with
+    `charts_findings`' effect sizes from each ranked test's Artifact; empty where no test gave
+    one. A measure comparing two levels names them beside its Predictor, so Predictors of one
+    measure share an axis."""
     target = str(profile["target"])
     unit, scale = f"{target}'s units", 1.0
     if profile["units"] != "":
@@ -1018,10 +1016,10 @@ def _model_lists_html(links: report.ReportLinks, lineage: list[LineageEntry],
 
 
 def _errors_figure(scores: ArtifactData, view: _View, links: report.ReportLinks) -> str:
-    """Each compared model's misses for one view, drawn with ticket 24's model errors from
-    the scores table `scores` (the Validation part's, or the Confirmation part's): each
-    model's spread beside the baseline's, never one mean score; empty where the table holds
-    no baseline."""
+    """Each compared model's misses for one view, drawn with `charts_findings`' model errors
+    from the scores table `scores` (the Validation part's, or the Confirmation part's): each
+    model's spread beside the baseline's, never one mean score; empty where the table holds no
+    baseline."""
     table = scores.data
     shown = table[(table["class"].astype(str) == view.label)
                   & ~table["row"].isin(NOT_COMPARED_ROWS)]
@@ -1116,14 +1114,15 @@ def _fit_details_html(inputs: StepInputs, target: str) -> list[str]:
 def _segments_html(links: report.ReportLinks, profile: dict[str, object],
                    views: list[_View]) -> str:
     """For each view, the best overall model's misses in each Segment of the Validation rows,
-    drawn as dots with intervals (v1-25 Q76), the best model in each Segment, and the
-    Segments under the floors, named as using the overall model (Q75)."""
+    drawn as dots with intervals, the best model in each Segment, and the Segments under the
+    floors, named as using the overall model."""
     target = str(profile["target"])
     shown = ["<p>Segments are groups of Validation rows: one for each value of a Grouping "
              "column and month (naive), those a tree and a scan find where the best overall "
-             "model's large misses gather, and clusters of rows alike in their Predictors, "
-             "which only describe. A Segment is ranked, and gets its own best model, only with "
-             f"at least {FLOOR_ROWS:,} Validation rows and {FLOOR_UNITS:,} Units. "
+             "model's large misses gather, and groups of rows with similar Predictor values, "
+             "found without the Target, which describe the data but are never ranked. A "
+             "Segment is ranked, and gets its own best model, only with at least "
+             f"{FLOOR_ROWS:,} Validation rows and {FLOOR_UNITS:,} Units. "
              f"{_guide_links(SEGMENT_ENTRIES, links)}</p>"]
     for view in views:
         if view.label:
@@ -1161,15 +1160,16 @@ def _gaps_chart(table: ArtifactData, view: _View, part: str) -> Chart:
 
 
 def _best_models_html(best: ArtifactData, overall: str, links: report.ReportLinks) -> str:
-    """The best model in each ranked Segment, and the Segments under the floors (or
-    clusters) named as using the overall model."""
+    """The best model in each ranked Segment, and the Segments under the floors (or grouped by
+    similar Predictor values) named as using the overall model."""
     table = best.data
     segments = table[table["segment"] != "overall"]
     unranked = [str(name) for name in segments.loc[~segments["ranked"], "segment"]]
     shown = (f"<p>Of {count_of(len(segments), 'Segment')}, "
              f"{int(segments['ranked'].sum()):,} are ranked and each has its own best model. "
-             f"The other {len(unranked):,}, under the floors or clusters, use the overall "
-             f"model, {page.escaped_text(overall)}.</p>")
+             f"The other {len(unranked):,}, either too small to rank or grouped only by "
+             f"similar Predictor values, use the overall model, "
+             f"{page.escaped_text(overall)}.</p>")
     if unranked:
         items = "".join(f"<li>{page.escaped_text(name)}</li>" for name in unranked)
         shown += page.collapsed(f"The {count_of(len(unranked), 'Segment')} using the overall "
@@ -1191,7 +1191,7 @@ def _segment_tables_html(links: report.ReportLinks, target: str, view: _View) ->
 
 def _leads_html(links: report.ReportLinks, profile: dict[str, object],
                 views: list[_View]) -> str:
-    """Each view's Leads in their fixed wording (v1-25 Q77, ticket 21's sentences), each with
+    """Each view's Leads in their fixed wording (`wording`'s sentences), each with
     its Segment's rows and Units, the share of its gap the columns close, and its data
     problems; a sentence saying so where a view has none."""
     target = str(profile["target"])

@@ -76,9 +76,6 @@ longer matches, and `changes_between` says what it changes, section by section.
 `write_run_file` never overwrites a Run file: the old one is kept in the run's `history/`
 folder, which holds the Run file's earlier versions (a Predictor's steps are its Lineage,
 kept elsewhere).
-
-Decided in v1 tickets 14, 16, 17, 19, 20, 21, 23 and 31; the Split's options are research
-v1-26's (§13), less twinning, which waits until after v1.
 """
 
 from __future__ import annotations
@@ -155,13 +152,13 @@ LARGEST_WHOLE_NUMBER = 2**53 - 1
 # How far three shares may add up away from 1, for the rounding of decimals.
 SHARES_TOLERANCE = 1e-9
 
-# An exact version of a Study item, by its kind in `inputs` (v1-23 Q46).
+# An exact version of a Study item, by its kind in `inputs`.
 VERSION_NAMES = {
     "clean_datasets": (re.compile(r"clean-.+-[1-9][0-9]*"), "clean-orders-3"),
     "derived_sets": (re.compile(r".+-.+-[1-9][0-9]*"), "periods-weekly-2"),
     "causal_graphs": (re.compile(r"causal-graph-[1-9][0-9]*"), "causal-graph-2"),
 }
-# A Cleaning script's file name, `<raw source>-<n>.py` (gap G2).
+# A Cleaning script's file name, `<raw source>-<n>.py`.
 CLEANING_SCRIPT_NAME = re.compile(r"(.+)-[1-9][0-9]*\.py")
 HISTORY_FOLDER = "history"
 
@@ -294,7 +291,7 @@ def changes_between(old: dict[str, object], new: dict[str, object]) -> dict[str,
 def mark_stale_decisions(run_file: dict[str, object], new_proposals: list[Proposal]) -> None:
     """Mark stale each Decision in `run_file` whose Proposal, made again in `new_proposals`,
     now proposes a different change from the one in `run_file`'s Proposals, so it is asked
-    again (v1-14 Q96). New evidence that leaves the change as it was leaves the Decision as it
+    again. New evidence that leaves the change as it was leaves the Decision as it
     was; a stale Decision stays stale until it is made again. `new_proposals` are the
     records a step returned; `run_file`'s `proposals` are the same, as JSON objects."""
     old_changes = {proposal["id"]: proposal["change"] for proposal in run_file["proposals"]}
@@ -596,7 +593,7 @@ def _columns_problems(columns: object) -> list[str]:
 
 
 def _split_problems(split: object) -> list[str]:
-    """Why `split` isn't a set of the Split's options (research v1-26 §13, less twinning)."""
+    """Why `split` isn't a set of the Split's options."""
     problems = _object_problems("split", split, SPLIT_KEYS)
     if problems:
         return problems

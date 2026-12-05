@@ -1,5 +1,4 @@
-"""Every final Predictor's Lineage, back to its Raw data columns (v1-16 Q104, v1-14 Q98 and
-Q100, v1-13).
+"""Every final Predictor's Lineage, back to its Raw data columns.
 
 A Lineage is a list of `LineageEntry` records in the order their steps ran. The runner, the
 one writer, keeps it so:

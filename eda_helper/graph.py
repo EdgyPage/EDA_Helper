@@ -38,15 +38,13 @@ leaving the last Node, or a Node's column it doesn't hold is refused as read and
   graph doesn't say which came first. Where the O-set needs a Node that can't be measured, the
   measured Nodes that can stand in for it are used; where none can, the result says the
   effect can't be estimated and why;
-- the independences the graph implies, for the graph check (ticket 15) to test against the
-  data: one for each pair of Nodes with no edge between them, given both Nodes' causes (their
-  parents) (Shipley 2000's basis set);
+- the independences the graph implies, for the graph check (`graph_data.graph_check`) to test
+  against the data: one for each pair of Nodes with no edge between them, given both Nodes'
+  causes (their parents) (Shipley 2000's basis set);
 - a Calendar Node, proposed and never added, when a Node has no Unit key and joins each Unit
   by day, since trend, time of year and weekday move such a Node and the Target together;
 - each Node across a list of graphs, matched by name: graphs are compared side by side, never
   composed into one.
-
-Decided in v1 tickets 19 (Q60), 21 (Q39, Accept B, Q68, Q79), 22 and 23 (Q46).
 """
 
 from __future__ import annotations
@@ -69,7 +67,7 @@ NODE_KEYS = ("name", "can_be_measured", "datasets", "exposures", "recorded_befor
              "notes")
 DATASET_KEYS = ("dataset", "columns", "unit_key")
 EDGE_KEYS = ("cause", "effect")
-# The Node a Calendar Node proposal names, and what it measures (research v1-22, section 7).
+# The Node a Calendar Node proposal names, and what it measures.
 CALENDAR = "Calendar"
 # The fix every refusal of a file of the wrong shape ends with.
 AGAIN = "Save the graph again from the Dashboard, as the next version."
@@ -741,8 +739,7 @@ def calendar_node_proposals(graph: CausalGraph) -> list[Proposal]:
     the Target's Node, in the graph's next version, where the graph has such a Node and no
     Node named Calendar; none otherwise. The Target's Node is always among its effects, since
     trend, time of year and weekday move the Target as well as the keyless Node, which is what
-    makes them a shared cause (research v1-22, section 7). The graph itself is never
-    changed."""
+    makes them a shared cause. The graph itself is never changed."""
     check_causal_graph(graph)
     names = node_names_of(graph)
     if CALENDAR.casefold() in [name.casefold() for name in names]:

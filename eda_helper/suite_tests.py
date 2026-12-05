@@ -1,16 +1,16 @@
 """The tests table: the test grid by Target type and Predictor type, one row per test with
-its function, the pairs it runs on, when it runs, its role and its tier (ADR 0001).
+its function, the pairs it runs on, when it runs, its role and its tier.
 
 explore's step runs `grid_of` over every Target and each of its Predictors. `pair_of` reads one
 Target and one Predictor on the rows both have and names the pair's shape from their two types,
-as research v1-06's grid does (`GRID`): a measure in two groups or more, two measures, shares of
+as the test grid does (`GRID`): a measure in two groups or more, two measures, shares of
 yes in groups, a table of two category columns, or an ordered Target. Each row of `TESTS` lists
 the shapes it runs on and when (always, where the rows pair up by Unit, where a group has
 values beyond its box plot's outer fences, where every expected count is 5 or more, or where one
 is under it), and `outcomes_of` runs every row that fits. Every test function has one shape: it
 takes the `Pair` and a seed and returns an `Outcome`.
 
-What every pair gets (v1-17 Accept B and Q81; gaps G7 and G8; v1-13 Q49 and Q51):
+What every pair gets:
 
 - Welch's t-test and Welch's ANOVA always, never chosen by a check on the spreads, with
   Games-Howell's follow-up of every pair of levels after Welch's ANOVA;
@@ -56,8 +56,8 @@ from statsmodels.stats.proportion import confint_proportions_2indep, proportions
 from . import associations, page
 from .associations import Association, kind_of
 from .cache import exact_quantiles, file_names_of
-# Cochran's rule and a group's skew are effect_sizes' own (ticket 11), used here rather than
-# written twice.
+# Cochran's rule and a group's skew are effect_sizes' own, used here rather than written
+# twice.
 from .effect_sizes import (SMALL_OR_SKEWED, Effect, epsilon_squared, hedges_g,
                            is_small_or_skewed, mean_difference, median_difference,
                            moods_median_cramers_v, odds_ratio, omega_squared,
@@ -66,8 +66,8 @@ from .intervals import RESAMPLES, benjamini_hochberg_adjusted, bootstrap_interva
 from .records import ArtifactData, Claim, LedgerEntry, StepResult
 from .refusals import refuse
 
-# Where a test and the rank test beside it part (gap G8): one p-value under this and the other
-# not. It decides nothing else.
+# Where a test and the rank test beside it part: one p-value under this and the other not.
+# It decides nothing else.
 DISAGREEMENT_LEVEL = 0.05
 # The fewest expected counts a chi-square p-value wants in each cell (SciPy's chi2_contingency).
 FEWEST_EXPECTED = 5
@@ -97,7 +97,7 @@ ORDERED_IN_GROUPS = "an ordered Target in three or more groups"
 ORDERED_PAIR = "an ordered Target against a measure or an ordered column"
 UNTESTABLE = "not testable"
 
-# Research v1-06's grid: what each Target type (first) and Predictor type (second) make, with
+# The test grid: what each Target type (first) and Predictor type (second) make, with
 # two levels in the grouping column and with three or more. Against a yes/no or category
 # Target, a measure is compared across the Target's levels; an ordered Predictor of a number
 # or a yes/no or category Target is read as its levels.
@@ -153,7 +153,7 @@ EFFECT_GUIDE_ENTRIES = {
     "Cramér's V, bias-corrected": "cramers-v",
 }
 
-# How a rank test is read (v1-17 Accept B).
+# How a rank test is read.
 DISTRIBUTION_NOTE = ("Read as a difference in distribution between the groups: {test} asks "
                      "whether a value from one group tends to be larger than one from "
                      "another, which a difference in spread or shape can show as well as a "
@@ -213,7 +213,7 @@ class Assumption:
 
 @dataclass(kw_only=True)
 class Outcome:
-    """One test's outcome on one Target and one Predictor (v1-13 Q49).
+    """One test's outcome on one Target and one Predictor.
 
     `test` names its row; `statistic` is the test's own (its row says which), `df` its degrees
     of freedom (empty where it has none), `p_value` exact and `n` the rows tested. `compared`
@@ -1262,8 +1262,8 @@ def _is_disagreeing(main: Outcome, beside: list[Outcome]) -> bool:
 
 
 def _greyed_reason(main: Outcome, beside: list[Outcome]) -> str | None:
-    """Why a claim is shown greyed: every test it rests on failed an assumption (v1-13
-    Q51), each named with what failed; None when one test's assumptions hold."""
+    """Why a claim is shown greyed: every test it rests on failed an assumption, each
+    named with what failed; None when one test's assumptions hold."""
     reasons = []
     for outcome in [main, *beside]:
         failures = [assumption for assumption in outcome.assumptions if not assumption.held]
@@ -1544,7 +1544,7 @@ def _assumptions_of(outcomes: list[Outcome]) -> dict[str, bool]:
 MEASURES_IN_GROUPS = (MEASURE_IN_TWO_GROUPS, MEASURE_IN_GROUPS)
 SHARES_AND_TABLES = (SHARES_IN_TWO_GROUPS, SHARES_IN_GROUPS, TABLE)
 
-# The tests table (ADR 0001), in the order a pair runs its rows.
+# The tests table, in the order a pair runs its rows.
 TESTS = [
     TestRow(name="welch_t", title="Welch's t-test", function=welch_t,
             shapes=(MEASURE_IN_TWO_GROUPS,), runs_when=UNPAIRED, role=PRIMARY, statistic="t",
@@ -1605,7 +1605,7 @@ CONDITIONS: dict[str, Callable[[Pair], bool]] = {
     COUNTS_ENOUGH: _has_enough_counts, COUNTS_FEW: _has_few_counts,
 }
 
-# The tests against a standard value the Run file names (ADR 0001).
+# The tests against a standard value the Run file names.
 STANDARD_TESTS = [
     StandardRow(name="one_proportion", title="the one-proportion test",
                 function=one_proportion, column_kinds=("yes/no",), statistic="yes count",
