@@ -20,6 +20,8 @@ CAUSAL_GRAPH_CSS and CITATION_SCRIPT.
   `citation_chip` with `artifact_previews` (a link to the Artifact's Data packet file, which
   previews the Artifact on hover or keyboard focus when scripts run).
 - **Tables:** `data_table` is the one function that writes a table of numbers and text.
+- **Scripts:** ELEMENT_SCRIPT, its `make` and `svgElement`, is the one element builder,
+  which `page` writes before a page's own script pieces.
 - **Escapes:** `escaped_text` is the one function that escapes text a page shows, and
   `json_in_script` the one that writes JSON inside a `<script>`.
 - **Checks:** `problems_in_page` lists where a page breaks the colour and `style=` rules. The
@@ -101,6 +103,33 @@ CAUSAL_GRAPH_CSS = """\
 .dim{opacity:.2} .node.lit rect,.edge.lit{stroke:var(--edge-lit);stroke-width:2.5}
 .arrowhead.lit{fill:var(--edge-lit)}"""
 
+# The one element builder every page's script uses, which page() writes first in each page
+# that has a script: no other script piece calls createElement.
+ELEMENT_SCRIPT = """\
+// The element builder: every element a page's script makes is made here. Text is added as
+// text, never as markup.
+
+// A new element: `tag`, with `properties` set on it (such as className or textContent), and
+// `children` added, each an element or text.
+function make(tag, properties, children) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...children);
+  return element;
+}
+
+// A new SVG element `tag`, with `attributes` and `children`, in the namespace of the first
+// <svg> the page holds, so the script writes no address.
+function svgElement(tag, attributes, children) {
+  const namespace = document.querySelector('svg').namespaceURI;
+  const element = document.createElementNS(namespace, tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    element.setAttribute(name, String(value));
+  }
+  element.append(...children);
+  return element;
+}
+"""
+
 # The Citation chips' script. A chip is <a class="cite" data-preview="<id>">, where <id> is
 # the id of the <template> holding its Artifact's preview, as preview_id_of names it.
 CITATION_SCRIPT = """\
@@ -113,11 +142,8 @@ CITATION_SCRIPT = """\
 function previewBox() {
   let box = document.getElementById('artifact-preview');
   if (!box) {
-    box = document.createElement('div');
-    box.id = 'artifact-preview';
-    box.className = 'preview';
+    box = make('div', {id: 'artifact-preview', className: 'preview', hidden: true}, []);
     box.setAttribute('role', 'tooltip');
-    box.hidden = true;
     document.body.appendChild(box);
   }
   return box;
@@ -186,9 +212,9 @@ SCRIPT_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u
 def page(title: str, body: str, css: list[str], script: list[str]) -> str:
     """An HTML page, whole: titled `title`, its CSS the colour tokens and BASE_CSS, then the
     pieces of `css` in order; `body` inside its <body>; then, if `script` has any piece, one
-    <script> holding each in order. `body` and each piece are written as given, so any text
-    in them is escaped already; a piece that would end its own <style> or <script> early is
-    a ValueError."""
+    <script> holding ELEMENT_SCRIPT, the element builder, then each piece in order. `body`
+    and each piece are written as given, so any text in them is escaped already; a piece
+    that would end its own <style> or <script> early is a ValueError."""
     for piece in css:
         if END_OF_STYLE.search(piece):
             raise ValueError(f"A CSS piece would end the page's <style> early: {piece[:80]}")
@@ -196,14 +222,14 @@ def page(title: str, body: str, css: list[str], script: list[str]) -> str:
         if END_OF_SCRIPT.search(piece):
             raise ValueError(f"A script piece would end the page's <script> early: "
                              f"{piece[:80]}")
+    styles = "\n".join([tokens_css(), BASE_CSS, *css])
     head = ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f"<title>{escaped_text(title)}</title><style>\n"
-            + "\n".join([tokens_css(), BASE_CSS, *css])
-            + "\n</style></head><body>\n")
+            f"<title>{escaped_text(title)}</title><style>\n{styles}\n</style></head><body>\n")
     if not script:
         return f"{head}{body}\n</body></html>\n"
-    return f"{head}{body}\n<script>\n" + "\n".join(script) + "\n</script></body></html>\n"
+    scripts = "\n".join([ELEMENT_SCRIPT, *script])
+    return f"{head}{body}\n<script>\n{scripts}\n</script></body></html>\n"
 
 
 def escaped_text(text: str) -> str:
@@ -240,9 +266,11 @@ def article(sections: list[tuple[str, str, str]]) -> str:
         heading_html = escaped_text(heading)
         links.append(f'<li><a href="#{anchor_html}">{heading_html}</a></li>')
         shown.append(f'<section id="{anchor_html}"><h2>{heading_html}</h2>\n{body}\n</section>')
+    rail = "".join(links)
+    sections_html = "\n".join(shown)
     return ('<div class="article-grid"><nav class="contents" aria-label="Contents">'
-            "<b>Contents</b><ol>" + "".join(links) + "</ol></nav>\n<article>\n"
-            + "\n".join(shown) + "\n</article></div>")
+            f"<b>Contents</b><ol>{rail}</ol></nav>\n<article>\n{sections_html}\n"
+            "</article></div>")
 
 
 def data_table(data: pd.DataFrame, note: str = "") -> str:
@@ -259,7 +287,7 @@ def data_table(data: pd.DataFrame, note: str = "") -> str:
     for values in data.itertuples(index=False):
         cells = [_table_cell(value, is_seed)
                  for value, is_seed in zip(values, seeds, strict=True)]
-        rows.append("<tr>" + "".join(cells) + "</tr>")
+        rows.append(f"<tr>{''.join(cells)}</tr>")
     return (f"<table>{caption}<thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody>"
             "</table>")
 
@@ -317,7 +345,7 @@ def figure(artifact: ArtifactData, method: str, packet_files: list[str],
     caption = (f'<figcaption id="{escaped_text(caption_id_of(artifact.id))}">'
                f'<b>{escaped_text(artifact.id)}</b> {escaped_text(artifact.title)}. '
                f"{escaped_text(artifact.caption)} "
-               f'<span class="figure-n">n = {artifact.n:,}</span>. '
+               f'<span class="figure-n">n = {number_text(artifact.n)}</span>. '
                f'<span class="figure-method">{escaped_text(method)}</span>. '
                f'<span class="figure-files">Data packet: {" · ".join(links)}</span>'
                "</figcaption>")

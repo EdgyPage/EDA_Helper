@@ -164,8 +164,31 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 <p id="graph-save-message" role="status"></p>
 </section>
 </main>
-<script type="application/json" id="dashboard-data">{"orders": {"sections": ["workflow", "objective", "inputs", "columns", "split", "suite", "combinations", "effects", "periods", "cleaning_scripts", "proposals", "decisions"], "section_keys": {"objective": ["question", "targets", "hypotheses", "notes"], "inputs": ["clean_datasets", "raw_data_sources", "batch_folders", "derived_sets", "causal_graphs", "notes"], "columns": ["grouping_columns", "period_columns", "kinds", "notes"], "split": ["method", "shares", "date_column", "cycle", "min_cycles_forward", "block", "buffer_days", "held_out_run", "unit_key", "hold_out_units", "strata", "cluster_strata", "min_stratum_blocks", "floors", "seed", "rebalance", "partition_column", "partition_map", "notes"], "suite": ["add", "notes"], "effects": ["outcome_time_column", "follow_up_days", "keyless_lag_days", "search_time_limit_minutes", "notes"], "periods": ["grain", "notes"]}, "input": ["clean_datasets", "raw_data_sources", "batch_folders", "derived_sets", "causal_graphs"], "target": ["target", "predictors", "units", "notes"], "optional_target": ["units"], "hypothesis": ["target", "predictors", "claim", "notes"], "kind": ["column", "kind"], "combination": ["name", "operation", "columns", "notes"], "floors": ["rows", "units"], "rebalance": ["max_draws", "floors_met", "max_abs_smd", "max_share_gap"], "cluster_strata": ["k", "predictors"], "parts": ["training", "validation", "confirmation"], "proposal": ["id", "step", "columns", "change", "evidence", "artifact_ids", "refuse", "warn"], "decision": ["answer", "reason", "date", "new_value", "made_in_bulk", "stale"]}, "allowed_values": {"workflows": ["prepare", "explore", "effects", "periods"], "split_methods": ["auto", "forward_cycles", "blocked_season", "units_within_segments", "stratified_random", "column"], "time_split_methods": ["forward_cycles", "blocked_season"], "cycles": ["year"], "blocks": ["day", "week", "month"], "kinds": ["category", "number", "date"], "operations": ["ratio", "product", "difference", "sum"], "two_column_operations": ["ratio", "difference"], "grains": ["week", "day"], "answers": ["accept", "change", "reject"]}, "rules": {"largest_whole_number": 9007199254740991, "shares_tolerance": 1e-09, "version_names": {"clean_datasets": ["clean-.+-[1-9][0-9]*", "clean-orders-3"], "derived_sets": [".+-.+-[1-9][0-9]*", "periods-weekly-2"], "causal_graphs": ["causal-graph-[1-9][0-9]*", "causal-graph-2"]}, "cleaning_script_name": "(.+)-[1-9][0-9]*\\.py", "artifact_id": "(?\u003cprefix\u003e[a-z][a-z0-9-]*):(?\u003cname\u003e[A-Za-z0-9][A-Za-z0-9_.-]*)", "run_folder": "run-(prepare|explore|effects|periods)-(.+)-([1-9][0-9]*)"}, "panels": [{"section": "objective", "title": "Objective", "intro": "The question this run answers, its Targets with the Predictors offered for each, and any hypotheses declared before the run sees its results.", "field": {"key": "objective", "label": "Objective", "kind": "object", "help": "", "fields": [{"key": "question", "label": "The question", "kind": "text", "help": "What this run answers, in one sentence."}, {"key": "targets", "label": "Targets", "kind": "rows", "help": "Each Target, and the Predictors offered to explain it. A Target is offered as a Predictor of another only when you name it there.", "add_label": "Add a Target", "remove_label": "Remove this Target", "new": {"target": "", "predictors": [], "notes": ""}, "fields": [{"key": "target", "label": "Target", "kind": "text", "help": "The Target's column name."}, {"key": "predictors", "label": "Predictors offered", "kind": "names", "help": "One column name per line."}, {"key": "units", "label": "Measured in", "kind": "text_or_left_out", "help": "The Target's units, such as dollars or minutes, which explore's and effects' Reports write beside its numbers. Leave it empty where it has none, such as a yes or no."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}, {"key": "hypotheses", "label": "Declared hypotheses", "kind": "rows", "help": "Claims about a Target, written before the run sees its results. Only these can be primary findings.", "add_label": "Add a hypothesis", "remove_label": "Remove this hypothesis", "new": {"target": "", "predictors": [], "claim": "", "notes": ""}, "fields": [{"key": "target", "label": "Target", "kind": "text", "help": "One of the Targets above."}, {"key": "predictors", "label": "Predictors it names", "kind": "names", "help": "Each one offered for that Target, one per line."}, {"key": "claim", "label": "Claim", "kind": "text", "help": "The hypothesis, in one sentence."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "inputs", "title": "Inputs", "intro": "What the run reads, each Study item by its exact version, never \"latest\".", "field": {"key": "inputs", "label": "Inputs", "kind": "object", "help": "", "fields": [{"key": "clean_datasets", "label": "Clean datasets", "kind": "names", "help": "Each by its exact version, such as clean-orders-3. One per line."}, {"key": "raw_data_sources", "label": "Raw data sources", "kind": "names", "help": "File names in the Study's raw/ folder, such as orders.zip. One per line."}, {"key": "batch_folders", "label": "Batch folders", "kind": "names", "help": "Subfolders of the Study's raw/ folder, each read as one batch. One per line."}, {"key": "derived_sets", "label": "Derived sets", "kind": "names", "help": "Sets of columns an earlier run made, each by its exact version, such as periods-weekly-2. One per line."}, {"key": "causal_graphs", "label": "Causal graphs", "kind": "names", "help": "Each by its exact version, such as causal-graph-2. One per line."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "columns", "title": "Columns", "intro": "Column names and their roles only: never a row of data.", "field": {"key": "columns", "label": "Columns", "kind": "object", "help": "", "fields": [{"key": "grouping_columns", "label": "Grouping columns", "kind": "names", "help": "Category columns, each of whose values makes one Segment, such as site. One per line."}, {"key": "period_columns", "label": "Period columns", "kind": "names", "help": "Columns the run groups by Period: a date, or a Period column a periods run made. One per line."}, {"key": "kinds", "label": "Column kinds", "kind": "rows", "help": "The kind you tag a column with. A hint only: prepare's Proposals make the final call.", "add_label": "Tag a column", "remove_label": "Remove this tag", "new": {"column": "", "kind": "category"}, "fields": [{"key": "column", "label": "Column", "kind": "text", "help": "The column's name."}, {"key": "kind", "label": "Kind", "kind": "one_of", "help": "", "allowed": "kinds"}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "split", "title": "The Split", "intro": "How the data is divided into the Training, Validation and Confirmation parts before any Analysis: models are fitted on the first, judged on the second, and the third is opened only to confirm.", "field": {"key": "split", "label": "The Split", "kind": "object", "help": "", "fields": [{"key": "method", "label": "Method", "kind": "one_of", "help": "\"auto\" picks one of the next three from the data: \"forward_cycles\" (whole years in time order, with 3 years or more), \"blocked_season\" (whole weeks held out within each month) or \"units_within_segments\" (whole Units shuffled within each Segment, when there is no date). \"stratified_random\" draws single rows, only for data with no Unit key and no date. \"column\" uses a column of your own.", "allowed": "split_methods"}, {"key": "shares", "label": "Shares", "kind": "shares", "help": "Each part's share of the rows, adding up to 1, such as 0.6, 0.2 and 0.2."}, {"key": "date_column", "label": "Date column", "kind": "name_or_null", "help": "The date the time methods cut on. Leave it empty for none."}, {"key": "cycle", "label": "Seasonal cycle", "kind": "one_of", "help": "The cycle the data repeats over.", "allowed": "cycles"}, {"key": "min_cycles_forward", "label": "Years before splitting forward", "kind": "whole", "help": "How many years of data \"auto\" needs before it splits forward in time."}, {"key": "block", "label": "Block", "kind": "one_of", "help": "The span of time never cut between parts.", "allowed": "blocks"}, {"key": "buffer_days", "label": "Buffer days", "kind": "whole_or_null", "help": "Days left out of the Training part beside each held-out block. Leave it empty for the usual 2 (7 before each cut forward in time)."}, {"key": "held_out_run", "label": "Blocks held out together", "kind": "whole", "help": "How many blocks in a row are held out together."}, {"key": "unit_key", "label": "Unit key", "kind": "name_or_null", "help": "The column that names each Unit, such as an order number. Leave it empty for none."}, {"key": "hold_out_units", "label": "Hold out whole Units", "kind": "flag", "help": "Keep the Validation and Confirmation parts' Units out of the Training part too, so the scores are for Units the models never saw. Needs the Unit key."}, {"key": "strata", "label": "Strata", "kind": "names_or_null", "help": "The columns each part keeps the same mix of as the whole.", "toggle_label": "Keep the mix of the Grouping columns (untick to name other columns)", "names_label": "Columns each part keeps the mix of", "names_help": "One column name per line."}, {"key": "cluster_strata", "label": "Groups found from Predictors", "kind": "object_or_null", "help": "Also keep the mix of k groups of rows found from these Predictors.", "toggle_label": "Add groups found from Predictors", "new": {"k": 2, "predictors": []}, "fields": [{"key": "k", "label": "Number of groups, k", "kind": "whole", "help": "2 or more."}, {"key": "predictors", "label": "Predictors", "kind": "names", "help": "The columns the groups are found from, one per line."}]}, {"key": "min_stratum_blocks", "label": "Fewest blocks in a stratum", "kind": "whole", "help": "Below this many blocks, a stratum is merged into \"other\"."}, {"key": "floors", "label": "Floors", "kind": "object_or_null", "help": "The fewest rows and Units each Segment keeps in the Validation and Confirmation parts, where it has them.", "toggle_label": "Keep floors", "new": {"rows": 100, "units": 5}, "fields": [{"key": "rows", "label": "Rows", "kind": "whole", "help": ""}, {"key": "units", "label": "Units", "kind": "whole", "help": ""}]}, {"key": "seed", "label": "Seed", "kind": "whole_or_null", "help": "The random seed. Leave it empty for one the Toolbox picks and records."}, {"key": "rebalance", "label": "Drawing again", "kind": "object_or_null", "help": "The rule, written beforehand, for drawing the Split again until its parts are alike.", "toggle_label": "Draw again under this rule", "new": {"max_draws": 20, "floors_met": true, "max_abs_smd": 0.1, "max_share_gap": 0.01}, "fields": [{"key": "max_draws", "label": "Most draws", "kind": "whole", "help": ""}, {"key": "floors_met", "label": "Every floor met", "kind": "flag", "help": ""}, {"key": "max_abs_smd", "label": "Largest standardized mean difference", "kind": "number", "help": "How far apart two parts' means may be, in standard deviations, such as 0.1."}, {"key": "max_share_gap", "label": "Largest gap in a stratum's share", "kind": "number", "help": "How far a stratum's share of a part may be from its share of the whole, such as 0.01."}]}, {"key": "partition_column", "label": "Partition column", "kind": "name_or_null", "help": "For the method \"column\" only: the column whose values decide the parts. Leave it empty otherwise."}, {"key": "partition_map", "label": "Which values go to which part", "kind": "object_or_null", "help": "For the method \"column\" only.", "toggle_label": "Send the partition column's values to the parts", "new": {"training": [], "validation": [], "confirmation": []}, "fields": [{"key": "training", "label": "Training part", "kind": "names", "help": "One value per line."}, {"key": "validation", "label": "Validation part", "kind": "names", "help": "One value per line."}, {"key": "confirmation", "label": "Confirmation part", "kind": "names", "help": "One value per line."}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "suite", "title": "The suite", "intro": "The methods the run uses beyond its defaults.", "field": {"key": "suite", "label": "The suite", "kind": "object", "help": "", "fields": [{"key": "add", "label": "Methods to add", "kind": "names", "help": "By name, one per line. Naming a method only adds it to the defaults; nothing here leaves one out."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "combinations", "title": "Combination Predictors", "intro": "New Predictors, each a ratio, difference, product or sum of columns.", "field": {"key": "combinations", "label": "Combination Predictors", "kind": "rows", "help": "Each new Predictor made from columns you name.", "add_label": "Add a combination", "remove_label": "Remove this combination", "new": {"name": "", "operation": "ratio", "columns": [], "notes": ""}, "fields": [{"key": "name", "label": "Name", "kind": "text", "help": "The new Predictor's name, such as revenue_per_order."}, {"key": "operation", "label": "Operation", "kind": "one_of", "help": "\"ratio\" and \"difference\" take two columns, in order: the first divided by, or less, the second. \"product\" and \"sum\" take two or more.", "allowed": "operations"}, {"key": "columns", "label": "Columns", "kind": "names", "help": "One column name per line, in order."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "effects", "title": "The effects Workflow", "intro": "How the run follows each Unit to its outcome, and how long the search of the data for a Causal graph may run.", "field": {"key": "effects", "label": "The effects Workflow", "kind": "object", "help": "", "fields": [{"key": "outcome_time_column", "label": "Outcome time column", "kind": "name_or_null", "help": "The time each Unit's outcome is recorded at. Leave it empty for none."}, {"key": "follow_up_days", "label": "Follow-up days", "kind": "whole_or_null", "help": "How many days after a Unit starts its outcome is counted. Leave it empty for no limit."}, {"key": "keyless_lag_days", "label": "Days of lag at a Node with no Unit key", "kind": "whole", "help": "The days between a Unit passing such a Node and the day whose value it takes."}, {"key": "search_time_limit_minutes", "label": "Time limit of the graph search, in minutes", "kind": "number", "help": "How long the search of the data for a Causal graph may run."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "periods", "title": "Periods", "intro": "How finely the run measures time when it looks for Periods.", "field": {"key": "periods", "label": "Periods", "kind": "object", "help": "", "fields": [{"key": "grain", "label": "Grain", "kind": "one_of", "help": "\"week\" (weeks starting Monday) or \"day\".", "allowed": "grains"}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "cleaning_scripts", "title": "Cleaning scripts", "intro": "The Cleaning scripts the run uses on its Raw data.", "field": {"key": "cleaning_scripts", "label": "Cleaning scripts", "kind": "names", "help": "By their file names in the Study's cleaning/ folder: the Raw data source and the script's number, such as orders-1.py. One per Raw data source, one per line."}}, {"section": "decisions", "title": "Proposals and Decisions", "intro": "Each change the Toolbox proposes, with its evidence. Nothing changes until a Decision accepts it. Accept it as it is, change it by giving the value to use instead, or reject it, with your reason. A Proposal left with no Decision keeps the run waiting at its step.", "field": {"key": "decisions", "label": "Decisions", "kind": "decisions", "help": ""}}], "sections_of_workflows": {"prepare": ["inputs", "columns", "split", "combinations", "cleaning_scripts", "decisions"], "explore": ["objective", "inputs", "columns", "suite", "combinations", "decisions"], "effects": ["objective", "inputs", "columns", "effects", "decisions"], "periods": ["objective", "inputs", "columns", "periods", "decisions"]}, "artifact_suffixes": {"graph": ".svg", "table": ".csv", "test": ".json"}, "packet_folder": "packet", "graph": {"keys": {"graph": ["nodes", "edges", "notes"], "node": ["name", "can_be_measured", "datasets", "exposures", "recorded_before_exposure", "notes"], "dataset": ["dataset", "columns", "unit_key"], "edge": ["cause", "effect"]}, "version_pattern": "causal-graph-[1-9][0-9]*", "again": "Save the graph again from the Dashboard, as the next version.", "search_step": "graph_search", "searched_notes": "Found by the tiered PC-stable search"}, "clean_dataset": {"name_pattern": "clean-.+-\\d+", "kind": "Clean dataset", "part_column": "part"}, "run_plan": {"workflows": ["explore", "effects", "periods"], "proposal_id": "run-plan", "table_id": "table:run-plan", "makes": {"explore": {"target": "each column's distribution; each Predictor tested against the Target; how much the Predictors overlap, and which to prune; the models, ranked on the Validation part; the Segments the models predict worse, and Leads; the best models scored once on the Confirmation part", "grouping": "models ranked in each group; the gaps between groups, drawn as dots with intervals; Leads"}, "effects": {"target": "each Causal graph checked against the data; a graph searched from the data; the columns each Node's estimate must hold fixed (its adjustment set); how much each Node affects the Target, if the drawn graph is right and complete; how strong a hidden influence on both would have to be to explain each estimate away; the estimates checked again on the Confirmation part", "grouping": "how much each Node affects the Target in each group, adjusted for testing many groups at once (Benjamini-Hochberg)", "period": "how much each Node affects the Target in each Period, adjusted for testing many Periods at once (Benjamini-Hochberg)", "grouping and period": "how much each Node affects the Target in each group within each Period, adjusted for testing many at once (Benjamini-Hochberg)"}, "periods": {"target": "how far apart the Predictors' distributions are, week by week; the Periods found; each tested against shuffled weeks or on held-out time; a Period column proposed for later runs", "grouping": "Periods found within each group, with each group's size and Leads", "period": "Periods found along this column, each tested against shuffled weeks or on held-out time", "grouping and period": "Periods found along this column within each group"}}, "table_columns": ["section", "target", "grouping_column", "period_column", "clean_dataset", "makes", "rows", "units", "groups", "groups_meeting_floors", "test_grid_cells", "model_fits"], "counts": ["rows", "units", "groups", "groups_meeting_floors", "test_grid_cells", "model_fits"], "shape_caption": "Each section the Report will have, from the Run file alone: every count is empty until the Run file names a Clean dataset. A section whose column the checks refuse doesn't run until the Run file changes.", "counted_captions": {"explore": "Each section the Report will have, in each Clean dataset holding its columns: the rows and Units it reads where its Target is present, and its groups. A group meets the floors with 100 rows and 5 Units in the Validation part, where models are ranked. test_grid_cells counts the Predictor and Target pairs the test grid tests, in a Target's own section. model_fits counts the times each model is fitted: once on every row for a Target alone, and once for each group that meets the floors. A group below them uses the Target's overall model, so 0 means every group does. A count is empty where the run finds the groups itself (a date Period column, whose Periods the run finds) or, for Units, where there is no Unit key. A section whose column the checks refuse doesn't run until the Run file changes.", "effects": "Each section the Report will have, in each Clean dataset holding its columns: the rows and Units it reads where its Target is present, and its groups. model_fits counts the times each Node's model is fitted, under each Causal graph: once on every row for a Target's own section, with no Grouping column, and once for each group, since an effects run estimates within every group, however small. test_grid_cells and groups_meeting_floors are empty: an effects run tests no grid of Predictor and Target pairs, and sets no floors. Its section for \"reached the end\" isn't listed, as only the run knows whether it is estimated. A count is empty where the run finds the groups itself (a date Period column, whose Periods the run finds) or, for Units, where there is no Unit key. A section whose column the checks refuse doesn't run until the Run file changes.", "periods": "Each section the Report will have, in each Clean dataset holding its columns: the rows and Units it reads where its Target is present, and its groups. A group meets the floors with 100 rows and 5 Units in the Validation part, where models are ranked. model_fits counts the times the always-run models are fitted, only to find Leads: once in a Target's own section when the Target is a number or a yes or no and the run names a Grouping column, and 0 otherwise. A group's section reads that one fit, so it shows 0. A count is empty where the run finds the groups itself (a date Period column, whose Periods the run finds) or, for Units, where there is no Unit key. A section whose column the checks refuse doesn't run until the Run file changes."}, "identifier_name_patterns": [["(^|[_ .-])id$", "i"], ["[a-z](Id|ID)$", ""]], "snippet_rows": 20, "snippet_bytes": 1048576}}</script>
+<script type="application/json" id="dashboard-data">{"rules": {"run_file": {"sections": ["workflow", "objective", "inputs", "columns", "split", "suite", "combinations", "effects", "periods", "cleaning_scripts", "proposals", "decisions"], "section_keys": {"objective": ["question", "targets", "hypotheses", "notes"], "inputs": ["clean_datasets", "raw_data_sources", "batch_folders", "derived_sets", "causal_graphs", "notes"], "columns": ["grouping_columns", "period_columns", "kinds", "notes"], "split": ["method", "shares", "date_column", "cycle", "min_cycles_forward", "block", "buffer_days", "held_out_run", "unit_key", "hold_out_units", "strata", "cluster_strata", "min_stratum_blocks", "floors", "seed", "rebalance", "partition_column", "partition_map", "notes"], "suite": ["add", "notes"], "effects": ["outcome_time_column", "follow_up_days", "keyless_lag_days", "search_time_limit_minutes", "notes"], "periods": ["grain", "notes"]}, "keys": {"input": ["clean_datasets", "raw_data_sources", "batch_folders", "derived_sets", "causal_graphs"], "target": ["target", "predictors", "units", "notes"], "optional_target": ["units"], "hypothesis": ["target", "predictors", "claim", "notes"], "kind": ["column", "kind"], "combination": ["name", "operation", "columns", "notes"], "floors": ["rows", "units"], "rebalance": ["max_draws", "floors_met", "max_abs_smd", "max_share_gap"], "cluster_strata": ["k", "predictors"], "parts": ["training", "validation", "confirmation"]}, "allowed_values": {"workflows": ["prepare", "explore", "effects", "periods"], "split_methods": ["auto", "forward_cycles", "blocked_season", "units_within_segments", "stratified_random", "column"], "time_split_methods": ["forward_cycles", "blocked_season"], "cycles": ["year"], "blocks": ["day", "week", "month"], "kinds": ["category", "number", "date"], "operations": ["ratio", "product", "difference", "sum"], "two_column_operations": ["ratio", "difference"], "grains": ["week", "day"], "answers": ["accept", "change", "reject"]}, "largest_whole_number": 9007199254740991, "shares_tolerance": 1e-09, "least": {"split.min_cycles_forward": 3, "split.buffer_days": 0, "split.held_out_run": 1, "split.min_stratum_blocks": 1, "split.seed": 0, "split.floors": 1, "split.rebalance.max_draws": 1, "split.cluster_strata.k": 2, "effects.follow_up_days": 1, "effects.keyless_lag_days": 0}, "version_names": {"clean_datasets": ["clean-.+-[1-9][0-9]*", "clean-orders-3"], "derived_sets": [".+-.+-[1-9][0-9]*", "periods-weekly-2"], "causal_graphs": ["causal-graph-[1-9][0-9]*", "causal-graph-2"]}, "cleaning_script_name": "(.+)-[1-9][0-9]*\\.py", "date_pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}", "examples": {"objective.targets": "[{\"target\": \"revenue\", \"predictors\": [\"site\"], \"notes\": \"\"}]", "objective.hypotheses": "[{\"target\": \"revenue\", \"predictors\": [\"site\"], \"claim\": \"...\", \"notes\": \"\"}]", "objective.targets.predictors": "[\"site\", \"staff\"]", "objective.hypotheses.predictors": "[\"staff\"]", "inputs": "[\"orders.zip\"]", "columns.grouping_columns": "[\"site\"]", "columns.period_columns": "[\"order_date\"]", "columns.kinds": "[{\"column\": \"site\", \"kind\": \"category\"}]", "split.strata": "[\"site\"]", "split.cluster_strata.predictors": "[\"staff\", \"orders\"]", "split.partition_map": "[\"2025\"]", "suite.add": "[\"naive_bayes\"]", "combinations": "[{\"name\": \"revenue_per_order\", \"operation\": \"ratio\", \"columns\": [\"revenue\", \"orders\"], \"notes\": \"\"}]", "combinations.columns": "[\"revenue\", \"orders\"]", "cleaning_scripts": "[\"orders-1.py\"]", "proposals": "[]"}, "sentences": {"not_a_run_file": "The Run file needs to be a JSON object of sections, {{...}}, not {value}.", "section_missing": "{section}: missing. Every Run file holds every section, even when empty; copy it back from the run's history/ folder.", "not_a_section": "{key}: not a Run file section. The sections are {sections}.", "question": "objective.question: needs the question in one sentence, in quotes, not {value}.", "target_listed_twice": "objective.targets: \"{name}\" is listed more than once; list each Target once, with every Predictor offered for it.", "target_column": "{label}: target needs the Target's column name, not {value}.", "units": "{label}.units: needs the Target's units in words, such as \"dollars\" or \"minutes\", not {value}; leave units out where it has none.", "no_predictor": "{label}.predictors: offers no Predictor for \"{target}\"; name at least one column to explain it.", "predictor_of_itself": "{label}.predictors: \"{target}\" is offered as a Predictor of itself; take it out of its own list.", "claim": "{label}: claim needs the hypothesis in one sentence, written before the run sees its results.", "hypothesis_target": "{label}: target {value} isn't one of the Objective's Targets; a declared hypothesis is about one of them.", "predictor_not_offered": "{label}.predictors: \"{name}\" isn't offered as a Predictor for \"{target}\"; offer it in objective.targets, or take it out of the hypothesis.", "not_an_exact_version": "inputs.{key}: \"{name}\" doesn't name an exact version; name it as the Study does, such as \"{example}\", never \"latest\".", "kind_column": "{label}: column needs a column name, not {value}.", "tagged_twice": "columns.kinds: \"{name}\" is tagged more than once; give each column one kind.", "true_or_false": "{label}: needs true or false, not {value}.", "shares": "split.shares: needs three shares above 0 that add to 1, for the Training, Validation and Confirmation parts, such as [0.6, 0.2, 0.2], not {value}.", "number_above_zero": "{label}: needs a number above 0, not {value}.", "no_cluster_predictor": "split.cluster_strata.predictors: names no Predictor; name the columns the clusters are found from, or set cluster_strata to null.", "part_without_values": "split.partition_map.{part}: sends no value to the {part} part; each part needs at least one.", "value_in_two_parts": "split.partition_map: \"{value}\" is sent to more than one part; send each value to one.", "needs_date_column": "split.date_column: method \"{method}\" cuts by time, so it needs the date column to cut on.", "stratified_random": "split.method: \"stratified_random\" draws single rows, at random within each stratum, so it is only for data with no unit_key and no date_column: otherwise one Unit's rows, or the rows of one block of time, would land in different parts. Use \"auto\".", "column_needs_partition": "split.method: \"column\" needs partition_column, the column whose values decide the parts, and partition_map, which values go to which part.", "partition_only_for_column": "split.partition_column: is only used by method \"column\", not \"{method}\"; set partition_column and partition_map to null, or the method to \"column\".", "hold_out_needs_unit_key": "split.hold_out_units: needs the unit_key, the column that names each Unit, to keep Units out of the Training part.", "combination_named_twice": "combinations: \"{name}\" is the name of more than one combination; give each its own.", "combination_name": "{label}: name needs the new Predictor's name, such as \"revenue_per_order\".", "two_columns_exactly": "{label}.columns: a {operation} takes exactly two columns, in order, not {count}.", "two_columns_or_more": "{label}.columns: a {operation} takes two columns or more, not {count}.", "search_time_limit": "effects.search_time_limit_minutes: needs a number of minutes above 0, such as 10, not {value}.", "not_a_cleaning_script": "cleaning_scripts: \"{name}\" isn't a Cleaning script's name; name the file in cleaning/, and here, for its Raw data source and the script's number, such as \"orders-1.py\".", "two_scripts_for_source": "cleaning_scripts: more than one script for the Raw data source \"{source}\"; a run uses one script per source.", "proposal_id_twice": "proposals: the id \"{proposal_id}\" is used more than once; each Proposal has its own.", "not_a_proposal_id": "{label}: {value} isn't a Proposal id, such as \"type:order_date\".", "step": "{label}.step: needs the name of the step that made it.", "evidence": "{label}.evidence: needs a sentence, in quotes.", "change": "{label}.change: needs an object saying what would change, such as {{\"type\": \"date\"}}. Only the Toolbox writes proposals: copy them back from the run's history/ folder.", "decisions_object": "decisions: needs an object keyed by Proposal id, such as {{\"type:order_date\": {{\"answer\": \"accept\", ...}}}}, not {value}.", "reason": "{label}.reason: needs the reason in quotes, or \"\" for none.", "date": "{label}.date: needs the day it was made, such as \"2026-12-03\", not {value}.", "change_needs_value": "{label}.new_value: an answer of \"change\" needs the value to use instead.", "value_only_for_change": "{label}.new_value: is only for an answer of \"change\"; set it to null, or the answer to \"change\".", "needs_object": "{label}: needs an object holding {keys}, not {value}.", "missing": "{label}: missing {keys}.", "not_part_of_it": "{label}: {keys} isn't part of it; it holds only {allowed}.", "not_parts_of_it": "{label}: {keys} aren't part of it; it holds only {allowed}.", "notes": "{label}.notes: needs text in quotes, even empty: \"\".", "needs_list": "{label}: needs a list, even of one, such as {example}, not {value}.", "not_a_name": "{label}: {value} isn't a name; each item is a name in quotes.", "listed_twice": "{label}: \"{name}\" is listed more than once.", "needs_texts": "{label}: needs a list of text in quotes, even empty: [], not {value}.", "not_one_of": "{label}: {value} isn't one of {allowed}.", "whole_number": "{label}: needs a whole number, {least} or more, not {value}.", "whole_number_or_null": "{label}: needs a whole number, {least} or more, or null, not {value}.", "name_or_null": "{label}: needs a column name in quotes, or null, not {value}.", "key_not_text": "{label}: the key {key} isn't text.", "json_value": "{label}: {value} isn't a value a Run file can hold: text, a number, true, false, null, or a list or object of them."}}, "graph": {"version_pattern": "causal-graph-[1-9][0-9]*", "keys": {"graph": ["nodes", "edges", "notes"], "node": ["name", "can_be_measured", "datasets", "exposures", "recorded_before_exposure", "notes"], "dataset": ["dataset", "columns", "unit_key"], "edge": ["cause", "effect"]}, "parts": {"file": "The file", "nodes": "nodes", "edges": "edges", "edge": "Each edge", "cause": "An edge's cause", "effect": "An edge's effect", "notes": "notes", "node": "Each Node", "datasets": "A Node's datasets", "dataset": "Each attached dataset", "unit_key": "A dataset's unit_key", "dataset_name": "A dataset's name", "dataset_columns": "A dataset's columns", "node_name": "A Node's name", "exposures": "A Node's exposures", "recorded_before_exposure": "A Node's recorded_before_exposure", "node_notes": "A Node's notes"}, "sentences": {"version_name": "\"{version}\" isn't a Causal graph's version name. A version is named causal-graph-\u003cn\u003e, such as causal-graph-2, and saved as causal-graph-2.json.", "no_node": "{version} has no Node. A Causal graph needs at least one, the last holding the Target.", "node_twice": "{version} draws the Node \"{name}\" twice. Each Node is drawn once; rename one, or join them into one Node.", "edge_twice": "{version} draws the edge from \"{cause}\" to \"{effect}\" twice. Each edge is drawn once: remove one.", "edge_to_no_node": "{version} has an edge from \"{cause}\" to \"{effect}\", but no Node named \"{end}\". Draw the Node, or remove the edge.", "edge_from_last_node": "{version} has an edge from \"{cause}\", its last Node, to \"{effect}\". The last Node holds the Target, and nothing drawn comes after it: remove the edge, or move the Target's Node to the end.", "last_node_unmeasured": "\"{name}\", the last Node of {version}, holds the Target, so it must be measured: attach the Clean dataset that holds the Target to it.", "unmeasured_with_datasets": "In {version}, \"{name}\" is marked as a Node that can't be measured, but has datasets attached. Remove them, or mark it as measured.", "no_columns": "In {version}, \"{name}\" has no columns attached. Attach the columns of a Clean dataset that measure it, or mark it as a Node that can't be measured.", "column_not_held": "In {version}, \"{name}\" names \"{column}\" as {as_what}, but it isn't one of the Node's columns. Attach the dataset that holds it, or remove the name.", "as_exposure": "a column whose influence on the Target to estimate", "as_recorded_before": "recorded before those columns", "loop": "{version} has a loop: {loop}. A Causal graph's edges follow time, so one Node can't lead back to itself, even through others. Remove one of these edges.", "not_json": "{version}.json isn't valid JSON, so it can't be read. {again}", "again": "Save the graph again from the Dashboard, as the next version.", "file_refused": "{source} can't be read as a Causal graph: {what} {again}", "must_be_object": "{what} must be an object holding exactly {keys}.", "must_be_list": "{what} must be a list.", "must_be_text": "{what} must be text.", "must_be_true_or_false": "a Node's can_be_measured must be true or false.", "each_of": "each of {what}"}}, "run_plan": {"workflows": ["explore", "effects", "periods"], "counts": ["rows", "units", "groups", "groups_meeting_floors", "test_grid_cells", "model_fits"], "makes": {"explore": {"target": "each column's distribution; each Predictor tested against the Target; how much the Predictors overlap, and which to prune; the models, ranked on the Validation part; the Segments the models predict worse, and Leads; the best models scored once on the Confirmation part", "grouping": "models ranked in each group; the gaps between groups, drawn as dots with intervals; Leads"}, "effects": {"target": "each Causal graph checked against the data; a graph searched from the data; the columns each Node's estimate must hold fixed (its adjustment set); how much each Node affects the Target, if the drawn graph is right and complete; how strong a hidden influence on both would have to be to explain each estimate away; the estimates checked again on the Confirmation part", "grouping": "how much each Node affects the Target in each group, adjusted for testing many groups at once (Benjamini-Hochberg)", "period": "how much each Node affects the Target in each Period, adjusted for testing many Periods at once (Benjamini-Hochberg)", "grouping and period": "how much each Node affects the Target in each group within each Period, adjusted for testing many at once (Benjamini-Hochberg)"}, "periods": {"target": "how far apart the Predictors' distributions are, week by week; the Periods found; each tested against shuffled weeks or on held-out time; a Period column proposed for later runs", "grouping": "Periods found within each group, with each group's size and Leads", "period": "Periods found along this column, each tested against shuffled weeks or on held-out time", "grouping and period": "Periods found along this column within each group"}}, "sentences": {"target_grouping": "{column} can't be a Grouping column: it is a Target of this run, and a run never groups by what it explains. Remove it from the Run file's grouping_columns, or from its Targets.", "number_grouping": "{column} is a number column used as a Grouping column: {values} becomes a group of its own, and values next to each other, such as 7 and 8, count as no closer than any other two. Group by it only if its numbers are codes for categories; otherwise offer it as a Predictor.", "each_value": "each of its values", "each_of_its_values": "each of its {levels} values", "identifier_name": "{column}'s name marks it as an identifier, which can't be a Grouping column. If prepare types it as an identifier, the Run plan will refuse it; if its values are categories, such as site codes, type it categorical in prepare.", "period_refused": "{column} can't be a Period column: it {what_it_is}, neither a date nor a column of a Period set (a Derived set a periods run wrote, such as periods-weekly-2). Name a date column, or a Period set's column, in the Run file's period_columns.", "tagged": "is tagged {kind}", "typed": "is typed {type} in {dataset}"}}}, "record_keys": {"proposal": ["id", "step", "columns", "change", "evidence", "artifact_ids", "refuse", "warn"], "decision": ["answer", "reason", "date", "new_value", "made_in_bulk", "stale"]}, "patterns": {"artifact_id": "(?\u003cprefix\u003e[a-z][a-z0-9-]*):(?\u003cname\u003e[A-Za-z0-9][A-Za-z0-9_.-]*)", "run_folder": "run-(prepare|explore|effects|periods)-(.+)-([1-9][0-9]*)"}, "panels": [{"section": "objective", "title": "Objective", "intro": "The question this run answers, its Targets with the Predictors offered for each, and any hypotheses declared before the run sees its results.", "field": {"key": "objective", "label": "Objective", "kind": "object", "help": "", "fields": [{"key": "question", "label": "The question", "kind": "text", "help": "What this run answers, in one sentence."}, {"key": "targets", "label": "Targets", "kind": "rows", "help": "Each Target, and the Predictors offered to explain it. A Target is offered as a Predictor of another only when you name it there.", "add_label": "Add a Target", "remove_label": "Remove this Target", "new": {"target": "", "predictors": [], "notes": ""}, "fields": [{"key": "target", "label": "Target", "kind": "text", "help": "The Target's column name."}, {"key": "predictors", "label": "Predictors offered", "kind": "names", "help": "One column name per line."}, {"key": "units", "label": "Measured in", "kind": "text_or_left_out", "help": "The Target's units, such as dollars or minutes, which explore's and effects' Reports write beside its numbers. Leave it empty where it has none, such as a yes or no."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}, {"key": "hypotheses", "label": "Declared hypotheses", "kind": "rows", "help": "Claims about a Target, written before the run sees its results. Only these can be primary findings.", "add_label": "Add a hypothesis", "remove_label": "Remove this hypothesis", "new": {"target": "", "predictors": [], "claim": "", "notes": ""}, "fields": [{"key": "target", "label": "Target", "kind": "text", "help": "One of the Targets above."}, {"key": "predictors", "label": "Predictors it names", "kind": "names", "help": "Each one offered for that Target, one per line."}, {"key": "claim", "label": "Claim", "kind": "text", "help": "The hypothesis, in one sentence."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "inputs", "title": "Inputs", "intro": "What the run reads, each Study item by its exact version, never \"latest\".", "field": {"key": "inputs", "label": "Inputs", "kind": "object", "help": "", "fields": [{"key": "clean_datasets", "label": "Clean datasets", "kind": "names", "help": "Each by its exact version, such as clean-orders-3. One per line."}, {"key": "raw_data_sources", "label": "Raw data sources", "kind": "names", "help": "File names in the Study's raw/ folder, such as orders.zip. One per line."}, {"key": "batch_folders", "label": "Batch folders", "kind": "names", "help": "Subfolders of the Study's raw/ folder, each read as one batch. One per line."}, {"key": "derived_sets", "label": "Derived sets", "kind": "names", "help": "Sets of columns an earlier run made, each by its exact version, such as periods-weekly-2. One per line."}, {"key": "causal_graphs", "label": "Causal graphs", "kind": "names", "help": "Each by its exact version, such as causal-graph-2. One per line."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "columns", "title": "Columns", "intro": "Column names and their roles only: never a row of data.", "field": {"key": "columns", "label": "Columns", "kind": "object", "help": "", "fields": [{"key": "grouping_columns", "label": "Grouping columns", "kind": "names", "help": "Category columns, each of whose values makes one Segment, such as site. One per line."}, {"key": "period_columns", "label": "Period columns", "kind": "names", "help": "Columns the run groups by Period: a date, or a Period column a periods run made. One per line."}, {"key": "kinds", "label": "Column kinds", "kind": "rows", "help": "The kind you tag a column with. A hint only: prepare's Proposals make the final call.", "add_label": "Tag a column", "remove_label": "Remove this tag", "new": {"column": "", "kind": "category"}, "fields": [{"key": "column", "label": "Column", "kind": "text", "help": "The column's name."}, {"key": "kind", "label": "Kind", "kind": "one_of", "help": "", "allowed": "kinds"}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "split", "title": "The Split", "intro": "How the data is divided into the Training, Validation and Confirmation parts before any Analysis: models are fitted on the first, judged on the second, and the third is opened only to confirm.", "field": {"key": "split", "label": "The Split", "kind": "object", "help": "", "fields": [{"key": "method", "label": "Method", "kind": "one_of", "help": "\"auto\" picks one of the next three from the data: \"forward_cycles\" (whole years in time order, with 3 years or more), \"blocked_season\" (whole weeks held out within each month) or \"units_within_segments\" (whole Units shuffled within each Segment, when there is no date). \"stratified_random\" draws single rows, only for data with no Unit key and no date. \"column\" uses a column of your own.", "allowed": "split_methods"}, {"key": "shares", "label": "Shares", "kind": "shares", "help": "Each part's share of the rows, adding up to 1, such as 0.6, 0.2 and 0.2."}, {"key": "date_column", "label": "Date column", "kind": "name_or_null", "help": "The date the time methods cut on. Leave it empty for none."}, {"key": "cycle", "label": "Seasonal cycle", "kind": "one_of", "help": "The cycle the data repeats over.", "allowed": "cycles"}, {"key": "min_cycles_forward", "label": "Years before splitting forward", "kind": "whole", "help": "How many years of data \"auto\" needs before it splits forward in time."}, {"key": "block", "label": "Block", "kind": "one_of", "help": "The span of time never cut between parts.", "allowed": "blocks"}, {"key": "buffer_days", "label": "Buffer days", "kind": "whole_or_null", "help": "Days left out of the Training part beside each held-out block. Leave it empty for the usual 2 (7 before each cut forward in time)."}, {"key": "held_out_run", "label": "Blocks held out together", "kind": "whole", "help": "How many blocks in a row are held out together."}, {"key": "unit_key", "label": "Unit key", "kind": "name_or_null", "help": "The column that names each Unit, such as an order number. Leave it empty for none."}, {"key": "hold_out_units", "label": "Hold out whole Units", "kind": "flag", "help": "Keep the Validation and Confirmation parts' Units out of the Training part too, so the scores are for Units the models never saw. Needs the Unit key."}, {"key": "strata", "label": "Strata", "kind": "names_or_null", "help": "The columns each part keeps the same mix of as the whole.", "toggle_label": "Keep the mix of the Grouping columns (untick to name other columns)", "names_label": "Columns each part keeps the mix of", "names_help": "One column name per line."}, {"key": "cluster_strata", "label": "Groups found from Predictors", "kind": "object_or_null", "help": "Also keep the mix of k groups of rows found from these Predictors.", "toggle_label": "Add groups found from Predictors", "new": {"k": 2, "predictors": []}, "fields": [{"key": "k", "label": "Number of groups, k", "kind": "whole", "help": "2 or more."}, {"key": "predictors", "label": "Predictors", "kind": "names", "help": "The columns the groups are found from, one per line."}]}, {"key": "min_stratum_blocks", "label": "Fewest blocks in a stratum", "kind": "whole", "help": "Below this many blocks, a stratum is merged into \"other\"."}, {"key": "floors", "label": "Floors", "kind": "object_or_null", "help": "The fewest rows and Units each Segment keeps in the Validation and Confirmation parts, where it has them.", "toggle_label": "Keep floors", "new": {"rows": 100, "units": 5}, "fields": [{"key": "rows", "label": "Rows", "kind": "whole", "help": ""}, {"key": "units", "label": "Units", "kind": "whole", "help": ""}]}, {"key": "seed", "label": "Seed", "kind": "whole_or_null", "help": "The random seed. Leave it empty for one the Toolbox picks and records."}, {"key": "rebalance", "label": "Drawing again", "kind": "object_or_null", "help": "The rule, written beforehand, for drawing the Split again until its parts are alike.", "toggle_label": "Draw again under this rule", "new": {"max_draws": 20, "floors_met": true, "max_abs_smd": 0.1, "max_share_gap": 0.01}, "fields": [{"key": "max_draws", "label": "Most draws", "kind": "whole", "help": ""}, {"key": "floors_met", "label": "Every floor met", "kind": "flag", "help": ""}, {"key": "max_abs_smd", "label": "Largest standardized mean difference", "kind": "number", "help": "How far apart two parts' means may be, in standard deviations, such as 0.1."}, {"key": "max_share_gap", "label": "Largest gap in a stratum's share", "kind": "number", "help": "How far a stratum's share of a part may be from its share of the whole, such as 0.01."}]}, {"key": "partition_column", "label": "Partition column", "kind": "name_or_null", "help": "For the method \"column\" only: the column whose values decide the parts. Leave it empty otherwise."}, {"key": "partition_map", "label": "Which values go to which part", "kind": "object_or_null", "help": "For the method \"column\" only.", "toggle_label": "Send the partition column's values to the parts", "new": {"training": [], "validation": [], "confirmation": []}, "fields": [{"key": "training", "label": "Training part", "kind": "names", "help": "One value per line."}, {"key": "validation", "label": "Validation part", "kind": "names", "help": "One value per line."}, {"key": "confirmation", "label": "Confirmation part", "kind": "names", "help": "One value per line."}]}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "suite", "title": "The suite", "intro": "The methods the run uses beyond its defaults.", "field": {"key": "suite", "label": "The suite", "kind": "object", "help": "", "fields": [{"key": "add", "label": "Methods to add", "kind": "names", "help": "By name, one per line. Naming a method only adds it to the defaults; nothing here leaves one out."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "combinations", "title": "Combination Predictors", "intro": "New Predictors, each a ratio, difference, product or sum of columns.", "field": {"key": "combinations", "label": "Combination Predictors", "kind": "rows", "help": "Each new Predictor made from columns you name.", "add_label": "Add a combination", "remove_label": "Remove this combination", "new": {"name": "", "operation": "ratio", "columns": [], "notes": ""}, "fields": [{"key": "name", "label": "Name", "kind": "text", "help": "The new Predictor's name, such as revenue_per_order."}, {"key": "operation", "label": "Operation", "kind": "one_of", "help": "\"ratio\" and \"difference\" take two columns, in order: the first divided by, or less, the second. \"product\" and \"sum\" take two or more.", "allowed": "operations"}, {"key": "columns", "label": "Columns", "kind": "names", "help": "One column name per line, in order."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "effects", "title": "The effects Workflow", "intro": "How the run follows each Unit to its outcome, and how long the search of the data for a Causal graph may run.", "field": {"key": "effects", "label": "The effects Workflow", "kind": "object", "help": "", "fields": [{"key": "outcome_time_column", "label": "Outcome time column", "kind": "name_or_null", "help": "The time each Unit's outcome is recorded at. Leave it empty for none."}, {"key": "follow_up_days", "label": "Follow-up days", "kind": "whole_or_null", "help": "How many days after a Unit starts its outcome is counted. Leave it empty for no limit."}, {"key": "keyless_lag_days", "label": "Days of lag at a Node with no Unit key", "kind": "whole", "help": "The days between a Unit passing such a Node and the day whose value it takes."}, {"key": "search_time_limit_minutes", "label": "Time limit of the graph search, in minutes", "kind": "number", "help": "How long the search of the data for a Causal graph may run."}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "periods", "title": "Periods", "intro": "How finely the run measures time when it looks for Periods.", "field": {"key": "periods", "label": "Periods", "kind": "object", "help": "", "fields": [{"key": "grain", "label": "Grain", "kind": "one_of", "help": "\"week\" (weeks starting Monday) or \"day\".", "allowed": "grains"}, {"key": "notes", "label": "Notes", "kind": "notes", "help": "Anything worth keeping with this, in your words."}]}}, {"section": "cleaning_scripts", "title": "Cleaning scripts", "intro": "The Cleaning scripts the run uses on its Raw data.", "field": {"key": "cleaning_scripts", "label": "Cleaning scripts", "kind": "names", "help": "By their file names in the Study's cleaning/ folder: the Raw data source and the script's number, such as orders-1.py. One per Raw data source, one per line."}}, {"section": "decisions", "title": "Proposals and Decisions", "intro": "Each change the Toolbox proposes, with its evidence. Nothing changes until a Decision accepts it. Accept it as it is, change it by giving the value to use instead, or reject it, with your reason. A Proposal left with no Decision keeps the run waiting at its step.", "field": {"key": "decisions", "label": "Decisions", "kind": "decisions", "help": ""}}], "sections_of_workflows": {"prepare": ["inputs", "columns", "split", "combinations", "cleaning_scripts", "decisions"], "explore": ["objective", "inputs", "columns", "suite", "combinations", "decisions"], "effects": ["objective", "inputs", "columns", "effects", "decisions"], "periods": ["objective", "inputs", "columns", "periods", "decisions"]}, "artifact_suffixes": {"graph": ".svg", "table": ".csv", "test": ".json"}, "packet_folder": "packet", "graph": {"search_step": "graph_search", "searched_notes": "Found by the tiered PC-stable search"}, "clean_dataset": {"name_pattern": "clean-.+-\\d+", "kind": "Clean dataset", "part_column": "part"}, "run_plan": {"proposal_id": "run-plan", "table_id": "table:run-plan", "table_columns": ["section", "target", "grouping_column", "period_column", "clean_dataset", "makes", "rows", "units", "groups", "groups_meeting_floors", "test_grid_cells", "model_fits"], "shape_caption": "Each section the Report will have, from the Run file alone: every count is empty until the Run file names a Clean dataset. A section whose column the checks refuse doesn't run until the Run file changes.", "counted_captions": {"explore": "Each section the Report will have, in each Clean dataset holding its columns: the rows and Units it reads where its Target is present, and its groups. A group meets the floors with 100 rows and 5 Units in the Validation part, where models are ranked. test_grid_cells counts the Predictor and Target pairs the test grid tests, in a Target's own section. model_fits counts the times each model is fitted: once on every row for a Target alone, and once for each group that meets the floors. A group below them uses the Target's overall model, so 0 means every group does. A count is empty where the run finds the groups itself (a date Period column, whose Periods the run finds) or, for Units, where there is no Unit key. A section whose column the checks refuse doesn't run until the Run file changes.", "effects": "Each section the Report will have, in each Clean dataset holding its columns: the rows and Units it reads where its Target is present, and its groups. model_fits counts the times each Node's model is fitted, under each Causal graph: once on every row for a Target's own section, with no Grouping column, and once for each group, since an effects run estimates within every group, however small. test_grid_cells and groups_meeting_floors are empty: an effects run tests no grid of Predictor and Target pairs, and sets no floors. Its section for \"reached the end\" isn't listed, as only the run knows whether it is estimated. A count is empty where the run finds the groups itself (a date Period column, whose Periods the run finds) or, for Units, where there is no Unit key. A section whose column the checks refuse doesn't run until the Run file changes.", "periods": "Each section the Report will have, in each Clean dataset holding its columns: the rows and Units it reads where its Target is present, and its groups. A group meets the floors with 100 rows and 5 Units in the Validation part, where models are ranked. model_fits counts the times the always-run models are fitted, only to find Leads: once in a Target's own section when the Target is a number or a yes or no and the run names a Grouping column, and 0 otherwise. A group's section reads that one fit, so it shows 0. A count is empty where the run finds the groups itself (a date Period column, whose Periods the run finds) or, for Units, where there is no Unit key. A section whose column the checks refuse doesn't run until the Run file changes."}, "identifier_name_patterns": [["(^|[_ .-])id$", "i"], ["[a-z](Id|ID)$", ""]], "snippet_rows": 20, "snippet_bytes": 1048576}}</script>
 <script>
+// The element builder: every element a page's script makes is made here. Text is added as
+// text, never as markup.
+
+// A new element: `tag`, with `properties` set on it (such as className or textContent), and
+// `children` added, each an element or text.
+function make(tag, properties, children) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...children);
+  return element;
+}
+
+// A new SVG element `tag`, with `attributes` and `children`, in the namespace of the first
+// <svg> the page holds, so the script writes no address.
+function svgElement(tag, attributes, children) {
+  const namespace = document.querySelector('svg').namespaceURI;
+  const element = document.createElementNS(namespace, tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    element.setAttribute(name, String(value));
+  }
+  element.append(...children);
+  return element;
+}
+
 
 // The Dashboard's script: plain JavaScript that a browser runs as written, with nothing
 // to install and nothing fetched. It opens a Run file the person picks, shows the parts of it
@@ -174,16 +197,47 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 // graph, checked as graph.py checks it. Text from a file is added to the page as text, never
 // as markup.
 
-// What dashboard.py embeds, read from the Toolbox's own Python: the Run file's key orders,
-// the values each option may take, the check's rules, the panels to draw, a Causal graph's
-// keys and the Run plan's sections and captions.
+// What dashboard.py embeds, read from the Toolbox's own Python: the rule data of rules.json
+// (the Run file's key orders, the values each option may take, its limits and sentences, a
+// Causal graph's keys and sentences, the Run plan's sections and sentences), a Proposal's and
+// a Decision's keys, the check's patterns, the panels to draw and the Run plan's captions.
 const DATA = JSON.parse(document.getElementById('dashboard-data').textContent);
-const ORDERS = DATA.orders;
-const ALLOWED_VALUES = DATA.allowed_values;
 const RULES = DATA.rules;
+const RUN_FILE = RULES.run_file;
+const ORDERS = {sections: RUN_FILE.sections, section_keys: RUN_FILE.section_keys,
+  ...RUN_FILE.keys, ...DATA.record_keys};
+const ALLOWED_VALUES = RUN_FILE.allowed_values;
+const LEAST = RUN_FILE.least;
+const EXAMPLES = RUN_FILE.examples;
+const GRAPH_RULES = RULES.graph;
+const PLAN_RULES = RULES.run_plan;
 const GRAPH = DATA.graph;
 const PLAN = DATA.run_plan;
 const CLEAN_DATASET = DATA.clean_dataset;
+
+// The sentence `name` of the rule data's `section`, its {placeholders} filled from `values`
+// and each {{ or }} written as one brace, as Python's str.format fills it: in one pass, so a
+// value is never read again as a placeholder.
+function sentenceOf(section, name, values = {}) {
+  const sentence = RULES[section].sentences[name];
+  if (sentence === undefined) {
+    throw new Error(`The rule data's ${section} section holds no sentence "${name}".`);
+  }
+  return sentence.replace(/\{\{|\}\}|\{(\w+)\}/g, (whole, key) => {
+    if (key === undefined) {
+      return whole[0];
+    }
+    if (!hasKey(values, key)) {
+      throw new Error(`The sentence "${name}" of ${section} needs the value ${key}.`);
+    }
+    return String(values[key]);
+  });
+}
+
+// The Run file check's sentence `name`, filled from `values`.
+function checkSentence(name, values = {}) {
+  return sentenceOf('run_file', name, values);
+}
 
 // --- The check: run_file.problems_in_run_file, rule for rule and sentence for sentence ------
 
@@ -202,7 +256,7 @@ function isText(value) {
 
 // Whether `value` is a whole number that Python reads back as the same whole number.
 function isWholeNumber(value) {
-  return Number.isInteger(value) && Math.abs(value) <= RULES.largest_whole_number;
+  return Number.isInteger(value) && Math.abs(value) <= RUN_FILE.largest_whole_number;
 }
 
 // Whether `value` is a number that Python reads back unchanged. A whole number is written in
@@ -213,7 +267,7 @@ function isNumber(value) {
     return false;
   }
   const size = Math.abs(value);
-  return !Number.isInteger(value) || size <= RULES.largest_whole_number || size >= 1e21;
+  return !Number.isInteger(value) || size <= RUN_FILE.largest_whole_number || size >= 1e21;
 }
 
 // Whether `value` is a Proposal id: text, never digits alone, which JavaScript would move to
@@ -224,7 +278,7 @@ function isProposalId(value) {
 
 // Whether `value` is a day written as 2026-12-03.
 function isDate(value) {
-  if (typeof value !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) {
+  if (typeof value !== 'string' || !matchesWhole(RUN_FILE.date_pattern, value)) {
     return false;
   }
   const [year, month, day] = value.split('-').map(Number);
@@ -287,24 +341,25 @@ function jsonOf(value) {
 
 function objectProblems(label, value, keys, optional = []) {
   if (!isObject(value)) {
-    return [`${label}: needs an object holding ${listed(keys, 'and')}, not ${jsonOf(value)}.`];
+    return [checkSentence('needs_object',
+      {label, keys: listed(keys, 'and'), value: jsonOf(value)})];
   }
   const problems = [];
   const missing = keys.filter(key => !hasKey(value, key) && !optional.includes(key));
   if (missing.length > 0) {
-    problems.push(`${label}: missing ${listed(missing, 'and')}.`);
+    problems.push(checkSentence('missing', {label, keys: listed(missing, 'and')}));
   }
   const unknown = Object.keys(value).filter(key => !keys.includes(key));
   if (unknown.length > 0) {
-    let verb = "isn't";
+    let name = 'not_part_of_it';
     if (unknown.length > 1) {
-      verb = "aren't";
+      name = 'not_parts_of_it';
     }
-    problems.push(`${label}: ${listed(unknown, 'and')} ${verb} part of it; it holds only `
-      + `${listed(keys, 'and')}.`);
+    problems.push(checkSentence(name,
+      {label, keys: listed(unknown, 'and'), allowed: listed(keys, 'and')}));
   }
   if (keys.includes('notes') && hasKey(value, 'notes') && typeof value.notes !== 'string') {
-    problems.push(`${label}.notes: needs text in quotes, even empty: "".`);
+    problems.push(checkSentence('notes', {label}));
   }
   return problems;
 }
@@ -313,7 +368,7 @@ function itemsProblems(label, value, example) {
   if (Array.isArray(value)) {
     return [];
   }
-  return [`${label}: needs a list, even of one, such as ${example}, not ${jsonOf(value)}.`];
+  return [checkSentence('needs_list', {label, example, value: jsonOf(value)})];
 }
 
 function namesProblems(label, value, example) {
@@ -322,8 +377,8 @@ function namesProblems(label, value, example) {
     return problems;
   }
   const notNames = value.filter(item => !isText(item)).map(
-    item => `${label}: ${jsonOf(item)} isn't a name; each item is a name in quotes.`);
-  const twice = repeated(value).map(name => `${label}: "${name}" is listed more than once.`);
+    item => checkSentence('not_a_name', {label, value: jsonOf(item)}));
+  const twice = repeated(value).map(name => checkSentence('listed_twice', {label, name}));
   return [...notNames, ...twice];
 }
 
@@ -331,14 +386,15 @@ function textsProblems(label, value) {
   if (Array.isArray(value) && value.every(item => typeof item === 'string')) {
     return [];
   }
-  return [`${label}: needs a list of text in quotes, even empty: [], not ${jsonOf(value)}.`];
+  return [checkSentence('needs_texts', {label, value: jsonOf(value)})];
 }
 
 function oneOfProblems(label, value, allowed) {
   if (typeof value === 'string' && allowed.includes(value)) {
     return [];
   }
-  return [`${label}: ${jsonOf(value)} isn't one of ${listed(allowed, 'or')}.`];
+  return [checkSentence('not_one_of',
+    {label, value: jsonOf(value), allowed: listed(allowed, 'or')})];
 }
 
 function wholeNumberProblems(label, value, least, nullAllowed = false) {
@@ -348,18 +404,18 @@ function wholeNumberProblems(label, value, least, nullAllowed = false) {
   if (isWholeNumber(value) && value >= least) {
     return [];
   }
-  let needs = `a whole number, ${least} or more`;
+  let name = 'whole_number';
   if (nullAllowed) {
-    needs = `${needs}, or null`;
+    name = 'whole_number_or_null';
   }
-  return [`${label}: needs ${needs}, not ${jsonOf(value)}.`];
+  return [checkSentence(name, {label, least, value: jsonOf(value)})];
 }
 
 function nameOrNullProblems(label, value) {
   if (value === null || isText(value)) {
     return [];
   }
-  return [`${label}: needs a column name in quotes, or null, not ${jsonOf(value)}.`];
+  return [checkSentence('name_or_null', {label, value: jsonOf(value)})];
 }
 
 function jsonValueProblems(label, value) {
@@ -374,22 +430,19 @@ function jsonValueProblems(label, value) {
   if (isPlain || isNumber(value)) {
     return [];
   }
-  return [`${label}: ${jsonOf(value)} isn't a value a Run file can hold: text, a number, `
-    + 'true, false, null, or a list or object of them.'];
+  return [checkSentence('json_value', {label, value: jsonOf(value)})];
 }
 
 // Every reason `runFile` isn't a valid Run file, as run_file.problems_in_run_file says each.
 function problemsInRunFile(runFile) {
   if (!isObject(runFile)) {
-    return ['The Run file needs to be a JSON object of sections, {...}, not '
-      + `${jsonOf(runFile)}.`];
+    return [checkSentence('not_a_run_file', {value: jsonOf(runFile)})];
   }
   const problems = ORDERS.sections.filter(section => !hasKey(runFile, section)).map(
-    section => `${section}: missing. Every Run file holds every section, even when empty; `
-      + "copy it back from the run's history/ folder.");
+    section => checkSentence('section_missing', {section}));
+  const sections = listed(ORDERS.sections, 'and');
   problems.push(...Object.keys(runFile).filter(key => !ORDERS.sections.includes(key)).map(
-    key => `${key}: not a Run file section. The sections are `
-      + `${listed(ORDERS.sections, 'and')}.`));
+    key => checkSentence('not_a_section', {key, sections})));
   const sectionProblems = {
     workflow: workflowProblems, objective: objectiveProblems, inputs: inputsProblems,
     columns: columnsProblems, split: splitProblems, suite: suiteProblems,
@@ -415,13 +468,12 @@ function objectiveProblems(objective) {
     return problems;
   }
   if (typeof objective.question !== 'string') {
-    problems.push('objective.question: needs the question in one sentence, in quotes, not '
-      + `${jsonOf(objective.question)}.`);
+    problems.push(checkSentence('question', {value: jsonOf(objective.question)}));
   }
   problems.push(...itemsProblems('objective.targets', objective.targets,
-    '[{"target": "revenue", "predictors": ["site"], "notes": ""}]'));
+    EXAMPLES['objective.targets']));
   problems.push(...itemsProblems('objective.hypotheses', objective.hypotheses,
-    '[{"target": "revenue", "predictors": ["site"], "claim": "...", "notes": ""}]'));
+    EXAMPLES['objective.hypotheses']));
   if (problems.length > 0) {
     return problems;
   }
@@ -433,8 +485,7 @@ function objectiveProblems(objective) {
     }
   });
   problems.push(...repeated(valuesUnder('target', objective.targets)).map(
-    name => `objective.targets: "${name}" is listed more than once; list each Target once, `
-      + 'with every Predictor offered for it.'));
+    name => checkSentence('target_listed_twice', {name})));
   objective.hypotheses.forEach((hypothesis, index) => {
     problems.push(...hypothesisProblems(`objective.hypotheses item ${index + 1}`, hypothesis,
       offered));
@@ -448,20 +499,18 @@ function targetProblems(label, target) {
     return problems;
   }
   if (!isText(target.target)) {
-    return [`${label}: target needs the Target's column name, not ${jsonOf(target.target)}.`];
+    return [checkSentence('target_column', {label, value: jsonOf(target.target)})];
   }
   if (hasKey(target, 'units') && !isText(target.units)) {
-    return [`${label}.units: needs the Target's units in words, such as "dollars" or `
-      + `"minutes", not ${jsonOf(target.units)}; leave units out where it has none.`];
+    return [checkSentence('units', {label, value: jsonOf(target.units)})];
   }
-  problems = namesProblems(`${label}.predictors`, target.predictors, '["site", "staff"]');
+  problems = namesProblems(`${label}.predictors`, target.predictors,
+    EXAMPLES['objective.targets.predictors']);
   if (problems.length === 0 && target.predictors.length === 0) {
-    problems.push(`${label}.predictors: offers no Predictor for "${target.target}"; name at `
-      + 'least one column to explain it.');
+    problems.push(checkSentence('no_predictor', {label, target: target.target}));
   }
   if (problems.length === 0 && target.predictors.includes(target.target)) {
-    problems.push(`${label}.predictors: "${target.target}" is offered as a Predictor of `
-      + 'itself; take it out of its own list.');
+    problems.push(checkSentence('predictor_of_itself', {label, target: target.target}));
   }
   return problems;
 }
@@ -472,21 +521,19 @@ function hypothesisProblems(label, hypothesis, offered) {
     return problems;
   }
   if (!isText(hypothesis.claim)) {
-    problems.push(`${label}: claim needs the hypothesis in one sentence, written before the `
-      + 'run sees its results.');
+    problems.push(checkSentence('claim', {label}));
   }
-  problems.push(...namesProblems(`${label}.predictors`, hypothesis.predictors, '["staff"]'));
+  problems.push(...namesProblems(`${label}.predictors`, hypothesis.predictors,
+    EXAMPLES['objective.hypotheses.predictors']));
   const target = hypothesis.target;
   if (typeof target !== 'string' || !offered.has(target)) {
-    return [...problems, `${label}: target ${jsonOf(target)} isn't one of the Objective's `
-      + 'Targets; a declared hypothesis is about one of them.'];
+    return [...problems, checkSentence('hypothesis_target', {label, value: jsonOf(target)})];
   }
   if (problems.length > 0 || !Array.isArray(offered.get(target))) {
     return problems;
   }
   return hypothesis.predictors.filter(name => !offered.get(target).includes(name)).map(
-    name => `${label}.predictors: "${name}" isn't offered as a Predictor for "${target}"; `
-      + 'offer it in objective.targets, or take it out of the hypothesis.');
+    name => checkSentence('predictor_not_offered', {label, name, target}));
 }
 
 function inputsProblems(inputs) {
@@ -495,15 +542,14 @@ function inputsProblems(inputs) {
     return problems;
   }
   for (const key of ORDERS.input) {
-    problems.push(...namesProblems(`inputs.${key}`, inputs[key], '["orders.zip"]'));
+    problems.push(...namesProblems(`inputs.${key}`, inputs[key], EXAMPLES.inputs));
   }
   if (problems.length > 0) {
     return problems;
   }
-  for (const [key, [pattern, example]] of Object.entries(RULES.version_names)) {
+  for (const [key, [pattern, example]] of Object.entries(RUN_FILE.version_names)) {
     problems.push(...inputs[key].filter(name => !matchesWhole(pattern, name)).map(
-      name => `inputs.${key}: "${name}" doesn't name an exact version; name it as the Study `
-        + `does, such as "${example}", never "latest".`));
+      name => checkSentence('not_an_exact_version', {key, name, example})));
   }
   return problems;
 }
@@ -514,11 +560,10 @@ function columnsProblems(columns) {
     return problems;
   }
   problems.push(...namesProblems('columns.grouping_columns', columns.grouping_columns,
-    '["site"]'));
+    EXAMPLES['columns.grouping_columns']));
   problems.push(...namesProblems('columns.period_columns', columns.period_columns,
-    '["order_date"]'));
-  problems.push(...itemsProblems('columns.kinds', columns.kinds,
-    '[{"column": "site", "kind": "category"}]'));
+    EXAMPLES['columns.period_columns']));
+  problems.push(...itemsProblems('columns.kinds', columns.kinds, EXAMPLES['columns.kinds']));
   if (problems.length > 0) {
     return problems;
   }
@@ -526,7 +571,7 @@ function columnsProblems(columns) {
     const label = `columns.kinds item ${index + 1}`;
     const found = objectProblems(label, kind, ORDERS.kind);
     if (found.length === 0 && !isText(kind.column)) {
-      found.push(`${label}: column needs a column name, not ${jsonOf(kind.column)}.`);
+      found.push(checkSentence('kind_column', {label, value: jsonOf(kind.column)}));
     }
     if (found.length === 0) {
       found.push(...oneOfProblems(`${label}.kind`, kind.kind, ALLOWED_VALUES.kinds));
@@ -534,7 +579,7 @@ function columnsProblems(columns) {
     problems.push(...found);
   });
   problems.push(...repeated(valuesUnder('column', columns.kinds)).map(
-    name => `columns.kinds: "${name}" is tagged more than once; give each column one kind.`));
+    name => checkSentence('tagged_twice', {name})));
   return problems;
 }
 
@@ -547,21 +592,23 @@ function splitProblems(split) {
   problems.push(...oneOfProblems('split.cycle', split.cycle, ALLOWED_VALUES.cycles));
   problems.push(...oneOfProblems('split.block', split.block, ALLOWED_VALUES.blocks));
   problems.push(...wholeNumberProblems('split.min_cycles_forward', split.min_cycles_forward,
-    3));
-  problems.push(...wholeNumberProblems('split.buffer_days', split.buffer_days, 0, true));
-  problems.push(...wholeNumberProblems('split.held_out_run', split.held_out_run, 1));
+    LEAST['split.min_cycles_forward']));
+  problems.push(...wholeNumberProblems('split.buffer_days', split.buffer_days,
+    LEAST['split.buffer_days'], true));
+  problems.push(...wholeNumberProblems('split.held_out_run', split.held_out_run,
+    LEAST['split.held_out_run']));
   problems.push(...wholeNumberProblems('split.min_stratum_blocks', split.min_stratum_blocks,
-    1));
-  problems.push(...wholeNumberProblems('split.seed', split.seed, 0, true));
+    LEAST['split.min_stratum_blocks']));
+  problems.push(...wholeNumberProblems('split.seed', split.seed, LEAST['split.seed'], true));
   for (const key of ['date_column', 'unit_key', 'partition_column']) {
     problems.push(...nameOrNullProblems(`split.${key}`, split[key]));
   }
   if (typeof split.hold_out_units !== 'boolean') {
-    problems.push('split.hold_out_units: needs true or false, not '
-      + `${jsonOf(split.hold_out_units)}.`);
+    problems.push(checkSentence('true_or_false',
+      {label: 'split.hold_out_units', value: jsonOf(split.hold_out_units)}));
   }
   if (split.strata !== null) {
-    problems.push(...namesProblems('split.strata', split.strata, '["site"]'));
+    problems.push(...namesProblems('split.strata', split.strata, EXAMPLES['split.strata']));
   }
   problems.push(...sharesProblems(split.shares));
   problems.push(...splitObjectProblems(split));
@@ -576,13 +623,11 @@ function sharesProblems(shares) {
     && shares.every(share => isNumber(share) && share > 0);
   if (isThreeNumbers) {
     const total = shares.reduce((sum, share) => sum + share, 0);
-    if (Math.abs(total - 1) <= RULES.shares_tolerance) {
+    if (Math.abs(total - 1) <= RUN_FILE.shares_tolerance) {
       return [];
     }
   }
-  return ['split.shares: needs three shares above 0 that add to 1, for the Training, '
-    + 'Validation and Confirmation parts, such as [0.6, 0.2, 0.2], not '
-    + `${jsonOf(shares)}.`];
+  return [checkSentence('shares', {value: jsonOf(shares)})];
 }
 
 function splitObjectProblems(split) {
@@ -591,7 +636,8 @@ function splitObjectProblems(split) {
     problems.push(...objectProblems('split.floors', split.floors, ORDERS.floors));
     if (problems.length === 0) {
       for (const key of ORDERS.floors) {
-        problems.push(...wholeNumberProblems(`split.floors.${key}`, split.floors[key], 1));
+        problems.push(...wholeNumberProblems(`split.floors.${key}`, split.floors[key],
+          LEAST['split.floors']));
       }
     }
   }
@@ -612,15 +658,16 @@ function rebalanceProblems(rebalance) {
   if (problems.length > 0) {
     return problems;
   }
-  problems.push(...wholeNumberProblems('split.rebalance.max_draws', rebalance.max_draws, 1));
+  problems.push(...wholeNumberProblems('split.rebalance.max_draws', rebalance.max_draws,
+    LEAST['split.rebalance.max_draws']));
   if (typeof rebalance.floors_met !== 'boolean') {
-    problems.push('split.rebalance.floors_met: needs true or false, not '
-      + `${jsonOf(rebalance.floors_met)}.`);
+    problems.push(checkSentence('true_or_false',
+      {label: 'split.rebalance.floors_met', value: jsonOf(rebalance.floors_met)}));
   }
   for (const key of ['max_abs_smd', 'max_share_gap']) {
     if (!(isNumber(rebalance[key]) && rebalance[key] > 0)) {
-      problems.push(`split.rebalance.${key}: needs a number above 0, not `
-        + `${jsonOf(rebalance[key])}.`);
+      problems.push(checkSentence('number_above_zero',
+        {label: `split.rebalance.${key}`, value: jsonOf(rebalance[key])}));
     }
   }
   return problems;
@@ -632,12 +679,12 @@ function clusterStrataProblems(clusterStrata) {
   if (problems.length > 0) {
     return problems;
   }
-  problems.push(...wholeNumberProblems('split.cluster_strata.k', clusterStrata.k, 2));
+  problems.push(...wholeNumberProblems('split.cluster_strata.k', clusterStrata.k,
+    LEAST['split.cluster_strata.k']));
   problems.push(...namesProblems('split.cluster_strata.predictors', clusterStrata.predictors,
-    '["staff", "orders"]'));
+    EXAMPLES['split.cluster_strata.predictors']));
   if (problems.length === 0 && clusterStrata.predictors.length === 0) {
-    problems.push('split.cluster_strata.predictors: names no Predictor; name the columns the '
-      + 'clusters are found from, or set cluster_strata to null.');
+    problems.push(checkSentence('no_cluster_predictor'));
   }
   return problems;
 }
@@ -649,48 +696,38 @@ function partitionMapProblems(partitionMap) {
   }
   for (const part of ORDERS.parts) {
     problems.push(...namesProblems(`split.partition_map.${part}`, partitionMap[part],
-      '["2025"]'));
+      EXAMPLES['split.partition_map']));
     if (problems.length === 0 && partitionMap[part].length === 0) {
-      problems.push(`split.partition_map.${part}: sends no value to the ${part} part; each `
-        + 'part needs at least one.');
+      problems.push(checkSentence('part_without_values', {part}));
     }
   }
   if (problems.length > 0) {
     return problems;
   }
   const everyValue = ORDERS.parts.flatMap(part => partitionMap[part]);
-  return repeated(everyValue).map(value => `split.partition_map: "${value}" is sent to more `
-    + 'than one part; send each value to one.');
+  return repeated(everyValue).map(value => checkSentence('value_in_two_parts', {value}));
 }
 
 function splitMethodProblems(split) {
   const method = split.method;
   const problems = [];
   if (ALLOWED_VALUES.time_split_methods.includes(method) && split.date_column === null) {
-    problems.push(`split.date_column: method "${method}" cuts by time, so it needs the date `
-      + 'column to cut on.');
+    problems.push(checkSentence('needs_date_column', {method}));
   }
   const hasUnitKeyOrDate = split.unit_key !== null || split.date_column !== null;
   if (method === 'stratified_random' && hasUnitKeyOrDate) {
-    problems.push('split.method: "stratified_random" draws single rows, at random within '
-      + 'each stratum, so it is only for data with no unit_key and no date_column: otherwise '
-      + "one Unit's rows, or the rows of one block of time, would land in different parts. "
-      + 'Use "auto".');
+    problems.push(checkSentence('stratified_random'));
   }
   const hasPartition = split.partition_column !== null && split.partition_map !== null;
   if (method === 'column' && !hasPartition) {
-    problems.push('split.method: "column" needs partition_column, the column whose values '
-      + 'decide the parts, and partition_map, which values go to which part.');
+    problems.push(checkSentence('column_needs_partition'));
   }
   const hasAnyPartition = split.partition_column !== null || split.partition_map !== null;
   if (method !== 'column' && hasAnyPartition) {
-    problems.push('split.partition_column: is only used by method "column", not '
-      + `"${method}"; set partition_column and partition_map to null, or the method to `
-      + '"column".');
+    problems.push(checkSentence('partition_only_for_column', {method}));
   }
   if (split.hold_out_units && split.unit_key === null) {
-    problems.push('split.hold_out_units: needs the unit_key, the column that names each '
-      + 'Unit, to keep Units out of the Training part.');
+    problems.push(checkSentence('hold_out_needs_unit_key'));
   }
   return problems;
 }
@@ -700,13 +737,11 @@ function suiteProblems(suite) {
   if (problems.length > 0) {
     return problems;
   }
-  return namesProblems('suite.add', suite.add, '["naive_bayes"]');
+  return namesProblems('suite.add', suite.add, EXAMPLES['suite.add']);
 }
 
 function combinationsProblems(combinations) {
-  const problems = itemsProblems('combinations', combinations,
-    '[{"name": "revenue_per_order", "operation": "ratio", "columns": ["revenue", "orders"], '
-    + '"notes": ""}]');
+  const problems = itemsProblems('combinations', combinations, EXAMPLES.combinations);
   if (problems.length > 0) {
     return problems;
   }
@@ -714,8 +749,7 @@ function combinationsProblems(combinations) {
     problems.push(...combinationProblems(`combinations item ${index + 1}`, combination));
   });
   problems.push(...repeated(valuesUnder('name', combinations)).map(
-    name => `combinations: "${name}" is the name of more than one combination; give each `
-      + 'its own.'));
+    name => checkSentence('combination_named_twice', {name})));
   return problems;
 }
 
@@ -725,13 +759,12 @@ function combinationProblems(label, combination) {
     return problems;
   }
   if (!isText(combination.name)) {
-    problems.push(`${label}: name needs the new Predictor's name, such as `
-      + '"revenue_per_order".');
+    problems.push(checkSentence('combination_name', {label}));
   }
   problems.push(...oneOfProblems(`${label}.operation`, combination.operation,
     ALLOWED_VALUES.operations));
   problems.push(...namesProblems(`${label}.columns`, combination.columns,
-    '["revenue", "orders"]'));
+    EXAMPLES['combinations.columns']));
   if (problems.length > 0) {
     return problems;
   }
@@ -739,11 +772,10 @@ function combinationProblems(label, combination) {
   const count = combination.columns.length;
   const takesTwo = ALLOWED_VALUES.two_column_operations.includes(operation);
   if (takesTwo && count !== 2) {
-    problems.push(`${label}.columns: a ${operation} takes exactly two columns, in order, not `
-      + `${count}.`);
+    problems.push(checkSentence('two_columns_exactly', {label, operation, count}));
   }
   if (!takesTwo && count < 2) {
-    problems.push(`${label}.columns: a ${operation} takes two columns or more, not ${count}.`);
+    problems.push(checkSentence('two_columns_or_more', {label, operation, count}));
   }
   return problems;
 }
@@ -755,14 +787,13 @@ function effectsProblems(effects) {
   }
   problems.push(...nameOrNullProblems('effects.outcome_time_column',
     effects.outcome_time_column));
-  problems.push(...wholeNumberProblems('effects.follow_up_days', effects.follow_up_days, 1,
-    true));
+  problems.push(...wholeNumberProblems('effects.follow_up_days', effects.follow_up_days,
+    LEAST['effects.follow_up_days'], true));
   problems.push(...wholeNumberProblems('effects.keyless_lag_days', effects.keyless_lag_days,
-    0));
+    LEAST['effects.keyless_lag_days']));
   const limit = effects.search_time_limit_minutes;
   if (!(isNumber(limit) && limit > 0)) {
-    problems.push('effects.search_time_limit_minutes: needs a number of minutes above 0, '
-      + `such as 10, not ${jsonOf(limit)}.`);
+    problems.push(checkSentence('search_time_limit', {value: jsonOf(limit)}));
   }
   return problems;
 }
@@ -776,30 +807,28 @@ function periodsProblems(periods) {
 }
 
 function cleaningScriptsProblems(cleaningScripts) {
-  const problems = namesProblems('cleaning_scripts', cleaningScripts, '["orders-1.py"]');
+  const problems = namesProblems('cleaning_scripts', cleaningScripts,
+    EXAMPLES.cleaning_scripts);
   if (problems.length > 0) {
     return problems;
   }
-  const scriptName = new RegExp('^(?:' + RULES.cleaning_script_name + ')$');
+  const scriptName = new RegExp(`^(?:${RUN_FILE.cleaning_script_name})$`);
   const sources = [];
   for (const name of cleaningScripts) {
     const matched = scriptName.exec(name);
     if (matched === null) {
-      problems.push(`cleaning_scripts: "${name}" isn't a Cleaning script's name; name the `
-        + 'file in cleaning/, and here, for its Raw data source and the script\'s number, '
-        + 'such as "orders-1.py".');
+      problems.push(checkSentence('not_a_cleaning_script', {name}));
     } else {
       sources.push(matched[1]);
     }
   }
   problems.push(...repeated(sources).map(
-    source => 'cleaning_scripts: more than one script for the Raw data source '
-      + `"${source}"; a run uses one script per source.`));
+    source => checkSentence('two_scripts_for_source', {source})));
   return problems;
 }
 
 function proposalsProblems(proposals) {
-  const problems = itemsProblems('proposals', proposals, '[]');
+  const problems = itemsProblems('proposals', proposals, EXAMPLES.proposals);
   if (problems.length > 0) {
     return problems;
   }
@@ -807,7 +836,7 @@ function proposalsProblems(proposals) {
     problems.push(...proposalProblems(`proposals item ${index + 1}`, proposal));
   });
   problems.push(...repeated(valuesUnder('id', proposals)).map(
-    id => `proposals: the id "${id}" is used more than once; each Proposal has its own.`));
+    id => checkSentence('proposal_id_twice', {proposal_id: id})));
   return problems;
 }
 
@@ -817,22 +846,20 @@ function proposalProblems(label, proposal) {
     return problems;
   }
   if (!isProposalId(proposal.id)) {
-    problems.push(`${label}.id: ${jsonOf(proposal.id)} isn't a Proposal id, such as `
-      + '"type:order_date".');
+    problems.push(checkSentence('not_a_proposal_id',
+      {label: `${label}.id`, value: jsonOf(proposal.id)}));
   }
   if (!isText(proposal.step)) {
-    problems.push(`${label}.step: needs the name of the step that made it.`);
+    problems.push(checkSentence('step', {label}));
   }
   for (const key of ['columns', 'artifact_ids', 'refuse', 'warn']) {
     problems.push(...textsProblems(`${label}.${key}`, proposal[key]));
   }
   if (typeof proposal.evidence !== 'string') {
-    problems.push(`${label}.evidence: needs a sentence, in quotes.`);
+    problems.push(checkSentence('evidence', {label}));
   }
   if (!isObject(proposal.change)) {
-    problems.push(`${label}.change: needs an object saying what would change, such as `
-      + '{"type": "date"}. Only the Toolbox writes proposals: copy them back from the run\'s '
-      + 'history/ folder.');
+    problems.push(checkSentence('change', {label}));
   } else {
     problems.push(...jsonValueProblems(`${label}.change`, proposal.change));
   }
@@ -841,15 +868,13 @@ function proposalProblems(label, proposal) {
 
 function decisionsProblems(decisions) {
   if (!isObject(decisions)) {
-    return ['decisions: needs an object keyed by Proposal id, such as '
-      + '{"type:order_date": {"answer": "accept", ...}}, not '
-      + `${jsonOf(decisions)}.`];
+    return [checkSentence('decisions_object', {value: jsonOf(decisions)})];
   }
   const problems = [];
   for (const [proposalId, decision] of Object.entries(decisions)) {
     if (!isProposalId(proposalId)) {
-      problems.push(`decisions: ${jsonOf(proposalId)} isn't a Proposal id, such as `
-        + '"type:order_date".');
+      problems.push(checkSentence('not_a_proposal_id',
+        {label: 'decisions', value: jsonOf(proposalId)}));
     }
     problems.push(...decisionProblems(`decisions."${proposalId}"`, decision));
   }
@@ -863,24 +888,23 @@ function decisionProblems(label, decision) {
   }
   problems.push(...oneOfProblems(`${label}.answer`, decision.answer, ALLOWED_VALUES.answers));
   if (typeof decision.reason !== 'string') {
-    problems.push(`${label}.reason: needs the reason in quotes, or "" for none.`);
+    problems.push(checkSentence('reason', {label}));
   }
   if (!isDate(decision.date)) {
-    problems.push(`${label}.date: needs the day it was made, such as "2026-12-03", not `
-      + `${jsonOf(decision.date)}.`);
+    problems.push(checkSentence('date', {label, value: jsonOf(decision.date)}));
   }
   for (const key of ['made_in_bulk', 'stale']) {
     if (typeof decision[key] !== 'boolean') {
-      problems.push(`${label}.${key}: needs true or false, not ${jsonOf(decision[key])}.`);
+      problems.push(checkSentence('true_or_false',
+        {label: `${label}.${key}`, value: jsonOf(decision[key])}));
     }
   }
   const isChange = decision.answer === 'change';
   if (isChange && decision.new_value === null) {
-    problems.push(`${label}.new_value: an answer of "change" needs the value to use instead.`);
+    problems.push(checkSentence('change_needs_value', {label}));
   }
   if (!isChange && decision.new_value !== null) {
-    problems.push(`${label}.new_value: is only for an answer of "change"; set it to null, or `
-      + 'the answer to "change".');
+    problems.push(checkSentence('value_only_for_change', {label}));
   }
   problems.push(...jsonValueProblems(`${label}.new_value`, decision.new_value));
   return problems;
@@ -1064,19 +1088,11 @@ const FIELD_ELEMENTS = {
   whole: textField, whole_or_null: textField, number: textField,
 };
 const NUMBER_TEXT = /^-?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$/;
-const ARTIFACT_ID = new RegExp('^(?:' + RULES.artifact_id + ')$');
-const RUN_FOLDER = new RegExp('^(?:' + RULES.run_folder + ')$');
+const ARTIFACT_ID = new RegExp(`^(?:${DATA.patterns.artifact_id})$`);
+const RUN_FOLDER = new RegExp(`^(?:${DATA.patterns.run_folder})$`);
 const ANSWER_WORDS = {'': 'No Decision yet (the run waits for one)', accept: 'Accept',
   change: 'Change it', reject: 'Reject'};
 let idCount = 0;
-
-// A new element: `tag`, with `properties` set on it (such as className or textContent), and
-// `children` added, each an element or text. Text is added as text, never as markup.
-function make(tag, properties, children) {
-  const element = Object.assign(document.createElement(tag), properties);
-  element.append(...children);
-  return element;
-}
 
 function nextId() {
   idCount += 1;
@@ -1587,7 +1603,7 @@ function drawPanels() {
   document.getElementById('save-panel').hidden = false;
   document.getElementById('save-message').textContent = '';
   const planPanel = document.getElementById('plan-panel');
-  planPanel.hidden = !PLAN.workflows.includes(current.edited.workflow);
+  planPanel.hidden = !PLAN_RULES.workflows.includes(current.edited.workflow);
   if (!planPanel.hidden) {
     snippet.predictors = new Set(current.edited.objective.targets.flatMap(
       target => target.predictors));
@@ -1925,7 +1941,7 @@ function planSectionsOf(roles, workflow) {
       }
     }
   }
-  return sections.filter(section => hasKey(PLAN.makes[workflow], sectionKindOf(section)));
+  return sections.filter(section => hasKey(PLAN_RULES.makes[workflow], sectionKindOf(section)));
 }
 
 // A section's name, as the Report's contents show it: "revenue", "revenue by site",
@@ -1970,32 +1986,24 @@ function isIdentifierName(column) {
 function shapeOnlyPlan(runFile, workflow) {
   const roles = planRolesOf(runFile);
   const sections = planSectionsOf(roles, workflow).map(
-    section => [sectionNameOf(section), PLAN.makes[workflow][sectionKindOf(section)]]);
+    section => [sectionNameOf(section), PLAN_RULES.makes[workflow][sectionKindOf(section)]]);
   const refuse = [];
   const warn = [];
   for (const column of roles.grouping) {
     if (roles.targets.includes(column)) {
-      refuse.push(`${column} can't be a Grouping column: it is a Target of this run, and a `
-        + "run never groups by what it explains. Remove it from the Run file's "
-        + 'grouping_columns, or from its Targets.');
+      refuse.push(sentenceOf('run_plan', 'target_grouping', {column}));
     } else if (roles.kinds.get(column) === 'number') {
-      warn.push(`${column} is a number column used as a Grouping column: each of its values `
-        + 'becomes a group of its own, and values next to each other, such as 7 and 8, count '
-        + 'as no closer than any other two. Group by it only if its numbers are codes for '
-        + 'categories; otherwise offer it as a Predictor.');
+      const values = sentenceOf('run_plan', 'each_value');
+      warn.push(sentenceOf('run_plan', 'number_grouping', {column, values}));
     } else if (isIdentifierName(column)) {
-      warn.push(`${column}'s name marks it as an identifier, which can't be a Grouping `
-        + 'column. If prepare types it as an identifier, the Run plan will refuse it; if its '
-        + 'values are categories, such as site codes, type it categorical in prepare.');
+      warn.push(sentenceOf('run_plan', 'identifier_name', {column}));
     }
   }
   for (const column of roles.periods) {
     const kind = roles.kinds.get(column);
     if (kind === 'category' || kind === 'number') {
-      refuse.push(`${column} can't be a Period column: it is tagged ${kind}, neither a date `
-        + 'nor a column of a Period set (a Derived set a periods run wrote, such as '
-        + "periods-weekly-2). Name a date column, or a Period set's column, in the Run file's "
-        + 'period_columns.');
+      const whatItIs = sentenceOf('run_plan', 'tagged', {kind});
+      refuse.push(sentenceOf('run_plan', 'period_refused', {column, what_it_is: whatItIs}));
     }
   }
   return {sections: sections, refuse: refuse, warn: warn};
@@ -2234,7 +2242,7 @@ function madePlanTableElement(proposal) {
   if (Array.isArray(named) && named.length === 0) {
     caption = PLAN.shape_caption;
   }
-  const numbers = PLAN.counts.map(count => PLAN.table_columns.indexOf(count));
+  const numbers = PLAN_RULES.counts.map(count => PLAN.table_columns.indexOf(count));
   return make('div', {}, [make('p', {}, [make('b', {}, ['The Run plan\'s table.']), ' ',
     caption]), planTable(PLAN.table_columns, madePlanTable.rows, numbers)]);
 }
@@ -2316,13 +2324,17 @@ function loopIn(graph) {
   }
 }
 
+// The Causal graph rules' sentence `name`, filled from `values`.
+function graphSentence(name, values = {}) {
+  return sentenceOf('graph', name, values);
+}
+
 // Why graph.py would refuse `version` as a Causal graph's version name; '' where it wouldn't.
 function versionRefusal(version) {
-  if (matchesWhole(GRAPH.version_pattern, version)) {
+  if (matchesWhole(GRAPH_RULES.version_pattern, version)) {
     return '';
   }
-  return `"${version}" isn't a Causal graph's version name. A version is named `
-    + 'causal-graph-<n>, such as causal-graph-2, and saved as causal-graph-2.json.';
+  return graphSentence('version_name', {version});
 }
 
 // Why graph.check_causal_graph would refuse `graph` saved as `version`, in its words, naming
@@ -2333,14 +2345,12 @@ function graphRefusal(graph, version) {
     return badVersion;
   }
   if (graph.nodes.length === 0) {
-    return `${version} has no Node. A Causal graph needs at least one, the last holding the `
-      + 'Target.';
+    return graphSentence('no_node', {version});
   }
   const names = nodeNamesOf(graph);
   const twice = names.find(name => names.indexOf(name) !== names.lastIndexOf(name));
   if (twice !== undefined) {
-    return `${version} draws the Node "${twice}" twice. Each Node is drawn once; rename one, `
-      + 'or join them into one Node.';
+    return graphSentence('node_twice', {version, name: twice});
   }
   const edgeRefusal = edgesRefusal(graph.edges, names, version);
   if (edgeRefusal !== '') {
@@ -2348,8 +2358,7 @@ function graphRefusal(graph, version) {
   }
   const target = graph.nodes[graph.nodes.length - 1];
   if (!target.can_be_measured) {
-    return `"${target.name}", the last Node of ${version}, holds the Target, so it must be `
-      + 'measured: attach the Clean dataset that holds the Target to it.';
+    return graphSentence('last_node_unmeasured', {version, name: target.name});
   }
   for (const node of graph.nodes) {
     const refusal = nodeRefusal(node, version);
@@ -2366,18 +2375,14 @@ function edgesRefusal(edges, names, version) {
   for (const {cause, effect} of edges) {
     const times = edges.filter(edge => edge.cause === cause && edge.effect === effect).length;
     if (times > 1) {
-      return `${version} draws the edge from "${cause}" to "${effect}" twice. Each edge is `
-        + 'drawn once: remove one.';
+      return graphSentence('edge_twice', {version, cause, effect});
     }
     const notDrawn = [cause, effect].find(end => !names.includes(end));
     if (notDrawn !== undefined) {
-      return `${version} has an edge from "${cause}" to "${effect}", but no Node named `
-        + `"${notDrawn}". Draw the Node, or remove the edge.`;
+      return graphSentence('edge_to_no_node', {version, cause, effect, end: notDrawn});
     }
     if (cause === names[names.length - 1]) {
-      return `${version} has an edge from "${cause}", its last Node, to "${effect}". The last `
-        + 'Node holds the Target, and nothing drawn comes after it: remove the edge, or move '
-        + "the Target's Node to the end.";
+      return graphSentence('edge_from_last_node', {version, cause, effect});
     }
   }
   return '';
@@ -2387,21 +2392,19 @@ function edgesRefusal(edges, names, version) {
 // one that can, or an exposure or a column recorded before them that it doesn't hold.
 function nodeRefusal(node, version) {
   if (!node.can_be_measured && node.datasets.length > 0) {
-    return `In ${version}, "${node.name}" is marked as a Node that can't be measured, but has `
-      + 'datasets attached. Remove them, or mark it as measured.';
+    return graphSentence('unmeasured_with_datasets', {version, name: node.name});
   }
   const columns = columnsOf(node);
   if (node.can_be_measured && columns.length === 0) {
-    return `In ${version}, "${node.name}" has no columns attached. Attach the columns of a `
-      + "Clean dataset that measure it, or mark it as a Node that can't be measured.";
+    return graphSentence('no_columns', {version, name: node.name});
   }
-  const listed = [[node.exposures, 'a column whose influence on the Target to estimate'],
-    [node.recorded_before_exposure, 'recorded before those columns']];
+  const listed = [[node.exposures, graphSentence('as_exposure')],
+    [node.recorded_before_exposure, graphSentence('as_recorded_before')]];
   for (const [names, asWhat] of listed) {
     const notHeld = names.find(column => !columns.includes(column));
     if (notHeld !== undefined) {
-      return `In ${version}, "${node.name}" names "${notHeld}" as ${asWhat}, but it isn't one `
-        + "of the Node's columns. Attach the dataset that holds it, or remove the name.";
+      return graphSentence('column_not_held',
+        {version, name: node.name, column: notHeld, as_what: asWhat});
     }
   }
   return '';
@@ -2414,8 +2417,7 @@ function loopRefusal(graph, version) {
   if (loop.length === 0) {
     return '';
   }
-  return `${version} has a loop: ${loop.join(' → ')}. A Causal graph's edges follow time, so `
-    + "one Node can't lead back to itself, even through others. Remove one of these edges.";
+  return graphSentence('loop', {version, loop: loop.join(' → ')});
 }
 
 // Why graph.py would refuse `graph`, saved as `version`, with an edge from `cause` to
@@ -2436,8 +2438,8 @@ function newEdgeRefusal(graph, version, cause, effect) {
 class GraphFileRefused extends Error {}
 
 function refuseFile(source, what) {
-  throw new GraphFileRefused(`${source} can't be read as a Causal graph: ${what} `
-    + GRAPH.again);
+  const again = graphSentence('again');
+  throw new GraphFileRefused(graphSentence('file_refused', {source, what, again}));
 }
 
 // `value`, refused unless it is a JSON object holding exactly `keys`.
@@ -2445,7 +2447,7 @@ function checkedObject(value, keys, what, source) {
   const holdsExactly = isObject(value) && Object.keys(value).length === keys.length
     && keys.every(key => hasKey(value, key));
   if (!holdsExactly) {
-    refuseFile(source, `${what} must be an object holding exactly ${keys.join(', ')}.`);
+    refuseFile(source, graphSentence('must_be_object', {what, keys: keys.join(', ')}));
   }
   return value;
 }
@@ -2453,7 +2455,7 @@ function checkedObject(value, keys, what, source) {
 // `value`, refused unless it is a list.
 function checkedList(value, what, source) {
   if (!Array.isArray(value)) {
-    refuseFile(source, `${what} must be a list.`);
+    refuseFile(source, graphSentence('must_be_list', {what}));
   }
   return value;
 }
@@ -2461,7 +2463,7 @@ function checkedList(value, what, source) {
 // `value`, refused unless it is text.
 function checkedText(value, what, source) {
   if (typeof value !== 'string') {
-    refuseFile(source, `${what} must be text.`);
+    refuseFile(source, graphSentence('must_be_text', {what}));
   }
   return value;
 }
@@ -2469,45 +2471,51 @@ function checkedText(value, what, source) {
 // `value`, refused unless it is a list of texts.
 function checkedTexts(value, what, source) {
   for (const each of checkedList(value, what, source)) {
-    checkedText(each, `each of ${what}`, source);
+    checkedText(each, graphSentence('each_of', {what}), source);
   }
   return value;
 }
 
 // The graph a file's JSON `values` hold, read as graph.py reads them, in the same order;
-// throws GraphFileRefused for values of the wrong shape.
+// throws GraphFileRefused for values of the wrong shape. PARTS names each part as a refusal
+// says it.
 function graphFromValues(values, source) {
-  const graphValues = checkedObject(values, GRAPH.keys.graph, 'The file', source);
-  const nodes = checkedList(graphValues.nodes, 'nodes', source).map(
+  const parts = GRAPH_RULES.parts;
+  const keys = GRAPH_RULES.keys;
+  const graphValues = checkedObject(values, keys.graph, parts.file, source);
+  const nodes = checkedList(graphValues.nodes, parts.nodes, source).map(
     each => nodeFromValues(each, source));
-  const edges = checkedList(graphValues.edges, 'edges', source).map(each => {
-    const edge = checkedObject(each, GRAPH.keys.edge, 'Each edge', source);
-    return {cause: checkedText(edge.cause, "An edge's cause", source),
-      effect: checkedText(edge.effect, "An edge's effect", source)};
+  const edges = checkedList(graphValues.edges, parts.edges, source).map(each => {
+    const edge = checkedObject(each, keys.edge, parts.edge, source);
+    return {cause: checkedText(edge.cause, parts.cause, source),
+      effect: checkedText(edge.effect, parts.effect, source)};
   });
-  return {nodes: nodes, edges: edges, notes: checkedText(graphValues.notes, 'notes', source)};
+  const notes = checkedText(graphValues.notes, parts.notes, source);
+  return {nodes: nodes, edges: edges, notes: notes};
 }
 
 function nodeFromValues(values, source) {
-  const node = checkedObject(values, GRAPH.keys.node, 'Each Node', source);
+  const parts = GRAPH_RULES.parts;
+  const keys = GRAPH_RULES.keys;
+  const node = checkedObject(values, keys.node, parts.node, source);
   if (typeof node.can_be_measured !== 'boolean') {
-    refuseFile(source, "a Node's can_be_measured must be true or false.");
+    refuseFile(source, graphSentence('must_be_true_or_false'));
   }
-  const datasets = checkedList(node.datasets, "A Node's datasets", source).map(each => {
-    const dataset = checkedObject(each, GRAPH.keys.dataset, 'Each attached dataset', source);
+  const datasets = checkedList(node.datasets, parts.datasets, source).map(each => {
+    const dataset = checkedObject(each, keys.dataset, parts.dataset, source);
     if (dataset.unit_key !== null) {
-      checkedText(dataset.unit_key, "A dataset's unit_key", source);
+      checkedText(dataset.unit_key, parts.unit_key, source);
     }
-    return {dataset: checkedText(dataset.dataset, "A dataset's name", source),
-      columns: checkedTexts(dataset.columns, "A dataset's columns", source),
+    return {dataset: checkedText(dataset.dataset, parts.dataset_name, source),
+      columns: checkedTexts(dataset.columns, parts.dataset_columns, source),
       unit_key: dataset.unit_key};
   });
-  return {name: checkedText(node.name, "A Node's name", source),
+  return {name: checkedText(node.name, parts.node_name, source),
     can_be_measured: node.can_be_measured, datasets: datasets,
-    exposures: checkedTexts(node.exposures, "A Node's exposures", source),
+    exposures: checkedTexts(node.exposures, parts.exposures, source),
     recorded_before_exposure: checkedTexts(node.recorded_before_exposure,
-      "A Node's recorded_before_exposure", source),
-    notes: checkedText(node.notes, "A Node's notes", source)};
+      parts.recorded_before_exposure, source),
+    notes: checkedText(node.notes, parts.node_notes, source)};
 }
 
 // The Causal graph `version` a file's `text` holds, read as graph.read_causal_graph reads it:
@@ -2521,8 +2529,8 @@ function graphFromFile(text, version) {
   try {
     values = JSON.parse(text);
   } catch (error) {
-    return {graph: null, refusal: `${version}.json isn't valid JSON, so it can't be read. `
-      + 'Save the graph again from the Dashboard, as the next version.'};
+    return {graph: null,
+      refusal: graphSentence('not_json', {version, again: graphSentence('again')})};
   }
   try {
     const graph = graphFromValues(values, `${version}.json`);
@@ -2539,13 +2547,14 @@ function graphFromFile(text, version) {
 // order, JSON indented by two spaces, and a newline.
 function graphText(graph) {
   const nodes = graph.nodes.map(node => {
-    const ordered = keysInOrder(node, GRAPH.keys.node);
-    ordered.datasets = node.datasets.map(dataset => keysInOrder(dataset, GRAPH.keys.dataset));
+    const ordered = keysInOrder(node, GRAPH_RULES.keys.node);
+    ordered.datasets = node.datasets.map(
+      dataset => keysInOrder(dataset, GRAPH_RULES.keys.dataset));
     return ordered;
   });
   const values = {nodes: nodes, edges: graph.edges.map(edge => keysInOrder(edge,
-    GRAPH.keys.edge)), notes: graph.notes};
-  return JSON.stringify(keysInOrder(values, GRAPH.keys.graph), null, 2) + '\n';
+    GRAPH_RULES.keys.edge)), notes: graph.notes};
+  return JSON.stringify(keysInOrder(values, GRAPH_RULES.keys.graph), null, 2) + '\n';
 }
 
 // The version name of the graph saved as number `number`, such as causal-graph-2.
@@ -2592,17 +2601,6 @@ const ARROW_LENGTH = 9;
 const LONGEST_LABEL = 22;
 // How far, in the drawing's units, the pointer moves before a press on a Node is a drag.
 const DRAG_DISTANCE = 4;
-
-// A new SVG element `tag`, in the drawing's own namespace, with `attributes` and `children`.
-function svgElement(tag, attributes, children) {
-  const namespace = document.getElementById('graph-drawing').namespaceURI;
-  const element = document.createElementNS(namespace, tag);
-  for (const [name, value] of Object.entries(attributes)) {
-    element.setAttribute(name, String(value));
-  }
-  element.append(...children);
-  return element;
-}
 
 // The left edge of the Node in place `index`, left to right.
 function nodeLeft(index) {

@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 import offline_policy
-from eda_helper import artifacts, dashboard, page, run_file, wording, workflows
+from eda_helper import artifacts, dashboard, page, rules, run_file, wording, workflows
 
 BUILT = dashboard.dashboard_page()
 DATA_SCRIPT = re.compile(r'<script type="application/json" id="dashboard-data">(.*?)</script>',
@@ -78,21 +78,32 @@ def test_the_page_says_it_needs_scripts_when_they_are_off() -> None:
 
 # --- One source for the Run file's shape ------------------------------------------------------
 
+def test_the_page_embeds_the_rule_data_python_reads() -> None:
+    """One source: the page reads rules.json whole, the same data run_file.py, graph.py and
+    run_plan.py read."""
+    assert page_data()["rules"] == rules.RULES
+
+
 def test_the_page_orders_keys_as_the_run_file_does() -> None:
-    orders = page_data()["orders"]
-    assert orders == json.loads(json.dumps({
-        "sections": run_file.SECTIONS, "section_keys": run_file.SECTION_KEYS,
-        "input": run_file.INPUT_KEYS, "target": run_file.TARGET_KEYS,
-        "optional_target": run_file.OPTIONAL_TARGET_KEYS,
-        "hypothesis": run_file.HYPOTHESIS_KEYS, "kind": run_file.KIND_KEYS,
-        "combination": run_file.COMBINATION_KEYS, "floors": run_file.FLOORS_KEYS,
-        "rebalance": run_file.REBALANCE_KEYS, "cluster_strata": run_file.CLUSTER_STRATA_KEYS,
-        "parts": run_file.PARTS, "proposal": run_file.PROPOSAL_KEYS,
-        "decision": run_file.DECISION_KEYS}))
+    data = page_data()
+    held = data["rules"]["run_file"]
+    assert held["sections"] == list(run_file.SECTIONS)
+    assert held["section_keys"] == json.loads(json.dumps(run_file.SECTION_KEYS))
+    for name, keys in [("input", run_file.INPUT_KEYS), ("target", run_file.TARGET_KEYS),
+                       ("optional_target", run_file.OPTIONAL_TARGET_KEYS),
+                       ("hypothesis", run_file.HYPOTHESIS_KEYS), ("kind", run_file.KIND_KEYS),
+                       ("combination", run_file.COMBINATION_KEYS),
+                       ("floors", run_file.FLOORS_KEYS), ("rebalance", run_file.REBALANCE_KEYS),
+                       ("cluster_strata", run_file.CLUSTER_STRATA_KEYS),
+                       ("parts", run_file.PARTS)]:
+        assert held["keys"][name] == list(keys), name
+    # A Proposal's and a Decision's keys come from their records' fields.
+    assert data["record_keys"] == {"proposal": list(run_file.PROPOSAL_KEYS),
+                                   "decision": list(run_file.DECISION_KEYS)}
 
 
 def test_the_page_offers_the_values_the_check_allows() -> None:
-    assert page_data()["allowed_values"] == json.loads(json.dumps({
+    assert page_data()["rules"]["run_file"]["allowed_values"] == json.loads(json.dumps({
         "workflows": run_file.WORKFLOWS, "split_methods": run_file.SPLIT_METHODS,
         "time_split_methods": run_file.TIME_SPLIT_METHODS, "cycles": run_file.CYCLES,
         "blocks": run_file.BLOCKS, "kinds": run_file.KINDS, "operations": run_file.OPERATIONS,
@@ -101,14 +112,34 @@ def test_the_page_offers_the_values_the_check_allows() -> None:
 
 
 def test_the_page_checks_with_the_run_file_s_own_rules() -> None:
-    rules = page_data()["rules"]
-    assert rules["largest_whole_number"] == run_file.LARGEST_WHOLE_NUMBER
-    assert rules["shares_tolerance"] == run_file.SHARES_TOLERANCE
-    assert rules["version_names"] == {
+    data = page_data()
+    held = data["rules"]["run_file"]
+    assert held["largest_whole_number"] == run_file.LARGEST_WHOLE_NUMBER
+    assert held["shares_tolerance"] == run_file.SHARES_TOLERANCE
+    assert held["version_names"] == {
         key: [pattern.pattern, example]
         for key, (pattern, example) in run_file.VERSION_NAMES.items()}
-    assert rules["cleaning_script_name"] == run_file.CLEANING_SCRIPT_NAME.pattern
-    assert rules["artifact_id"] == artifacts.ARTIFACT_ID.pattern.replace("(?P<", "(?<")
+    assert held["cleaning_script_name"] == run_file.CLEANING_SCRIPT_NAME.pattern
+    assert data["patterns"]["artifact_id"] == artifacts.ARTIFACT_ID.pattern.replace("(?P<",
+                                                                                    "(?<")
+
+
+def test_the_script_writes_no_sentence_of_the_rule_data() -> None:
+    """The check's, the graph rules' and the Run plan's sentences are read from rules.json:
+    no long piece of one is written again in the script."""
+    script = page_script()
+    for section in rules.RULES.values():
+        for name, sentence in section["sentences"].items():
+            for piece in re.split(r"\{\{|\}\}|\{\w+\}", sentence):
+                if len(piece) >= 30:
+                    assert piece not in script, f"{name}: {piece}"
+
+
+def test_the_script_makes_elements_only_with_the_page_module_s_builder() -> None:
+    script = page_script()
+    assert script.count("createElement(") == page.ELEMENT_SCRIPT.count("createElement(")
+    assert script.count("function make(") == 1
+    assert script.count("function svgElement(") == 1
 
 
 def test_the_script_draws_every_kind_of_field_the_panels_name() -> None:
@@ -133,7 +164,8 @@ def test_every_one_of_field_names_a_list_of_allowed_values() -> None:
             one_of_fields.append(field)
     assert {field["key"] for field in one_of_fields} == {"method", "cycle", "block", "kind",
                                                          "operation", "grain"}
-    assert all(field["allowed"] in data["allowed_values"] for field in one_of_fields)
+    allowed_values = data["rules"]["run_file"]["allowed_values"]
+    assert all(field["allowed"] in allowed_values for field in one_of_fields)
 
 
 # --- Everything in a Run file but code --------------------------------------------------------
