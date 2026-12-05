@@ -12,6 +12,18 @@ EDA Helper v1 is charted through the wayfinder map at `.scratch/eda-helper-v1/ma
 its Notes before working any of its tickets. The rules here are ported from the sibling repo
 SQL-Composer (`../SQL-Composer`), adapted to this one.
 
+## You maintain it
+
+You are the sole maintainer of this codebase; the user is its reviewer. Code to
+`docs/agents/standards.md` and keep the codebase tight: one way to do each thing, deep modules
+at clean seams, nothing dead or duplicated. When you spot a refactor (a repeated shape, a
+shallow module, a seam in the wrong place, a name that no longer says what it holds), make it
+as its own commit without asking, and say what changed and why in the commit message and your
+report. Inside a build map, a refactor of a file another open ticket owns goes in that
+ticket's Comments, for its builder. Bring the user what is theirs to decide: what the Toolbox
+does for the person using it (a ticket's decision), the version, a new offline `ALLOWED` site,
+and the export to `main`.
+
 ## Checks
 
 `pytest` holds every principle a test can hold, so run `.venv/Scripts/python -m pytest`, which
