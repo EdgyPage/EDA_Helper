@@ -60,7 +60,6 @@ SERIES_LOOP = "a loop over a Series or a column"
 # list only shrinks.
 LEFT_FOR_THEIR_TICKETS = Counter({
     ("suite_tests.py", "itertuples"): 1,
-    ("example.py", SERIES_LOOP): 3,
 })
 
 

@@ -271,10 +271,10 @@ def _raw_orders(orders: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
         "priority": orders["priority"],
         "supplier": orders["supplier"],
         "items": orders["items"].astype(str),
-        "distance_km": [f"{value:.1f}" for value in orders["distance_km"]],
+        "distance_km": np.char.mod("%.1f", orders["distance_km"].to_numpy()),
         "travel_minutes": orders["travel_minutes"].astype(int).astype(str),
-        "fuel_cost": [f"{value:.2f}" for value in orders["fuel_cost"]],
-        "order_value": [f"${value:,.2f}" for value in orders["order_value"]],
+        "fuel_cost": np.char.mod("%.2f", orders["fuel_cost"].to_numpy()),
+        "order_value": _money_text(orders["order_value"].to_numpy()),
         "late": np.where(orders["late"], "yes", "no"),
         "currency": "USD",
     }, dtype=object)
@@ -285,6 +285,21 @@ def _raw_orders(orders: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
         for marker, share in shares.items():
             raw.loc[rng.random(len(raw)) < share, column] = marker
     return raw
+
+def _money_text(values: np.ndarray) -> np.ndarray:
+    """Each of `values` written as dollars with a comma between thousands and two decimals
+    ("$1,234.50"), as `f"${value:,.2f}"` writes one, for the whole column at once."""
+    whole, _, cents = np.char.partition(np.char.mod("%.2f", values), ".").T
+    number = whole.astype(np.int64)
+    text = np.where(number >= 1000, np.char.mod("%03d", number % 1000), whole)
+    rest = number // 1000
+    # One pass per group of three digits: a count, not the rows.
+    while (rest > 0).any():
+        group = np.where(rest >= 1000, np.char.mod("%03d", rest % 1000),
+                         np.char.mod("%d", rest % 1000))
+        text = np.where(rest > 0, np.char.add(np.char.add(group, ","), text), text)
+        rest //= 1000
+    return np.char.add(np.char.add(np.char.add("$", text), "."), cents)
 
 
 def _raw_staffing(orders: pd.DataFrame, site_days: pd.DataFrame,

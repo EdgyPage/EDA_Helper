@@ -53,7 +53,6 @@ ROW_HOMES = {"a path": "paths.py", "an HTML table": "page.py",
 # and how): the test allows each at this count only, and fails once the count changes, so the
 # list only shrinks.
 LEFT_FOR_THEIR_TICKETS = Counter({
-    ("report.py", "an HTML table"): 1,
     ("run.py", "an HTML table"): 1,
     ("suite_tests.py", "an Artifact id"): 1,
 })
