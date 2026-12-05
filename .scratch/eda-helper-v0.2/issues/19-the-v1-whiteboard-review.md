@@ -64,6 +64,6 @@ stratum and buffer; lines for "cluster" in its statistical sense and "subgroup" 
 charts; `raw/` in the Study; the Checkpoint reworded; a Unit's example widened; the Segment's
 wording.
 
-**For 0.2:** one estimate per level for a category
-exposure (Q13); `Claim` gains the test that ran and its p-value (Q29), each in the map's Not
-yet specified. Per-Period Segments in explore (Q5) are out of scope: Periods are optional.
+**For 0.2:** per-Period Segments in explore (Q5, kept by the user); one estimate per level for a category
+exposure (Q13); `Claim` gains the test that ran and its p-value (Q29). Each is in the map's
+Not yet specified.
