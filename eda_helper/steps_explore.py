@@ -69,8 +69,8 @@ only a hypothesis the Objective declared before the run can be primary.
 
 from __future__ import annotations
 
-import dataclasses
 import math
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -130,6 +130,7 @@ from .suite_models import (
     validation_scores_of,
 )
 from .suite_tests import STANDARD_TESTS, TESTS, Outcome, grid_of, two_way_anova
+from .text import number_text
 from .wording import count_of, joined_as_list, sample_size_text
 
 # The seed of every sample, bootstrap and model fit explore makes, stated with each.
@@ -189,6 +190,32 @@ OPENINGS_SENTENCE = ("The Confirmation part is meant to be opened once, after ev
                      "Report says how many there were.")
 # The Statistics guide entries of a Confirmation score's claim.
 CONFIRMATION_ENTRIES = ["skill-against-baseline", "unit-resampled-interval"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ScoreDetailIds:
+    """How the ids of what the scores' table can't show in one number begin, on one part,
+    each followed by the Target (and a confusion matrix's model): each model's confusion
+    matrix, its errors' percentiles and its histogram's bins, and the histogram explore's
+    Report draws from those bins."""
+
+    confusion: str
+    error_percentiles: str
+    error_bins: str
+    error_histogram: str
+
+
+# Each part the models are scored on, as `ModelScores.part` names it, and its score details'
+# ids.
+SCORE_DETAIL_IDS = {
+    "validation": ScoreDetailIds(
+        confusion="table:confusion", error_percentiles="table:error-percentiles",
+        error_bins="table:error-bins", error_histogram="graph:error-bins"),
+    "confirmation": ScoreDetailIds(
+        confusion="table:confirmation-confusion",
+        error_percentiles="table:confirmation-error-percentiles",
+        error_bins="table:confirmation-error-bins",
+        error_histogram="graph:confirmation-error-bins")}
 # The Statistics guide entry of the two-way ANOVA, a named test no tests table has a row for.
 TWO_WAY_ANOVA_ENTRY = "two-way-anova"
 # The Leads table's columns.
@@ -225,7 +252,7 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
                      "history the later steps read."),
             n=profile["rows"], data=profile))
         result.artifacts.append(_target_by_part_artifact(inputs.study_folder, profile))
-        result.lineage_entries += _top_levels_entries(profile)
+        result.lineage_entries.extend(_top_levels_entries(profile))
     return result
 
 
@@ -275,7 +302,7 @@ def collinearity_and_pruning(inputs: StepInputs) -> StepResult:
             continue
         columns = _analysis_columns(inputs.study_folder, profile, predictors)
         vif_id = artifact_id_of("table:collinearity", target)
-        result.artifacts += [
+        result.artifacts.extend([
             ArtifactData(id=vif_id, kind="table",
                          title=f"How much {target}'s Predictors overlap",
                          caption=VIF_CAPTION, n=len(columns[predictors[0]]),
@@ -283,9 +310,9 @@ def collinearity_and_pruning(inputs: StepInputs) -> StepResult:
             ArtifactData(id=artifact_id_of("table:condition-indices", target), kind="table",
                          title=f"{target}'s Predictors: combinations that nearly cancel out",
                          caption=CONDITION_CAPTION, n=len(columns[predictors[0]]),
-                         data=condition_indices(columns, predictors))]
+                         data=condition_indices(columns, predictors))])
         for proposal in pruning_proposals(columns, predictors, [], vif_id):
-            result.proposals.append(dataclasses.replace(
+            result.proposals.append(replace(
                 proposal, id=_pruning_id(target, proposal.id)))
     return result
 
@@ -692,8 +719,8 @@ def _distributions_of(inputs: StepInputs, target: str) -> StepResult:
         fits = fits_of(_numbers_of(columns[name]), profile["types"][name], SEED)
         result.artifacts.append(_fits_artifact(target, name, fits))
         result.samples.append(fits.sample)
-    result.artifacts += _box_artifacts(profile, columns)
-    result.artifacts += _chart_artifacts(inputs.run_file["suite"]["add"], profile, columns)
+    result.artifacts.extend(_box_artifacts(profile, columns))
+    result.artifacts.extend(_chart_artifacts(inputs.run_file["suite"]["add"], profile, columns))
     return result
 
 
@@ -745,7 +772,7 @@ def _fits_artifact(target: str, name: str, fits: DistributionFits) -> ArtifactDa
     rows = []
     for fit in fits.fits:
         rows.append({"distribution": fit.distribution,
-                     "parameters": "; ".join(f"{key} {value:.4g}"
+                     "parameters": "; ".join(f"{key} {number_text(value)}"
                                              for key, value in fit.parameters.items()),
                      "n": fit.n, "aic": fit.aic, "aic_rank": fits.aic_ranks[fit.distribution],
                      "aic_difference": fits.aic_differences[fit.distribution],
@@ -758,9 +785,9 @@ def _fits_artifact(target: str, name: str, fits: DistributionFits) -> ArtifactDa
         id=artifact_id_of("table:fits", target, name), kind="table",
         title=f"Distributions fitted to {name}",
         caption=(f"Each distribution fitted to {name} by maximum likelihood, on "
-                 f"{sample_size_text(fits.sample)}; its skew is {fits.skew:.3g}. The lower a "
-                 "fit's AIC, the better it fits among fits of its kind; a column and its "
-                 "transform are fitted on the same rows."),
+                 f"{sample_size_text(fits.sample)}; its skew is {number_text(fits.skew)}. "
+                 "The lower a fit's AIC, the better it fits among fits of its kind; a column "
+                 "and its transform are fitted on the same rows."),
         n=fits.sample.size, data=pd.DataFrame(rows))
 
 
@@ -891,35 +918,40 @@ def _as_declared(tested: StepResult, objective: dict[str, object], target: str) 
     its ranking table's p-values adjusted by Holm across them, its ledger entries "declared",
     and its claims primary, each saying the hypothesis it answers."""
     ranked_id = artifact_id_of("table:tests-ranked", target)
+    artifacts = []
     holm = {}
     for artifact in tested.artifacts:
         if artifact.id == ranked_id:
-            artifact.id = f"{ranked_id}-declared"
-            artifact.caption = (f"Each Predictor a declared hypothesis on {target} names, "
-                                "ranked by the size of its effect, with Holm's adjusted "
-                                "p-value across the declared hypotheses' tests.")
-            holm = _holm_column(artifact.data)
-    for entry in tested.ledger_entries:
-        entry.family = "declared"
-        if entry.adjusted_p_value is not None:
-            entry.adjusted_p_value = holm[entry.columns[0]]
+            ranking = _with_holm(artifact.data)
+            holm = {str(predictor): json_number_of(adjusted) for predictor, adjusted in zip(
+                ranking["predictor"], ranking["adjusted p-value"], strict=True)}
+            artifact = replace(
+                artifact, id=artifact_id_of(ranked_id, "declared"), data=ranking,
+                caption=(f"Each Predictor a declared hypothesis on {target} names, ranked by "
+                         "the size of its effect, with Holm's adjusted p-value across the "
+                         "declared hypotheses' tests."))
+        artifacts.append(artifact)
+    entries = [replace(entry, family="declared") if entry.adjusted_p_value is None
+               else replace(entry, family="declared", adjusted_p_value=holm[entry.columns[0]])
+               for entry in tested.ledger_entries]
+    claims = []
     declared = _declared_predictors(objective, target)
     for claim, predictor in zip(tested.claims, declared, strict=True):
-        claim.primary = True
+        text = claim.text
         for hypothesis in objective["hypotheses"]:
             if hypothesis["target"] == target and predictor in hypothesis["predictors"]:
-                claim.text += f" Declared before the run as: \"{hypothesis['claim']}\""
-    return tested
+                text += f" Declared before the run as: \"{hypothesis['claim']}\""
+        claims.append(replace(claim, primary=True, text=text))
+    return replace(tested, artifacts=artifacts, ledger_entries=entries, claims=claims)
 
 
-def _holm_column(ranking: pd.DataFrame) -> dict[str, float | None]:
-    """Set the ranking's adjusted p-values to Holm's across its tested Predictors, and give
-    each Predictor's."""
+def _with_holm(ranking: pd.DataFrame) -> pd.DataFrame:
+    """A copy of the ranking, its adjusted p-values Holm's across its tested Predictors."""
+    ranking = ranking.copy()
     tested = ranking["p-value"].notna()
     ranking.loc[tested, "adjusted p-value"] = intervals.holm_adjusted(
         ranking.loc[tested, "p-value"].to_list())
-    return {str(predictor): json_number_of(adjusted) for predictor, adjusted in zip(
-        ranking["predictor"], ranking["adjusted p-value"], strict=True)}
+    return ranking
 
 
 def _associations_artifact(columns: dict[str, pd.Series], target: str,
@@ -983,10 +1015,10 @@ def _named_test_result(outcome: Outcome, read: list[str]) -> StepResult:
     note = "Named in the Run file's suite.add; not adjusted with the grid's tests."
     between = "no interval is made for it"
     if interval is not None:
-        between = f"95% interval {interval[0]:.3g} to {interval[1]:.3g}"
+        between = f"95% interval {number_text(interval[0])} to {number_text(interval[1])}"
     text = (f"{outcome.test} of {outcome.target} against {outcome.predictor}: "
-            f"{effect.measure} {effect.estimate:.3g} ({between}), p-value "
-            f"{outcome.p_value:.3g}, over {count_of(outcome.n, 'row')}. {note}")
+            f"{effect.measure} {number_text(effect.estimate)} ({between}), p-value "
+            f"{number_text(outcome.p_value)}, over {count_of(outcome.n, 'row')}. {note}")
     return StepResult(
         artifacts=[ArtifactData(id=artifact_id, kind="test result",
                                 title=f"{outcome.test}: {outcome.target}, {outcome.predictor}",
@@ -1038,27 +1070,28 @@ def _models_of(inputs: StepInputs, target: str) -> StepResult:
         title=f"Each model of {target}, scored on the Validation part",
         caption=" ".join(sentence for sentence in [
             f"Each model scored on the Validation part's complete rows, with 95% intervals "
-            f"resampling whole Units ({intervals.RESAMPLES:,} resamples, seed {SEED}).",
+            f"resampling whole Units ({number_text(intervals.RESAMPLES)} resamples, seed "
+            f"{SEED}).",
             complete_rows_sentence(rows), "Rows the Split left out are left out.",
             _weights_sentence_of(rows), _pruned_sentence_of(sets)] if sentence),
         n=len(scores.positions), data=scores.table))
-    result.artifacts += _score_details_of(rows, scores, "")
+    result.artifacts.extend(_score_details_of(rows, scores))
     add_result(result, _model_details_of(inputs.run_file, rows, fits, scores))
     return result
 
 
-def _score_details_of(rows: ModelRows, scores: ModelScores, prefix: str) -> list[ArtifactData]:
+def _score_details_of(rows: ModelRows, scores: ModelScores) -> list[ArtifactData]:
     """What the scores' table can't show in one number, on the part `scores` were scored on:
     each model's confusion matrix for a Target of classes, and for a number Target each
-    model's error distribution, its percentiles and its histogram's bins. `prefix` starts
-    each id's kind: "" for the Validation part's, "confirmation-" for the Confirmation
-    part's."""
+    model's error distribution, its percentiles and its histogram's bins, each named as
+    `SCORE_DETAIL_IDS` names that part's."""
     target = rows.target
     part = scores.part.capitalize()
+    ids = SCORE_DETAIL_IDS[scores.part]
     artifacts = []
     for model, matrix in scores.confusion.items():
         artifacts.append(ArtifactData(
-            id=artifact_id_of(f"table:{prefix}confusion", target, model), kind="table",
+            id=artifact_id_of(ids.confusion, target, model), kind="table",
             title=f"{model}'s confusion matrix for {target}, on the {part} part",
             caption=_confusion_caption_of(rows, model, part), n=int(matrix["rows"].sum()),
             data=matrix))
@@ -1070,14 +1103,14 @@ def _score_details_of(rows: ModelRows, scores: ModelScores, prefix: str) -> list
     errors = (f"each error {target}'s actual value less its predicted value, above 0 where the "
               f"model predicts too low")
     artifacts.append(ArtifactData(
-        id=artifact_id_of(f"table:{prefix}error-percentiles", target), kind="table",
+        id=artifact_id_of(ids.error_percentiles, target), kind="table",
         title=f"The distribution of each model's errors for {target}, on the {part} part",
         caption=(f"Each model's errors on the {part} part's complete rows, {errors}: their "
                  "5th, 25th, 50th, 75th and 95th percentiles, which show the spread and skew "
                  f"a single number hides.{weighted}"),
         n=len(scores.positions), data=scores.error_percentiles))
     artifacts.append(ArtifactData(
-        id=artifact_id_of(f"table:{prefix}error-bins", target), kind="table",
+        id=artifact_id_of(ids.error_bins, target), kind="table",
         title=f"The bins of each model's histogram of errors for {target}, on the {part} part",
         caption=(f"Each model's errors on the {part} part's complete rows, {errors}, in the "
                  "bins of its histogram, as wide as the Freedman–Diaconis rule says (at most "
@@ -1255,7 +1288,7 @@ def _model_details_of(run_file: dict[str, object], rows: ModelRows, fits: ModelF
                 pooled_id, f"Levels pooled for {target}'s models",
                 rows.pooled, "Rare levels read as one for the models "
                 "alone; the Clean dataset keeps every level."))
-        result.lineage_entries += pooling_lineage_of(rows, pooled_id)
+        result.lineage_entries.extend(pooling_lineage_of(rows, pooled_id))
     checks_id = artifact_id_of("table:model-checks", target)
     result.artifacts.append(_table_artifact(
             checks_id,
@@ -1264,7 +1297,7 @@ def _model_details_of(run_file: dict[str, object], rows: ModelRows, fits: ModelF
                                  run_file["suite"]["add"]),
             "Each proposed model's check, its measure and why it was "
             "or wasn't proposed."))
-    result.proposals += model_proposals_of(result.artifacts[-1].data, checks_id)
+    result.proposals.extend(model_proposals_of(result.artifacts[-1].data, checks_id))
     if fits.warnings:
         result.artifacts.append(_table_artifact(
                 artifact_id_of("table:model-warnings", target),
@@ -1272,8 +1305,8 @@ def _model_details_of(run_file: dict[str, object], rows: ModelRows, fits: ModelF
                 pd.DataFrame({"warning": fits.warnings}),
                 "Each fit refused or warned about, with what to do "
                 "instead."))
-    result.artifacts += _fit_tables_of(rows, fits)
-    result.artifacts += _combination_artifacts(run_file, target, fits)
+    result.artifacts.extend(_fit_tables_of(rows, fits))
+    result.artifacts.extend(_combination_artifacts(run_file, target, fits))
     for name, curve in scores.calibration.items():
         result.artifacts.append(_table_artifact(
                 artifact_id_of("table:calibration", target, name),
@@ -1367,7 +1400,7 @@ def _combination_artifacts(run_file: dict[str, object], target: str,
 # --- Step 7: Segments and Leads ---------------------------------------------------------------
 
 
-@dataclasses.dataclass
+@dataclass(frozen=True, kw_only=True)
 class _View:
     """What one best model is chosen for: the whole Target, or one class against the rest.
     `label` is the class, or "" for the whole Target; `actual` each row's Target (0 or 1 for
@@ -1380,7 +1413,7 @@ class _View:
     yes_no: bool
 
 
-@dataclasses.dataclass
+@dataclass(frozen=True, kw_only=True)
 class _PartRows:
     """One part's complete rows, as the Segments read them: `table` holds the Predictors, the
     Grouping columns and the date; `positions` are the rows' positions in the Clean dataset,
@@ -1417,7 +1450,7 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
         tables = {name: segment_table_of(found, view.actual, predicted, validation.units,
                                          validation.periods, yes_no=view.yes_no, seed=SEED)
                   for name, predicted in view.predicted.items()}
-        result.artifacts += _segment_artifacts(target, view, tables)
+        result.artifacts.extend(_segment_artifacts(target, view, tables))
         if profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE:
             leads = leads_of(found, tables, validation.table, view.actual,
                              view.predicted[best], validation.units, profile["predictors"],
@@ -1586,9 +1619,7 @@ def _in_units(value: float, target: str, units: str, yes_no: bool) -> str:
     """A miss written in the Target's `units`, as the Run file names them, such as "41.2
     dollars"; where it names none, by the Target's name, "41.2 in order_value's units"; for a
     yes/no Target, as a chance."""
-    number = f"{value:.3g}"
-    if abs(value) >= 1000:
-        number = f"{value:,.0f}"
+    number = number_text(value)
     if yes_no:
         return f"{number} in chance of a yes"
     if units != "":
@@ -1660,7 +1691,7 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
     result = StepResult(artifacts=[_table_artifact(
             scores_id, f"{target}'s chosen models on the "
             "Confirmation part", scores.table, caption)])
-    result.artifacts += _score_details_of(rows, scores, "confirmation-")
+    result.artifacts.extend(_score_details_of(rows, scores))
     for name, curve in scores.calibration.items():
         result.artifacts.append(_table_artifact(
                 artifact_id_of("table:confirmation-calibration", target, name),
@@ -1683,11 +1714,11 @@ def _confirmation_claim(target: str, row: dict[str, object], scores_id: str) -> 
         measure = "auc"
     whose = _whose_of(target, row["class"])
     text = (f"On the Confirmation part, {row['model']} predicts {whose} with "
-            f"{measure.replace('_', ' ')} {row[measure]:.3g} (95% interval "
-            f"{row[f'{measure}_low']:.3g} to {row[f'{measure}_high']:.3g}) over "
-            f"{count_of(int(row['rows']), 'row')}, and skill against the baseline model "
-            f"{row['skill_against_baseline']:.3g} (0 is no better than the baseline, 1 is no "
-            "miss at all).")
+            f"{measure.replace('_', ' ')} {number_text(row[measure])} (95% interval "
+            f"{number_text(row[f'{measure}_low'])} to {number_text(row[f'{measure}_high'])}) "
+            f"over {count_of(int(row['rows']), 'row')}, and skill against the baseline model "
+            f"{number_text(row['skill_against_baseline'])} (0 is no better than the baseline, "
+            "1 is no miss at all).")
     return Claim(text=text, n=int(row["rows"]), primary=False, checked_on_confirmation=True,
                  citations=[scores_id],
                  target=target, estimate=json_number_of(row[measure]),
@@ -1790,5 +1821,5 @@ def _reformed_segments_of(found: list[Segment], names: set[str],
         elif segment.kind in ("tree", "scan"):
             rows = rows_meeting(later.table, segment.conditions)
             if len(rows) > 0:
-                reformed.append(dataclasses.replace(segment, rows=rows))
+                reformed.append(replace(segment, rows=rows))
     return reformed

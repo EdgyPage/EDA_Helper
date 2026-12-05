@@ -42,7 +42,7 @@ from eda_helper.checkpoints import saved_result
 from eda_helper.effects_models import EVERY_UNIT
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.report import ReportPage
-from eda_helper.records import Proposal, StepInputs, StepResult
+from eda_helper.records import ArtifactData, Proposal, StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import step_fingerprints_of
 
@@ -832,3 +832,28 @@ def test_a_graph_s_dataset_the_run_file_does_not_name_is_refused(finished: Finis
 
     with pytest.raises(Refused, match="clean-staffing-1"):
         steps_effects.graphs_and_units(first_piece_of(finished, leave_out_staffing))
+
+
+# --- One way per recurring choice -------------------------------------------------------------
+
+
+def test_the_confirmation_step_reads_each_earlier_estimate_as_a_record_the_last_one_kept(
+        ) -> None:
+    table = pd.DataFrame({"graph": ["causal-graph-1"] * 3, "node": ["staffing"] * 3,
+                          "exposure": ["staff"] * 3, "target": ["late"] * 3,
+                          "segment": [EVERY_UNIT, "site = north", EVERY_UNIT],
+                          "estimate": [0.1, 0.2, 0.3], "note": ["", "", ""]})
+    node_effects = StepResult(artifacts=[ArtifactData(
+        id=steps_effects._node_effects_id_of("late"), kind="table", title="", caption="",
+        n=3, data=table)])
+    earlier = steps_effects._earlier_estimates_of({"node_effects": node_effects}, ["late"])
+    assert list(earlier) == [("causal-graph-1", "staffing", "staff", "late")]
+    (row,) = earlier.values()
+    assert row["estimate"] == 0.3
+    assert isinstance(row, dict)
+
+
+def test_a_graph_s_check_is_named_for_its_version() -> None:
+    assert steps_effects._graph_check_id_of("causal-graph-12") == "check:causal-graph-12"
+    assert steps_effects._node_effects_id_of("order value (£)") == (
+        "table:node-effects-order-value")

@@ -285,7 +285,7 @@ def test_each_drawn_edge_the_data_do_not_support_is_said(finished: Finished) -> 
 def test_the_units_section_gives_the_drop_out_share_and_edges_against_time(
         finished: Finished) -> None:
     section = shown_text(section_of(finished.text, report_effects.UNITS[0]))
-    assert re.search(r"\d\.\d% of the 6,000 Units hadn't reached deliveries", section)
+    assert re.search(r"\d\.\d+% of the 6,000 Units hadn't reached deliveries", section)
     assert "No Unit's times run against an edge beyond the leeway" in section
     assert "table:units-edge-order" in section
 

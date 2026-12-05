@@ -12,7 +12,6 @@ Split with no date.
 from __future__ import annotations
 
 import contextlib
-import copy
 import dataclasses
 import functools
 import html
@@ -29,6 +28,7 @@ import eda_helper as eh
 import report_checks
 from eda_helper import lineage, report, report_prepare, run_file, workflows
 from eda_helper.records import StepInputs
+from eda_helper.text import number_text
 from eda_helper.run import Run
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
@@ -284,10 +284,10 @@ def test_one_card_per_column_those_needing_a_decision_first(example: Written) ->
 
 
 def test_a_column_with_an_open_proposal_comes_first_and_is_flagged(example: Written) -> None:
-    inputs = copy.copy(example.inputs)
-    decisions = dict(inputs.run_file["decisions"])
+    run_file = example.inputs.run_file
+    decisions = dict(run_file["decisions"])
     del decisions["type:site"]
-    inputs.run_file = {**inputs.run_file, "decisions": decisions}
+    inputs = dataclasses.replace(example.inputs, run_file={**run_file, "decisions": decisions})
     text = report_prepare.prepare_report(inputs).text
     first, second = cards_of(text)[:2]
     assert '<code>site</code>' in first
@@ -298,10 +298,10 @@ def test_a_column_with_an_open_proposal_comes_first_and_is_flagged(example: Writ
 
 
 def test_a_column_whose_decision_went_stale_waits_again(example: Written) -> None:
-    inputs = copy.copy(example.inputs)
-    decisions = dict(inputs.run_file["decisions"])
+    run_file = example.inputs.run_file
+    decisions = dict(run_file["decisions"])
     decisions["type:priority"] = {**decisions["type:priority"], "stale": True}
-    inputs.run_file = {**inputs.run_file, "decisions": decisions}
+    inputs = dataclasses.replace(example.inputs, run_file={**run_file, "decisions": decisions})
     first = cards_of(report_prepare.prepare_report(inputs).text)[0]
     assert '<code>priority</code>' in first
     assert "waits for your Decision" in first
@@ -439,7 +439,7 @@ def test_the_split_says_what_its_confirmation_score_means(example: Written) -> N
     assert sentence.count(". ") == 0
     assert sentence.endswith(".")
     assert "8,456 rows keep their part but are left out" in section
-    assert "29% of the Training part&#x27;s rows" in section
+    assert "29.24% of the Training part&#x27;s rows" in section
     for artifact_id in ("table:split-coverage", "table:split-checks"):
         assert f"<b>{artifact_id}</b>" in section
     # 150 strata in 3 parts: the coverage's 450 rows are collapsed, not cut.
@@ -498,3 +498,18 @@ def test_the_report_s_lineage_is_the_one_the_clean_dataset_holds(example: Writte
     clean_folder = example.inputs.study_folder / "clean-orders-1"
     entries, _ = lineage.read_lineage(clean_folder)
     assert report_prepare._run_lineage_of(example.inputs) == entries
+
+
+# --- One way per recurring choice -------------------------------------------------------------
+
+
+def test_a_number_s_card_writes_its_skew_as_every_number_a_person_reads(
+        example: Written) -> None:
+    (transforms,) = [artifact for artifact
+                     in example.inputs.earlier["transform_proposals"].artifacts
+                     if artifact.id == "table:power-transforms"]
+    data = transforms.data
+    measured = data[data["predictor"] == "distance_km"].iloc[0]
+    card = html.unescape(card_of(example.text, "distance_km"))
+    assert f"Its skew is {number_text(measured['skew'])}, and the" in card
+    assert f"Q–Q plot is {number_text(measured['qq_correlation'])}, where" in card

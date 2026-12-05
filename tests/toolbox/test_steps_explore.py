@@ -30,7 +30,7 @@ from eda_helper import associations, intervals, leads, report, run_file, segment
 from eda_helper import steps_explore, suite_models
 from eda_helper import wording, workflows
 from eda_helper.artifacts import artifact_id_of
-from eda_helper.records import StepInputs, StepResult
+from eda_helper.records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
 
@@ -696,3 +696,48 @@ def artifact(explored: Explored, artifact_id: str) -> object:
              if item.id == artifact_id]
     assert len(found) == 1, (artifact_id, len(found))
     return found[0]
+
+
+# --- One way per recurring choice -------------------------------------------------------------
+
+
+def test_the_declared_family_is_made_from_the_grid_s_result_which_is_left_as_it_was() -> None:
+    ranked_id = artifact_id_of("table:tests-ranked", "late")
+    ranking = pd.DataFrame({"predictor": ["distance", "site"], "p-value": [0.01, 0.04],
+                            "adjusted p-value": [0.02, 0.04]})
+    tested = StepResult(
+        artifacts=[ArtifactData(id=ranked_id, kind="table", title="", caption="the grid's",
+                                n=10, data=ranking)],
+        ledger_entries=[LedgerEntry(method="t-test", family="exploratory", shown=True,
+                                    columns=["distance"], p_value=0.01, adjusted_p_value=0.02)],
+        claims=[Claim(text="Distance goes with late.", n=10, primary=False, citations=[])])
+    objective = {"hypotheses": [{"target": "late", "predictors": ["distance"],
+                                 "claim": "Longer trips are later."}]}
+    declared = steps_explore._as_declared(tested, objective, "late")
+    assert [item.id for item in declared.artifacts] == [f"{ranked_id}-declared"]
+    assert declared.artifacts[0].data["adjusted p-value"].to_list() == [0.02, 0.04]
+    assert [(entry.family, entry.adjusted_p_value) for entry in declared.ledger_entries] == [
+        ("declared", 0.02)]
+    assert declared.claims[0].primary
+    assert declared.claims[0].text.endswith('Declared before the run as: "Longer trips are '
+                                            'later."')
+    assert tested.artifacts[0].id == ranked_id
+    assert tested.artifacts[0].caption == "the grid's"
+    assert ranking["adjusted p-value"].to_list() == [0.02, 0.04]
+    assert tested.ledger_entries[0].family == "exploratory"
+    assert tested.claims[0].text == "Distance goes with late."
+    assert not tested.claims[0].primary
+
+
+def test_a_miss_is_written_in_the_target_s_units_as_every_number_a_person_reads() -> None:
+    assert steps_explore._in_units(1234.6, "order_value", "dollars", False) == "1,235 dollars"
+    assert steps_explore._in_units(-0.123456, "late", "", True) == (
+        "\N{MINUS SIGN}0.1235 in chance of a yes")
+    assert steps_explore._in_units(41.25, "order_value", "", False) == (
+        "41.25 in order_value's units")
+
+
+def test_each_part_s_score_details_are_named_from_one_table() -> None:
+    assert steps_explore.SCORE_DETAIL_IDS["validation"].error_bins == "table:error-bins"
+    assert steps_explore.SCORE_DETAIL_IDS["confirmation"].confusion == (
+        "table:confirmation-confusion")

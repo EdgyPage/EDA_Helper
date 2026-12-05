@@ -27,8 +27,10 @@ from scipy import stats
 
 import eda_helper as eh
 from eda_helper import read, run_file, run_plan, steps_prepare, workflows, wording
+from eda_helper.artifacts import artifact_id_of
 from eda_helper.cache import read_cache_statistics
 from eda_helper.clean_dataset import open_clean_dataset
+from eda_helper.column_types import column_profiles
 from eda_helper.lineage import lineage_of, raw_columns_of, read_lineage
 from eda_helper.report import ReportPage
 from eda_helper.records import (
@@ -763,3 +765,21 @@ def new_prepare_run(tmp_path: Path, sources: dict[str, pd.DataFrame]) -> Run:
 
     edit_run_file(run._folder, name_the_data)
     return run
+
+
+# --- One way per recurring choice -------------------------------------------------------------
+
+
+def test_a_batch_s_artifact_id_is_artifact_id_of_s() -> None:
+    assert steps_prepare._with_batch("test:raw-profile", None) == "test:raw-profile"
+    assert steps_prepare._with_batch("test:raw-profile", "2024 Q1") == (
+        artifact_id_of("test:raw-profile", "2024 Q1"))
+    assert steps_prepare._with_batch("test:raw-profile", "(2024)") == "test:raw-profile-2024"
+
+
+def test_a_was_missing_proposal_writes_its_counts_and_share_as_every_number_a_person_reads(
+        ) -> None:
+    values = [None] * 1234 + [str(number % 7) for number in range(12345 - 1234)]
+    (profile,) = column_profiles([pd.DataFrame({"weight": values})])
+    (proposal,) = steps_prepare._was_missing_proposals(profile, {"type": "numeric"})
+    assert proposal.evidence.startswith("1,234 of weight's 12,345 rows (9.996%, 1% or more)")
