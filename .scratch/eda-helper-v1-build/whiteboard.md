@@ -20,6 +20,10 @@ by the user unless it says so.
   entry, so the 2 GB whole-run check runs on CI's Linux jobs only, like the work computer.
   Ticket 61 makes the wording changes.
 
+- **periods' c, u, p and np charts** (build 59): with hundreds of rows a week their limits are
+  as narrow as the X-bar charts' were, so many weeks fall outside. Left as they are (Periods
+  work kept to the minimum); the same weekly-means I-MR answer applies if it ever matters.
+
 - **The user's answers, 2026-12-03:** the usage log's three guard entries approved and added;
   dev is pushed at the end of the build, so CI first runs then; Statistics guide sources use
   Wikipedia or another large trusted, freely readable site where it makes sense, never a
