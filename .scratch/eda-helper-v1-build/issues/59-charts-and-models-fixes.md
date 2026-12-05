@@ -108,15 +108,15 @@ was done about its stops:
 
 **Hand-ons for other tickets**
 
-- **Ticket 56, `steps_explore.py` and `tests/toolbox/test_steps_explore.py`.** Ticket 56 had
-  uncommitted edits in both when this ticket was committed, so ticket 59's hunks are left in the
-  working tree for ticket 56 to commit with its own:
-  - `steps_explore.py`: the module docstring's "Every step but the three Decisions (the Run
-    plan, the pruning and the models)" and step 6's "(a Decision) ... (0.2 ticket 19, Q8)".
-  - The test file: `STOPS` gains `"Step 6 of 8: Fit the models"`; the stops test is renamed
-    `..._then_at_the_models_then_runs_to_the_end` and expects 4 stops; and there is a new
-    `test_segments_and_the_confirmation_part_wait_for_the_model_decisions`.
-  - Without these hunks the stops test fails against `workflows.py`.
+- **`steps_explore.py` and `tests/toolbox/test_steps_explore.py`** (ticket 56's files):
+  - Ticket 56 had uncommitted edits in both while this ticket was built, so this ticket's Q8
+    hunks waited in the working tree.
+  - Once ticket 56 committed (`fa9ad31`), only this ticket's hunks were left there, and they
+    are committed in this ticket's second commit:
+    - the module docstring's three Decisions and step 6 "(a Decision)";
+    - `STOPS` with step 6, the 4-stop test, and
+      `test_segments_and_the_confirmation_part_wait_for_the_model_decisions`.
+  - Nothing is left for ticket 56 there.
 - **Ticket 56, `tests/toolbox/test_report_explore.py`.**
   `test_the_model_checks_show_their_reasons_and_open_proposals_inline` expects
   "Open: waiting for its Decision" beside `model:order_value:gamma`. The run now stops at step 6
@@ -173,9 +173,9 @@ Every decision holds, each with a test seen to fail first:
 - **Q28.** The Segment gaps caption says "a Segment found by grouping rows with similar Predictor
   values" where it said "cluster".
 
-`steps_explore.py`'s and `test_steps_explore.py`'s Q8 hunks are left in the working tree for
-ticket 56 to commit, since it had uncommitted edits in both (the hand-ons above). The README's
-change for Q8 is a hand-on too.
+`steps_explore.py`'s and `test_steps_explore.py`'s Q8 hunks are in this ticket's second commit,
+made once ticket 56 had committed its own edits there. The README's change for Q8 is a
+hand-on.
 
 Full suite, `-n 2`, with every build's work in the tree: 2,933 passed, 6 skipped, 2 failed and
 9 errors.

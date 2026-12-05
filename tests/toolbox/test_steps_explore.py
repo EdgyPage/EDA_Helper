@@ -49,7 +49,8 @@ HYPOTHESIS = {"target": "order_value", "predictors": ["priority"],
 SUITE_ADD = ["western_electric_2", "two_way_anova:site:channel", "one_proportion:late:0.1",
              "control_chart:distance_km", "naive_bayes"]
 # Each stop of the explore run, in order: the Run plan, then the pruning Proposals.
-STOPS = ["Step 1 of 8: Propose the Run plan", "Step 5 of 8: Measure how much the Predictors"]
+STOPS = ["Step 1 of 8: Propose the Run plan", "Step 5 of 8: Measure how much the Predictors",
+         "Step 6 of 8: Fit the models"]
 
 
 @contextlib.contextmanager
@@ -242,15 +243,16 @@ def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
 # --- The Run plan gates the suite, and the pruning waits on its Decision ----------------------
 
 
-def test_go_stops_at_the_run_plan_then_at_pruning_then_runs_to_the_end(
+def test_go_stops_at_the_run_plan_then_at_pruning_then_at_the_models_then_runs_to_the_end(
         explored: Explored) -> None:
-    assert len(explored.printed) == 3
+    assert len(explored.printed) == 4
     for printed, stop in zip(explored.printed, STOPS, strict=False):
         assert stop in printed
         assert "the run waits here for your Decision" in printed
     assert "Step 2 of 8" not in explored.printed[0]
     assert "Step 6 of 8" not in explored.printed[1]
-    assert "The run is done" in explored.printed[2]
+    assert "Step 7 of 8" not in explored.printed[2]
+    assert "The run is done" in explored.printed[3]
     assert (explored.run_folder / "report.html").read_text(encoding="utf-8") == STUB_REPORT
 
 
@@ -269,6 +271,22 @@ def test_the_models_wait_for_the_pruning_decision(explored: Explored) -> None:
     pruning = [p for p in proposals if p["id"].startswith("prune:order_value:")]
     assert len(pruning) == 1
     assert set(pruning[0]["columns"]) == {"distance_km", "travel_minutes", "fuel_cost"}
+
+
+def test_segments_and_the_confirmation_part_wait_for_the_model_decisions(
+        explored: Explored) -> None:
+    # 0.2 ticket 19, Q8: a model Proposal answered after the Confirmation part was opened would
+    # open it a second time, so the models step is a Decision.
+    third_stop = explored.packet_at_stops[2]
+    assert any(path.startswith("table/model-scores") for path in third_stop)
+    assert not any(path.startswith(("table/segments", "table/confirmation-scores"))
+                   for path in third_stop)
+    proposals = [p["id"] for p in read_content(explored.run_folder)["proposals"]
+                 if p["step"] == "models"]
+    assert "model:order_value:gamma" in proposals
+    # accept_all accepted it at that stop, so the models step ran again and fitted it.
+    scores = artifact(explored, "table:model-scores-order_value").data
+    assert "gamma (full)" in set(scores["model"])
 
 
 def test_the_pruned_models_leave_out_what_the_accepted_pruning_drops(

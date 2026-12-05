@@ -2,9 +2,9 @@
 function from `StepInputs` to `StepResult` that writes nothing; the runner writes what it
 returns.
 
-**What flows from step to step.** Every step but the Run plan and the pruning Decision runs
-once for each Target (the runner's pieces), and each loops over the Targets it is given, so a
-Decision step, given every Target, is the same code.
+**What flows from step to step.** Every step but the three Decisions (the Run plan, the
+pruning and the models) runs once for each Target (the runner's pieces), and each loops over
+the Targets it is given, so a Decision step, given every Target, is the same code.
 
 1. `run_plan_proposal`: the Run plan (`run_plan.run_plan_result`); no later step runs before
    its Decision.
@@ -21,9 +21,11 @@ Decision step, given every Target, is the same code.
    suite names.
 5. `collinearity_and_pruning` (a Decision): each Target's VIFs and condition indices, and its
    pruning Proposals, `prune:<target>:<members>`.
-6. `models`: the models on every Predictor offered ("full") and on those the pruning
-   Decisions keep ("pruned"), scored on the Validation part, with the checks that propose more
-   models (`model:<target>:<row>`), whose accepted Decisions add them on the next run.
+6. `models` (a Decision): the models on every Predictor offered ("full") and on those the
+   pruning Decisions keep ("pruned"), scored on the Validation part, with the checks that
+   propose more models (`model:<target>:<row>`), whose accepted Decisions add them when the
+   step runs again. Segments and the Confirmation part wait on these Decisions, so answering
+   one never opens the Confirmation part a second time (0.2 ticket 19, Q8).
 7. `segments_and_leads`: the Segments on the large misses of the model chosen best overall,
    every model's Segment table, the best model per Segment, and the Leads where the
    Confirmation part can't test their persistence (under three years of history).
