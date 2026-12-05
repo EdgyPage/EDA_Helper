@@ -57,7 +57,7 @@ from .artifacts import artifact_id_of
 from .cache import Histogram
 from .charts_distributions import CSS as DISTRIBUTION_CSS
 from .charts_distributions import (Chart, association_heatmap_chart, histogram_chart_of,
-                                   level_counts_chart)
+                                   in_units_of, level_counts_chart)
 from .charts_findings import CSS as FINDINGS_CSS
 from .charts_findings import (
     CONTROL_CHART_WORDS,
@@ -528,6 +528,7 @@ def _level_figures(levels: ArtifactData, profile: dict[str, object],
         chart = level_counts_chart(
             codes, [str(level) for level in rows["level"]], str(column),
             artifact_id_of("graph:levels", str(profile["target"]), str(column)),
+            drawn_for=report.drawn_from(links, levels.id),
             ordered=profile["types"].get(column) == "ordinal")
         figures.append(_figure_drawn_from(chart, levels, links))
     return figures
@@ -581,7 +582,8 @@ def _control_charts_html(inputs: StepInputs, links: report.ReportLinks,
                                                                        target)):
         name = table.title.removesuffix(" week by week")
         chart = _control_chart_of(table)
-        drawn = control_chart(chart, name, table.id.replace("table:", "graph:", 1))
+        drawn = control_chart(chart, name, table.id.replace("table:", "graph:", 1),
+                              drawn_for=report.drawn_from(links, table.id))
         shown.append(f"<p>{page.escaped_text(table.caption)} "
                      f"{_guide_links(CONTROL_CHART_ENTRIES, links)}</p>")
         shown.append(_figure_drawn_from(drawn, table, links))
@@ -795,7 +797,8 @@ def _effects_figure(inputs: StepInputs, links: report.ReportLinks,
     if not effects:
         return ""
     chart = effect_sizes_chart(labels, effects, unit, artifact_id_of("graph:effect-sizes",
-                                                                    target))
+                                                                    target),
+                               drawn_for=report.drawn_from(links, tests[0].id))
     sources = list({test.id: test for test in tests}.values())
     caption = (f"{chart.artifact.caption} Drawn from each ranked test's Artifact, whose files "
                f"are linked here after the graph's own. {_disagreements_sentence(rankings)}")
@@ -836,8 +839,8 @@ def _associations_html(links: report.ReportLinks, target: str) -> str:
     matrix = links.artifacts.get(artifact_id_of("table:associations", target))
     if matrix is None:
         return "<p>No association matrix was made for this Target.</p>"
-    chart = association_heatmap_chart(matrix.data, artifact_id_of("graph:associations",
-                                                                 target))
+    chart = association_heatmap_chart(matrix.data, artifact_id_of("graph:associations", target),
+                                      drawn_for=report.drawn_from(links, matrix.id))
     entries = ("pearson-r", "spearman-rho", "correlation-ratio", "cramers-v")
     return (f"<p>{page.escaped_text(matrix.caption)} {_guide_links(entries, links)}</p>"
             f"{_figure_drawn_from(chart, matrix, links)}")
@@ -975,10 +978,12 @@ def _error_histogram(bins: ArtifactData, target: str, model: str, links: report.
     counts = rows["rows"].to_numpy(dtype=np.int64)
     histogram = Histogram(edges=edges, counts=counts, n=int(counts.sum()),
                           rule=str(rows["bins"].iloc[0]))
+    drawn = report.drawn_from(links, bins.id)
     chart = histogram_chart_of(
         histogram, histogram.n, f"{model}'s errors",
         artifact_id_of(SCORE_DETAIL_IDS[part_name.lower()].error_histogram, target, model),
-        x_title=f"{target}'s actual less predicted value",
+        drawn_for=drawn,
+        x_title=in_units_of(f"{target}'s actual less predicted value", target, drawn),
         added_caption=(f"Each error is {target}'s actual value less {model}'s prediction, on "
                        f"the {part_name} part: above 0 where the model predicts too low. "
                        f"Bins from {bins.id}, linked here after the graph's own files."))
@@ -1029,6 +1034,7 @@ def _errors_figure(scores: ArtifactData, view: _View, links: report.ReportLinks)
     if scores.id.startswith(CONFIRMATION_SCORES):
         part = CONFIRMATION_PART
     chart = model_errors_chart(tables, baselines[0], view.whose, graph_id, yes_no=view.yes_no,
+                               drawn_for=report.drawn_from(links, scores.id),
                                part=part)
     return _figure_drawn_from(chart, scores, links)
 
@@ -1131,7 +1137,7 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object],
         shown.append(f"<p>The model chosen best overall on the Validation part is "
                      f"{page.escaped_text(overall)}; its misses in each Segment are drawn "
                      "here.</p>")
-        shown.append(_figure_drawn_from(_gaps_chart(table, view, VALIDATION_PART), table,
+        shown.append(_figure_drawn_from(_gaps_chart(table, view, VALIDATION_PART, links), table,
                                         links))
         shown.append(_best_models_html(best, overall, links))
         shown.append(_segment_tables_html(links, target, view))
@@ -1144,14 +1150,16 @@ def _overall_best_of(best: ArtifactData) -> str:
     return str(table.loc[table["segment"] == "overall", "best_model"].iloc[0])
 
 
-def _gaps_chart(table: ArtifactData, view: _View, part: str) -> Chart:
+def _gaps_chart(table: ArtifactData, view: _View, part: str, links: report.ReportLinks
+                ) -> Chart:
     """A Segment table's gaps drawn as dots with intervals, by the view's two measures, its
     rows those of the `part` part ("Validation" or "Confirmation")."""
     measures = NUMBER_MEASURES
     if view.yes_no:
         measures = YES_NO_MEASURES
     return segment_gaps_chart(table.data, measures, view.whose,
-                              table.id.replace("table:", "graph:", 1), part=part)
+                              table.id.replace("table:", "graph:", 1), part=part,
+                              drawn_for=report.drawn_from(links, table.id))
 
 
 def _best_models_html(best: ArtifactData, overall: str, links: report.ReportLinks) -> str:
@@ -1265,7 +1273,7 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
                                                view.label))
         if again is not None:
             shown.append(f"<p>{page.escaped_text(again.caption)}</p>")
-            shown.append(_figure_drawn_from(_gaps_chart(again, view, CONFIRMATION_PART),
+            shown.append(_figure_drawn_from(_gaps_chart(again, view, CONFIRMATION_PART, links),
                                             again, links))
     calibration = _artifacts_from(inputs, CONFIRMATION,
                                   artifact_id_of("table:confirmation-calibration", target))

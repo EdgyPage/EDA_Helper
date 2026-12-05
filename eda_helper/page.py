@@ -36,6 +36,7 @@ import html
 import json
 import math
 import re
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 import numpy as np
@@ -273,28 +274,57 @@ def article(sections: list[tuple[str, str, str]]) -> str:
             "</article></div>")
 
 
-def data_table(data: pd.DataFrame, note: str = "") -> str:
+@dataclass(frozen=True, kw_only=True)
+class HtmlCell:
+    """A cell of a data table given as HTML, written as it is, not escaped again, such as a
+    link: `html` was escaped where it was built. `css_class` is the cell's own class, such as
+    "n" for a cell saying its n; empty for none."""
+
+    html: str
+    css_class: str = ""
+
+
+def data_table(data: pd.DataFrame, note: str = "", *, row_classes: list[str] | None = None,
+               table_class: str = "") -> str:
     """The HTML table of `data`, the one function that writes a table a page shows: its column
     names as headers, its text escaped, its numbers right-aligned as `number_text` writes
     them, a missing value empty; a seed column's numbers as they are, since a seed names a
-    draw and is no amount (20240101, not 20,240,101). `note`, where given, is its caption."""
+    draw and is no amount (20240101, not 20,240,101); an `HtmlCell` as its HTML, with its own
+    class. `note`, where given, is its caption; `row_classes`, where given, each row's class,
+    one for each row (empty for none), and `table_class` the table's own class. Row classes
+    of another count are a ValueError, a bug in the code that asked."""
     head = "".join(f"<th>{escaped_text(str(name))}</th>" for name in data.columns)
     seeds = [str(name) == SEED_COLUMN for name in data.columns]
+    if row_classes is None:
+        row_classes = [""] * len(data)
+    if len(row_classes) != len(data):
+        raise ValueError(f"{len(row_classes)} row classes for a table of {len(data)} rows: "
+                         "give one for each row.")
     caption = ""
     if note:
         caption = f"<caption>{escaped_text(note)}</caption>"
     rows = []
-    for values in data.itertuples(index=False):
+    for values, row_class in zip(data.itertuples(index=False), row_classes, strict=True):
         cells = [_table_cell(value, is_seed)
                  for value, is_seed in zip(values, seeds, strict=True)]
-        rows.append(f"<tr>{''.join(cells)}</tr>")
-    return (f"<table>{caption}<thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody>"
-            "</table>")
+        rows.append(f"<tr{_class_attribute(row_class)}>{''.join(cells)}</tr>")
+    return (f"<table{_class_attribute(table_class)}>{caption}<thead><tr>{head}</tr></thead>"
+            f"<tbody>{''.join(rows)}</tbody></table>")
+
+
+def _class_attribute(css_class: str) -> str:
+    """An element's class attribute, escaped; nothing for an empty class."""
+    if css_class == "":
+        return ""
+    return f' class="{escaped_text(css_class)}"'
 
 
 def _table_cell(value: object, is_seed: bool) -> str:
-    """One cell of a data table: a number right-aligned, a missing one empty, text escaped;
-    a seed, `is_seed`, written whole with no commas."""
+    """One cell of a data table: an `HtmlCell` as its HTML, with its class; a number
+    right-aligned, a missing one empty, text escaped; a seed, `is_seed`, written whole with no
+    commas."""
+    if isinstance(value, HtmlCell):
+        return f"<td{_class_attribute(value.css_class)}>{value.html}</td>"
     if value is None or value is pd.NA or value is pd.NaT:
         return "<td></td>"
     if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
@@ -328,14 +358,15 @@ def preview_id_of(artifact_id: str) -> str:
     return f"preview-{artifact_id}"
 
 
-def figure(artifact: ArtifactData, method: str, packet_files: list[str],
-           data_table: str) -> str:
+def figure(artifact: ArtifactData, method: str, packet_files: list[str], data_table: str,
+           source_line: str) -> str:
     """A graph Artifact as a figure: its graph, then its caption, carrying the Artifact's id,
     title, caption and n, `method` (its bin or interval method, such as "Freedman–Diaconis
-    bins of 0.25 km") and a link to each of `packet_files`, its files in the Data packet as
-    the page links them; then `data_table`, the HTML <table> of the data the graph draws, in
-    a closed section. The text is escaped here; the graph and the table are written as
-    given, so the chart file that drew them escaped their text."""
+    bins of 0.25 km"), a link to each of `packet_files`, its files in the Data packet as the
+    page links them, and on a line of its own `source_line`, where the graph came from, which
+    its SVG holds too as its `<desc>`; then `data_table`, the HTML <table> of the data the
+    graph draws, in a closed section. The text is escaped here; the graph and the table are
+    written as given, so the chart file that drew them escaped their text."""
     if artifact.svg is None:
         raise ValueError(f"The Artifact {artifact.id} has no graph to show in a figure.")
     links = []
@@ -348,6 +379,7 @@ def figure(artifact: ArtifactData, method: str, packet_files: list[str],
                f'<span class="figure-n">n = {number_text(artifact.n)}</span>. '
                f'<span class="figure-method">{escaped_text(method)}</span>. '
                f'<span class="figure-files">Data packet: {" · ".join(links)}</span>'
+               f'<span class="figure-source">{escaped_text(source_line)}</span>'
                "</figcaption>")
     return (f'<figure class="figure">{artifact.svg}{caption}'
             '<details class="collapsed"><summary>The data behind this graph</summary>'

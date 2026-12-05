@@ -3,15 +3,22 @@ off: histograms, the rows at each level of a category, a hexbin of two measures 
 dots over it, quantile bands, box plots per level, the Q–Q plot, a measure's raw view beside
 its transformed one, and the association heatmap.
 
-Each function returns a `Chart`: its Artifact (id, title, caption, n, the table it draws for
-the Data packet's CSV file, and its SVG), the method its caption states, the HTML table of its
-data for the figure's closed section, and the CSS pieces its classes name. A page takes `CSS`,
-every piece once, after the page module's; `artifacts.write_artifact` takes a chart's own `css`
-as its `graph_css`, so the standalone SVG file draws as the Report does. Shown in a figure:
-
-    page.figure(chart.artifact, chart.method, packet_files, chart.data_table)
+Each function takes a `DrawnFor`, what the graph is drawn for (the run, its data, the step
+that draws it and each Target's units), and returns a `Chart`: its Artifact (id, title,
+caption, n, the table it draws for the Data packet's CSV file, and its SVG), the method its
+caption states, the HTML table of its data for the figure's closed section, the CSS pieces
+its classes name, its axis titles, its series and legend, and its Source line. A page takes
+`CSS`, every piece once, after the page module's; `artifacts.write_artifact` takes a chart's
+own `css` as its `graph_css`, so the standalone SVG file draws as the Report does. A Report
+shows a chart as a figure with `report.add_figure`.
 
 What every graph keeps:
+
+- **Its own text.** A title, "Y by X" or "Y by X, by G"; both axis titles, a Target's with
+  its units ("minutes, in minutes"); a legend wherever it draws two series or more; and its
+  Source line (`records.source_line_text`: the run, the data by version, the columns, the
+  rows drawn and left out, the step that drew it, its Artifact id), which its SVG holds as
+  its `<desc>` and its figure writes under it.
 
 - **Marks where the data puts them.** Bars start at zero and their lengths keep the data's
   proportions (a lie factor of 1); a position is a straight-line map of its value. A count
@@ -41,7 +48,7 @@ from .cache import (MOST_BINS, SLICE_ROWS, Histogram, exact_quantiles, histogram
                     stated_sample)
 from . import page
 from .page import caption_id_of, escaped_text
-from .records import ArtifactData, Sample
+from .records import ArtifactData, Sample, SourceLine, source_line_text
 from .suite_distributions import QQ_PROBABILITIES, Fit
 from .text import MINUS, number_text
 from .wording import count_of
@@ -49,8 +56,14 @@ from .wording import count_of
 # Every graph is drawn this wide, in px: the page shows it at most this wide, so its text
 # shows at the size its CSS gives.
 WIDTH = 560
-# About how wide one character of the graphs' 11 px text is, to lay out labels by.
+# About how wide one character of the graphs' 11 px text is, to lay out labels by, and one of
+# an axis's 12 px title.
 CHARACTER_WIDTH = 6.2
+AXIS_TITLE_CHARACTER_WIDTH = 6.8
+# Where a graph whose rows are labelled by name (a level, a Segment, a model) writes its
+# axis title up its left side, in px from the left, and the room that title takes.
+SIDE_TITLE_X = 14
+SIDE_TITLE_ROOM = 20
 # The most characters of a level's or a column's name a label shows; a longer name is cut
 # with "…", and its tooltip and the data table give it whole.
 LONGEST_LABEL = 24
@@ -136,43 +149,100 @@ CSS = [FRAME_CSS, BARS_CSS, HEXBIN_CSS, QUANTILE_BANDS_CSS, BOX_PLOT_CSS, QQ_CSS
 
 
 @dataclass(frozen=True, kw_only=True)
+class DrawnFor:
+    """What a graph is drawn for, which its Source line and axis titles say. `run` is the
+    run's folder, such as `run-explore-orders-2`; `datasets` the data the run read, each by
+    its version (`clean-orders-3`), or a prepare run's Raw data; `made_by` the step that drew
+    it, by name, such as `distributions`, or `records.GRAPH_REQUEST` for a graph a person asked
+    for; `units` each Target's units, by its column, where the Objective names them, for an
+    axis that draws the Target."""
+
+    run: str
+    datasets: list[str]
+    made_by: str
+    units: dict[str, str]
+
+
+@dataclass(frozen=True, kw_only=True)
 class Chart:
-    """A graph drawn for a page. `artifact` is its Artifact: id, title, caption, n, the table
+    """A graph drawn for a page, with everything a graph can't be shown without.
+
+    `artifact` is its Artifact: id, title ("Y by X" or "Y by X, by G"), caption, n, the table
     it draws (its Data packet CSV file) and its SVG. `method` is what its caption states of
     how it was drawn, such as its bins or its sample, for `page.figure`; `data_table` is the
     HTML table of its data, for the figure's closed section; `css` are the pieces of `CSS`
-    its classes name, for its standalone SVG file."""
+    its classes name, for its standalone SVG file. `x_title` and `y_title` are its axes'
+    titles, across and up, a Target's with its units; `y_title` is empty only for a diagram
+    with nothing measured up its side, the Causal graph. `series` names each series it draws
+    (panels side by side, each under its own heading, are one series), and `legend` what its
+    legend names, empty where it draws one series. `source_line` is where it came from
+    (`records.source_line_text`), which its SVG holds as its `<desc>`; `report.add_figure`
+    refuses a chart with none, or with two series or more and no legend."""
 
     artifact: ArtifactData
     method: str
     data_table: str
     css: list[str]
+    x_title: str
+    y_title: str
+    series: list[str]
+    legend: list[str]
+    source_line: str
+
+
+def axis_title_of(column: str, drawn_for: DrawnFor) -> str:
+    """`column` as an axis titles it: with its units where it is a Target the Objective gives
+    units, "minutes, in minutes"; else its name alone."""
+    return in_units_of(column, column, drawn_for)
+
+
+def in_units_of(title: str, column: str, drawn_for: DrawnFor) -> str:
+    """An axis title, `title`, that draws `column`'s values (or a statistic of them, in the
+    same units): with `column`'s units after it where the Objective gives them, "mean, in
+    minutes"; else `title` alone."""
+    if column in drawn_for.units:
+        return f"{title}, in {drawn_for.units[column]}"
+    return title
+
+
+def source_line_of(drawn_for: DrawnFor, columns: list[str], rows_drawn: int,
+                   rows_left_out: int, artifact_id: str) -> str:
+    """The Source line of the graph `artifact_id`, drawn for `drawn_for` from `columns`, with
+    the rows it drew and those it left out, as `records.source_line_text` writes it."""
+    return source_line_text(SourceLine(run=drawn_for.run, datasets=drawn_for.datasets,
+                                       columns=columns, rows_drawn=rows_drawn,
+                                       rows_left_out=rows_left_out,
+                                       made_by=drawn_for.made_by, artifact_id=artifact_id))
 
 
 # --- Histograms -------------------------------------------------------------------------------
 
 
-def histogram_chart(values: np.ndarray, column: str, artifact_id: str) -> Chart:
+def histogram_chart(values: np.ndarray, column: str, artifact_id: str, *,
+                    drawn_for: DrawnFor) -> Chart:
     """The histogram of the measure `values`, named `column`: `cache.histogram_of`'s bins
     (fixed edges, Freedman–Diaconis, at most 100, counted a slice of rows at a time), each
     bar from zero. `values` may be a cached column's memmap. `histogram_chart_of` draws the
     same from bins already counted."""
-    return histogram_chart_of(histogram_of(values), len(values), column, artifact_id)
+    return histogram_chart_of(histogram_of(values), len(values), column, artifact_id,
+                              drawn_for=drawn_for)
 
 
 def histogram_chart_of(histogram: Histogram, rows: int, column: str, artifact_id: str, *,
-                       x_title: str = "", added_caption: str = "") -> Chart:
+                       drawn_for: DrawnFor, x_title: str = "",
+                       added_caption: str = "") -> Chart:
     """The histogram of the column `column`, drawn as `histogram_chart` draws it, from
     `histogram`, bins `cache.histogram_of` counted, such as those a step kept in an Artifact;
-    `rows` are the rows its values came from, so the caption says how many had no value.
-    `x_title` names what the bins measure where it isn't `column` itself, such as "days
-    since 2024-01-01" for a date; `added_caption` ends the caption, such as a sentence on
-    where the bins were read from."""
+    `rows` are the rows its values came from, so the caption and Source line say how many had
+    no value. `x_title` names what the bins measure where it isn't `column` itself, such as
+    "days since 2024-01-01" for a date; `added_caption` ends the caption, such as a sentence
+    on where the bins were read from."""
     if x_title == "":
-        x_title = column
-    title = f"Histogram of {column}"
+        x_title = axis_title_of(column, drawn_for)
+    title = f"Rows by {column}"
+    source = source_line_of(drawn_for, [column], histogram.n, rows - histogram.n, artifact_id)
     height = 300
-    parts = [svg_start("histogram", WIDTH, height, artifact_id, title)]
+    parts = [svg_start("histogram", WIDTH, height, artifact_id, title, source)]
     parts += _histogram_marks(histogram, _frame_at(64, 16, WIDTH - 80, height - 68), x_title)
     parts.append("</svg>")
     caption = (f"Each bar counts the rows whose {column} falls in its bin; bars start at "
@@ -183,12 +253,13 @@ def histogram_chart_of(histogram: Histogram, rows: int, column: str, artifact_id
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=histogram.n, data=data, svg="".join(parts))
     return Chart(artifact=artifact, method=_bins_method(histogram),
-                 data_table=page.data_table(data), css=[FRAME_CSS, BARS_CSS])
+                 data_table=page.data_table(data), css=[FRAME_CSS, BARS_CSS], x_title=x_title,
+                 y_title="rows", series=[column], legend=[], source_line=source)
 
 
 def raw_and_transformed_chart(raw_values: np.ndarray, transformed_values: np.ndarray,
                               raw_column: str, transformed_column: str, transform: str,
-                              artifact_id: str) -> Chart:
+                              artifact_id: str, *, drawn_for: DrawnFor) -> Chart:
     """A transformed Predictor's raw view beside its transformed one: the histogram of
     `raw_column` as it was on the left, and of `transformed_column`, the new column `transform`
     made from it (such as "the log"), on the right, each on its own bins and its own count axis
@@ -202,10 +273,14 @@ def raw_and_transformed_chart(raw_values: np.ndarray, transformed_values: np.nda
                          "made a new column beside it.")
     raw = histogram_of(raw_values)
     transformed = histogram_of(transformed_values)
-    title = f"{raw_column} before and after {transform}"
+    title = f"Rows by {raw_column}, before and after {transform}"
+    raw_left_out = len(raw_values) - raw.n
+    transformed_left_out = len(transformed_values) - transformed.n
+    source = source_line_of(drawn_for, [raw_column, transformed_column], raw.n, raw_left_out,
+                            artifact_id)
     height = 336
     half = WIDTH / 2
-    parts = [svg_start("raw-and-transformed", WIDTH, height, artifact_id, title)]
+    parts = [svg_start("raw-and-transformed", WIDTH, height, artifact_id, title, source)]
     for offset, histogram, name, heading in ((0.0, raw, raw_column, "As it was"),
                                              (half, transformed, transformed_column,
                                               f"After {transform}")):
@@ -214,10 +289,8 @@ def raw_and_transformed_chart(raw_values: np.ndarray, transformed_values: np.nda
         parts.append(text_mark(offset + 8, 30,
                                f"{cut_text(name)}, n = {number_text(histogram.n)}"))
         parts += _histogram_marks(histogram, _frame_at(offset + 56, 46, half - 70, height - 98),
-                                  name)
+                                  axis_title_of(name, drawn_for))
     parts.append("</svg>")
-    raw_left_out = len(raw_values) - raw.n
-    transformed_left_out = len(transformed_values) - transformed.n
     left_out = (f"Left, {left_out_sentence(raw_left_out, 'with no value')} Right, "
                 f"{left_out_sentence(transformed_left_out, 'with no value')}")
     if raw_left_out == transformed_left_out:
@@ -232,7 +305,9 @@ def raw_and_transformed_chart(raw_values: np.ndarray, transformed_values: np.nda
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=raw.n, data=data, svg="".join(parts))
     return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
-                 css=[FRAME_CSS, BARS_CSS])
+                 css=[FRAME_CSS, BARS_CSS],
+                 x_title=f"{axis_title_of(raw_column, drawn_for)}, then {transformed_column}",
+                 y_title="rows", series=[raw_column], legend=[], source_line=source)
 
 
 def _histogram_marks(histogram: Histogram, place: Frame, x_title: str) -> list[str]:
@@ -285,7 +360,7 @@ def _bins_method(histogram: Histogram) -> str:
 
 
 def level_counts_chart(codes: np.ndarray, levels: list[str], column: str, artifact_id: str,
-                       *, ordered: bool = False) -> Chart:
+                       *, drawn_for: DrawnFor, ordered: bool = False) -> Chart:
     """The rows at each level of the category `column`, as bars from zero: its `MOST_LEVELS`
     levels with the most rows, most first, and the rest counted together as "Other", unless
     the rest is one level. `codes` are the column's codes into `levels`, -1 for a missing
@@ -294,12 +369,13 @@ def level_counts_chart(codes: np.ndarray, levels: list[str], column: str, artifa
     per_level = _rows_per_level(codes, len(levels), None)
     return level_counts_chart_of_counts([int(rows) for rows in per_level[1:]], levels,
                                         int(per_level[0]), column, artifact_id,
-                                        ordered=ordered)
+                                        drawn_for=drawn_for, ordered=ordered)
 
 
 def level_counts_chart_of_counts(rows_per_level: list[int], levels: list[str],
                                  rows_with_no_value: int, column: str, artifact_id: str, *,
-                                 ordered: bool = False, added_caption: str = "") -> Chart:
+                                 drawn_for: DrawnFor, ordered: bool = False,
+                                 added_caption: str = "") -> Chart:
     """The rows at each level of the category `column`, drawn as `level_counts_chart` draws
     them, from counts already made: `rows_per_level` are the rows at each of `levels`, in
     the same order, and `rows_with_no_value` the rows with none, which the caption says were
@@ -311,8 +387,10 @@ def level_counts_chart_of_counts(rows_per_level: list[int], levels: list[str],
     for level, group in enumerate(group_of_level):
         if group >= 0:
             rows[group] += int(rows_per_level[level])
-    title = f"Rows at each level of {column}"
-    svg = _level_rows_svg(names, rows, artifact_id, title)
+    title = f"Rows by {column}"
+    source = source_line_of(drawn_for, [column], sum(rows), rows_with_no_value, artifact_id)
+    y_title = axis_title_of(column, drawn_for)
+    svg = _level_rows_svg(names, rows, artifact_id, title, source, y_title)
     caption = (f"Each bar counts the rows at one level of {column}; bars start at zero. "
                f"{_other_sentence(names)}"
                f"{left_out_sentence(rows_with_no_value, 'with no value')}")
@@ -322,19 +400,22 @@ def level_counts_chart_of_counts(rows_per_level: list[int], levels: list[str],
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=sum(rows), data=data, svg=svg)
     return Chart(artifact=artifact, method=_levels_method(names, ordered),
-                 data_table=page.data_table(data), css=[FRAME_CSS, BARS_CSS])
+                 data_table=page.data_table(data), css=[FRAME_CSS, BARS_CSS], x_title="rows",
+                 y_title=y_title, series=[column], legend=[], source_line=source)
 
 
-def _level_rows_svg(names: list[str], rows: list[int], artifact_id: str, title: str) -> str:
+def _level_rows_svg(names: list[str], rows: list[int], artifact_id: str, title: str,
+                    source: str, y_title: str) -> str:
     """The level counts' SVG: a bar from zero for each level, its name on its left and its
-    rows on its right."""
-    left = label_width(names) + 16
+    rows on its right, and the category's name, `y_title`, up the left side."""
+    left = SIDE_TITLE_ROOM + label_width(names) + 16
     row_height = 22
     height = 16 + row_height * len(names) + 52
     ticks = _ticks_from_zero(max(rows, default=0))
     frame = Frame(left=left, top=16, width=WIDTH - left - 64, height=row_height * len(names),
                    x_low=0.0, x_high=ticks[-1], y_low=0.0, y_high=1.0)
-    parts = [svg_start("level-counts", WIDTH, height, artifact_id, title)]
+    parts = [svg_start("level-counts", WIDTH, height, artifact_id, title, source),
+             side_title(SIDE_TITLE_X, frame.top + frame.height / 2, y_title)]
     parts += x_grid(frame, ticks)
     total = max(sum(rows), 1)
     for position, (name, count) in enumerate(zip(names, rows, strict=True)):
@@ -416,30 +497,35 @@ def _levels_method(names: list[str], ordered: bool) -> str:
 
 
 def hexbin_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: str, y_column: str,
-                 artifact_id: str, seed: int) -> Chart:
+                 artifact_id: str, seed: int, *, drawn_for: DrawnFor) -> Chart:
     """Two measures against each other, for many rows: hexagons counting every row with both
     values, shaded by how many fall in each and drawn as one path per
     shade, and over them about `MOST_POINTS` of those rows as dots, a seeded sample whose
     label states n of N. Both columns are read a slice of rows at a time, so a memmap is
     never read whole."""
     rows, x_low, x_high, y_low, y_high = _joint_range(x_values, y_values)
-    title = f"{y_column} against {x_column}"
+    title = f"{y_column} by {x_column}"
+    source = source_line_of(drawn_for, [y_column, x_column], rows, len(x_values) - rows,
+                            artifact_id)
+    x_title = axis_title_of(x_column, drawn_for)
+    y_title = axis_title_of(y_column, drawn_for)
     left_out = left_out_sentence(len(x_values) - rows, f"lacking {x_column} or {y_column}")
     if rows == 0:
         data = pd.DataFrame(columns=["mark", x_column, y_column, "rows", "row number"])
         return _no_values_chart("hexbin", artifact_id, title, data, left_out,
-                                [FRAME_CSS, HEXBIN_CSS])
+                                [FRAME_CSS, HEXBIN_CSS], x_title=x_title, y_title=y_title,
+                                source=source, series=[y_column])
     frame = _inner_frame(_frame_at(64, 34, WIDTH - 64 - 150, 300), x_low, x_high, y_low, y_high)
     centre_x, centre_y, counts = _hexagon_counts(x_values, y_values, frame)
     sample = stated_sample(len(x_values), MOST_POINTS, seed)
     points = _sampled_points(x_values, y_values, sample)
     label = f"Dots: {number_text(len(points[0]))} of {number_text(rows)} rows, drawn at random"
-    parts = [svg_start("hexbin", WIDTH, 34 + 300 + 52, artifact_id, title),
+    parts = [svg_start("hexbin", WIDTH, 34 + 300 + 52, artifact_id, title, source),
              text_mark(frame.left, 16, label, "label")]
-    parts += y_axis(frame, _ticks_of(frame.y_low, frame.y_high), y_column)
+    parts += y_axis(frame, _ticks_of(frame.y_low, frame.y_high), y_title)
     parts += _hexagon_paths(centre_x, centre_y, counts, frame)
     parts += _point_marks(points, frame, x_column, y_column)
-    parts += x_axis(frame, _ticks_of(frame.x_low, frame.x_high), x_column)
+    parts += x_axis(frame, _ticks_of(frame.x_low, frame.x_high), x_title)
     parts.append("</svg>")
     caption = (f"Each hexagon is shaded by how many of the {number_text(rows)} rows with both "
                "values fall in it, darker for more; the dots over it are "
@@ -455,7 +541,8 @@ def hexbin_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: str, y_co
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=rows, data=data, svg="".join(parts))
     return Chart(artifact=artifact, method=method, data_table=table,
-                 css=[FRAME_CSS, HEXBIN_CSS])
+                 css=[FRAME_CSS, HEXBIN_CSS], x_title=x_title, y_title=y_title,
+                 series=[y_column], legend=[], source_line=source)
 
 
 def _joint_range(x_values: np.ndarray, y_values: np.ndarray
@@ -650,14 +737,18 @@ def _hexbin_table(centre_x: np.ndarray, centre_y: np.ndarray, counts: np.ndarray
 
 
 def quantile_bands_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: str,
-                         y_column: str, artifact_id: str) -> Chart:
+                         y_column: str, artifact_id: str, *, drawn_for: DrawnFor) -> Chart:
     """How `y_column` spreads across `x_column`, for many rows: the x column cut into
     QUANTILE_BINS bins of about equal rows at its exact quantiles, and in each bin a
     band from the 5th to the 95th percentile of y, with its median and its rows. The
     quantiles are exact: one copy of the rows' x and y values is held while they are
     found."""
     x_present, y_parts, edges = _binned_values(x_values, y_values)
-    title = f"{y_column} across {x_column}: median and 5th to 95th percentiles"
+    title = f"{y_column} by {x_column}"
+    source = source_line_of(drawn_for, [y_column, x_column], x_present,
+                            len(x_values) - x_present, artifact_id)
+    x_title = axis_title_of(x_column, drawn_for)
+    y_title = axis_title_of(y_column, drawn_for)
     left_out = left_out_sentence(len(x_values) - x_present,
                                   f"lacking {x_column} or {y_column}")
     names = [f"{x_column} from", f"{x_column} to", "rows", f"5th percentile of {y_column}",
@@ -670,8 +761,10 @@ def quantile_bands_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: s
     data = pd.DataFrame(rows, columns=names)
     if x_present == 0:
         return _no_values_chart("quantile-bands", artifact_id, title, data, left_out,
-                                [FRAME_CSS, QUANTILE_BANDS_CSS])
-    svg = _bands_svg(data, artifact_id, title, x_column, y_column)
+                                [FRAME_CSS, QUANTILE_BANDS_CSS], x_title=x_title,
+                                y_title=y_title, source=source, series=[y_column])
+    svg = _bands_svg(data, artifact_id, title, source, (x_column, y_column),
+                     (x_title, y_title))
     caption = (f"For each bin of {x_column}, the band runs from the 5th to the 95th "
                f"percentile of {y_column}, and the line across it marks the median. "
                f"{left_out}")
@@ -681,7 +774,8 @@ def quantile_bands_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: s
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=x_present, data=data, svg=svg)
     return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
-                 css=[FRAME_CSS, QUANTILE_BANDS_CSS])
+                 css=[FRAME_CSS, QUANTILE_BANDS_CSS], x_title=x_title, y_title=y_title,
+                 series=[y_column], legend=[], source_line=source)
 
 
 def _binned_values(x_values: np.ndarray, y_values: np.ndarray
@@ -710,16 +804,18 @@ def _binned_values(x_values: np.ndarray, y_values: np.ndarray
     return rows, y_parts, edges
 
 
-def _bands_svg(data: pd.DataFrame, artifact_id: str, title: str, x_column: str,
-               y_column: str) -> str:
-    """The quantile bands' SVG: a band and a median line for each bin with rows."""
+def _bands_svg(data: pd.DataFrame, artifact_id: str, title: str, source: str,
+               columns: tuple[str, str], axis_titles: tuple[str, str]) -> str:
+    """The quantile bands' SVG: a band and a median line for each bin with rows. `columns`
+    are the x and y columns, and `axis_titles` their axes' titles."""
+    x_column, y_column = columns
     low, high, y_ticks = nice_range(float(data.iloc[:, 3].min()),
                                      float(data.iloc[:, 5].max()))
     x_low, x_high = _spread(float(data.iloc[0, 0]), float(data.iloc[-1, 1]))
     frame = Frame(left=64, top=16, width=WIDTH - 80, height=260, x_low=x_low, x_high=x_high,
                    y_low=low, y_high=high)
-    parts = [svg_start("quantile-bands", WIDTH, 16 + 260 + 52, artifact_id, title)]
-    parts += y_axis(frame, y_ticks, y_column)
+    parts = [svg_start("quantile-bands", WIDTH, 16 + 260 + 52, artifact_id, title, source)]
+    parts += y_axis(frame, y_ticks, axis_titles[1])
     x_name = escaped_text(x_column)
     y_name = escaped_text(y_column)
     for start, end, rows, lower, middle, upper in data.itertuples(index=False):
@@ -737,7 +833,7 @@ def _bands_svg(data: pd.DataFrame, artifact_id: str, title: str, x_column: str,
                      "</title>"
                      "</rect>")
         parts.append(line_mark("median", left, y_of(frame, middle), right, y_of(frame, middle)))
-    parts += x_axis(frame, _ticks_of(frame.x_low, frame.x_high), x_column)
+    parts += x_axis(frame, _ticks_of(frame.x_low, frame.x_high), axis_titles[0])
     parts.append("</svg>")
     return "".join(parts)
 
@@ -746,7 +842,8 @@ def _bands_svg(data: pd.DataFrame, artifact_id: str, title: str, x_column: str,
 
 
 def box_plot_chart(values: np.ndarray, codes: np.ndarray, levels: list[str], column: str,
-                   category: str, artifact_id: str, *, ordered: bool = False) -> Chart:
+                   category: str, artifact_id: str, *, drawn_for: DrawnFor,
+                   ordered: bool = False) -> Chart:
     """A box plot of the measure `values`, named `column`, for each level of the category
     `category`: its MOST_LEVELS levels with the most rows and "Other" for the rest, as
     `level_counts_chart` groups them. Each box runs from the lower to the upper
@@ -768,10 +865,15 @@ def box_plot_chart(values: np.ndarray, codes: np.ndarray, levels: list[str], col
                          for name, parts in zip(names, groups, strict=True)],
                         columns=BOX_COLUMNS)
     title = f"{column} by {category}"
+    source = source_line_of(drawn_for, [column, category], int(data["rows"].sum()),
+                            int(per_level[0]), artifact_id)
+    x_title = axis_title_of(column, drawn_for)
+    y_title = axis_title_of(category, drawn_for)
     left_out = left_out_sentence(int(per_level[0]), f"lacking {column} or {category}")
     if data.empty:
         return _no_values_chart("box-plot", artifact_id, title, data, left_out,
-                                [FRAME_CSS, BOX_PLOT_CSS])
+                                [FRAME_CSS, BOX_PLOT_CSS], x_title=x_title, y_title=y_title,
+                                source=source, series=[column])
     caption = (f"One box for each level of {category}: it runs from the lower to the upper "
                f"quartile of {column}, with a line at the median. The whiskers reach the "
                "furthest values within 1.5 times the box's length of it. Only the single "
@@ -782,9 +884,11 @@ def box_plot_chart(values: np.ndarray, codes: np.ndarray, levels: list[str], col
               f"interquartile ranges. {_levels_method(names, ordered)}")
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=int(data["rows"].sum()), data=data,
-                            svg=_boxes_svg(data, artifact_id, title, column))
+                            svg=_boxes_svg(data, artifact_id, title, source,
+                                           (x_title, y_title)))
     return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
-                 css=[FRAME_CSS, BOX_PLOT_CSS])
+                 css=[FRAME_CSS, BOX_PLOT_CSS], x_title=x_title, y_title=y_title,
+                 series=[column], legend=[], source_line=source)
 
 
 # The box plot's table: one row per box.
@@ -802,16 +906,18 @@ def _box_of(name: str, values: np.ndarray) -> list[object]:
             float(inside.max()), float(values.max()), int(values.size - inside.size)]
 
 
-def _boxes_svg(data: pd.DataFrame, artifact_id: str, title: str, column: str) -> str:
+def _boxes_svg(data: pd.DataFrame, artifact_id: str, title: str, source: str,
+               axis_titles: tuple[str, str]) -> str:
     """The box plot's SVG: one row per box, its level's name on its left and its rows on its
-    right."""
+    right; `axis_titles` are the measure's, across, and the category's, up the left side."""
     names = data["level"].tolist()
-    left = label_width(names) + 16
+    left = SIDE_TITLE_ROOM + label_width(names) + 16
     row_height = 28
     low, high, ticks = nice_range(float(data["lowest"].min()), float(data["highest"].max()))
     frame = Frame(left=left, top=16, width=WIDTH - left - 84, height=row_height * len(data),
                    x_low=low, x_high=high, y_low=0.0, y_high=1.0)
-    parts = [svg_start("box-plot", WIDTH, 16 + frame.height + 52, artifact_id, title)]
+    parts = [svg_start("box-plot", WIDTH, 16 + frame.height + 52, artifact_id, title, source),
+             side_title(SIDE_TITLE_X, frame.top + frame.height / 2, axis_titles[1])]
     parts += x_grid(frame, ticks)
     for position, box in enumerate(data.itertuples(index=False, name=None)):
         name, rows = box[0], box[1]
@@ -820,7 +926,7 @@ def _boxes_svg(data: pd.DataFrame, artifact_id: str, title: str, column: str) ->
         parts += _box_marks(box, frame, middle)
         parts.append(text_mark(frame.left + frame.width + 8, middle + 4,
                                f"n = {number_text(rows)}"))
-    parts += x_axis(frame, ticks, column)
+    parts += x_axis(frame, ticks, axis_titles[0])
     parts.append("</svg>")
     return "".join(parts)
 
@@ -858,14 +964,19 @@ def _box_marks(box: tuple[str, int, float, float, float, float, float, float, fl
 # --- The Q–Q plot ---------------------------------------------------------------------------
 
 
-def qq_chart(fit: Fit, sample: Sample, column: str, artifact_id: str) -> Chart:
+def qq_chart(fit: Fit, sample: Sample, column: str, artifact_id: str, *,
+             drawn_for: DrawnFor) -> Chart:
     """The Q–Q plot of a distribution `fit` to `column` (`suite_distributions`
     gives its points): the fitted distribution's quantile against the column's at each of
     100 probabilities, both axes on one scale, with the dashed line the dots would lie on if
     the fit were exact. `sample` is the stated sample the fit was made on. Drawn before and
     after a transform, it is two calls, one for each fit."""
     distribution = fit.distribution.replace("_", " ")
-    title = f"Q–Q plot of {column} against the fitted {distribution}"
+    title = f"Quantile of {column} by quantile of the fitted {distribution}"
+    source = source_line_of(drawn_for, [column], fit.n, sample.population - fit.n,
+                            artifact_id)
+    x_title = f"quantile of the fitted {distribution}"
+    y_title = f"quantile of {axis_title_of(column, drawn_for)}"
     data = pd.DataFrame({"probability": QQ_PROBABILITIES[:len(fit.qq_fitted)],
                          "fitted quantile": fit.qq_fitted,
                          "observed quantile": fit.qq_observed})
@@ -874,8 +985,8 @@ def qq_chart(fit: Fit, sample: Sample, column: str, artifact_id: str) -> Chart:
                                    float(max(fit.qq_fitted.max(), fit.qq_observed.max())))
     frame = Frame(left=64, top=16, width=side, height=side, x_low=low, x_high=high,
                    y_low=low, y_high=high)
-    parts = [svg_start("qq", WIDTH, 16 + side + 52, artifact_id, title)]
-    parts += y_axis(frame, ticks, f"quantile of {column}")
+    parts = [svg_start("qq", WIDTH, 16 + side + 52, artifact_id, title, source)]
+    parts += y_axis(frame, ticks, y_title)
     parts.append(line_mark("identity", x_of(frame, low), y_of(frame, low), x_of(frame, high),
                        y_of(frame, high)))
     for probability, fitted, observed in data.itertuples(index=False):
@@ -885,7 +996,7 @@ def qq_chart(fit: Fit, sample: Sample, column: str, artifact_id: str) -> Chart:
                      f"fitted {number_text(fitted)}, observed "
                      f"{number_text(observed)}</title>"
                      "</circle>")
-    parts += x_axis(frame, ticks, f"quantile of the fitted {distribution}")
+    parts += x_axis(frame, ticks, x_title)
     key_left = frame.left + side + 20
     for line, text in enumerate(("Dashed line: where", "the dots would lie", "if the fit were",
                                  "exact.", "", "How straight the dots", "lie (correlation,",
@@ -903,30 +1014,38 @@ def qq_chart(fit: Fit, sample: Sample, column: str, artifact_id: str) -> Chart:
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=fit.n, data=data, svg="".join(parts))
     return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
-                 css=[FRAME_CSS, QQ_CSS])
+                 css=[FRAME_CSS, QQ_CSS], x_title=x_title, y_title=y_title,
+                 series=[column], legend=[], source_line=source)
 
 
 # --- The association heatmap ----------------------------------------------------------------
 
 
-def association_heatmap_chart(matrix: pd.DataFrame, artifact_id: str) -> Chart:
+def association_heatmap_chart(matrix: pd.DataFrame, artifact_id: str, *,
+                              drawn_for: DrawnFor) -> Chart:
     """The association matrix (`associations.association_matrix`'s table) as a grid, each
     pair of columns drawn on both sides of the diagonal: each cell
     shaded by the size of its measure, 0 lightest to 1 darkest, and labelled with its
     measure and, for a measure with a sign, its sign. Where a pair has two measures (two
     number columns have Pearson's r and Spearman's rho) the cell shows the first; the data
-    table holds every row."""
+    table holds every row. Its Source line counts the rows behind the pair with the most, and
+    as left out the most any other pair lacked of them."""
     names = []
     for first, second in zip(matrix["first"], matrix["second"], strict=True):
         for name in (first, second):
             if name not in names:
                 names.append(name)
-    title = "How strongly each pair of columns goes together"
+    title = "Association by column pair"
+    most, fewest = 0, 0
+    if len(matrix):
+        most, fewest = int(matrix["n"].max()), int(matrix["n"].min())
+    source = source_line_of(drawn_for, names, most, most - fewest, artifact_id)
     data = matrix.copy()
     if len(names) < 2:
         return _no_values_chart("association-heatmap", artifact_id, title, data,
                                 "There is no pair of columns to measure.",
-                                [FRAME_CSS, HEATMAP_CSS])
+                                [FRAME_CSS, HEATMAP_CSS], x_title="column", y_title="column",
+                                source=source, series=["association"])
     shown = {}
     for row in matrix.to_dict("records"):
         if (row["first"], row["second"]) not in shown:
@@ -941,26 +1060,31 @@ def association_heatmap_chart(matrix: pd.DataFrame, artifact_id: str) -> Chart:
               f"pair, and each pair's own is in its tooltip, from "
               f"{number_text(int(matrix['n'].min()))} to {number_text(int(matrix['n'].max()))}")
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
-                            n=int(matrix["n"].max()), data=data,
-                            svg=_heatmap_svg(names, shown, artifact_id, title))
+                            n=most, data=data,
+                            svg=_heatmap_svg(names, shown, artifact_id, title, source))
     return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
-                 css=[FRAME_CSS, HEATMAP_CSS])
+                 css=[FRAME_CSS, HEATMAP_CSS], x_title="column", y_title="column",
+                 series=["association"], legend=[], source_line=source)
 
 
 def _heatmap_svg(names: list[str], shown: dict[tuple[str, str], dict[str, object]],
-                 artifact_id: str, title: str) -> str:
-    """The heatmap's SVG: the names down the left and slanted across the top, a cell for
-    each pair, and the key under the grid."""
+                 artifact_id: str, title: str, source: str) -> str:
+    """The heatmap's SVG: the names down the left and slanted across the top, each axis
+    titled "column", a cell for each pair, and the key under the grid."""
     cell_width, cell_height = 64, 40
     label = label_width(names)
-    left = label + 14
+    left = SIDE_TITLE_ROOM + label + 14
     top = 0.65 * label + 24
     measures = sorted({str(row["measure"]) for row in shown.values()})
     key_lines = [_key_line_of(measure) for measure in measures]
     key_width = max(len(line) for line in key_lines) * CHARACTER_WIDTH
     width = max(left + cell_width * len(names) + 0.8 * label, WIDTH, left + key_width + 8)
-    height = top + cell_height * len(names) + 60 + 15 * len(key_lines)
-    parts = [svg_start("association-heatmap", width, height, artifact_id, title)]
+    grid_bottom = top + cell_height * len(names)
+    height = grid_bottom + 78 + 15 * len(key_lines)
+    parts = [svg_start("association-heatmap", width, height, artifact_id, title, source),
+             side_title(SIDE_TITLE_X, top + cell_height * len(names) / 2, "column"),
+             text_mark(left + cell_width * len(names) / 2, grid_bottom + 16, "column",
+                       "axis-title", anchor="middle")]
     for column, name in enumerate(names):
         across = left + column * cell_width + cell_width / 2
         parts.append(f'<text class="label" transform="translate({px(across)},{px(top - 8)}) '
@@ -976,7 +1100,7 @@ def _heatmap_svg(names: list[str], shown: dict[tuple[str, str], dict[str, object
                              f'height="{cell_height - 2}"/>')
                 continue
             parts += _heatmap_cell(shown.get((first, second)), first, second, across, down)
-    parts += _heatmap_key(left, top + cell_height * len(names) + 24, key_lines)
+    parts += _heatmap_key(left, grid_bottom + 42, key_lines)
     parts.append("</svg>")
     return "".join(parts)
 
@@ -1096,13 +1220,15 @@ def y_of(frame: Frame, value: float | np.ndarray) -> float | np.ndarray:
     return frame.top + (frame.y_high - value) / (frame.y_high - frame.y_low) * frame.height
 
 
-def svg_start(kind: str, width: float, height: float, artifact_id: str, title: str) -> str:
-    """A graph's opening tag, named by its figure's caption, and its title, which names it
-    where it stands alone and is its tooltip."""
+def svg_start(kind: str, width: float, height: float, artifact_id: str, title: str,
+              source_line: str) -> str:
+    """A graph's opening tag, named by its figure's caption, then its title, which names it
+    where it stands alone and is its tooltip, and its Source line as its description, so
+    the standalone SVG file says where it came from."""
     return (f'<svg class="chart {kind}" width="{px(width)}" height="{px(height)}" '
             f'viewBox="0 0 {px(width)} {px(height)}" role="img" '
             f'aria-labelledby="{escaped_text(caption_id_of(artifact_id))}">'
-            f"<title>{escaped_text(title)}</title>")
+            f"<title>{escaped_text(title)}</title><desc>{escaped_text(source_line)}</desc>")
 
 
 def y_axis(frame: Frame, ticks: list[float], title: str) -> list[str]:
@@ -1113,11 +1239,25 @@ def y_axis(frame: Frame, ticks: list[float], title: str) -> list[str]:
         down = y_of(frame, value)
         parts.append(line_mark("grid", frame.left, down, frame.left + frame.width, down))
         parts.append(text_mark(frame.left - 6, down + 4, number_text(value), anchor="end"))
-    middle = frame.top + frame.height / 2
-    parts.append(f'<text class="axis-title" transform="translate({px(frame.left - 48)},'
-                 f'{px(middle)}) rotate(-90)" text-anchor="middle">{_short_text(title)}'
-                 "</text>")
+    parts.append(side_title(frame.left - 48, frame.top + frame.height / 2, title,
+                            max(frame.height, 120.0)))
     return parts
+
+
+def side_title(x: float, middle: float, title: str, length: float = 120.0) -> str:
+    """An axis's title turned up the left side of a graph, centred at the height `middle`,
+    `x` px from the left: cut to fit `length` px, its whole text then its tooltip."""
+    return (f'<text class="axis-title" transform="translate({px(x)},{px(middle)}) '
+            f'rotate(-90)" text-anchor="middle">{_fitted_title(title, length)}</text>')
+
+
+def _fitted_title(title: str, length: float) -> str:
+    """An axis title's text, escaped, cut to fit `length` px (never shorter than a label);
+    where it is cut, its whole text follows as its tooltip."""
+    shown = cut_text(title, max(LONGEST_LABEL, int(length / AXIS_TITLE_CHARACTER_WIDTH)))
+    if shown == title:
+        return escaped_text(title)
+    return f"{escaped_text(shown)}<title>{escaped_text(title)}</title>"
 
 
 def x_grid(frame: Frame, ticks: list[float]) -> list[str]:
@@ -1127,14 +1267,16 @@ def x_grid(frame: Frame, ticks: list[float]) -> list[str]:
 
 
 def x_axis(frame: Frame, ticks: list[float], title: str) -> list[str]:
-    """The axis line under the plot, labelled at each of `ticks`, and its title."""
+    """The axis line under the plot, labelled at each of `ticks`, and its title, cut to the
+    axis's width with its whole text as its tooltip where it is longer."""
     bottom = frame.top + frame.height
     parts = [line_mark("axis", frame.left, bottom, frame.left + frame.width, bottom)]
     for value in ticks:
         parts.append(text_mark(x_of(frame, value), bottom + 15, number_text(value),
                            anchor="middle"))
-    parts.append(text_mark(frame.left + frame.width / 2, bottom + 34, title, "axis-title",
-                       anchor="middle"))
+    parts.append(f'<text class="axis-title" x="{px(frame.left + frame.width / 2)}" '
+                 f'y="{px(bottom + 34)}" text-anchor="middle">'
+                 f"{_fitted_title(title, frame.width)}</text>")
     return parts
 
 
@@ -1154,6 +1296,19 @@ def text_mark(x: float, y: float, text: str, text_class: str = "", *, anchor: st
         anchor_attribute = f' text-anchor="{anchor}"'
     return (f'<text{class_attribute} x="{px(x)}" y="{px(y)}"{anchor_attribute}>'
             f"{escaped_text(text)}</text>")
+
+
+def legend_marks(left: float, top: float, entries: list[tuple[str, str]]) -> str:
+    """A graph's legend from (`left`, `top`): one line for each series it draws, each
+    `(mark, words)`, the mark's SVG drawn 24 px wide at the line's height (its own
+    coordinates from 0, moved into place) and the words that name it after it."""
+    parts = ['<g class="legend">']
+    for line, (mark, words) in enumerate(entries):
+        down = top + 15 * line
+        parts.append(f'<g transform="translate({px(left)},{px(down - 4)})">{mark}</g>')
+        parts.append(text_mark(left + 30, down, words))
+    parts.append("</g>")
+    return "".join(parts)
 
 
 def row_label(name: str, right: float, y: float) -> str:
@@ -1182,15 +1337,20 @@ def label_width(names: list[str]) -> float:
 
 
 def _no_values_chart(kind: str, artifact_id: str, title: str, data: pd.DataFrame,
-                     left_out: str, css: list[str]) -> Chart:
-    """A graph of a column with nothing to draw: its frame, saying so."""
-    no_values = text_mark(WIDTH / 2, 44, "No values to draw.", "label", anchor="middle")
-    svg = f"{svg_start(kind, WIDTH, 80, artifact_id, title)}{no_values}</svg>"
+                     left_out: str, css: list[str], *, x_title: str, y_title: str, source: str,
+                     series: list[str]) -> Chart:
+    """A graph of a column with nothing to draw: its frame, saying so, with both its axes'
+    titles."""
+    parts = [svg_start(kind, WIDTH, 140, artifact_id, title, source),
+             side_title(SIDE_TITLE_X, 70, y_title),
+             text_mark(WIDTH / 2, 64, "No values to draw.", "label", anchor="middle"),
+             text_mark(WIDTH / 2, 124, x_title, "axis-title", anchor="middle"), "</svg>"]
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title,
                             caption=f"There were no values to draw. {left_out}", n=0,
-                            data=data, svg=svg)
+                            data=data, svg="".join(parts))
     return Chart(artifact=artifact, method="Nothing drawn", data_table=page.data_table(data),
-                 css=css)
+                 css=css, x_title=x_title, y_title=y_title, series=series, legend=[],
+                 source_line=source)
 
 
 def _sample_words(sample: Sample) -> str:

@@ -26,6 +26,7 @@ import pytest
 
 import eda_helper as eh
 import report_checks
+from test_chart_contract import report_contract_problems_in
 from eda_helper import lineage, report, report_prepare, run_file, workflows
 from eda_helper.records import StepInputs
 from eda_helper.text import number_text
@@ -236,6 +237,11 @@ def section_of(text: str, anchor: str) -> str:
 
 def test_the_example_report_passes_every_honesty_check(example: Written) -> None:
     assert report_checks.problems_in_report(example.report_file, is_effects=False) == []
+
+
+def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Written) -> None:
+    assert example.text.count('<figure class="figure">') > 0
+    assert report_contract_problems_in(example.text) == []
 
 
 def test_the_example_report_is_under_5_mb(example: Written) -> None:

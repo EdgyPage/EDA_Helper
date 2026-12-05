@@ -26,7 +26,10 @@ from eda_helper.suite_distributions import fits_of
 
 # Text from the person's data that would break a page if written as it is (test_page.py's).
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
-SVG_PARTS = ("rect", "circle", "path", "line", "text", "title", "g", "svg", "polyline")
+SVG_PARTS = ("rect", "circle", "path", "line", "text", "title", "desc", "g", "svg", "polyline")
+# What each graph here is drawn for, which its Source line names.
+DRAWN_FOR = charts.DrawnFor(run="run-explore-orders-2", datasets=["clean-orders-3"],
+                            made_by="distributions", units={})
 
 
 # --- Reading what was drawn ---------------------------------------------------------------
@@ -66,7 +69,7 @@ def check_the_page_rules(chart: charts.Chart) -> None:
     every page rule: no colour outside the tokens, no style=, nothing loaded from outside, and
     an accessible name that resolves to its caption."""
     figure = page.figure(chart.artifact, chart.method, ["graph/x.svg", "graph/x.csv"],
-                         chart.data_table)
+                         chart.data_table, chart.source_line)
     written = page.page("Graphs", figure, charts.CSS, [])
     assert page.problems_in_page(written) == []
     assert offline_policy.external_references(written) == []
@@ -78,6 +81,7 @@ def check_the_page_rules(chart: charts.Chart) -> None:
     assert tree.get("aria-labelledby") == page.caption_id_of(chart.artifact.id)
     assert f'id="{page.caption_id_of(chart.artifact.id)}"' in written
     assert tree[0].tag == "title" and tree[0].text == chart.artifact.title
+    assert tree[1].tag == "desc" and tree[1].text == chart.source_line
     assert chart.data_table.startswith("<table")
     for element in tree.iter():
         assert element.tag in SVG_PARTS, element.tag
@@ -99,7 +103,8 @@ def check_escaped(chart: charts.Chart) -> None:
         assert HOSTILE not in text
         assert "<script" not in text and "<b " not in text and "<!--" not in text
     assert page.escaped_text(HOSTILE) in chart.artifact.svg
-    figure = page.figure(chart.artifact, chart.method, ["graph/x.svg"], chart.data_table)
+    figure = page.figure(chart.artifact, chart.method, ["graph/x.svg"], chart.data_table,
+                         chart.source_line)
     assert HOSTILE not in figure and "<script" not in figure
 
 
@@ -120,7 +125,8 @@ def skewed(rows: int, seed: int) -> np.ndarray:
 def test_an_axis_s_labels_are_numbers_written_as_a_page_writes_them() -> None:
     # Ticks 0, 0.2, ... 1 and counts with commas: "0" and "1", never "0.0" and "1.0".
     values = np.linspace(0.0, 1.0, 5_001)
-    chart = charts.histogram_chart(values, "share", "graph:share-histogram")
+    chart = charts.histogram_chart(values, "share", "graph:share-histogram",
+                                   drawn_for=DRAWN_FOR)
     texts = [element.text for element in drawn(chart).iter("text")]
     assert {"0", "0.2", "0.4", "0.6", "0.8", "1"} <= set(texts)
     assert "0.0" not in texts and "1.0" not in texts
@@ -141,9 +147,18 @@ def test_a_range_s_labels_each_say_their_own_number_exactly(low: float, high: fl
     assert [label_value(label) for label in labels] == pytest.approx(ticks)
 
 
+def test_an_axis_title_too_long_for_its_axis_is_cut_and_whole_in_its_tooltip() -> None:
+    frame = charts.Frame(left=0, top=0, width=100, height=50, x_low=0.0, x_high=1.0)
+    title = "share of yes less mean chance of a yes, on the Validation part"
+    (text,) = [part for part in charts.x_axis(frame, [0.0, 1.0], title) if "axis-title" in part]
+    element = ElementTree.fromstring(text)
+    assert element.text.endswith("…") and len(element.text) < len(title)
+    assert element.find("title").text == title
+
+
 def test_a_narrow_histogram_s_axis_labels_are_each_their_own_number() -> None:
     chart = charts.histogram_chart(np.linspace(1000.1, 1002.0, 500), "weight",
-                                   "graph:weight-histogram")
+                                   "graph:weight-histogram", drawn_for=DRAWN_FOR)
     labels = [element.text for element in drawn(chart).iter("text")
               if element.text and element.text.startswith("1,00")]
     assert labels and len(labels) == len(set(labels))
@@ -151,7 +166,8 @@ def test_a_narrow_histogram_s_axis_labels_are_each_their_own_number() -> None:
 
 
 def test_a_graph_s_records_are_frozen_once_made() -> None:
-    chart = charts.histogram_chart(np.linspace(0.0, 1.0, 50), "share", "graph:share")
+    chart = charts.histogram_chart(np.linspace(0.0, 1.0, 50), "share", "graph:share",
+                                   drawn_for=DRAWN_FOR)
     with pytest.raises(dataclasses.FrozenInstanceError):
         chart.method = "another"
     frame = charts.Frame(left=0.0, top=0.0, width=10.0, height=10.0)
@@ -165,7 +181,8 @@ def test_a_graph_s_records_are_frozen_once_made() -> None:
 def test_a_histogram_draws_cache_s_bins_from_zero_with_an_honest_lie_factor() -> None:
     values = skewed(20_000, seed=1)
     values[:150] = np.nan
-    chart = charts.histogram_chart(values, "distance_km", "graph:distance-histogram")
+    chart = charts.histogram_chart(values, "distance_km", "graph:distance-histogram",
+                                   drawn_for=DRAWN_FOR)
     histogram = cache.histogram_of(values)
     tree = drawn(chart)
     bars = marks(tree, "rect", "bar")
@@ -183,7 +200,7 @@ def test_a_histogram_draws_cache_s_bins_from_zero_with_an_honest_lie_factor() ->
 
 def test_a_histogram_has_at_most_a_hundred_bins_and_says_when_the_cap_set_them() -> None:
     values = np.random.default_rng(5).normal(size=200_000)
-    chart = charts.histogram_chart(values, "score", "graph:score")
+    chart = charts.histogram_chart(values, "score", "graph:score", drawn_for=DRAWN_FOR)
     assert len(marks(drawn(chart), "rect", "bar")) == cache.MOST_BINS == 100
     assert chart.method.startswith("100 bins, the most a histogram draws")
     assert "Freedman–Diaconis rule asked for more" in chart.method
@@ -192,7 +209,8 @@ def test_a_histogram_has_at_most_a_hundred_bins_and_says_when_the_cap_set_them()
 def test_a_histogram_s_caption_states_its_bins_and_what_was_left_out() -> None:
     values = skewed(5_000, seed=2)
     values[:7] = np.nan
-    chart = charts.histogram_chart(values, "distance_km", "graph:distance-histogram")
+    chart = charts.histogram_chart(values, "distance_km", "graph:distance-histogram",
+                                   drawn_for=DRAWN_FOR)
     histogram = cache.histogram_of(values)
     width = histogram.edges[1] - histogram.edges[0]
     assert "Freedman–Diaconis" in chart.method
@@ -200,15 +218,16 @@ def test_a_histogram_s_caption_states_its_bins_and_what_was_left_out() -> None:
     assert page.number_text(width) in chart.method
     assert "start at zero" in chart.artifact.caption
     assert "7 rows with no value" in chart.artifact.caption
-    assert chart.artifact.title == "Histogram of distance_km"
+    assert chart.artifact.title == "Rows by distance_km"
 
 
 def test_a_histogram_from_its_bins_draws_as_from_its_values() -> None:
     values = np.random.default_rng(4).gamma(2.0, 3.0, 900)
     values[:12] = np.nan
-    from_values = charts.histogram_chart(values, "minutes", "graph:minutes")
+    from_values = charts.histogram_chart(values, "minutes", "graph:minutes",
+                                         drawn_for=DRAWN_FOR)
     from_bins = charts.histogram_chart_of(cache.histogram_of(values), len(values), "minutes",
-                                          "graph:minutes")
+                                          "graph:minutes", drawn_for=DRAWN_FOR)
     assert from_bins.artifact.svg == from_values.artifact.svg
     assert from_bins.artifact.caption == from_values.artifact.caption
     assert from_bins.artifact.n == from_values.artifact.n == 888
@@ -219,7 +238,8 @@ def test_a_histogram_from_its_bins_names_what_they_measure_and_adds_to_the_capti
     histogram = cache.histogram_of(np.arange(30.0))
     chart = charts.histogram_chart_of(histogram, 31, "order_date", "graph:order-date",
                                       x_title="days since 2024-01-01",
-                                      added_caption="Bins from table:histograms.")
+                                      added_caption="Bins from table:histograms.",
+                                      drawn_for=DRAWN_FOR)
     assert "days since 2024-01-01" in chart.artifact.svg
     assert "1 row with no value was left out." in chart.artifact.caption
     assert chart.artifact.caption.endswith(" Bins from table:histograms.")
@@ -227,7 +247,7 @@ def test_a_histogram_from_its_bins_names_what_they_measure_and_adds_to_the_capti
 
 def test_each_bar_of_a_histogram_has_a_tooltip_with_its_bin_and_rows() -> None:
     values = np.array([1.0, 1.0, 2.0, 3.0, 3.0, 3.0] * 10)
-    chart = charts.histogram_chart(values, "items", "graph:items")
+    chart = charts.histogram_chart(values, "items", "graph:items", drawn_for=DRAWN_FOR)
     for bar, rows in zip(marks(drawn(chart), "rect", "bar"), chart.artifact.data["rows"],
                          strict=True):
         assert f"{rows:,} rows" in tooltip(bar)
@@ -237,14 +257,17 @@ def test_each_bar_of_a_histogram_has_a_tooltip_with_its_bin_and_rows() -> None:
 def test_a_histogram_from_a_memmapped_column_matches_one_in_memory(tmp_path: Path) -> None:
     values = skewed(250_000, seed=3)
     column = memmapped(tmp_path, "distance", values)
-    from_file = charts.histogram_chart(column, "distance_km", "graph:distance")
-    in_memory = charts.histogram_chart(values, "distance_km", "graph:distance")
+    from_file = charts.histogram_chart(column, "distance_km", "graph:distance",
+                                       drawn_for=DRAWN_FOR)
+    in_memory = charts.histogram_chart(values, "distance_km", "graph:distance",
+                                       drawn_for=DRAWN_FOR)
     assert from_file.artifact.svg == in_memory.artifact.svg
     pd.testing.assert_frame_equal(from_file.artifact.data, in_memory.artifact.data)
 
 
 def test_a_column_with_no_values_draws_a_frame_that_says_so() -> None:
-    chart = charts.histogram_chart(np.full(10, np.nan), "empty", "graph:empty")
+    chart = charts.histogram_chart(np.full(10, np.nan), "empty", "graph:empty",
+                                   drawn_for=DRAWN_FOR)
     assert chart.artifact.n == 0
     assert marks(drawn(chart), "rect", "bar") == []
     assert "No values" in chart.artifact.svg
@@ -252,7 +275,8 @@ def test_a_column_with_no_values_draws_a_frame_that_says_so() -> None:
 
 
 def test_a_histogram_keeps_the_page_rules_and_escapes_its_column_name() -> None:
-    chart = charts.histogram_chart(skewed(1_000, seed=4), HOSTILE, "graph:hostile")
+    chart = charts.histogram_chart(skewed(1_000, seed=4), HOSTILE, "graph:hostile",
+                                   drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 
@@ -271,7 +295,7 @@ def test_level_counts_show_the_top_levels_then_other_with_bars_from_zero() -> No
     levels = [f"site-{number:02d}" for number in range(15)]
     counts = [1_000 - 60 * number for number in range(15)]
     chart = charts.level_counts_chart(coded(levels, counts, seed=5), levels, "site",
-                                      "graph:site-levels")
+                                      "graph:site-levels", drawn_for=DRAWN_FOR)
     data = chart.artifact.data
     assert data["level"].tolist() == [*levels[:10], "Other (5 levels)"]
     assert data["rows"].tolist() == [*counts[:10], sum(counts[10:])]
@@ -289,15 +313,16 @@ def test_level_counts_show_the_top_levels_then_other_with_bars_from_zero() -> No
 def test_level_counts_show_every_level_when_other_would_hold_only_one() -> None:
     levels = [f"level-{number}" for number in range(11)]
     chart = charts.level_counts_chart(coded(levels, [10] * 11, seed=6), levels, "grade",
-                                      "graph:grade-levels", ordered=True)
+                                      "graph:grade-levels", ordered=True, drawn_for=DRAWN_FOR)
     assert chart.artifact.data["level"].tolist() == levels
 
 
 def test_an_ordered_column_keeps_its_order_and_others_go_most_first() -> None:
     levels = ["low", "medium", "high"]
     codes = coded(levels, [5, 30, 12], seed=7)
-    ordered = charts.level_counts_chart(codes, levels, "grade", "graph:a", ordered=True)
-    by_rows = charts.level_counts_chart(codes, levels, "grade", "graph:b")
+    ordered = charts.level_counts_chart(codes, levels, "grade", "graph:a", ordered=True,
+                                        drawn_for=DRAWN_FOR)
+    by_rows = charts.level_counts_chart(codes, levels, "grade", "graph:b", drawn_for=DRAWN_FOR)
     assert ordered.artifact.data["level"].tolist() == ["low", "medium", "high"]
     assert by_rows.artifact.data["level"].tolist() == ["medium", "high", "low"]
 
@@ -305,7 +330,7 @@ def test_an_ordered_column_keeps_its_order_and_others_go_most_first() -> None:
 def test_level_counts_escape_their_levels_and_keep_the_page_rules() -> None:
     levels = [HOSTILE, "plain"]
     chart = charts.level_counts_chart(coded(levels, [20, 10], seed=8), levels, HOSTILE,
-                                      "graph:hostile-levels")
+                                      "graph:hostile-levels", drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 
@@ -314,9 +339,9 @@ def test_level_counts_from_counts_draw_as_from_codes() -> None:
     levels = [f"site-{number:02d}" for number in range(15)]
     counts = [1_000 - 60 * number for number in range(15)]
     from_codes = charts.level_counts_chart(coded(levels, counts, seed=5), levels, "site",
-                                           "graph:site-levels")
+                                           "graph:site-levels", drawn_for=DRAWN_FOR)
     from_counts = charts.level_counts_chart_of_counts(counts, levels, 5, "site",
-                                                      "graph:site-levels")
+                                                      "graph:site-levels", drawn_for=DRAWN_FOR)
     assert from_counts.artifact.svg == from_codes.artifact.svg
     assert from_counts.artifact.caption == from_codes.artifact.caption
     assert from_counts.artifact.n == from_codes.artifact.n
@@ -327,7 +352,7 @@ def test_level_counts_from_counts_draw_as_from_codes() -> None:
 def test_level_counts_from_counts_keep_an_order_and_add_to_the_caption() -> None:
     chart = charts.level_counts_chart_of_counts(
         [5, 30, 12], ["low", "medium", "high"], 0, "grade", "graph:grade", ordered=True,
-        added_caption="Counts from profile:columns.")
+        added_caption="Counts from profile:columns.", drawn_for=DRAWN_FOR)
     assert chart.artifact.data["level"].tolist() == ["low", "medium", "high"]
     assert chart.artifact.caption.endswith(" Counts from profile:columns.")
 
@@ -347,7 +372,7 @@ def test_a_hexbin_draws_one_path_per_colour_and_counts_every_row() -> None:
     x[:40] = np.nan
     y[30:90] = np.nan
     chart = charts.hexbin_chart(x, y, "distance_km", "minutes", "graph:minutes-distance",
-                                seed=11)
+                                seed=11, drawn_for=DRAWN_FOR)
     tree = drawn(chart)
     hexagons = marks(tree, "path", "hexagons")
     steps = [element.get("class") for element in hexagons]
@@ -365,9 +390,9 @@ def test_a_hexbin_s_points_are_a_stated_seeded_sample_labelled_n_of_n() -> None:
     x, y = paired(30_000, seed=12)
     x[:100] = np.nan
     chart = charts.hexbin_chart(x, y, "distance_km", "minutes", "graph:minutes-distance",
-                                seed=13)
+                                seed=13, drawn_for=DRAWN_FOR)
     again = charts.hexbin_chart(x, y, "distance_km", "minutes", "graph:minutes-distance",
-                                seed=13)
+                                seed=13, drawn_for=DRAWN_FOR)
     assert chart.artifact.svg == again.artifact.svg
     points = marks(drawn(chart), "circle", "point")
     sample = cache.stated_sample(30_000, charts.MOST_POINTS, 13)
@@ -385,14 +410,14 @@ def test_a_hexbin_s_points_are_a_stated_seeded_sample_labelled_n_of_n() -> None:
 
 def test_a_short_column_is_drawn_whole_as_points_over_its_hexbin() -> None:
     x, y = paired(500, seed=14)
-    chart = charts.hexbin_chart(x, y, "a", "b", "graph:short", seed=1)
+    chart = charts.hexbin_chart(x, y, "a", "b", "graph:short", seed=1, drawn_for=DRAWN_FOR)
     assert len(marks(drawn(chart), "circle", "point")) == 500
     assert "500 of 500 rows" in chart.artifact.svg
 
 
 def test_hexbin_points_sit_where_their_values_put_them() -> None:
     x, y = paired(3_000, seed=15)
-    chart = charts.hexbin_chart(x, y, "a", "b", "graph:positions", seed=2)
+    chart = charts.hexbin_chart(x, y, "a", "b", "graph:positions", seed=2, drawn_for=DRAWN_FOR)
     points = marks(drawn(chart), "circle", "point")
     rows = chart.artifact.data[chart.artifact.data["mark"] == "sampled point"]
     xs = np.array([number(point, "cx") for point in points])
@@ -411,7 +436,8 @@ def hexbin_peak(folder: Path, rows: int) -> int:
     y_column = memmapped(folder, f"y{rows}", y)
     del x, y
     tracemalloc.start()
-    chart = charts.hexbin_chart(x_column, y_column, "x", "y", "graph:big", seed=3)
+    chart = charts.hexbin_chart(x_column, y_column, "x", "y", "graph:big", seed=3,
+                                drawn_for=DRAWN_FOR)
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     assert chart.artifact.n == rows
@@ -428,7 +454,8 @@ def test_a_hexbin_reads_a_memmapped_column_a_slice_at_a_time(tmp_path: Path) -> 
 
 def test_a_hexbin_keeps_the_page_rules_and_escapes_its_names() -> None:
     x, y = paired(2_000, seed=17)
-    chart = charts.hexbin_chart(x, y, HOSTILE, "minutes", "graph:hostile-hex", seed=4)
+    chart = charts.hexbin_chart(x, y, HOSTILE, "minutes", "graph:hostile-hex", seed=4,
+                                drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 
@@ -439,7 +466,8 @@ def test_a_hexbin_keeps_the_page_rules_and_escapes_its_names() -> None:
 def test_quantile_bands_give_each_bin_its_exact_p5_median_and_p95_with_n() -> None:
     x, y = paired(40_000, seed=18)
     y[:25] = np.nan
-    chart = charts.quantile_bands_chart(x, y, "distance_km", "minutes", "graph:bands")
+    chart = charts.quantile_bands_chart(x, y, "distance_km", "minutes", "graph:bands",
+                                        drawn_for=DRAWN_FOR)
     data = chart.artifact.data
     assert len(data) == charts.QUANTILE_BINS
     assert int(data["rows"].sum()) == 40_000 - 25 == chart.artifact.n
@@ -460,7 +488,7 @@ def test_quantile_bands_give_each_bin_its_exact_p5_median_and_p95_with_n() -> No
 
 def test_quantile_band_heights_are_their_spread_drawn_to_scale() -> None:
     x, y = paired(10_000, seed=19)
-    chart = charts.quantile_bands_chart(x, y, "a", "b", "graph:band-scale")
+    chart = charts.quantile_bands_chart(x, y, "a", "b", "graph:band-scale", drawn_for=DRAWN_FOR)
     bands = marks(drawn(chart), "rect", "band")
     spreads = (chart.artifact.data["95th percentile of b"]
                - chart.artifact.data["5th percentile of b"]).tolist()
@@ -470,7 +498,8 @@ def test_quantile_band_heights_are_their_spread_drawn_to_scale() -> None:
 
 def test_quantile_bands_keep_the_page_rules_and_escape_their_names() -> None:
     x, y = paired(1_000, seed=20)
-    chart = charts.quantile_bands_chart(x, y, HOSTILE, "b", "graph:hostile-bands")
+    chart = charts.quantile_bands_chart(x, y, HOSTILE, "b", "graph:hostile-bands",
+                                        drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 
@@ -485,7 +514,8 @@ def test_box_plots_per_level_give_each_its_quartiles_and_tukey_whiskers() -> Non
     codes[:30] = -1
     values = generator.lognormal(1.0 + codes / 20, 0.5)
     values[30:50] = np.nan
-    chart = charts.box_plot_chart(values, codes, levels, "minutes", "site", "graph:boxes")
+    chart = charts.box_plot_chart(values, codes, levels, "minutes", "site", "graph:boxes",
+                                  drawn_for=DRAWN_FOR)
     data = chart.artifact.data
     assert len(data) == charts.MOST_LEVELS + 1
     assert data["level"].iloc[-1] == "Other (3 levels)"
@@ -511,7 +541,8 @@ def test_a_box_is_drawn_where_its_quartiles_are() -> None:
     levels = ["a", "b", "c"]
     codes = generator.integers(0, 3, size=3_000).astype(np.int8)
     values = generator.normal(10 * codes, 2.0)
-    chart = charts.box_plot_chart(values, codes, levels, "v", "group", "graph:box-scale")
+    chart = charts.box_plot_chart(values, codes, levels, "v", "group", "graph:box-scale",
+                                  drawn_for=DRAWN_FOR)
     boxes = marks(drawn(chart), "rect", "box")
     spreads = (chart.artifact.data["upper quartile"]
                - chart.artifact.data["lower quartile"]).tolist()
@@ -527,7 +558,7 @@ def test_box_plots_keep_the_page_rules_and_escape_their_levels() -> None:
     generator = np.random.default_rng(23)
     codes = generator.integers(0, 2, size=500).astype(np.int8)
     chart = charts.box_plot_chart(generator.normal(size=500), codes, [HOSTILE, "b"], HOSTILE,
-                                  HOSTILE, "graph:hostile-boxes")
+                                  HOSTILE, "graph:hostile-boxes", drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 
@@ -539,7 +570,8 @@ def test_a_q_q_plot_draws_the_fit_s_hundred_points_and_the_line_they_would_lie_o
     values = skewed(5_000, seed=24)
     fits = fits_of(values, "numeric", seed=5)
     fit = next(fit for fit in fits.fits if fit.distribution == "lognormal")
-    chart = charts.qq_chart(fit, fits.sample, "distance_km", "graph:qq-distance-lognormal")
+    chart = charts.qq_chart(fit, fits.sample, "distance_km", "graph:qq-distance-lognormal",
+                            drawn_for=DRAWN_FOR)
     tree = drawn(chart)
     points = marks(tree, "circle", "point")
     assert len(points) == 100
@@ -567,14 +599,16 @@ def test_a_q_q_plot_draws_the_fit_s_hundred_points_and_the_line_they_would_lie_o
 def test_a_q_q_plot_on_a_sample_states_its_size_and_seed() -> None:
     fits = fits_of(skewed(500, seed=26), "numeric", seed=6)
     sample = cache.stated_sample(2_000, 500, seed=6)
-    chart = charts.qq_chart(fits.fits[0], sample, "distance_km", "graph:qq-sampled")
+    chart = charts.qq_chart(fits.fits[0], sample, "distance_km", "graph:qq-sampled",
+                            drawn_for=DRAWN_FOR)
     assert "500 of 2,000 rows (simple random sample" in chart.method
     assert "seed 6" in chart.method
 
 
 def test_a_q_q_plot_keeps_the_page_rules_and_escapes_its_column() -> None:
     fits = fits_of(skewed(500, seed=25), "numeric", seed=6)
-    chart = charts.qq_chart(fits.fits[0], fits.sample, HOSTILE, "graph:qq-hostile")
+    chart = charts.qq_chart(fits.fits[0], fits.sample, HOSTILE, "graph:qq-hostile",
+                            drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 
@@ -586,7 +620,7 @@ def test_the_raw_view_sits_beside_the_transformed_one_each_from_zero() -> None:
     raw = skewed(20_000, seed=26)
     chart = charts.raw_and_transformed_chart(raw, np.log(raw), "distance_km",
                                              "distance_km_log", "the log",
-                                             "graph:distance-raw-and-log")
+                                             "graph:distance-raw-and-log", drawn_for=DRAWN_FOR)
     data = chart.artifact.data
     assert data["column"].unique().tolist() == ["distance_km", "distance_km_log"]
     tree = drawn(chart)
@@ -610,13 +644,13 @@ def test_raw_and_transformed_is_only_for_a_transformed_predictor() -> None:
     raw = skewed(100, seed=27)
     with pytest.raises(ValueError, match="transformed Predictor"):
         charts.raw_and_transformed_chart(raw, raw, "distance_km", "distance_km", "none",
-                                         "graph:same")
+                                         "graph:same", drawn_for=DRAWN_FOR)
 
 
 def test_raw_and_transformed_keeps_the_page_rules_and_escapes_its_names() -> None:
     raw = skewed(1_000, seed=28)
     chart = charts.raw_and_transformed_chart(raw, np.sqrt(raw), HOSTILE, "b", HOSTILE,
-                                             "graph:hostile-raw")
+                                             "graph:hostile-raw", drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 
@@ -637,7 +671,7 @@ def association_columns(seed: int) -> dict[str, pd.Series]:
 
 def test_the_heatmap_shades_each_cell_by_size_with_its_measure_and_sign_in_text() -> None:
     matrix = association_matrix(association_columns(seed=29), seed=7)
-    chart = charts.association_heatmap_chart(matrix, "graph:associations")
+    chart = charts.association_heatmap_chart(matrix, "graph:associations", drawn_for=DRAWN_FOR)
     tree = drawn(chart)
     cells = marks(tree, "rect", "cell")
     # Four columns: every pair drawn twice, once each side of the diagonal.
@@ -664,7 +698,7 @@ def test_the_heatmap_shades_each_cell_by_size_with_its_measure_and_sign_in_text(
 
 def test_heatmap_text_on_a_dark_cell_takes_the_light_text_colour() -> None:
     matrix = association_matrix(association_columns(seed=30), seed=8)
-    chart = charts.association_heatmap_chart(matrix, "graph:dark-cells")
+    chart = charts.association_heatmap_chart(matrix, "graph:dark-cells", drawn_for=DRAWN_FOR)
     tree = drawn(chart)
     values = marks(tree, "text", "cell-value")
     measures = marks(tree, "text", "cell-measure")
@@ -681,7 +715,7 @@ def test_an_unmeasured_pair_is_drawn_blank_with_its_note() -> None:
         [["a", "b", "Pearson r", math.nan, math.nan, math.nan, "Fisher's z", 2,
           "too few rows"]], columns=["first", "second", "measure", "estimate", "low", "high",
                                      "interval method", "n", "note"])
-    chart = charts.association_heatmap_chart(matrix, "graph:unmeasured")
+    chart = charts.association_heatmap_chart(matrix, "graph:unmeasured", drawn_for=DRAWN_FOR)
     cells = marks(drawn(chart), "rect", "cell")
     assert all("unmeasured" in cell.get("class").split() for cell in cells)
     assert all("too few rows" in tooltip(cell) for cell in cells)
@@ -691,7 +725,7 @@ def test_the_heatmap_keeps_the_page_rules_and_escapes_its_names() -> None:
     columns = association_columns(seed=31)
     columns[HOSTILE] = columns.pop("rating")
     chart = charts.association_heatmap_chart(association_matrix(columns, seed=9),
-                                             "graph:hostile-heatmap")
+                                             "graph:hostile-heatmap", drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 

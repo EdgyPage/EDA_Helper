@@ -31,6 +31,7 @@ import pytest
 import build_guide
 import eda_helper as eh
 import report_checks
+from test_chart_contract import report_contract_problems_in
 import test_steps_effects as effects_study
 from eda_helper import report, report_effects, run, wording, workflows
 from eda_helper.page import number_text
@@ -130,6 +131,11 @@ def results_with(finished: Finished, step: str, result: StepResult) -> StepInput
 def test_every_check_passes_on_the_effects_report(finished: Finished) -> None:
     report_file = finished.run_folder / run.REPORT_FILE
     assert report_checks.problems_in_report(report_file, is_effects=True) == []
+
+
+def test_every_graph_of_the_effects_report_keeps_the_chart_contract(finished: Finished) -> None:
+    assert finished.text.count('<figure class="figure">') > 0
+    assert report_contract_problems_in(finished.text) == []
 
 
 def test_causal_words_stand_only_inside_the_conditional(finished: Finished) -> None:

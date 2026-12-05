@@ -51,12 +51,13 @@ import pandas as pd
 from . import page
 from .text import number_text
 from .artifacts import CHECK_METHOD, packet_path_of
-from .charts_distributions import Chart
+from .charts_distributions import Chart, DrawnFor
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .lineage import decision_in, lineage_of
 from .paths import PACKET_FOLDER, toolbox_version
 from .records import ArtifactData, Claim, Decision, LedgerEntry, LineageEntry, Proposal
 from .records import StepInputs, StepResult
+from .run_file import target_units_of
 from .wording import count_of, sample_size_text
 
 # What the runner names: its own record among the results, and that record's two Artifacts
@@ -85,6 +86,11 @@ LIBRARIES = ("numpy", "pandas", "scipy", "statsmodels", "scikit-learn")
 INPUT_WORDS = {"clean_datasets": "Clean datasets", "raw_data_sources": "Raw data",
                "batch_folders": "Batch folders", "derived_sets": "Derived sets",
                "causal_graphs": "Causal graphs"}
+# The inputs that are data, which a graph's Source line names, in the order it names them.
+DATA_INPUTS = ("clean_datasets", "derived_sets", "raw_data_sources", "batch_folders")
+# The section of the Run file the runner adds for the Report: the run's folder name, which
+# each graph's Source line names.
+RUN_FOLDER_SECTION = "run_folder"
 # Each section the shell writes, by its anchor and heading.
 SUMMARY = ("summary", "Summary")
 LINEAGE = ("lineage", "Each Predictor's Lineage")
@@ -121,6 +127,7 @@ border-left:4px solid var(--proposal-edge)}
 border:1px solid var(--open-edge);border-radius:6px}
 .table-scroll{overflow-x:auto;margin:8px 0}
 .ledger td{vertical-align:top}
+.figure-source{display:block}
 ol.lineage{margin:6px 0;padding-left:22px}
 #methods section h2{font-size:16px;margin-top:20px}"""
 
@@ -130,12 +137,18 @@ class ReportLinks:
     """What a Report's parts link to, gathered once from the run's results: each Artifact a
     Citation chip may open, by its id; the Predictors, each with its Lineage on the page;
     each step's title, by its function's name; and each Statistics guide entry's title, by
-    its name."""
+    its name. What every graph's Source line and axes say comes with them: the run's folder
+    name, `run`; the data it read, `datasets`, by name; each Target's units the Objective
+    names, by its column; and the step that made each Artifact, by its id, `made_by`."""
 
     artifacts: dict[str, ArtifactData]
     predictors: list[str]
     step_titles: dict[str, str]
     guide_titles: dict[str, str]
+    run: str
+    datasets: list[str]
+    units: dict[str, str]
+    made_by: dict[str, str]
     # Each graph the Report's parts drew, by its id, kept as `add_figure` shows it, for
     # `report_page` to hand the runner, which writes each into the Data packet.
     drawn: dict[str, Chart] = field(default_factory=dict)
@@ -155,19 +168,53 @@ def links_of(inputs: StepInputs, predictors: list[str]) -> ReportLinks:
     """What the Report's parts link to, from `inputs`, as a Report function is given them:
     every Artifact of every result, the runner's record included; `predictors`, each of which
     the page gives a Lineage; the step titles the runner's record holds; and the titles of
-    the Statistics guide's entries."""
+    the Statistics guide's entries; and what each graph's Source line names (`drawn_from`)."""
     artifacts = {}
-    for result in inputs.earlier.values():
+    made_by = {}
+    for step, result in inputs.earlier.items():
         for artifact in result.artifacts:
             artifacts[artifact.id] = artifact
+            made_by[artifact.id] = step
     step_titles = {}
     if STEP_TIMES_ID in artifacts:
         times = artifacts[STEP_TIMES_ID].data
         step_titles = dict(zip(times["step"], times["title"], strict=True))
     shown = PAGE.read_text(encoding="utf-8")
     guide_titles = dict(GUIDE_HEADING.findall(shown))
+    units = {}
+    if "objective" in inputs.run_file:
+        units = target_units_of(inputs.run_file["objective"])
     return ReportLinks(artifacts=artifacts, predictors=list(predictors),
-                       step_titles=step_titles, guide_titles=guide_titles)
+                       step_titles=step_titles, guide_titles=guide_titles,
+                       run=run_name_of(inputs), datasets=_datasets_read(inputs), units=units,
+                       made_by=made_by)
+
+
+def run_name_of(inputs: StepInputs) -> str:
+    """The run's folder name, as a graph's Source line names the run, from the sections the
+    runner hands the Report (`RUN_FOLDER_SECTION`); "this run" where it hands none."""
+    return str(inputs.run_file.get(RUN_FOLDER_SECTION, "this run"))
+
+
+def _datasets_read(inputs: StepInputs) -> list[str]:
+    """The data the run read, each by the name its Run file gives: its Clean datasets, Derived
+    sets, Raw data and Batch folders."""
+    named = inputs.run_file.get("inputs", {})
+    datasets = []
+    for key in DATA_INPUTS:
+        datasets += [str(name) for name in named.get(key, [])]
+    return datasets
+
+
+def drawn_from(links: ReportLinks, source_id: str) -> DrawnFor:
+    """What a graph drawn from the step Artifact `source_id` is drawn for: this run, the data
+    it read, its Targets' units, and the step that made `source_id`. An id no step made is a
+    ValueError, a bug in the Report that asked."""
+    if source_id not in links.made_by:
+        raise ValueError(f"No step made the Artifact {source_id}, so no Source line can name "
+                         "the step a graph of it was drawn by.")
+    return DrawnFor(run=links.run, datasets=links.datasets, made_by=links.made_by[source_id],
+                    units=links.units)
 
 
 # --- What the results hold, in step order ----------------------------------------------------
@@ -462,7 +509,15 @@ def add_figure(chart: Chart, links: ReportLinks, *, sources: list[ArtifactData] 
 
     `caption` and `method`, where given, replace the chart's own. The chart is kept in
     `links.drawn`, so the runner writes its files into the Data packet; a second graph of a
-    different drawing under the same id is a ValueError, as its files would be one."""
+    different drawing under the same id is a ValueError, as its files would be one. So is a
+    chart with no Source line, or with two series or more and no legend: a graph can't be
+    shown without them."""
+    if chart.source_line.strip() == "":
+        raise ValueError(f"The graph {chart.artifact.id} has no Source line: build it with "
+                         "charts_distributions.source_line_of.")
+    if len(chart.series) >= 2 and not chart.legend:
+        raise ValueError(f"The graph {chart.artifact.id} draws {len(chart.series)} series and "
+                         "has no legend to name them.")
     artifact = chart.artifact
     if caption != "":
         artifact = replace(artifact, caption=" ".join(caption.split()))
@@ -478,7 +533,7 @@ def add_figure(chart: Chart, links: ReportLinks, *, sources: list[ArtifactData] 
     if sources is not None:
         for source in sources:
             files += packet_path_of(source, PACKET_FOLDER)
-    return page.figure(artifact, method, files, chart.data_table)
+    return page.figure(artifact, method, files, chart.data_table, chart.source_line)
 
 
 def artifact_table_html(artifact: ArtifactData) -> str:
@@ -898,30 +953,32 @@ def _ledger_html(entries: list[LedgerEntry], links: ReportLinks,
     reason its Decision gave."""
     if not entries:
         return "<p>The run made no test.</p>"
-    head = "".join(f"<th>{name}</th>" for name in (
-        "Target", "Method", "Columns", "n", "Estimate (95% CI)", "p", "p, adjusted",
-        "In the Report", "Note"))
-    rows = "".join(_ledger_row(entry, links, method_entries) for entry in entries)
+    rows = [_ledger_row(entry, links, method_entries) for entry in entries]
+    row_classes = [_ledger_row_class(entry) for entry in entries]
+    table = page.data_table(pd.DataFrame(rows), row_classes=row_classes, table_class="ledger")
     return ("<p>Every test the run made, whether the Report shows its result or not, and each "
             "Run plan warning with the reason its Decision gave. A test not shown is one no "
             "claim rests on; it was not left out for its p-value. Each p-value is adjusted "
             f"within its family: {ADJUSTMENTS['declared'][1]}'s adjustment over this "
             "Objective's declared hypotheses, "
             f"{ADJUSTMENTS['exploratory'][1]} over every other test in this run.</p>"
-            f'<div class="table-scroll"><table class="ledger"><thead><tr>{head}</tr></thead>'
-            f"<tbody>{rows}</tbody></table></div>")
+            f'<div class="table-scroll">{table}</div>')
+
+
+def _ledger_row_class(entry: LedgerEntry) -> str:
+    """A Test ledger row's class: a row with an estimate or a p-value shows numbers."""
+    if entry.estimate is not None or entry.p_value is not None:
+        return "ledger-row numbers"
+    return "ledger-row"
 
 
 def _ledger_row(entry: LedgerEntry, links: ReportLinks, method_entries: dict[str, str]
-                ) -> str:
-    """One row of the Test ledger; a row with an estimate or a p-value shows numbers, and
-    says its n."""
-    classes = "ledger-row"
-    if entry.estimate is not None or entry.p_value is not None:
-        classes = "ledger-row numbers"
-    n_cell = "<td></td>"
+                ) -> dict[str, page.HtmlCell]:
+    """One row of the Test ledger, each cell its HTML, by its column; a row with an estimate
+    or a p-value says its n."""
+    n_cell = page.HtmlCell(html="")
     if entry.n is not None:
-        n_cell = f'<td class="n">n = {number_text(entry.n)}</td>'
+        n_cell = page.HtmlCell(html=f"n = {number_text(entry.n)}", css_class="n")
     estimate = ""
     if entry.estimate is not None:
         estimate = number_text(entry.estimate)
@@ -934,25 +991,29 @@ def _ledger_row(entry: LedgerEntry, links: ReportLinks, method_entries: dict[str
     shown = "Not shown"
     if entry.shown:
         shown = "Shown"
-    return (f'<tr class="{classes}"><td>{target}</td>'
-            f"{_ledger_method_cell(entry.method, links, method_entries)}"
-            f"<td>{_columns_html(entry.columns, links)}</td>{n_cell}"
-            f"<td>{page.escaped_text(estimate)}</td><td>{_p_text(entry.p_value)}</td>"
-            f"<td>{_adjusted_p_html(entry)}</td><td>{shown}</td>"
-            f"<td>{page.escaped_text(entry.note)}</td></tr>")
+    return {"Target": page.HtmlCell(html=target),
+            "Method": _ledger_method_cell(entry.method, links, method_entries),
+            "Columns": page.HtmlCell(html=_columns_html(entry.columns, links)),
+            "n": n_cell,
+            "Estimate (95% CI)": page.HtmlCell(html=page.escaped_text(estimate)),
+            "p": page.HtmlCell(html=_p_text(entry.p_value)),
+            "p, adjusted": page.HtmlCell(html=_adjusted_p_html(entry)),
+            "In the Report": page.HtmlCell(html=shown),
+            "Note": page.HtmlCell(html=page.escaped_text(entry.note))}
 
 
 def _ledger_method_cell(method: str, links: ReportLinks, method_entries: dict[str, str]
-                        ) -> str:
+                        ) -> page.HtmlCell:
     """The ledger's method cell: the method linking its guide entry; a data check, which
     records a Decision rather than a test, saying so; a method with no entry, unlinked."""
     if method in DATA_CHECKS:
-        return f"<td>{page.escaped_text(method)}: a check on a column's role, not a test</td>"
+        return page.HtmlCell(html=f"{page.escaped_text(method)}: a check on a column's role, "
+                                  "not a test")
     entry = method_entries.get(method, method)
     if entry not in links.guide_titles:
-        return f'<td class="method">{page.escaped_text(method)}</td>'
-    return (f'<td class="method"><a href="#{anchor_of(entry)}">'
-            f"{page.escaped_text(method)}</a></td>")
+        return page.HtmlCell(html=page.escaped_text(method), css_class="method")
+    return page.HtmlCell(html=f'<a href="#{anchor_of(entry)}">{page.escaped_text(method)}</a>',
+                         css_class="method")
 
 
 def _p_text(p_value: float | None) -> str:
