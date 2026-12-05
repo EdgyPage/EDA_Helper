@@ -7,6 +7,11 @@ by the user unless it says so.
 
 ## Waiting on the user
 
+- **Reviewed 2026-12-05** (0.2 ticket 19, [its Answer](../eda-helper-v0.2/issues/19-the-v1-whiteboard-review.md)):
+  the user took every recommendation on thirty decisions drawn from this board. The items
+  below and under "Questions for the next version" are decided there; nineteen are the v1 fix
+  wave 3 on dev.
+
 - **The user's answers, 2026-12-03:** the usage log's three guard entries approved and added;
   dev is pushed at the end of the build, so CI first runs then; Statistics guide sources use
   Wikipedia or another large trusted, freely readable site where it makes sense, never a

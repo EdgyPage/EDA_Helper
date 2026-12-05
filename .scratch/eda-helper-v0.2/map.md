@@ -87,6 +87,7 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - [Tabular data augmentation](issues/22-tabular-data-augmentation.md): class weights with a prior shift and rare-class-keeping samples by default, SMOTE only when named, synthetic rows out; balancing rarely helps a strong learner and breaks calibration.
 - [Dimensionality reduction for tabular models](issues/24-dimensionality-reduction-for-tabular-models.md): cluster means where collinear, PCA or FAMD for the weak learners, PLS or LDA projections, and Unit-grouped target encoding by default; rotation costs the trees their lead.
 - [The code as it stands](issues/02-the-code-as-it-stands.md): one import cycle closed by four `study` imports, 8 imports up a layer, no stray colours or `style=`, half the Dashboard's script restating Python rules, one per-row Python call on a Workflow's path, and many choices made 2 to 6 ways (findings on `research/02-the-code-as-it-stands`).
+- [The v1 whiteboard review](issues/19-the-v1-whiteboard-review.md): thirty decisions, every recommendation taken; nineteen become a v1 fix wave on dev, the rest are confirmed as built, glossary and rule edits, or 0.2 fog.
 
 ## Not yet specified
 
@@ -96,6 +97,13 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
   models and write notes; and whether the Copilot evaluation's tasks grow.
 - **Comparing runs**: a graph or table across two runs of one Study (before and after a change),
   if the Run summary and Graph requests make it cheap.
+
+- **Explore's Segments by Period** (from the whiteboard review, Q5): Segments by each Period
+  column and by Grouping column x Period, in the Segments step and the Confirmation's
+  re-forming, once the Run plan offers Period sections to explore again.
+- **A category exposure's effect per level** (Q13): one estimate per level in place of a refusal.
+- **A claim's test and p-value** (Q29): `Claim` records the test that ran and its p-value, as
+  the Holm and Benjamini-Hochberg entries say a claim shows; likely with the Source line work.
 
 ## Out of scope
 
