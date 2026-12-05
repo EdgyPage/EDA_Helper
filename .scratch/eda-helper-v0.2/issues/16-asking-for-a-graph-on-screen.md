@@ -39,3 +39,20 @@ Only the Data packet tables the Graph menu draws from (model scores, calibration
 estimates, Segment gaps, the Run summary), listed by title. Only tables the run has already
 written are offered, and the page names a table only once the packet holds it. A first packet,
 made before `go()`, offers columns only.
+
+- 2026-12-05, the prototype: branch `prototype/12-16-dashboard-panels` (commit `32ff25f`, never
+  merged), file `prototypes/dashboard-panels.prototype.html`, one offline page with both panels
+  and the Run file shown live. Waiting on the user's reaction. Points the build surfaced, for
+  that check-in:
+  - `MODELS` has 25 rows, not 26.
+  - Gradient boosting always runs, so it is never ticked; the prototype adds a Settings button
+    so its settings can open.
+  - Q1 says the page never works out a cost, but changed settings change the cost and Q3 warns
+    over 600 MB, so the page must work one out (from the shared cost functions' data).
+  - Refusals left on screen, against "don't refuse ever": ticking under "only" a model `add`
+    already names, a duplicate Graph request (ticket 15 refuses it at the check), and Add
+    turning off at 50 requests.
+  - `gamma` and `negative_binomial` name both a model and a distribution, so writing one into
+    `suite.add` fits both.
+  - `sample_rows` is set per model, but every model shares one stated sample.
+  - Ticket 15 has no id rule for a graph drawn from a run table.
