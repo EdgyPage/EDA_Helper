@@ -1,0 +1,195 @@
+export const meta = {
+  name: 'phased-build',
+  description: 'Build build-map tickets in fresh-context phases: tests, implement, suite and fix, review, reader, finish',
+  whenToUse: 'One stage of a build map: args names the tickets, each with a prepared worktree',
+  phases: [
+    { title: 'Tests', detail: 'failing tests for the ticket' },
+    { title: 'Implement', detail: 'make them pass, touched test files only' },
+    { title: 'Suite', detail: 'whole suite, then a fresh fixer per round of failures' },
+    { title: 'Review', detail: 'Standards and Spec reviewers, then a fixer' },
+    { title: 'Reader', detail: 'beginner reader, then a wording fixer' },
+    { title: 'Finish', detail: 'last suite, status, commit' },
+  ],
+}
+
+// args: { tip, python, scratch, workers, tickets: [{ n, file, worktree, full, userFacing }] }
+const { tip, python, scratch, workers } = args
+
+const RULES = (t) => `You build ONE PHASE of build ticket ${t.n}, \`${t.file}\`, in the git worktree
+\`${t.worktree}\`. Start every Bash command with \`cd "${t.worktree}" && \`. Run Python as
+\`"${python}"\`, never a bare \`python\`. Scratch files go in \`${scratch}/t${t.n}\`.
+
+You start fresh: earlier phases' work is in the worktree (\`git status\`, \`git diff ${tip}\`) and
+their notes are in the ticket's \`## Comments\`. Do this phase only.
+
+Keep your context small, since every call re-sends all you've read:
+- grep -n for a name, then Read only those lines (offset/limit); read a whole file only if short;
+- send test output to a file and read only the failures
+  (\`... -q -p no:cacheprovider > "${scratch}/t${t.n}/out.txt" 2>&1; tail -5 ...\`, then
+  \`grep -n -A12 "^____\\|^E " ... | head -80\`);
+- make a repeated mechanical edit with one script, not one Edit per site;
+- run long commands in the foreground with a timeout; never poll background output.
+
+Change only the ticket's \`## Files\`, plus these routine edits outside them, each noted in one
+line under the ticket's \`## Comments\`: updating a call in another test to a signature the
+ticket changed; regenerating \`eda_helper/dashboard.html\` (\`-m eda_helper.dashboard\`); shrinking
+a \`LEFT_FOR_THEIR_TICKETS\` counter in \`tests/repo/\` for a break the ticket fixed. Leave any
+other outside edit undone and list it in your reply. After creating a new file, run
+\`git add -N <file>\` so diffs show it. Never commit (unless told), push, merge or switch branches.`
+
+const SUITE = {
+  type: 'object',
+  properties: {
+    passed: { type: 'boolean' },
+    summary: { type: 'string', description: 'the pytest summary line' },
+    failures: { type: 'array', items: { type: 'object', properties: {
+      test: { type: 'string' }, error: { type: 'string', description: 'the assertion or error, at most 6 lines' } },
+      required: ['test', 'error'] } },
+  },
+  required: ['passed', 'summary', 'failures'],
+}
+const NOTE = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string', description: 'what this phase did, at most 120 words' },
+    outsideFiles: { type: 'array', items: { type: 'string' }, description: 'edits outside Files left undone, each with why' },
+  },
+  required: ['summary', 'outsideFiles'],
+}
+const DONE = {
+  type: 'object',
+  properties: {
+    commit: { type: 'string' },
+    summary: { type: 'string', description: 'what the ticket changed, at most 150 words' },
+    tests: { type: 'string' },
+    outsideFiles: { type: 'array', items: { type: 'string' } },
+    forUser: { type: 'array', items: { type: 'string' }, description: 'anything only the user can decide' },
+  },
+  required: ['commit', 'summary', 'tests', 'outsideFiles', 'forUser'],
+}
+
+const SMELLS = `Baseline smells, each a judgement call that a documented repo standard overrides:
+Mysterious Name, Duplicated Code, Feature Envy, Data Clumps, Primitive Obsession, Repeated
+Switches, Shotgun Surgery, Divergent Change, Speculative Generality, Message Chains, Middle Man,
+Refused Bequest.`
+
+const suiteCommand = (t, full) =>
+  `"${python}" -m pytest -n ${workers}${full ? ' --full' : ''} -q -p no:cacheprovider`
+
+async function runSuite(t, full, label) {
+  return agent(`${RULES(t)}
+
+This phase only runs the test suite and reports; change nothing. Run, with a 40-minute timeout:
+\`cd "${t.worktree}" && mkdir -p "${scratch}/t${t.n}" && ${suiteCommand(t, full)} > "${scratch}/t${t.n}/suite.txt" 2>&1\`
+then read its last lines and each failure's assertion. Report every failing test.`,
+    { label: `${label} ${t.n}`, phase: 'Suite', schema: SUITE, effort: 'low' })
+}
+
+async function suiteUntilGreen(t, full) {
+  for (let round = 1; round <= 3; round++) {
+    const result = await runSuite(t, full, full ? 'full' : 'suite')
+    if (!result || result.passed) return result
+    log(`ticket ${t.n}: ${result.failures.length} failing after round ${round}`)
+    await agent(`${RULES(t)}
+
+This phase fixes the failing tests below, nothing else. Find each failure's cause in the
+ticket's change (\`git diff ${tip}\`) and fix the code, or the test where the ticket's new
+behaviour makes the old expectation wrong. Rerun only those test files until they pass.
+
+${result.failures.map(f => `- ${f.test}: ${f.error}`).join('\n')}`,
+      { label: `fix ${t.n} r${round}`, phase: 'Suite', schema: NOTE })
+  }
+  return runSuite(t, full, 'suite')
+}
+
+const results = await pipeline(
+  args.tickets,
+
+  t => agent(`${RULES(t)}
+
+PHASE: TESTS. Read the ticket, the build map's Notes it needs
+(\`.scratch/eda-helper-v0.2-build/map.md\`), and the \`## Answer\` and \`## Comments\` of each
+decision ticket it cites (\`.scratch/eda-helper-v0.2/issues/\`), reading by section. Write the
+tests that pin what the ticket's "What to build" and "Done when" ask, test-first: through each
+module's public interface, on synthetic data the test makes. Run them: each must fail for the
+reason that the behaviour is missing, not on a typo. Add one line to the ticket's Comments naming
+the tests and the seam they test. Write no implementation.`,
+    { label: `tests ${t.n}`, phase: 'Tests', schema: NOTE }),
+
+  (tests, t) => agent(`${RULES(t)}
+
+PHASE: IMPLEMENT. The tests phase wrote failing tests (its note: ${tests?.summary ?? 'see Comments'}).
+Implement the ticket so they pass, following \`docs/agents/standards.md\` (read only the sections
+you need). Rerun only the test files your change touches until they pass. Add one line to the
+ticket's Comments on what you built and any choice the ticket left open.`,
+    { label: `implement ${t.n}`, phase: 'Implement', schema: NOTE }),
+
+  async (_, t) => {
+    const fast = await suiteUntilGreen(t, false)
+    const full = t.full ? await suiteUntilGreen(t, true) : null
+    return { fast, full }
+  },
+
+  async (suites, t) => {
+    const diff = `\`git -C "${t.worktree}" diff ${tip}\` (the ticket's whole change; new files show via git add -N)`
+    const [standards, spec] = await parallel([
+      () => agent(`Review the change ${diff} against this repo's standards:
+\`docs/agents/standards.md\` and \`CLAUDE.md\`. Report, per file and hunk, (a) every place it breaks
+a documented standard, citing the rule, and (b) any baseline smell, naming it and quoting the
+hunk. Documented breaches can be hard; smells are judgement calls. Skip what tooling enforces.
+Under 400 words. ${SMELLS}`, { label: `standards ${t.n}`, phase: 'Review', agentType: 'review-standards' }),
+      () => agent(`Review the change ${diff} against its spec, the ticket \`${t.worktree}/${t.file}\`
+read with its map \`${t.worktree}/.scratch/eda-helper-v0.2-build/map.md\` and the decision tickets
+it cites. Report (a) requirements missing or partial, (b) behaviour not asked for, (c)
+requirements implemented wrongly, quoting the spec line for each. Under 400 words.`,
+        { label: `spec ${t.n}`, phase: 'Review', agentType: 'review-spec' }),
+    ])
+    const fixed = await agent(`${RULES(t)}
+
+PHASE: REVIEW FIXES. Two reviewers read the ticket's change. Fix each finding that holds; answer
+each you decline, in one line under the ticket's Comments with why. Rerun the test files you touch.
+
+## Standards
+${standards ?? '(no report)'}
+
+## Spec
+${spec ?? '(no report)'}`, { label: `review fixes ${t.n}`, phase: 'Review', schema: NOTE })
+    return { suites, fixed }
+  },
+
+  async (prior, t) => {
+    if (!t.userFacing) return prior
+    const report = await agent(`Read what a user sees that build ticket ${t.n} (\`${t.worktree}/${t.file}\`)
+changes, in the worktree \`${t.worktree}\`: the diff is \`git -C "${t.worktree}" diff ${tip}\`.
+Read the changed docstrings, printouts, refusals, Report sentences and guide or Copilot text as
+your agent definition describes, and report every place you had to stop and study.`,
+      { label: `reader ${t.n}`, phase: 'Reader', agentType: 'beginner-reader' })
+    const fixed = await agent(`${RULES(t)}
+
+PHASE: WORDING. Save the beginner reader's report below verbatim as
+\`.scratch/eda-helper-v0.2-build/reports/${t.n}-beginner-reader.md\` and link it from the ticket.
+Fix its small wording stops yourself. A fix that would change what a sentence claims you leave
+undone and list in outsideFiles as "for the user: ...". Rerun the test files you touch.
+
+${report ?? '(no report)'}`, { label: `wording ${t.n}`, phase: 'Reader', schema: NOTE })
+    return { ...prior, reader: fixed }
+  },
+
+  async (prior, t) => {
+    const fast = await suiteUntilGreen(t, false)
+    const full = t.full ? await suiteUntilGreen(t, true) : null
+    return agent(`${RULES(t)}
+
+PHASE: FINISH. The suite ${fast?.passed ? 'passed' : 'did NOT pass: ' + (fast?.summary ?? '')}${t.full ? `; --full ${full?.passed ? 'passed' : 'did NOT pass'}` : ''}.
+${fast?.passed && (!t.full || full?.passed) ? `Set the ticket's \`Status: resolved\`. Check the ticket's
+Comments answer every review finding. Then commit everything (\`git add -A && git commit\`, never
+--no-verify; the repo's configured no-reply email), with a message in the repo's style
+(\`feat(0.2-build): ${t.n} ...\`) ending with the line
+\`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\`. Report the commit hash.` : `Do not commit.
+Report commit as "none" and say in summary what still fails.`}
+Gather from the ticket's Comments: every outside edit made or left undone, and anything only the
+user can decide.`, { label: `finish ${t.n}`, phase: 'Finish', schema: DONE })
+  },
+)
+
+return results.map((r, i) => ({ ticket: args.tickets[i].n, ...(r ?? { commit: 'none', summary: 'dropped: a stage threw' }) }))
