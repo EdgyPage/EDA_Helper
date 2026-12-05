@@ -385,8 +385,8 @@ def search_record_at_limit(finished: Finished, minutes: float) -> dict[str, obje
     """The graph search's record, run again with a time limit of `minutes`."""
     effects = run_file.read_run_file(finished.run_folder / "run.json")["effects"]
     effects["search_time_limit_minutes"] = minutes
-    inputs = StepInputs(run_file={"effects": effects}, earlier=dict(finished.results),
-                        study_folder=finished.study_folder)
+    inputs = StepInputs(run_file={"objective": {"confidence": 0.95}, "effects": effects},
+                        earlier=dict(finished.results), study_folder=finished.study_folder)
     return artifact_of(steps_effects.graph_search(inputs), steps_effects.GRAPH_SEARCH_ID)
 
 
@@ -516,7 +516,7 @@ def test_the_confirmation_says_whether_each_estimate_is_consistent_with_the_earl
             row["estimate"], (row["low"], row["high"]), days,
             earlier_estimate=row["earlier_estimate"],
             earlier_interval=(row["earlier_low"], row["earlier_high"]),
-            earlier_days=earlier_days)
+            earlier_days=earlier_days, level=0.95)
         assert (row["difference"], row["difference_low"], row["difference_high"]) == (
             pytest.approx(difference), pytest.approx(low), pytest.approx(high))
         held_up = low <= 0.0 <= high
@@ -554,9 +554,9 @@ def test_the_consistency_sentence_says_the_difference_and_whether_chance_gives_i
     held = effects_models.difference_from_earlier_of(1.15, (0.95, 1.35), None,
                                                      earlier_estimate=1.0,
                                                      earlier_interval=earlier,
-                                                     earlier_days=None)
+                                                     earlier_days=None, level=0.95)
     sentence = steps_effects._consistency_sentence(_confirmed(1.15, (0.95, 1.35)), earlier,
-                                                   held)
+                                                   held, level=0.95)
     assert sentence == (
         "It is consistent with the earlier estimate on the Confirmation part: the two differ "
         "by 0.15 (95% CI −0.07 to 0.37), within what chance alone gives with this many Units "
@@ -564,23 +564,40 @@ def test_the_consistency_sentence_says_the_difference_and_whether_chance_gives_i
     apart = effects_models.difference_from_earlier_of(1.6, (1.4, 1.8), None,
                                                       earlier_estimate=1.0,
                                                       earlier_interval=earlier,
-                                                      earlier_days=None)
-    assert steps_effects._consistency_sentence(_confirmed(1.6, (1.4, 1.8)), earlier, apart) == (
+                                                      earlier_days=None, level=0.95)
+    assert steps_effects._consistency_sentence(_confirmed(1.6, (1.4, 1.8)), earlier, apart,
+                                               level=0.95) == (
         "It is not consistent with the earlier estimate on the Confirmation part: the two "
         "differ by 0.60 (95% CI 0.38 to 0.82), more than chance alone gives with this many "
         "Units in each part.")
     check = steps_effects._consistency_sentence(
-        _confirmed(1.6, (1.4, 1.8), reaches_target=False), earlier, apart)
+        _confirmed(1.6, (1.4, 1.8), reaches_target=False), earlier, apart, level=0.95)
     assert check.startswith("As a check of the graph, its estimate here shows a measurable "
                             "change from its estimate on the Training and Validation parts: "
                             "the two differ by 0.60")
     still = steps_effects._consistency_sentence(_confirmed(0.15, (-0.05, 0.35),
                                                        reaches_target=False),
-                                            (0.0, 0.2), held)
+                                            (0.0, 0.2), held, level=0.95)
     assert still.startswith("As a check of the graph, its estimate here shows no measurable "
                             "change from its estimate on the Training and Validation parts")
     assert check.endswith("Its own interval here leaves out 0, where the graph says it should "
                           "hold 0.")
+
+
+def test_the_consistency_sentence_is_judged_at_the_run_s_level() -> None:
+    # The same two estimates, each interval read at 90%: the difference's interval narrows
+    # from −0.07 to 0.37 at 95% to one that, at 90%, still holds 0, and the sentence names 90%.
+    earlier = (0.9, 1.1)
+    held = effects_models.difference_from_earlier_of(1.15, (0.95, 1.35), None,
+                                                     earlier_estimate=1.0,
+                                                     earlier_interval=earlier,
+                                                     earlier_days=None, level=0.90)
+    sentence = steps_effects._consistency_sentence(_confirmed(1.15, (0.95, 1.35)), earlier,
+                                                   held, level=0.90)
+    assert held[1] == pytest.approx((0.15 - math.sqrt(0.1**2 + 0.2**2),
+                                     0.15 + math.sqrt(0.1**2 + 0.2**2)))
+    assert sentence.startswith("It is consistent with the earlier estimate on the "
+                               "Confirmation part: the two differ by 0.15 (90% CI ")
 
 
 def test_a_consistent_estimate_that_holds_0_on_the_confirmation_part_says_so() -> None:
@@ -588,8 +605,9 @@ def test_a_consistent_estimate_that_holds_0_on_the_confirmation_part_says_so() -
     wide = effects_models.difference_from_earlier_of(0.6, (-0.4, 1.6), None,
                                                      earlier_estimate=1.0,
                                                      earlier_interval=earlier,
-                                                     earlier_days=None)
-    sentence = steps_effects._consistency_sentence(_confirmed(0.6, (-0.4, 1.6)), earlier, wide)
+                                                     earlier_days=None, level=0.95)
+    sentence = steps_effects._consistency_sentence(_confirmed(0.6, (-0.4, 1.6)), earlier, wide,
+                                                   level=0.95)
     assert sentence.endswith(
         "within what chance alone gives with this many Units in each part. Its own interval "
         "here holds 0, though, so "
@@ -638,7 +656,7 @@ def test_a_drawn_edge_the_data_don_t_support_says_its_part_and_rows() -> None:
                "z": rng.normal(0.0, 1.0, rows)}
     nodes = {"First": ["x"], "Second": ["y"], "Apart": ["z"]}
     validation = graph_data.cross_product_table(columns, nodes, nominal=[],
-                                                part="Validation")
+                                                part="Validation", level=0.95)
     graph = CausalGraph(version="causal-graph-9", nodes=[], edges=[
         ("First", "Second"), ("Apart", "Second")], notes="")
     sentences = steps_effects._not_supported_sentences(graph, [("Apart", "Second")],

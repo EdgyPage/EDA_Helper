@@ -35,7 +35,7 @@ def _square_root_normal(seed: int, rows: int = ROWS) -> np.ndarray:
 
 
 def test_box_cox_rounds_lognormal_values_to_the_log() -> None:
-    power = suite_transforms.box_cox_lambda(_lognormal(1))
+    power = suite_transforms.box_cox_lambda(_lognormal(1), level=0.95)
     low, high = power.interval
     assert low < 0.0 < high
     assert power.proposed == 0.0
@@ -44,7 +44,7 @@ def test_box_cox_rounds_lognormal_values_to_the_log() -> None:
 
 
 def test_box_cox_rounds_square_root_normal_values_to_the_square_root() -> None:
-    power = suite_transforms.box_cox_lambda(_square_root_normal(2))
+    power = suite_transforms.box_cox_lambda(_square_root_normal(2), level=0.95)
     low, high = power.interval
     assert low < 0.5 < high
     assert not low < 0.0 < high
@@ -55,7 +55,7 @@ def test_box_cox_rounds_square_root_normal_values_to_the_square_root() -> None:
 def test_box_cox_offers_the_nearest_standard_value_when_none_is_inside() -> None:
     # Values whose 0.25th power is normal: at 20,000 rows the interval holds neither 0 nor 0.5.
     roots = np.random.default_rng(3).normal(loc=4.0, scale=0.8, size=20_000)
-    power = suite_transforms.box_cox_lambda(roots[roots > 0] ** 4)
+    power = suite_transforms.box_cox_lambda(roots[roots > 0] ** 4, level=0.95)
     low, high = power.interval
     assert low < 0.25 < high
     assert not power.standard_inside
@@ -77,14 +77,14 @@ def test_the_yeo_johnson_interval_covers_the_true_lambda_about_95_times_in_100()
     covered = 0
     for _ in range(200):
         values = _from_yeo_johnson(rng.normal(loc=1.0, scale=1.0, size=400), 0.5)
-        low, high = suite_transforms.yeo_johnson_lambda(values).interval
+        low, high = suite_transforms.yeo_johnson_lambda(values, level=0.95).interval
         covered += low < 0.5 < high
     assert 180 <= covered <= 198
 
 
 def test_yeo_johnson_proposes_its_estimate_and_never_rounds_it_to_log1p() -> None:
     values = _from_yeo_johnson(np.random.default_rng(5).normal(1.0, 1.0, ROWS), 0.5)
-    power = suite_transforms.yeo_johnson_lambda(values)
+    power = suite_transforms.yeo_johnson_lambda(values, level=0.95)
     assert power.proposed == power.estimate
     assert power.proposed_as == f"Yeo–Johnson λ {number_text(power.estimate)}"
 
@@ -102,7 +102,7 @@ def _design_and_line(seed: int, rows: int = ROWS) -> tuple[np.ndarray, np.ndarra
 def test_residual_box_cox_finds_the_log_of_a_target_whose_log_is_a_straight_line() -> None:
     design, line = _design_and_line(6)
     target = np.exp(line + np.random.default_rng(7).normal(0.0, 0.3, len(line)))
-    power = suite_transforms.residual_box_cox_lambda(target, design)
+    power = suite_transforms.residual_box_cox_lambda(target, design, level=0.95)
     low, high = power.interval
     assert low < 0.0 < high
     assert power.proposed_as == "log"
@@ -111,7 +111,7 @@ def test_residual_box_cox_finds_the_log_of_a_target_whose_log_is_a_straight_line
 def test_residual_box_cox_finds_the_square_root_of_a_target_whose_root_is_a_line() -> None:
     design, line = _design_and_line(8)
     roots = line + 3.0 + np.random.default_rng(9).normal(0.0, 0.4, len(line))
-    power = suite_transforms.residual_box_cox_lambda(roots ** 2, design)
+    power = suite_transforms.residual_box_cox_lambda(roots ** 2, design, level=0.95)
     low, high = power.interval
     assert low < 0.5 < high
     assert power.proposed_as == "square root"
@@ -292,7 +292,8 @@ PREDICTORS = ["revenue", "refunds", "staff", "order_date", "site"]
 
 
 def test_skewed_predictors_are_proposed_the_log_or_yeo_johnson_where_there_are_zeros() -> None:
-    table = suite_transforms.power_transform_table(_prepare_columns(), PREDICTORS, seed=0)
+    table = suite_transforms.power_transform_table(_prepare_columns(), PREDICTORS, seed=0,
+                                                   level=0.95)
     assert list(table["predictor"]) == ["revenue", "refunds", "staff"]
     rows = table.set_index("predictor")
     assert rows.loc["revenue", "transform"] == "box_cox"
@@ -303,7 +304,8 @@ def test_skewed_predictors_are_proposed_the_log_or_yeo_johnson_where_there_are_z
     assert abs(rows.loc["revenue", "skew_after"]) < abs(rows.loc["revenue", "skew"])
     assert rows.loc["revenue", "qq_correlation_after"] > rows.loc["revenue", "qq_correlation"]
 
-    proposals = suite_transforms.power_transform_proposals(table, "table:transforms")
+    proposals = suite_transforms.power_transform_proposals(table, "table:transforms",
+                                                           level=0.95)
     by_id = {proposal.id: proposal for proposal in proposals}
     assert sorted(by_id) == ["transform:refunds", "transform:revenue"]
     assert by_id["transform:revenue"].change == {"transform": "box_cox", "lambda": 0.0}
@@ -316,8 +318,8 @@ def test_skewed_predictors_are_proposed_the_log_or_yeo_johnson_where_there_are_z
 
 def test_the_table_states_its_seeded_sample_and_draws_the_same_one_each_time() -> None:
     columns = {"revenue": pd.Series(_lognormal(14, rows=250_000), name="revenue")}
-    first = suite_transforms.power_transform_table(columns, ["revenue"], seed=3)
-    again = suite_transforms.power_transform_table(columns, ["revenue"], seed=3)
+    first = suite_transforms.power_transform_table(columns, ["revenue"], seed=3, level=0.95)
+    again = suite_transforms.power_transform_table(columns, ["revenue"], seed=3, level=0.95)
     assert first.loc[0, "rows"] == 250_000
     assert first.loc[0, "rows_sampled"] == suite_transforms.MOST_ROWS
     assert first.loc[0, "seed"] == 3
@@ -373,7 +375,8 @@ def test_a_combination_with_an_unknown_operation_or_the_wrong_number_of_columns_
 def test_a_skew_left_as_it_is_is_written_as_number_text_writes_it() -> None:
     values = 100.0 - np.random.default_rng(4).gamma(10.0, size=ROWS)
     columns = {"distance": pd.Series(values, name="distance")}
-    row = suite_transforms.power_transform_table(columns, ["distance"], seed=0).iloc[0]
+    row = suite_transforms.power_transform_table(columns, ["distance"], seed=0,
+                                                 level=0.95).iloc[0]
     assert -1.0 < row["skew"] < 0.0
     skew = number_text(row["skew"])
     assert row["reason"] == f"Its skew, {skew}, is within ±1: left as it is."
@@ -400,3 +403,22 @@ def test_no_number_here_is_written_by_a_format_spec() -> None:
             if not (isinstance(spec, ast.Constant) and spec.value.startswith("%")):
                 specs.append(f"line {node.lineno}: {ast.unparse(node.value)}")
     assert specs == []
+
+
+@pytest.mark.parametrize("level", [0.90, 0.99])
+def test_box_cox_s_interval_is_scipy_s_at_the_level(level: float) -> None:
+    values = _lognormal(1)
+    _, _, interval = stats.boxcox(values, alpha=1 - level)
+    power = suite_transforms.box_cox_lambda(values, level=level)
+    assert power.interval == pytest.approx(interval)
+
+
+def test_the_profile_interval_widens_with_the_level_and_the_evidence_names_it() -> None:
+    values = _from_yeo_johnson(np.random.default_rng(5).normal(1.0, 1.0, ROWS), 0.5)
+    narrow = suite_transforms.yeo_johnson_lambda(values, level=0.90).interval
+    wide = suite_transforms.yeo_johnson_lambda(values, level=0.99).interval
+    assert wide[0] < narrow[0] < narrow[1] < wide[1]
+    columns = {"wait": pd.Series(_lognormal(6), name="wait")}
+    table = suite_transforms.power_transform_table(columns, ["wait"], seed=1, level=0.99)
+    proposal = suite_transforms.power_transform_proposals(table, "table:t", level=0.99)[0]
+    assert "(99% interval" in proposal.evidence

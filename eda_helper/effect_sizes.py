@@ -1,14 +1,15 @@
-"""The effect sizes the libraries lack, each with its 95% interval, in business units first
-and standardized second, never labelled small, medium or large.
+"""The effect sizes the libraries lack, each with its interval at the run's confidence level,
+in business units first and standardized second, never labelled small, medium or large.
 
 Each function measures one effect between groups of a Target's values (one group per level of
-a Predictor) and returns an `Effect`: the measure's name, its estimate, its 95% interval, how
-that interval was made, whether it is standardized, and the rows it was measured on. An
-interval is analytic by default. Where the analytic interval leans on the mean being close to
-normal, it becomes a percentile bootstrap when a group is under 30 rows or too skewed for its
-size by Cochran's rule (more than 25 times its squared skew in rows, Cochran 1977, section
-2.15). Where no analytic interval exists, it is always the bootstrap. Each measure's
-Statistics guide entry names its source and how its interval is made.
+a Predictor) and returns an `Effect`: the measure's name, its estimate, its interval at the
+confidence `level` it is given (0.95 for a 95% interval), how that interval was made, whether
+it is standardized, and the rows it was measured on. An interval is analytic by default.
+Where the analytic interval leans on the mean being close to normal, it becomes a percentile
+bootstrap when a group is under 30 rows or too skewed for its size by Cochran's rule (more
+than 25 times its squared skew in rows, Cochran 1977, section 2.15). Where no analytic
+interval exists, it is always the bootstrap. Each measure's Statistics guide entry names its
+source and how its interval is made.
 
 Cramer's V as an association between two columns is `associations.py`'s; here it is only the
 effect size of Mood's median test, on that test's own table.
@@ -26,7 +27,8 @@ from scipy.stats import contingency
 from statsmodels.stats.nonparametric import rank_compare_2indep
 from statsmodels.stats.proportion import confint_proportions_2indep
 
-from .intervals import RESAMPLES, bootstrap_interval
+from .intervals import (bootstrap_interval, interval_ends_of, normal_reach_of, resamples_of,
+                        significance_level_of)
 from .refusals import refuse
 from .text import number_text
 
@@ -38,17 +40,16 @@ ROWS_PER_SQUARED_SKEW = 25
 # Why an interval is a bootstrap one, as the Report states it after the bootstrap's seed.
 SMALL_OR_SKEWED = "since a group is under 30 rows or too skewed for its size (Cochran's rule)"
 NO_ANALYTIC = "since no analytic interval exists"
-# The normal distribution's 97.5th percentile, for a 95% interval from a standard error.
-Z_975 = float(stats.norm.ppf(0.975))
 
 
 @dataclass(frozen=True, kw_only=True)
 class Effect:
-    """One effect size with its 95% interval. `measure` names it, such as "difference in
-    means" or "Hedges' g". `standardized` is False for an effect in the Target's own units
-    (dollars, days, a share of yes), which a claim gives first, and True for one on a scale
-    free of units, which it gives second. `interval_method` says how the interval was made,
-    as the Report states it, and `n` is the rows the effect was measured on."""
+    """One effect size with its interval at the run's confidence level. `measure` names it,
+    such as "difference in means" or "Hedges' g". `standardized` is False for an effect in
+    the Target's own units (dollars, days, a share of yes), which a claim gives first, and
+    True for one on a scale free of units, which it gives second. `interval_method` says how
+    the interval was made, as the Report states it, and `n` is the rows the effect was
+    measured on."""
 
     measure: str
     estimate: float
@@ -58,127 +59,132 @@ class Effect:
     n: int
 
 
-def mean_difference(first: np.ndarray, second: np.ndarray, seed: int) -> Effect:
+def mean_difference(first: np.ndarray, second: np.ndarray, seed: int, level: float) -> Effect:
     """The first group's mean less the second's, in the Target's units, with Welch's t
-    interval, or the bootstrap's when a group is small or skewed for its size."""
+    interval at confidence `level`, or the bootstrap's when a group is small or skewed for
+    its size."""
     groups = [first, second]
     _check_groups(groups)
     if is_small_or_skewed(groups):
         return _effect_with_bootstrap_interval("difference in means", groups,
-                                               _difference_in_means, seed, standardized=False,
-                                               reason=SMALL_OR_SKEWED)
-    welch = stats.ttest_ind(first, second, equal_var=False).confidence_interval(0.95)
+                                               _difference_in_means, seed, level,
+                                               standardized=False, reason=SMALL_OR_SKEWED)
+    welch = stats.ttest_ind(first, second, equal_var=False).confidence_interval(level)
     return Effect(measure="difference in means", estimate=_difference_in_means(groups),
                   interval=(float(welch.low), float(welch.high)),
                   interval_method="Welch's t interval", standardized=False, n=_rows_in(groups))
 
 
-def cohens_d(first: np.ndarray, second: np.ndarray, seed: int) -> Effect:
+def cohens_d(first: np.ndarray, second: np.ndarray, seed: int, level: float) -> Effect:
     """Cohen's d: the difference in means over the two groups' pooled standard deviation,
-    with Hedges and Olkin's normal-approximation interval (Borenstein et al. 2009, ch. 4), or
-    the bootstrap's when a group is small or skewed for its size."""
+    with Hedges and Olkin's normal-approximation interval at confidence `level` (Borenstein
+    et al. 2009, ch. 4), or the bootstrap's when a group is small or skewed for its size."""
     groups = [first, second]
     _check_groups(groups)
     _check_spread_within(groups)
     if is_small_or_skewed(groups):
-        return _effect_with_bootstrap_interval("Cohen's d", groups, _cohens_d_of, seed,
+        return _effect_with_bootstrap_interval("Cohen's d", groups, _cohens_d_of, seed, level,
                                                standardized=True, reason=SMALL_OR_SKEWED)
     estimate = _cohens_d_of(groups)
-    margin = Z_975 * _standard_error_of_d(estimate, len(first), len(second))
+    margin = normal_reach_of(level) * _standard_error_of_d(estimate, len(first), len(second))
     return Effect(measure="Cohen's d", estimate=estimate,
                   interval=(estimate - margin, estimate + margin),
                   interval_method="normal approximation (Hedges and Olkin 1985)",
                   standardized=True, n=_rows_in(groups))
 
 
-def hedges_g(first: np.ndarray, second: np.ndarray, seed: int) -> Effect:
+def hedges_g(first: np.ndarray, second: np.ndarray, seed: int, level: float) -> Effect:
     """Hedges' g: Cohen's d times Hedges' correction for small groups,
-    J = 1 - 3 / (4 (n1 + n2) - 9), with d's interval times J (Borenstein et al. 2009, ch. 4),
-    or the bootstrap's when a group is small or skewed for its size."""
+    J = 1 - 3 / (4 (n1 + n2) - 9), with d's interval at confidence `level` times J
+    (Borenstein et al. 2009, ch. 4), or the bootstrap's when a group is small or skewed for
+    its size."""
     groups = [first, second]
     _check_groups(groups)
     _check_spread_within(groups)
     if is_small_or_skewed(groups):
-        return _effect_with_bootstrap_interval("Hedges' g", groups, _hedges_g_of, seed,
+        return _effect_with_bootstrap_interval("Hedges' g", groups, _hedges_g_of, seed, level,
                                                standardized=True, reason=SMALL_OR_SKEWED)
     correction = _hedges_correction(len(first), len(second))
     estimate = _hedges_g_of(groups)
-    margin = Z_975 * correction * _standard_error_of_d(_cohens_d_of(groups), len(first),
-                                                        len(second))
+    margin = normal_reach_of(level) * correction * _standard_error_of_d(
+        _cohens_d_of(groups), len(first), len(second))
     return Effect(measure="Hedges' g", estimate=estimate,
                   interval=(estimate - margin, estimate + margin),
                   interval_method="normal approximation (Hedges and Olkin 1985)",
                   standardized=True, n=_rows_in(groups))
 
 
-def eta_squared(groups: list[np.ndarray], seed: int) -> Effect:
+def eta_squared(groups: list[np.ndarray], seed: int, level: float) -> Effect:
     """Eta squared: the share of the Target's sum of squares that lies between the groups,
-    with Steiger's (2004) noncentral F interval for the population's share, or the
-    bootstrap's when a group is small or skewed for its size."""
+    with Steiger's (2004) noncentral F interval at confidence `level` for the population's
+    share, or the bootstrap's when a group is small or skewed for its size."""
     _check_groups(groups)
     _check_spread_within(groups)
     if is_small_or_skewed(groups):
         return _effect_with_bootstrap_interval("eta squared", groups, _eta_squared_of, seed,
-                                               standardized=True, reason=SMALL_OR_SKEWED)
+                                               level, standardized=True,
+                                               reason=SMALL_OR_SKEWED)
     return Effect(measure="eta squared", estimate=_eta_squared_of(groups),
-                  interval=_noncentral_f_interval(groups),
+                  interval=_noncentral_f_interval(groups, level),
                   interval_method="noncentral F (Steiger 2004)", standardized=True,
                   n=_rows_in(groups))
 
 
-def omega_squared(groups: list[np.ndarray], seed: int) -> Effect:
+def omega_squared(groups: list[np.ndarray], seed: int, level: float) -> Effect:
     """Omega squared: eta squared with Hays' correction for the share chance alone puts
     between groups, (SS between - (k - 1) MS within) / (SS total + MS within), with
-    Steiger's (2004) noncentral F interval for the population's share, or the bootstrap's
-    when a group is small or skewed for its size. As is conventional, an estimate that would
-    fall below 0, because the groups differ less than chance would make them, is 0."""
+    Steiger's (2004) noncentral F interval at confidence `level` for the population's share,
+    or the bootstrap's when a group is small or skewed for its size. As is conventional, an
+    estimate that would fall below 0, because the groups differ less than chance would make
+    them, is 0."""
     _check_groups(groups)
     _check_spread_within(groups)
     if is_small_or_skewed(groups):
         return _effect_with_bootstrap_interval("omega squared", groups, _omega_squared_of,
-                                               seed, standardized=True,
+                                               seed, level, standardized=True,
                                                reason=SMALL_OR_SKEWED)
     return Effect(measure="omega squared", estimate=_omega_squared_of(groups),
-                  interval=_noncentral_f_interval(groups),
+                  interval=_noncentral_f_interval(groups, level),
                   interval_method="noncentral F (Steiger 2004)", standardized=True,
                   n=_rows_in(groups))
 
 
-def epsilon_squared(groups: list[np.ndarray], seed: int) -> Effect:
+def epsilon_squared(groups: list[np.ndarray], seed: int, level: float) -> Effect:
     """Epsilon squared, the effect size of the Kruskal-Wallis test: H / (n - 1), the share of
     the ranks' spread that lies between the groups (Tomczak and Tomczak 2014), with the
-    bootstrap's interval, since no analytic one exists."""
+    bootstrap's interval at confidence `level`, since no analytic one exists."""
     _check_groups(groups)
     _check_spread_across(groups)
     return _effect_with_bootstrap_interval(
-        "epsilon squared (Kruskal-Wallis)", groups, _epsilon_squared_of, seed,
+        "epsilon squared (Kruskal-Wallis)", groups, _epsilon_squared_of, seed, level,
         standardized=True)
 
 
-def rank_biserial(first: np.ndarray, second: np.ndarray) -> Effect:
+def rank_biserial(first: np.ndarray, second: np.ndarray, level: float) -> Effect:
     """The rank-biserial correlation, the effect size of the Mann-Whitney test: the share of
     pairs, one value from each group, where the first group's is larger, less the share where
     it is smaller (Kerby 2014), from -1 to 1. Its interval is Brunner and Munzel's for the
-    probability that the first group's value is larger, moved onto the same scale and kept
-    within -1 to 1. When the groups don't overlap at all, that interval has no spread to be
-    made from, and it is `(nan, nan)`."""
+    probability that the first group's value is larger, at confidence `level`, moved onto the
+    same scale and kept within -1 to 1. When the groups don't overlap at all, that interval
+    has no spread to be made from, and it is `(nan, nan)`."""
     _check_groups([first, second])
     pairs = len(first) * len(second)
     larger = stats.mannwhitneyu(first, second).statistic / pairs
     # With groups that don't overlap, statsmodels divides by a spread of 0 and gives nan.
     with np.errstate(divide="ignore", invalid="ignore"):
-        low, high = rank_compare_2indep(first, second).conf_int()
+        compared = rank_compare_2indep(first, second)
+        low, high = compared.conf_int(alpha=significance_level_of(level))
     return Effect(measure="rank-biserial correlation", estimate=float(2 * larger - 1),
                   interval=(float(max(2 * low - 1, -1.0)), float(min(2 * high - 1, 1.0))),
                   interval_method="Brunner-Munzel interval", standardized=True,
                   n=_rows_in([first, second]))
 
 
-def moods_median_cramers_v(groups: list[np.ndarray], seed: int) -> Effect:
+def moods_median_cramers_v(groups: list[np.ndarray], seed: int, level: float) -> Effect:
     """Cramer's V of Mood's median test's table, its effect size: how far the groups' shares
     above the grand median differ, from 0 to 1, read from the 2-by-k table of values above
-    and not above it (Cramer 1946), with the bootstrap's interval, since no analytic one
-    exists."""
+    and not above it (Cramer 1946), with the bootstrap's interval at confidence `level`,
+    since no analytic one exists."""
     _check_groups(groups)
     _check_spread_across(groups)
     if math.isnan(_moods_median_cramers_v_of(groups)):
@@ -186,27 +192,28 @@ def moods_median_cramers_v(groups: list[np.ndarray], seed: int) -> Effect:
                "the largest, so Mood's median test has nothing to compare. Show each "
                "group's share at the largest value instead.")
     return _effect_with_bootstrap_interval(
-        "Cramer's V (Mood's median)", groups, _moods_median_cramers_v_of, seed,
+        "Cramer's V (Mood's median)", groups, _moods_median_cramers_v_of, seed, level,
         standardized=True)
 
 
-def median_difference(first: np.ndarray, second: np.ndarray, seed: int) -> Effect:
+def median_difference(first: np.ndarray, second: np.ndarray, seed: int, level: float) -> Effect:
     """The first group's median less the second's, in the Target's units, with the
-    bootstrap's interval, since no analytic one exists."""
+    bootstrap's interval at confidence `level`, since no analytic one exists."""
     _check_groups([first, second])
     return _effect_with_bootstrap_interval(
-        "difference in medians", [first, second], _difference_in_medians, seed,
+        "difference in medians", [first, second], _difference_in_medians, seed, level,
         standardized=False)
 
 
-def risk_difference(first: np.ndarray, second: np.ndarray) -> Effect:
+def risk_difference(first: np.ndarray, second: np.ndarray, level: float) -> Effect:
     """The first group's share of yes less the second's, in the Target's units (a share of
     yes, which the Report writes in percentage points), with Newcombe's (1998) hybrid score
-    interval, made for small groups and shares near 0 or 1. Each group holds a yes/no
-    Target's values: True or False, or 1 or 0."""
+    interval at confidence `level`, made for small groups and shares near 0 or 1. Each group
+    holds a yes/no Target's values: True or False, or 1 or 0."""
     yes_first, yes_second = _yes_count_of(first), _yes_count_of(second)
     low, high = confint_proportions_2indep(yes_first, len(first), yes_second, len(second),
-                                           method="newcomb")
+                                           method="newcomb",
+                                           alpha=significance_level_of(level))
     return Effect(measure="difference in shares of yes",
                   estimate=yes_first / len(first) - yes_second / len(second),
                   interval=(float(low), float(high)),
@@ -214,15 +221,15 @@ def risk_difference(first: np.ndarray, second: np.ndarray) -> Effect:
                   n=_rows_in([first, second]))
 
 
-def odds_ratio(first: np.ndarray, second: np.ndarray) -> Effect:
+def odds_ratio(first: np.ndarray, second: np.ndarray, level: float) -> Effect:
     """The odds of yes in the first group over the odds in the second: the conditional
-    maximum likelihood estimate, with its exact interval (Fisher's), which holds for small
-    groups and empty cells. Each group holds a yes/no Target's values: True or False, or 1
-    or 0."""
+    maximum likelihood estimate, with its exact interval (Fisher's) at confidence `level`,
+    which holds for small groups and empty cells. Each group holds a yes/no Target's values:
+    True or False, or 1 or 0."""
     yes_first, yes_second = _yes_count_of(first), _yes_count_of(second)
     table = [[yes_first, len(first) - yes_first], [yes_second, len(second) - yes_second]]
     result = contingency.odds_ratio(table)
-    interval = result.confidence_interval(0.95)
+    interval = result.confidence_interval(level)
     return Effect(measure="odds ratio", estimate=float(result.statistic),
                   interval=(float(interval.low), float(interval.high)),
                   interval_method="exact conditional interval", standardized=True,
@@ -252,15 +259,14 @@ def percentile_contrast(percentiles: tuple[float, float], slope: float,
 
 def _effect_with_bootstrap_interval(measure: str, groups: list[np.ndarray],
                                     statistic: Callable[[list[np.ndarray]], float],
-                                    seed: int, standardized: bool,
+                                    seed: int, level: float, standardized: bool,
                                     reason: str = NO_ANALYTIC) -> Effect:
-    """`statistic` over `groups` as an `Effect`, with the bootstrap's interval, seeded, and
-    the `reason` it is a bootstrap one."""
+    """`statistic` over `groups` as an `Effect`, with the bootstrap's interval at confidence
+    `level`, seeded, and the `reason` it is a bootstrap one."""
     return Effect(measure=measure, estimate=statistic(groups),
-                  interval=bootstrap_interval(groups, statistic, seed),
-                  interval_method=(f"percentile bootstrap, {number_text(RESAMPLES)} "
-                                   "resamples, "
-                                   f"seed {seed}, {reason}"),
+                  interval=bootstrap_interval(groups, statistic, seed, level),
+                  interval_method=(f"percentile bootstrap, {number_text(resamples_of(level))} "
+                                   f"resamples, seed {seed}, {reason}"),
                   standardized=standardized, n=_rows_in(groups))
 
 
@@ -379,17 +385,19 @@ def _omega_squared_of(groups: list[np.ndarray]) -> float:
     return estimate
 
 
-def _noncentral_f_interval(groups: list[np.ndarray]) -> tuple[float, float]:
-    """Steiger's (2004) 95% interval for the population's share of variance between groups:
-    the noncentralities under which the observed F sits at the 97.5th and the 2.5th
-    percentile, each lambda turned into a share as lambda / (lambda + n). The groups must
-    vary within (`_check_spread_within`)."""
+def _noncentral_f_interval(groups: list[np.ndarray], level: float) -> tuple[float, float]:
+    """Steiger's (2004) interval at confidence `level` for the population's share of variance
+    between groups: the noncentralities under which the observed F sits at the interval's
+    upper and lower ends (the 97.5th and the 2.5th percentile at 0.95), each lambda turned
+    into a share as lambda / (lambda + n). The groups must vary within
+    (`_check_spread_within`)."""
     between, within = _sums_of_squares(groups)
     rows = _rows_in(groups)
     between_df, within_df = len(groups) - 1, rows - len(groups)
     f_value = (between / between_df) / (within / within_df)
-    low = _noncentrality_where(f_value, between_df, within_df, share_below=0.975)
-    high = _noncentrality_where(f_value, between_df, within_df, share_below=0.025)
+    lower_end, upper_end = interval_ends_of(level)
+    low = _noncentrality_where(f_value, between_df, within_df, share_below=upper_end)
+    high = _noncentrality_where(f_value, between_df, within_df, share_below=lower_end)
     return (low / (low + rows), high / (high + rows))
 
 

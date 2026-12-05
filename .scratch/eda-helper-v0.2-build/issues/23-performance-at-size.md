@@ -35,3 +35,5 @@ D09 Q1, Q2 (the fallback), Q7, Q8.
 - The Definition of done.
 
 ## Comments
+
+- From 13: `tests/toolbox/test_end_to_end.py`'s `associations` RESAMPLES patch is gone, since `associations` no longer holds RESAMPLES; the `intervals.RESAMPLES` patch alone sets every bootstrap's count (`intervals.resamples_of`).

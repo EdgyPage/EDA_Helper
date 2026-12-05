@@ -5,8 +5,9 @@ time the search didn't choose from, or re-runs the search on shuffled time.
 - `timeline_test` is the block permutation test: it shuffles the weeks in blocks, re-runs the
   whole search on each shuffle, and keeps the Periods found only when shuffled weeks rarely show
   Periods as clear. It is the gate that makes a dataset one Period by default: the search finds
-  3 to 6 Periods even in data with none, and this test sends those back to one Period about 19
-  times in 20.
+  3 to 6 Periods even in data with none, and this test sends those back to one Period about
+  as often as the run's confidence level says (19 times in 20 at 95%). Its 199 shuffles
+  can't give a p-value below 1 in 200, so above 99.5% it keeps no Period, whatever the data.
 - `recurring_test` tests recurring Periods on a held-out year: with three or more full years,
   the Periods are found on all but the last, their boundaries frozen, and tested on the last.
   With two years a recurring Period is "seen in both years, not tested on a held-out year",
@@ -22,8 +23,8 @@ How clear Periods (or day groups) are is the share of one Period's cost they tak
 (`period_search.cost_of_groups`): how much less the weeks' mean distance to the weeks of their
 own Period is than to all the weeks. Each
 permutation p-value is (1 + the shuffles at least as clear) / (1 + the shuffles), so it is never
-zero, and the Periods are kept when it is at most 1 in 20. Each method's Statistics guide entry
-names its sources.
+zero, and the Periods are kept when it is at most 1 minus the run's confidence level (1 in 20 at
+95%). Each method's Statistics guide entry names its sources.
 """
 
 from __future__ import annotations
@@ -37,8 +38,8 @@ import pandas as pd
 from . import period_search
 from .cache import exact_quantiles
 from .effect_sizes import Effect
-from .intervals import (RESAMPLES, benjamini_hochberg_adjusted, block_bootstrap_interval,
-                        block_length_of)
+from .intervals import (benjamini_hochberg_adjusted, block_bootstrap_interval,
+                        block_length_of, resamples_of, significance_level_of)
 from .period_search import (DAY_NAMES, DayGroups, RecurringPeriods, TimelinePeriods, TimeTable,
                             cost_of_groups, iso_years_and_weeks, mondays_of, weekday_of)
 from .refusals import refuse
@@ -46,10 +47,9 @@ from .text import number_text
 from .suite_transforms import is_number_dtype
 from .wording import count_of, joined_as_list, recurring_period_sentence
 
-# How many shuffles each permutation test draws, and the largest p-value at which the Periods
-# (or groups) found are kept: 1 in 20.
+# How many shuffles each permutation test draws. The Periods (or groups) found are kept at a
+# p-value of at most 1 minus the run's confidence level (`intervals.significance_level_of`).
 PERMUTATIONS = 199
-MOST_P_VALUE_KEPT = 0.05
 # The fewest values `intervals.block_length_of` chooses a block length from (it refuses fewer):
 # a Predictor with fewer weeks of values is left out of the choice, and a Period shorter than
 # this has no interval.
@@ -96,11 +96,11 @@ class TimelineTest:
 class PeriodEffect:
     """How one Predictor changed from Period `earlier` to the next, Period `later` (numbered
     from 1): `effect` holds the estimate in the Predictor's own units, later less earlier, its
-    95% interval and how it was made; `weeks_or_days` the steps of the two Periods the effect
-    and its interval were measured on (its rows are `effect.n`). `label` is `IN_SAMPLE` or
-    `HELD_OUT`. A held-out effect has its permutation p-value and that p-value after the
-    Benjamini-Hochberg adjustment across every Predictor and pair; an in-sample one has
-    neither, since the same data chose the Periods."""
+    interval at the run's confidence level and how it was made; `weeks_or_days` the steps of the
+    two Periods the effect and its interval were measured on (its rows are `effect.n`). `label`
+    is `IN_SAMPLE` or `HELD_OUT`. A held-out effect has its permutation p-value and that p-value
+    after the Benjamini-Hochberg adjustment across every Predictor and pair; an in-sample one
+    has neither, since the same data chose the Periods."""
 
     predictor: str
     earlier: int
@@ -117,11 +117,11 @@ class RecurringTest:
     """Recurring Periods and their test. `years` are the full years; with three or more,
     `recurring` holds the Periods found on `found_on`, every year but the last, and they are
     tested on `held_out_year`, `tested` True: they are `proposed` only when their boundaries
-    part that year's weeks more clearly than shuffled weeks do (`p_value` at most 1 in 20) and
-    that year's own search, at the same count, puts each boundary (`held_out_first_weeks`)
-    within 2 weeks of theirs. With two years, `recurring` is the search over both, never
-    tested, and a Period proposed is `exploratory_only`: never a primary finding.
-    `share_removed`, `p_value` and `block_length` are the held-out year's, as
+    part that year's weeks more clearly than shuffled weeks do (`p_value` at most 1 minus the
+    run's confidence level) and that year's own search, at the same count, puts each boundary
+    (`held_out_first_weeks`) within 2 weeks of theirs. With two years, `recurring` is the search
+    over both, never tested, and a Period proposed is `exploratory_only`: never a primary
+    finding. `share_removed`, `p_value` and `block_length` are the held-out year's, as
     `TimelineTest`'s, and `effects` its effects. `sentences` say it in words."""
 
     years: list[int]
@@ -145,10 +145,10 @@ class RecurringTest:
 class DayGroupsTest:
     """Day-of-week groups found on the earlier `earlier_weeks` weeks (`found`) and tested on
     the later `later_weeks`. `tested` is False when the earlier weeks found one group. The
-    groups `hold` when they part the later weeks' days more clearly than shuffling which day
-    is which within each week does (`p_value` at most 1 in 20, `share_removed` how clearly)
-    and the later weeks' own grouping, `later_groups`, is the same. `sentence` says it in
-    words."""
+    groups `hold` when they part the later weeks' days more clearly than shuffling which day is
+    which within each week does (`p_value` at most 1 minus the run's confidence level,
+    `share_removed` how clearly) and the later weeks' own grouping, `later_groups`, is the same.
+    `sentence` says it in words."""
 
     found: DayGroups
     earlier_weeks: int
@@ -194,15 +194,15 @@ class _Shuffles:
     seed: int
 
 
-def timeline_test(table: TimeTable, found: TimelinePeriods, seed: int,
+def timeline_test(table: TimeTable, found: TimelinePeriods, seed: int, level: float,
                   permutations: int = PERMUTATIONS) -> TimelineTest:
     """The block permutation test of the Periods `period_search.timeline_periods` found in
     `table`: the weeks are shuffled in blocks, the whole search re-run on each shuffle (each
-    count of Periods and the bend that picks how many), and the found Periods kept only when
-    the p-value is at most 1 in 20. Otherwise the data are one Period, as they are when the
-    search found one Period, or when no Predictor has 10 weeks of values to choose the block
-    length from. The block length is the longest `intervals.block_length_of` gives the
-    Predictors' weekly values."""
+    count of Periods and the bend that picks how many), and the found Periods kept only when the
+    p-value is at most 1 minus the confidence `level` (1 in 20 at 0.95). Otherwise the data are
+    one Period, as they are when the search found one Period, or when no Predictor has 10 weeks
+    of values to choose the block length from. The block length is the longest
+    `intervals.block_length_of` gives the Predictors' weekly values."""
     untested = TimelineTest(found_count=found.count, count=1, kept=False, share_removed=0.0,
                             shuffled_shares=np.empty(0), p_value=None, block_length=None,
                             permutations=permutations, seed=seed, sentence="")
@@ -224,14 +224,14 @@ def timeline_test(table: TimeTable, found: TimelinePeriods, seed: int,
     shuffles = _Shuffles(observed=_share_removed(found.costs, found.count), shuffled=shuffled,
                          seed=seed)
     p_value = _p_value_of(shuffles)
-    kept = p_value <= MOST_P_VALUE_KEPT
+    kept = _is_rare(shuffles, level)
     count = 1
     if kept:
         count = found.count
     return replace(
         untested, count=count, kept=kept, share_removed=shuffles.observed,
         shuffled_shares=shuffled, p_value=p_value, block_length=length,
-        sentence=_timeline_sentence(table.grain, found.count, kept, shuffles, length))
+        sentence=_timeline_sentence(table.grain, found.count, kept, shuffles, length, level))
 
 
 def _block_length_of(table: TimeTable) -> int | None:
@@ -274,6 +274,13 @@ def _p_value_of(shuffles: _Shuffles) -> float:
     return (1 + as_clear) / (1 + len(shuffles.shuffled))
 
 
+def _is_rare(shuffles: _Shuffles, level: float) -> bool:
+    """Whether shuffled data rarely show a result as clear as the data's: the permutation
+    p-value at most 1 minus the confidence `level`, the bar every test here keeps a result
+    by."""
+    return _p_value_of(shuffles) <= significance_level_of(level)
+
+
 def _block_permutation(size: int, length: int, rng: np.random.Generator) -> np.ndarray:
     """The steps 0 to `size` - 1 shuffled in blocks: shifted round, as on a circle, by a random
     number of steps fewer than `length`, cut into blocks of `length` neighbouring steps (the
@@ -304,6 +311,11 @@ def _closer_text(share: float, step: str, group: str, steps_compared: str) -> st
             "how differently their Predictors are distributed)")
 
 
+def one_in_text(level: float) -> str:
+    """1 minus the confidence `level` as a chance in words: "1 in 20" at 0.95."""
+    return f"1 in {number_text(round(1 / significance_level_of(level), 1))}"
+
+
 def _blocks_text(length: int, grain: str) -> str:
     """The blocks a test shuffles in, and why their length is what it is."""
     return (f"blocks of {count_of(length, grain)} (how long neighbouring {grain}s stay alike "
@@ -311,16 +323,16 @@ def _blocks_text(length: int, grain: str) -> str:
 
 
 def _timeline_sentence(grain: str, found_count: int, kept: bool, shuffles: _Shuffles,
-                       length: int) -> str:
-    """What `timeline_test` found, in words."""
+                       length: int, level: float) -> str:
+    """What `timeline_test` found, judged at confidence `level`, in words."""
     periods = count_of(found_count, "Period")
     closer = _closer_text(shuffles.observed, grain, "Period", f"the {grain}s")
     shown = (f"With the {periods} found, {closer}. Shuffled in {_blocks_text(length, grain)} "
              f"and searched again, {_shuffles_text(shuffles, 'shuffles')}")
     if kept:
         return f"{shown}, so the {periods} are kept."
-    return (f"{shown}, more often than 1 in 20, so the data are taken as one Period, and the "
-            f"{periods} found are not kept.")
+    return (f"{shown}, more often than {one_in_text(level)}, so the data are taken as one "
+            f"Period, and the {periods} found are not kept.")
 
 
 def _step_series_of(table: TimeTable) -> list[_StepSeries]:
@@ -343,7 +355,7 @@ def _step_series_of(table: TimeTable) -> list[_StepSeries]:
     return series
 
 
-def recurring_test(table: TimeTable, seed: int,
+def recurring_test(table: TimeTable, seed: int, level: float,
                    permutations: int = PERMUTATIONS) -> RecurringTest:
     """Recurring Periods in the weekly `table`, tested on a held-out year: with three or more
     full years, found by `period_search.recurring_periods` on every year but the last, their
@@ -351,7 +363,8 @@ def recurring_test(table: TimeTable, seed: int,
     and by that year's own search at the same count. With two years, the Periods the search
     sees in both are proposed as "seen in both years, not tested on a held-out year",
     exploratory only. Each Predictor's change between neighbouring Periods on the held-out
-    year has a permutation p-value, adjusted across them by Benjamini-Hochberg."""
+    year has a permutation p-value, adjusted across them by Benjamini-Hochberg. Each is judged
+    at confidence `level`, and each change's interval is at it."""
     over_every_year = period_search.recurring_periods(table)
     years = over_every_year.years
     if len(years) < 3:
@@ -378,15 +391,16 @@ def recurring_test(table: TimeTable, seed: int,
     own = period_search.best_periods_by_count(distances, period_search.SHORTEST_WEEKS, count)
     own_weeks = [int(week) for week in step_weeks[in_held_out][own[count][1]]]
     apart = int(np.max(np.abs(np.array(own_weeks) - np.array(found.first_weeks))))
-    holds = (_p_value_of(shuffles) <= MOST_P_VALUE_KEPT
+    holds = (_is_rare(shuffles, level)
              and apart <= period_search.RECURRING_WEEKS_APART)
     periods = [np.flatnonzero(codes == code) for code in range(count)]
     tested = replace(
         untested, tested=True, proposed=holds, held_out_first_weeks=own_weeks,
         share_removed=shuffles.observed, p_value=_p_value_of(shuffles), block_length=length,
-        effects=_held_out_effects(held_out, periods, seed, length, rng, permutations))
+        effects=_held_out_effects(held_out, periods, seed, level, length, rng,
+                                  permutations))
     return replace(tested, sentences=[_held_out_year_sentence(tested, found.first_weeks,
-                                                              shuffles, length)])
+                                                              shuffles, length, level)])
 
 
 def _untested_recurring(recurring: RecurringPeriods, seed: int,
@@ -446,8 +460,8 @@ def _share_removed_by_codes(distances: np.ndarray, codes: np.ndarray) -> float:
 
 
 def _held_out_year_sentence(test: RecurringTest, first_weeks: list[int], shuffles: _Shuffles,
-                            length: int) -> str:
-    """What the held-out year's test found, in words."""
+                            length: int, level: float) -> str:
+    """What the held-out year's test found, judged at confidence `level`, in words."""
     year = test.held_out_year
     years = joined_as_list([str(found_year) for found_year in test.found_on])
     periods = count_of(len(first_weeks), "recurring Period")
@@ -460,9 +474,9 @@ def _held_out_year_sentence(test: RecurringTest, first_weeks: list[int], shuffle
                 f"{number_text(period_search.RECURRING_WEEKS_APART)} weeks of theirs.")
     opening = (f"Found on {years}, the {periods} did not hold on {year}, a year they were not "
                f"found on")
-    if _p_value_of(shuffles) > MOST_P_VALUE_KEPT:
-        return (f"{opening}: {shown}, more often than 1 in 20, so no recurring Period is "
-                f"proposed.")
+    if not _is_rare(shuffles, level):
+        return (f"{opening}: {shown}, more often than {one_in_text(level)}, so no recurring "
+                f"Period is proposed.")
     return (f"{opening}: {shown}, but {year}'s own search put its boundaries at weeks "
             f"{joined_as_list([str(week) for week in test.held_out_first_weeks])}, more "
             f"than {number_text(period_search.RECURRING_WEEKS_APART)} weeks from theirs (weeks "
@@ -470,17 +484,19 @@ def _held_out_year_sentence(test: RecurringTest, first_weeks: list[int], shuffle
             f"is proposed.")
 
 
-def _held_out_effects(held_out: TimeTable, periods: list[np.ndarray], seed: int, length: int,
-                      rng: np.random.Generator, permutations: int) -> list[PeriodEffect]:
+def _held_out_effects(held_out: TimeTable, periods: list[np.ndarray], seed: int, level: float,
+                      length: int, rng: np.random.Generator,
+                      permutations: int) -> list[PeriodEffect]:
     """Each Predictor's change between neighbouring Periods on the held-out year, each with a
     p-value from shuffling the two Periods' weeks in blocks of `length`, and those p-values
-    adjusted across every Predictor and pair by Benjamini-Hochberg."""
+    adjusted across every Predictor and pair by Benjamini-Hochberg; each interval at
+    confidence `level`."""
 
     def p_value_of(first: np.ndarray, second: np.ndarray) -> float:
         """The p-value of one Predictor's change between two neighbouring Periods."""
         return _pair_p_value(first, second, length, rng, permutations)
 
-    effects = _effects_between(held_out, periods, seed, HELD_OUT, p_value_of)
+    effects = _effects_between(held_out, periods, seed, level, HELD_OUT, p_value_of)
     adjusted = benjamini_hochberg_adjusted([effect.p_value for effect in effects])
     return [replace(effect, adjusted_p_value=adjusted_p_value)
             for effect, adjusted_p_value in zip(effects, adjusted, strict=True)]
@@ -513,24 +529,26 @@ def _finite(values: np.ndarray) -> np.ndarray:
     return values[np.isfinite(values)]
 
 
-def in_sample_effects(table: TimeTable, starts: list[int], seed: int) -> list[PeriodEffect]:
+def in_sample_effects(table: TimeTable, starts: list[int], seed: int,
+                      level: float) -> list[PeriodEffect]:
     """Each Predictor's change between neighbouring Periods of `table`, the Periods beginning
     at the steps `starts` (as `TimelinePeriods.starts` holds them): later less earlier, in the
     Predictor's own units (the median of a measure's weekly medians, or of a category level's
-    weekly shares), with a block-bootstrap interval resampling each Period's weeks within it.
+    weekly shares), with a block-bootstrap interval at confidence `level` resampling each
+    Period's weeks within it.
     The same weeks found the Periods, so each is labelled `IN_SAMPLE`, optimistic, and carries
     no p-value. A Period under 10 weeks has no interval."""
     ends = list(starts[1:]) + [len(table.starts)]
     periods = [np.arange(start, end) for start, end in zip(starts, ends, strict=True)]
-    return _effects_between(table, periods, seed, IN_SAMPLE, None)
+    return _effects_between(table, periods, seed, level, IN_SAMPLE, None)
 
 
-def _effects_between(table: TimeTable, periods: list[np.ndarray], seed: int, label: str,
-                     p_value_of: Callable[[np.ndarray, np.ndarray], float] | None
+def _effects_between(table: TimeTable, periods: list[np.ndarray], seed: int, level: float,
+                     label: str, p_value_of: Callable[[np.ndarray, np.ndarray], float] | None
                      ) -> list[PeriodEffect]:
     """Each Predictor's change from each Period in `periods` (each its steps of `table`) to the
     next, Predictor by Predictor, labelled `label`, each with its p-value from `p_value_of`
-    when given."""
+    when given, and its interval at confidence `level`."""
     effects = []
     for series in _step_series_of(table):
         for earlier in range(len(periods) - 1):
@@ -539,7 +557,7 @@ def _effects_between(table: TimeTable, periods: list[np.ndarray], seed: int, lab
                       _finite(series.values[periods[earlier + 1]])]
             measure = f"difference in the median of the {EVERY_STEP[table.grain]} {series.what}"
             effect = _effect_of(measure, groups, int(table.rows[steps].sum()), table.grain,
-                                seed)
+                                seed, level)
             p_value = None
             if p_value_of is not None:
                 p_value = p_value_of(groups[0], groups[1])
@@ -550,10 +568,11 @@ def _effects_between(table: TimeTable, periods: list[np.ndarray], seed: int, lab
     return effects
 
 
-def _effect_of(measure: str, groups: list[np.ndarray], rows: int, grain: str,
-               seed: int) -> Effect:
+def _effect_of(measure: str, groups: list[np.ndarray], rows: int, grain: str, seed: int,
+               level: float) -> Effect:
     """The difference in medians between the two `groups` of step values, with its
-    block-bootstrap interval, or none when a group is too short to choose a block length."""
+    block-bootstrap interval at confidence `level`, or none when a group is too short to
+    choose a block length."""
     estimate = _median_difference(groups)
     if min(len(group) for group in groups) < FEWEST_FOR_A_BLOCK_LENGTH:
         return Effect(measure=measure, estimate=estimate, interval=(np.nan, np.nan),
@@ -562,22 +581,23 @@ def _effect_of(measure: str, groups: list[np.ndarray], rows: int, grain: str,
                           f"{number_text(FEWEST_FOR_A_BLOCK_LENGTH)} {grain}s is too short to "
                           "choose a block length from"),
                       standardized=False, n=rows)
-    low, high, length = block_bootstrap_interval(groups, _median_difference, seed)
+    low, high, length = block_bootstrap_interval(groups, _median_difference, seed, level)
     earlier, later = [len(group) for group in groups]
     method = (f"block bootstrap of {number_text(earlier)} and {count_of(later, grain)} "
               f"(each Period resampled within itself), blocks of {count_of(length, grain)}, "
-              f"{number_text(RESAMPLES)} resamples, seed {seed}")
+              f"{number_text(resamples_of(level))} resamples, seed {seed}")
     return Effect(measure=measure, estimate=estimate, interval=(low, high),
                   interval_method=method, standardized=False, n=rows)
 
 
-def day_groups_test(table: TimeTable, seed: int,
+def day_groups_test(table: TimeTable, seed: int, level: float,
                     permutations: int = PERMUTATIONS) -> DayGroupsTest:
     """Day-of-week groups tested on held-out weeks: found by
     `period_search.day_of_week_groups` on the earlier half of the day-grain `table`'s weeks
     (with the odd week, if their number is odd), then tested on the later half: they hold when
-    the p-value from shuffling which day is which within each later week is at most 1 in 20,
-    and the later weeks' own grouping is the same. Refused below 4 weeks."""
+    the p-value from shuffling which day is which within each later week is at most 1 minus the
+    confidence `level` (1 in 20 at 0.95), and the later weeks' own grouping is the same.
+    Refused below 4 weeks."""
     if table.grain != "day":
         refuse("Day-of-week groups are tested day by day; run the search at day grain.")
     mondays = mondays_of(table.starts.astype(np.int64))
@@ -600,10 +620,11 @@ def day_groups_test(table: TimeTable, seed: int,
     later = _table_of(table, ~earlier)
     shuffles = _day_shuffles(later, found.groups, seed, permutations)
     later_groups = period_search.day_of_week_groups(later).groups
-    holds = _p_value_of(shuffles) <= MOST_P_VALUE_KEPT and later_groups == found.groups
+    holds = (_is_rare(shuffles, level)
+             and later_groups == found.groups)
     tested = replace(untested, tested=True, holds=holds, later_groups=later_groups,
                      share_removed=shuffles.observed, p_value=_p_value_of(shuffles))
-    return replace(tested, sentence=_day_groups_sentence(tested, shuffles))
+    return replace(tested, sentence=_day_groups_sentence(tested, shuffles, level))
 
 
 def _day_shuffles(later: TimeTable, groups: list[list[str]], seed: int,
@@ -665,8 +686,9 @@ def _days_shuffled(positions: np.ndarray, rng: np.random.Generator) -> np.ndarra
     return shuffled
 
 
-def _day_groups_sentence(test: DayGroupsTest, shuffles: _Shuffles) -> str:
-    """What the held-out weeks' test of the day-of-week groups found, in words."""
+def _day_groups_sentence(test: DayGroupsTest, shuffles: _Shuffles, level: float) -> str:
+    """What the held-out weeks' test of the day-of-week groups found, judged at confidence
+    `level`, in words."""
     named = _groups_named(test.found.groups)
     earlier = count_of(test.earlier_weeks, "week")
     later = count_of(test.later_weeks, "week")
@@ -677,9 +699,9 @@ def _day_groups_sentence(test: DayGroupsTest, shuffles: _Shuffles) -> str:
     if test.holds:
         return (f"{opening} held on the later {later}: {shown}, and the later weeks' own "
                 f"grouping is the same.")
-    if _p_value_of(shuffles) > MOST_P_VALUE_KEPT:
-        return (f"{opening} did not hold on the later {later}: {shown}, more often than 1 in "
-                f"20, so no day-of-week group is proposed.")
+    if not _is_rare(shuffles, level):
+        return (f"{opening} did not hold on the later {later}: {shown}, more often than "
+                f"{one_in_text(level)}, so no day-of-week group is proposed.")
     return (f"{opening} did not hold on the later {later}: {shown}, but the later weeks' own "
             f"grouping is {_groups_named(test.later_groups)}, so no day-of-week group is "
             f"proposed.")

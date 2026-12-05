@@ -266,8 +266,10 @@ def distributions(inputs: StepInputs) -> StepResult:
 
 
 def predictors_against_targets(inputs: StepInputs) -> StepResult:
-    """Each Predictor against each Target: the test grid and the association matrix."""
+    """Each Predictor against each Target: the test grid and the association matrix, each
+    interval and test at the run's confidence level."""
     _check_suite_names(inputs.run_file["suite"]["add"])
+    level = intervals.confidence_of(inputs.run_file)
     result = StepResult()
     for target in _targets_of(inputs):
         profile = _profile_of(inputs.earlier, target)
@@ -281,14 +283,14 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
         units_of = {target: profile["units"]}
         if rest:
             add_result(result, grid_of(columns, {target: rest}, SEED, profile["unit_key"],
-                                       units_of=units_of))
+                                       level=level, units_of=units_of))
         if declared:
             tested = grid_of(columns, {target: declared}, SEED, profile["unit_key"],
-                             units_of=units_of)
+                             level=level, units_of=units_of)
             add_result(result, _as_declared(tested, inputs.run_file["objective"], target))
-        result.artifacts.append(_associations_artifact(columns, target, predictors))
+        result.artifacts.append(_associations_artifact(columns, target, predictors, level))
         add_result(result, _named_tests_of(inputs.run_file["suite"]["add"], profile,
-                                           columns))
+                                           columns, level))
     return result
 
 
@@ -649,7 +651,7 @@ def _pruning_id(target: str, proposal_id: str) -> str:
 
 
 def _interval_of(low: float, high: float) -> tuple[float, float] | None:
-    """A 95% interval, or None where either end is missing."""
+    """An interval, or None where either end is missing."""
     if json_number_of(low) is None or json_number_of(high) is None:
         return None
     return (float(low), float(high))
@@ -955,29 +957,31 @@ def _with_holm(ranking: pd.DataFrame) -> pd.DataFrame:
 
 
 def _associations_artifact(columns: dict[str, pd.Series], target: str,
-                           predictors: list[str]) -> ArtifactData:
-    """The association matrix of the Target and its Predictors, every pair measured."""
+                           predictors: list[str], level: float) -> ArtifactData:
+    """The association matrix of the Target and its Predictors, every pair measured, each
+    interval at confidence `level`."""
     names = [target, *predictors]
-    matrix = association_matrix({name: columns[name] for name in names}, SEED)
+    matrix = association_matrix({name: columns[name] for name in names}, SEED, level)
     return ArtifactData(
         id=artifact_id_of("table:associations", target), kind="table",
         title=f"How {target} and its Predictors go together, pair by pair",
         caption=(f"Every pair of {target} and its Predictors, each measured as its two types "
-                 f"call for, with a 95% interval (seed {SEED}), on the Training and "
-                 "Validation rows."),
+                 f"call for, with a {intervals.level_text(level)} interval (seed {SEED}), on "
+                 "the Training and Validation rows."),
         n=len(columns[target]), data=matrix)
 
 
 def _named_tests_of(added: list[str], profile: dict[str, object],
-                    columns: dict[str, pd.Series]) -> StepResult:
+                    columns: dict[str, pd.Series], level: float) -> StepResult:
     """The tests `suite.add` names for this Target: a standard value's test, or the two-way
-    ANOVA of a number Target offered both its Predictors."""
+    ANOVA of a number Target offered both its Predictors, each interval at confidence
+    `level`."""
     target = profile["target"]
     outcomes = []
     for row in STANDARD_TESTS:
         for parts in _arguments_of(added, row.name):
             if parts[1] == target:
-                outcomes.append((row.function(columns[target], float(parts[2])), []))
+                outcomes.append((row.function(columns[target], float(parts[2]), level), []))
     for parts in _arguments_of(added, TWO_WAY_ANOVA):
         if _takes_two_way_anova(profile, parts[1:3]):
             terms = two_way_anova(columns[target], columns[parts[1]], columns[parts[2]],
@@ -985,7 +989,7 @@ def _named_tests_of(added: list[str], profile: dict[str, object],
             outcomes += [(outcome, parts[1:3]) for outcome in terms]
     result = StepResult()
     for outcome, read in outcomes:
-        add_result(result, _named_test_result(outcome, read))
+        add_result(result, _named_test_result(outcome, read, level))
     return result
 
 
@@ -997,9 +1001,9 @@ def _takes_two_way_anova(profile: dict[str, object], pair: list[str]) -> bool:
                for name in pair)
 
 
-def _named_test_result(outcome: Outcome, read: list[str]) -> StepResult:
+def _named_test_result(outcome: Outcome, read: list[str], level: float) -> StepResult:
     """A named test's outcome as an Artifact, a Test ledger entry and an exploratory claim,
-    not adjusted with the grid's tests."""
+    not adjusted with the grid's tests, its interval at confidence `level`."""
     artifact_id = artifact_id_of("test:named", outcome.target, outcome.test, outcome.predictor)
     effect = outcome.in_units
     if effect is None:
@@ -1015,7 +1019,8 @@ def _named_test_result(outcome: Outcome, read: list[str]) -> StepResult:
     note = "Named in the Run file's suite.add; not adjusted with the grid's tests."
     between = "no interval is made for it"
     if interval is not None:
-        between = f"95% interval {number_text(interval[0])} to {number_text(interval[1])}"
+        between = (f"{intervals.level_text(level)} interval {number_text(interval[0])} to "
+                   f"{number_text(interval[1])}")
     text = (f"{outcome.test} of {outcome.target} against {outcome.predictor}: "
             f"{effect.measure} {number_text(effect.estimate)} ({between}), p-value "
             f"{number_text(outcome.p_value)}, over {count_of(outcome.n, 'row')}. {note}")
@@ -1053,7 +1058,8 @@ def _models_of(inputs: StepInputs, target: str) -> StepResult:
                if proposal.id.startswith(f"prune:{target}:")]
     sets, entries = _predictor_sets_of(inputs, profile, pruning)
     added = _added_models_of(inputs.run_file, target)
-    rows, fits = _rows_and_fits_of(inputs.study_folder, profile, sets, added)
+    rows, fits = _rows_and_fits_of(inputs.study_folder, profile, sets, added,
+                                   intervals.confidence_of(inputs.run_file))
     scores = validation_scores_of(fits.fits, rows, SEED)
     result = StepResult(lineage_entries=entries)
     result.artifacts.append(ArtifactData(
@@ -1069,9 +1075,9 @@ def _models_of(inputs: StepInputs, target: str) -> StepResult:
         id=artifact_id_of("table:model-scores", target), kind="table",
         title=f"Each model of {target}, scored on the Validation part",
         caption=" ".join(sentence for sentence in [
-            f"Each model scored on the Validation part's complete rows, with 95% intervals "
-            f"resampling whole Units ({number_text(intervals.RESAMPLES)} resamples, seed "
-            f"{SEED}).",
+            f"Each model scored on the Validation part's complete rows, with "
+            f"{intervals.level_text(rows.level)} intervals resampling whole Units "
+            f"({number_text(intervals.resamples_of(rows.level))} resamples, seed {SEED}).",
             complete_rows_sentence(rows), "Rows the Split left out are left out.",
             _weights_sentence_of(rows), _pruned_sentence_of(sets)] if sentence),
         n=len(scores.positions), data=scores.table))
@@ -1224,12 +1230,13 @@ def _added_models_of(run_file: dict[str, object], target: str) -> list[str]:
 
 
 def _rows_and_fits_of(study_folder: Path, profile: dict[str, object],
-                      sets: dict[str, list[str]],
-                      added: list[str]) -> tuple[ModelRows, ModelFits]:
+                      sets: dict[str, list[str]], added: list[str],
+                      level: float) -> tuple[ModelRows, ModelFits]:
     """The rows the Target's models read, every part's, with the rows the Split left out
     (`split_left_out`, where the Clean dataset has it) taken out and counted apart, each
     row's stratum weight (`split_stratum_weight`, where it has it) weighting every overall
-    score, and the models fitted on them: the same each time, given the same lists."""
+    score, and the models fitted on them: the same each time, given the same lists. Every
+    interval on the rows is at confidence `level`."""
     target = profile["target"]
     names = [target, *_every_predictor_in(sets), PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN]
     if profile["unit_key"] is not None:
@@ -1242,8 +1249,8 @@ def _rows_and_fits_of(study_folder: Path, profile: dict[str, object],
     if WEIGHT_COLUMN in columns:
         weight_column = WEIGHT_COLUMN
     rows = model_rows_of(columns, target, profile["target_type"], sets,
-                         unit_key=profile["unit_key"], seed=SEED, left_out=left_out_column,
-                         weights=weight_column)
+                         unit_key=profile["unit_key"], seed=SEED, level=level,
+                         left_out=left_out_column, weights=weight_column)
     return rows, fitted_models_of(rows, added)
 
 
@@ -1358,8 +1365,9 @@ def _fit_tables_of(rows: ModelRows, fits: ModelFits) -> list[ArtifactData]:
             artifacts.append(_table_artifact(
                     artifact_id_of("table:coefficients", target, fit.name),
                     f"{fit.name}'s coefficients for {target}", fit.coefficients,
-                    "Each term's coefficient with its standard error, p-value "
-                    "and 95% interval, fitted on the Training part."))
+                    "Each term's coefficient with its standard error, p-value and "
+                    f"{intervals.level_text(rows.level)} interval, fitted on the Training "
+                    "part."))
         if fit.tree is not None:
             artifacts.append(_table_artifact(
                     artifact_id_of("table:tree", target, fit.name),
@@ -1448,14 +1456,15 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
         if sample is not None:
             result.samples.append(sample)
         tables = {name: segment_table_of(found, view.actual, predicted, validation.units,
-                                         validation.periods, yes_no=view.yes_no, seed=SEED)
+                                         validation.periods, yes_no=view.yes_no, seed=SEED,
+                                         level=rows.level)
                   for name, predicted in view.predicted.items()}
-        result.artifacts.extend(_segment_artifacts(target, view, tables))
+        result.artifacts.extend(_segment_artifacts(target, view, tables, rows.level))
         if profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE:
             leads = leads_of(found, tables, validation.table, view.actual,
                              view.predicted[best], validation.units, profile["predictors"],
                              years_of_history=profile["years_of_history"], later_tables=None,
-                             seed=SEED)
+                             seed=SEED, level=rows.level)
             result.artifacts.append(_leads_artifact(profile, view, leads, "Validation"))
     return result
 
@@ -1463,11 +1472,11 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
 def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> tuple[ModelRows,
                                                                            ModelFits]:
     """The Target's models fitted again as step 6 fitted them, from its lists and models
-    added."""
+    added, at the run's confidence level."""
     setup = artifact_of(inputs.earlier["models"],
                         artifact_id_of(MODELS_PROFILE, profile["target"])).data
     return _rows_and_fits_of(inputs.study_folder, profile, setup["predictor_sets"],
-                             setup["added"])
+                             setup["added"], intervals.confidence_of(inputs.run_file))
 
 
 def _part_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRows,
@@ -1560,9 +1569,10 @@ def _found_segments_of(validation: _PartRows, view: _View, best: str,
     return found + clusters, sample
 
 
-def _segment_artifacts(target: str, view: _View,
-                       tables: dict[str, pd.DataFrame]) -> list[ArtifactData]:
-    """Each model's Segment table, and the best model in each Segment."""
+def _segment_artifacts(target: str, view: _View, tables: dict[str, pd.DataFrame],
+                       level: float) -> list[ArtifactData]:
+    """Each model's Segment table, its intervals at confidence `level`, and the best model in
+    each Segment."""
     whose = _whose_of(target, view.label)
     artifacts = []
     for name, table in tables.items():
@@ -1570,8 +1580,8 @@ def _segment_artifacts(target: str, view: _View,
                 artifact_id_of("table:segments", target, view.label, name),
                 f"Where {name} misses {whose}", table,
                 f"{name}'s error measures in each Segment of the Validation "
-                f"rows, with 95% intervals resampling whole Units (seed "
-                f"{SEED})."))
+                f"rows, with {intervals.level_text(level)} intervals resampling whole Units "
+                f"(seed {SEED})."))
     best = best_models_of(tables, yes_no=view.yes_no)
     caution = winners_curse_sentence(next(iter(tables.values())))
     artifacts.append(_table_artifact(
@@ -1660,7 +1670,8 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
         best = _best_overall_of(validation_scores, view)
         found, _ = _found_segments_of(parts[0], view, best, profile, grouping)
         add_result(result, _segments_again(earlier, profile, parts, found,
-                                            (view, later_views[view.label]), best, grouping))
+                                            (view, later_views[view.label]), best, grouping,
+                                            rows.level))
     return result
 
 
@@ -1682,7 +1693,8 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
     scores_id = artifact_id_of("table:confirmation-scores", target)
     sentences = [f"The models chosen on the Validation part ({', '.join(chosen)}), scored "
                  f"together on the Confirmation part, with the baseline for their skill and "
-                 f"95% intervals resampling whole Units (seed {SEED}).",
+                 f"{intervals.level_text(rows.level)} intervals resampling whole Units (seed "
+                 f"{SEED}).",
                  complete_rows_sentence(rows), _weights_sentence_of(rows), OPENINGS_SENTENCE]
     if every_model:
         sentences.append("Every compared model is scored here, since three years of history "
@@ -1700,21 +1712,23 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
                 "share of yes in it, on the Confirmation part."))
     for row in scores.table.to_dict("records"):
         if row["model"] in chosen:
-            result.claims.append(_confirmation_claim(target, row, scores_id))
+            result.claims.append(_confirmation_claim(target, row, scores_id, rows.level))
     return result
 
 
-def _confirmation_claim(target: str, row: dict[str, object], scores_id: str) -> Claim:
-    """A chosen model's score on the Confirmation part, as an exploratory claim marked as
-    checked there: the run chose the model on the Validation part, so its score is never
-    primary. A step can't know how many times the run has opened that part, which the runner
-    counts: explore's Report says it beside the claim."""
+def _confirmation_claim(target: str, row: dict[str, object], scores_id: str,
+                        level: float) -> Claim:
+    """A chosen model's score on the Confirmation part, its interval at confidence `level`, as
+    an exploratory claim marked as checked there: the run chose the model on the Validation
+    part, so its score is never primary. A step can't know how many times the run has opened
+    that part, which the runner counts: explore's Report says it beside the claim."""
     measure = "median_error"
     if "auc" in row and json_number_of(row["auc"]) is not None:
         measure = "auc"
     whose = _whose_of(target, row["class"])
     text = (f"On the Confirmation part, {row['model']} predicts {whose} with "
-            f"{measure.replace('_', ' ')} {number_text(row[measure])} (95% interval "
+            f"{measure.replace('_', ' ')} {number_text(row[measure])} "
+            f"({intervals.level_text(level)} interval "
             f"{number_text(row[f'{measure}_low'])} to {number_text(row[f'{measure}_high'])}) "
             f"over {count_of(int(row['rows']), 'row')}, and skill against the baseline model "
             f"{number_text(row['skill_against_baseline'])} (0 is no better than the baseline, "
@@ -1728,10 +1742,12 @@ def _confirmation_claim(target: str, row: dict[str, object], scores_id: str) -> 
 
 def _segments_again(earlier: StepResult, profile: dict[str, object],
                     parts: tuple[_PartRows, _PartRows], found: list[Segment],
-                    views: tuple[_View, _View], best: str, grouping: list[str]) -> StepResult:
+                    views: tuple[_View, _View], best: str, grouping: list[str],
+                    level: float) -> StepResult:
     """The found Segments (the tree's and the scan's, ranked) and the worst-looking one,
     re-formed on the Confirmation part and scored there with the best overall model; with
-    three years of history, the Leads, their persistence tested there."""
+    three years of history, the Leads, their persistence tested there. Each interval and
+    test is at confidence `level`."""
     view, later = views
     target = profile["target"]
     tables = {name: artifact_of(earlier, artifact_id_of("table:segments", target, view.label,
@@ -1742,7 +1758,7 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
                                                 | best_table["worst_looking"])]
     reformed = _reformed_segments_of(found, set(picked["segment"]), parts, grouping)
     scored = segment_table_of(reformed, later.actual, later.predicted[best], parts[1].units,
-                              parts[1].periods, yes_no=view.yes_no, seed=SEED,
+                              parts[1].periods, yes_no=view.yes_no, seed=SEED, level=level,
                               part="Confirmation")
     reformed_names = {segment.name for segment in reformed}
     not_reformed = [str(name) for name in picked["segment"] if name not in reformed_names]
@@ -1757,7 +1773,8 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
                 _not_reformed_sentence(len(picked), not_reformed)] if sentence))])
     if profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE:
         return result
-    add_result(result, _persisting_leads(found, tables, parts, views, best, profile, grouping))
+    add_result(result, _persisting_leads(found, tables, parts, views, best, profile, grouping,
+                                         level))
     return result
 
 
@@ -1775,10 +1792,10 @@ def _not_reformed_sentence(picked: int, not_reformed: list[str]) -> str:
 
 def _persisting_leads(found: list[Segment], tables: dict[str, pd.DataFrame],
                       parts: tuple[_PartRows, _PartRows], views: tuple[_View, _View],
-                      best: str, profile: dict[str, object],
-                      grouping: list[str]) -> StepResult:
+                      best: str, profile: dict[str, object], grouping: list[str],
+                      level: float) -> StepResult:
     """The Leads among the Segments that can be re-formed on the Confirmation part, the
-    latest year, where their persistence is tested."""
+    latest year, where their persistence is tested at confidence `level`."""
     view, later = views
     every_name = {segment.name for segment in found}
     reformable = _reformed_segments_of(found, every_name, parts, grouping)
@@ -1787,13 +1804,13 @@ def _persisting_leads(found: list[Segment], tables: dict[str, pd.DataFrame],
     shown = {model: table[table["segment"].isin(names)] for model, table in tables.items()}
     later_tables = {model: segment_table_of(reformable, later.actual, predicted,
                                             parts[1].units, parts[1].periods,
-                                            yes_no=view.yes_no, seed=SEED,
+                                            yes_no=view.yes_no, seed=SEED, level=level,
                                             part="Confirmation")
                     for model, predicted in later.predicted.items() if model in tables}
     leads = leads_of(kept, shown, parts[0].table, view.actual, view.predicted[best],
                      parts[0].units, profile["predictors"],
                      years_of_history=profile["years_of_history"], later_tables=later_tables,
-                     seed=SEED)
+                     seed=SEED, level=level)
     return StepResult(artifacts=[_leads_artifact(profile, view, leads,
                                                  "Validation, and tested on the Confirmation")])
 

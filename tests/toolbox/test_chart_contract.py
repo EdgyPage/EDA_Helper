@@ -146,7 +146,7 @@ def _levels_of_counts() -> charts.Chart:
 
 
 def _associations() -> charts.Chart:
-    matrix = association_matrix(association_columns(seed=29), seed=7)
+    matrix = association_matrix(association_columns(seed=29), seed=7, level=0.95)
     return charts.association_heatmap_chart(matrix, "graph:associations", drawn_for=DRAWN_FOR)
 
 

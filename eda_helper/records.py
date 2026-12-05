@@ -169,10 +169,10 @@ class LedgerEntry:
     Report shows its result or not.
 
     `method` is the test's name in its suite table; `columns` are the Predictors or other
-    columns it read. `interval` is the estimate's 95% interval. `family` is "declared" (Holm
-    over the declared hypotheses) or "exploratory" (Benjamini-Hochberg over the rest), and
-    `adjusted_p_value` is the p-value after that adjustment. `note` holds anything else the
-    ledger must say, such as a Warn's reason.
+    columns it read. `interval` is the estimate's interval at the run's confidence level.
+    `family` is "declared" (Holm over the declared hypotheses) or "exploratory"
+    (Benjamini-Hochberg over the rest), and `adjusted_p_value` is the p-value after that
+    adjustment. `note` holds anything else the ledger must say, such as a Warn's reason.
     """
 
     method: str
@@ -193,13 +193,14 @@ class LedgerEntry:
 class Claim:
     """One claim a Report makes, with everything it must carry.
 
-    `n` is after every filter; `interval` is the estimate's 95% interval. The effect is given
-    in business units first (`effect_in_units`, in `units` such as "dollars"), then
-    standardized (`effect_standardized`, by `standardized_measure` such as "Hedges' g").
-    `primary` marks a claim about a declared hypothesis, or the Confirmation part's check of
-    one; any other is exploratory. `checked_on_confirmation` marks a chosen model's score on
-    the Confirmation part, which a Report labels "Checked on Confirmation": the run chose the
-    model itself, so the claim is never primary, and `primary` stays False beside it.
+    `n` is after every filter; `interval` is the estimate's interval at the run's confidence
+    level. The effect is given in business units first (`effect_in_units`, in `units` such as
+    "dollars"), then standardized (`effect_standardized`, by `standardized_measure` such as
+    "Hedges' g"). `primary` marks a claim about a declared hypothesis, or the Confirmation
+    part's check of one; any other is exploratory. `checked_on_confirmation` marks a chosen
+    model's score on the Confirmation part, which a Report labels "Checked on Confirmation": the
+    run chose the model itself, so the claim is never primary, and `primary` stays False beside
+    it.
     `citations` are the ids of the Artifacts behind it; `guide_entries` are the Statistics
     guide entries it links, such as `guide-welch-t`.
     `assumptions` maps each assumption checked to whether it held. `greyed_reason` says why

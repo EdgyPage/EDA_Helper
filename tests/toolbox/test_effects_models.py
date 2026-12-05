@@ -124,8 +124,10 @@ def _graph_without_the_region() -> CausalGraph:
 def _effects_of(table: pd.DataFrame, graphs: list[CausalGraph], targets: list[str], *,
                 segments: dict[str, np.ndarray] | None = None,
                 day_columns: dict[str, str] | None = None,
-                dropped_out_share: float = 0.0) -> list[effects_models.NodeEffect]:
-    """Every effect under `graphs`, with no Segment and no keyless Node unless given."""
+                dropped_out_share: float = 0.0,
+                level: float = 0.95) -> list[effects_models.NodeEffect]:
+    """Every effect under `graphs` at confidence `level`, with no Segment and no keyless Node
+    unless given."""
     if segments is None:
         segments = {}
     if day_columns is None:
@@ -133,7 +135,7 @@ def _effects_of(table: pd.DataFrame, graphs: list[CausalGraph], targets: list[st
     return effects_models.node_effects_of(table, graphs, targets=targets,
                                           day_columns=day_columns,
                                           dropped_out_share=dropped_out_share,
-                                          segments=segments)
+                                          segments=segments, level=level)
 
 
 def _one(effects: list[effects_models.NodeEffect], **fields: str
@@ -234,7 +236,8 @@ def test_a_numeric_target_carries_its_robustness_value_from_the_plain_fit() -> N
     assert effect.sensitivity == pytest.approx(
         effects_models.robustness_value_of(plain.tvalues[1], int(plain.df_resid)))
     assert effect.interval_sensitivity == pytest.approx(
-        effects_models.interval_robustness_value_of(plain.tvalues[1], int(plain.df_resid)))
+        effects_models.interval_robustness_value_of(plain.tvalues[1], int(plain.df_resid),
+                                                    level=0.95))
 
 
 def test_a_category_held_fixed_enters_as_its_levels() -> None:
@@ -323,7 +326,20 @@ def test_a_yes_no_target_gives_the_standardized_change_in_its_share_as_statsmode
         effects_models.e_value_of(high_share / low_share), rel=1e-6)
 
 
+@pytest.mark.parametrize("level", [0.90, 0.99])
+def test_a_yes_no_target_s_interval_is_at_the_run_s_level_as_statsmodels(level: float) -> None:
+    table = _delivery_table()
+    effect = _one(_effects_of(table, [_true_graph()], ["on time"], level=level))
+    difference, standard_error, _, _ = _statsmodels_standardized(table, effect.contrast_values)
+    reach = stats.norm.ppf(1 - (1 - level) / 2) * standard_error
+
+    assert effect.interval == pytest.approx((100 * (difference - reach),
+                                             100 * (difference + reach)), rel=1e-5)
+    assert f"{round(level * 100)}% CI" in effect.claim
+
+
 def test_a_yes_no_target_s_interval_covers_the_planted_standardized_change() -> None:
+
     table = _delivery_table()
     effect = _one(_effects_of(table, [_true_graph()], ["on time"]))
     low, high = effect.contrast_values
@@ -499,13 +515,14 @@ def test_a_risk_ratio_of_zero_or_less_is_refused() -> None:
 def test_the_robustness_value_holds_cinelli_and_hazlett_s_darfur_example() -> None:
     # sensemakr's vignette: "directlyharmed", t = 4.18445 on 783 degrees of freedom.
     assert effects_models.robustness_value_of(4.18445, 783) == pytest.approx(0.139, abs=5e-4)
-    assert effects_models.interval_robustness_value_of(4.18445, 783) == pytest.approx(
+    assert effects_models.interval_robustness_value_of(4.18445, 783,
+                                                       level=0.95) == pytest.approx(
         0.076, abs=5e-4)
 
 
 def test_the_robustness_value_is_zero_for_a_zero_t_and_its_interval_s_for_a_small_one() -> None:
     assert effects_models.robustness_value_of(0.0, 100) == 0.0
-    assert effects_models.interval_robustness_value_of(1.5, 100) == 0.0
+    assert effects_models.interval_robustness_value_of(1.5, 100, level=0.95) == 0.0
 
 
 def test_a_huge_t_takes_the_extreme_robustness_value_for_its_interval() -> None:
@@ -513,7 +530,8 @@ def test_a_huge_t_takes_the_extreme_robustness_value_for_its_interval() -> None:
     f = t_statistic / math.sqrt(residual_df)
     critical = stats.t.ppf(0.975, residual_df - 1) / math.sqrt(residual_df - 1)
 
-    assert effects_models.interval_robustness_value_of(t_statistic, residual_df) == (
+    assert effects_models.interval_robustness_value_of(t_statistic, residual_df,
+                                                       level=0.95) == (
         pytest.approx((f**2 - critical**2) / (1 + f**2)))
 
 
@@ -698,7 +716,7 @@ def test_an_earlier_contrast_is_moved_across_on_new_rows_and_the_claim_says_so()
     again = effects_models.node_effects_of(
         new_rows, [_true_graph()], targets=["delivery days"], day_columns={},
         dropped_out_share=0.0, segments={"north": (new_rows["site"] == "north").to_numpy()},
-        earlier_contrasts={key: earlier.contrast_values})
+        earlier_contrasts={key: earlier.contrast_values}, level=0.95)
     found_here = _one(_effects_of(new_rows, [_true_graph()], ["delivery days"]))
 
     assert [effect.contrast_values for effect in again] == [earlier.contrast_values] * 2
@@ -712,7 +730,7 @@ def test_an_earlier_contrast_for_another_target_is_not_used() -> None:
     key = ("causal-graph-1", "pick", "pick hours", "on time")
     effect = _one(effects_models.node_effects_of(
         table, [_true_graph()], targets=["delivery days"], day_columns={},
-        dropped_out_share=0.0, segments={}, earlier_contrasts={key: (0.0, 100.0)}))
+        dropped_out_share=0.0, segments={}, earlier_contrasts={key: (0.0, 100.0)}, level=0.95))
 
     quartiles = _quartiles_of(table["pick hours"].to_numpy())
     assert effect.contrast_values == pytest.approx(quartiles)
@@ -738,10 +756,10 @@ def test_an_estimate_under_a_graph_with_no_path_is_worded_as_a_check_of_the_grap
 
 
 def test_an_estimate_rounds_to_its_interval_and_never_shows_minus_zero() -> None:
-    assert effects_models.estimate_text(-0.04, (-1.0, 0.9), n=500) == (
+    assert effects_models.estimate_text(-0.04, (-1.0, 0.9), n=500, level=0.95) == (
         "0.0 (95% CI −1.0 to 0.9; n = 500 Units)")
     assert effects_models.estimate_text(
-        -3.14159, (-4.2, -2.1), n=1_200, units="percentage points", days=40) == (
+        -3.14159, (-4.2, -2.1), n=1_200, units="percentage points", days=40, level=0.95) == (
         "−3.1 percentage points (95% CI −4.2 to −2.1; n = 1,200 Units on 40 days, standard "
         "errors clustered by day)")
 
@@ -794,7 +812,7 @@ def test_a_difference_from_an_earlier_estimate_combines_both_intervals() -> None
     half_width = math.sqrt(0.1**2 + 0.2**2)
     difference, interval = effects_models.difference_from_earlier_of(
         1.15, (0.95, 1.35), None, earlier_estimate=1.0, earlier_interval=(0.9, 1.1),
-        earlier_days=None)
+        earlier_days=None, level=0.95)
     assert difference == pytest.approx(0.15)
     assert interval == pytest.approx((0.15 - half_width, 0.15 + half_width))
     # Outside the earlier interval, yet the two differ by less than chance gives at these
@@ -802,15 +820,31 @@ def test_a_difference_from_an_earlier_estimate_combines_both_intervals() -> None
     assert interval[0] < 0.0 < interval[1]
     _, apart = effects_models.difference_from_earlier_of(
         1.3, (1.1, 1.5), None, earlier_estimate=1.0, earlier_interval=(0.9, 1.1),
-        earlier_days=None)
+        earlier_days=None, level=0.95)
     assert apart[0] > 0.0
+
+
+@pytest.mark.parametrize("level", [0.90, 0.99])
+def test_a_difference_reads_and_makes_its_intervals_at_the_run_s_level(level: float) -> None:
+    # Both intervals at `level` with a standard error of 1, so the difference's is sqrt(2).
+    reach = stats.norm.ppf(1 - (1 - level) / 2)
+    _, interval = effects_models.difference_from_earlier_of(
+        0.0, (-reach, reach), None, earlier_estimate=0.0, earlier_interval=(-reach, reach),
+        earlier_days=None, level=level)
+    assert interval == pytest.approx((-reach * math.sqrt(2), reach * math.sqrt(2)))
+
+
+@pytest.mark.parametrize("level", [0.90, 0.99])
+def test_an_estimate_in_words_names_the_run_s_level(level: float) -> None:
+    assert f"({round(level * 100)}% CI −1.0 to 0.9; n = 500 Units)" in (
+        effects_models.estimate_text(-0.04, (-1.0, 0.9), n=500, level=level))
 
 
 def test_a_difference_reads_a_clustered_interval_on_the_t_of_its_days_less_one() -> None:
     reach = stats.t.ppf(0.975, 19)
     _, interval = effects_models.difference_from_earlier_of(
         0.0, (-reach, reach), 20, earlier_estimate=0.0,
-        earlier_interval=(-1.96, 1.96), earlier_days=None)
+        earlier_interval=(-1.96, 1.96), earlier_days=None, level=0.95)
     # Both standard errors are 1, so the difference's is sqrt(2).
     assert interval == pytest.approx((-1.96 * math.sqrt(2), 1.96 * math.sqrt(2)), rel=1e-3)
 

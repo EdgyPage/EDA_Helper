@@ -158,7 +158,8 @@ CHAIN_NODES = {"First": ["x"], "Middle": ["m"], "Last": ["y"], "Apart": ["z"]}
 
 def test_with_no_set_the_strength_is_the_correlation_of_normal_scores() -> None:
     columns = _chain(5000, seed=1)
-    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training")
+    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training",
+                                           level=0.95)
     measured = graph_data.partial_correlation(table, ["x"], ["m"], [])
     expected = abs(np.corrcoef(_normal_scores(columns["x"]),
                                _normal_scores(columns["m"]))[0, 1])
@@ -176,7 +177,7 @@ def test_a_set_column_of_few_values_is_adjusted_by_each_of_its_values() -> None:
     y = 2.0 * z + rng.normal(0.0, 1.0, 8000)
     table = graph_data.cross_product_table({"x": x, "y": y, "z": z},
                                            {"Z": ["z"], "X": ["x"], "Y": ["y"]}, nominal=[],
-                                           part="Training")
+                                           part="Training", level=0.95)
     given = graph_data.partial_correlation(table, ["x"], ["y"], ["z"])
     expected = abs(np.corrcoef(_residuals(_normal_scores(x), _dummies(z)),
                                _residuals(_normal_scores(y), _dummies(z)))[0, 1])
@@ -195,7 +196,7 @@ def test_a_set_column_of_many_values_is_adjusted_as_a_line_and_in_ten_bins() -> 
     y = z ** 2 + rng.normal(0.0, 0.3, 20_000)
     table = graph_data.cross_product_table({"x": x, "y": y, "z": z},
                                            {"Z": ["z"], "X": ["x"], "Y": ["y"]}, nominal=[],
-                                           part="Training")
+                                           part="Training", level=0.95)
     given = graph_data.partial_correlation(table, ["x"], ["y"], ["z"])
     held = np.column_stack([_normal_scores(z), _dummies(_decile_bins(z))])
     expected = abs(np.corrcoef(_residuals(_normal_scores(x), held),
@@ -225,7 +226,7 @@ def test_a_strong_chain_s_ends_read_apart_given_its_middle(curved: bool) -> None
     # 15), above the 0.02 threshold. With m's normal score held as well, little is left.
     table = graph_data.cross_product_table(_strong_chain(200_000, seed=31, curved=curved),
                                            {"First": ["x"], "Middle": ["m"], "Last": ["y"]},
-                                           nominal=[], part="Validation")
+                                           nominal=[], part="Validation", level=0.95)
     assert graph_data.partial_correlation(table, ["x"], ["y"], []).strength > 0.5
     given = graph_data.partial_correlation(table, ["x"], ["y"], ["m"])
     assert given.strength < 0.005
@@ -234,19 +235,38 @@ def test_a_strong_chain_s_ends_read_apart_given_its_middle(curved: bool) -> None
 
 def test_the_strength_carries_its_interval_its_noise_floor_and_the_threshold_used() -> None:
     columns = _chain(2000, seed=4)
-    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training")
+    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training",
+                                           level=0.95)
     measured = graph_data.partial_correlation(table, ["x"], ["y"], ["m"])
     assert measured.low <= measured.strength <= measured.high
     assert measured.low >= 0.0
-    # Fisher's z: 1.96 standard errors of 1 / sqrt(n - |set| - 3) either side, the set here
-    # being m's normal score and its 9 bin columns.
+    # Fisher's z: the normal's 97.5th percentile (about 1.96) standard errors of
+    # 1 / sqrt(n - |set| - 3) either side, the set here being m's normal score and its 9 bin
+    # columns; the low end is held at 0, the strength's floor.
     z = np.arctanh(measured.strength)
-    assert measured.high == pytest.approx(np.tanh(z + 1.96 / np.sqrt(2000 - 10 - 3)))
+    reach = stats.norm.ppf(0.975) / np.sqrt(2000 - 10 - 3)
+    assert measured.high == pytest.approx(np.tanh(z + reach))
+    assert measured.low == pytest.approx(max(0.0, np.tanh(z - reach)))
     # Two single columns: a floor of 2 / sqrt(n - the set's size and the constant), and a
     # threshold never below twice it, here above 0.02.
     assert measured.noise_floor == pytest.approx(2 / np.sqrt(2000 - 11))
     assert measured.threshold == pytest.approx(2 * measured.noise_floor)
     assert not hasattr(measured, "p_value")
+
+
+@pytest.mark.parametrize("level", [0.90, 0.99])
+def test_the_strength_s_interval_is_at_the_run_s_level(level: float) -> None:
+    columns = _chain(5000, seed=1)
+    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training",
+                                           level=level)
+    measured = graph_data.partial_correlation(table, ["x"], ["m"], [])
+    reach = stats.norm.ppf(1 - (1 - level) / 2) / np.sqrt(5000 - 0 - 3)
+    z = np.arctanh(measured.strength)
+    assert measured.low > 0.0
+    assert (measured.low, measured.high) == pytest.approx((np.tanh(z - reach),
+                                                           np.tanh(z + reach)))
+    assert f"({round(level * 100)}% interval " in graph_data.strength_text(measured)
+
 
 
 def test_a_category_enters_as_one_column_for_each_level_but_the_first() -> None:
@@ -256,9 +276,9 @@ def test_a_category_enters_as_one_column_for_each_level_but_the_first() -> None:
     y = np.array([0.0, 2.0, -2.0, 0.1])[site] + rng.normal(0.0, 1.0, 10_000)
     nodes = {"Site": ["site"], "Revenue": ["y"]}
     as_category = graph_data.cross_product_table({"site": site, "y": y}, nodes,
-                                                 nominal=["site"], part="Training")
+                                                 nominal=["site"], part="Training", level=0.95)
     as_ordered = graph_data.cross_product_table({"site": site, "y": y}, nodes, nominal=[],
-                                                part="Training")
+                                                part="Training", level=0.95)
     assert len(as_category.units.tested["site"]) == 3
     assert graph_data.partial_correlation(as_category, ["site"], ["y"], []).strength > 0.7
     assert graph_data.partial_correlation(as_ordered, ["site"], ["y"], []).strength < 0.3
@@ -266,7 +286,8 @@ def test_a_category_enters_as_one_column_for_each_level_but_the_first() -> None:
 
 def test_a_set_of_one_value_too_many_for_the_rows_is_not_testable() -> None:
     columns = _chain(40, seed=6)
-    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training")
+    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training",
+                                           level=0.95)
     measured = graph_data.partial_correlation(table, ["x"], ["y"], ["m", "z"])
     assert np.isnan(measured.strength)
     assert "too few" in measured.why_not_testable
@@ -276,8 +297,9 @@ def test_a_column_not_in_any_node_is_refused() -> None:
     columns = _chain(100, seed=7)
     with pytest.raises(Refused, match="w"):
         graph_data.cross_product_table(columns, {**CHAIN_NODES, "Extra": ["w"]}, nominal=[],
-                                       part="Training")
-    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training")
+                                       part="Training", level=0.95)
+    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training",
+                                           level=0.95)
     with pytest.raises(Refused, match="w"):
         graph_data.partial_correlation(table, ["x"], ["w"], [])
 
@@ -287,15 +309,15 @@ def test_a_date_column_is_refused_with_what_to_give_instead() -> None:
                "day": np.datetime64("2025-01-01") + np.arange(100).astype("timedelta64[D]")}
     with pytest.raises(Refused, match="day"):
         graph_data.cross_product_table(columns, {**CHAIN_NODES, "When": ["day"]}, nominal=[],
-                                       part="Training")
+                                       part="Training", level=0.95)
 
 
 def test_a_strength_in_words_writes_its_numbers_as_a_report_does() -> None:
     # As every number a person reads: four significant figures, thousands separated.
     measured = graph_data.PartialCorrelation(
         first=["x"], second=["y"], given=[], strength=0.12345, low=0.0001234, high=0.2,
-        noise_floor=0.01, threshold=0.02, rows=1234, rows_are="Units", part="Training",
-        among_units_that_reached=None, adjusted_in={})
+        level=0.95, noise_floor=0.01, threshold=0.02, rows=1234, rows_are="Units",
+        part="Training", among_units_that_reached=None, adjusted_in={})
     assert graph_data.strength_text(measured) == (
         "strength 0.1235 (95% interval 0.0001234 to 0.2) given nothing else, on 1,234 Units "
         "of the Training part")
@@ -307,7 +329,8 @@ def test_tests_on_a_later_node_use_only_the_units_that_reached_it_and_say_so() -
     columns = _chain(6000, seed=9)
     reached = np.random.default_rng(9).uniform(size=6000) < 0.6
     columns["y"] = np.where(reached, columns["y"], np.nan)
-    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training")
+    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training",
+                                           level=0.95)
     early = graph_data.partial_correlation(table, ["x"], ["m"], [])
     late = graph_data.partial_correlation(table, ["x"], ["y"], ["m"])
     assert early.rows == 6000 and early.among_units_that_reached is None
@@ -344,7 +367,7 @@ def test_a_keyless_node_is_tested_on_day_rows_adjusted_for_trend_season_and_week
     nodes = {"Staffing": ["staff"], "Orders": ["order_size"]}
     table = graph_data.cross_product_table(units, nodes, nominal=[], part="Training",
                                            unit_days=unit_days, keyless_columns=keyless,
-                                           keyless_days=days)
+                                           keyless_days=days, level=0.95)
     apart = graph_data.partial_correlation(table, ["staff"], ["order_size"], [])
     assert apart.rows_are == "days" and apart.rows == 730
     assert apart.strength < apart.threshold
@@ -358,7 +381,7 @@ def test_a_keyless_node_is_tested_on_day_rows_adjusted_for_trend_season_and_week
     units, keyless, unit_days, days = _staffing_days(11, staffing_matters=True)
     table = graph_data.cross_product_table(units, nodes, nominal=[], part="Training",
                                            unit_days=unit_days, keyless_columns=keyless,
-                                           keyless_days=days)
+                                           keyless_days=days, level=0.95)
     assert graph_data.partial_correlation(table, ["staff"], ["order_size"], []).strength > 0.3
 
 
@@ -366,7 +389,8 @@ def test_a_keyless_node_without_days_is_refused() -> None:
     units, keyless, _, _ = _staffing_days(12, staffing_matters=False)
     with pytest.raises(Refused, match="day"):
         graph_data.cross_product_table(units, {"Staffing": ["staff"], "Orders": ["order_size"]},
-                                       nominal=[], part="Training", keyless_columns=keyless)
+                                       nominal=[], part="Training", keyless_columns=keyless,
+                                       level=0.95)
 
 
 # --- The check of a drawn graph -----------------------------------------------------------
@@ -388,7 +412,7 @@ def _chain_independences(drawn: list[tuple[str, str]]) -> list[tuple[str, str, l
 
 def test_a_true_graph_is_not_contradicted() -> None:
     table = graph_data.cross_product_table(_chain(50_000, seed=13), CHAIN_NODES, nominal=[],
-                                           part="Validation")
+                                           part="Validation", level=0.95)
     drawn = [("First", "Middle"), ("Middle", "Last")]
     check = graph_data.graph_check(table, _chain_independences(drawn))
     assert len(check.independences) == 4
@@ -402,7 +426,7 @@ def test_a_true_graph_is_not_contradicted() -> None:
 
 def test_a_graph_missing_a_true_link_fails_that_independence_and_no_other() -> None:
     table = graph_data.cross_product_table(_chain(50_000, seed=14), CHAIN_NODES, nominal=[],
-                                           part="Validation")
+                                           part="Validation", level=0.95)
     drawn = [("Middle", "Last")]
     check = graph_data.graph_check(table, _chain_independences(drawn))
     failed = [claim for claim in check.independences if claim.contradicted]
@@ -415,7 +439,7 @@ def test_a_graph_missing_a_true_link_fails_that_independence_and_no_other() -> N
 
 def test_a_check_of_an_unknown_node_is_refused() -> None:
     table = graph_data.cross_product_table(_chain(200, seed=15), CHAIN_NODES, nominal=[],
-                                           part="Validation")
+                                           part="Validation", level=0.95)
     with pytest.raises(Refused, match="Elsewhere"):
         graph_data.graph_check(table, [("First", "Elsewhere", [])])
 
@@ -430,10 +454,11 @@ def thirty_columns() -> tuple[graph_data.CrossProductTable, graph_data.CrossProd
     columns, nodes, category, links = _graph_columns(160_000, seed=21)
     started = time.perf_counter()
     training = graph_data.cross_product_table(columns, nodes, nominal=category,
-                                              part="Training", rows=np.arange(120_000))
+                                              part="Training", rows=np.arange(120_000),
+                                              level=0.95)
     validation = graph_data.cross_product_table(columns, nodes, nominal=category,
                                                 part="Validation",
-                                                rows=np.arange(120_000, 160_000))
+                                                rows=np.arange(120_000, 160_000), level=0.95)
     return training, validation, nodes, links, time.perf_counter() - started
 
 
@@ -539,7 +564,8 @@ def _dense_columns(rows: int, count: int, seed: int) -> tuple[dict[str, np.ndarr
 
 def test_the_time_limit_stops_the_search_and_says_how_deep_it_got() -> None:
     columns, nodes = _dense_columns(20_000, 30, seed=22)
-    training = graph_data.cross_product_table(columns, nodes, nominal=[], part="Training")
+    training = graph_data.cross_product_table(columns, nodes, nominal=[], part="Training",
+                                              level=0.95)
     started = time.perf_counter()
     graph_data.graph_search(training, training, drawn={}, deepest_set=0)
     first_round = time.perf_counter() - started
@@ -557,7 +583,8 @@ def test_the_time_limit_stops_the_search_and_says_how_deep_it_got() -> None:
 def test_a_limit_too_short_for_the_first_round_tests_each_drawn_link_instead() -> None:
     columns = _chain(20_000, seed=23)
     columns["y"] = np.random.default_rng(99).normal(0.0, 1.0, 20_000)
-    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training")
+    table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training",
+                                           level=0.95)
     drawn = {"causal-graph-1": [("First", "Middle"), ("Middle", "Last")]}
     search = graph_data.graph_search(table, table, drawn=drawn, time_limit_seconds=0)
     assert not search.ran
@@ -589,7 +616,7 @@ def test_the_table_holds_a_few_bytes_a_row_a_column_and_one_chunk(tmp_path: Path
     del columns
     tracemalloc.start()
     tracemalloc.reset_peak()
-    graph_data.cross_product_table(cached, nodes, nominal=category, part="Training")
+    graph_data.cross_product_table(cached, nodes, nominal=category, part="Training", level=0.95)
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
     assert peak < 200_000 * 30 * 8 + 48 * 2 ** 20

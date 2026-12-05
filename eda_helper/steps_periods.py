@@ -40,7 +40,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import leads, period_search, period_tests, segments, suite_models
+from . import intervals, leads, period_search, period_tests, segments, suite_models
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import read_column_index
 from .charts_distributions import left_out_sentence
@@ -179,7 +179,8 @@ def dated_clean_dataset(inputs: StepInputs) -> StepResult:
         for date in dates:
             result.artifacts.extend(_grid_artifact(dataset, date, column)
                                     for column in grouping)
-        _add_leads(result, dataset, targets, grouping, _years_of(dataset, dates))
+        _add_leads(result, dataset, targets, grouping, _years_of(dataset, dates),
+                   intervals.confidence_of(run_file))
     result.artifacts[:0] = [_searches_artifact(_with_unique_stems(searches)),
                             _dated_data_artifact(read_rows)]
     return result
@@ -233,20 +234,22 @@ def held_out_tests(inputs: StepInputs) -> StepResult:
     test that re-runs the search, which keeps them or takes the data as one Period, with the
     in-sample effects of those kept; recurring Periods on a held-out year, proposed only
     where the timeline's test kept Periods; and, at day grain, day-of-week groups on held-out
-    weeks. Each test is a claim and a Test ledger entry."""
+    weeks. Each test is a claim and a Test ledger entry, judged at the run's confidence
+    level."""
     grain = inputs.run_file["periods"]["grain"]
+    level = intervals.confidence_of(inputs.run_file)
     result = StepResult()
     for search in searches_of(inputs.earlier):
         table = _time_table_of(inputs.study_folder, search, grain)
         if _too_short_sentence(table) != "":
             continue
         found = period_search.timeline_periods(table)
-        _add_timeline_test(result, search, table, found)
+        _add_timeline_test(result, search, table, found, level)
         timeline_kept = artifact_of(result, _timeline_id(search)).data["kept"]
         weekly = _weekly_table_of(inputs.study_folder, search, table)
-        _add_recurring_test(result, search, weekly, timeline_kept)
+        _add_recurring_test(result, search, weekly, timeline_kept, level)
         if grain == "day":
-            _add_day_groups_test(result, search, table)
+            _add_day_groups_test(result, search, table, level)
     return result
 
 
@@ -550,18 +553,21 @@ def _grid_artifact(dataset: _Dataset, date: str, column: str) -> ArtifactData:
 
 
 def _add_leads(result: StepResult, dataset: _Dataset, targets: list[dict[str, object]],
-               grouping: list[str], years: float) -> None:
+               grouping: list[str], years: float, level: float) -> None:
     """Add to `result` each Target's Leads by each Grouping column: the groups where every
-    always-run model misses measurably more, on the Validation part."""
+    always-run model misses measurably more, on the Validation part, at confidence
+    `level`."""
     if len(grouping) == 0:
         return
     for target in targets:
-        misses = _misses_of(dataset, str(target["target"]), list(target["predictors"]))
+        misses = _misses_of(dataset, str(target["target"]), list(target["predictors"]),
+                            level)
         for column in grouping:
-            _add_column_leads(result, dataset, target, column, misses, years)
+            _add_column_leads(result, dataset, target, column, misses, years, level)
 
 
-def _misses_of(dataset: _Dataset, target: str, predictors: list[str]) -> _Misses:
+def _misses_of(dataset: _Dataset, target: str, predictors: list[str],
+               level: float) -> _Misses:
     """The always-run models of `target` fitted on the Training part from `predictors`, and
     their predictions for the complete Validation rows, the rows the Split left out
     (`split_left_out`, where the Clean dataset has it) taken out, as explore's models take
@@ -575,7 +581,7 @@ def _misses_of(dataset: _Dataset, target: str, predictors: list[str]) -> _Misses
         left_out = LEFT_OUT_COLUMN
     rows = suite_models.model_rows_of(dataset.columns, target, target_type,
                                       {"full": predictors}, unit_key=dataset.unit_key,
-                                      seed=SEED, left_out=left_out)
+                                      seed=SEED, level=level, left_out=left_out)
     fits = suite_models.fitted_models_of(rows).fits
     positions = np.flatnonzero(rows.part == suite_models.VALIDATION)
     if len(fits) < 2 or len(positions) == 0:
@@ -592,10 +598,10 @@ def _misses_of(dataset: _Dataset, target: str, predictors: list[str]) -> _Misses
 
 
 def _add_column_leads(result: StepResult, dataset: _Dataset, target: dict[str, object],
-                      column: str, misses: _Misses, years: float) -> None:
+                      column: str, misses: _Misses, years: float, level: float) -> None:
     """Add to `result` the Leads of one Target among the groups of one Grouping column: each
     model's misses in each group, the Leads table, a claim for each Lead and a Test ledger
-    entry for each group each model ranks."""
+    entry for each group each model ranks, each interval and test at confidence `level`."""
     name = id_name_of_parts(dataset.name, str(target["target"]), column)
     leads_id = artifact_id_of("table:leads", name)
     found, sentence = [], misses.why_none
@@ -609,18 +615,20 @@ def _add_column_leads(result: StepResult, dataset: _Dataset, target: dict[str, o
         rows_of = {segment.name: len(segment.rows) for segment in named}
         tables = {model: segments.segment_table_of(named, misses.actual, predicted,
                                                    misses.units, None, yes_no=misses.yes_no,
-                                                   seed=SEED)
+                                                   seed=SEED, level=level)
                   for model, predicted in misses.predicted.items()}
         best = segments.best_models_of(tables, yes_no=misses.yes_no)
         overall = str(best.loc[best["segment"] == "overall", "best_model"].iloc[0])
-        result.artifacts.append(_misses_artifact(name, column, overall, tables[overall]))
+        result.artifacts.append(_misses_artifact(name, column, overall, tables[overall],
+                                                 level))
         result.ledger_entries.extend(_segment_ledger_entries(tables, target, column,
                                                              leads_id))
         sentence = _no_lead_sentence(years)
         if sentence == "":
             found = leads.leads_of(named, tables, validation, misses.actual,
                                    misses.predicted[overall], misses.units, predictors,
-                                   years_of_history=years, later_tables=None, seed=SEED)
+                                   years_of_history=years, later_tables=None, seed=SEED,
+                                   level=level)
     result.artifacts.append(_leads_artifact(leads_id, column, target, found, sentence,
                                             len(misses.positions)))
     for lead in found:
@@ -648,15 +656,18 @@ def _lead_text(lead: leads.Lead) -> str:
                                   number_text(lead.error_overall))
 
 
-def _misses_artifact(name: str, column: str, model: str, table: pd.DataFrame) -> ArtifactData:
-    """The best model's Segment table over a Grouping column's groups."""
+def _misses_artifact(name: str, column: str, model: str, table: pd.DataFrame,
+                     level: float) -> ArtifactData:
+    """The best model's Segment table over a Grouping column's groups, its intervals at
+    confidence `level`."""
     return ArtifactData(
         id=artifact_id_of("table:segment-misses", name), kind="table",
         title=f"How the best model misses in each {column}",
         caption=f"The model chosen best overall on the Validation part, {model}, one of the "
                 "always-run models fitted here only to find Leads: how far it "
-                f"misses overall and in each group of {column}, each measure with a 95% "
-                f"interval that resamples whole Units (seed {SEED}), and whether the group "
+                f"misses overall and in each group of {column}, each measure with a "
+                f"{intervals.level_text(level)} interval that resamples whole Units (seed "
+                f"{SEED}), and whether the group "
                 "meets the floors to be ranked.",
         n=int(table.loc[0, "rows"]), data=table)
 
@@ -935,10 +946,11 @@ def _day_groups_test_id(search: PeriodSearch) -> str:
 
 def _add_timeline_test(result: StepResult, search: PeriodSearch,
                        table: period_search.TimeTable,
-                       found: period_search.TimelinePeriods) -> None:
+                       found: period_search.TimelinePeriods, level: float) -> None:
     """Add to `result` the block permutation test of a search's timeline Periods, its claim
-    and Test ledger entry, and the in-sample effects of the Periods it keeps."""
-    test = period_tests.timeline_test(table, found, SEED)
+    and Test ledger entry, and the in-sample effects of the Periods it keeps, each judged at
+    confidence `level`."""
+    test = period_tests.timeline_test(table, found, SEED, level)
     artifact_id = _timeline_id(search)
     labels = []
     if test.kept:
@@ -947,8 +959,8 @@ def _add_timeline_test(result: StepResult, search: PeriodSearch,
         id=artifact_id, kind="test result", title="Are the Periods along the timeline real?",
         caption=f"{_where(search)}: the block permutation test, which shuffles the "
                 f"{table.grain}s in blocks and re-runs the whole search on each shuffle, "
-                "keeping the Periods found only when the p-value is at most 1 in 20; "
-                "otherwise the data are one Period.",
+                "keeping the Periods found only when the p-value is at most "
+                f"{period_tests.one_in_text(level)}; otherwise the data are one Period.",
         n=int(table.rows.sum()),
         data={"grain": table.grain, "found_count": test.found_count, "count": test.count,
               "kept": test.kept, "share_removed": json_number_of(test.share_removed),
@@ -968,10 +980,10 @@ def _add_timeline_test(result: StepResult, search: PeriodSearch,
             n=int(table.rows.sum()), p_value=test.p_value, artifact_id=artifact_id,
             note=test.sentence))
     if test.kept:
-        effects = period_tests.in_sample_effects(table, found.starts[test.count], SEED)
+        effects = period_tests.in_sample_effects(table, found.starts[test.count], SEED, level)
         result.artifacts.append(_effects_artifact(
             artifact_id_of("table:in-sample-effects", search.key), search, effects,
-            int(table.rows.sum())))
+            int(table.rows.sum()), level))
 
 
 def _timeline_labels(table: period_search.TimeTable, starts: list[int]) -> list[str]:
@@ -983,10 +995,11 @@ def _timeline_labels(table: period_search.TimeTable, starts: list[int]) -> list[
 
 
 def _effects_artifact(artifact_id: str, search: PeriodSearch,
-                      effects: list[period_tests.PeriodEffect], rows_in_periods: int
-                      ) -> ArtifactData:
-    """Each Predictor's change between neighbouring Periods, with its interval and label;
-    `rows_in_periods` is the rows of every Period compared, each counted once."""
+                      effects: list[period_tests.PeriodEffect], rows_in_periods: int,
+                      level: float) -> ArtifactData:
+    """Each Predictor's change between neighbouring Periods, with its interval at confidence
+    `level` and its label; `rows_in_periods` is the rows of every Period compared, each
+    counted once."""
     rows = [{"predictor": effect.predictor, "earlier": effect.earlier, "later": effect.later,
              "measure": effect.effect.measure, "estimate": effect.effect.estimate,
              "interval_low": effect.effect.interval[0],
@@ -998,7 +1011,8 @@ def _effects_artifact(artifact_id: str, search: PeriodSearch,
     return ArtifactData(
         id=artifact_id, kind="table", title="How each Predictor changes from Period to Period",
         caption=f"{_where(search)}: each Predictor's change from one Period to the next, later "
-                "less earlier, in its own units, with its 95% interval and how it was made. "
+                f"less earlier, in its own units, with its {intervals.level_text(level)} "
+                "interval and how it was made. "
                 "Its label says whether it is in-sample (optimistic: the same data found the "
                 "Periods) or held out. An interval rests on the weeks or days counted, not on "
                 "the rows; rows and weeks_or_days count the two Periods compared together.",
@@ -1006,12 +1020,13 @@ def _effects_artifact(artifact_id: str, search: PeriodSearch,
 
 
 def _add_recurring_test(result: StepResult, search: PeriodSearch,
-                        weekly: period_search.TimeTable, timeline_kept: bool) -> None:
-    """Add to `result` the held-out-year test of a search's recurring Periods, a claim for
-    each sentence, and its Test ledger entries. Where the search's timeline test kept no
-    Period (`timeline_kept` False), its rows are one Period, so no recurring Period is
-    proposed either, and the last sentence says why."""
-    test = period_tests.recurring_test(weekly, SEED)
+                        weekly: period_search.TimeTable, timeline_kept: bool,
+                        level: float) -> None:
+    """Add to `result` the held-out-year test of a search's recurring Periods, judged at
+    confidence `level`, a claim for each sentence, and its Test ledger entries. Where the
+    search's timeline test kept no Period (`timeline_kept` False), its rows are one Period,
+    so no recurring Period is proposed either, and the last sentence says why."""
+    test = period_tests.recurring_test(weekly, SEED, level)
     if test.proposed and not timeline_kept:
         test = replace(test, proposed=False, exploratory_only=False,
                        sentences=[*test.sentences, NO_TIMELINE_PERIOD_WORDS])
@@ -1044,7 +1059,8 @@ def _add_recurring_test(result: StepResult, search: PeriodSearch,
         held_out_year = period_search.iso_years_and_weeks(
             weekly.starts.astype(np.int64))[0] == test.held_out_year
         result.artifacts.append(_effects_artifact(effects_id, search, test.effects,
-                                                  int(weekly.rows[held_out_year].sum())))
+                                                  int(weekly.rows[held_out_year].sum()),
+                                                  level))
         result.ledger_entries.extend(LedgerEntry(
             method="block permutation test of a held-out effect (period_tests.recurring_test)",
             family="exploratory", shown=True, columns=[effect.predictor], n=effect.effect.n,
@@ -1054,10 +1070,10 @@ def _add_recurring_test(result: StepResult, search: PeriodSearch,
 
 
 def _add_day_groups_test(result: StepResult, search: PeriodSearch,
-                         table: period_search.TimeTable) -> None:
-    """Add to `result` the held-out-weeks test of a search's day-of-week groups, its claim
-    and Test ledger entry."""
-    test = period_tests.day_groups_test(table, SEED)
+                         table: period_search.TimeTable, level: float) -> None:
+    """Add to `result` the held-out-weeks test of a search's day-of-week groups, judged at
+    confidence `level`, its claim and Test ledger entry."""
+    test = period_tests.day_groups_test(table, SEED, level)
     artifact_id = _day_groups_test_id(search)
     result.artifacts.append(ArtifactData(
         id=artifact_id, kind="test result", title="Do the days of the week group?",
@@ -1107,7 +1123,8 @@ def _proposals_of(inputs: StepInputs, search: PeriodSearch
     recurring = artifact_of(tests, _recurring_test_id(search))
     if recurring.data["proposed"]:
         weekly = _weekly_table_of(inputs.study_folder, search, table)
-        tested = period_tests.recurring_test(weekly, SEED)
+        tested = period_tests.recurring_test(weekly, SEED, intervals.confidence_of(
+            inputs.run_file))
         column = period_search.recurring_period_column(dates, tested.recurring)
         sentence = " ".join(recurring.data["sentences"])
         if recurring.data["exploratory_only"]:
@@ -1115,7 +1132,8 @@ def _proposals_of(inputs: StepInputs, search: PeriodSearch
         made.append(("recurring", column, recurring.id, sentence))
     day_groups = artifact_of(tests, _day_groups_test_id(search), missing_ok=True)
     if day_groups is not None and day_groups.data["holds"]:
-        tested = period_tests.day_groups_test(table, SEED)
+        tested = period_tests.day_groups_test(table, SEED,
+                                              intervals.confidence_of(inputs.run_file))
         column = period_search.day_group_column(dates, tested.found)
         made.append(("day_group", column, day_groups.id, day_groups.data["sentence"]))
     return [_proposal_and_column(search, kind, column.where(in_segment, period_search.OUTSIDE),

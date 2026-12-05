@@ -82,7 +82,7 @@ def _outcomes_of(target: str, predictor: str, columns: dict[str, pd.Series] = CO
                  unit_key: str | None = None) -> list[suite_tests.Outcome]:
     """Every test the grid runs on one Target and Predictor, seeded."""
     pair = suite_tests.pair_of(columns, target, predictor, unit_key=unit_key)
-    return suite_tests.outcomes_of(pair, seed=7)
+    return suite_tests.outcomes_of(pair, seed=7, level=0.95)
 
 
 def _groups(target: str, predictor: str, columns: dict[str, pd.Series] = COLUMNS
@@ -166,8 +166,8 @@ def test_welch_s_t_is_scipy_s_with_the_difference_in_means_then_hedges_g() -> No
     assert outcome.df == pytest.approx((scipy_result.df,))
     assert outcome.p_value == pytest.approx(scipy_result.pvalue)
     assert outcome.n == ROWS
-    assert outcome.in_units == effect_sizes.mean_difference(yes, no, seed=7)
-    assert outcome.standardized == effect_sizes.hedges_g(yes, no, seed=7)
+    assert outcome.in_units == effect_sizes.mean_difference(yes, no, seed=7, level=0.95)
+    assert outcome.standardized == effect_sizes.hedges_g(yes, no, seed=7, level=0.95)
     # The comparison names the column whose levels make the groups.
     assert outcome.compared == "weekend yes less no"
 
@@ -179,8 +179,8 @@ def test_mann_whitney_is_scipy_s_with_the_median_difference_then_the_rank_biseri
 
     assert outcome.statistic == pytest.approx(scipy_result.statistic)
     assert outcome.p_value == pytest.approx(scipy_result.pvalue)
-    assert outcome.in_units == effect_sizes.median_difference(yes, no, seed=7)
-    assert outcome.standardized == effect_sizes.rank_biserial(yes, no)
+    assert outcome.in_units == effect_sizes.median_difference(yes, no, seed=7, level=0.95)
+    assert outcome.standardized == effect_sizes.rank_biserial(yes, no, level=0.95)
 
 
 def test_the_rank_tests_are_worded_as_differences_in_distribution_never_in_medians() -> None:
@@ -244,7 +244,7 @@ def test_a_yes_no_target_against_a_number_gives_the_change_in_its_share_of_yes()
     # Hedges' g compares the Predictor across the Target's groups; the change reads the
     # Target along the Predictor, and the claim names each with its own columns.
     assert outcome.compared == "late yes less no"
-    claim = suite_tests.grid_of(COLUMNS, {"late": ["staff"]}, seed=7).claims[0]
+    claim = suite_tests.grid_of(COLUMNS, {"late": ["staff"]}, seed=7, level=0.95).claims[0]
     assert claim.text.startswith("late by staff: change in the share of yes from staff's 25th "
                                  "to its 75th percentile ")
     assert "; late yes less no, Hedges' g " in claim.text
@@ -316,7 +316,7 @@ def test_welch_s_anova_is_statsmodels_with_the_largest_gap_then_omega_squared() 
     assert outcome.p_value == pytest.approx(library.pvalue)
     if _has_parameter(stats.f_oneway, "equal_var"):
         assert outcome.p_value == pytest.approx(stats.f_oneway(*groups, equal_var=False).pvalue)
-    assert outcome.standardized == effect_sizes.omega_squared(groups, seed=7)
+    assert outcome.standardized == effect_sizes.omega_squared(groups, seed=7, level=0.95)
     means = [group.mean() for group in groups]
     highest, lowest = SITE_NAMES[np.argmax(means)], SITE_NAMES[np.argmin(means)]
     assert outcome.in_units.estimate == pytest.approx(max(means) - min(means))
@@ -324,10 +324,11 @@ def test_welch_s_anova_is_statsmodels_with_the_largest_gap_then_omega_squared() 
         f"largest gap between two levels' means ({highest} less {lowest})")
 
 
-def _games_howell_by_hand(first: np.ndarray, second: np.ndarray, groups: int
-                          ) -> tuple[float, float, float, float]:
+def _games_howell_by_hand(first: np.ndarray, second: np.ndarray, groups: int,
+                          level: float = 0.95) -> tuple[float, float, float, float]:
     """Games and Howell's (1976) test of one pair: the second's mean less the first's, its
-    p-value on the studentized range at Welch's degrees of freedom, and its 95% interval."""
+    p-value on the studentized range at Welch's degrees of freedom, and its interval at
+    confidence `level`."""
     first_share = first.var(ddof=1) / len(first)
     second_share = second.var(ddof=1) / len(second)
     error = math.sqrt(first_share + second_share)
@@ -335,7 +336,7 @@ def _games_howell_by_hand(first: np.ndarray, second: np.ndarray, groups: int
                                               + second_share ** 2 / (len(second) - 1))
     difference = second.mean() - first.mean()
     p_value = stats.studentized_range.sf(abs(difference) / error * math.sqrt(2), groups, df)
-    margin = stats.studentized_range.ppf(0.95, groups, df) / math.sqrt(2) * error
+    margin = stats.studentized_range.ppf(level, groups, df) / math.sqrt(2) * error
     return difference, p_value, difference - margin, difference + margin
 
 
@@ -351,6 +352,16 @@ def test_games_howell_holds_each_pair_to_the_studentized_range_worked_by_hand() 
         difference, p_value, low, high = _games_howell_by_hand(first, second, 3)
         assert (row.difference, row.p_value, row.low, row.high) == pytest.approx(
             (difference, p_value, low, high))
+
+
+@pytest.mark.parametrize("level", [0.90, 0.99])
+def test_games_howell_s_intervals_are_at_the_run_s_level(level: float) -> None:
+    groups = _groups("revenue", "site")
+    table = suite_tests.games_howell_table(groups, ["east", "north", "south"], level)
+    for row, (first, second) in zip(table.to_dict("records"),
+                                    itertools.combinations(groups, 2), strict=True):
+        _, _, low, high = _games_howell_by_hand(first, second, 3, level)
+        assert (row["low"], row["high"]) == pytest.approx((low, high))
 
 
 @pytest.mark.skipif(not _has_parameter(stats.tukey_hsd, "equal_var"),
@@ -374,7 +385,7 @@ def test_kruskal_wallis_is_scipy_s_with_epsilon_squared() -> None:
     assert outcome.statistic == pytest.approx(scipy_result.statistic)
     assert outcome.p_value == pytest.approx(scipy_result.pvalue)
     assert outcome.df == (2,)
-    assert outcome.standardized == effect_sizes.epsilon_squared(groups, seed=7)
+    assert outcome.standardized == effect_sizes.epsilon_squared(groups, seed=7, level=0.95)
     assert outcome.in_units is None
 
 
@@ -393,7 +404,8 @@ def test_mood_s_median_runs_only_where_a_group_has_outliers_and_is_scipy_s() -> 
 
     assert outcome.statistic == pytest.approx(scipy_result.statistic)
     assert outcome.p_value == pytest.approx(scipy_result.pvalue)
-    assert outcome.standardized == effect_sizes.moods_median_cramers_v(groups, seed=7)
+    assert outcome.standardized == effect_sizes.moods_median_cramers_v(groups, seed=7,
+                                                                       level=0.95)
     assert "moods_median" not in [outcome.test for outcome in _outcomes_of("revenue", "site")]
 
 
@@ -414,15 +426,15 @@ def test_correlation_is_scipy_s_pearson_with_the_change_from_the_25th_to_the_75t
     assert outcome.in_units.interval == pytest.approx(
         tuple(fitted.conf_int(0.05)[1] * spread))
     assert outcome.standardized.estimate == pytest.approx(
-        associations.pearson(COLUMNS["staff"], COLUMNS["revenue"]).estimate)
-    claim = suite_tests.grid_of(COLUMNS, {"revenue": ["staff"]}, seed=7).claims[0]
+        associations.pearson(COLUMNS["staff"], COLUMNS["revenue"], level=0.95).estimate)
+    claim = suite_tests.grid_of(COLUMNS, {"revenue": ["staff"]}, seed=7, level=0.95).claims[0]
     assert claim.text.startswith("revenue by staff: change from staff's 25th to its 75th ")
 
 
 def test_spearman_is_scipy_s_with_its_fisher_z_interval() -> None:
     outcome = _outcome(_outcomes_of("revenue", "staff"), "spearman")
     scipy_result = stats.spearmanr(COLUMNS["staff"], COLUMNS["revenue"])
-    association = associations.spearman(COLUMNS["staff"], COLUMNS["revenue"])
+    association = associations.spearman(COLUMNS["staff"], COLUMNS["revenue"], level=0.95)
 
     assert outcome.statistic == pytest.approx(scipy_result.statistic)
     assert outcome.p_value == pytest.approx(scipy_result.pvalue)
@@ -445,15 +457,15 @@ def test_two_proportions_is_the_pooled_z_worked_by_hand_with_the_risk_difference
     assert outcome.p_value == pytest.approx(2 * stats.norm.sf(abs(z)))
     table = [[no.sum(), len(no) - no.sum()], [yes.sum(), len(yes) - yes.sum()]]
     assert z ** 2 == pytest.approx(stats.chi2_contingency(table, correction=False).statistic)
-    assert outcome.in_units == effect_sizes.risk_difference(yes, no)
-    assert outcome.standardized == effect_sizes.odds_ratio(yes, no)
+    assert outcome.in_units == effect_sizes.risk_difference(yes, no, level=0.95)
+    assert outcome.standardized == effect_sizes.odds_ratio(yes, no, level=0.95)
 
 
 def test_a_yes_no_target_s_claim_writes_its_share_gap_in_percentage_points() -> None:
     # As the Report's ranked line does: a share of 0.1394 reads 13.94 percentage points, its
     # interval on the same scale, every number as `page.number_text` writes it.
     outcome = _outcome(_outcomes_of("late", "weekend"), "two_proportions")
-    claim = suite_tests.grid_of(COLUMNS, {"late": ["weekend"]}, seed=7).claims[0]
+    claim = suite_tests.grid_of(COLUMNS, {"late": ["weekend"]}, seed=7, level=0.95).claims[0]
     effect = outcome.in_units
     low, high = effect.interval
     expected = (f"difference in shares of yes {page.number_text(effect.estimate * 100)} "
@@ -472,24 +484,25 @@ def test_a_target_s_named_units_follow_its_effect_in_its_units() -> None:
     # 0.2 ticket 19 Q16: the Run file may name a Target's units; the claim then writes them
     # after the effect in those units, and carries them on its Effect line.
     claim = suite_tests.grid_of(COLUMNS, {"revenue": ["weekend"]}, seed=7,
-                                units_of={"revenue": "dollars"}).claims[0]
+                                units_of={"revenue": "dollars"}, level=0.95).claims[0]
     outcome = _outcome(_outcomes_of("revenue", "weekend"), "welch_t")
     assert f"{page.number_text(outcome.in_units.estimate)} dollars (95% CI" in claim.text
     assert claim.units == "dollars"
     standardized = page.number_text(outcome.standardized.estimate)
     assert f"{standardized} dollars" not in claim.text
-    unnamed = suite_tests.grid_of(COLUMNS, {"revenue": ["weekend"]}, seed=7).claims[0]
+    unnamed = suite_tests.grid_of(COLUMNS, {"revenue": ["weekend"]}, seed=7,
+                                  level=0.95).claims[0]
     assert "dollars" not in unnamed.text and unnamed.units == ""
 
 
 def test_a_yes_no_target_keeps_percentage_points_whatever_units_are_named() -> None:
     claim = suite_tests.grid_of(COLUMNS, {"late": ["weekend"]}, seed=7,
-                                units_of={"late": "orders"}).claims[0]
+                                units_of={"late": "orders"}, level=0.95).claims[0]
     assert claim.units == "percentage points"
 
 
 def test_a_claim_writes_numbers_as_the_page_does_with_a_true_minus() -> None:
-    claim = suite_tests.grid_of(COLUMNS, {"revenue": ["weekend"]}, seed=7).claims[0]
+    claim = suite_tests.grid_of(COLUMNS, {"revenue": ["weekend"]}, seed=7, level=0.95).claims[0]
     outcome = _outcome(_outcomes_of("revenue", "weekend"), "welch_t")
     assert f"t = {page.number_text(outcome.statistic)}" in claim.text
     assert page.number_text(outcome.in_units.estimate) in claim.text
@@ -504,7 +517,8 @@ def test_chi_square_is_scipy_s_with_the_bias_corrected_cramers_v_of_associations
     outcome = _outcome(_outcomes_of("channel", "site"), "chi_square")
     table = pd.crosstab(COLUMNS["channel"], COLUMNS["site"]).to_numpy()
     scipy_result = stats.chi2_contingency(table, correction=False)
-    association = associations.cramers_v(COLUMNS["channel"], COLUMNS["site"], seed=7)
+    association = associations.cramers_v(COLUMNS["channel"], COLUMNS["site"], seed=7,
+                                         level=0.95)
 
     assert outcome.statistic == pytest.approx(scipy_result.statistic)
     assert outcome.p_value == pytest.approx(scipy_result.pvalue)
@@ -593,7 +607,7 @@ def test_fisher_s_exact_test_gives_r_s_value_for_agresti_s_job_satisfaction_tabl
 
 
 def test_one_proportion_is_scipy_s_exact_binomial_test() -> None:
-    outcome = suite_tests.one_proportion(COLUMNS["late"], standard=0.4)
+    outcome = suite_tests.one_proportion(COLUMNS["late"], standard=0.4, level=0.95)
     late = COLUMNS["late"].astype(bool).to_numpy()
     library = stats.binomtest(int(late.sum()), len(late), 0.4)
     interval = library.proportion_ci(0.95)
@@ -605,7 +619,7 @@ def test_one_proportion_is_scipy_s_exact_binomial_test() -> None:
 
 def test_one_variance_is_the_chi_square_on_scipy_s_distribution() -> None:
     staff = COLUMNS["staff"].to_numpy()
-    outcome = suite_tests.one_variance(COLUMNS["staff"], standard=1.8)
+    outcome = suite_tests.one_variance(COLUMNS["staff"], standard=1.8, level=0.95)
     statistic = (len(staff) - 1) * staff.var(ddof=1) / 1.8 ** 2
     df = len(staff) - 1
 
@@ -665,7 +679,7 @@ def test_a_small_group_s_note_names_the_rank_test_to_read_instead() -> None:
     assert "8 rows" in outcome.assumptions[0].evidence
     assert "so read Mann-Whitney's test, run beside it" in outcome.note
     # The claim carries the note too, so the Report's reader is told which test to read.
-    claim = suite_tests.grid_of(columns, {"revenue": ["weekend"]}, seed=7).claims[0]
+    claim = suite_tests.grid_of(columns, {"revenue": ["weekend"]}, seed=7, level=0.95).claims[0]
     assert "so read Mann-Whitney's test, run beside it" in claim.text
 
 
@@ -688,7 +702,7 @@ def test_a_claim_is_greyed_with_its_reason_where_no_test_s_assumptions_hold() ->
     columns = {"revenue": _number(np.r_[RNG.normal(100, 10, 100), RNG.normal(105, 10, 100),
                                         [90.0, 130.0, 111.0]], "revenue"),
                "site": _category(["east"] * 100 + ["north"] * 100 + ["south"] * 3, "site")}
-    result = suite_tests.grid_of(columns, {"revenue": ["site"]}, seed=7)
+    result = suite_tests.grid_of(columns, {"revenue": ["site"]}, seed=7, level=0.95)
 
     claim = result.claims[0]
     assert claim.greyed_reason is not None
@@ -700,7 +714,7 @@ def test_a_claim_is_greyed_with_its_reason_where_no_test_s_assumptions_hold() ->
 def test_a_predictor_with_one_level_is_not_tested_and_says_why() -> None:
     columns = {"revenue": COLUMNS["revenue"],
                "site": _category(["east"] * ROWS, "site")}
-    result = suite_tests.grid_of(columns, {"revenue": ["site"]}, seed=7)
+    result = suite_tests.grid_of(columns, {"revenue": ["site"]}, seed=7, level=0.95)
 
     assert result.ledger_entries[0].method == "not tested"
     assert "site has fewer than two levels" in result.ledger_entries[0].note
@@ -711,7 +725,7 @@ def test_units_seen_more_than_once_are_said_in_the_claim() -> None:
     columns = {**COLUMNS, "unit_id": _category([f"U{number % 50}" for number in range(ROWS)],
                                                "unit_id")}
     result = suite_tests.grid_of(columns, {"revenue": ["weekend"]}, seed=7,
-                                 unit_key="unit_id")
+                                 unit_key="unit_id", level=0.95)
     assert "Units appear more than once (up to 6 rows each)" in result.claims[0].text
 
 
@@ -725,7 +739,7 @@ PREDICTORS_OF = {"revenue": ["staff", "weekend", "site", "size"],
 @pytest.fixture(scope="module")
 def grid() -> StepResult:
     """The grid over two Targets and their Predictors, seeded."""
-    return suite_tests.grid_of(COLUMNS, PREDICTORS_OF, seed=7)
+    return suite_tests.grid_of(COLUMNS, PREDICTORS_OF, seed=7, level=0.95)
 
 
 def test_every_test_run_is_in_the_test_ledger(grid: StepResult) -> None:
@@ -787,12 +801,59 @@ def test_tests_that_disagree_are_flagged_in_the_claim() -> None:
     high[:3] = [10.0, 15.0, 20.0]
     columns = {"revenue": _number(np.r_[low, high], "revenue"),
                "weekend": _yes_no([False] * 60 + [True] * 60, "weekend")}
-    result = suite_tests.grid_of(columns, {"revenue": ["weekend"]}, seed=7)
+    result = suite_tests.grid_of(columns, {"revenue": ["weekend"]}, seed=7, level=0.95)
     welch = [entry for entry in result.ledger_entries if entry.method == "welch_t"][0]
     rank = [entry for entry in result.ledger_entries if entry.method == "mann_whitney"][0]
 
     assert (welch.p_value < 0.05) != (rank.p_value < 0.05)
     assert "Welch's t-test and Mann-Whitney's test disagree" in result.claims[0].text
+
+
+def _two_groups_at_p_near_three_hundredths() -> dict[str, pd.Series]:
+    """Revenue in two groups of 60 whose means differ at Welch's p of about 0.03: below 0.10
+    and 0.05, above 0.01."""
+    rng = np.random.default_rng(5)
+    no, yes = rng.normal(100.0, 4.0, 60), rng.normal(101.6, 4.0, 60) - 0.4
+    return {"revenue": _number(np.r_[no, yes], "revenue"),
+            "weekend": _yes_no([False] * 60 + [True] * 60, "weekend")}
+
+
+@pytest.mark.parametrize(("level", "written"), [(0.90, "90% CI"), (0.99, "99% CI")])
+def test_an_interval_leaves_out_0_exactly_when_p_is_below_1_less_the_level(
+        level: float, written: str) -> None:
+    columns = _two_groups_at_p_near_three_hundredths()
+    pair = suite_tests.pair_of(columns, "revenue", "weekend")
+    welch = _outcome(suite_tests.outcomes_of(pair, seed=7, level=level), "welch_t")
+    no, yes = pair.groups
+    library = stats.ttest_ind(yes, no, equal_var=False).confidence_interval(level)
+    low, high = welch.in_units.interval
+
+    assert 0.01 < welch.p_value < 0.05
+    assert (low, high) == pytest.approx((library.low, library.high))
+    assert (low > 0 or high < 0) == (welch.p_value < 1 - level)
+    claim = suite_tests.grid_of(columns, {"revenue": ["weekend"]}, seed=7,
+                                level=level).claims[0]
+    assert written in claim.text and "95% CI" not in claim.text
+
+
+@pytest.mark.parametrize(("level", "disagree"), [(0.90, True), (0.95, True), (0.99, False)])
+def test_tests_are_flagged_as_disagreeing_at_the_run_s_level(level: float,
+                                                              disagree: bool) -> None:
+    # A few far values in the higher group: Welch's p near 0.2, Mann-Whitney's near 0.02.
+    rng = np.random.default_rng(11)
+    low = rng.normal(100.0, 2.0, 60)
+    high = rng.normal(100.8, 2.0, 60)
+    high[:3] = [10.0, 15.0, 20.0]
+    columns = {"revenue": _number(np.r_[low, high], "revenue"),
+               "weekend": _yes_no([False] * 60 + [True] * 60, "weekend")}
+    result = suite_tests.grid_of(columns, {"revenue": ["weekend"]}, seed=7, level=level)
+    welch = [entry for entry in result.ledger_entries if entry.method == "welch_t"][0]
+    rank = [entry for entry in result.ledger_entries if entry.method == "mann_whitney"][0]
+
+    assert ((welch.p_value < 1 - level) != (rank.p_value < 1 - level)) == disagree
+    assert ("disagree at the" in result.claims[0].text) == disagree
+    if disagree:
+        assert f"at the {intervals.level_text(1 - level)} level" in result.claims[0].text
 
 
 def test_every_claim_cites_artifacts_the_grid_writes(grid: StepResult) -> None:
@@ -881,10 +942,10 @@ def _grid_peak_mib(columns: dict[str, pd.Series], predictors: list[str]) -> floa
     rows paired by the Unit key, at RESAMPLES resamples for speed."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(intervals, "RESAMPLES", 20)
-        patch.setattr(associations, "RESAMPLES", 20)
         tracemalloc.start()
         try:
-            suite_tests.grid_of(columns, {"value": predictors}, seed=7, unit_key="unit_id")
+            suite_tests.grid_of(columns, {"value": predictors}, seed=7, unit_key="unit_id",
+                                level=0.95)
             _, peak = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()
@@ -935,6 +996,6 @@ def test_a_test_s_caption_writes_its_p_value_and_rows_as_number_text_does(
 def test_a_target_s_ranking_table_takes_its_id_from_artifact_id_of() -> None:
     columns = {"order value": _number(REVENUE_VALUES, "order value"),
                "staff": COLUMNS["staff"]}
-    tested = suite_tests.grid_of(columns, {"order value": ["staff"]}, seed=5)
+    tested = suite_tests.grid_of(columns, {"order value": ["staff"]}, seed=5, level=0.95)
     ids = [artifact.id for artifact in tested.artifacts if artifact.kind == "table"]
     assert ids == [artifact_id_of("table:tests-ranked", "order value")]

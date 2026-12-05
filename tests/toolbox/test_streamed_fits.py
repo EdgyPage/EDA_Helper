@@ -58,7 +58,7 @@ def test_ols_with_classical_errors_matches_statsmodels() -> None:
     table = _table(5000, seed=1)
     fit = streamed_fits.ols_fit(table["numeric"], _predictors(table),
                                 levels={"site": SITE_LEVELS}, standard_errors="classical",
-                                chunk_rows=700)
+                                chunk_rows=700, level=0.95)
     full = sm.OLS(table["numeric"], _design(table)).fit()
     assert fit.terms == ["constant", "x1", "x2", "site=south", "site=west"]
     np.testing.assert_allclose(fit.coefficients, full.params, rtol=1e-8, atol=1e-12)
@@ -77,7 +77,7 @@ def test_ols_with_hc3_errors_matches_statsmodels() -> None:
     table = _table(5000, seed=2)
     fit = streamed_fits.ols_fit(table["numeric"], _predictors(table),
                                 levels={"site": SITE_LEVELS}, standard_errors="HC3",
-                                chunk_rows=700)
+                                chunk_rows=700, level=0.95)
     full = sm.OLS(table["numeric"], _design(table)).fit(cov_type="HC3", use_t=True)
     np.testing.assert_allclose(fit.coefficients, full.params, rtol=1e-8, atol=1e-12)
     np.testing.assert_allclose(fit.standard_errors, full.bse, rtol=1e-8)
@@ -91,7 +91,7 @@ def test_ols_clustered_by_day_matches_statsmodels() -> None:
     table = _table(5000, seed=3)
     fit = streamed_fits.ols_fit(table["numeric"], _predictors(table),
                                 levels={"site": SITE_LEVELS}, standard_errors="clustered",
-                                clusters=table["day"], chunk_rows=700)
+                                clusters=table["day"], chunk_rows=700, level=0.95)
     days = np.unique(table["day"], return_inverse=True)[1]
     full = sm.OLS(table["numeric"], _design(table)).fit(
         cov_type="cluster", cov_kwds={"groups": days}, use_t=True)
@@ -113,7 +113,7 @@ def test_ols_gives_the_same_fit_for_any_chunk_size(standard_errors: str) -> None
     fits = [streamed_fits.ols_fit(table["numeric"], _predictors(table),
                                   levels={"site": SITE_LEVELS},
                                   standard_errors=standard_errors, clusters=clusters,
-                                  chunk_rows=rows)
+                                  chunk_rows=rows, level=0.95)
             for rows in (7, 250, 3001, 10_000)]
     for fit in fits[1:]:
         np.testing.assert_allclose(fit.coefficients, fits[0].coefficients, rtol=1e-10)
@@ -128,7 +128,7 @@ def test_a_row_missing_any_value_is_left_out_and_counted() -> None:
     table["day"][7::37] = np.datetime64("NaT", "D")
     fit = streamed_fits.ols_fit(table["numeric"], _predictors(table),
                                 levels={"site": SITE_LEVELS}, standard_errors="clustered",
-                                clusters=table["day"], chunk_rows=500)
+                                clusters=table["day"], chunk_rows=500, level=0.95)
     complete = (~np.isnan(table["numeric"]) & ~np.isnan(table["x1"]) & (table["site"] >= 0)
                 & ~np.isnat(table["day"]))
     days = np.unique(table["day"][complete], return_inverse=True)[1]
@@ -153,7 +153,7 @@ def test_glm_with_classical_errors_matches_statsmodels(family: str) -> None:
     table = _table(5000, seed=6)
     fit = streamed_fits.glm_fit(family, table[family], _predictors(table),
                                 levels={"site": SITE_LEVELS}, standard_errors="classical",
-                                chunk_rows=700)
+                                chunk_rows=700, level=0.95)
     full = sm.GLM(table[family], _design(table), family=STATSMODELS_FAMILIES[family]).fit(
         tol=1e-12, tol_criterion="params")
     np.testing.assert_allclose(fit.coefficients, full.params, rtol=1e-8, atol=1e-12)
@@ -175,7 +175,7 @@ def test_negative_binomial_matches_statsmodels_maximum_likelihood_and_its_glm() 
     target = table["negative binomial"]
     fit = streamed_fits.glm_fit("negative binomial", target, _predictors(table),
                                 levels={"site": SITE_LEVELS}, standard_errors="classical",
-                                chunk_rows=700)
+                                chunk_rows=700, level=0.95)
     likelihood = sm.NegativeBinomial(target, _design(table)).fit(
         method="newton", tol=1e-12, maxiter=100, disp=False)
     np.testing.assert_allclose(fit.coefficients, likelihood.params[:-1], rtol=1e-8, atol=1e-12)
@@ -196,7 +196,7 @@ def test_glm_with_robust_errors_matches_statsmodels(family: str, standard_errors
         clusters = table["day"]
     fit = streamed_fits.glm_fit(family, table[family], _predictors(table),
                                 levels={"site": SITE_LEVELS}, standard_errors=standard_errors,
-                                clusters=clusters, chunk_rows=700)
+                                clusters=clusters, chunk_rows=700, level=0.95)
     if family == "negative binomial":
         statsmodels_family = sm.families.NegativeBinomial(alpha=fit.alpha)
     else:
@@ -222,7 +222,7 @@ def test_a_glm_gives_the_same_fit_for_any_chunk_size(family: str) -> None:
     table = _table(3001, seed=9)
     fits = [streamed_fits.glm_fit(family, table[family], _predictors(table),
                                   levels={"site": SITE_LEVELS}, standard_errors="clustered",
-                                  clusters=table["day"], chunk_rows=rows)
+                                  clusters=table["day"], chunk_rows=rows, level=0.95)
             for rows in (7, 250, 3001, 10_000)]
     for fit in fits[1:]:
         np.testing.assert_allclose(fit.coefficients, fits[0].coefficients, rtol=1e-9)
@@ -237,7 +237,7 @@ def test_an_ols_fit_gives_its_coefficients_covariance(standard_errors: str) -> N
         clusters = table["day"]
     fit = streamed_fits.ols_fit(table["numeric"], _predictors(table),
                                 levels={"site": SITE_LEVELS}, standard_errors=standard_errors,
-                                clusters=clusters, chunk_rows=900)
+                                clusters=clusters, chunk_rows=900, level=0.95)
     np.testing.assert_allclose(np.sqrt(np.diag(fit.covariance)), fit.standard_errors,
                                rtol=1e-12)
     np.testing.assert_allclose(fit.covariance, fit.covariance.T, rtol=1e-12, atol=1e-18)
@@ -261,7 +261,7 @@ def _ols_of(table: dict[str, np.ndarray], **settings: object) -> streamed_fits.S
     """`ols_fit` on `table`'s numeric Target and Predictors, with HC3 errors unless
     `settings` say otherwise."""
     arguments = {"levels": {"site": SITE_LEVELS}, "standard_errors": "HC3"} | settings
-    return streamed_fits.ols_fit(table["numeric"], _predictors(table), **arguments)
+    return streamed_fits.ols_fit(table["numeric"], _predictors(table), **arguments, level=0.95)
 
 
 @pytest.mark.parametrize(("settings", "message"), [
@@ -302,7 +302,7 @@ def test_a_predictor_named_clusters_is_still_checked_for_its_rows() -> None:
     predictors = _predictors(table) | {"clusters": np.zeros(399)}
     with pytest.raises(Refused, match="'clusters' has 399 rows"):
         streamed_fits.ols_fit(table["numeric"], predictors, levels={"site": SITE_LEVELS},
-                              standard_errors="clustered", clusters=table["day"])
+                              standard_errors="clustered", clusters=table["day"], level=0.95)
 
 
 def test_a_term_that_is_a_combination_of_others_is_refused_by_name() -> None:
@@ -310,7 +310,7 @@ def test_a_term_that_is_a_combination_of_others_is_refused_by_name() -> None:
     predictors = _predictors(table) | {"x1 doubled": 2.0 * table["x1"]}
     with pytest.raises(Refused, match="'x1 doubled' is a combination"):
         streamed_fits.ols_fit(table["numeric"], predictors, levels={"site": SITE_LEVELS},
-                              standard_errors="classical")
+                              standard_errors="classical", level=0.95)
 
 
 def test_a_level_no_row_has_is_refused_by_name() -> None:
@@ -318,7 +318,7 @@ def test_a_level_no_row_has_is_refused_by_name() -> None:
     with pytest.raises(Refused, match="'site=east'"):
         streamed_fits.ols_fit(table["numeric"], _predictors(table),
                               levels={"site": SITE_LEVELS + ["east"]},
-                              standard_errors="classical")
+                              standard_errors="classical", level=0.95)
 
 
 def test_a_category_coded_beyond_its_levels_is_refused() -> None:
@@ -335,7 +335,8 @@ def test_a_glm_refuses_a_target_its_family_cant_model(family: str, bad_value: fl
     table[family][3] = bad_value
     with pytest.raises(Refused, match="Target"):
         streamed_fits.glm_fit(family, table[family], _predictors(table),
-                              levels={"site": SITE_LEVELS}, standard_errors="classical")
+                              levels={"site": SITE_LEVELS}, standard_errors="classical",
+                              level=0.95)
 
 
 @pytest.mark.parametrize(("family", "standard_errors", "message"), [
@@ -347,7 +348,8 @@ def test_a_glm_refuses_a_family_or_errors_it_doesn_t_fit(family: str, standard_e
     table = _table(400, seed=15)
     with pytest.raises(Refused, match=message):
         streamed_fits.glm_fit(family, table["Logit"], _predictors(table),
-                              levels={"site": SITE_LEVELS}, standard_errors=standard_errors)
+                              levels={"site": SITE_LEVELS}, standard_errors=standard_errors,
+                              level=0.95)
 
 
 def test_a_logit_whose_predictor_splits_yes_from_no_is_refused_as_unsettled() -> None:
@@ -355,7 +357,7 @@ def test_a_logit_whose_predictor_splits_yes_from_no_is_refused_as_unsettled() ->
     separated = (table["x1"] > 0).astype(float)
     with pytest.raises(Refused, match="didn't settle"):
         streamed_fits.glm_fit("Logit", separated, {"x1": table["x1"]},
-                              standard_errors="classical")
+                              standard_errors="classical", level=0.95)
 
 
 @pytest.mark.parametrize("model", ["OLS", "Poisson"])
@@ -366,7 +368,8 @@ def test_a_streamed_fit_states_that_it_read_every_row(model: str) -> None:
         fit = _ols_of(table)
     else:
         fit = streamed_fits.glm_fit("Poisson", table["Poisson"], _predictors(table),
-                                    levels={"site": SITE_LEVELS}, standard_errors="HC0")
+                                    levels={"site": SITE_LEVELS}, standard_errors="HC0",
+                                    level=0.95)
     assert (fit.population, fit.size, fit.method, fit.seed) == (2000, 2000, "every row", None)
     assert (fit.rows_used, fit.rows_left_out) == (1800, 200)
 
@@ -410,11 +413,11 @@ def _peak_bytes_of_fit(columns: dict[str, np.ndarray], model: str) -> int:
     if model == "OLS":
         streamed_fits.ols_fit(columns["numeric"], _predictors(columns),
                               levels={"site": SITE_LEVELS}, standard_errors="HC3",
-                              chunk_rows=20_000)
+                              chunk_rows=20_000, level=0.95)
     else:
         streamed_fits.glm_fit("Logit", columns["Logit"], _predictors(columns),
                               levels={"site": SITE_LEVELS}, standard_errors="clustered",
-                              clusters=columns["day"], chunk_rows=20_000)
+                              clusters=columns["day"], chunk_rows=20_000, level=0.95)
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
     return peak
@@ -440,7 +443,7 @@ def test_a_yes_no_target_coded_as_the_cache_codes_it_leaves_out_its_missing_rows
     table["x2"][4::23] = np.nan
     fit = streamed_fits.glm_fit("Logit", codes, _predictors(table),
                                 levels={"site": SITE_LEVELS}, standard_errors="classical",
-                                chunk_rows=600)
+                                chunk_rows=600, level=0.95)
     complete = (codes >= 0) & ~np.isnan(table["x2"])
     full = sm.GLM(codes[complete].astype(float), _design(table)[complete],
                   family=sm.families.Binomial()).fit(tol=1e-12, tol_criterion="params")
@@ -458,3 +461,21 @@ def test_every_record_here_is_frozen_and_built_by_name() -> None:
              or not all(field.kw_only for field in dataclasses.fields(record))]
     assert records
     assert loose == []
+
+
+@pytest.mark.parametrize("level", [0.90, 0.99])
+def test_each_fit_s_intervals_are_statsmodels_at_the_level(level: float) -> None:
+    table = _table(5000, seed=1)
+    fit = streamed_fits.ols_fit(table["numeric"], _predictors(table),
+                                levels={"site": SITE_LEVELS}, standard_errors="classical",
+                                chunk_rows=700, level=level)
+    interval = sm.OLS(table["numeric"], _design(table)).fit().conf_int(1 - level)
+    np.testing.assert_allclose(fit.interval_low, interval[:, 0], rtol=1e-8)
+    np.testing.assert_allclose(fit.interval_high, interval[:, 1], rtol=1e-8)
+    fit = streamed_fits.glm_fit("Poisson", table["Poisson"], _predictors(table),
+                                levels={"site": SITE_LEVELS}, standard_errors="classical",
+                                chunk_rows=700, level=level)
+    interval = sm.GLM(table["Poisson"], _design(table), family=STATSMODELS_FAMILIES[
+        "Poisson"]).fit(tol=1e-12, tol_criterion="params").conf_int(1 - level)
+    np.testing.assert_allclose(fit.interval_low, interval[:, 0], rtol=1e-8, atol=1e-12)
+    np.testing.assert_allclose(fit.interval_high, interval[:, 1], rtol=1e-8, atol=1e-12)

@@ -79,7 +79,7 @@ def tables_of(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:
     found = found_in(rows)
     return {model: segments.segment_table_of(found, rows["actual"].to_numpy(),
                                              rows[model].to_numpy(), rows["unit"].to_numpy(),
-                                             None, yes_no=False, seed=5)
+                                             None, yes_no=False, seed=5, level=0.95)
             for model in MODELS}
 
 
@@ -111,7 +111,8 @@ def leads_found(years_of_history: float = 2.0,
         tables = validation_tables()
     found = leads.leads_of(found_in(rows), tables, rows, rows["actual"].to_numpy(),
                            rows["other"].to_numpy(), rows["unit"].to_numpy(), PREDICTORS,
-                           years_of_history=years_of_history, later_tables=later, seed=3)
+                           years_of_history=years_of_history, later_tables=later, seed=3,
+                           level=0.95)
     return {lead.segment: lead for lead in found}
 
 
@@ -133,7 +134,7 @@ def test_only_segments_where_every_model_shares_the_gap_are_leads() -> None:
     # plain misses more at west, other doesn't: a model's weakness, not a Lead.
     plain = validation_tables()["plain"].set_index("segment")
     assert plain.loc["site = west", "gap"] > 0
-    assert plain.loc["site = west", "bh_adjusted_p_value"] < leads.GAP_FALSE_DISCOVERY_RATE
+    assert plain.loc["site = west", "bh_adjusted_p_value"] < 0.05
     assert "site = west" not in found
 
 
@@ -241,7 +242,7 @@ def test_rows_of_different_lengths_are_refused() -> None:
     with pytest.raises(Refused, match="one row"):
         leads.leads_of(found_in(rows), validation_tables(), rows, rows["actual"].to_numpy(),
                        rows["other"].to_numpy()[:-1], rows["unit"].to_numpy(), PREDICTORS,
-                       years_of_history=2.0, later_tables=None, seed=3)
+                       years_of_history=2.0, later_tables=None, seed=3, level=0.95)
 
 
 def test_the_gap_closed_column_is_explained_below_0_and_at_its_threshold() -> None:

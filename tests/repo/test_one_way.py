@@ -54,7 +54,6 @@ ROW_HOMES = {"a path": "paths.py", "an HTML table": "page.py",
 # list only shrinks.
 LEFT_FOR_THEIR_TICKETS = Counter({
     ("run.py", "an HTML table"): 1,
-    ("suite_tests.py", "an Artifact id"): 1,
 })
 
 

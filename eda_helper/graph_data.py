@@ -19,12 +19,13 @@ two ways:
   otherwise leave the chain's ends related given its middle. A category adjusts by its levels,
   its 9 most common and one for the rest.
 
-**The test.** `partial_correlation` measures how related two lists of columns stay once a
-third list is adjusted for: the largest correlation between what the adjustment leaves of each
-(for two single columns, the partial correlation of their normal scores). It is given as a
-strength from 0 to 1 with its 95% interval, beside the noise floor (the strength chance alone
-would give at this many rows) and the threshold it is judged against: 0.02, or twice the noise
-floor where that is higher. At a million rows every p-value is tiny, so no p-value is given.
+**The test.** `partial_correlation` measures how related two lists of columns stay once a third
+list is adjusted for: the largest correlation between what the adjustment leaves of each (for
+two single columns, the partial correlation of their normal scores). It is given as a strength
+from 0 to 1 with its interval at the run's confidence level, beside the noise floor (the
+strength chance alone would give at this many rows) and the threshold it is judged against:
+0.02, or twice the noise floor where that is higher. At a million rows every p-value is tiny, so
+no p-value is given.
 
 **The check of a drawn graph.** `graph_check` measures each independence a drawn graph
 implies (`graph.implied_independences` makes the list); a graph none of whose
@@ -63,6 +64,7 @@ import numpy as np
 from scipy import stats
 
 from .cache import exact_quantiles
+from .intervals import level_text, normal_reach_of
 from .records import Proposal
 from .refusals import refuse
 from .text import number_text
@@ -77,8 +79,6 @@ TIME_LIMIT_SECONDS = 600
 DEEPEST_SET = 4
 # A threshold is never below this many noise floors.
 FLOORS_IN_A_THRESHOLD = 2
-# The normal quantile of a 95% interval, as Fisher's z interval is usually written.
-Z_95 = 1.96
 # How many values one chunk of the basis holds: 8 MB of float64.
 CHUNK_VALUES = 1_000_000
 # The fewest rows a test must have left over, beyond the columns it reads, to be measured.
@@ -121,9 +121,11 @@ class CrossProducts:
 class CrossProductTable:
     """What `cross_product_table` builds from one part of the Split (`part`, such as
     "Training"): each Node's columns, in time order, the keyless Nodes among them, and the
-    tables of Unit rows and of day rows (None where no test needs one)."""
+    tables of Unit rows and of day rows (None where no test needs one). `level` is the run's
+    confidence level, which every strength's interval read off the table is at."""
 
     part: str
+    level: float
     nodes: dict[str, list[str]]
     keyless_nodes: list[str]
     units: CrossProducts | None
@@ -132,13 +134,13 @@ class CrossProductTable:
 
 @dataclass(frozen=True, kw_only=True)
 class PartialCorrelation:
-    """How related the columns `first` and `second` stay once the columns `given` are
-    adjusted for: `strength`, from 0 to 1, with its 95% interval from `low` to `high`; the
-    `noise_floor` chance alone would reach; and the `threshold` it is judged against, 0.02
-    or twice the noise floor. It read `rows` rows (`rows_are` "Units" or "days") of the
-    `part`, only the Units that reached the Node `among_units_that_reached` where that is
-    not None. `adjusted_in` gives how many bins or levels each given column was adjusted in.
-    A test with too few rows for its columns has no strength, and says why."""
+    """How related the columns `first` and `second` stay once the columns `given` are adjusted
+    for: `strength`, from 0 to 1, with its interval at confidence `level` from `low` to `high`;
+    the `noise_floor` chance alone would reach; and the `threshold` it is judged against, 0.02
+    or twice the noise floor. It read `rows` rows (`rows_are` "Units" or "days") of the `part`,
+    only the Units that reached the Node `among_units_that_reached` where that is not None.
+    `adjusted_in` gives how many bins or levels each given column was adjusted in. A test with
+    too few rows for its columns has no strength, and says why."""
 
     first: list[str]
     second: list[str]
@@ -146,6 +148,7 @@ class PartialCorrelation:
     strength: float
     low: float
     high: float
+    level: float
     noise_floor: float
     threshold: float
     rows: int
@@ -262,7 +265,8 @@ class _Measure:
 # --- The table ------------------------------------------------------------------------------
 
 def cross_product_table(columns: dict[str, np.ndarray], nodes: dict[str, list[str]], *,
-                        nominal: list[str], part: str, rows: np.ndarray | None = None,
+                        nominal: list[str], part: str, level: float,
+                        rows: np.ndarray | None = None,
                         unit_days: np.ndarray | None = None,
                         keyless_columns: dict[str, np.ndarray] | None = None,
                         keyless_days: np.ndarray | None = None) -> CrossProductTable:
@@ -274,7 +278,8 @@ def cross_product_table(columns: dict[str, np.ndarray], nodes: dict[str, list[st
     row numbers (every row when None). `nodes` lists each Node's columns, in time order.
     `nominal` names the categories, which have no order. A keyless Node's columns come in
     `keyless_columns` instead, one row per day of `keyless_days`, and then `unit_days` gives
-    each Unit row's day, so Unit columns can be averaged per day."""
+    each Unit row's day, so Unit columns can be averaged per day. `level` is the run's
+    confidence level, which every strength's interval read off the table is at."""
     keyless = dict(keyless_columns) if keyless_columns is not None else {}
     _check_table_request(columns, nodes, keyless, unit_days, keyless_days)
     keyless_nodes = [node for node, names in nodes.items() if names[0] in keyless]
@@ -296,7 +301,7 @@ def cross_product_table(columns: dict[str, np.ndarray], nodes: dict[str, list[st
     if keyless_nodes:
         days = _day_products(day_means, nodes, keyless, keyless_nodes, nominal, day_order,
                              sorted_days)
-    return CrossProductTable(part=part,
+    return CrossProductTable(part=part, level=level,
                              nodes={node: list(names) for node, names in nodes.items()},
                              keyless_nodes=keyless_nodes, units=units, days=days)
 
@@ -629,8 +634,8 @@ def partial_correlation(table: CrossProductTable, first: list[str], second: list
 
 
 def strength_text(measured: PartialCorrelation) -> str:
-    """A measured strength in words, such as "strength 0.004 (95% interval 0.001 to 0.007)
-    given m, on 120,000 Units of the Training part"."""
+    """A measured strength in words, such as, at 0.95, "strength 0.004 (95% interval 0.001
+    to 0.007) given m, on 120,000 Units of the Training part"."""
     if measured.why_not_testable is not None:
         return measured.why_not_testable
     return (f"{_figures_of(measured)} given {_names_text(measured.given)}"
@@ -638,7 +643,7 @@ def strength_text(measured: PartialCorrelation) -> str:
 
 
 def _figures_of(measured: PartialCorrelation) -> str:
-    return (f"strength {number_text(measured.strength)} (95% interval "
+    return (f"strength {number_text(measured.strength)} ({level_text(measured.level)} interval "
             f"{number_text(measured.low)} to {number_text(measured.high)})")
 
 
@@ -755,8 +760,9 @@ def _whitening_of(block: np.ndarray, before: np.ndarray) -> np.ndarray:
 
 def _record_of(table: CrossProductTable, measure: _Measure, first: list[str],
                second: list[str], given: list[str], threshold: float) -> PartialCorrelation:
-    """A measured test as its record: the strength's Fisher z interval (1 / sqrt(n - |set|
-    - 3) its standard error, the set counted by its basis columns), the noise floor
+    """A measured test as its record: the strength's Fisher z interval at the table's
+    confidence level (1 / sqrt(n - |set| - 3) its standard error, the set counted by its basis
+    columns), the noise floor
     (sqrt(a) + sqrt(b)) / sqrt(n - |set|), and the threshold."""
     products = measure.products
     spare = (measure.rows - measure.given_rank - measure.first_rank - measure.second_rank)
@@ -769,7 +775,7 @@ def _record_of(table: CrossProductTable, measure: _Measure, first: list[str],
         reached = products.nodes[measure.level]
     record = PartialCorrelation(
         first=list(first), second=list(second), given=list(given), strength=math.nan,
-        low=math.nan, high=math.nan, noise_floor=floor,
+        low=math.nan, high=math.nan, level=table.level, noise_floor=floor,
         threshold=max(threshold, FLOORS_IN_A_THRESHOLD * floor), rows=measure.rows,
         rows_are=products.rows_are, part=table.part, among_units_that_reached=reached,
         adjusted_in={name: products.groups[name] for name in given})
@@ -780,7 +786,7 @@ def _record_of(table: CrossProductTable, measure: _Measure, first: list[str],
             f"{_names_text(second)} given {_names_text(given)}: it needs at least "
             f"{number_text(needed)} ({number_text(FEWEST_SPARE_ROWS)} more than the columns "
             f"it reads) and has {number_text(measure.rows)}"))
-    half_width = Z_95 / math.sqrt(measure.rows - measure.given_rank - 2)
+    half_width = normal_reach_of(table.level) / math.sqrt(measure.rows - measure.given_rank - 2)
     centre = math.atanh(min(measure.strength, 1 - 1e-12))
     return replace(record, strength=measure.strength,
                    low=max(0.0, math.tanh(centre - half_width)),

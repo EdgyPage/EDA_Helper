@@ -29,7 +29,7 @@ import pytest
 import copilot_eval
 import eda_helper as eh
 import local_paths
-from eda_helper import associations, intervals, notebooks, report_explore, run_file, wording
+from eda_helper import intervals, notebooks, report_explore, run_file, wording
 from eda_helper.refusals import Refused
 from eda_helper.study import Study
 from eda_helper.workflows import WORKFLOWS
@@ -364,7 +364,6 @@ def fewer_resamples() -> Iterator[None]:
     """The suite's bootstraps at RESAMPLES resamples, while the block runs."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(intervals, "RESAMPLES", RESAMPLES)
-        patch.setattr(associations, "RESAMPLES", RESAMPLES)
         yield
 
 

@@ -4,11 +4,16 @@ bootstrap and the Unit-resampled interval, each held by its coverage on syntheti
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
+import scaling
+from scipy import stats
 
 from eda_helper import intervals
 from eda_helper.refusals import Refused
+from eda_helper.run_file import starting_run_file
 
 # Benjamini and Hochberg (1995), section 4: fifteen p-values from one study. At 0.05, Holm's
 # step-down keeps the first three and their procedure the first four.
@@ -65,7 +70,8 @@ def test_the_bootstrap_interval_covers_a_skewed_mean_about_95_times_in_100() -> 
     # Exponential waits with a true mean of 1, 40 to a sample: the percentile bootstrap
     # under-covers a little at this size (Efron and Tibshirani 1993, ch. 13).
     rng = np.random.default_rng(11)
-    found = [intervals.bootstrap_interval([rng.exponential(1.0, 40)], _mean_of_first, seed)
+    found = [intervals.bootstrap_interval([rng.exponential(1.0, 40)], _mean_of_first, seed,
+                                          0.95)
              for seed in range(150)]
     assert 0.85 <= _coverage(1.0, found) <= 0.99
 
@@ -80,16 +86,16 @@ def test_the_bootstrap_resamples_each_group_within_itself_at_its_own_size() -> N
 
     low, high = intervals.bootstrap_interval(
         [np.array([1.0, 2.0, 1.0]), np.array([10.0, 20.0, 10.0, 20.0, 10.0])],
-        sizes_and_mean, seed=3)
+        sizes_and_mean, seed=3, level=0.95)
     assert sizes_seen == {(3, 5)}
     assert 8.0 <= low <= high <= 19.0
 
 
 def test_the_same_seed_gives_the_same_bootstrap_interval() -> None:
     values = [np.random.default_rng(5).exponential(2.0, 30)]
-    first = intervals.bootstrap_interval(values, _mean_of_first, seed=7)
-    assert intervals.bootstrap_interval(values, _mean_of_first, seed=7) == first
-    assert intervals.bootstrap_interval(values, _mean_of_first, seed=8) != first
+    first = intervals.bootstrap_interval(values, _mean_of_first, seed=7, level=0.95)
+    assert intervals.bootstrap_interval(values, _mean_of_first, seed=7, level=0.95) == first
+    assert intervals.bootstrap_interval(values, _mean_of_first, seed=8, level=0.95) != first
 
 
 def test_a_statistic_that_fails_on_a_resample_gives_no_interval() -> None:
@@ -98,7 +104,7 @@ def test_a_statistic_that_fails_on_a_resample_gives_no_interval() -> None:
         with np.errstate(divide="ignore", invalid="ignore"):
             return float(groups[0].mean() / groups[0].std())
 
-    low, high = intervals.bootstrap_interval([np.array([1.0, 1.0, 2.0])], spread_ratio, 1)
+    low, high = intervals.bootstrap_interval([np.array([1.0, 1.0, 2.0])], spread_ratio, 1, 0.95)
     assert np.isnan(low) and np.isnan(high)
 
 
@@ -146,9 +152,9 @@ def test_the_block_bootstrap_covers_an_autocorrelated_mean_where_the_plain_one_f
     # so the plain bootstrap's interval is too narrow by about the square root of 3.
     rng = np.random.default_rng(21)
     series = [_autoregressive_series(0.5, 300, rng) for _ in range(120)]
-    blocked = [intervals.block_bootstrap_interval([one], _mean_of_first, seed)
+    blocked = [intervals.block_bootstrap_interval([one], _mean_of_first, seed, 0.95)
                for seed, one in enumerate(series)]
-    plain = [intervals.bootstrap_interval([one], _mean_of_first, seed)
+    plain = [intervals.bootstrap_interval([one], _mean_of_first, seed, 0.95)
              for seed, one in enumerate(series)]
     assert _coverage(0.0, [(low, high) for low, high, _ in blocked]) >= 0.85
     assert _coverage(0.0, plain) <= 0.82
@@ -161,7 +167,7 @@ def test_the_block_bootstrap_states_one_block_length_for_all_its_series() -> Non
     strong = _autoregressive_series(0.8, 400, rng)
     weak = rng.normal(0.0, 1.0, 400)
     _, _, length = intervals.block_bootstrap_interval(
-        [weak, strong], _difference_of_means, seed=1)
+        [weak, strong], _difference_of_means, seed=1, level=0.95)
     assert length == max(intervals.block_length_of(weak), intervals.block_length_of(strong))
 
 
@@ -184,9 +190,9 @@ def test_the_unit_resampled_interval_covers_where_resampling_rows_fails() -> Non
     # three times too narrow here (Cameron and Miller 2015); resampling whole Units doesn't.
     rng = np.random.default_rng(13)
     samples = [_clustered_rows(30, 20, rng) for _ in range(100)]
-    by_unit = [intervals.unit_resampled_interval(values, units, _mean_of, seed)
+    by_unit = [intervals.unit_resampled_interval(values, units, _mean_of, seed, 0.95)
                for seed, (values, units) in enumerate(samples)]
-    by_row = [intervals.bootstrap_interval([values], _mean_of_first, seed)
+    by_row = [intervals.bootstrap_interval([values], _mean_of_first, seed, 0.95)
               for seed, (values, _) in enumerate(samples)]
     assert _coverage(0.0, by_unit) >= 0.85
     assert _coverage(0.0, by_row) <= 0.6
@@ -202,13 +208,13 @@ def test_each_unit_resample_holds_whole_units_of_rows_and_columns() -> None:
         assert counts[1.0] % 2 == 0 and counts[3.0] % 3 == 0
         return float(drawn[:, 0].mean())
 
-    low, high = intervals.unit_resampled_interval(rows, units, whole_units_only, seed=2)
+    low, high = intervals.unit_resampled_interval(rows, units, whole_units_only, 2, 0.95)
     assert 0.0 <= low <= high <= 5.0
 
 
 def test_one_unit_can_t_be_resampled() -> None:
     with pytest.raises(Refused, match="at least 2 Units"):
-        intervals.unit_resampled_interval(np.arange(4.0), np.zeros(4), _mean_of, seed=1)
+        intervals.unit_resampled_interval(np.arange(4.0), np.zeros(4), _mean_of, 1, 0.95)
 
 
 def _mean_of(values: np.ndarray) -> float:
@@ -256,8 +262,8 @@ def test_the_weighted_unit_intervals_draw_the_same_resamples_as_one_at_a_time() 
     def p90_of(drawn: np.ndarray) -> float:
         return float(np.quantile(drawn, 0.9))
 
-    found = intervals.unit_resampled_intervals_of(weighted, units, seed=8)
-    expected = {name: intervals.unit_resampled_interval(values, units, statistic, seed=8)
+    found = intervals.unit_resampled_intervals_of(weighted, units, seed=8, level=0.95)
+    expected = {name: intervals.unit_resampled_interval(values, units, statistic, 8, 0.95)
                 for name, statistic in [("mean", _mean_of), ("median", median_of),
                                         ("p90", p90_of)]}
     assert set(found) == set(expected)
@@ -274,7 +280,7 @@ def test_weighted_unit_intervals_draw_in_batches_that_hold_memory_to_a_bound() -
         resamples.append(len(unit_counts))
         return {"units drawn": unit_counts.sum(axis=1)}
 
-    found = intervals.unit_resampled_intervals_of(drawn_of, many_units, seed=1)
+    found = intervals.unit_resampled_intervals_of(drawn_of, many_units, seed=1, level=0.95)
     assert max(resamples) * len(many_units) <= intervals.WEIGHT_CELLS
     assert sum(resamples) == intervals.RESAMPLES
     # Each resample draws as many Units as there are: 9.
@@ -298,11 +304,12 @@ def test_several_estimates_come_from_every_unit_once_and_share_one_set_of_resamp
         median = intervals.resampled_quantiles_of(values, unit_codes, unit_counts, [0.5])[0]
         return {"mean": unit_counts @ unit_sums / (unit_counts @ unit_rows), "median": median}
 
-    found = intervals.estimates_with_unit_intervals_of(statistics, units, seed=8)
+    found = intervals.estimates_with_unit_intervals_of(statistics, units, seed=8, level=0.95)
     assert found["mean"][0] == pytest.approx(values.mean(), rel=1e-12)
     assert found["median"][0] == pytest.approx(np.quantile(values, 0.5), rel=1e-12)
     assert found["mean"][1:] == pytest.approx(
-        intervals.unit_resampled_interval(values, units, _mean_of, seed=8), rel=1e-12)
+        intervals.unit_resampled_interval(values, units, _mean_of, 8, 0.95), rel=1e-12)
+
     # One batch with every Unit once for the estimates, then the RESAMPLES resamples.
     assert calls == [1, intervals.RESAMPLES]
 
@@ -314,13 +321,13 @@ def test_several_estimates_of_one_unit_come_alone() -> None:
         return {"sum": unit_counts @ np.array([values.sum()])}
 
     estimate, low, high = intervals.estimates_with_unit_intervals_of(
-        statistics, np.zeros(3), seed=1)["sum"]
+        statistics, np.zeros(3), seed=1, level=0.95)["sum"]
     assert estimate == 7.0 and np.isnan(low) and np.isnan(high)
 
 
 def test_weighted_unit_intervals_need_two_units() -> None:
     with pytest.raises(Refused, match="at least 2 Units"):
-        intervals.unit_resampled_intervals_of(_units_drawn_of, np.zeros(4), seed=1)
+        intervals.unit_resampled_intervals_of(_units_drawn_of, np.zeros(4), seed=1, level=0.95)
 
 
 @pytest.mark.parametrize("probability", [0.0, 0.1, 0.5, 0.9, 1.0])
@@ -379,3 +386,127 @@ def test_resampled_quantiles_with_row_weights_are_each_resample_s_weighted_quant
         expected = intervals.weighted_quantiles_of(np.repeat(values, times),
                                                    np.repeat(row_weights, times), [probability])
         assert quantiles[resample] == pytest.approx(expected[0], rel=1e-12)
+
+
+# --- The confidence level --------------------------------------------------------------------
+
+def test_the_confidence_level_is_read_from_the_objective() -> None:
+    assert intervals.confidence_of(starting_run_file("explore")) == 0.95
+    assert intervals.confidence_of({"objective": {"confidence": 0.99}}) == 0.99
+
+
+@pytest.mark.parametrize(("level", "ends"), [(0.95, (0.025, 0.975)), (0.90, (0.05, 0.95)),
+                                             (0.99, (0.005, 0.995))])
+def test_an_interval_runs_between_the_two_ends_its_level_leaves(
+        level: float, ends: tuple[float, float]) -> None:
+    # Exactly the decimal ends, so an interval at 0.95 reads the same quantiles as before.
+    assert intervals.interval_ends_of(level) == ends
+
+
+@pytest.mark.parametrize("level", [0.80, 0.90, 0.95, 0.99, 0.999])
+def test_the_normal_reach_and_the_significance_level_follow_the_level(level: float) -> None:
+    assert intervals.normal_reach_of(level) == pytest.approx(stats.norm.ppf((1 + level) / 2),
+                                                             rel=1e-12)
+    assert intervals.significance_level_of(level) == pytest.approx(1 - level, rel=1e-12)
+    assert intervals.normal_reach_of(0.95) == stats.norm.ppf(0.975)
+    assert intervals.significance_level_of(0.95) == 0.05
+
+
+@pytest.mark.parametrize(("level", "text"), [(0.95, "95%"), (0.90, "90%"), (0.99, "99%"),
+                                             (0.999, "99.9%"), (0.975, "97.5%")])
+def test_a_level_is_written_as_a_percent(level: float, text: str) -> None:
+    assert intervals.level_text(level) == text
+
+
+@pytest.mark.parametrize(("level", "resamples"),[(0.80, 2000), (0.95, 2000), (0.975, 2000),
+                                                  (0.98, 5000), (0.99, 5000), (0.995, 25_000),
+                                                  (0.999, 25_000)])
+def test_the_resamples_follow_the_level(level: float, resamples: int) -> None:
+    assert intervals.resamples_of(level) == resamples
+
+
+@pytest.mark.parametrize("level", [0.80, 0.90, 0.95, 0.975, 0.98, 0.99, 0.995, 0.998])
+def test_each_end_of_an_interval_rests_on_at_least_25_resamples(level: float) -> None:
+    assert intervals.resamples_of(level) * (1 - level) / 2 >= 25 - 1e-9
+
+
+@pytest.mark.parametrize("level", [0.90, 0.99])
+def test_the_bootstrap_interval_is_its_resamples_percentiles_at_the_level(level: float) -> None:
+    replicates = []
+
+    def recorded_mean(groups: list[np.ndarray]) -> float:
+        replicates.append(float(groups[0].mean()))
+        return replicates[-1]
+
+    values = [np.random.default_rng(3).exponential(2.0, 40)]
+    found = intervals.bootstrap_interval(values, recorded_mean, 4, level)
+    assert len(replicates) == intervals.resamples_of(level)
+    ends = [(1 - level) / 2, (1 + level) / 2]
+    assert found == pytest.approx(tuple(np.quantile(replicates, ends)), rel=1e-12)
+
+
+def test_a_higher_level_gives_a_wider_interval_from_more_resamples() -> None:
+    values, units = _uneven_units(6)
+    found = {level: intervals.unit_resampled_interval(values, units, _mean_of, 2, level)
+             for level in (0.90, 0.95, 0.99)}
+    assert found[0.90][0] > found[0.95][0] > found[0.99][0]
+    assert found[0.90][1] < found[0.95][1] < found[0.99][1]
+    narrow = intervals.block_bootstrap_interval([values], _mean_of_first, 1, 0.90)
+    wide = intervals.block_bootstrap_interval([values], _mean_of_first, 1, 0.99)
+    assert wide[0] < narrow[0] < narrow[1] < wide[1]
+
+
+def test_the_weighted_unit_intervals_draw_the_level_s_resamples() -> None:
+    _, units = _uneven_units(7)
+    resamples = []
+
+    def drawn_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+        resamples.append(len(unit_counts))
+        return {"units drawn": unit_counts.sum(axis=1)}
+
+    intervals.unit_resampled_intervals_of(drawn_of, units, 1, 0.99)
+    assert sum(resamples) == 5000
+
+
+def _unit_interval_job_at(units: np.ndarray, values: np.ndarray,
+                          monkeypatch: pytest.MonkeyPatch
+                          ) -> Callable[[int], Callable[[], object]]:
+    """The job of one Unit-resampled interval of a mean, given a resample count."""
+    unit_codes = intervals.unit_codes_of(units)
+    unit_sums = np.bincount(unit_codes, weights=values)
+    unit_rows = np.bincount(unit_codes)
+
+    def mean_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+        return {"mean": unit_counts @ unit_sums / (unit_counts @ unit_rows)}
+
+    def job_at(count: int) -> Callable[[], object]:
+        def resamples_at(level: float) -> int:
+            return count
+
+        def job() -> object:
+            monkeypatch.setattr(intervals, "resamples_of", resamples_at)
+            return intervals.unit_resampled_intervals_of(mean_of, units, 1, 0.99)
+
+        return job
+
+    return job_at
+
+
+@pytest.mark.slow
+def test_a_unit_resampled_interval_s_time_scales_with_its_resamples(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    rng = np.random.default_rng(17)
+    units = rng.integers(0, 2_000, 20_000)
+    values = rng.lognormal(2, 0.8, 20_000)
+    scaling.check_time_scales(_unit_interval_job_at(units, values, monkeypatch),
+                              (5_000, 10_000))
+
+
+def test_a_unit_resampled_interval_s_memory_stays_flat_as_its_resamples_grow(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # Resamples are drawn and measured in batches, so more of them hold no more memory.
+    rng = np.random.default_rng(18)
+    units = rng.integers(0, 500, 20_000)
+    values = rng.lognormal(2, 0.8, 20_000)
+    scaling.check_peak_flat(_unit_interval_job_at(units, values, monkeypatch),
+                            (5_000, 10_000))

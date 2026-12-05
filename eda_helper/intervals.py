@@ -2,13 +2,19 @@
 bootstrap, the interval that resamples whole Units, and Holm over declared hypotheses and
 Benjamini-Hochberg over the rest, each over one family, the run's Objective.
 
-Every interval here is a 95% percentile interval from `RESAMPLES` resamples, seeded, so the
-Report states the seed and the count beside it; the block bootstrap also gives the block
-length it chose. Each resample is drawn and measured one at a time, so memory stays at one
-resample's rows however many resamples there are; `unit_resampled_intervals_of` measures the
-same Unit resamples a batch at a time, as weights, its memory held to `WEIGHT_CELLS`, and
-`estimates_with_unit_intervals_of` gives several statistics their estimates and intervals from
-one set of those resamples.
+Every interval is made at the run's confidence level, `objective.confidence` in its Run file
+(0.95 unless the Objective sets another), which `confidence_of` reads, the one place it is
+read; each interval function here takes it as `level`. A claim is judged against 1 minus the
+level (`significance_level_of`), so for a test and its own interval, "its interval leaves out
+0" and "its p-value is below 1 minus the level" say the same; a claim that sets one test's
+p-value beside another measure's interval, or an adjusted p-value beside any interval, may
+not. Every interval here is a percentile interval from `resamples_of(level)` resamples,
+seeded, so the Report states the seed and the count beside it; the block bootstrap also gives
+the block length it chose. Each resample is drawn and
+measured one at a time, so memory stays at one resample's rows however many resamples there
+are; `unit_resampled_intervals_of` measures the same Unit resamples a batch at a time, as
+weights, its memory held to `WEIGHT_CELLS`, and `estimates_with_unit_intervals_of` gives
+several statistics their estimates and intervals from one set of those resamples.
 `weighted_quantiles_of` gives a quantile with each row weighted, such as by the Split's stratum
 weights, and `resampled_quantiles_of` the same in each Unit resample. Each method's Statistics
 guide entry names its sources.
@@ -18,15 +24,28 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from functools import cache
 
 import numpy as np
+from scipy import stats
 from statsmodels.stats.multitest import multipletests
 
 from .refusals import refuse
 from .text import number_text
 
-# How many resamples every bootstrap here draws, which the Report states with the seed.
+# How many resamples a bootstrap draws, which the Report states with the seed: enough that
+# each end of the interval rests on at least 25 resamples, so the count follows the level.
+# RESAMPLES up to MOST_LEVEL_AT_RESAMPLES (25 in each 2.5% end), MORE_RESAMPLES up to
+# MOST_LEVEL_AT_MORE_RESAMPLES (25 in each 0.5% end), and MOST_RESAMPLES above: 25 in each
+# end up to 99.8%, and 12 or 13 at 99.9%, the highest level the Run file expects.
 RESAMPLES = 2000
+MOST_LEVEL_AT_RESAMPLES = 0.975
+MORE_RESAMPLES = 5000
+MOST_LEVEL_AT_MORE_RESAMPLES = 0.99
+MOST_RESAMPLES = 25_000
+# The decimal places a level's ends are rounded to, so 0.95's are exactly 0.025 and 0.975,
+# not 0.025 plus a binary rounding error.
+LEVEL_PLACES = 12
 # The most cells, resamples times rows, one batch of `unit_resampled_intervals_of`'s weights
 # holds: 4 MB as whole numbers, and a few copies while a statistic measures them.
 WEIGHT_CELLS = 2**20
@@ -36,50 +55,104 @@ WEIGHT_CELLS = 2**20
 PLACE_TOLERANCE = 1e-9
 
 
+def confidence_of(run_file: dict[str, object]) -> float:
+    """The confidence level every interval and test of a run is made and judged at: its Run
+    file's `objective.confidence` (0.95 unless the Objective sets another), read from the
+    whole Run file or from the sections of it a step reads, so long as they hold the
+    `objective` (or `objective.confidence`). The one place the level is read; each Workflow's
+    steps read it once and pass it down."""
+    return float(run_file["objective"]["confidence"])
+
+
+def interval_ends_of(level: float) -> tuple[float, float]:
+    """The two percentiles, as shares, an interval at confidence `level` runs between, the
+    rest split evenly between its ends: 0.025 and 0.975 at 0.95, 0.005 and 0.995 at 0.99."""
+    return (round((1 - level) / 2, LEVEL_PLACES), round((1 + level) / 2, LEVEL_PLACES))
+
+
+@cache
+def normal_reach_of(level: float) -> float:
+    """How many standard errors each end of a normal interval at confidence `level` lies from
+    its estimate (the z critical value): 1.96 at 0.95, 2.576 at 0.99. Kept once worked out
+    for each level, as a graph search asks it thousands of times and SciPy takes about 30
+    microseconds each."""
+    return float(stats.norm.ppf(interval_ends_of(level)[1]))
+
+
+def significance_level_of(level: float) -> float:
+    """The p-value a claim is judged against at confidence `level`, 1 minus it: 0.05 at
+    0.95, 0.01 at 0.99. A test's two-sided p-value below it is the same finding as that
+    test's own interval at `level` leaving out 0; Holm's family-wise error and
+    Benjamini-Hochberg's false discovery rate are held to it too, so one level sets every
+    bar a claim is judged against."""
+    return round(1 - level, LEVEL_PLACES)
+
+
+def level_text(level: float) -> str:
+    """Confidence `level` as a sentence writes it, such as "95%" before "interval" or "CI",
+    or "5%" in "at the 5% level" when given 1 minus it: "95%", "99.9%"."""
+    return f"{number_text(round(level * 100, LEVEL_PLACES))}%"
+
+
+def resamples_of(level: float) -> int:
+    """How many resamples a bootstrap draws at confidence `level`: 2,000 up to 97.5% and
+    5,000 up to 99%, so each end of the interval rests on at least 25 of them, and 25,000
+    above 99%, which gives 25 at each end up to 99.8% and 12 or 13 at 99.9%, the highest
+    level a Run file takes."""
+    if level <= MOST_LEVEL_AT_RESAMPLES:
+        return RESAMPLES
+    if level <= MOST_LEVEL_AT_MORE_RESAMPLES:
+        return MORE_RESAMPLES
+    return MOST_RESAMPLES
+
+
 def bootstrap_interval(groups: list[np.ndarray], statistic: Callable[[list[np.ndarray]], float],
-                       seed: int) -> tuple[float, float]:
-    """The 95% percentile bootstrap interval of `statistic` over `groups`, seeded: the one
-    bootstrap interval. Each resample draws every group's rows with replacement from that
-    group alone, at its own size, and `statistic` takes the resampled groups in the order
-    given; one group is the list of one. A group's rows may be values or rows of a 2-D array.
-    The interval runs from the 2.5th to the 97.5th percentile of `RESAMPLES` resamples
-    (Efron and Tibshirani 1993, ch. 13). It is `(nan, nan)` when `statistic` gives no
-    finite value on some resample, such as a group too small to vary."""
+                       seed: int, level: float) -> tuple[float, float]:
+    """The percentile bootstrap interval at confidence `level` of `statistic` over `groups`,
+    seeded: the one bootstrap interval. Each resample draws every group's rows with
+    replacement from that group alone, at its own size, and `statistic` takes the resampled
+    groups in the order given; one group is the list of one. A group's rows may be values or
+    rows of a 2-D array. At 0.95 the interval runs from the 2.5th to the 97.5th percentile of
+    `resamples_of(level)` resamples (Efron and Tibshirani 1993, ch. 13). It is `(nan, nan)`
+    when `statistic` gives no finite value on some resample, such as a group too small to
+    vary."""
     rng = np.random.default_rng(seed)
-    replicates = np.empty(RESAMPLES)
-    for resample in range(RESAMPLES):
+    replicates = np.empty(resamples_of(level))
+    for resample in range(len(replicates)):
         drawn = [group[rng.integers(0, len(group), len(group))] for group in groups]
         replicates[resample] = statistic(drawn)
-    return _percentile_interval(replicates)
+    return percentile_interval_of(replicates, level)
 
 
-def _percentile_interval(replicates: np.ndarray) -> tuple[float, float]:
-    """The 2.5th and 97.5th percentiles of the bootstrap's `replicates`, or `(nan, nan)` when
-    any replicate isn't finite."""
+def percentile_interval_of(replicates: np.ndarray, level: float) -> tuple[float, float]:
+    """The percentiles of a bootstrap's `replicates` an interval at confidence `level` runs
+    between (the 2.5th and 97.5th at 0.95), or `(nan, nan)` when any replicate isn't finite:
+    the one percentile interval, which every bootstrap here ends with, this module's and
+    those that draw their resamples elsewhere."""
     if not np.isfinite(replicates).all():
         return (float("nan"), float("nan"))
-    low, high = np.quantile(replicates, [0.025, 0.975])
+    low, high = np.quantile(replicates, list(interval_ends_of(level)))
     return (float(low), float(high))
 
 
 def block_bootstrap_interval(series: list[np.ndarray],
                              statistic: Callable[[list[np.ndarray]], float],
-                             seed: int) -> tuple[float, float, int]:
-    """The 95% moving-block bootstrap interval of `statistic` over `series`, each in time
-    order, seeded, and the block length it chose, which the Report states. Each resample
-    rebuilds every series from blocks of that many neighbouring values drawn from the series
-    itself, so values that move together stay together (Kunsch 1989); one series is the list
-    of one. The block length is the longest `block_length_of` gives any series. The interval
-    runs from the 2.5th to the 97.5th percentile of `RESAMPLES` resamples, and is
+                             seed: int, level: float) -> tuple[float, float, int]:
+    """The moving-block bootstrap interval at confidence `level` of `statistic` over
+    `series`, each in time order, seeded, and the block length it chose, which the Report
+    states. Each resample rebuilds every series from blocks of that many neighbouring values
+    drawn from the series itself, so values that move together stay together (Kunsch 1989);
+    one series is the list of one. The block length is the longest `block_length_of` gives
+    any series. The interval is the percentile one of `resamples_of(level)` resamples, and is
     `(nan, nan)` when `statistic` gives no finite value on some resample."""
     length = max(block_length_of(one_series) for one_series in series)
     rng = np.random.default_rng(seed)
-    replicates = np.empty(RESAMPLES)
-    for resample in range(RESAMPLES):
+    replicates = np.empty(resamples_of(level))
+    for resample in range(len(replicates)):
         drawn = [one_series[_block_rows(len(one_series), length, rng)]
                  for one_series in series]
         replicates[resample] = statistic(drawn)
-    low, high = _percentile_interval(replicates)
+    low, high = percentile_interval_of(replicates, level)
     return (low, high, length)
 
 
@@ -141,57 +214,59 @@ def _flat_top_weights(lags: int) -> np.ndarray:
 
 def unit_resampled_interval(values: np.ndarray, units: np.ndarray,
                             statistic: Callable[[np.ndarray], float],
-                            seed: int) -> tuple[float, float]:
-    """The 95% interval of `statistic` over `values`, resampling whole Units (or locations),
-    each row's Unit given in `units`, seeded. Each resample draws as many Units as there are,
-    with replacement, and takes every row of each Unit drawn, so rows of one Unit, which move
-    together, stay together (Cameron and Miller 2015). `values` may be one value a row or a
-    2-D array of rows. The interval runs from the 2.5th to the 97.5th percentile of
-    `RESAMPLES` resamples, and is `(nan, nan)` when `statistic` gives no finite value on some
-    resample. Refused with fewer than 2 Units."""
+                            seed: int, level: float) -> tuple[float, float]:
+    """The interval at confidence `level` of `statistic` over `values`, resampling whole
+    Units (or locations), each row's Unit given in `units`, seeded. Each resample draws as
+    many Units as there are, with replacement, and takes every row of each Unit drawn, so
+    rows of one Unit, which move together, stay together (Cameron and Miller 2015). `values`
+    may be one value a row or a 2-D array of rows. The interval is the percentile one of
+    `resamples_of(level)` resamples, and is `(nan, nan)` when `statistic` gives no finite
+    value on some resample. Refused with fewer than 2 Units."""
     unit_codes = unit_codes_of(units)
     _check_two_units(unit_codes)
     rows_by_unit = np.argsort(unit_codes, kind="stable")
     unit_sizes = np.bincount(unit_codes)
     unit_starts = np.cumsum(unit_sizes) - unit_sizes
     rng = np.random.default_rng(seed)
-    replicates = np.empty(RESAMPLES)
-    for resample in range(RESAMPLES):
+    replicates = np.empty(resamples_of(level))
+    for resample in range(len(replicates)):
         drawn = _units_drawn(rng, len(unit_sizes))
         rows = rows_by_unit[_runs_of_rows(unit_starts[drawn], unit_sizes[drawn])]
         replicates[resample] = statistic(values[rows])
-    return _percentile_interval(replicates)
+    return percentile_interval_of(replicates, level)
 
 
 def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.ndarray]],
-                                units: np.ndarray, seed: int) -> dict[str, tuple[float, float]]:
-    """The 95% interval of each statistic `statistics` gives, by name, resampling whole Units,
-    each row's Unit given in `units`, seeded: the same resamples `unit_resampled_interval`
-    draws with the same seed, each taken as how many times it drew each Unit, so a batch of
-    resamples is measured at once rather than one resample's rows at a time, which is far
-    quicker.
+                                units: np.ndarray, seed: int,
+                                level: float) -> dict[str, tuple[float, float]]:
+    """The interval at confidence `level` of each statistic `statistics` gives, by name,
+    resampling whole Units, each row's Unit given in `units`, seeded: the same resamples
+    `unit_resampled_interval` draws with the same seed and level, each taken as how many
+    times it drew each Unit, so a batch of resamples is measured at once rather than one
+    resample's rows at a time, which is far quicker.
 
     `statistics` takes a batch of resamples' Unit counts, one row per resample and one column
     per Unit (numbered as `unit_codes_of` numbers them), each the times that Unit was drawn,
     and gives each statistic's value on every resample of the batch, by name. A row's weight
     in a resample is its Unit's count; `resampled_quantiles_of` gives quantiles from them. A
-    batch holds at most `WEIGHT_CELLS` resamples times rows (always at least one resample).
-    Each interval runs from the 2.5th to the 97.5th percentile of `RESAMPLES` resamples, and
-    is `(nan, nan)` when its statistic gives no finite value on some resample. Refused with
-    fewer than 2 Units."""
+    batch holds at most `WEIGHT_CELLS` resamples times rows (always at least one resample),
+    so memory stays flat however many resamples the level calls for. Each interval is the
+    percentile one of `resamples_of(level)` resamples, and is `(nan, nan)` when its statistic
+    gives no finite value on some resample. Refused with fewer than 2 Units."""
     unit_codes = unit_codes_of(units)
     _check_two_units(unit_codes)
     unit_count = int(unit_codes.max()) + 1
     batch_size = max(1, WEIGHT_CELLS // len(units))
+    every_resample = resamples_of(level)
     rng = np.random.default_rng(seed)
     replicates = {}
-    for first in range(0, RESAMPLES, batch_size):
-        resamples = min(batch_size, RESAMPLES - first)
+    for first in range(0, every_resample, batch_size):
+        resamples = min(batch_size, every_resample - first)
         unit_counts = np.array([np.bincount(_units_drawn(rng, unit_count), minlength=unit_count)
                                 for _ in range(resamples)], dtype=np.int32)
         for name, values in statistics(unit_counts).items():
             replicates.setdefault(name, []).append(values)
-    return {name: _percentile_interval(np.concatenate(batches))
+    return {name: percentile_interval_of(np.concatenate(batches), level)
             for name, batches in replicates.items()}
 
 
@@ -331,23 +406,23 @@ def _units_drawn(rng: np.random.Generator, unit_count: int) -> np.ndarray:
 
 def estimate_with_unit_interval_of(values: np.ndarray, units: np.ndarray,
                                    statistic: Callable[[np.ndarray], float],
-                                   seed: int) -> tuple[float, float, float]:
-    """`statistic` over `values`, as its estimate and its 95% interval resampling whole Units
-    (`unit_resampled_interval`, seeded by `seed`); with one Unit, which can't be resampled,
-    the estimate alone, `(estimate, nan, nan)`. The one function for a statistic with its
-    Unit-resampled interval."""
+                                   seed: int, level: float) -> tuple[float, float, float]:
+    """`statistic` over `values`, as its estimate and its interval at confidence `level`
+    resampling whole Units (`unit_resampled_interval`, seeded by `seed`); with one Unit,
+    which can't be resampled, the estimate alone, `(estimate, nan, nan)`. The one function
+    for a statistic with its Unit-resampled interval."""
     estimate = statistic(values)
     if len(np.unique(units)) < 2:
         return estimate, math.nan, math.nan
-    low, high = unit_resampled_interval(values, units, statistic, seed)
+    low, high = unit_resampled_interval(values, units, statistic, seed, level)
     return estimate, low, high
 
 
 def estimates_with_unit_intervals_of(
         statistics: Callable[[np.ndarray], dict[str, np.ndarray]], units: np.ndarray,
-        seed: int) -> dict[str, tuple[float, float, float]]:
-    """Each statistic `statistics` gives, by name, as its estimate and its 95% interval
-    resampling whole Units, every statistic measured on the same resamples
+        seed: int, level: float) -> dict[str, tuple[float, float, float]]:
+    """Each statistic `statistics` gives, by name, as its estimate and its interval at
+    confidence `level` resampling whole Units, every statistic measured on the same resamples
     (`unit_resampled_intervals_of`, seeded by `seed`): the one function for several
     statistics with their Unit-resampled intervals. `statistics` takes a batch of resamples'
     Unit counts, as `unit_resampled_intervals_of` gives them. Each estimate is its statistic
@@ -358,7 +433,7 @@ def estimates_with_unit_intervals_of(
     estimates = {name: float(values[0]) for name, values in statistics(every_unit_once).items()}
     if unit_count < 2:
         return {name: (estimate, math.nan, math.nan) for name, estimate in estimates.items()}
-    found = unit_resampled_intervals_of(statistics, units, seed)
+    found = unit_resampled_intervals_of(statistics, units, seed, level)
     return {name: (estimate, *found[name]) for name, estimate in estimates.items()}
 
 

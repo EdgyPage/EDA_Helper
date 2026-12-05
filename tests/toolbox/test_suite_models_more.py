@@ -115,7 +115,7 @@ TYPES = {"even": "numeric", "skewed": "numeric", "zeros": "numeric", "poisson": 
 def model_rows(kind: str) -> suite_models.ModelRows:
     """The planted columns of `kind` as the models read them, Units from `unit`."""
     return suite_models.model_rows_of(planted(kind), "target", TYPES[kind], SETS,
-                                      unit_key="unit", seed=7)
+                                      unit_key="unit", seed=7, level=0.95)
 
 
 @cache
@@ -275,7 +275,7 @@ def test_a_lambda_interval_below_1_but_within_0_9_to_1_1_proposes_no_log_model()
         1 / NEAR_ONE_LAMBDA)
     columns["target"] = pd.Series(near_one, name="target")
     rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, unit_key="unit",
-                                      seed=7)
+                                      seed=7, level=0.95)
     table = pd.DataFrame(suite_models.skew_checks_of(rows)).set_index("model")
 
     for name in ("gamma", "log_ols"):
@@ -308,7 +308,7 @@ def test_many_predictors_propose_elastic_net_and_a_few_do_not() -> None:
     for name in noise_names:
         columns[name] = pd.Series(rng.normal(size=ROWS), name=name)
     sets = {"full": ["x1", "x2", "site", *noise_names]}
-    rows = suite_models.model_rows_of(columns, "target", "numeric", sets, seed=7)
+    rows = suite_models.model_rows_of(columns, "target", "numeric", sets, seed=7, level=0.95)
 
     many = suite_models.many_predictors_check_of(rows)
     few = suite_models.many_predictors_check_of(model_rows("even"))
@@ -443,7 +443,7 @@ def test_elastic_net_shows_coefficients_without_intervals_and_infers_on_validati
         columns[name] = pd.Series(rng.normal(size=ROWS), name=name)
     sets = {"full": ["x1", "x2", "site", *noise_names]}
     rows = suite_models.model_rows_of(columns, "target", "numeric", sets, unit_key="unit",
-                                      seed=7)
+                                      seed=7, level=0.95)
     fit = suite_models.fit_elastic_net(rows, "full")
     table = fit.coefficients.set_index("term")
 
@@ -561,13 +561,13 @@ def test_the_proposed_tier_and_its_checks_fit_a_million_rows_within_the_budget()
     skewed = million_row_columns(rows, "skewed")
     counts = million_row_columns(rows, "counts")
     tracemalloc.start()
-    numbers = suite_models.model_rows_of(skewed, "target", "numeric", SETS, seed=3)
+    numbers = suite_models.model_rows_of(skewed, "target", "numeric", SETS, seed=3, level=0.95)
     checked = [*suite_models.skew_checks_of(numbers), suite_models.outlier_check_of(numbers),
                suite_models.many_predictors_check_of(numbers)]
     fits = [suite_models.model_row(name).fit(numbers, "full")
             for name in ("gamma", "log_ols", "robust_regression", "elastic_net",
                          "random_forest")]
-    whole = suite_models.model_rows_of(counts, "target", "integer", SETS, seed=3)
+    whole = suite_models.model_rows_of(counts, "target", "integer", SETS, seed=3, level=0.95)
     poisson = suite_models.fit_poisson(whole, "full")
     spread = suite_models.overdispersion_of(whole, poisson)
     fits.append(suite_models.fit_negative_binomial(whole, "full"))

@@ -50,6 +50,7 @@ from .checkpoints import fingerprint_of
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .cleaning import cleaned_raw_chunks, cleaning_script_records
 from .column_types import TYPE_WORDS, ColumnProfile, column_profiles
+from .intervals import confidence_of
 from .paths import CLEANING_FOLDER, RAW_FOLDER, next_version_name, toolbox_version
 from .read import raw_chunks
 from .lineage import decision_in
@@ -260,8 +261,10 @@ def transform_proposals(inputs: StepInputs) -> StepResult:
     """Propose transforms, Target-blind, each a new column beside its raw one (a Decision):
     a power transform of each skewed number column, the two Predictors of each date (its day
     of the week and its days since the first date), and each combination the Run file
-    names. Each reads its own columns, never another, so never a Target."""
+    names. Each reads its own columns, never another, so never a Target. Each power's
+    interval is at the run's confidence level."""
     folder, decided = _typed_columns_of(inputs)
+    level = confidence_of(inputs.run_file)
     decisions = inputs.run_file["decisions"]
     predictors = _predictors_of(decided, decisions)
     numbers = [name for name in predictors if decided[name]["type"] in MEASURE_TYPES]
@@ -272,8 +275,8 @@ def transform_proposals(inputs: StepInputs) -> StepResult:
         combined += named["columns"]
     columns = open_clean_dataset(folder, numbers + dates + combined)
     rows = read_column_index(folder)["rows"]
-    table = power_transform_table(columns, numbers, _picked_seed(folder.name))
-    proposals = power_transform_proposals(table, POWER_TRANSFORMS_ID)
+    table = power_transform_table(columns, numbers, _picked_seed(folder.name), level)
+    proposals = power_transform_proposals(table, POWER_TRANSFORMS_ID, level)
     proposals += date_proposals(columns, dates, DATE_COLUMNS_ID)
     proposals += combination_proposals(columns, combinations, COMBINATIONS_ID)
     artifacts = [

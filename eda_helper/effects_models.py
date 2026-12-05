@@ -23,7 +23,7 @@ Segment:
   Confirmation part's) compares like with like; a yes/no exposure moves from no to yes. Each
   Segment's estimate uses the every-Unit contrast, so the Segments compare over one span.
   `difference_from_earlier_of` sets an estimate made again beside the earlier one: their
-  difference and its 95% interval, which says whether it is consistent with the earlier
+  difference and its interval, which says whether it is consistent with the earlier
   estimate: where that interval holds 0.
 - **The estimate is standardized** (the g-formula): the model's prediction for every row with
   the exposure set to the contrast's high end, less the same with it at the low end, the mean
@@ -70,7 +70,8 @@ from .graph import (
     check_causal_graph,
     node_named,
 )
-from .intervals import benjamini_hochberg_adjusted
+from .intervals import (benjamini_hochberg_adjusted, interval_ends_of, level_text,
+                        normal_reach_of)
 from .refusals import Refused, refuse
 
 from .streamed_fits import StreamedFit, design_chunks, glm_fit, ols_fit
@@ -97,8 +98,6 @@ E_VALUE = "E-value"
 ROBUSTNESS_VALUE = "robustness value"
 # The units a yes/no Target's change is given in.
 YES_NO_UNITS = "percentage points"
-# The interval every effect gives.
-INTERVAL_LEVEL = 0.95
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -111,11 +110,12 @@ class NodeEffect:
     - `model`: OLS or LOGIT, "" where not estimated;
     - `contrast` in words ("from 8 to 14, its 25th to 75th percentile", or "yes rather than
       no") and `contrast_values`, its low and high ends;
-    - `estimate` and its 95% `interval`: the Target's change across the contrast, in its own
-      units, or in `units` (YES_NO_UNITS) for a yes/no Target; NaN where not estimated;
-      `units` holds the units the Run file names for a numeric Target, or "" for none;
+    - `estimate` and its `interval`, at the run's confidence level: the Target's change across
+      the contrast, in its own units, or in `units` (YES_NO_UNITS) for a yes/no Target; NaN
+      where not estimated; `units` holds the units the Run file names for a numeric Target, or
+      "" for none;
     - for a yes/no Target, `risk_ratio`, the share of yes at the contrast's high end over the
-      share at its low end, and its 95% `risk_ratio_interval`; NaN otherwise;
+      share at its low end, and its `risk_ratio_interval`; NaN otherwise;
     - `p_value`, and `adjusted_p_value` after Benjamini-Hochberg across the Target's family;
     - `standard_error_kind` ("HC3", "HC0" or "clustered") and `days`, the days clustered on,
       or None;
@@ -171,7 +171,8 @@ class _Model:
     """One model's columns, on its complete rows only: the Target, the Predictors (the
     exposure first, then each column held fixed, a category as integer codes into its
     `levels`), each row's day for clustered standard errors or None, and the contrast.
-    `complete` marks, over the table's rows, the ones the model holds."""
+    `complete` marks, over the table's rows, the ones the model holds; `level` is the
+    confidence level its intervals are at."""
 
     target: np.ndarray
     predictors: dict[str, np.ndarray]
@@ -181,6 +182,7 @@ class _Model:
     contrast: tuple[float, float]
     is_yes_no_exposure: bool
     complete: np.ndarray
+    level: float
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -218,7 +220,7 @@ class _Wording:
 
 def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: list[str],
                     day_columns: dict[str, str], dropped_out_share: float,
-                    segments: dict[str, np.ndarray],
+                    segments: dict[str, np.ndarray], level: float,
                     earlier_contrasts: dict[tuple[str, str, str, str], tuple[float, float]]
                     | None = None, units_of: dict[str, str] | None = None
                     ) -> list[NodeEffect]:
@@ -234,6 +236,8 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
       (`UnitTable.dropped_out_share`), which every estimate on another Target leaves out.
     - `segments` maps each named Segment to its rows, a yes/no mask over the table's rows; {}
       for none.
+    - `level` is the run's confidence level (`intervals.confidence_of`), which every interval
+      and every sentence about one is at.
     - `earlier_contrasts`, where given, maps (graph version, Node, exposure, Target) to the
       low and high ends of an earlier estimate's contrast (its `contrast_values`), which the
       estimate for every Unit and each Segment then moves the exposure between, so that an
@@ -245,7 +249,7 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
 
     For example, `node_effects_of(unit_table.table, [graph], targets=["delivery days"],
     day_columns={"staffing": "staffing: day read for pick"}, dropped_out_share=0.04,
-    segments={"north": (unit_table.table["site"] == "north").to_numpy()})`.
+    segments={"north": (unit_table.table["site"] == "north").to_numpy()}, level=0.95)`.
 
     An effect that can't be estimated (a Node that can't be measured blocks it, a category
     exposure, too few rows) is kept, its estimate NaN and its `why_not_estimated` saying why.
@@ -269,7 +273,7 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
                         day_columns=day_columns,
                         dropped_out_share=dropped_out_share, segments=segments,
                         earlier_contrast=earlier_contrasts.get(
-                            (graph.version, node.name, exposure, target)))
+                            (graph.version, node.name, exposure, target)), level=level)
         effects += _with_adjusted_p_values(family)
     return effects
 
@@ -287,10 +291,11 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
                          target: str, is_yes_no_target: bool, units: str,
                          day_columns: dict[str, str],
                          dropped_out_share: float, segments: dict[str, np.ndarray],
-                         earlier_contrast: tuple[float, float] | None) -> list[NodeEffect]:
+                         earlier_contrast: tuple[float, float] | None,
+                         level: float) -> list[NodeEffect]:
     """One exposure's effects on `target` under `graph`: for every Unit, then each Segment
     over the every-Unit contrast, which is `earlier_contrast` where given, each in the
-    Target's `units` where the Run file names them ("" where not)."""
+    Target's `units` where the Run file names them ("" where not), at confidence `level`."""
     parts = [(EVERY_UNIT, table)] + [(name, table[np.asarray(rows, dtype=bool)])
                                      for name, rows in segments.items()]
     try:
@@ -315,7 +320,7 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
                                      day_column=day_column,
                                      dropped_out_share=dropped_out_share, segment=name,
                                      contrast=contrast,
-                                     claim_wording=claim_wording)
+                                     claim_wording=claim_wording, level=level)
         except Refused as refusal:
             effect = _not_estimated(graph, node, exposure, target, name, str(refusal))
         if name == EVERY_UNIT and effect.why_not_estimated == "":
@@ -410,18 +415,21 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
                     target: str, is_yes_no_target: bool, units: str, day_column: str | None,
                     dropped_out_share: float, segment: str,
                     contrast: tuple[float, float] | None,
-                    claim_wording: _Wording) -> NodeEffect:
+                    claim_wording: _Wording, level: float) -> NodeEffect:
     """One exposure's effect on `target`, on the rows of `table`, holding fixed its
     `adjustment` set and, as a cross-check on the same rows, its minimal set. `contrast` is
     the every-Unit or earlier contrast, or None to find it here; `claim_wording` sets the
-    claim's words; `units` are the Target's, as the Run file names them, or "" for none."""
+    claim's words; `units` are the Target's, as the Run file names them, or "" for none;
+    every interval is at confidence `level`."""
     exposure = adjustment.exposure_column
-    model = _model_of(table, target, exposure, adjustment.columns, day_column, contrast)
+    model = _model_of(table, target, exposure, adjustment.columns, day_column, contrast,
+                      level)
     found = _estimate_of(model, is_yes_no_target)
     minimal = found
     if adjustment.minimal_columns != adjustment.columns:
         minimal_model = _model_of(table[model.complete], target, exposure,
-                                  adjustment.minimal_columns, day_column, model.contrast)
+                                  adjustment.minimal_columns, day_column, model.contrast,
+                                  level)
         minimal = _estimate_of(minimal_model, is_yes_no_target)
     model_name, sensitivity_measure = OLS, ROBUSTNESS_VALUE
     if is_yes_no_target:
@@ -441,15 +449,17 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
         interval_sensitivity=found.interval_sensitivity,
         reaches_target=claim_wording.reaches_target)
     return replace(effect, claim=_claim_of(effect, model, claim_wording),
-                   sentences=(_sensitivity_sentences(effect) + _warning_sentences(effect)
+                   sentences=(_sensitivity_sentences(effect, level)
+                              + _warning_sentences(effect, level)
                               + _dropped_out_sentences(target, dropped_out_share)
                               + adjustment.notes))
 
 
 def _model_of(table: pd.DataFrame, target: str, exposure: str, held_fixed: list[str],
-              day_column: str | None, contrast: tuple[float, float] | None) -> _Model:
+              day_column: str | None, contrast: tuple[float, float] | None,
+              level: float) -> _Model:
     """The model's columns on its complete rows, and the exposure's contrast: `contrast`, or,
-    where None, the one found among those rows."""
+    where None, the one found among those rows; its intervals at confidence `level`."""
     target_values = _numbers_of(table, target, "Target")
     predictors = {exposure: _numbers_of(table, exposure, "column to estimate")}
     levels = {}
@@ -473,7 +483,7 @@ def _model_of(table: pd.DataFrame, target: str, exposure: str, held_fixed: list[
     return _Model(target=target_values[complete],
                   predictors={name: values[complete] for name, values in predictors.items()},
                   levels=levels, days=days, exposure=exposure, contrast=contrast,
-                  is_yes_no_exposure=is_yes_no_exposure, complete=complete)
+                  is_yes_no_exposure=is_yes_no_exposure, complete=complete, level=level)
 
 
 def _column_named(table: pd.DataFrame, column: str) -> pd.Series:
@@ -576,10 +586,10 @@ def _ols_estimate_of(model: _Model, kind: str) -> _Estimate:
     """The OLS slope across the contrast: in a model with no product of terms, the
     standardized change is the slope times the contrast's span. The robustness value reads
     the plain fit's t-statistic, as Cinelli and Hazlett define it."""
-    fit = ols_fit(model.target, model.predictors, standard_errors=kind, levels=model.levels,
-                  clusters=model.days)
+    fit = ols_fit(model.target, model.predictors, standard_errors=kind, level=model.level,
+                  levels=model.levels, clusters=model.days)
     plain = ols_fit(model.target, model.predictors, standard_errors="classical",
-                    levels=model.levels)
+                    level=model.level, levels=model.levels)
     term = fit.terms.index(model.exposure)
     slope = float(fit.coefficients[term])
     slope_interval = (float(fit.interval_low[term]), float(fit.interval_high[term]))
@@ -594,8 +604,8 @@ def _ols_estimate_of(model: _Model, kind: str) -> _Estimate:
                      p_value=float(fit.p_values[term]), rows_used=fit.rows_used,
                      days=fit.clusters, standard_error_kind=kind,
                      sensitivity=robustness_value_of(t_statistic, plain.residual_df),
-                     interval_sensitivity=interval_robustness_value_of(t_statistic,
-                                                                       plain.residual_df))
+                     interval_sensitivity=interval_robustness_value_of(
+                         t_statistic, plain.residual_df, model.level))
 
 
 def _logit_estimate_of(model: _Model, kind: str) -> _Estimate:
@@ -604,7 +614,7 @@ def _logit_estimate_of(model: _Model, kind: str) -> _Estimate:
     one where clustered, else the normal), and the ratio of the two shares with its interval
     and E-value."""
     fit = glm_fit(LOGIT, model.target, model.predictors, standard_errors=kind,
-                  levels=model.levels, clusters=model.days)
+                  level=model.level, levels=model.levels, clusters=model.days)
     covariance = fit.covariance
     (low_share, high_share), (low_gradient, high_gradient) = _standardized_shares_of(fit, model)
     if not (0.0 < low_share and 0.0 < high_share):
@@ -614,7 +624,7 @@ def _logit_estimate_of(model: _Model, kind: str) -> _Estimate:
     distribution = stats.norm
     if fit.t_df is not None:
         distribution = stats.t(fit.t_df)
-    reach = distribution.ppf(0.5 + INTERVAL_LEVEL / 2)
+    reach = distribution.ppf(interval_ends_of(model.level)[1])
     difference = high_share - low_share
     gradient = high_gradient - low_gradient
     standard_error = math.sqrt(gradient @ covariance @ gradient)
@@ -692,14 +702,14 @@ def robustness_value_of(t_statistic: float, residual_df: int) -> float:
     return _robustness_value_from(f)
 
 
-def interval_robustness_value_of(t_statistic: float, residual_df: int) -> float:
-    """The robustness value for the plain 95% interval to reach zero (Cinelli and Hazlett
-    2020, as their sensemakr package works it): f less the critical f, |t*| / sqrt(df - 1) for
-    t* the t distribution's 97.5th percentile on df - 1; 0 where the interval already holds
-    zero; and, where f is above 1 / f*, the paper's "extreme" robustness value
-    (f² - f*²) / (1 + f²)."""
+def interval_robustness_value_of(t_statistic: float, residual_df: int, level: float) -> float:
+    """The robustness value for the plain interval at confidence `level` to reach zero
+    (Cinelli and Hazlett 2020, as their sensemakr package works it): f less the critical f,
+    |t*| / sqrt(df - 1) for t* the t distribution's critical value on df - 1 (its 97.5th
+    percentile at 0.95); 0 where the interval already holds zero; and, where f is above
+    1 / f*, the paper's "extreme" robustness value (f² - f*²) / (1 + f²)."""
     f = abs(t_statistic) / math.sqrt(residual_df)
-    critical = stats.t.ppf(0.5 + INTERVAL_LEVEL / 2, residual_df - 1) / math.sqrt(
+    critical = stats.t.ppf(interval_ends_of(level)[1], residual_df - 1) / math.sqrt(
         residual_df - 1)
     if f <= critical:
         return 0.0
@@ -729,8 +739,8 @@ def _claim_of(effect: NodeEffect, model: _Model, claim_wording: _Wording) -> str
     if effect.segment != EVERY_UNIT:
         segment = f"among Units in the Segment {effect.segment}, "
     target = _target_text(effect)
-    change = estimate_text(effect.estimate, effect.interval, n=effect.n, units=effect.units,
-                           days=effect.days)
+    change = estimate_text(effect.estimate, effect.interval, n=effect.n, level=model.level,
+                           units=effect.units, days=effect.days)
     moved = _moved_text(model, claim_wording.is_earlier_contrast)
     if not claim_wording.reaches_target:
         claim = (f"{segment}moving {effect.exposure} {moved} leaves {target} as it is, since "
@@ -774,34 +784,37 @@ def _target_text(effect: NodeEffect) -> str:
     return effect.target
 
 
-def estimate_text(estimate: float, interval: tuple[float, float], *, n: int, units: str = "",
-                  days: int | None = None) -> str:
+def estimate_text(estimate: float, interval: tuple[float, float], *, n: int, level: float,
+                  units: str = "", days: int | None = None) -> str:
     """An estimate in words, rounded as finely as its interval's width warrants (two
-    significant figures of the width), in `units` where given, with its 95% interval and n:
-    "0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)", or "−3.1 percentage points (95% CI …)",
-    with the days for standard errors clustered by day where `days` is given."""
+    significant figures of the width), in `units` where given, with its interval at
+    confidence `level` and n: at 0.95, "0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)", or
+    "−3.1 percentage points (95% CI …)", with the days for standard errors clustered by day
+    where `days` is given."""
     n_text = f"n = {number_text(n)} Units"
     if days is not None:
         n_text += f" on {number_text(days)} days, standard errors clustered by day"
-    return _with_interval_text(estimate, interval, units, n_text)
+    return _with_interval_text(estimate, interval, units, n_text, level)
 
 
-def difference_text(difference: float, interval: tuple[float, float], units: str = "") -> str:
+def difference_text(difference: float, interval: tuple[float, float], *, level: float,
+                    units: str = "") -> str:
     """A difference between two estimates in words, rounded as `estimate_text` rounds, with
-    its 95% interval: "0.03 (95% CI −0.07 to 0.13)". It has no n of its own: each of the two
-    estimates is given with its own."""
-    return _with_interval_text(difference, interval, units, "")
+    its interval at confidence `level`: at 0.95, "0.03 (95% CI −0.07 to 0.13)". It has no n of
+    its own: each of the two estimates is given with its own."""
+    return _with_interval_text(difference, interval, units, "", level)
 
 
 def _with_interval_text(value: float, interval: tuple[float, float], units: str,
-                        after: str) -> str:
+                        after: str, level: float) -> str:
     """`value` rounded to two significant figures of its interval's width, in `units` where
-    given, then its 95% interval in brackets, with `after` (such as its n) where given."""
+    given, then its interval at confidence `level` in brackets, with `after` (such as its n)
+    where given."""
     decimals = _decimals_for(interval[1] - interval[0])
     amount = _rounded_text(value, decimals)
     if units:
         amount = f"{amount} {units}"
-    inside = (f"95% CI {_rounded_text(interval[0], decimals)} to "
+    inside = (f"{level_text(level)} CI {_rounded_text(interval[0], decimals)} to "
               f"{_rounded_text(interval[1], decimals)}")
     if after:
         inside += f"; {after}"
@@ -811,29 +824,33 @@ def _with_interval_text(value: float, interval: tuple[float, float], units: str,
 def difference_from_earlier_of(estimate: float, interval: tuple[float, float],
                                days: int | None, *, earlier_estimate: float,
                                earlier_interval: tuple[float, float],
-                               earlier_days: int | None) -> tuple[float, tuple[float, float]]:
+                               earlier_days: int | None,
+                               level: float) -> tuple[float, tuple[float, float]]:
     """How far an estimate made again on other Units, such as the Confirmation part's, sits
     from an earlier estimate of the same step of the exposure: this estimate less the earlier
-    one, and the 95% interval of that difference. Each estimate's standard error is read off
-    its own 95% interval, as its half-width over the normal's 97.5th percentile, or over the t
-    distribution's on the days less one where `days` (or `earlier_days`) says its standard
-    errors were clustered by day. The two are taken as independent, since their Units differ,
-    so the difference's standard error is the square root of the sum of their squares. Where
+    one, and the interval at confidence `level` of that difference. Each estimate's standard
+    error is read off its own interval at that level, as its half-width over the normal's
+    critical value (its 97.5th percentile, about 1.96, at 0.95), or over the t distribution's
+    on the days less one where `days` (or `earlier_days`) says its standard errors were
+    clustered by day. The two are taken as independent, since their Units differ, so the
+    difference's standard error is the square root of the sum of their squares. Where
     the interval holds 0, the two differ by no more than chance gives at these sizes."""
     difference = estimate - earlier_estimate
-    standard_error = math.hypot(_standard_error_from(interval, days),
-                                _standard_error_from(earlier_interval, earlier_days))
-    reach = stats.norm.ppf(0.5 + INTERVAL_LEVEL / 2) * standard_error
+    standard_error = math.hypot(_standard_error_from(interval, days, level),
+                                _standard_error_from(earlier_interval, earlier_days, level))
+    reach = normal_reach_of(level) * standard_error
     return difference, (difference - reach, difference + reach)
 
 
-def _standard_error_from(interval: tuple[float, float], days: int | None) -> float:
-    """The standard error behind a 95% interval: its half-width over the normal's 97.5th
-    percentile, or the t distribution's on `days` less one where clustered by day."""
+def _standard_error_from(interval: tuple[float, float], days: int | None,
+                         level: float) -> float:
+    """The standard error behind an interval at confidence `level`: its half-width over the
+    normal's critical value, or the t distribution's on `days` less one where clustered by
+    day."""
     distribution = stats.norm
     if days is not None:
         distribution = stats.t(days - 1)
-    return (interval[1] - interval[0]) / 2 / distribution.ppf(0.5 + INTERVAL_LEVEL / 2)
+    return (interval[1] - interval[0]) / 2 / distribution.ppf(interval_ends_of(level)[1])
 
 
 def _decimals_for(width: float) -> int:
@@ -849,13 +866,14 @@ def _rounded_text(value: float, decimals: int) -> str:
     return f"{value:,.{decimals}f}".replace("-", MINUS)
 
 
-def _sensitivity_sentences(effect: NodeEffect) -> list[str]:
-    """What it would take of something not measured to explain the estimate away."""
+def _sensitivity_sentences(effect: NodeEffect, level: float) -> list[str]:
+    """What it would take of something not measured to explain the estimate away, its
+    intervals at confidence `level`."""
     beyond = ""
     if effect.adjustment:
         beyond = f", beyond {joined_as_list(effect.adjustment)},"
     if effect.sensitivity_measure == E_VALUE:
-        return _e_value_sentences(effect, beyond)
+        return _e_value_sentences(effect, beyond, level)
     sentences = [
         f"To bring this estimate to zero, something not measured{beyond} would have to explain "
         f"at least {number_text(round(100 * effect.sensitivity, 1))}% of what the model "
@@ -868,14 +886,15 @@ def _sensitivity_sentences(effect: NodeEffect) -> list[str]:
     return sentences
 
 
-def _e_value_sentences(effect: NodeEffect, beyond: str) -> list[str]:
-    """The ratio of the two shares with its interval, and the E-values of both."""
+def _e_value_sentences(effect: NodeEffect, beyond: str, level: float) -> list[str]:
+    """The ratio of the two shares with its interval at confidence `level`, and the E-values
+    of both."""
     low, high = effect.risk_ratio_interval
     e_value = number_text(effect.sensitivity)
     sentences = [
         f"At the high end of the contrast, the share where {effect.target} is yes is "
-        f"{number_text(effect.risk_ratio)} times its share at the low end (95% CI "
-        f"{number_text(low)} to {number_text(high)}).",
+        f"{number_text(effect.risk_ratio)} times its share at the low end ("
+        f"{level_text(level)} CI {number_text(low)} to {number_text(high)}).",
         f"To explain this estimate away, something not measured{beyond} would have to make "
         f"{effect.target} yes at least {e_value} times as likely, and go with "
         f"{effect.exposure} at least {e_value} times as strongly, both at once (its "
@@ -888,9 +907,9 @@ def _e_value_sentences(effect: NodeEffect, beyond: str) -> list[str]:
     return sentences
 
 
-def _warning_sentences(effect: NodeEffect) -> list[str]:
+def _warning_sentences(effect: NodeEffect, level: float) -> list[str]:
     """Too few days behind clustered standard errors, and a minimal set's estimate further
-    from this one than its interval is wide."""
+    from this one than its interval, at confidence `level`, is wide."""
     sentences = []
     if effect.days is not None and effect.days < FEWEST_DAYS:
         sentences.append(f"Only {number_text(effect.days)} days stand behind this estimate, "
@@ -903,8 +922,8 @@ def _warning_sentences(effect: NodeEffect) -> list[str]:
             held = f"only {joined_as_list(effect.minimal_adjustment)}"
         sentences.append(
             f"Holding fixed {held}, the smallest set the graph allows, gives "
-            f"{number_text(effect.minimal_estimate)} instead on the same Units (95% CI "
-            f"{number_text(effect.minimal_interval[0])} to "
+            f"{number_text(effect.minimal_estimate)} instead on the same Units ("
+            f"{level_text(level)} CI {number_text(effect.minimal_interval[0])} to "
             f"{number_text(effect.minimal_interval[1])}), further from this estimate than its "
             "interval is wide: the estimate leans on which columns are held fixed.")
     return sentences
