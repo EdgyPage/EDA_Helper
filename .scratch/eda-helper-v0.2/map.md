@@ -107,6 +107,10 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - [Augmentation and selection as standard practice](issues/23-augmentation-and-selection-as-standard-practice.md) (0.3): default variants kept only where they beat the plain fit, target encoding at 50 levels, `suite.search` default/off/overnight with a cap of 12, calibration after reweighting.
 - [The Dashboard to take away](issues/42-the-dashboard-to-take-away.md): one self-contained `dashboard-<run>.html` written at each stop, carrying no data row, saving one `run.edit.json` that `apply_edit` checks by hash.
 
+- [Public names in 0.2](issues/18-public-names-in-0.2.md): three new names, fourteen in all: `run.model(...)`, its `predict(path)` (a path only) and its `card`; notes shown by a CSS-only `report.html#notes` view, `notes.md` seeded by `go()`; the packet written by `new_run`, `apply_edit` and `go()`.
+- [Missing data and imputation](issues/28-missing-data-and-imputation.md): missing as a level for categories by default, number fills named in `columns.fills` or proposed past 10% of Training lost, models only, counted as filled; a missingness profile and a missing-versus-Target finding; iterative imputation only in 0.3's overnight sweep.
+- [Comparing runs](issues/44-comparing-runs.md): `compare_with` adds a descriptive "Compared with" section to the newer Report in 0.2; the paired difference waits for 0.3 (ticket 45).
+
 ## Not yet specified
 
 - **The 0.2 build map's slicing**: which build tickets, and which run in parallel. Graduates

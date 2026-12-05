@@ -55,3 +55,12 @@ The models section opens with one line per changed setting: "Gradient boosting: 
 iterations (default 100), set in the Run file." The model's name in each table carries a mark
 that links to that line. The Model card lists every setting, changed or not, with its default
 beside it.
+
+## Comments
+
+- 2026-12-05, from ticket 12's Q3 (the user: "don't refuse ever"): a setting is never refused
+  for its value. Q9 changes: a value outside its range is kept and run, with a warning naming
+  the range and what the value trades; an unknown model, an unknown setting or a value of the
+  wrong type, which can't run at all, still stops the Run file check. Q10 changes: memory over
+  600 MB and over 1 GB are both warnings naming the setting to lower, never a refusal; the run
+  never lowers a setting quietly.
