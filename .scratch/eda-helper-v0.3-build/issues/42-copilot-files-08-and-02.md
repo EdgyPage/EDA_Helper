@@ -1,0 +1,34 @@
+# Copilot files 08 and 02
+
+Type: task
+Status: open
+Blocked by: 31, 39, G16
+
+## What to build
+
+The Run file's 0.3 keys taught, as G16 lays them out, tasks written before each file is tuned
+(D43's way).
+
+- **08, choosing models**: `suite.search`, `suite.pin`, `suite.budget`, `suite.interactions`,
+  `suite.fit_weights`, `suite.coverage`, the names for what runs only when named (G2), and
+  reading the leaderboard and the search's path.
+- **02, writing a Run file**: `objective.costs`, `effects.what_if` and the feature requests
+  (G2).
+- Each file under 9,000 characters; each new task in its file's task set.
+
+## Files
+
+- `copilot/08-choosing-models.md`, `copilot/02-writing-a-run-file.md`
+- `tools/copilot_tasks/08-choosing-models.toml`, `tools/copilot_tasks/02-writing-a-run-file.toml`
+
+## Implements
+
+D23 Q21, Q22; D25 Q1, Q5, Q8; D26 Q4; D33 Q17; D34 Q19; D21 Q7; G2, G16.
+
+## Done when
+
+- The Copilot files' checks pass; each file under 9,000 characters.
+- The changed text: the beginner reader reads it.
+- The Definition of done; nothing that ships names a planning record.
+
+## Comments
