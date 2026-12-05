@@ -10,6 +10,7 @@ import csv
 import dataclasses
 import json
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pandas as pd
 import pytest
@@ -125,6 +126,20 @@ def test_a_standalone_svg_holds_the_graph_and_the_colours_it_names(tmp_path: Pat
     assert ".bar{fill:var(--series-1)}" in text
     assert '<rect class="bar" x="1" y="1" width="2" height="8"><title>8 orders</title>' in text
     assert text.endswith("</svg>\n")
+
+
+def test_a_standalone_svg_keeps_its_title_and_source_line_first(tmp_path: Path) -> None:
+    source = "Source: run-explore-orders-2; data: clean-orders-3; Artifact graph:distance."
+    titled = GRAPH_SVG.replace(
+        'aria-labelledby="cap-graph-distance">',
+        f'aria-labelledby="cap-graph-distance"><title>Rows by distance</title>'
+        f"<desc>{source}</desc>", 1)
+    graph = dataclasses.replace(a_graph(), svg=titled)
+    text = artifacts.write_artifact(graph, tmp_path).read_text(encoding="utf-8")
+    tree = ElementTree.fromstring(text.split("\n", 1)[1])
+    children = [element.tag.rsplit("}", 1)[-1] for element in tree]
+    assert children[:3] == ["title", "desc", "style"]
+    assert tree[1].text == source
 
 
 def test_a_standalone_svg_carries_the_svg_namespace_once(tmp_path: Path) -> None:

@@ -55,6 +55,7 @@ from .report import (
     claim_html,
     claims_of,
     decision_of,
+    drawn_from,
     add_figure,
     guide_link,
     ledger_entries_of,
@@ -265,7 +266,8 @@ def _opening_html(read: _Read, links: ReportLinks) -> str:
     for graph in read.graphs:
         findings = _findings_of(read.effects, graph)
         drawn_id = _graph_version_id_of(DRAWN_GRAPH_ID, graph.version)
-        chart = causal_graph_chart(graph, findings, drawn_id)
+        chart = causal_graph_chart(graph, findings, drawn_id,
+                                   drawn_for=drawn_from(links, GRAPHS_READ_ID))
         shown.append(add_figure(chart, links))
         shown.append(f"<p>{_check_sentence_html(read, graph.version, links)}</p>")
     return "\n".join(shown)
@@ -489,7 +491,8 @@ def _proposed_graph_html(read: _Read, change: dict[str, object], links: ReportLi
         findings.setdefault(row["second_node"], []).append(
             f"from {row['first_node']}: {number_text(row['strength'])}")
     chart = causal_graph_chart(proposed, findings,
-                               artifact_id_of("graph:proposed", str(change["version"])))
+                               artifact_id_of("graph:proposed", str(change["version"])),
+                               drawn_for=drawn_from(links, SEARCH_LINKS_ID))
     return (f"<p>The graph the search proposes, {page.escaped_text(change['version'])}, is "
             "not one of this run's drawn graphs: each arrow is a link found in the data, "
             "which may run as drawn or come from something unmeasured. Each number in a box "
@@ -592,8 +595,9 @@ def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLin
         unit = units_written[0]
     drawn = every_unit[list(effects_table_of([]).columns)].reset_index(drop=True)
     drawn["note"] = [_dot_note(row) for row in every_unit.to_dict("records")]
-    chart = effects_chart(drawn, target, unit, artifact_id_of("graph:effects", target))
     cited = list(dict.fromkeys(every_unit["artifact_id"]))
+    chart = effects_chart(drawn, target, unit, artifact_id_of("graph:effects", target),
+                          drawn_for=drawn_from(links, str(cited[0])))
     return (f"{add_figure(chart, links)}"
             f"<p>Read from {citation_chips(cited, links)}, which holds every estimate with "
             "its model, its p-values and what it held fixed.</p>")

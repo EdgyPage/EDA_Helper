@@ -35,6 +35,9 @@ HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!
 # A column whose name holds a banned word: the user's data, never the Report's own wording.
 AVERAGE_WAIT = "Average wait"
 PREDICTORS = ["distance_km", "log_distance_km", AVERAGE_WAIT, "site"]
+# What each graph here is drawn for, which its Source line names.
+DRAWN_FOR = charts.DrawnFor(run="run-prepare-orders-1", datasets=["orders"],
+                            made_by="profile", units={})
 METHOD_ENTRIES = {"Welch's t-test": "mean-difference", "Spearman's rho": "spearman-rho"}
 
 
@@ -44,9 +47,11 @@ METHOD_ENTRIES = {"Welch's t-test": "mean-difference", "Spearman's rho": "spearm
 def _charts() -> list[charts.Chart]:
     """A histogram (bars upward) and a category's level counts (bars sideways)."""
     rng = np.random.default_rng(3)
-    minutes = charts.histogram_chart(rng.gamma(2.0, 3.0, 1_200), "minutes", "graph:minutes")
+    minutes = charts.histogram_chart(rng.gamma(2.0, 3.0, 1_200), "minutes", "graph:minutes",
+                                     drawn_for=DRAWN_FOR)
     codes = rng.integers(0, 3, 1_200)
-    sites = charts.level_counts_chart(codes, ["north", "south", "east"], "site", "graph:site")
+    sites = charts.level_counts_chart(codes, ["north", "south", "east"], "site", "graph:site",
+                                      drawn_for=DRAWN_FOR)
     return [minutes, sites]
 
 
@@ -611,12 +616,31 @@ def test_a_raw_beside_transformed_figure_passes_every_check(run_folder: Path) ->
     rng = np.random.default_rng(5)
     raw = rng.gamma(2.0, 3.0, 600)
     chart = charts.raw_and_transformed_chart(raw, np.log(raw), "minutes", "log_minutes",
-                                             "the log", "graph:minutes-raw-and-log")
+                                             "the log", "graph:minutes-raw-and-log",
+                                             drawn_for=DRAWN_FOR)
     shown = report.add_figure(chart, report.links_of(_inputs(run_folder), PREDICTORS))
     assert shown.count('class="baseline"') == 2
     assert report_checks.bars_off_zero_in(shown) == []
     assert report_checks.stretched_bars_in(shown) == []
     assert report_checks.numbers_without_n_in(shown) == []
+
+
+def test_a_graph_s_source_line_names_the_run_folder_the_runner_hands_the_report() -> None:
+    named = StepInputs(run_file={report.RUN_FOLDER_SECTION: "run-explore-orders-2"})
+    assert report.run_name_of(named) == "run-explore-orders-2"
+    # Until the runner hands its folder's name over, a Source line says "this run".
+    assert report.run_name_of(StepInputs()) == "this run"
+
+
+def test_a_graph_drawn_from_an_artifact_names_the_step_that_made_it(run_folder: Path) -> None:
+    inputs = _inputs(run_folder)
+    links = report.links_of(inputs, PREDICTORS)
+    step, result = next((name, result) for name, result in inputs.earlier.items()
+                        if result.artifacts)
+    drawn = report.drawn_from(links, result.artifacts[0].id)
+    assert drawn.made_by == step and drawn.run == links.run
+    with pytest.raises(ValueError, match="No step made"):
+        report.drawn_from(links, "table:made-by-no-step")
 
 
 def test_a_numpy_number_in_a_table_is_written_as_a_number() -> None:

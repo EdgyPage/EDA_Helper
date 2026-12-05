@@ -471,7 +471,7 @@ def _levels_figure(inputs: StepInputs, links: report.ReportLinks, profile: dict[
     no_value = int(profile["rows"]) - int(profile["values"])
     chart = level_counts_chart_of_counts(
         rows, levels, no_value, column, artifact_id_of("graph:levels", str(position)),
-        ordered=method != "",
+        drawn_for=report.drawn_from(links, PROFILE_ID), ordered=method != "",
         added_caption=(f"Each level is a value as read, after any Cleaning script. Counts "
                        f"from {PROFILE_ID}, linked here after the graph's own files."))
     if method == "":
@@ -501,6 +501,7 @@ def _histogram_figure(links: report.ReportLinks, profile: dict[str, object],
     chart = histogram_chart_of(
         histogram, int(profile["rows"]), column,
         artifact_id_of("graph:histogram", str(position)),
+        drawn_for=report.drawn_from(links, HISTOGRAMS_ID),
         x_title=str(rows["measured as"].iloc[0]),
         added_caption=f"Bins from {HISTOGRAMS_ID}, linked here after the graph's own "
                       "files.")

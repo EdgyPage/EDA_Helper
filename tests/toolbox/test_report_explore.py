@@ -24,6 +24,7 @@ import pandas as pd
 import pytest
 
 import report_checks
+from test_chart_contract import report_contract_problems_in
 from eda_helper import page, report, report_explore, steps_explore, suite_tests, text, wording
 from eda_helper import workflows
 from eda_helper.artifacts import artifact_id_of
@@ -134,6 +135,11 @@ def shown(text: str) -> str:
 
 def test_the_example_report_passes_every_honesty_check(example: Written) -> None:
     assert report_checks.problems_in_report(example.report_file, is_effects=False) == []
+
+
+def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Written) -> None:
+    assert example.text.count('<figure class="figure">') > 0
+    assert report_contract_problems_in(example.text) == []
 
 
 def test_the_example_report_is_under_5_mb(example: Written) -> None:
@@ -283,7 +289,7 @@ def test_a_predictor_prepare_transformed_is_listed_as_transformed_with_its_reaso
 def test_each_category_s_levels_are_drawn_from_the_levels_table(example: Written) -> None:
     distributions = part_of(example.text, "order_value", "distributions")
     for column in ("site", "channel", "priority", "order_date_day_of_week"):
-        assert f"Rows at each level of {column}" in distributions
+        assert f"Rows by {column}" in distributions
     assert "Drawn from table:levels-order_value" in distributions
     harbour = re.search(r"<title>harbour: ([\d,]+) rows", distributions)
     assert harbour is not None
@@ -379,7 +385,7 @@ def test_every_model_s_misses_are_drawn_against_the_baseline_full_and_pruned(
         example: Written) -> None:
     models = part_of(example.text, "order_value", "models")
     assert "<b>graph:model-scores-order_value</b>" in models
-    assert "How far each model misses order_value on the Validation part" in models
+    assert "of order_value by model, on the Validation part" in models
     for model in ("ols (full)", "ols (pruned)", "baseline (full)"):
         assert f"<title>{model}" in models
     assert "<title>quantile_p90" not in models
@@ -479,8 +485,8 @@ def test_the_confirmation_part_shows_its_openings_scores_and_claims(example: Wri
         assert claims
         assert all(opened in claim for claim in claims)
         assert 'href="#guide-skill-against-baseline"' in confirmation
-        assert re.search(rf"misses {target}[^<]* on the Confirmation part", confirmation)
-        assert not re.search(rf"misses {target}[^<]* on the Validation part", confirmation)
+        scored_on = rf"of {target}[^<]* by model, on the (\w+) part"
+        assert set(re.findall(scored_on, confirmation)) == {"Confirmation"}
     assert "graph:segments-confirmation-order_value" in part_of(example.text, "order_value",
                                                                 "confirmation")
 

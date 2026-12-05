@@ -23,11 +23,15 @@ from eda_helper import artifacts, page, period_search, segments, suite_control_c
 from eda_helper import charts_findings as charts
 from eda_helper.effect_sizes import Effect, mean_difference, odds_ratio
 from eda_helper.graph import AttachedDataset, CausalGraph, Node
+from eda_helper.charts_distributions import DrawnFor
 from eda_helper.wording import banned_phrases_in
 
 # Text from the person's data that would break a page if written as it is (test_page.py's).
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
-SVG_PARTS = ("rect", "circle", "path", "line", "text", "title", "g", "svg", "polyline")
+SVG_PARTS = ("rect", "circle", "path", "line", "text", "title", "desc", "g", "svg", "polyline")
+# What each graph here is drawn for, which its Source line names.
+DRAWN_FOR = DrawnFor(run="run-explore-orders-2", datasets=["clean-orders-3"], made_by="effects",
+                     units={})
 
 
 # --- Reading what was drawn ---------------------------------------------------------------
@@ -85,7 +89,7 @@ def check_the_page_rules(chart: charts.Chart, *, is_effects: bool = False) -> No
     every page rule: no colour outside the tokens, no style=, nothing loaded from outside, an
     accessible name that resolves to its caption, and no banned word in what it shows."""
     figure = page.figure(chart.artifact, chart.method, ["graph/x.svg", "graph/x.csv"],
-                         chart.data_table)
+                         chart.data_table, chart.source_line)
     written = page.page("Graphs", figure, charts.CSS, [])
     assert page.problems_in_page(written) == []
     assert offline_policy.external_references(written) == []
@@ -96,6 +100,7 @@ def check_the_page_rules(chart: charts.Chart, *, is_effects: bool = False) -> No
     assert tree.get("role") == "img"
     assert tree.get("aria-labelledby") == page.caption_id_of(chart.artifact.id)
     assert tree[0].tag == "title" and tree[0].text == chart.artifact.title
+    assert tree[1].tag == "desc" and tree[1].text == chart.source_line
     assert chart.data_table.startswith("<table")
     for element in tree.iter():
         assert element.tag in SVG_PARTS, element.tag
@@ -118,7 +123,8 @@ def check_escaped(chart: charts.Chart) -> None:
         assert HOSTILE not in text
         assert "<script" not in text and "<b " not in text and "<!--" not in text
     assert page.escaped_text(HOSTILE[:20]) in chart.artifact.svg
-    figure = page.figure(chart.artifact, chart.method, ["graph/x.svg"], chart.data_table)
+    figure = page.figure(chart.artifact, chart.method, ["graph/x.svg"], chart.data_table,
+                         chart.source_line)
     assert HOSTILE not in figure and "<script" not in figure
 
 
@@ -176,7 +182,7 @@ def table() -> pd.DataFrame:
 def test_segment_gaps_draw_each_segment_s_dot_and_interval_where_the_data_puts_them(
         table: pd.DataFrame) -> None:
     chart = charts.segment_gaps_chart(table, ["p90_error", "median_error"], "minutes",
-                                      "graph:segment-gaps")
+                                      "graph:segment-gaps", drawn_for=DRAWN_FOR)
     rows = dot_rows(chart)
     shown = table.iloc[1:]
     # One row per Segment and measure, the measures side by side, in the table's order.
@@ -192,7 +198,8 @@ def test_segment_gaps_draw_each_segment_s_dot_and_interval_where_the_data_puts_t
 
 
 def test_the_overall_row_is_each_panel_s_reference_line(table: pd.DataFrame) -> None:
-    chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:gaps")
+    chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:gaps",
+                                      drawn_for=DRAWN_FOR)
     tree = drawn(chart)
     rows = dot_rows(chart)
     shown = table.iloc[1:]
@@ -208,7 +215,8 @@ def test_the_overall_row_is_each_panel_s_reference_line(table: pd.DataFrame) -> 
 
 def test_the_gaps_keep_the_table_s_order_sorted_by_the_90th_percentile_gap(
         table: pd.DataFrame) -> None:
-    chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:gaps")
+    chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:gaps",
+                                      drawn_for=DRAWN_FOR)
     names = [tooltip(row).split(":")[0] for row in dot_rows(chart)]
     assert names == table["segment"].iloc[1:].tolist()
     assert names[0] == "site = harbour"
@@ -216,7 +224,8 @@ def test_the_gaps_keep_the_table_s_order_sorted_by_the_90th_percentile_gap(
 
 
 def test_a_segment_not_ranked_is_drawn_hollow_and_says_why(table: pd.DataFrame) -> None:
-    chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:gaps")
+    chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:gaps",
+                                      drawn_for=DRAWN_FOR)
     for row, (_, segment) in zip(dot_rows(chart), table.iloc[1:].iterrows(), strict=True):
         hollow = "hollow" in row.find("circle").get("class").split()
         assert hollow == (not segment["ranked"])
@@ -228,13 +237,14 @@ def test_a_segment_not_ranked_is_drawn_hollow_and_says_why(table: pd.DataFrame) 
 def test_the_segment_gaps_caption_says_segment_never_cluster(table: pd.DataFrame) -> None:
     # The glossary keeps "cluster" for its statistical sense (0.2 ticket 19, Q28).
     caption = charts.segment_gaps_chart(table, ["p90_error"], "minutes",
-                                        "graph:gaps").artifact.caption
+                                        "graph:gaps", drawn_for=DRAWN_FOR).artifact.caption
     assert "cluster" not in caption.lower()
     assert "a Segment found by grouping rows with similar Predictor values" in caption
 
 
 def test_the_segment_gaps_data_is_the_table_s_rows_and_measures(table: pd.DataFrame) -> None:
-    chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:gaps")
+    chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:gaps",
+                                      drawn_for=DRAWN_FOR)
     data = chart.artifact.data
     assert data["segment"].tolist() == table["segment"].tolist()
     assert data["p90_error"].tolist() == pytest.approx(table["p90_error"].tolist())
@@ -247,7 +257,8 @@ def test_a_segment_with_one_unit_draws_its_dot_with_no_interval() -> None:
                           "note": ["", "Not ranked: 12 Validation rows from 1 Unit."],
                           "p90_error": [5.0, 7.0], "p90_error_low": [4.0, math.nan],
                           "p90_error_high": [6.0, math.nan]})
-    chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:one-unit")
+    chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:one-unit",
+                                      drawn_for=DRAWN_FOR)
     row = dot_rows(chart)[0]
     assert row.find("circle") is not None
     assert row.find("line") is None
@@ -256,12 +267,13 @@ def test_a_segment_with_one_unit_draws_its_dot_with_no_interval() -> None:
 
 def test_a_measure_the_table_lacks_is_a_value_error(table: pd.DataFrame) -> None:
     with pytest.raises(ValueError, match="mean_error"):
-        charts.segment_gaps_chart(table, ["mean_error"], "minutes", "graph:gaps")
+        charts.segment_gaps_chart(table, ["mean_error"], "minutes", "graph:gaps",
+                                  drawn_for=DRAWN_FOR)
 
 
 def test_segment_gaps_name_the_part_they_were_scored_on(table: pd.DataFrame) -> None:
     chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:gaps",
-                                      part="Confirmation")
+                                      part="Confirmation", drawn_for=DRAWN_FOR)
     assert "over every Confirmation row" in chart.artifact.caption
     assert "Confirmation rows from" in tooltip(dot_rows(chart)[0])
     # The Segment table's own notes are `segments`' words, so only the chart's are read.
@@ -272,7 +284,8 @@ def test_segment_gaps_name_the_part_they_were_scored_on(table: pd.DataFrame) -> 
 def test_segment_gaps_keep_the_page_rules_and_escape_their_names(table: pd.DataFrame) -> None:
     hostile = table.copy()
     hostile.loc[1, "segment"] = HOSTILE
-    chart = charts.segment_gaps_chart(hostile, ["p90_error", "bias"], HOSTILE, "graph:hostile")
+    chart = charts.segment_gaps_chart(hostile, ["p90_error", "bias"], HOSTILE, "graph:hostile",
+                                      drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 
@@ -302,7 +315,8 @@ def tables() -> dict[str, pd.DataFrame]:
 
 def test_each_model_s_median_and_90th_percentile_miss_are_dots_with_intervals(
         tables: dict[str, pd.DataFrame]) -> None:
-    chart = charts.model_errors_chart(tables, "baseline", "minutes", "graph:model-errors")
+    chart = charts.model_errors_chart(tables, "baseline", "minutes", "graph:model-errors",
+                                      drawn_for=DRAWN_FOR)
     rows = dot_rows(chart)
     assert len(rows) == 2 * len(tables)
     for position, measure in enumerate(["median_error", "p90_error"]):
@@ -319,7 +333,8 @@ def test_each_model_s_median_and_90th_percentile_miss_are_dots_with_intervals(
 
 
 def test_the_baseline_is_each_panel_s_reference_line(tables: dict[str, pd.DataFrame]) -> None:
-    chart = charts.model_errors_chart(tables, "baseline", "minutes", "graph:model-errors")
+    chart = charts.model_errors_chart(tables, "baseline", "minutes", "graph:model-errors",
+                                      drawn_for=DRAWN_FOR)
     reference = marks(drawn(chart), "line", "reference")
     assert len(reference) == 2
     baseline_dot = dot_rows(chart)[0].find("circle")
@@ -331,7 +346,8 @@ def test_the_baseline_is_each_panel_s_reference_line(tables: dict[str, pd.DataFr
 def test_a_baseline_not_among_the_models_is_a_value_error(
         tables: dict[str, pd.DataFrame]) -> None:
     with pytest.raises(ValueError, match="median model"):
-        charts.model_errors_chart(tables, "median model", "minutes", "graph:model-errors")
+        charts.model_errors_chart(tables, "median model", "minutes", "graph:model-errors",
+                                  drawn_for=DRAWN_FOR)
 
 
 def test_a_yes_no_target_s_models_show_auc_and_calibration() -> None:
@@ -344,7 +360,7 @@ def test_a_yes_no_target_s_models_show_auc_and_calibration() -> None:
               for name, predicted in (("baseline", np.full(300, actual.mean())),
                                       ("Logit", chance))}
     chart = charts.model_errors_chart(tables, "baseline", "late", "graph:yes-no-models",
-                                      yes_no=True)
+                                      yes_no=True, drawn_for=DRAWN_FOR)
     headings = [element.text for element in marks(drawn(chart), "text", "heading")]
     assert headings == ["AUC", "Calibration"]
 
@@ -352,7 +368,7 @@ def test_a_yes_no_target_s_models_show_auc_and_calibration() -> None:
 def test_model_errors_name_the_part_they_were_scored_on(
         tables: dict[str, pd.DataFrame]) -> None:
     chart = charts.model_errors_chart(tables, "baseline", "minutes", "graph:model-errors",
-                                      part="Confirmation")
+                                      part="Confirmation", drawn_for=DRAWN_FOR)
     assert chart.artifact.title.endswith("on the Confirmation part")
     assert "on the Confirmation part" in chart.artifact.caption
     assert chart.method.startswith("Scored on the Confirmation part")
@@ -365,7 +381,8 @@ def test_model_errors_name_the_part_they_were_scored_on(
 def test_model_errors_keep_the_page_rules_and_escape_their_names(
         tables: dict[str, pd.DataFrame]) -> None:
     hostile = {HOSTILE: tables["baseline"], "other": tables["OLS, full"]}
-    chart = charts.model_errors_chart(hostile, HOSTILE, HOSTILE, "graph:hostile-models")
+    chart = charts.model_errors_chart(hostile, HOSTILE, HOSTILE, "graph:hostile-models",
+                                      drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 
@@ -391,7 +408,8 @@ def effects_table() -> pd.DataFrame:
 
 def test_effects_sit_side_by_side_per_graph_on_one_axis_in_business_units() -> None:
     effects = effects_table()
-    chart = charts.effects_chart(effects, "minutes", "minutes", "graph:effects")
+    chart = charts.effects_chart(effects, "minutes", "minutes", "graph:effects",
+                                 drawn_for=DRAWN_FOR)
     rows = dot_rows(chart)
     # Three exposures under each of two graphs, one column per graph.
     assert len(rows) == 6
@@ -417,7 +435,8 @@ def test_effects_sit_side_by_side_per_graph_on_one_axis_in_business_units() -> N
 
 
 def test_an_effect_that_can_t_be_estimated_says_why_in_its_row() -> None:
-    chart = charts.effects_chart(effects_table(), "minutes", "minutes", "graph:effects")
+    chart = charts.effects_chart(effects_table(), "minutes", "minutes", "graph:effects",
+                                 drawn_for=DRAWN_FOR)
     last = dot_rows(chart)[-1]
     assert last.find("circle") is None
     assert "Market, which can't be measured" in tooltip(last)
@@ -425,7 +444,8 @@ def test_an_effect_that_can_t_be_estimated_says_why_in_its_row() -> None:
 
 
 def test_the_effects_caption_sits_inside_the_drawn_graph_s_conditional() -> None:
-    chart = charts.effects_chart(effects_table(), "minutes", "minutes", "graph:effects")
+    chart = charts.effects_chart(effects_table(), "minutes", "minutes", "graph:effects",
+                                 drawn_for=DRAWN_FOR)
     assert chart.artifact.caption.startswith("If the drawn graph is right and complete, ")
     assert "minutes" in chart.artifact.caption
     assert chart.artifact.data["graph"].tolist() == effects_table()["graph"].tolist()
@@ -435,7 +455,8 @@ def test_effects_keep_the_page_rules_and_escape_their_names() -> None:
     effects = effects_table()
     effects.loc[0, "node"] = HOSTILE
     effects.loc[3, "node"] = HOSTILE
-    chart = charts.effects_chart(effects, HOSTILE, "minutes", "graph:hostile-effects")
+    chart = charts.effects_chart(effects, HOSTILE, "minutes", "graph:hostile-effects",
+                                 drawn_for=DRAWN_FOR)
     check_the_page_rules(chart, is_effects=True)
     check_escaped(chart)
 
@@ -461,7 +482,8 @@ def predictor_effects() -> tuple[list[str], list[Effect]]:
 
 def test_effect_sizes_are_grouped_by_measure_largest_first_with_their_intervals() -> None:
     names, effects = predictor_effects()
-    chart = charts.effect_sizes_chart(names, effects, "minutes", "graph:effect-sizes")
+    chart = charts.effect_sizes_chart(names, effects, "minutes", "graph:effect-sizes",
+                                      drawn_for=DRAWN_FOR)
     rows = dot_rows(chart)
     assert len(rows) == 4
     # Business units first, largest first; then the odds ratio, on its own axis.
@@ -483,7 +505,8 @@ def test_effect_sizes_are_grouped_by_measure_largest_first_with_their_intervals(
 
 def test_effect_sizes_in_the_target_s_units_say_so_in_the_caption() -> None:
     names, effects = predictor_effects()
-    chart = charts.effect_sizes_chart(names, effects, "minutes", "graph:effect-sizes")
+    chart = charts.effect_sizes_chart(names, effects, "minutes", "graph:effect-sizes",
+                                      drawn_for=DRAWN_FOR)
     assert "Measures in the Target's own units (minutes) come first" in chart.artifact.caption
 
 
@@ -491,7 +514,7 @@ def test_effect_sizes_with_none_in_units_claim_no_units_for_the_target() -> None
     # An ordered category Target has no units: every measure is free of them.
     names, effects = predictor_effects()
     chart = charts.effect_sizes_chart(names[3:], effects[3:], "priority's units",
-                                      "graph:effect-sizes")
+                                      "graph:effect-sizes", drawn_for=DRAWN_FOR)
     assert "own units" not in chart.artifact.caption
     assert "priority's units" not in chart.artifact.caption
     assert "Every measure here is free of units" in chart.artifact.caption
@@ -500,7 +523,8 @@ def test_effect_sizes_with_none_in_units_claim_no_units_for_the_target() -> None
 def test_effect_sizes_keep_the_page_rules_and_escape_their_names() -> None:
     names, effects = predictor_effects()
     names[0] = HOSTILE
-    chart = charts.effect_sizes_chart(names, effects, HOSTILE, "graph:hostile-sizes")
+    chart = charts.effect_sizes_chart(names, effects, HOSTILE, "graph:hostile-sizes",
+                                      drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 
@@ -523,7 +547,8 @@ def calibration_points(chart: charts.Chart) -> list[ElementTree.Element]:
 
 def test_a_calibration_curve_cuts_each_model_s_rows_into_ten_bins_of_equal_rows() -> None:
     actual, chances = yes_no_rows()
-    chart = charts.calibration_chart(actual, chances, "late", "graph:calibration")
+    chart = charts.calibration_chart(actual, chances, "late", "graph:calibration",
+                                     drawn_for=DRAWN_FOR)
     data = chart.artifact.data
     assert data["model"].tolist() == ["Logit"] * 10 + ["too sure"] * 10
     for model, chance in chances.items():
@@ -539,7 +564,8 @@ def test_a_calibration_curve_cuts_each_model_s_rows_into_ten_bins_of_equal_rows(
 def test_each_bin_s_interval_is_its_wilson_interval() -> None:
     from statsmodels.stats.proportion import proportion_confint
     actual, chances = yes_no_rows(rows=500, seed=6)
-    chart = charts.calibration_chart(actual, chances, "late", "graph:calibration")
+    chart = charts.calibration_chart(actual, chances, "late", "graph:calibration",
+                                     drawn_for=DRAWN_FOR)
     for row in chart.artifact.data.itertuples(index=False):
         yes = round(row[5] * row[3])
         low, high = proportion_confint(yes, row[3], alpha=0.05, method="wilson")
@@ -548,7 +574,8 @@ def test_each_bin_s_interval_is_its_wilson_interval() -> None:
 
 def test_calibration_points_sit_where_their_chance_and_share_put_them() -> None:
     actual, chances = yes_no_rows()
-    chart = charts.calibration_chart(actual, chances, "late", "graph:calibration")
+    chart = charts.calibration_chart(actual, chances, "late", "graph:calibration",
+                                     drawn_for=DRAWN_FOR)
     points = calibration_points(chart)
     data = chart.artifact.data
     assert len(points) == len(data)
@@ -574,15 +601,16 @@ def test_calibration_points_sit_where_their_chance_and_share_put_them() -> None:
 def test_a_calibration_curve_refuses_chances_outside_0_to_1() -> None:
     actual, chances = yes_no_rows(rows=100)
     with pytest.raises(ValueError, match="between 0 and 1"):
-        charts.calibration_chart(actual, {"bad": chances["Logit"] * 2}, "late", "graph:x")
+        charts.calibration_chart(actual, {"bad": chances["Logit"] * 2}, "late", "graph:x",
+                                 drawn_for=DRAWN_FOR)
     with pytest.raises(ValueError, match="0 or 1"):
-        charts.calibration_chart(actual * 2, chances, "late", "graph:x")
+        charts.calibration_chart(actual * 2, chances, "late", "graph:x", drawn_for=DRAWN_FOR)
 
 
 def test_calibration_keeps_the_page_rules_and_escapes_its_names() -> None:
     actual, chances = yes_no_rows(rows=400)
     chart = charts.calibration_chart(actual, {HOSTILE: chances["Logit"]}, HOSTILE,
-                                     "graph:hostile-calibration")
+                                     "graph:hostile-calibration", drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 
@@ -612,7 +640,8 @@ def polyline_points(element: ElementTree.Element) -> list[tuple[float, float]]:
 
 def test_a_control_chart_draws_each_panel_s_points_centre_and_limits_on_one_map() -> None:
     control = i_mr([])
-    chart = charts.control_chart(control, "minutes", "graph:control-minutes")
+    chart = charts.control_chart(control, "minutes", "graph:control-minutes",
+                                 drawn_for=DRAWN_FOR)
     tree = drawn(chart)
     headings = [element.text for element in marks(tree, "text", "heading")]
     assert headings == ["Value", "Moving range"]
@@ -643,7 +672,8 @@ def _centre_of(point: ElementTree.Element) -> tuple[float, float]:
 
 
 def test_a_point_beyond_its_limits_is_a_diamond_worded_unusual_never_a_defect() -> None:
-    chart = charts.control_chart(i_mr([]), "minutes", "graph:control-minutes")
+    chart = charts.control_chart(i_mr([]), "minutes", "graph:control-minutes",
+                                 drawn_for=DRAWN_FOR)
     tree = drawn(chart)
     flagged = marks(tree, "path", "flagged")
     beyond = i_mr([]).panels[0].signals["western_electric_1"]
@@ -661,7 +691,8 @@ def test_a_point_beyond_its_limits_is_a_diamond_worded_unusual_never_a_defect() 
 
 
 def test_a_point_a_named_rule_flags_is_ringed_and_says_what_the_rule_looks_for() -> None:
-    chart = charts.control_chart(i_mr(["western_electric_4"]), "minutes", "graph:rules")
+    chart = charts.control_chart(i_mr(["western_electric_4"]), "minutes", "graph:rules",
+                                 drawn_for=DRAWN_FOR)
     ringed = marks(drawn(chart), "circle", "signal")
     flags = i_mr(["western_electric_4"]).panels[0].signals["western_electric_4"]
     assert flags
@@ -676,7 +707,7 @@ def test_a_p_chart_s_limits_step_with_each_subgroup_s_size() -> None:
     subgroups = np.repeat(weeks(26), sizes)
     values = (generator.uniform(size=subgroups.size) < 0.2).astype(float)
     control = suite_control_charts.p_chart(values, subgroups, [])
-    chart = charts.control_chart(control, "late", "graph:control-late")
+    chart = charts.control_chart(control, "late", "graph:control-late", drawn_for=DRAWN_FOR)
     upper = marks(drawn(chart), "polyline", "limit")[0]
     ys = [y for _, y in polyline_points(upper)]
     # Each subgroup's limit is a flat step as wide as its place.
@@ -689,13 +720,14 @@ def test_a_control_chart_says_once_how_many_rows_it_left_out() -> None:
     values = np.random.default_rng(8).normal(50.0, 2.0, size=30)
     values[[3, 9]] = np.nan
     chart = charts.control_chart(suite_control_charts.i_mr_chart(values, weeks(30), []),
-                                 "minutes", "graph:control-missing")
+                                 "minutes", "graph:control-missing", drawn_for=DRAWN_FOR)
     assert chart.artifact.caption.count("left out") == 1
     assert "2 rows with no value were left out." in chart.artifact.caption
 
 
 def test_a_control_chart_keeps_the_page_rules_and_escapes_its_column() -> None:
-    chart = charts.control_chart(i_mr(["western_electric_2"]), HOSTILE, "graph:hostile-cc")
+    chart = charts.control_chart(i_mr(["western_electric_2"]), HOSTILE, "graph:hostile-cc",
+                                 drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)
 
@@ -725,7 +757,8 @@ def found() -> tuple[period_search.TimeTable, period_search.TimelinePeriods]:
 def test_the_timeline_strip_draws_each_period_where_its_weeks_fall(
         found: tuple[period_search.TimeTable, period_search.TimelinePeriods]) -> None:
     table, periods = found
-    chart = charts.period_timeline_chart(table, periods, "graph:periods-timeline")
+    chart = charts.period_timeline_chart(table, periods, "graph:periods-timeline",
+                                         drawn_for=DRAWN_FOR)
     blocks = marks(drawn(chart), "rect", "period")
     firsts = periods.starts[periods.count]
     assert len(blocks) == periods.count == 3
@@ -748,7 +781,8 @@ def test_the_timeline_strip_draws_each_period_where_its_weeks_fall(
 def test_a_boundary_the_cross_check_puts_elsewhere_is_marked() -> None:
     table, periods = periods_found()
     periods = dataclasses.replace(periods, fragile=[12])
-    chart = charts.period_timeline_chart(table, periods, "graph:periods-fragile")
+    chart = charts.period_timeline_chart(table, periods, "graph:periods-fragile",
+                                         drawn_for=DRAWN_FOR)
     fragile = marks(drawn(chart), "line", "fragile")
     assert len(fragile) == 1
     assert "more than a week away" in tooltip(fragile[0])
@@ -759,7 +793,8 @@ def test_a_boundary_the_cross_check_puts_elsewhere_is_marked() -> None:
 def test_the_timeline_keeps_the_page_rules(
         found: tuple[period_search.TimeTable, period_search.TimelinePeriods]) -> None:
     table, periods = found
-    check_the_page_rules(charts.period_timeline_chart(table, periods, "graph:timeline"))
+    check_the_page_rules(charts.period_timeline_chart(table, periods, "graph:timeline",
+                                                      drawn_for=DRAWN_FOR))
 
 
 def shades_by_cell(chart: charts.Chart, side: int) -> dict[tuple[int, int], str]:
@@ -781,7 +816,8 @@ def shades_by_cell(chart: charts.Chart, side: int) -> dict[tuple[int, int], str]
 def test_the_heatmap_shades_every_week_pair_by_its_distance_in_seven_even_steps(
         found: tuple[period_search.TimeTable, period_search.TimelinePeriods]) -> None:
     table, periods = found
-    chart = charts.distance_heatmap_chart(table, periods, "graph:distances")
+    chart = charts.distance_heatmap_chart(table, periods, "graph:distances",
+                                          drawn_for=DRAWN_FOR)
     size = len(table.starts)
     cells = shades_by_cell(chart, size)
     assert len(cells) == size * size
@@ -797,11 +833,18 @@ def test_the_heatmap_shades_every_week_pair_by_its_distance_in_seven_even_steps(
 def test_the_heatmap_draws_the_periods_solid_and_the_runner_up_dashed(
         found: tuple[period_search.TimeTable, period_search.TimelinePeriods]) -> None:
     table, periods = found
-    chart = charts.distance_heatmap_chart(table, periods, "graph:distances")
+    chart = charts.distance_heatmap_chart(table, periods, "graph:distances",
+                                          drawn_for=DRAWN_FOR)
     tree = drawn(chart)
+    (legend,) = marks(tree, "g", "legend")
+    in_legend = set(legend.iter("line"))
     solid = [line for line in marks(tree, "line", "boundary")
-             if "runner-up" not in line.get("class").split()]
-    dashed = marks(tree, "line", "runner-up")
+             if "runner-up" not in line.get("class").split() and line not in in_legend]
+    dashed = [line for line in marks(tree, "line", "runner-up") if line not in in_legend]
+    # The legend names each kind of line by its own mark.
+    assert [text.text for text in legend.iter("text")] == ["the Periods proposed",
+                                                          "the runner-up"]
+    assert len(in_legend) == 2
     # Each boundary is drawn down and across the grid.
     assert len(solid) == 2 * (periods.count - 1)
     assert len(dashed) == 2 * (periods.runner_up - 1)
@@ -815,7 +858,8 @@ def test_the_heatmap_draws_the_periods_solid_and_the_runner_up_dashed(
 def test_the_heatmap_s_table_gives_the_median_distance_between_each_two_periods(
         found: tuple[period_search.TimeTable, period_search.TimelinePeriods]) -> None:
     table, periods = found
-    chart = charts.distance_heatmap_chart(table, periods, "graph:distances")
+    chart = charts.distance_heatmap_chart(table, periods, "graph:distances",
+                                          drawn_for=DRAWN_FOR)
     firsts = [*periods.starts[periods.count], len(table.starts)]
     expected = np.median(periods.distances[firsts[0]:firsts[1], firsts[1]:firsts[2]])
     assert page.number_text(expected) in chart.data_table
@@ -838,7 +882,8 @@ def test_a_long_day_grain_heatmap_pools_its_days_into_blocks_and_says_so() -> No
     periods = period_search.TimelinePeriods(distances=distances, costs={}, starts={
         1: [0], 2: [0, 200], 3: [0, 140, 300]}, count=3, runner_up=2, marked_count=3,
         cross_check=[0, 140, 300], fragile=[])
-    chart = charts.distance_heatmap_chart(table, periods, "graph:day-distances")
+    chart = charts.distance_heatmap_chart(table, periods, "graph:day-distances",
+                                          drawn_for=DRAWN_FOR)
     blocks = math.ceil(size / math.ceil(size / charts.MOST_HEATMAP_STEPS))
     cells = shades_by_cell(chart, blocks)
     assert len(cells) == blocks * blocks
@@ -848,7 +893,8 @@ def test_a_long_day_grain_heatmap_pools_its_days_into_blocks_and_says_so() -> No
 def test_the_heatmap_keeps_the_page_rules(
         found: tuple[period_search.TimeTable, period_search.TimelinePeriods]) -> None:
     table, periods = found
-    check_the_page_rules(charts.distance_heatmap_chart(table, periods, "graph:heat"))
+    check_the_page_rules(charts.distance_heatmap_chart(table, periods, "graph:heat",
+                                                       drawn_for=DRAWN_FOR))
 
 
 # --- The Causal graph, in the Dashboard's layout ---------------------------------------------
@@ -888,7 +934,8 @@ def node_groups(chart: charts.Chart) -> list[ElementTree.Element]:
 
 def test_the_graph_keeps_its_nodes_left_to_right_in_time_order() -> None:
     graph = causal_graph()
-    chart = charts.causal_graph_chart(graph, FINDINGS, "graph:causal-graph-2")
+    chart = charts.causal_graph_chart(graph, FINDINGS, "graph:causal-graph-2",
+                                      drawn_for=DRAWN_FOR)
     nodes = node_groups(chart)
     assert [tooltip(node).split("\n")[0] for node in nodes] == [node.name for node in
                                                                 graph.nodes]
@@ -902,7 +949,8 @@ def test_the_graph_keeps_its_nodes_left_to_right_in_time_order() -> None:
 
 
 def test_each_node_carries_its_findings_cut_short_and_whole_in_its_tooltip() -> None:
-    chart = charts.causal_graph_chart(causal_graph(), FINDINGS, "graph:causal-graph-2")
+    chart = charts.causal_graph_chart(causal_graph(), FINDINGS, "graph:causal-graph-2",
+                                      drawn_for=DRAWN_FOR)
     nodes = node_groups(chart)
     staffing = [element.text for element in marks(nodes[1], "text", "findings")]
     assert any(text.startswith("staff: −3.1 minutes") for text in staffing)
@@ -917,7 +965,8 @@ def test_each_node_carries_its_findings_cut_short_and_whole_in_its_tooltip() -> 
 
 def test_each_edge_runs_from_its_cause_s_box_to_its_effect_s_with_an_arrowhead() -> None:
     graph = causal_graph()
-    chart = charts.causal_graph_chart(graph, FINDINGS, "graph:causal-graph-2")
+    chart = charts.causal_graph_chart(graph, FINDINGS, "graph:causal-graph-2",
+                                      drawn_for=DRAWN_FOR)
     tree = drawn(chart)
     boxes = {tooltip(node).split("\n")[0]: node.find("rect") for node in node_groups(chart)}
     edges = marks(tree, "path", "edge")
@@ -943,7 +992,8 @@ def node_named(graph: CausalGraph, name: str) -> Node:
 
 def test_findings_for_a_node_the_graph_lacks_are_a_value_error() -> None:
     with pytest.raises(ValueError, match="Warehouse"):
-        charts.causal_graph_chart(causal_graph(), {"Warehouse": ["x"]}, "graph:x")
+        charts.causal_graph_chart(causal_graph(), {"Warehouse": ["x"]}, "graph:x",
+                                  drawn_for=DRAWN_FOR)
 
 
 def test_the_graph_keeps_the_page_rules_and_escapes_its_names() -> None:
@@ -952,7 +1002,8 @@ def test_the_graph_keeps_the_page_rules_and_escapes_its_names() -> None:
     nodes[2] = dataclasses.replace(nodes[2], name=HOSTILE)
     graph = dataclasses.replace(
         graph, nodes=nodes, edges=[(HOSTILE, "Dispatch"), ("Dispatch", "Delivery")])
-    chart = charts.causal_graph_chart(graph, {HOSTILE: [HOSTILE]}, "graph:hostile-graph")
+    chart = charts.causal_graph_chart(graph, {HOSTILE: [HOSTILE]}, "graph:hostile-graph",
+                                      drawn_for=DRAWN_FOR)
     assert page.CAUSAL_GRAPH_CSS in chart.css
     check_the_page_rules(chart, is_effects=True)
     check_escaped(chart)

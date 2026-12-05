@@ -21,6 +21,7 @@ import statsmodels.api as sm
 from scipy import special, stats
 
 from eda_helper import effects_models, wording
+from eda_helper.charts_distributions import DrawnFor
 from eda_helper.charts_findings import effects_chart
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, adjustment_set
 from eda_helper.intervals import benjamini_hochberg_adjusted
@@ -29,6 +30,9 @@ from eda_helper.text import number_text
 from eda_helper.units import REACHED_THE_END
 
 # The planted effects: delivery days per pick hour, and for a rushed pick.
+# What the effects graph here is drawn for, which its Source line names.
+DRAWN_FOR = DrawnFor(run="run-effects-orders-1", datasets=["clean-orders-3"], made_by="effects",
+                     units={})
 PICK_SLOPE = 0.5
 RUSHED_SHIFT = 0.8
 # The planted Logit of being on time: constant, per pick hour, per unit of distance from 10.
@@ -596,7 +600,7 @@ def test_the_effects_table_has_a_row_per_effect_and_the_findings_graph_draws_it(
                           ["delivery days"])
     table = effects_models.effects_table_of(effects)
     chart = effects_chart(table[table["segment"] == effects_models.EVERY_UNIT],
-                          "delivery days", "days", "graph:effects")
+                          "delivery days", "days", "graph:effects", drawn_for=DRAWN_FOR)
 
     assert list(table["graph"]) == ["causal-graph-1", "causal-graph-5"]
     assert table["note"].iloc[1] == effects[1].why_not_estimated

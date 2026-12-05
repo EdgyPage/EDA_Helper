@@ -28,6 +28,7 @@ import pandas as pd
 import pytest
 
 import report_checks
+from test_chart_contract import report_contract_problems_in
 import test_steps_periods as periods_study
 from eda_helper import leads, period_search, period_tests, report_periods
 from eda_helper.run import Run
@@ -142,6 +143,15 @@ def test_the_report_passes_every_report_check(name: str,
                                               request: pytest.FixtureRequest) -> None:
     written = request.getfixturevalue(name)
     assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+
+
+@pytest.mark.parametrize("name", ["planted", "flat"])
+def test_every_graph_of_the_report_keeps_the_chart_contract(name: str,
+                                                           request: pytest.FixtureRequest
+                                                           ) -> None:
+    written = request.getfixturevalue(name)
+    assert written.text.count('<figure class="figure">') > 0
+    assert report_contract_problems_in(written.text) == []
 
 
 def test_every_data_packet_link_opens_a_file(planted: Written) -> None:

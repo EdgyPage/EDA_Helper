@@ -41,7 +41,8 @@ def sample_page(text: str) -> str:
     chip = page.citation_chip(artifact, packet_file)
     figure = page.figure(artifact, f"Freedman-Diaconis bins of {text}",
                          [f"packet/{text}.svg", packet_file],
-                         f"<table><tr><td>{page.escaped_text(text)}</td></tr></table>")
+                         f"<table><tr><td>{page.escaped_text(text)}</td></tr></table>",
+                         f"Source: run-{text}")
     sections = [
         ("summary", f"Summary of {text}", f"<p>A claim {chip}</p>"),
         ("data", f"Data: {text}",
@@ -287,6 +288,29 @@ def test_a_table_writes_a_negative_number_with_a_true_minus() -> None:
     assert '<td class="num">−1.5</td>' in table
 
 
+def test_a_table_writes_an_html_cell_as_it_is_with_its_own_class() -> None:
+    cells = pd.DataFrame({"method": [page.HtmlCell(html='<a href="#guide-ols">OLS</a>',
+                                                   css_class="method"),
+                                     page.HtmlCell(html="<b>check</b>")],
+                          "note": ["<i>", "plain"]})
+    table = page.data_table(cells)
+    assert '<td class="method"><a href="#guide-ols">OLS</a></td>' in table
+    assert "<td><b>check</b></td>" in table and "<td>&lt;i&gt;</td>" in table
+
+
+def test_a_table_takes_a_class_for_itself_and_for_each_row() -> None:
+    table = page.data_table(pd.DataFrame({"n": [1, 2]}), row_classes=["ledger-row numbers", ""],
+                            table_class="ledger")
+    assert table.startswith('<table class="ledger"><thead>')
+    assert '<tr class="ledger-row numbers"><td class="num">1</td></tr>' in table
+    assert '<tr><td class="num">2</td></tr>' in table
+
+
+def test_a_table_given_row_classes_needs_one_for_each_row() -> None:
+    with pytest.raises(ValueError):
+        page.data_table(pd.DataFrame({"n": [1, 2]}), row_classes=["only one"])
+
+
 def test_a_collapsed_section_starts_closed() -> None:
     written = page.collapsed("How this was computed", "<p>OLS</p>")
     assert written.startswith('<details class="collapsed"><summary>How this was computed')
@@ -296,11 +320,14 @@ def test_a_collapsed_section_starts_closed() -> None:
 # --- Figures --------------------------------------------------------------------------------
 
 
+SOURCE = "Source: run-explore-orders-2; data: clean-orders-3 <&>"
+
+
 def test_a_figure_s_caption_carries_its_id_n_method_and_data_packet_files() -> None:
     artifact = graph_artifact("graph:distance", "Histogram of distance_km")
     written = page.figure(artifact, "Freedman-Diaconis bins of 0.25 km",
                           ["packet/graph-distance.svg", "packet/graph-distance.csv"],
-                          "<table><tr><td>0.0</td><td>12345</td></tr></table>")
+                          "<table><tr><td>0.0</td><td>12345</td></tr></table>", SOURCE)
     caption = re.search(r"<figcaption[^>]*>(.*?)</figcaption>", written, re.DOTALL)
     assert caption is not None
     assert f'id="{page.caption_id_of("graph:distance")}"' in written
@@ -312,11 +339,20 @@ def test_a_figure_s_caption_carries_its_id_n_method_and_data_packet_files() -> N
     assert re.search(r"<details[^>]*><summary>[^<]+</summary><table>", written)
 
 
+def test_a_figure_s_caption_ends_with_its_source_line_escaped() -> None:
+    written = page.figure(graph_artifact("graph:distance", "Histogram"), "bins",
+                          ["packet/graph-distance.svg"], "<table></table>", SOURCE)
+    caption = re.search(r"<figcaption[^>]*>(.*?)</figcaption>", written, re.DOTALL)
+    assert caption is not None
+    assert caption.group(1).endswith(
+        f'<span class="figure-source">{page.escaped_text(SOURCE)}</span>')
+
+
 def test_a_figure_needs_its_graph() -> None:
     artifact = graph_artifact("graph:distance", "Histogram")
     artifact = dataclasses.replace(artifact, svg=None)
     with pytest.raises(ValueError):
-        page.figure(artifact, "bins", ["packet/graph-distance.csv"], "<table></table>")
+        page.figure(artifact, "bins", ["packet/graph-distance.csv"], "<table></table>", SOURCE)
 
 
 # --- The Citation chip ----------------------------------------------------------------------
@@ -392,7 +428,7 @@ def test_a_link_into_the_data_packet_must_be_a_path_beside_the_page(packet_file:
     with pytest.raises(ValueError):
         page.citation_chip(artifact, packet_file)
     with pytest.raises(ValueError):
-        page.figure(artifact, "bins", [packet_file], "<table></table>")
+        page.figure(artifact, "bins", [packet_file], "<table></table>", SOURCE)
 
 
 def test_a_packet_path_may_hold_a_colon_after_its_first_folder() -> None:

@@ -327,9 +327,10 @@ def _strip_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
     table = _time_table_of(links, search)
     periods = replace(_periods_of(links, search, table),
                       count=int(test.data["count"]))
-    chart = period_timeline_chart(table, periods,
-                                  artifact_id_of("graph:timeline", search.key))
     found = links.artifacts[artifact_id_of("table:period-search", search.key)]
+    chart = period_timeline_chart(table, periods,
+                                  artifact_id_of("graph:timeline", search.key),
+                                  drawn_for=report.drawn_from(links, found.id))
     caption = f"{_where_long(search)}. {chart.artifact.caption}"
     return report.add_figure(chart, links, sources=[found, test], caption=caption)
 
@@ -394,9 +395,10 @@ def _distances_html(links: report.ReportLinks, search: PeriodSearch, test: Artif
     boundaries drawn, and every count the search tried."""
     table = _time_table_of(links, search)
     periods = _periods_of(links, search, table)
-    chart = distance_heatmap_chart(table, periods,
-                                   artifact_id_of("graph:distances", search.key))
     distances = links.artifacts[artifact_id_of("table:distances", search.key)]
+    chart = distance_heatmap_chart(table, periods,
+                                   artifact_id_of("graph:distances", search.key),
+                                   drawn_for=report.drawn_from(links, distances.id))
     found = links.artifacts[artifact_id_of("table:period-search", search.key)]
     caption = f"{_where_long(search)}. {chart.artifact.caption}"
     if not test.data["kept"]:
@@ -578,7 +580,8 @@ def _leads_html(inputs: StepInputs, links: report.ReportLinks, name: str, target
         measures = [measure for measure in MISS_MEASURES
                     if f"{measure}_low" in misses.data.columns]
         chart = segment_gaps_chart(misses.data, measures, target,
-                                   artifact_id_of("graph:segment-misses", name))
+                                   artifact_id_of("graph:segment-misses", name),
+                                   drawn_for=report.drawn_from(links, misses.id))
         caption = f"{misses.caption} {chart.artifact.caption}"
         figure = report.add_figure(chart, links, sources=[misses], caption=caption)
         shown.append(f"<p>{_guides([MISSES_ENTRY, UNIT_INTERVAL_ENTRY], links)}.</p>{figure}")
@@ -647,7 +650,8 @@ def _week_by_week_html(links: report.ReportLinks, searches: list[PeriodSearch]) 
     for predictor, artifact in charts:
         name = _chart_name_of(artifact)
         chart = control_chart(_chart_of(artifact, name), predictor,
-                              artifact.id.replace("table:", "graph:", 1))
+                              artifact.id.replace("table:", "graph:", 1),
+                              drawn_for=report.drawn_from(links, artifact.id))
         figure = report.add_figure(chart, links, sources=[artifact],
                                    caption=artifact.caption)
         shown.append(f"<p>{report.predictor_link(predictor)}: "

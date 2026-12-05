@@ -45,6 +45,9 @@ KINDS = ("table", "test result", "graph")
 # What the standalone SVG file of a graph starts with: it is an XML file of its own.
 XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>\n'
 SVG_START_TAG = re.compile(r"<svg\b[^>]*>")
+# A graph's title and its Source line, its first children where it has them; matches empty
+# where it has neither.
+SVG_TITLE_AND_DESC = re.compile(r"(?:<title>[^<]*</title>)?(?:<desc>[^<]*</desc>)?")
 # The Test ledger's name for a Run plan check: the Run plan writes its warnings under it, and
 # the Report's shell lists it among the data checks.
 CHECK_METHOD = "Run plan check"
@@ -174,9 +177,10 @@ def json_number_of(value: float | None) -> float | None:
 def standalone_svg_of(svg: str, css: list[str]) -> str:
     """A graph's `svg`, as drawn for the Report, as a standalone SVG file: an XML declaration,
     then the graph with a `<style>` holding the colour tokens and `css`, the CSS pieces its
-    classes name, as its first child, and the SVG namespace on its `<svg>` tag, without which
-    a browser shows the file as text. The namespace is an XML name, never fetched. A graph that
-    doesn't start with its `<svg>` tag is a ValueError."""
+    classes name, after its `<title>` and its `<desc>` (its Source line), which stay its first
+    children so the file says what it is and where it came from, and the SVG namespace on its
+    `<svg>` tag, without which a browser shows the file as text. The namespace is an XML name,
+    never fetched. A graph that doesn't start with its `<svg>` tag is a ValueError."""
     start = SVG_START_TAG.match(svg.strip())
     if start is None:
         raise ValueError("A graph's SVG must start with its <svg> tag.")
@@ -188,7 +192,8 @@ def standalone_svg_of(svg: str, css: list[str]) -> str:
     start_tag = graph[:start.end()]
     if "xmlns=" not in start_tag:
         start_tag = f'<svg xmlns="http://www.w3.org/2000/svg"{start_tag[len("<svg"):]}'
-    return f"{XML_DECLARATION}{start_tag}{style}{graph[start.end():]}\n"
+    named = SVG_TITLE_AND_DESC.match(graph, start.end())
+    return f"{XML_DECLARATION}{start_tag}{named.group(0)}{style}{graph[named.end():]}\n"
 
 
 def packet_path_of(artifact: ArtifactData, packet_folder: str) -> list[str]:
