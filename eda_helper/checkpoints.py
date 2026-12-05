@@ -14,8 +14,12 @@ The runner, the one writer, uses them in this order:
 - `write_checkpoint` saves the step's whole result once it finishes, with every piece's Run
   summary line.
 
-Each step's Checkpoint is one JSON file, `checkpoints/<step>.json` in the run's folder. A
-saved result loads back as it was saved: its records, its tables with their dtypes and
+Each step's Checkpoint is two files in the run's `checkpoints` folder: its arrays (a table's
+columns of numbers and dates, a sample's rows) in a NumPy file, `<step>.npz`, and the rest in
+`<step>.json`, with the fingerprint of that .npz, so a changed array runs the step again as a
+changed input does. Which steps run next, how far a run got and each piece's Run summary line
+read the JSON alone; a step's result reads its arrays too. A saved result loads back as it
+was saved: its records, its tables with their dtypes and
 labels, its samples' rows, its intervals as pairs. The JSON values a record holds (a
 Proposal's change, a test result) load back as JSON keeps them, as the records ask: a tuple
 inside them comes back a list, and a dict's keys come back as text. A table a Checkpoint
@@ -28,6 +32,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
@@ -49,11 +54,12 @@ from .refusals import refuse
 
 # The folder inside a run's folder that holds its Checkpoints, one file per step.
 CHECKPOINTS_FOLDER = "checkpoints"
-# The pandas column types a Checkpoint saves by their values, with None for a missing value:
-# whole numbers and decimals that may be missing, yes/no that may be missing, and text.
-SAVED_PANDAS_TYPES = frozenset({"Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16",
-                                "UInt32", "UInt64", "Float32", "Float64", "boolean", "string",
-                                "str"})
+# The pandas column types a Checkpoint saves as an array of values and an array of which are
+# missing: whole numbers and decimals that may be missing, and yes/no that may be missing.
+MASKED_PANDAS_TYPES = frozenset({"Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16",
+                                 "UInt32", "UInt64", "Float32", "Float64", "boolean"})
+# The pandas text types, which a Checkpoint saves in its JSON, with None for a missing value.
+TEXT_PANDAS_TYPES = frozenset({"string", "str"})
 
 
 def fingerprint_of(step: str, data_versions: list[str], sections: dict[str, object],
@@ -81,10 +87,11 @@ def write_checkpoint(run_folder: Path, step: str, fingerprint: str, result: Step
     result saved without being run, as a test saves one."""
     if lines is None:
         lines = []
+    arrays: dict[str, np.ndarray] = {}
     step_file = {"step": step, "fingerprint": fingerprint, "finished": True,
-                 "result": _result_json(result), "pieces": [],
+                 "result": _result_json(result, arrays), "pieces": [],
                  "run_summary": [dataclasses.asdict(line) for line in lines]}
-    _write_step_file(run_folder, step, step_file)
+    _write_step_files(run_folder, step, step_file, arrays)
 
 
 def write_piece_checkpoint(run_folder: Path, step: str, fingerprint: str,
@@ -95,27 +102,29 @@ def write_piece_checkpoint(run_folder: Path, step: str, fingerprint: str,
     stops inside the step resumes after it. The step's earlier pieces stay saved while the
     step's fingerprint is the same; under a new fingerprint, or once the step has finished, it
     starts afresh."""
-    step_file = _read_step_file(run_folder, step)
-    if step_file is None or step_file["finished"] or step_file["fingerprint"] != fingerprint:
-        step_file = {"step": step, "fingerprint": fingerprint, "finished": False,
-                     "result": None, "pieces": []}
+    earlier = _step_file_under(run_folder, step, fingerprint)
+    arrays: dict[str, np.ndarray] = {}
     pieces = []
-    for saved_piece in step_file["pieces"]:
-        if tuple(saved_piece["piece"]) != piece:
-            pieces.append(saved_piece)
-    pieces.append({"piece": list(piece), "result": _result_json(result),
+    if earlier is not None and not earlier["finished"]:
+        pieces = _pieces_kept_besides(run_folder, step, earlier["pieces"], piece, arrays)
+    first_array = len(arrays)
+    result_json = _result_json(result, arrays)
+    pieces.append({"piece": list(piece), "result": result_json,
+                   "array_names": list(arrays)[first_array:],
                    "run_summary": dataclasses.asdict(line)})
-    step_file["pieces"] = pieces
-    _write_step_file(run_folder, step, step_file)
+    step_file = {"step": step, "fingerprint": fingerprint, "finished": False,
+                 "result": None, "pieces": pieces}
+    _write_step_files(run_folder, step, step_file, arrays)
 
 
 def saved_result(run_folder: Path, step: str, fingerprint: str) -> StepResult | None:
     """The result `step` saved when it finished under `fingerprint`, as it was returned, or
     None when it has no such Checkpoint."""
-    step_file = _read_step_file(run_folder, step)
-    if not _is_finished_under(step_file, fingerprint):
+    step_file = _step_file_under(run_folder, step, fingerprint)
+    if step_file is None or not step_file["finished"]:
         return None
-    return _result_from(step_file["result"])
+    with _open_saved_arrays(run_folder, step) as saved:
+        return _result_from(step_file["result"], saved)
 
 
 def piece_results(run_folder: Path, step: str,
@@ -123,19 +132,20 @@ def piece_results(run_folder: Path, step: str,
     """The result of each piece a step saved under `fingerprint` before it stopped, by piece,
     in the order they were saved; none when the step saved its pieces under another
     fingerprint, or finished."""
-    step_file = _read_step_file(run_folder, step)
-    if step_file is None or step_file["finished"] or step_file["fingerprint"] != fingerprint:
+    step_file = _step_file_under(run_folder, step, fingerprint)
+    if step_file is None or step_file["finished"]:
         return {}
-    return {tuple(saved_piece["piece"]): _result_from(saved_piece["result"])
-            for saved_piece in step_file["pieces"]}
+    with _open_saved_arrays(run_folder, step) as saved:
+        return {tuple(saved_piece["piece"]): _result_from(saved_piece["result"], saved)
+                for saved_piece in step_file["pieces"]}
 
 
 def piece_lines(run_folder: Path, step: str,
                 fingerprint: str) -> dict[tuple[str, ...], RunSummaryRow]:
     """The Run summary line of each piece a step saved under `fingerprint` before it stopped,
-    by piece, as `piece_results` gives their results."""
-    step_file = _read_step_file(run_folder, step)
-    if step_file is None or step_file["finished"] or step_file["fingerprint"] != fingerprint:
+    by piece, as `piece_results` gives their results. It reads none of their arrays."""
+    step_file = _step_file_under(run_folder, step, fingerprint)
+    if step_file is None or step_file["finished"]:
         return {}
     return {tuple(saved_piece["piece"]): RunSummaryRow(**saved_piece["run_summary"])
             for saved_piece in step_file["pieces"]}
@@ -186,7 +196,7 @@ def _next_step_line(run_folder: Path, step: str, fingerprint: str) -> str:
     step_file = _read_step_file(run_folder, step)
     if step_file is None:
         return f"  next   {step}"
-    if not step_file["finished"] and step_file["fingerprint"] == fingerprint:
+    if _is_current(run_folder, step, step_file, fingerprint) and not step_file["finished"]:
         # The pieces' names only: their results aren't read back to say how far it got.
         names = "; ".join(" with ".join(saved_piece["piece"])
                           for saved_piece in step_file["pieces"])
@@ -206,31 +216,35 @@ def _later_step_line(run_folder: Path, step: str) -> str:
 
 def _is_finished(run_folder: Path, step: str, fingerprint: str) -> bool:
     """Whether `step` saved a finished Checkpoint under `fingerprint`."""
-    return _is_finished_under(_read_step_file(run_folder, step), fingerprint)
+    step_file = _step_file_under(run_folder, step, fingerprint)
+    return step_file is not None and step_file["finished"]
 
 
-def _is_finished_under(step_file: dict[str, object] | None, fingerprint: str) -> bool:
-    """Whether a step's Checkpoint file says it finished under `fingerprint`."""
-    return (step_file is not None and step_file["finished"]
-            and step_file["fingerprint"] == fingerprint)
+# --- Saving and reading one step's files --------------------------------------------------
 
 
-# --- Saving and reading one step's file ---------------------------------------------------
-
-
-def _write_step_file(run_folder: Path, step: str, step_file: dict[str, object]) -> None:
-    """Write one step's Checkpoint file whole, so a crash while writing leaves the last one
-    it saved: the text goes to a file beside it, which then takes its place."""
+def _write_step_files(run_folder: Path, step: str, step_file: dict[str, object],
+                      arrays: dict[str, np.ndarray]) -> None:
+    """Write one step's Checkpoint whole: its `arrays` to `<step>.npz`, and `step_file`, with
+    the hash of that .npz added under "arrays", to `<step>.json`. Each goes to a file beside
+    it, which then takes its place, so a crash while writing leaves the last Checkpoint it
+    saved, or a .npz whose hash its .json doesn't match, and the step runs again. The caller's
+    `step_file` is left as it was."""
     folder = run_folder / CHECKPOINTS_FOLDER
     folder.mkdir(parents=True, exist_ok=True)
+    partial_arrays = folder / f"{step}.npz.partial"
+    with partial_arrays.open("wb") as file:
+        np.savez(file, **arrays)
+    json_value = {**step_file, "arrays": _sha256_of_file(partial_arrays)}
     partial = folder / f"{step}.json.partial"
-    partial.write_text(json.dumps(step_file, ensure_ascii=False, indent=1), encoding="utf-8",
+    partial.write_text(json.dumps(json_value, ensure_ascii=False, indent=1), encoding="utf-8",
                        newline="\n")
+    partial_arrays.replace(folder / f"{step}.npz")
     partial.replace(folder / f"{step}.json")
 
 
 def _read_step_file(run_folder: Path, step: str) -> dict[str, object] | None:
-    """One step's Checkpoint file as it was written, or None when the step saved none."""
+    """One step's Checkpoint JSON as it was written, or None when the step saved none."""
     path = run_folder / CHECKPOINTS_FOLDER / f"{step}.json"
     if not path.exists():
         return None
@@ -242,34 +256,98 @@ def _read_step_file(run_folder: Path, step: str) -> dict[str, object] | None:
                "again.")
 
 
-# --- A step's result as JSON values, and back -----------------------------------------------
+def _step_file_under(run_folder: Path, step: str, fingerprint: str) -> dict[str, object] | None:
+    """One step's Checkpoint JSON when the step saved it under `fingerprint` with the arrays
+    its .npz holds now. None when the step saved none, saved it under another fingerprint, or
+    its .npz has changed or gone since; and None for a Checkpoint written before its arrays
+    moved to a .npz, whose step runs again as if its inputs had changed."""
+    step_file = _read_step_file(run_folder, step)
+    if step_file is None or not _is_current(run_folder, step, step_file, fingerprint):
+        return None
+    return step_file
+
+
+def _is_current(run_folder: Path, step: str, step_file: dict[str, object],
+                fingerprint: str) -> bool:
+    """Whether `step_file`, one step's Checkpoint JSON, was saved under `fingerprint` with the
+    arrays its .npz holds now. Not one written before its arrays moved to a .npz, which has no
+    "arrays"."""
+    npz = run_folder / CHECKPOINTS_FOLDER / f"{step}.npz"
+    return (step_file["fingerprint"] == fingerprint and "arrays" in step_file
+            and step_file["arrays"] == _sha256_of_file(npz))
+
+
+def _sha256_of_file(path: Path) -> str | None:
+    """The SHA-256 hash of a file's bytes, read a block at a time, so a large .npz is never
+    held whole, or None when it is gone."""
+    if not path.exists():
+        return None
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def _open_saved_arrays(run_folder: Path, step: str) -> np.lib.npyio.NpzFile:
+    """Open one step's saved arrays, each read from its .npz only when it is asked for by
+    name, for the caller to close."""
+    return np.load(run_folder / CHECKPOINTS_FOLDER / f"{step}.npz", allow_pickle=False)
+
+
+def _add_array(arrays: dict[str, np.ndarray], values: np.ndarray) -> str:
+    """Put `values` among a Checkpoint's `arrays`, and give the name its JSON keeps for it: one
+    no array there has, since a long step's earlier pieces keep the names they were saved with,
+    and the one it saves again leaves a gap among them."""
+    number = len(arrays)
+    while f"array{number}" in arrays:
+        number += 1
+    name = f"array{number}"
+    arrays[name] = values
+    return name
+
+
+def _pieces_kept_besides(run_folder: Path, step: str, saved_pieces: list[dict[str, object]],
+                         piece: tuple[str, ...],
+                         arrays: dict[str, np.ndarray]) -> list[dict[str, object]]:
+    """The pieces a long step saved before, but `piece`, which it saves again, as its JSON
+    keeps them; each one's arrays copied across from the step's .npz into `arrays` under the
+    names they were saved with, without building its result again."""
+    kept = [saved_piece for saved_piece in saved_pieces if tuple(saved_piece["piece"]) != piece]
+    with _open_saved_arrays(run_folder, step) as saved:
+        for saved_piece in kept:
+            for name in saved_piece["array_names"]:
+                arrays[name] = saved[name]
+    return kept
+
+
+# --- A step's result as JSON values and arrays, and back -------------------------------------
 #
 # Every record of a result is its fields as JSON values, but for three kinds of value that
 # JSON doesn't hold: an Artifact's table, a sample's row numbers, and an interval, a pair that
-# JSON would turn into a list. A float is written with every digit Python needs to read it
-# back the same, and a missing decimal as NaN, which Python's json reads back.
+# JSON would turn into a list. A table's columns of numbers, dates and time spans, a category
+# column's codes and a sample's rows go among the Checkpoint's arrays, which the JSON names;
+# a column of text stays in the JSON.
 
 
-def _result_json(result: StepResult) -> dict[str, object]:
-    """A step's result as JSON values."""
+def _result_json(result: StepResult, arrays: dict[str, np.ndarray]) -> dict[str, object]:
+    """A step's result as JSON values, its arrays put among `arrays`."""
     return {
         "proposals": [dataclasses.asdict(proposal) for proposal in result.proposals],
-        "artifacts": [_artifact_json(artifact) for artifact in result.artifacts],
+        "artifacts": [_artifact_json(artifact, arrays) for artifact in result.artifacts],
         "change_records": [dataclasses.asdict(record) for record in result.change_records],
         "lineage_entries": [dataclasses.asdict(entry) for entry in result.lineage_entries],
         "ledger_entries": [dataclasses.asdict(entry) for entry in result.ledger_entries],
         "claims": [dataclasses.asdict(claim) for claim in result.claims],
         "cleaning_scripts": [dataclasses.asdict(record)
                              for record in result.cleaning_scripts],
-        "samples": [_sample_json(sample) for sample in result.samples],
+        "samples": [_sample_json(sample, arrays) for sample in result.samples],
     }
 
 
-def _result_from(saved: dict[str, list[dict[str, object]]]) -> StepResult:
-    """A step's result, from the JSON values `_result_json` made of it."""
+def _result_from(saved: dict[str, list[dict[str, object]]],
+                 arrays: Mapping[str, np.ndarray]) -> StepResult:
+    """A step's result, from the JSON values `_result_json` made of it and its `arrays`."""
     return StepResult(
         proposals=[Proposal(**fields) for fields in saved["proposals"]],
-        artifacts=[_artifact_from(fields) for fields in saved["artifacts"]],
+        artifacts=[_artifact_from(fields, arrays) for fields in saved["artifacts"]],
         change_records=[ChangeRecord(**fields) for fields in saved["change_records"]],
         lineage_entries=[LineageEntry(**fields) for fields in saved["lineage_entries"]],
         ledger_entries=[LedgerEntry(**_with_interval_as_pair(fields))
@@ -277,7 +355,7 @@ def _result_from(saved: dict[str, list[dict[str, object]]]) -> StepResult:
         claims=[Claim(**_with_interval_as_pair(fields)) for fields in saved["claims"]],
         cleaning_scripts=[CleaningScriptRecord(**fields)
                           for fields in saved["cleaning_scripts"]],
-        samples=[_sample_from(fields) for fields in saved["samples"]],
+        samples=[_sample_from(fields, arrays) for fields in saved["samples"]],
     )
 
 
@@ -289,68 +367,67 @@ def _with_interval_as_pair(fields: dict[str, object]) -> dict[str, object]:
     return fields
 
 
-def _artifact_json(artifact: ArtifactData) -> dict[str, object]:
+def _artifact_json(artifact: ArtifactData, arrays: dict[str, np.ndarray]) -> dict[str, object]:
     """An Artifact as JSON values: its table saved column by column, or its JSON values."""
     # Its data set aside first, so asdict doesn't copy a table it only replaces.
     fields = dataclasses.asdict(dataclasses.replace(artifact, data={}))
     if isinstance(artifact.data, pd.DataFrame):
-        fields["data"] = {"table": _table_json(artifact.data)}
+        fields["data"] = {"table": _table_json(artifact.data, arrays)}
     else:
         fields["data"] = {"values": artifact.data}
     return fields
 
 
-def _artifact_from(fields: dict[str, object]) -> ArtifactData:
+def _artifact_from(fields: dict[str, object], arrays: Mapping[str, np.ndarray]) -> ArtifactData:
     """An Artifact, from the JSON values `_artifact_json` made of it."""
     data = fields["data"]
     if "table" in data:
-        fields["data"] = _table_from(data["table"])
+        fields["data"] = _table_from(data["table"], arrays)
     else:
         fields["data"] = data["values"]
     return ArtifactData(**fields)
 
 
-def _sample_json(sample: Sample) -> dict[str, object]:
-    """A sample as JSON values, its row numbers with their dtype."""
+def _sample_json(sample: Sample, arrays: dict[str, np.ndarray]) -> dict[str, object]:
+    """A sample as JSON values, its row numbers put among `arrays`."""
     # Its rows set aside first, so asdict doesn't copy the rows it only replaces.
     fields = dataclasses.asdict(dataclasses.replace(sample, rows=np.empty(0)))
     if sample.rows.dtype.kind not in "biuf":
         raise ValueError(f"A Checkpoint can't save a sample's rows of dtype "
                          f"{sample.rows.dtype}.")
-    fields["rows"] = {"dtype": str(sample.rows.dtype), "shape": list(sample.rows.shape),
-                      "values": sample.rows.ravel().tolist()}
+    fields["rows"] = _add_array(arrays, sample.rows)
     return fields
 
 
-def _sample_from(fields: dict[str, object]) -> Sample:
+def _sample_from(fields: dict[str, object], arrays: Mapping[str, np.ndarray]) -> Sample:
     """A sample, from the JSON values `_sample_json` made of it."""
-    rows = fields["rows"]
-    fields["rows"] = np.array(rows["values"], dtype=rows["dtype"]).reshape(rows["shape"])
+    fields["rows"] = arrays[fields["rows"]]
     return Sample(**fields)
 
 
-# --- A table as JSON values, and back -------------------------------------------------------
+# --- A table as JSON values and arrays, and back ----------------------------------------------
 
 
-def _table_json(table: pd.DataFrame) -> dict[str, object]:
+def _table_json(table: pd.DataFrame, arrays: dict[str, np.ndarray]) -> dict[str, object]:
     """A table as JSON values: its row and column labels, and each column with its dtype."""
-    return {"index": _index_json(table.index), "labels": _index_json(table.columns),
-            "columns": [_column_json(table.iloc[:, position])
+    return {"index": _index_json(table.index, arrays),
+            "labels": _index_json(table.columns, arrays),
+            "columns": [_column_json(table.iloc[:, position], arrays)
                         for position in range(table.shape[1])]}
 
 
-def _table_from(saved: dict[str, object]) -> pd.DataFrame:
+def _table_from(saved: dict[str, object], arrays: Mapping[str, np.ndarray]) -> pd.DataFrame:
     """A table, from the JSON values `_table_json` made of it."""
-    index = _index_from(saved["index"])
-    columns = {position: _column_from(column)
+    index = _index_from(saved["index"], arrays)
+    columns = {position: _column_from(column, arrays)
                for position, column in enumerate(saved["columns"])}
     table = pd.DataFrame(columns, index=pd.RangeIndex(len(index)))
     table.index = index
-    table.columns = _index_from(saved["labels"])
+    table.columns = _index_from(saved["labels"], arrays)
     return table
 
 
-def _index_json(index: pd.Index) -> dict[str, object]:
+def _index_json(index: pd.Index, arrays: dict[str, np.ndarray]) -> dict[str, object]:
     """A table's row or column labels as JSON values: a range as its start, stop and step,
     and any other labels as a column, with a date index's frequency."""
     if isinstance(index, pd.MultiIndex):
@@ -360,16 +437,16 @@ def _index_json(index: pd.Index) -> dict[str, object]:
     frequency = None
     if isinstance(index, pd.DatetimeIndex | pd.TimedeltaIndex):
         frequency = index.freqstr
-    return {"name": index.name, "labels": _column_json(index.to_series()),
+    return {"name": index.name, "labels": _column_json(index.to_series(), arrays),
             "frequency": frequency}
 
 
-def _index_from(saved: dict[str, object]) -> pd.Index:
+def _index_from(saved: dict[str, object], arrays: Mapping[str, np.ndarray]) -> pd.Index:
     """A table's row or column labels, from the JSON values `_index_json` made of them."""
     if "range" in saved:
         start, stop, step = saved["range"]
         return pd.RangeIndex(start, stop, step, name=saved["name"])
-    index = pd.Index(_column_from(saved["labels"]), name=saved["name"])
+    index = pd.Index(_column_from(saved["labels"], arrays), name=saved["name"])
     if isinstance(index, pd.DatetimeIndex):
         return pd.DatetimeIndex(index, freq=saved["frequency"], name=saved["name"])
     if isinstance(index, pd.TimedeltaIndex):
@@ -377,40 +454,46 @@ def _index_from(saved: dict[str, object]) -> pd.Index:
     return index
 
 
-def _column_json(column: pd.Series) -> dict[str, object]:
-    """One column as JSON values with its dtype. A category column is its categories and each
-    row's code; a date or a time span is its count of the dtype's units, as numpy keeps it,
-    with NaT as numpy's least whole number; a pandas type that may be missing is its values,
-    None where missing."""
+def _column_json(column: pd.Series, arrays: dict[str, np.ndarray]) -> dict[str, object]:
+    """One column as JSON values with its dtype. A category column is its categories and its
+    rows' codes; a pandas number or yes/no type that may be missing is its values, with a
+    stand-in where missing, and which rows are missing; a pandas text type is its values,
+    None where missing; an object column is its values; numpy's numbers, dates and time spans
+    are their values. Every array of values goes among `arrays`."""
     dtype = column.dtype
     if isinstance(dtype, pd.CategoricalDtype):
         return {"dtype": "category", "ordered": bool(dtype.ordered),
-                "categories": _column_json(dtype.categories.to_series()),
-                "codes": column.array.codes.tolist()}
-    if str(dtype) in SAVED_PANDAS_TYPES:
+                "categories": _column_json(dtype.categories.to_series(), arrays),
+                "codes": _add_array(arrays, column.array.codes)}
+    if str(dtype) in MASKED_PANDAS_TYPES:
+        stand_in = dtype.numpy_dtype.type(0)
+        values = column.array.to_numpy(dtype=dtype.numpy_dtype, na_value=stand_in)
+        return {"dtype": str(dtype), "values": _add_array(arrays, values),
+                "missing": _add_array(arrays, column.isna().to_numpy())}
+    if str(dtype) in TEXT_PANDAS_TYPES:
         return {"dtype": str(dtype), "values": _values_with_none(column)}
     if not isinstance(dtype, np.dtype) or dtype.kind not in "biufmMO":
         raise ValueError(f"A Checkpoint can't save the column {column.name!r} of dtype "
                          f"{dtype}.")
-    if dtype.kind in "mM":
-        return {"dtype": str(dtype), "values": column.to_numpy().view("int64").tolist()}
-    return {"dtype": str(dtype), "values": column.to_numpy().tolist()}
+    if dtype.kind == "O":
+        return {"dtype": str(dtype), "values": column.to_numpy().tolist()}
+    return {"dtype": str(dtype), "values": _add_array(arrays, column.to_numpy())}
 
 
-def _column_from(saved: dict[str, object]) -> pd.Series:
+def _column_from(saved: dict[str, object], arrays: Mapping[str, np.ndarray]) -> pd.Series:
     """One column, from the JSON values `_column_json` made of it."""
     if saved["dtype"] == "category":
-        categories = pd.Index(_column_from(saved["categories"]))
+        categories = pd.Index(_column_from(saved["categories"], arrays))
         dtype = pd.CategoricalDtype(categories, ordered=saved["ordered"])
-        return pd.Series(pd.Categorical.from_codes(saved["codes"], dtype=dtype))
-    if saved["dtype"] in SAVED_PANDAS_TYPES:
+        return pd.Series(pd.Categorical.from_codes(arrays[saved["codes"]], dtype=dtype))
+    if saved["dtype"] in MASKED_PANDAS_TYPES:
+        array_type = pd.api.types.pandas_dtype(saved["dtype"]).construct_array_type()
+        return pd.Series(array_type(arrays[saved["values"]], arrays[saved["missing"]]))
+    if saved["dtype"] in TEXT_PANDAS_TYPES:
         return pd.Series(pd.array(saved["values"], dtype=saved["dtype"]))
-    dtype = np.dtype(saved["dtype"])
-    if dtype.kind in "mM":
-        return pd.Series(np.array(saved["values"], dtype="int64").view(dtype))
-    if dtype.kind == "O":
+    if saved["dtype"] == "object":
         return pd.Series(saved["values"], dtype=object)
-    return pd.Series(np.array(saved["values"], dtype=dtype))
+    return pd.Series(arrays[saved["values"]])
 
 
 def _values_with_none(column: pd.Series) -> list[object]:
