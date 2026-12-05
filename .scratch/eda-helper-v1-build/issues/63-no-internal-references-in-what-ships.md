@@ -59,3 +59,7 @@ The user's request of 2026-12-05.
 - A Copilot evaluation round is noted as due before any export (copilot files changed).
 
 ## Comments
+
+- 2026-12-05, from the drift review of `de14058` to `3d1580b`: `report_explore.py` (about lines
+  1124 and 1171) still says "clusters" for Segments, which the glossary avoids; sweep it with the
+  rest.
