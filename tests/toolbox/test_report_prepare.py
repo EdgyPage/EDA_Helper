@@ -27,7 +27,7 @@ import pytest
 import eda_helper as eh
 import report_checks
 from test_chart_contract import report_contract_problems_in
-from eda_helper import lineage, report, report_prepare, run_file, workflows
+from eda_helper import column_types, lineage, report, report_prepare, run_file, workflows
 from eda_helper.records import StepInputs
 from eda_helper.text import number_text
 from eda_helper.run import Run
@@ -422,6 +422,30 @@ def test_the_types_form_is_shown_whole(example: Written) -> None:
     assert "<b>table:types-form</b>" in section
     for column in ORDERS_COLUMNS:
         assert f"<td>{column}</td>" in section
+    # The example's columns are each checked on every row: no sample to name.
+    assert "sample" not in section
+
+
+def test_the_types_form_names_each_column_checked_on_a_sample(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A column of more than 1,000 different values is checked on its first rows holding 500
+    # values: order_id and revenue are, each of their 2,190 values different.
+    monkeypatch.setattr(column_types, "MOST_LEVELS_HELD", 1_000)
+    monkeypatch.setattr(column_types, "SAMPLE_VALUES", 500)
+    written = written_to_the_end(small_run(tmp_path, split_by_order_date))
+    section = section_of(written.text, "types-form")
+    assert html.escape(
+        "order_id and revenue each have more than 1,000 distinct values, so only the first "
+        "rows of each were checked, the rows up to its 500th value present, the top of the "
+        "data rather than a random sample, and each one's line in this form describes those "
+        "rows.") in section
+    card = card_of(written.text, "revenue")
+    sample = column_types.sample_sentence("revenue", 500, 2_190)
+    assert sample.startswith("revenue has more than 1,000 distinct values")
+    assert (f'{html.escape(sample)} Of the rows checked (<span class="n">n = 500</span>)'
+            in card)
+    assert "sample" not in card_of(written.text, "staff")
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
 
 
 def test_the_transforms_show_each_proposal_with_its_table_and_guide_links(

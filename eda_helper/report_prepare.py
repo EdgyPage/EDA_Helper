@@ -42,6 +42,7 @@ from .cache import Histogram
 from .charts_distributions import CSS as CHART_CSS
 from .charts_distributions import MOST_LEVELS, histogram_chart_of, level_counts_chart_of_counts
 from .clean_dataset import PART_COLUMN
+from .column_types import sample_sentence, sampled_columns_sentence
 from .lineage import run_lineage_of
 from .paths import RUN_FILE
 from .records import ArtifactData, LineageEntry, Proposal, StepInputs, StepResult
@@ -366,9 +367,10 @@ def _types_line(inputs: StepInputs, links: report.ReportLinks,
 
 
 def _counts_html(profile: dict[str, object], links: report.ReportLinks) -> str:
-    """The column's rows: those NULL or empty, those read as missing through each marker,
-    those present that didn't read as its type, how many are missing in all and how many
-    read; and its distinct values, counted up to the profile's cap."""
+    """The column's rows checked, saying so where only its first rows were: those NULL or
+    empty, those read as missing through each marker, those present that didn't read as its
+    type, how many are missing in all and how many read; and its distinct values, counted up
+    to the profile's cap."""
     parts = [f"{number_text(profile['missing'])} NULL or empty"]
     missing = int(profile["missing"])
     for marker, count in profile["missing_markers"].items():
@@ -387,8 +389,13 @@ def _counts_html(profile: dict[str, object], links: report.ReportLinks) -> str:
     read = f"{'; '.join(parts)}. So {number_text(missing)} are missing in all, and {parsed}"
     if missing == 0:
         read = f"none is missing, and all {parsed}"
-    rows = number_text(profile["rows"])
-    return (f'<p class="numbers">Of its rows (<span class="n">n = {rows}</span>): '
+    rows = number_text(profile["rows_checked"])
+    of_rows = "Of its rows"
+    sample = sample_sentence(str(profile["column"]), int(profile["rows_checked"]),
+                             int(profile["rows"]))
+    if sample != "":
+        of_rows = f"{page.escaped_text(sample)} Of the rows checked"
+    return (f'<p class="numbers">{of_rows} (<span class="n">n = {rows}</span>): '
             f"{read} read as its type. It has {distinct}. Evidence: "
             f"{report.citation_chips([PROFILE_ID, COLUMN_SUMMARY_ID], links)}</p>")
 
@@ -468,7 +475,7 @@ def _levels_figure(inputs: StepInputs, links: report.ReportLinks, profile: dict[
     profile, so its caption links that file."""
     column = str(profile["column"])
     levels, rows, method = _levels_and_rows(inputs, profile, decided)
-    no_value = int(profile["rows"]) - int(profile["values"])
+    no_value = int(profile["rows_checked"]) - int(profile["values"])
     chart = level_counts_chart_of_counts(
         rows, levels, no_value, column, artifact_id_of("graph:levels", str(position)),
         drawn_for=report.drawn_from(links, PROFILE_ID), ordered=method != "",
@@ -561,12 +568,23 @@ def _order_of(inputs: StepInputs, profile: dict[str, object], decided: str) -> l
 
 def _types_form_html(links: report.ReportLinks) -> str:
     """The Types form, whole: one row per column, made to be pasted into Copilot in place of
-    data rows."""
+    data rows, with a sentence naming each column of which only the first rows were
+    checked."""
     return ("<p>The Types form describes each column in one row: its proposed type, how much "
             "of it read as that type, its missing markers, its distinct values and up to five "
             "of its values. It holds no whole row of the data, so you can paste it into "
-            "Copilot to describe the data without pasting the data.</p>"
-            f"{report.artifact_table_html(links.artifacts[TYPES_FORM_ID])}")
+            f"Copilot to describe the data without pasting the data.{_sampled_sentence(links)}"
+            f"</p>{report.artifact_table_html(links.artifacts[TYPES_FORM_ID])}")
+
+
+def _sampled_sentence(links: report.ReportLinks) -> str:
+    """The Types form's sentence naming the columns of which only the first rows were
+    checked, after a space; empty where every column's every row was checked."""
+    columns = [str(profile["column"]) for profile in _profiles(links)
+               if int(profile["rows_checked"]) < int(profile["rows"])]
+    if len(columns) == 0:
+        return ""
+    return f" {page.escaped_text(sampled_columns_sentence(columns))}"
 
 
 def _transforms_html(inputs: StepInputs, links: report.ReportLinks) -> str:

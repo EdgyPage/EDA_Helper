@@ -26,7 +26,15 @@ import pytest
 from scipy import stats
 
 import eda_helper as eh
-from eda_helper import read, run_file, run_plan, steps_prepare, workflows, wording
+from eda_helper import (
+    column_types,
+    read,
+    run_file,
+    run_plan,
+    steps_prepare,
+    workflows,
+    wording,
+)
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.cache import read_cache_statistics
 from eda_helper.clean_dataset import open_clean_dataset
@@ -339,11 +347,15 @@ def test_the_types_form_holds_one_row_per_column_and_no_data_rows_beyond_its_exa
     form_text = (finished.run_folder / "packet" / "table" / "types-form.csv").read_text(
         encoding="utf-8")
     form = list(csv.DictReader(io.StringIO(form_text)))
-    assert list(form[0]) == ["column", "proposed_type", "share_parsed", "missing_markers",
-                             "distinct", "examples"]
+    assert list(form[0]) == ["column", "proposed_type", "share_parsed", "rows_checked",
+                             "missing_markers", "distinct", "examples"]
     assert [row["column"] for row in form] == ORDERS_COLUMNS
     profile = json.loads((finished.run_folder / "packet" / "profile" / "columns.json")
                          .read_text(encoding="utf-8"))
+    # The example's columns are each checked on every row.
+    rows = {str(entry["rows"]) for entry in profile["profiles"]}
+    assert len(rows) == 1
+    assert {row["rows_checked"] for row in form} == rows
     examples = {entry["column"]: entry["examples"] for entry in profile["profiles"]}
     for row in form:
         shown = row["examples"].split("; ")
@@ -783,3 +795,28 @@ def test_a_was_missing_proposal_writes_its_counts_and_share_as_every_number_a_pe
     (profile,) = column_profiles([pd.DataFrame({"weight": values})])
     (proposal,) = steps_prepare._was_missing_proposals(profile, {"type": "numeric"})
     assert proposal.evidence.startswith("1,234 of weight's 12,345 rows (9.996%, 1% or more)")
+
+
+def test_a_column_checked_on_a_sample_counts_its_missing_rows_among_the_rows_checked(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # A column of more than 500 different values is checked on its first rows holding 2,000
+    # values; here every tenth row is empty, so those are its first 2,223 rows.
+    monkeypatch.setattr(column_types, "MOST_LEVELS_HELD", 500)
+    monkeypatch.setattr(column_types, "SAMPLE_VALUES", 2_000)
+    values = [f"{value:.3f}" for value in np.random.default_rng(3).normal(50, 9, 6_000)]
+    values[::10] = [""] * 600
+    (profile,) = column_profiles([pd.DataFrame({"weight": values}, dtype=object)])
+    assert (profile.rows, profile.rows_checked, profile.missing) == (6_000, 2_223, 223)
+    (proposal,) = steps_prepare._was_missing_proposals(profile, {"type": "numeric"})
+    assert proposal.evidence.startswith(
+        "weight has more than 500 distinct values, too many to check one by one, so only its "
+        "first 2,223 of 6,000 rows were checked: the rows up to its 2,000th value present, the "
+        "top of the data rather than a random sample. The counts that follow are of those "
+        "rows; a value in a later row that doesn't read as the type accepted becomes missing, "
+        "and the Lineage records how many. 223 of the 2,223 rows checked (10.03%, 1% or "
+        "more)")
+    summary = steps_prepare._column_summary([profile], {"weight": {"type": "numeric"}})
+    assert summary.to_dict("records") == [
+        {"column": "weight", "decided_type": "numeric", "rows": 6_000, "rows_checked": 2_223,
+         "missing": 223, "missing_share": 0.1003, "distinct": 1_000, "constant": False,
+         "identifier": False}]
