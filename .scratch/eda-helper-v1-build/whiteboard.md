@@ -88,12 +88,12 @@ by the user unless it says so.
 
 ## Open issues
 
-- **Honesty bugs found by the README walk** (build 52), fixed before v1 ends, in the fix wave
+- **[Fixed in the fix wave, `8e0054e`] Honesty bugs found by the README walk** (build 52), fixed before v1 ends, in the fix wave
   after cleanup sweep 2: after a second opening, explore's Report still says the Confirmation
   part was "opened once"; its "13 answer the Objective" count is wrong; and one site claim rests
   on Welch's ANOVA where Kruskal–Wallis disagrees, which G8's both-tests rule must show.
 
-- **Report-drawn graphs have no Data packet files** (build 47): graphs a Report builder draws
+- **[Fixed in the fix wave, `8e0054e`] Report-drawn graphs had no Data packet files** (build 47): graphs a Report builder draws
   itself (`graph:<version>`, `graph:effects-<Target>`, `graph:proposed-<version>`) name files
   the runner never writes, since it writes only step Artifacts. To fix once 45 and 46 commit:
   the runner writes every Artifact a Report cites (the end-to-end ticket, 54, checks it).
@@ -472,5 +472,14 @@ by the user unless it says so.
   and date column; `leads.md` a Method; 33 recurring-task rows. Not done: weights are carried
   but no fit or score uses them (a new feature, for 0.2's fog); ticket 37's Run-file copy waits on
   you. The rest went to the fix wave.
+- **The fix wave** (`30ed683` to `505474e`, five commits; the full suite passes at `-n 2`): every
+  overall score, its interval and the Confirmation part's scores are weighted by the Split's
+  stratum weights, and each Report says so once (your Q22); a Segment's score stays unweighted.
+  Every graph a Report draws is written into the Data packet, and a test resolves every packet
+  link. Explore counts its openings from the runner's record; the Objective count, a Welch against
+  Kruskal–Wallis disagreement (G8) and "because The" are fixed; `page.number_text` is the one
+  number format everywhere. Listed as new features, not done: a weekly quantile-bands chart (24),
+  explore emitting histogram, Q–Q, box and calibration data (41), the graph file's "cause" and
+  "effect" keys (15), and fitting with weights (0.2's ticket 23).
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).
