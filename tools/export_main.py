@@ -3,7 +3,8 @@
     .venv/Scripts/python tools/export_main.py
 
 It exports the commit the `dev` branch points at, whatever this checkout has checked out or
-holds uncommitted, and builds main's tree from it in a temporary folder:
+holds uncommitted, except the files the Copilot evaluation measures (below), and builds
+main's tree from it in a temporary folder:
 
 - `eda_helper/`, the Toolbox's one flat folder, as dev holds it, with the Statistics guide,
   `eda_helper/guide.html`, inside it. Each file must be one that `tools/toolbox_registry.py`
@@ -30,10 +31,18 @@ run, it reads every file, and refuses on any finding:
 Then `eda_helper` must import in a fresh Python, in main's tree and copied on its own, as a user
 pastes it.
 
-Only then does it commit the tree to `main`, as one new commit on top of the old `main`. It
-never checks `main` out and never pushes: pushing `main` is your step. It refuses, and leaves
-`main` as it was, while the dev commit's `.scratch/drift.md` has an open item, or while `main`
-is checked out in a worktree.
+Then the Copilot evaluation (`tools/copilot_eval.py`, v1-28 Q116) must let it go: if
+`copilot/`, a public name or the Run file's shape changed since the old `main`, whose tree it
+extracts to compare, each of arms C and R needs a held-out round of every file, scored on dev
+as the commit holds it, at a pass rate no lower than the last export's. The evaluation keeps
+its rounds in this checkout and measures it, so the checkout must hold what the commit holds
+of the Copilot files, their task files, the public names and the Run file's shape.
+
+Only then does it commit the tree to `main`, as one new commit on top of the old `main`, and
+keep the held-out pass rates it went on, for the next export to compare with. It never checks
+`main` out and never pushes: pushing `main` is your step. It refuses, and leaves `main` as it
+was, while the dev commit's `.scratch/drift.md` has an open item, or while `main` is checked
+out in a worktree.
 
 CLAUDE.md: export only a commit whose CI jobs passed. CI's results are on the network, which
 this script never reaches, so check them yourself before you run it.
@@ -58,6 +67,7 @@ from pathlib import Path
 
 import build_guide
 import code_audit
+import copilot_eval
 import local_paths
 import offline_policy
 import toolbox_registry
@@ -378,6 +388,14 @@ def export(repo: Path, when: datetime.datetime) -> str:
     with tempfile.TemporaryDirectory() as temporary:
         source = extract_committed_files(repo, dev, Path(temporary) / "dev")
         built = build(source, Path(temporary) / "main", when, dev)
+        # The old main's tree, to compare what the Copilot evaluation measures; an empty
+        # folder before the first export, when there is no main yet.
+        main_before = Path(temporary) / "old-main"
+        if old_main:
+            extract_committed_files(repo, old_main, main_before)
+        else:
+            main_before.mkdir()
+        check_copilot_evaluation(repo, source, main_before)
         tree = store_tree(repo, Path(temporary) / "main", Path(temporary) / "index")
     message = (f"{built}\n\nGenerated from dev {dev} by tools/export_main.py. Never edit this "
                "branch by hand.")
@@ -388,6 +406,10 @@ def export(repo: Path, when: datetime.datetime) -> str:
     # Moves main only if it still points where it did when the export started; "" means it
     # must not exist yet.
     git(repo, "update-ref", MAIN, commit, old_main)
+    # The held-out pass rates this export went on, which the next export must not fall below:
+    # kept only once main has moved, so only for an export that committed. Should keeping
+    # them fail, main has its commit all the same; `copilot_eval.py export-record` keeps them.
+    copilot_eval.record_export(repo)
     return commit
 
 
@@ -396,6 +418,25 @@ def preview(repo: Path, into: Path, when: datetime.datetime) -> str:
     or empty folder `into`, and commit nothing; return what the tree is."""
     head = git(repo, "rev-parse", "HEAD")
     return build(repo, into, when, f"{head} (a preview of the checkout)")
+
+
+def check_copilot_evaluation(repo: Path, source: Path, main_before: Path) -> None:
+    """Refuse the export while the Copilot evaluation doesn't let dev's commit, extracted in
+    `source`, go over the old `main`'s tree in `main_before` (v1-28 Q116).
+
+    `tools/copilot_eval.py` keeps its rounds in the checkout `repo`, each measuring the
+    checkout as it was, so the checkout must hold what dev's commit holds of what they measure.
+    """
+    if copilot_eval.stamp_of(repo) != copilot_eval.stamp_of(source):
+        raise ExportRefused(
+            "The Copilot evaluation's rounds are kept in this checkout and measure it, but its "
+            f"Copilot files, task files ({copilot_eval.TASKS}/), public names or Run file "
+            "shape differ from dev's commit. Check out dev with nothing of those left "
+            "uncommitted, score the held-out rounds again if they changed, then export.")
+    problems = copilot_eval.export_problems(repo, main_before)
+    if problems:
+        raise ExportRefused("The Copilot evaluation doesn't let the export go yet:\n"
+                            + "".join(f"  {problem}\n" for problem in problems))
 
 
 def check_main_not_checked_out(repo: Path) -> None:
@@ -418,15 +459,16 @@ def open_drift_items(drift_text: str) -> list[str]:
 
 
 def extract_committed_files(repo: Path, commit: str, into: Path) -> Path:
-    """Write what `commit` holds of the files main ships, of the README template and of the
-    Statistics guide's sources, into `into`, and return it.
+    """Write what `commit`, of dev or of the old `main`, holds of the files main ships, of the
+    README template, of the Statistics guide's sources and of the Copilot evaluation's task
+    files, into `into`, and return it.
 
     The build reads these, not the checkout, so neither an uncommitted change nor a file git
     ignores can reach main. A file the commit lacks is left out, for the build to refuse.
     """
     into.mkdir()
     listed = git(repo, "ls-tree", "-r", "-z", "--name-only", commit, "--", FOLDER, COPILOT,
-                 README_TEMPLATE, *ROOT_FILES, *GUIDE_SOURCES)
+                 README_TEMPLATE, *ROOT_FILES, *GUIDE_SOURCES, copilot_eval.TASKS)
     paths = [path for path in listed.split("\0") if path]
     if not paths:
         return into

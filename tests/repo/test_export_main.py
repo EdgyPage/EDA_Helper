@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import copilot_eval
 import export_main
 import toolbox_registry
 
@@ -471,3 +472,93 @@ def test_the_readme_template_has_the_version_marker_once() -> None:
     text = (export_main.ROOT / export_main.README_TEMPLATE).read_text(encoding="utf-8")
 
     assert text.count(export_main.VERSION_MARKER) == 1
+
+
+# --- The Copilot evaluation before an export (v1-28 Q116) -----------------------------------
+
+COPILOT_FILE = {"copilot/00-start-here.md": "# Start here\n\nLoad this file first.\n"}
+
+
+def score_held_out(repo: Path, arm: str, passed: int, scored: int) -> None:
+    """Keep a scored held-out round of `arm`, every file, on the checkout of `repo` as it is
+    now, as `copilot_eval.py score` keeps one."""
+    copilot_eval.make_local_folder(repo)
+    copilot_eval.append_row(copilot_eval.local_folder_of(repo) / "results.csv",
+                            copilot_eval.RESULT_FIELDS, {
+                                "date": "2026-12-04", "round": f"h-{arm}", "arm": arm,
+                                "model": "haiku", "split": "held_out", "scope": "all",
+                                "passed": passed, "scored": scored, "from_memo": 0,
+                                "stamp": copilot_eval.stamp_of(repo)})
+
+
+@pytest.fixture
+def repo_with_copilot_files(repo: Path) -> Path:
+    """The synthetic repo, whose dev commit adds a Copilot file that `main` lacks."""
+    write_files(repo, COPILOT_FILE)
+    commit_all(repo, "a Copilot file")
+    return repo
+
+
+def test_the_export_refuses_new_copilot_files_no_held_out_round_measured(
+        repo_with_copilot_files: Path) -> None:
+    old_main = main_ref(repo_with_copilot_files)
+
+    with pytest.raises(export_main.ExportRefused, match="no held-out round of arm C"):
+        export_main.export(repo_with_copilot_files, WHEN)
+    assert main_ref(repo_with_copilot_files) == old_main
+
+
+def test_the_export_goes_once_both_arms_held_out_rounds_are_measured_and_keeps_their_rates(
+        repo_with_copilot_files: Path) -> None:
+    score_held_out(repo_with_copilot_files, "C", 7, 8)
+    score_held_out(repo_with_copilot_files, "R", 6, 8)
+
+    commit = export_main.export(repo_with_copilot_files, WHEN)
+
+    assert main_ref(repo_with_copilot_files) == commit
+    kept = copilot_eval.rows_of(
+        copilot_eval.local_folder_of(repo_with_copilot_files) / "exports.csv")
+    assert [(row["arm"], row["passed"], row["scored"]) for row in kept] == [
+        ("C", "7", "8"), ("R", "6", "8")]
+
+
+def test_the_export_needs_no_round_while_main_holds_the_same_copilot_files_and_names(
+        repo_with_copilot_files: Path) -> None:
+    score_held_out(repo_with_copilot_files, "C", 8, 8)
+    score_held_out(repo_with_copilot_files, "R", 8, 8)
+    export_main.export(repo_with_copilot_files, WHEN)
+    write_files(repo_with_copilot_files, {"tools/a_dev_tool.py": "x = 2\n"})
+    commit_all(repo_with_copilot_files, "a change main doesn't ship")
+    (copilot_eval.local_folder_of(repo_with_copilot_files) / "results.csv").unlink()
+
+    commit = export_main.export(repo_with_copilot_files, WHEN)
+
+    assert main_ref(repo_with_copilot_files) == commit
+
+
+def test_the_export_refuses_a_held_out_pass_rate_below_the_last_export_s(
+        repo_with_copilot_files: Path) -> None:
+    score_held_out(repo_with_copilot_files, "C", 8, 8)
+    score_held_out(repo_with_copilot_files, "R", 8, 8)
+    export_main.export(repo_with_copilot_files, WHEN)
+    write_files(repo_with_copilot_files, {"copilot/00-start-here.md": "# Changed\n"})
+    commit_all(repo_with_copilot_files, "a changed Copilot file")
+    score_held_out(repo_with_copilot_files, "C", 6, 8)
+    score_held_out(repo_with_copilot_files, "R", 8, 8)
+    old_main = main_ref(repo_with_copilot_files)
+
+    with pytest.raises(export_main.ExportRefused, match="Arm C's held-out pass rate fell"):
+        export_main.export(repo_with_copilot_files, WHEN)
+    assert main_ref(repo_with_copilot_files) == old_main
+
+
+def test_the_export_refuses_rounds_measured_on_a_checkout_that_isn_t_dev_s_commit(
+        repo_with_copilot_files: Path) -> None:
+    write_files(repo_with_copilot_files, {"copilot/00-start-here.md": "# Not committed\n"})
+    score_held_out(repo_with_copilot_files, "C", 8, 8)
+    score_held_out(repo_with_copilot_files, "R", 8, 8)
+    old_main = main_ref(repo_with_copilot_files)
+
+    with pytest.raises(export_main.ExportRefused, match="differ from dev's commit"):
+        export_main.export(repo_with_copilot_files, WHEN)
+    assert main_ref(repo_with_copilot_files) == old_main

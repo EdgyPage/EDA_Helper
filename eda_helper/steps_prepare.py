@@ -984,7 +984,7 @@ def _kept_change(proposal: Proposal, decision: Decision) -> dict[str, object]:
     refuse(f"{proposal.id} was changed to {json.dumps(value)}, which this Proposal can't "
            "take. Decide it again with a λ for a power transform, such as "
            f'run.decide("{proposal.id}", 0.5), or with the keys of its change to replace, '
-           f'such as run.decide("{proposal.id}", {{"transform": "log"}}).')
+           f'such as run.decide("{proposal.id}", {{"transform": "yeo_johnson"}}).')
 
 
 def _lambda_one_entry(proposal: Proposal) -> LineageEntry:

@@ -77,7 +77,7 @@ Under a Proposal, a line may start:
   - `prune:<Target>:<columns>`: of the overlapping Predictors it names, those to keep, as
     a list, such as `["trip_minutes"]`.
   - `transform:`: a power transform's power, λ, as a number such as `0.5`; or the keys of
-    its change to replace, as an object, such as `{"transform": "log"}`.
+    its change to replace, as an object, such as `{"transform": "yeo_johnson"}`.
   - `split`, `run-plan` and `period_column:`: accept or reject only. To change one, change
     the Run file (file `02-writing-a-run-file.md`), and `run.go()` proposes it again.
   - Any other id: accept or reject.
