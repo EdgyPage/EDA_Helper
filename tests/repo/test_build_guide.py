@@ -397,6 +397,32 @@ def test_the_seven_ideas_have_their_entries(entries: list[build_guide.Entry]) ->
     assert sorted(ideas) == sorted(IDEAS)
 
 
+# The entries on reading a graph's bins, whiskers, hexagons and intervals (0.2 ticket 19's
+# Q30), each a Method that runs as the function that bins or draws it.
+GRAPH_READING_ENTRIES = {
+    "freedman-diaconis-bins": "cache.histogram_of",
+    "tukey-whiskers": "charts_distributions.box_plot_chart",
+    "hexbin": "charts_distributions.hexbin_chart",
+    "wilson-interval": "charts_findings.calibration_chart",
+}
+
+
+@pytest.mark.parametrize(("name", "function"), GRAPH_READING_ENTRIES.items())
+def test_each_graph_reading_entry_runs_as_what_draws_it_its_sources_checked(
+        entries: list[build_guide.Entry], name: str, function: str) -> None:
+    [entry] = [entry for entry in entries if entry.name == name]
+
+    assert (entry.kind, entry.runs_as, entry.source_checked) == ("Method", [function], True)
+
+
+def test_the_periods_entry_says_no_run_needs_periods_as_the_glossary_does() -> None:
+    text = (ROOT / build_guide.GUIDE_FOLDER / "periods.md").read_text(encoding="utf-8")
+
+    assert "no run needs Periods" in (ROOT / "CONTEXT.md").read_text(encoding="utf-8")
+    assert "no run needs Periods" in text
+    assert "never imposed" not in text
+
+
 
 # --- The banned wording and the glossary's words, in every entry ------------------------------
 

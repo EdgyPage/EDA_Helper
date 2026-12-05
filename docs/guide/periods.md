@@ -8,15 +8,21 @@ Source checked: yes
 ## What it is
 
 A Period is a span of weeks whose Predictors are distributed differently from the weeks beside
-it, as a seasonal business with changing staffing shows: a busy run before the holidays, a quiet
-summer, a stretch after a new carrier started. The Toolbox finds Periods in the data, never
-imposes them: by default a whole dataset is one Period, and a boundary is proposed only where
-the data puts one. A Period it finds, once tested and accepted, can be used like any other
-Predictor, so a later explore or effects run can compare the Target across Periods.
+it, such as the weeks after a staffing change or after a new carrier started. A Period need not
+follow a season or recur, and data may have none. Periods are optional: by default a whole
+dataset is one Period, and no run needs Periods. There are three ways to have them, or not:
+
+- **Found in the data**, by the periods Workflow, which tests each boundary it proposes against
+  shuffled weeks and held-out time. Once tested and accepted, a Period it finds can be used like
+  any other Predictor, so a later explore or effects run can compare the Target across Periods.
+- **Named by you**, as a column in your data, such as `period` holding "before" and "after",
+  given to a run as a Predictor.
+- **Left out**: a run with none takes the whole dataset as one Period.
 
 ## When the Toolbox runs or proposes it
 
-The periods Workflow, on a dated Clean dataset. Its steps:
+The periods Workflow, on a dated Clean dataset, along the date column the Run file's
+`columns.period_columns` names. Its steps:
 
 - it measures each Predictor's distribution week by week (weeks start on Monday) and how
   differently every two weeks are distributed, all Predictors together;
@@ -77,4 +83,4 @@ cross-checks the boundaries.
 - Wikipedia, "Change detection", en.wikipedia.org/wiki/Change_detection: finding the times
   when a sequence's distribution changes, and testing whether a change occurred.
 - Wikipedia, "Seasonality", en.wikipedia.org/wiki/Seasonality: regular, repeating patterns tied
-  to the time of year in business data, which recurring Periods follow.
+  to the time of year in business data, which a recurring Period may follow.

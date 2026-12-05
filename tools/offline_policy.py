@@ -260,6 +260,13 @@ ALLOWED: tuple[Allowed, ...] = (
             "subprocess.run",
             "runs this same Python on the test's own script, which imports the Toolbox and "
             "numpy, so the thread variables are read in a Python that hasn't loaded numpy"),
+    # Both approved by the user, 2026-12-05 (0.2 ticket 19's Q23; build tickets 54 and 60):
+    # each Workflow of the memory test in a fresh Python, so its whole peak is held too.
+    Allowed("tests/toolbox/test_memory_budget.py", "<module>", "process", "subprocess",
+            IMPORTS_PYTHON),
+    Allowed("tests/toolbox/test_memory_budget.py", "in_a_fresh_python", "process",
+            "subprocess.run",
+            "runs this same Python on one run, so its whole memory peak is its own"),
     # Approved by the user, 2026-12-03 (build ticket 02): "Add them all".
     Allowed("eda_helper/read.py", "_chunks_of_one_csv", "library fetcher", "pandas.read_csv",
             "reads one CSV file or one zip member that read.py has already opened from a path "

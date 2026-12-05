@@ -225,3 +225,6 @@ __marimo__/
 # Claude Code: agents' worktrees and each machine's own settings stay local
 .claude/worktrees/
 .claude/settings.local.json
+
+# The Copilot evaluation's rounds (tools/copilot_eval.py): its folder ignores itself too
+.eval-local/

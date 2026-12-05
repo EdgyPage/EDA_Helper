@@ -2,9 +2,10 @@
 by week, the week-by-week distance matrix, the exact dynamic-programming search, how many
 Periods, the cross-check, recurring Periods and day-of-week groups, and the Period column.
 
-A Period is found in the data, never imposed, and only ever from the Predictors a run names: no
-function here is given a Target, so a Target's values never shape the Periods it is later
-compared across. The steps:
+Periods are optional: a person may name their own, as a column in their data given to a run as
+a Predictor, or leave them out, and no run needs them. A Period found here is found in the data,
+and only ever from the Predictors a run names: no function here is given a Target, so a Target's
+values never shape the Periods it is later compared across. The steps:
 
 - `time_table` reads the date column and the Predictors, and keeps each Predictor's
   distribution for each week (weeks start on Monday), or each day at day grain. A week cut by
