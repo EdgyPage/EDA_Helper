@@ -1,9 +1,9 @@
 """Colours and styles only through the colour table (docs/agents/standards.md, the HTML part).
 
-A page's colours are written once, in the page module's colour table, `page.COLOURS`, and its
-CSS names each as `var(--name)`. This test reads the source of every Toolbox file and of
-`tools/build_guide.py`, which builds the Statistics guide, and refuses, in any text the code
-holds (its string literals, docstrings left out):
+A page's colours are written once, in the colour table `text.COLOURS` (which pages read as
+`page.COLOURS`), and its CSS names each as `var(--name)`. This test reads the source of every
+Toolbox file and of `tools/build_guide.py`, which builds the Statistics guide, and refuses, in
+any text the code holds (its string literals, docstrings left out):
 
 - a colour: a hex colour (`#d55e00`), a colour function (`rgb(...)`, `hsl(...)` and the like),
   or a colour name (`red`) given to a colour property, attribute or keyword;
@@ -171,7 +171,7 @@ def test_no_colour_or_style_outside_the_colour_table() -> None:
 def test_one_toolbox_file_holds_the_colour_table() -> None:
     holders = [name for name in files_read()
                if colour_table_nodes(ast.parse((ROOT / name).read_text(encoding="utf-8")))]
-    assert holders == ["eda_helper/page.py"]
+    assert holders == ["eda_helper/text.py"]
 
 
 def test_the_usage_report_is_left_out_by_name() -> None:

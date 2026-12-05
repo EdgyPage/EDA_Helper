@@ -201,9 +201,11 @@ def upward_imports(folder: Path) -> list[str]:
     one's (`LAYERS`), as "<file> (<its layer>) imports <module> (<that layer>)". An import
     inside a function is read too. A module in no layer is left to the test that every
     Python file has one."""
-    layer_names = {module: name for name, modules in LAYERS for module in modules}
-    layer_numbers = {module: number for number, (_, modules) in enumerate(LAYERS)
-                     for module in modules}
+    layer_names: dict[str, str] = {}
+    layer_numbers: dict[str, int] = {}
+    for number, (name, modules) in enumerate(LAYERS):
+        layer_names |= dict.fromkeys(modules, name)
+        layer_numbers |= dict.fromkeys(modules, number)
     found = []
     for module, imported in sorted(_sibling_imports(folder).items()):
         for other in sorted(imported):

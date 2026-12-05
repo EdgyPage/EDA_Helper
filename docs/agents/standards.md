@@ -366,7 +366,7 @@ A test holds these, so the reviewer skips them:
 
 - **Colours and `style=` in the code:** `tests/repo/test_colours_and_styles.py` reads every
   Toolbox file and `tools/build_guide.py`, which builds the Statistics guide, and refuses,
-  anywhere but `page.COLOURS`: a hex colour, a colour function such as `rgb()`, or a colour
+  anywhere but the colour table (`text.COLOURS`, read as `page.COLOURS`): a hex colour, a colour function such as `rgb()`, or a colour
   name given to a colour property, attribute or keyword; a `style=` attribute; and a script's
   `element.style` for anything but `.left` and `.top`. It reads the code's string literals,
   docstrings and comments left out. `tools/claude_usage.py` is left out by name: it keeps its
@@ -393,8 +393,8 @@ care as its Python.
 - **One page module.** Each page is built by one page module in the Toolbox, from its colour
   tokens, its base CSS and each kind's CSS. A page adds its own CSS and script as pieces after
   the module's; a piece two pages need moves into the module, never copied into a second page.
-- **Colours only through named tokens.** A colour is written once, in the module's colour
-  table, `page.COLOURS`; CSS names it as `var(--name)`. A palette change is an edit to that
+- **Colours only through named tokens.** A colour is written once, in the colour table
+  `text.COLOURS`, which `page` re-exports as `page.COLOURS`; CSS names it as `var(--name)`. A palette change is an edit to that
   table alone.
 - **No inline `style=`.** A look is a class and a CSS rule. A script may set a position it
   works out, through `element.style.left` and `element.style.top` in px, and nothing else
