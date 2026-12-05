@@ -8,13 +8,13 @@ Source checked: yes
 ## What it is
 
 A pair of control charts for one value per week, in time order: a measure recorded once a week,
-or each week's mean (for a yes-or-no column, its share of yes) when a week holds many rows. The
-individuals chart plots each value against a centre line at their mean, with limits 3 sigma
-either side; the moving range chart plots each value's distance from the one before. Sigma,
-the measure's own week-to-week spread, is estimated from the moving ranges: their mean over
-1.128 (the constant d2 for two values). It answers "does any week stand apart from the spread the measure usually
-shows?" A point beyond its limits is unusual against this process's own spread: a week worth
-looking at, not a verdict on the work.
+or each week's mean (for a yes-or-no column, its share of yes) when a week holds more than one
+row. The individuals chart plots each value against a centre line at their mean, with limits 3
+sigma either side; the moving range chart plots each value's distance from the one before.
+Sigma, the measure's own week-to-week spread, is estimated from the moving ranges: their mean
+over 1.128 (the constant d2 for two values). It answers "does any week stand apart from the
+spread the measure usually shows?" A point beyond its limits is unusual against this process's
+own spread: a week worth looking at, not a verdict on the work.
 
 ## When the Toolbox runs or proposes it
 
@@ -22,17 +22,18 @@ The explore Workflow draws it for every numeric, integer or yes-or-no Target wit
 for a Predictor the Run file (the one file that holds a run's settings) names with
 `control_chart:<name>` in `suite.add`: each week's mean, or a yes-or-no column's share of yes,
 is one value. The periods Workflow draws it for each numeric or integer Predictor it searches:
-the values themselves where each week holds one, and each week's mean as one value where the
-largest week holds more than 10, in place of the X-bar and S chart. A week is a subgroup, the
-control charts' word for the rows one point stands for (never a Segment).
+each week's mean as one value (the value itself, where a week holds one), in place of the X-bar
+and R or X-bar and S chart, however many rows a week holds. A week is a subgroup, the control
+charts' word for the rows one point stands for (never a Segment).
 
-Why a week's mean on this chart, and not the X-bar and S chart: an X-bar chart takes its limits
-from the spread within weeks, divided by the square root of each week's rows, so with hundreds
-of rows a week its limits are so narrow that most weeks fall beyond them. This chart takes its
-limits from how far the weekly means move from one week to the next, which is the spread a week
-is judged against. periods charts weeks of 2 to 10 values on the X-bar and R chart. It always
-runs; rule 1 of the Western Electric run rules always reads it, and the other rules only when
-named.
+Why a week's mean on this chart, and not an X-bar chart: an X-bar chart takes its limits from
+the spread within weeks, divided by the square root of each week's rows, so with hundreds of
+rows a week its limits are so narrow that, wherever the weeks differ at all, most weeks fall
+beyond them. This chart takes its limits from how far the weekly means move from one week to
+the next, so a week is judged against how much weeks usually differ. Where you know weeks
+should not differ beyond their rows' own spread, these limits are wider than that alone would
+give, and the chart flags fewer weeks. It always runs; rule 1 of the Western Electric run rules
+always reads it, and the other rules only when named.
 
 ## What it assumes, and how the Toolbox checks
 

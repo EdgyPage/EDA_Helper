@@ -35,6 +35,9 @@ SETS = {"full": ["x1", "x2", "site"]}
 PROPOSED = ["gamma", "log_ols", "negative_binomial", "robust_regression", "elastic_net",
             "random_forest"]
 NAMED = ["naive_bayes", "lda", "qda", "knn", "linear_svm"]
+# The Box–Cox λ of a Target whose λ interval lies below 1 but within 0.9 to 1.1 (0.2 ticket
+# 19, Q14).
+NEAR_ONE_LAMBDA = 0.95
 OUT = ["kernel_svm", "uncapped_random_forest", "hierarchical_clustering", "deep_learning"]
 
 
@@ -263,6 +266,30 @@ def test_a_target_with_zeros_says_why_neither_log_model_is_proposed() -> None:
 
     assert "zeros or negatives" in table.at["gamma", "reason"]
     assert "zeros or negatives" in table.at["log_ols", "reason"]
+
+
+def test_a_lambda_interval_below_1_but_within_0_9_to_1_1_proposes_no_log_model() -> None:
+    # 0.2 ticket 19, Q14: so near 1, a log or the Gamma model would change little.
+    columns, linear, rng = base_columns()
+    near_one = (NEAR_ONE_LAMBDA * (12.0 + 2.5 * linear + 0.2 * rng.normal(size=ROWS)) + 1) ** (
+        1 / NEAR_ONE_LAMBDA)
+    columns["target"] = pd.Series(near_one, name="target")
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, unit_key="unit",
+                                      seed=7)
+    table = pd.DataFrame(suite_models.skew_checks_of(rows)).set_index("model")
+
+    for name in ("gamma", "log_ols"):
+        assert 0.9 <= table.at[name, "interval_low"] < table.at[name, "interval_high"] < 1.0
+        assert not table.at[name, "proposed"]
+        assert "wholly within 0.9 to 1.1" in table.at[name, "reason"]
+
+
+def test_an_even_target_s_reason_never_calls_its_lambda_near_one_below_1() -> None:
+    # The near-1 reason is for an interval below 1 only; one around 1 shows no growth at all.
+    table = checks("even").set_index("model")
+    assert table.at["gamma", "interval_high"] >= 1.0
+    assert "doesn't lie below 1" in table.at["gamma", "reason"]
+    assert "0.9 to 1.1" not in table.at["gamma", "reason"]
 
 
 def test_the_skew_check_reads_box_cox_from_the_residuals_and_states_lambda() -> None:

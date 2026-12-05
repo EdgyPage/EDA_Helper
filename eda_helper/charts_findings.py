@@ -239,9 +239,10 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
     interval resampling whole Units, from the columns `<measure>`, `<measure>_low` and
     `<measure>_high`. The overall row is each column's dashed reference line; the Segments
     keep the table's order, the largest gap first. A Segment that isn't ranked (under the
-    floors, or a cluster) is a hollow dot, its tooltip saying why. `target` is the Target's
-    name, for the axes, and `part` the part the rows were scored on ("Validation" or
-    "Confirmation"), for the caption and tooltips. Never bars, never a mean alone."""
+    floors, or one found by grouping rows with similar Predictor values) is a hollow dot, its
+    tooltip saying why. `target` is the Target's name, for the axes, and `part` the part the
+    rows were scored on ("Validation" or "Confirmation"), for the caption and tooltips. Never
+    bars, never a mean alone."""
     _check_measures(table, measures)
     overall = table.iloc[0]
     shown = table.iloc[1:]
@@ -254,9 +255,10 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
     caption = (f"Each dot is one Segment's {_headings_text(panels)}, and its line the 95% "
                "interval from resampling whole Units; the dashed line is the overall value, "
                f"over every {part} row. A hollow dot is a Segment that isn't ranked: under "
-               f"the floors of {FLOOR_ROWS} rows and {FLOOR_UNITS} Units, or a cluster, which "
-               "describes rows alike and doesn't find where models miss. Each measure has its "
-               "own axis.")
+               f"the floors of {FLOOR_ROWS} rows and {FLOOR_UNITS} Units, or a Segment found "
+               "by grouping rows with similar Predictor values, not by how the models miss "
+               "them, so it describes those rows and isn't ranked. Each measure has its own "
+               "axis.")
     order = ("the ranked Segments first, the one missed by most beyond the overall "
              "90th-percentile miss first, then those not ranked")
     if "auc" in table.columns:

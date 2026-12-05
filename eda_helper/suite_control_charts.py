@@ -19,11 +19,12 @@ size they are NIST's formulas exactly. The constants d2, d3 and c4 are computed 
 copied from a table, and the tests hold them to the published ones.
 
 `charts_for` says which charts a Target's type and its subgroups' sizes take.
-`i_mr_chart_of_means` charts each subgroup's mean as one value on the I-MR chart instead, for
-subgroups of many rows, such as the hundreds of rows a week business data hold: an X-bar
-chart's limits come from the spread within the subgroups, over the square root of their rows,
-so narrow with hundreds of rows a subgroup that most weeks would fall beyond them, while the
-I-MR chart of the means takes its limits from the spread between them.
+`i_mr_chart_of_means` charts each subgroup's mean as one value on the I-MR chart instead, as
+explore and periods chart every week of a measure in place of an X-bar chart (0.2 ticket 19,
+Q9): an X-bar chart's limits come from the spread within the subgroups, over the square root
+of their rows, so narrow with the hundreds of rows a week business data hold that most weeks
+would fall beyond them, while the I-MR chart of the means takes its limits from the spread
+between them.
 """
 
 from __future__ import annotations
@@ -228,7 +229,7 @@ def i_mr_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> C
 def i_mr_chart_of_means(values: np.ndarray, subgroups: np.ndarray,
                         rules: list[str]) -> ControlChart:
     """Each subgroup's mean (for a yes-or-no value, its share of yes) as one value on the I-MR
-    chart, for subgroups of many rows, as explore and periods chart a week of many rows: the
+    chart, as explore and periods chart every week of a measure, in place of an X-bar chart: the
     limits come from the spread between the subgroups' means (the I-MR chart of the means,
     `i_mr_chart`), not from the spread within them, which an X-bar chart divides by the square
     root of the subgroup's rows, so narrow with hundreds of rows a week that most weeks would

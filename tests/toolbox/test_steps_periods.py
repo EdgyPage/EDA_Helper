@@ -458,7 +458,6 @@ def test_the_grid_raises_a_lead_where_every_model_misses_more(planted: Finished)
 
 def test_a_measured_predictor_with_many_rows_a_week_is_charted_by_its_weekly_means(
         planted: Finished) -> None:
-    assert steps_periods.MANY_ROWS_A_WEEK_CHART == "i_mr"
     chart = packet_rows(planted.run,
                         "table:control-chart-clean-shifts-1-shift_date-volume-i_mr")
     values = [row for row in chart if row["panel"] == "value"]
@@ -467,6 +466,24 @@ def test_a_measured_predictor_with_many_rows_a_week_is_charted_by_its_weekly_mea
     # As the chart holds them, the rows left out with no value and the notes on its limits.
     assert {row["rows_missing"] for row in chart} == {"0"}
     assert {row["notes"] for row in chart} == {""}
+
+
+def test_a_measured_predictor_with_a_few_rows_a_week_is_charted_by_its_weekly_means_too(
+        tmp_path: Path) -> None:
+    # 0.2 ticket 19, Q9: each week's mean on an I-MR chart in place of any weekly X-bar
+    # chart, here the X-bar and R chart that 7 rows a week would take.
+    table = shifts_table({"north": np.full(7 * 30, 1.0)}, seed=4, weeks=30)
+    one_a_day = table.iloc[::ROWS_PER_DAY].reset_index(drop=True)
+    run = new_periods_run(tmp_path, one_a_day, grouping=[])
+    with stub_report_in_place():
+        go_until_the_period_columns(run)
+    charts = sorted(path.stem for path in (run._folder / "packet" / "table").glob(
+        "control-chart-*-volume-*.csv"))
+    assert charts == ["control-chart-clean-shifts-1-shift_date-volume-i_mr"]
+    chart = packet_rows(run, "table:control-chart-clean-shifts-1-shift_date-volume-i_mr")
+    values = [row for row in chart if row["panel"] == "value"]
+    assert len(values) == 30
+    assert {row["rows"] for row in values} == {"7"}
 
 
 # --- Day grain: day-of-week groups ------------------------------------------------------------

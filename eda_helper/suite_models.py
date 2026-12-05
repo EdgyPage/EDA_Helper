@@ -154,6 +154,12 @@ EXPLANATORY_ROWS = {"numeric": "ols", "integer": "poisson", "boolean": "logit",
 # no source, so that a spread too slight to change a reading isn't proposed at a million rows,
 # where α's interval leaves out 0 for almost any spread.
 WIDER_SPREAD = 1.2
+# The skew check proposes neither the Gamma model nor log-OLS when the residual Box–Cox λ's
+# 95% interval lies wholly within these bounds, even below 1: λ that near 1, which leaves the
+# Target as it is, says the misses grow at most slightly with the Target's level. With many
+# rows the interval is narrow enough to leave out 1 even for growth that slight. The bounds are
+# the user's (0.2 ticket 19, Q14), with no published source.
+NEAR_ONE = (0.9, 1.1)
 # Elastic net is proposed for a list of Predictors of at least this many terms, a category
 # counting one term for each level after the first: a first guess with no source.
 MANY_TERMS = 20
@@ -1727,9 +1733,10 @@ def skew_checks_of(rows: ModelRows) -> list[dict[str, object]]:
     from the residuals, never from the Target's own spread): Box–Cox λ from OLS's residuals on
     the first list of Predictors, on the stated sample (`suite_transforms
     .residual_box_cox_lambda`). Both are proposed when λ's 95% interval lies below 1, where 1
-    leaves the Target as it is and 0 is its log: the misses grow with the Target's level.
-    Neither is proposed for a Target with a zero or a negative in the Training part. One row
-    each, gamma then log_ols."""
+    leaves the Target as it is and 0 is its log: a sign the misses grow with the Target's level.
+    An interval lying wholly within `NEAR_ONE`, 0.9 to 1.1, proposes nothing even so: the
+    growth it shows is slight. Neither is proposed for a Target with a zero or a negative in
+    the Training part. One row each, gamma then log_ols."""
     names = ("gamma", "log_ols")
     check = "misses growing with the Target"
     measure = "residual Box–Cox λ"
@@ -1742,7 +1749,7 @@ def skew_checks_of(rows: ModelRows) -> list[dict[str, object]]:
     positions = _sample_positions_of(rows)
     power = residual_box_cox_lambda(
         rows.values[positions], _design_of(rows, rows.predictor_sets[set_name], positions))
-    proposed = power.interval[1] < 1.0
+    proposed = power.interval[1] < 1.0 and not _is_near_one(power)
     return [_checks_table_row(rows, name, check=check, measure=measure,
                               estimate=power.estimate, interval=power.interval, threshold=1.0,
                               checked_rows=len(positions), proposed=proposed,
@@ -1757,6 +1764,11 @@ def _skew_reason(rows: ModelRows, name: str, power: PowerLambda, sampled: int,
     found = (f"Box–Cox on OLS's residuals puts λ, the power that leaves the most even misses, "
              f"at {power.estimate:.2f} (95% interval {low:.2f} to {high:.2f}, on {sampled:,} "
              f"sampled Training rows), where 1 leaves {rows.target} as it is and 0 is its log")
+    if not proposed and high < 1.0:
+        return (f"{found}. The interval lies below 1 but wholly within {NEAR_ONE[0]} to "
+                f"{NEAR_ONE[1]}: the best power is so near 1, which leaves {rows.target} as it "
+                "is, that any growth of the misses with its level is slight, and nothing is "
+                "proposed.")
     if not proposed:
         return (f"{found}. The interval doesn't lie below 1, so there is no clear sign the "
                 f"misses grow with {rows.target}'s level, and nothing is proposed.")
@@ -1764,12 +1776,18 @@ def _skew_reason(rows: ModelRows, name: str, power: PowerLambda, sampled: int,
         model = ("The Gamma model, whose spread grows with its mean and whose coefficients "
                  "multiply the mean, is proposed beside OLS")
     else:
-        model = (f"OLS on {rows.target}'s log, its predictions brought back to "
-                 f"{rows.target}'s units by smearing, is proposed beside OLS")
+        model = (f"OLS on {rows.target}'s log, its predictions brought back from the log "
+                 "by smearing, is proposed beside OLS")
     return (f"{found}. The interval lies below 1, a sign the misses grow with "
             f"{rows.target}'s level (below 0, they grow even faster than a log evens out). "
             f"{model}; the Validation part scores both, and says how well each reads it "
             "(see the Statistics guide entry \"Box–Cox from a model's residuals\").")
+
+
+def _is_near_one(power: PowerLambda) -> bool:
+    """Whether λ's 95% interval lies wholly within `NEAR_ONE`, so near 1 that any growth of
+    the misses with the Target's level is slight."""
+    return NEAR_ONE[0] <= power.interval[0] and power.interval[1] <= NEAR_ONE[1]
 
 
 def overdispersion_check_of(rows: ModelRows, fits: ModelFits) -> dict[str, object]:

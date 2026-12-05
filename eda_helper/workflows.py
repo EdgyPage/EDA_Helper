@@ -10,10 +10,12 @@ last step, the Workflow's Report function, in `report_<workflow>.py`, writes the
 
 A Workflow always runs its full list (v1-23 Q26): nothing here switches a step off, and the
 Objective only frames the results. explore, effects and periods start with the Run plan, a
-Decision, so none of their suite runs before it is decided (v1-31 Q130, Q131). effects checks
-each drawn graph and searches the data for one on every run (v1-21 Q79, Q108); the searched
-graph is a Proposal of the next Causal graph version, for a later run, so this run doesn't
-wait on it.
+Decision, so none of their suite runs before it is decided (v1-31 Q130, Q131). explore's
+models step is a Decision too, so its model Proposals are answered before Segments are found
+and the Confirmation part is scored: a model added after that would score the Confirmation part
+a second time (0.2 ticket 19, Q8). effects checks each drawn graph and searches the data for
+one on every run (v1-21 Q79, Q108); the searched graph is a Proposal of the next Causal graph
+version, for a later run, so this run doesn't wait on it.
 """
 
 from __future__ import annotations
@@ -133,8 +135,9 @@ EXPLORE = Workflow(
              reads=("objective",), decision=True),
         Step(function=steps_explore.models,
              title="Fit the models on every Predictor offered and on those kept after pruning, "
-                   "scored on the Validation part",
-             reads=("objective", "suite", "combinations", "decisions")),
+                   "scored on the Validation part, and propose models beyond those always run "
+                   "(such as the Gamma model or log-OLS) where the model checks find a reason",
+             reads=("objective", "suite", "combinations", "decisions"), decision=True),
         Step(function=steps_explore.segments_and_leads,
              title="Find the Segments, groups of Units the models predict worse than the "
                    "rest, and the Leads: Segments where every model does, pointing to "

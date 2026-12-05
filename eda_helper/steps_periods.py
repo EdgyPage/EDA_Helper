@@ -6,8 +6,9 @@ Derived set included.
 Run file's `columns.period_columns`), from one Target's Predictors: on every row, and on the
 rows of each named Segment apart, each group of a Grouping column the Run file names, such as
 "site = north" (v1-25 Q78). A Segment no Run file names is never searched. The search reads
-the date and the Predictors only, never a Target (v1-20 Q64): Periods are found, not imposed,
-and by default a dataset is one Period.
+the date and the Predictors only, never a Target (v1-20 Q64). It finds Periods in the data;
+a Period may also be named by the person, or left out, and need not be seasonal. By default a
+dataset is one Period.
 
 1. `run_plan_proposal` is the Run plan, `run_plan.run_plan_result`.
 2. `dated_clean_dataset` opens each Clean dataset (with each Derived set made from it that
@@ -17,7 +18,8 @@ and by default a dataset is one Period.
    on the Validation part (`leads.leads_of`).
 3. `weekly_distances` measures how far apart each week's Predictors are distributed
    (`period_search.distances_of`), keeps each week's quantile bands, and charts each measured,
-   counted or yes/no Predictor week by week (control charts, `MANY_ROWS_A_WEEK_CHART`).
+   counted or yes/no Predictor week by week (control charts, a measure as each week's mean
+   on an I-MR chart, `MEASURED_CHARTS`).
 4. `found_periods` finds the Periods along the timeline, recurring from year to year, and
    (at day grain) by day of the week (`period_search`).
 5. `held_out_tests` tests them (`period_tests`): the timeline's by the block permutation test
@@ -61,8 +63,7 @@ from .run_file import read_run_file
 from .run_plan import LEADS_MODEL_TYPES, PERIOD_SET_KIND, artifact_of, column_types_of
 from .run_plan import run_plan_result, unit_keys_of
 from .steps_prepare import LEFT_OUT_COLUMN
-from .suite_control_charts import CHARTS, LARGEST_RANGE_SUBGROUP, ControlChart, charts_for
-from .suite_control_charts import i_mr_chart_of_means
+from .suite_control_charts import CHARTS, ControlChart, charts_for, i_mr_chart_of_means
 from .period_search import PeriodSearch, id_name_of_parts, searches_of
 from .wording import count_of
 
@@ -73,13 +74,11 @@ SEARCHES_ID = period_search.SEARCHES_ID
 DATED_DATA_ID = "table:dated-data"
 PERIOD_COLUMNS_ID = "table:period-columns"
 PROPOSAL_STEP = "period_column_proposal"
-# How a measured Predictor is charted week by week when its weeks hold more rows than the
-# range measures spread well for (over 10, NIST 6.3.2.1): "i_mr", each week's mean as one
-# value on an I-MR chart, its limits from the spread between weeks; or "xbar_s", the week's
-# rows on an X-bar and S chart, its limits from the spread within weeks, which hundreds of
-# rows a week make so narrow that many weeks fall outside them. The build's lead chose "i_mr"
-# (build 19's note).
-MANY_ROWS_A_WEEK_CHART = "i_mr"
+# The charts a measured Predictor takes (`charts_for`), each drawn instead as each week's mean
+# on an I-MR chart, its limits from the spread between weeks: an X-bar chart's come from the
+# spread within weeks, which many rows a week make so narrow that, wherever weeks differ, most
+# weeks fall outside them (0.2 ticket 19, Q9).
+MEASURED_CHARTS = ("i_mr", "xbar_r", "xbar_s")
 # The quantiles each measured Predictor's weekly band shows, from the 100 stored a week.
 BAND_QUANTILES = (0.05, 0.25, 0.5, 0.75, 0.95)
 # Each kind of Period column, by the start of its name.
@@ -785,13 +784,13 @@ def _chart_values(series: pd.Series) -> np.ndarray:
 
 def _chart_of(chart_name: str, values: np.ndarray,
               labels: np.ndarray) -> tuple[ControlChart | None, np.ndarray]:
-    """The chart `chart_name` of `values` by week, and each week's rows. With many rows a
-    week, an X-bar and S chart is replaced as `MANY_ROWS_A_WEEK_CHART` says: by an I-MR chart
-    of each week's mean. None where the weekly means never vary."""
+    """The chart `chart_name` of `values` by week, and each week's rows. A chart for a
+    measure, one of `MEASURED_CHARTS`, is drawn as an I-MR chart of each week's mean. None
+    where the weekly means never vary."""
     present = ~np.isnan(values)
     weeks, week_of_row = np.unique(labels[present], return_inverse=True)
     rows = np.bincount(week_of_row)
-    if chart_name == "xbar_s" and MANY_ROWS_A_WEEK_CHART == "i_mr":
+    if chart_name in MEASURED_CHARTS:
         means = np.bincount(week_of_row, weights=values[present]) / rows
         if np.ptp(means) == 0:
             return None, rows
@@ -819,10 +818,11 @@ def _chart_artifact(search: PeriodSearch, predictor: str, chart: ControlChart,
             "rows_missing": chart.rows_missing, "notes": " ".join(chart.notes)}))
     how = f"each week's rows as one subgroup, on the {chart.chart} chart"
     if chart.chart == "i_mr" and rows.max() > 1:
-        how = ("each week's mean as one value on an I-MR chart, so its limits come from the "
-               "spread between weeks: with more than "
-               f"{LARGEST_RANGE_SUBGROUP} rows a week, limits from the spread within weeks "
-               "would be too narrow to read")
+        how = ("each week's mean as one value on an I-MR chart, its limits from how far the "
+               "weekly means move from one week to the next. An X-bar chart's limits come from "
+               "the spread within weeks only, narrower the more rows a week holds (here up "
+               f"to {rows.max():,}), so weeks that differ from one another would fall outside "
+               "them")
     caption = " ".join([
         f"In {search.clean_dataset}, {predictor} along {search.date_column}, weeks starting "
         f"on Monday: {how}. A point beyond its limits is unusual against this process's own "

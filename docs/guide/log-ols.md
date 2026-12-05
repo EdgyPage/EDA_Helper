@@ -18,7 +18,8 @@ median than the mean.
 
 explore proposes it, with the Gamma model, for a decimal-number Target whose values are all above
 zero, when Box–Cox on OLS's residuals (see "Box–Cox from a model's residuals") puts λ's 95%
-interval wholly below 1, so the misses grow with the Target's level. It is a Proposal citing the
+interval wholly below 1, a sign the misses grow with the Target's level, unless the interval
+lies wholly within 0.9 to 1.1 (the Gamma model's entry says why). It is a Proposal citing the
 model checks' table, never a silent switch: once a Decision accepts it, it is fitted on the full
 and pruned lists of Predictors beside OLS, and the Validation part scores both in the Target's
 units. It reads every complete row of the Training part, a chunk of rows at a time, with HC3

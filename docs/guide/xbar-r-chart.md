@@ -18,13 +18,12 @@ this process's own spread, not a verdict on the work.
 
 ## When the Toolbox runs or proposes it
 
-The periods Workflow draws it for each numeric or integer Predictor it searches when the
-largest week (a subgroup: the rows one point stands for, never a Segment) holds 2 to 10 values.
-Above 10 the range wastes most of the data, and periods charts each week's mean on the I-MR
-chart instead; with one value a week, the values themselves on the I-MR chart. The explore
-Workflow charts each week's mean on the I-MR chart, whatever the weeks hold. It always runs;
-rule 1 of the Western Electric run rules always reads both panels, the other run rules only
-when named.
+No Workflow draws it. Its limits come from the spread within weeks only (a week is a subgroup:
+the rows one point stands for, never a Segment), so where weeks differ from one another, many
+weeks fall outside them. explore and periods chart each week's mean as one value on the I-MR
+chart instead, whatever the weeks hold. You can still call
+`suite_control_charts.xbar_r_chart` yourself on subgroups of 2 to 10 values; rule 1 of the
+Western Electric run rules then always reads both panels, the other run rules only when named.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -46,8 +45,9 @@ within weeks itself jumps around, the X-bar limits, which are built on it, mean 
 ## What it can't tell you
 
 Why a week stands apart. When weeks differ for reasons that last (seasons, staffing), many
-weeks may fall outside: that says the weeks differ more than the rows within a week would
-explain, which is a finding about the weeks, not a fault in the chart.
+weeks may fall outside, which is why no Workflow draws it on weeks; if you draw it, that says
+the weeks differ more than the rows within a week would explain, which is a finding about the
+weeks, not a fault in the chart.
 
 ## Sources
 

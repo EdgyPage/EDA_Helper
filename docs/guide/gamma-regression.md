@@ -18,12 +18,16 @@ afterwards.
 ## When the Toolbox runs or proposes it
 
 explore proposes it for a decimal-number Target whose values are all above zero, when Box–Cox on
-OLS's residuals (see "Box–Cox from a model's residuals") puts λ's 95% interval wholly below 1: the
-misses grow with the Target's level. Log-OLS is proposed beside it, from the same evidence. Each
-is a Proposal citing the model checks' table; once a Decision accepts it, the model is fitted on
-the full and pruned lists of Predictors, beside OLS, never in its place, and the Validation part
-scores them all. A Target with a zero or a negative in the Training part gets neither, and the
-table says why. It reads every complete row of the Training part, a chunk of rows at a time.
+OLS's residuals (see "Box–Cox from a model's residuals") puts λ's 95% interval wholly below 1: a
+sign the misses grow with the Target's level. An interval lying wholly within 0.9 to 1.1, such
+as 0.93 to 0.97, proposes nothing even so: λ that near 1, which leaves the Target as it is, says
+the misses grow only slightly with its level, and with many rows the interval leaves out 1 even
+for growth that slight. Those bounds are the user's choice, with no published source. Log-OLS is
+proposed beside it, from the same evidence. Each is a Proposal citing the model checks' table;
+once a Decision accepts it, the model is fitted on the full and pruned lists of Predictors,
+beside OLS, never in its place, and the Validation part scores them all. A Target with a zero or
+a negative in the Training part gets neither, and the table says why. It reads every complete
+row of the Training part, a chunk of rows at a time.
 
 ## What it assumes, and how the Toolbox checks
 

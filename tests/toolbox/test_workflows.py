@@ -33,10 +33,12 @@ STEPS_FILES = {"prepare": steps_prepare, "explore": steps_explore,
                "effects": steps_effects, "periods": steps_periods}
 REPORTS = {"prepare": report_prepare.prepare_report, "explore": report_explore.explore_report,
            "effects": report_effects.effects_report, "periods": report_periods.periods_report}
-# The Decision steps, ◆ in v1-23 Q44 and build ticket 09, with the Run plan (v1-31 Q130).
+# The Decision steps, ◆ in v1-23 Q44 and build ticket 09, with the Run plan (v1-31 Q130), and
+# explore's models, whose Proposals Segments and the Confirmation part wait on (0.2 ticket 19,
+# Q8).
 DECISION_STEPS = {
     "prepare": ["type_proposals", "column_proposals", "transform_proposals", "split_proposal"],
-    "explore": ["run_plan_proposal", "collinearity_and_pruning"],
+    "explore": ["run_plan_proposal", "collinearity_and_pruning", "models"],
     "effects": ["run_plan_proposal"],
     "periods": ["run_plan_proposal", "period_column_proposal"],
 }

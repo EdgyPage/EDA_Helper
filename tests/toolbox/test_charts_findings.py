@@ -224,6 +224,14 @@ def test_a_segment_not_ranked_is_drawn_hollow_and_says_why(table: pd.DataFrame) 
     assert "hollow" in chart.artifact.caption
 
 
+def test_the_segment_gaps_caption_says_segment_never_cluster(table: pd.DataFrame) -> None:
+    # The glossary keeps "cluster" for its statistical sense (0.2 ticket 19, Q28).
+    caption = charts.segment_gaps_chart(table, ["p90_error"], "minutes",
+                                        "graph:gaps").artifact.caption
+    assert "cluster" not in caption.lower()
+    assert "a Segment found by grouping rows with similar Predictor values" in caption
+
+
 def test_the_segment_gaps_data_is_the_table_s_rows_and_measures(table: pd.DataFrame) -> None:
     chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:gaps")
     data = chart.artifact.data
