@@ -28,6 +28,8 @@ D43 Q1, Q2 and Q4:
   characters)
 - `tools/copilot_tasks/00-start-here.toml`, `05-reading-a-report.toml`, `07-fixing-a-refusal.toml`
 - `docs/copilot-eval.md`
+- `tools/copilot_eval.py` and `tests/repo/test_copilot_eval.py` (`run.model` among the taught
+  calls; Comments)
 
 ## Implements
 
@@ -42,3 +44,9 @@ tasks), Q4 (07's warning step).
 - The Definition of done.
 
 ## Comments
+
+**From the stage 2 merge** (2026-12-05): `run.model` is a public name from 03, but the Copilot
+evaluation's `PUBLIC_CALLS` leaves it out until `copilot/01-studies-and-runs.md` teaches it:
+`tests/repo/test_copilot_eval.py` holds `NOT_TAUGHT_YET = ("model",)`. With 01's rewrite, add
+`"model": Run.model` to `PUBLIC_CALLS` and `PUBLIC_METHODS` in `tools/copilot_eval.py`, write its
+signature in 01 (the Copilot files test reads it there), and empty `NOT_TAUGHT_YET`.

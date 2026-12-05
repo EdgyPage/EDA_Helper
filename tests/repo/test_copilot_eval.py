@@ -350,9 +350,15 @@ def test_notebook_code_that_misses_the_request_fails() -> None:
     assert not copilot_eval.score_reply(task, "Call open_study.", "C").passed
 
 
+# Public names the Copilot files don't teach yet: `Run.model` refuses until the build saves each
+# model, and the Copilot files gain it with their 0.2 rewrite, which empties this.
+NOT_TAUGHT_YET = ("model",)
+
+
 def test_the_public_calls_are_the_toolbox_s_public_names() -> None:
     methods = [name for name in [*vars(Study), *vars(Run)] if not name.startswith("_")]
-    assert sorted(copilot_eval.PUBLIC_CALLS) == sorted([*eda_helper.__all__, *methods])
+    taught = [name for name in [*eda_helper.__all__, *methods] if name not in NOT_TAUGHT_YET]
+    assert sorted(copilot_eval.PUBLIC_CALLS) == sorted(taught)
 
 
 # --- Scoring a Report explanation -----------------------------------------------------------

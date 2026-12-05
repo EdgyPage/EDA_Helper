@@ -135,14 +135,15 @@ REPLY_FORMATS = {
 ROUTING_ASK = ("Which Copilot files should be loaded for this request? Reply with the name of "
                "each, such as 02-writing-a-run-file.md, and nothing else.")
 
-# The Toolbox's public names, the only calls notebook code may make into the Toolbox.
+# The public names the Copilot files teach, the only calls notebook code may make into the
+# Toolbox.
 PUBLIC_CALLS: dict[str, Callable[..., object]] = {
     "example_study": example_study, "guide": guide, "new_study": new_study,
     "open_study": open_study, "to_csv": to_csv, "new_run": Study.new_run,
     "open_run": Study.open_run, "apply_edit": Run.apply_edit, "go": Run.go,
-    "decide": Run.decide, "accept_all": Run.accept_all, "model": Run.model,
+    "decide": Run.decide, "accept_all": Run.accept_all,
 }
-PUBLIC_METHODS = ("new_run", "open_run", "apply_edit", "go", "decide", "accept_all", "model")
+PUBLIC_METHODS = ("new_run", "open_run", "apply_edit", "go", "decide", "accept_all")
 # The other calls notebook code may make, and the modules it may import besides eda_helper.
 PLAIN_CALLS = ("print", "Path", "str", "int", "float", "len", "list", "sorted")
 NOTEBOOK_MODULES = ("eda_helper", "pathlib")
