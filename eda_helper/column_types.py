@@ -254,8 +254,9 @@ class _ColumnRead:
     `rows` counts every row read and `values` every value present. `levels` holds each
     different value's count, in the order first seen, while the column has at most
     MOST_LEVELS_HELD of them; the checks wait until every chunk is read. Beside it, `missing`
-    counts the rows with no value, and `chunk_distinct` adds up the different values of each
-    piece read. Past MOST_LEVELS_HELD values, `levels` is None.
+    counts the rows with no value, `chunk_distinct` adds up the different values of each
+    piece read, and `most_piece_distinct` is the most different values one piece held. Past
+    MOST_LEVELS_HELD values, `levels` is None.
 
     `sample` is the tally of the column's first rows, as many as hold SAMPLE_VALUES values:
     what the profile is read from once `levels` is None. It is kept two ways. Once `levels`
@@ -267,6 +268,7 @@ class _ColumnRead:
     values: int = 0
     missing: int = 0
     chunk_distinct: int = 0
+    most_piece_distinct: int = 0
     levels: pd.Series | None = field(default_factory=_no_value_counted)
     sample: _Tally | None = None
 
@@ -450,8 +452,9 @@ def _read_piece(read: _ColumnRead, rows: int, present: pd.Series) -> _ColumnRead
         sample = _tally_with_values(sample, counts, rows=rows, missing=missing,
                                     chunk_distinct=len(counts))
     read = _ColumnRead(rows=read.rows + rows, values=values, missing=read.missing + missing,
-                       chunk_distinct=read.chunk_distinct + len(counts), levels=levels,
-                       sample=sample)
+                       chunk_distinct=read.chunk_distinct + len(counts),
+                       most_piece_distinct=max(read.most_piece_distinct, len(counts)),
+                       levels=levels, sample=sample)
     if levels is not None and is_in_sample and values >= SAMPLE_VALUES:
         read = replace(read, sample=_tally_of_levels(read))
     return read
@@ -470,9 +473,15 @@ def _levels_with(levels: pd.Series, counts: pd.Series) -> pd.Series | None:
 
 
 def _tally_of_levels(read: _ColumnRead) -> _Tally:
-    """The tally of the rows `read` has counted in its levels, each value checked once."""
-    return _tally_with_values(_Tally(), read.levels, rows=read.rows, missing=read.missing,
-                              chunk_distinct=read.chunk_distinct)
+    """The tally of the rows `read` has counted in its levels, each value checked once. The
+    levels are checked in batches of as many values as one piece held at most, so checking
+    them holds no more at once than checking a piece would, however many levels there are."""
+    tally = _Tally(rows=read.rows, missing=read.missing, chunk_distinct=read.chunk_distinct)
+    batch = max(read.most_piece_distinct, 1)
+    for start in range(0, len(read.levels), batch):
+        tally = _tally_with_values(tally, read.levels.iloc[start:start + batch], rows=0,
+                                   missing=0, chunk_distinct=0)
+    return tally
 
 
 def _tally_with_values(tally: _Tally, counts: pd.Series, *, rows: int, missing: int,

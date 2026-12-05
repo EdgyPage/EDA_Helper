@@ -397,6 +397,16 @@ def test_each_different_value_is_checked_once_however_many_rows_and_chunks_hold_
     assert profile.values == 30_040
 
 
+def test_the_values_held_are_checked_no_more_at_once_than_a_chunk_holds(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    sizes = values_checked(monkeypatch)
+    # 6,000 different values in chunks of 1,000 rows: checking them holds what checking one
+    # chunk would, whatever the rows, so the memory the pass takes stays flat as they grow.
+    profile_of([f"ORD-{number:05d}" for number in range(6_000)], size=1_000)
+    assert sum(sizes) == 6_000
+    assert max(sizes) <= 1_000
+
+
 # Columns with something for each check to find: markers, values that don't read, NULL and
 # empty values, formats found only in later chunks, time zones, and many levels.
 MESSY_COLUMNS = [
