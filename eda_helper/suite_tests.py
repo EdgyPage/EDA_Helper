@@ -42,7 +42,6 @@ by hand. Each row's Statistics guide entry names its sources.
 from __future__ import annotations
 
 import dataclasses
-import itertools
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -59,7 +58,7 @@ from .associations import Association, kind_of
 from .cache import exact_quantiles, file_names_of
 # Cochran's rule and a group's skew are effect_sizes' own, used here rather than written
 # twice.
-from .effect_sizes import (SMALL_OR_SKEWED, Effect, epsilon_squared, hedges_g,
+from .effect_sizes import (ODDS_RATIO, SMALL_OR_SKEWED, Effect, epsilon_squared, hedges_g,
                            is_small_or_skewed, mean_difference, median_difference,
                            moods_median_cramers_v, odds_ratio, omega_squared,
                            percentile_contrast, rank_biserial, risk_difference, skew_of)
@@ -85,6 +84,14 @@ FISHER_TABLES = 10_000
 # out of the pair, and the pair's note says so.
 FEWEST_ROWS_A_LEVEL = 2
 FEWEST_LEVELS = 2
+# Games-Howell reads the studentized range at infinite degrees of freedom past these many,
+# where it is quick to work out. A p-value then moves by under 0.0005 for up to 100 levels.
+# An interval is then under 0.6% narrower for up to 200 levels; up to its cut-off, the
+# degrees of freedom are rounded down to a whole number, so each critical value is worked out
+# once per distinct whole number, and the interval is never narrower than at the pair's own
+# degrees of freedom.
+P_VALUE_INFINITE_DF = 10_000
+CRITICAL_VALUE_INFINITE_DF = 1_000
 
 # The shapes a Target and a Predictor make together.
 TWO_MEASURES = "two measures"
@@ -147,7 +154,7 @@ EFFECT_GUIDE_ENTRIES = {
     "epsilon squared (Kruskal-Wallis)": "epsilon-squared",
     "Cramer's V (Mood's median)": "cramers-v-moods-median",
     "difference in shares of yes": "risk-difference",
-    "odds ratio": "odds-ratio",
+    ODDS_RATIO: "odds-ratio",
     PERCENTILE_CHANGE: "percentile-contrast",
     "Pearson r": "pearson-r",
     "Spearman rho": "spearman-rho",
@@ -664,23 +671,39 @@ def games_howell_table(groups: list[np.ndarray], levels: list[str],
     """Games and Howell's (1976) test of every pair of groups, each named by its level in
     `levels`: the second's mean less the first's, Welch's standard error and degrees of
     freedom, and the p-value and the interval at confidence `level` from the studentized range
-    over all the groups, so each allows for every pair."""
-    rows = []
-    for (first, first_level), (second, second_level) in itertools.combinations(
-            zip(groups, levels, strict=True), 2):
-        first_share = first.var(ddof=1) / len(first)
-        second_share = second.var(ddof=1) / len(second)
-        error = math.sqrt(first_share + second_share)
-        df = (first_share + second_share) ** 2 / (first_share ** 2 / (len(first) - 1)
-                                                  + second_share ** 2 / (len(second) - 1))
-        difference = float(second.mean() - first.mean())
-        p_value = stats.studentized_range.sf(abs(difference) / error * math.sqrt(2),
-                                             len(groups), df)
-        margin = stats.studentized_range.ppf(level, len(groups), df) / math.sqrt(2) * error
-        rows.append([first_level, second_level, difference, difference - margin,
-                     difference + margin, difference / error, df, float(p_value)])
-    return pd.DataFrame(rows, columns=["first", "second", "difference", "low", "high", "t",
-                                       "df", "p_value"])
+    over all the groups, so each allows for every pair. Every pair is worked out at once:
+    the p-values in one call, at infinite degrees of freedom past `P_VALUE_INFINITE_DF`, and
+    the critical values once per distinct whole number of degrees of freedom
+    (`_critical_values_of`)."""
+    sizes = np.array([len(group) for group in groups], dtype=np.float64)
+    means = np.array([group.mean() for group in groups])
+    shares = np.array([group.var(ddof=1) for group in groups]) / sizes
+    # Each pair of groups, as a first and a second index: (0, 1), (0, 2), ..., (1, 2), ...
+    first, second = np.triu_indices(len(groups), k=1)
+    error = np.sqrt(shares[first] + shares[second])
+    df = (shares[first] + shares[second]) ** 2 / (shares[first] ** 2 / (sizes[first] - 1)
+                                                  + shares[second] ** 2 / (sizes[second] - 1))
+    difference = means[second] - means[first]
+    p_value_df = np.where(df > P_VALUE_INFINITE_DF, np.inf, df)
+    p_values = stats.studentized_range.sf(np.abs(difference) / error * math.sqrt(2),
+                                          len(groups), p_value_df)
+    margin = _critical_values_of(level, len(groups), df) / math.sqrt(2) * error
+    names = np.array(levels, dtype=object)
+    return pd.DataFrame({"first": names[first], "second": names[second],
+                         "difference": difference, "low": difference - margin,
+                         "high": difference + margin, "t": difference / error, "df": df,
+                         "p_value": p_values})
+
+
+def _critical_values_of(level: float, groups: int, df: np.ndarray) -> np.ndarray:
+    """The studentized range's critical value at confidence `level` for `groups` groups, at
+    each of `df`, the pairs' degrees of freedom, rounded down to a whole number, or infinite
+    past `CRITICAL_VALUE_INFINITE_DF`: worked out once per distinct value, since each is a
+    slow numerical search."""
+    whole = np.floor(df)
+    whole[df > CRITICAL_VALUE_INFINITE_DF] = np.inf
+    distinct, positions = np.unique(whole, return_inverse=True)
+    return stats.studentized_range.ppf(level, groups, distinct)[positions]
 
 
 def kruskal_wallis(pair: Pair, seed: int, level: float) -> Outcome:
@@ -1538,7 +1561,8 @@ def _effects_sentence(outcome: Outcome, points: bool, target_units: str,
     whose effect in its units is a share, written in percentage points as the Report's
     ranked line writes it; the Outcome keeps the share itself. Any other effect in the
     Target's units is followed by `target_units`, the units the Run file names, where it
-    names some. Each interval is at confidence `level`, as "95% CI" at 0.95."""
+    names some. Each interval is at confidence `level`, as "95% CI" at 0.95; an odds ratio's
+    names its kind, exact or Woolf's, since the size of the table decides it."""
     parts = []
     compared = outcome.compared
     for effect, standardized in ((outcome.in_units, False), (outcome.standardized, True)):
@@ -1551,6 +1575,8 @@ def _effects_sentence(outcome: Outcome, points: bool, target_units: str,
             effect, unit = _in_points(effect), " percentage points"
         low, high = effect.interval
         interval = f"{level_text(level)} CI {number_text(low)} to {number_text(high)}"
+        if effect.measure == ODDS_RATIO:
+            interval = f"{interval}, {effect.interval_method}"
         if math.isnan(low):
             interval = "no interval"
         measure = effect.measure

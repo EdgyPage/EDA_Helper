@@ -339,6 +339,18 @@ def test_the_predictors_are_ranked_by_effect_size_each_opening_to_its_claim(
         "a yes/no Target's share is written in percentage points")
 
 
+def test_a_yes_no_target_s_ranking_says_how_an_odds_ratio_s_interval_is_chosen(
+        example: Written) -> None:
+    sentence = ("An odds ratio's interval is exact where a group has under 10 yes or under 10 "
+                "no, else Woolf's log interval, which is close to the exact one there and "
+                "quick at any size; each claim says which.")
+    # Each claim's own odds ratio interval is held in test_suite_tests.py: the example has no
+    # Predictor of two levels for late, so its claims carry no odds ratio.
+    assert sentence in shown(part_of(example.text, "late", "ranked"))
+    assert 'href="#guide-odds-ratio"' in part_of(example.text, "late", "ranked")
+    assert sentence not in shown(part_of(example.text, "order_value", "ranked"))
+
+
 def test_a_target_s_named_units_are_written_in_its_report(example: Written) -> None:
     # 0.2 ticket 19 Q16: the Run file names order_value's units, "dollars". (A model's
     # back-transform, "back to order_value's units", names its scale, not its units.)
