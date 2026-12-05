@@ -109,6 +109,12 @@ MOVING_RANGE = "moving range"
 MANY_BEYOND = 4  # more than one week in this many beyond the limits is many
 # What a search's data are when its test keeps no Period: the default.
 ONE_PERIOD = "one Period"
+# What a Predictor's bands are, said once, where the page first shows them: the percentiles
+# are steps_periods' BAND_QUANTILES, and {grain} is the search's week or day.
+BANDS_GLOSS = ("A Predictor's bands are the 5th, 25th, 50th (the median), 75th and 95th "
+               "percentiles of each {grain}'s values, in the Predictor's own units, which mark "
+               "out the middle half of them and the middle 90%; for a category, they are each "
+               "level's share of the {grain}'s rows that hold a level.")
 
 
 def periods_report(inputs: StepInputs) -> report.ReportPage:
@@ -117,7 +123,9 @@ def periods_report(inputs: StepInputs) -> report.ReportPage:
     searches = searches_of(inputs.earlier)
     links = report.links_of(inputs, _predictors_of(inputs))
     targets = [str(target["target"]) for target in inputs.run_file["objective"]["targets"]]
-    bodies = [(target, _target_html(inputs, links, _searches_for(searches, target)))
+    bands_said_by = _first_with_bands(links, searches, targets)
+    bodies = [(target, _target_html(inputs, links, _searches_for(searches, target),
+                                    bands_said_by))
               for target in targets]
     sections = [(*SEARCHED, _searched_html(inputs, links)),
                 *report.target_sections(bodies),
@@ -137,6 +145,17 @@ def periods_report(inputs: StepInputs) -> report.ReportPage:
 def _searches_for(searches: list[PeriodSearch], target: str) -> list[PeriodSearch]:
     """The searches made from `target`'s Predictors."""
     return [search for search in searches if search.target == target]
+
+
+def _first_with_bands(links: report.ReportLinks, searches: list[PeriodSearch],
+                      targets: list[str]) -> str | None:
+    """The key of the search whose bands the page shows first, which says what bands are;
+    None where no search shows any."""
+    for target in targets:
+        for search in _searches_for(searches, target):
+            if _timeline_test(links, search) is not None:
+                return search.key
+    return None
 
 
 def _predictors_of(inputs: StepInputs) -> list[str]:
@@ -330,17 +349,19 @@ def _searched_html(inputs: StepInputs, links: report.ReportLinks) -> str:
 # --- Each Target's searches -------------------------------------------------------------------
 
 
-def _target_html(inputs: StepInputs, links: report.ReportLinks, searches: list[PeriodSearch]
-                 ) -> str:
-    """Each search from one Target's Predictors: on every row, then in each named
-    Segment."""
-    return "\n".join(_search_html(inputs, links, search) for search in searches)
+def _target_html(inputs: StepInputs, links: report.ReportLinks, searches: list[PeriodSearch],
+                 bands_said_by: str | None) -> str:
+    """Each search from one Target's Predictors: on every row, then in each named Segment;
+    the search keyed `bands_said_by` says what bands are."""
+    return "\n".join(_search_html(inputs, links, search, search.key == bands_said_by)
+                     for search in searches)
 
 
-def _search_html(inputs: StepInputs, links: report.ReportLinks, search: PeriodSearch) -> str:
+def _search_html(inputs: StepInputs, links: report.ReportLinks, search: PeriodSearch,
+                 says_bands: bool) -> str:
     """One search: its claims, then its distances and the counts it tried, its Periods'
-    changes and bands, recurring Periods, day-of-week groups, and its Period columns'
-    Proposals."""
+    changes and bands (saying what bands are where `says_bands`), recurring Periods,
+    day-of-week groups, and its Period columns' Proposals."""
     predictors = ", ".join(report.predictor_link(name) for name in search.predictors)
     shown = [f"<h3>{page.escaped_text(_where(search))}</h3>",
              f"<p>Searched along <code>{page.escaped_text(search.date_column)}</code> in "
@@ -354,7 +375,7 @@ def _search_html(inputs: StepInputs, links: report.ReportLinks, search: PeriodSe
     shown += [report.claim_html(claim, links) for claim in _claims_citing(inputs, cited)]
     shown.append(_distances_html(links, search, test))
     shown.append(_effects_html(links, f"table:in-sample-effects-{search.key}", IN_SAMPLE))
-    shown.append(_bands_html(links, search, test))
+    shown.append(_bands_html(links, search, test, says_bands))
     shown.append(_recurring_html(links, search))
     shown.append(_day_groups_html(links, search))
     shown.append(_period_columns_html(inputs, links, cited))
@@ -392,15 +413,19 @@ def _effects_html(links: report.ReportLinks, artifact_id: str, label: str) -> st
             f"{_guides([BOOTSTRAP_ENTRY], links)}.</p>{report.artifact_table_html(effects)}")
 
 
-def _bands_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactData) -> str:
+def _bands_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactData,
+                says_bands: bool) -> str:
     """Each Predictor's quantile bands, week by week, with the Period each week falls in,
     collapsed, for the search on every row; a search in a Segment cites its bands' Data packet
     file instead, as the paragraph says, since each table has a column for every Predictor's
-    percentile and every level's share."""
+    percentile and every level's share. Where `says_bands`, a sentence first says what bands
+    are."""
     bands = links.artifacts[f"table:bands-{search.key}"]
     table = _time_table_of(links, search)
+    gloss = (f"<p>{page.escaped_text(BANDS_GLOSS.format(grain=table.grain))}</p>"
+             if says_bands else "")
     if search.segment is not None:
-        return (f"<p>Each Predictor's bands at {page.escaped_text(search.segment)}, "
+        return (f"{gloss}<p>Each Predictor's bands at {page.escaped_text(search.segment)}, "
                 f"{table.grain} by {table.grain} over "
                 f"{count_of(len(bands.data), table.grain)}, are in their Data packet file "
                 "rather than on this page, as a table for every Segment would make the page "
@@ -415,8 +440,9 @@ def _bands_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
     data.insert(1, "Period", [labels[position] for position in
                               np.searchsorted(firsts, np.arange(len(data)), "right") - 1])
     shown = dataclasses.replace(bands, data=data)
-    return page.collapsed(f"Each Predictor's bands, {count_of(len(data), table.grain)}, with "
-                          "the Period of each: open to read", report.artifact_table_html(shown))
+    summary = (f"Each Predictor's bands, {count_of(len(data), table.grain)}, with the Period "
+               "of each: open to read")
+    return gloss + page.collapsed(summary, report.artifact_table_html(shown))
 
 
 def _recurring_html(links: report.ReportLinks, search: PeriodSearch) -> str:

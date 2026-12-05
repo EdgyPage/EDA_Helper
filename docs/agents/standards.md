@@ -159,9 +159,9 @@ reading of a map, ADR, wayfinder, whiteboard or build map. A decision's citation
 the reason matters to the code, the reason itself is written in plain words. Another module is
 named by its name, never by the ticket that wrote it. "The work computer" is written as the
 plain thing meant: "your computer", "the computer you run the Toolbox on", or, for memory, "the
-1 GB (2 GB at peak) the Toolbox plans for". `tests/repo/test_no_planning_references.py` and the
-export's `check_tree` find the words they can; the reviewer judges the rest, such as a citation
-in other words ("as decided in round 3") or a gap's bare id ("(G3)"). Dev-only files
+1 GB (2 GB at peak) the Toolbox is built to use". `tests/repo/test_no_planning_references.py`
+and the export's `check_tree` find the words they can; the reviewer judges the rest, such as a
+citation in other words ("as decided in round 3") or a gap's bare id ("(G3)"). Dev-only files
 (`CLAUDE.md`, `.scratch/`, `docs/agents/`, `tools/`, `tests/`, `.claude/`) keep their planning
 words.
 
@@ -204,7 +204,7 @@ list-of-one case of it, never a branch of its own.
 
 ## Memory at size
 
-The Toolbox plans for 1 GB in use and 2 GB at peak, at 1,000,000 rows by 40 columns. Rows are
+The Toolbox is built to use 1 GB, and 2 GB at peak, at 1,000,000 rows by 40 columns. Rows are
 not the only thing that grows: so do the counts a step loops over (Predictors, Targets, models,
 Segments, Periods), and a cost that multiplies by one of them stays hidden in a test that grows
 only the rows. Each of these is a finding:

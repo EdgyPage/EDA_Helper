@@ -14,9 +14,9 @@ or a few, scikit-learn's default.
 
 Never: it is out of the suite. Naming it in the Run file's suite is refused, with what to run
 instead. A tree grown to single rows has about as many leaves as rows, so a hundred of them at a
-million rows hold over a hundred million nodes: past 2 GB, the peak the Toolbox plans for. The
-size-capped random forest, proposed where the data bends, or named in the suite, caps each tree at
-1,000 leaves and 20,000 rows; gradient boosting always runs.
+million rows hold over a hundred million nodes: past 2 GB, the peak the Toolbox is built to use.
+The size-capped random forest, proposed where the data bends, or named in the suite, caps each
+tree at 1,000 leaves and 20,000 rows; gradient boosting always runs.
 
 ## What it assumes, and how the Toolbox checks
 

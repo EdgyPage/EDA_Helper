@@ -48,7 +48,7 @@ CGROUP_V2_USED = Path("/sys/fs/cgroup/memory.current")
 CGROUP_V1_LIMIT = Path("/sys/fs/cgroup/memory/memory.limit_in_bytes")
 CGROUP_V1_USED = Path("/sys/fs/cgroup/memory/memory.usage_in_bytes")
 # The memory free where the system doesn't say (on Windows, say): the 1 GB the Toolbox
-# plans for.
+# is built to use.
 ASSUMED_FREE_BYTES = 2**30
 # A chunk's text is at most this, and at most this share of the memory free.
 MOST_TEXT_BYTES = 4 * 2**20

@@ -220,6 +220,23 @@ def test_a_group_s_bands_are_cited_from_their_data_packet_file_not_laid_out_on_t
     assert "Each Predictor's bands at site = north" in shown_text(target)
 
 
+@pytest.mark.parametrize(("name", "grain"), [("planted", "week"), ("flat", "day")])
+def test_bands_are_glossed_once_where_the_report_first_says_the_word(
+        name: str, grain: str, request: pytest.FixtureRequest) -> None:
+    # The bands table keeps each measured Predictor's 5th, 25th, 50th, 75th and 95th
+    # percentiles of each step, and each category's share of each level.
+    written: Written = request.getfixturevalue(name)
+    article = shown_text(written.text.split("<article>", 1)[1])
+    gloss = "A Predictor's bands are "
+    assert article.count(gloss) == 1
+    start = article.index(gloss)
+    assert article.index("bands") == start + len("A Predictor's ")
+    first = article[start:article.index(". ", start)]
+    assert ("5th, 25th, 50th (the median), 75th and 95th percentiles of each "
+            f"{grain}'s values") in first
+    assert f"each level's share of the {grain}'s rows" in first
+
+
 def test_a_two_year_recurring_period_is_seen_in_both_years_and_never_primary(
         planted: Written) -> None:
     recurring = [claim for claim in claims_in(planted.text)

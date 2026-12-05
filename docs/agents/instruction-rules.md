@@ -40,7 +40,8 @@ against them.
   list nested more than two levels.
 - **What ships names no planning record and no "work computer":** a doc cites no ticket,
   question id (Q57), `v1-<n>` id or other planning record, since its reader has none of them,
-  and says "your computer" or "the computer you run the Toolbox on" for the work computer.
+  and says "your computer" or "the computer you run the Toolbox on" for the work computer, or,
+  for memory, "the 1 GB (2 GB at peak) the Toolbox is built to use".
 
 ## For Copilot files alone
 

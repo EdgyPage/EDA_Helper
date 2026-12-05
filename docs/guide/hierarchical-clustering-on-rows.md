@@ -15,8 +15,8 @@ alike rows.
 
 Never on rows: it is out of the suite. Naming it in the Run file's suite is refused, with what to
 run instead. It needs the distance between every two rows, n(n − 1)/2 of them: at a million rows
-about 4 TB, far past the 1 GB (2 GB at peak) the Toolbox plans for. The Toolbox finds groups
-of rows another way: Segments come from where the models miss (see the Segments entries), and
+about 4 TB, far past the 1 GB (2 GB at peak) the Toolbox is built to use. The Toolbox finds
+groups of rows another way: Segments come from where the models miss (see the Segments entries), and
 the periods Workflow cross-checks its Periods by joining neighbouring weeks, a few hundred
 summaries rather than a million rows, by Ward's method.
 

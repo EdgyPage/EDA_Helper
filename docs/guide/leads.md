@@ -25,7 +25,7 @@ are clean. Something here may not be measured."
 explore's Segments and Leads step, after the models are fitted on the Training part. It forms
 Segments three ways: each Grouping column's values crossed with time (naive Segments, each with
 its size); a shallow tree fitted to the models' errors, with a scan of single columns and
-pairs; and clusters of rows alike in their Predictors, which only describe and never find a
+pairs; and groups of rows alike in their Predictors, which only describe and never find a
 Lead. Each
 Segment's errors are measured on the Validation part, and only a Segment with at least 100
 Validation rows and 5 Units is ranked.

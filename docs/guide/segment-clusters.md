@@ -1,4 +1,4 @@
-# Clusters of rows alike in their Predictors
+# Groups of rows alike in their Predictors (k-means clustering)
 
 Level: Beyond
 Kind: Method
