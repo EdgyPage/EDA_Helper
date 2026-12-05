@@ -14,7 +14,9 @@ whose tests take minutes each at these rows, are in the Study for prepare but of
 test.
 
 Each run is made in a fresh Python of its own (`in_a_fresh_python`, 0.2 ticket 19's Q23), so
-nothing the test's Python holds counts, and two things are held:
+nothing the test's Python holds counts: the two prepare runs one after the other, then explore,
+periods and effects at once, each in its own copy of the prepared Study (`million_runs`), as a
+fresh Python measures only itself. Two things are held:
 
 - **Each step, under `IN_USE_MIB`, 1 GiB:** the runner's own record of each step's piece,
   `memory_peak_mib`, the most memory Python allocated while the piece ran, counted from the
@@ -29,7 +31,8 @@ Each Report lists every step's run time and memory peak (v1-30 Q123). The suite'
 draw `test_end_to_end.RESAMPLES` resamples here rather than 2,000: a bootstrap measures its
 resamples a batch at a time, within `intervals.WEIGHT_CELLS` cells, and at these rows a batch
 holds fewer resamples than that, so its memory is the same and only its time is shorter. The
-file takes about ten minutes, on one pytest-xdist worker (`--dist loadscope`).
+file runs on one pytest-xdist worker (`--dist loadscope`), and is the suite's longest: its time
+is the prepare runs' plus the longest of the three it makes at once.
 """
 
 from __future__ import annotations
@@ -37,8 +40,10 @@ from __future__ import annotations
 import csv
 import dataclasses
 import json
+import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -102,6 +107,10 @@ RUNS = {
     "periods": ("periods", "busy-weeks", search_the_wide_orders),
     "effects": ("effects", "staffing", end_to_end.estimate_staffing),
 }
+# The runs that build what the others read, made one after another in the Study itself.
+PREPARE_RUNS = ["prepare-orders", "prepare-staffing"]
+# The runs that only read what the prepare runs made, made at once in copies of the Study.
+RUNS_AT_ONCE = ["explore", "periods", "effects"]
 # The most seconds one run's fresh Python may take: explore took about 7 minutes at -n 2.
 LONGEST_RUN_SECONDS = 3600
 # Where Linux keeps a process's memory figures; its VmHWM line is the peak resident memory.
@@ -268,15 +277,27 @@ def in_a_fresh_python(folder: Path, name: str) -> FreshRun:
 
 
 def million_runs(folder: Path) -> dict[str, FreshRun]:
-    """Make the million-row, 40-column Study in `folder`, then each of RUNS in it, in order,
-    each in a fresh Python."""
+    """Make the million-row, 40-column Study in `folder` and its two prepare runs, in order;
+    then explore, periods and effects at once, each in its own copy of the prepared Study.
+
+    Each run is a fresh Python that measures only itself, so running three at once leaves each
+    one's peaks as they were, and CI waits for the longest of the three, not their sum. Each
+    copy is a folder of the Study's own name, so nothing the runs write can meet."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(example, "QUIET_DAY_ORDERS",
                       {site: SCALE * orders for site, orders in
                        example.QUIET_DAY_ORDERS.items()})
         patch.setattr(example, "_raw_orders", wider_raw_orders)
         eh.example_study(folder)
-    return {name: in_a_fresh_python(folder, name) for name in RUNS}
+    made = {name: in_a_fresh_python(folder, name) for name in PREPARE_RUNS}
+    copies = {name: folder.parent / name / folder.name for name in RUNS_AT_ONCE}
+    for copy in copies.values():
+        shutil.copytree(folder, copy)
+    with ThreadPoolExecutor(max_workers=len(RUNS_AT_ONCE)) as pool:
+        running = {name: pool.submit(in_a_fresh_python, copy, name)
+                   for name, copy in copies.items()}
+        made.update({name: run.result() for name, run in running.items()})
+    return made
 
 
 @pytest.fixture(scope="module")
