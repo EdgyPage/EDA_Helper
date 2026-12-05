@@ -4,7 +4,7 @@ behind it, the file of the table, graph or test result that shows it.
 Import it first, before numpy, pandas or any other library, as `import eda_helper as eh`.
 
 Make or open a Study in a notebook of your own; each run then gets its own Workflow
-notebook, in its folder, to run it from. Everything you call is one of these eleven names:
+notebook, in its folder, to run it from. Everything you call is one of these fourteen names:
 
 - `eh.new_study(folder)` makes a Study, and `eh.open_study(folder)` opens one;
 - a Study's `new_run(workflow, name)` starts a run of a Workflow, and its `open_run(name)`
@@ -13,6 +13,9 @@ notebook, in its folder, to run it from. Everything you call is one of these ele
   Workflow until a Proposal needs your Decision, `decide(proposal_id, answer, reason=...)`
   gives one Decision, and `accept_all()` accepts every open Proposal that needs no reason,
   for a first pass;
+- after a run, its `model(target, model, predictors="full")` loads one of the models the run
+  fitted: the model's `card` is its Model card, and its `predict(path)` predicts on new Raw
+  data;
 - `eh.to_csv(clean_folder, csv_path)` writes a Clean dataset out as a CSV file;
 - `eh.guide()` prints where the Statistics guide is;
 - `eh.example_study(folder)` makes an example Study of made-up data to learn on.
@@ -41,7 +44,8 @@ if "numpy" in sys.modules:
 for _variable in _THREAD_VARIABLES:
     os.environ[_variable] = "1"
 
-# The five public names that are functions; the other six are methods of a Study and a Run.
+# The five public names that are functions; the other nine are a Study's, a Run's and a fitted
+# model's methods, and the fitted model's `card`.
 # Imported only now, after the thread variables are set, since these files import numpy.
 from .clean_dataset import to_csv  # noqa: E402
 from .example import example_study  # noqa: E402

@@ -29,7 +29,8 @@ from eda_helper.records import (
     StepResult,
 )
 from eda_helper.refusals import Refused
-from eda_helper.run import Run
+from eda_helper import run as run_module
+from eda_helper.run import Run, RunFolder
 from eda_helper.workflows import RUN_PLAN_TITLE, Step, Workflow
 
 TARGETS = [{"target": "revenue", "predictors": ["staff"], "notes": ""},
@@ -856,3 +857,44 @@ def test_a_decided_run_plan_s_warnings_reach_the_report_s_test_ledger(
     notes = [entry.note for entry in given[0].earlier["run_record"].ledger_entries]
     assert notes == ["site east has 40 rows. Decision: accept, because east is still worth "
                      "seeing"]
+
+
+# --- The runner's own record, written the one way ---------------------------------------------
+
+
+def test_the_progress_writes_its_seconds_and_memory_as_every_number_a_person_reads(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+
+    def slow_call(step: Step, inputs: StepInputs) -> tuple[StepResult, float, float]:
+        """The step's result, as if it took 1,234.56 seconds and 2,048.3 MiB at its peak."""
+        return step.function(inputs), 1234.56, 2048.3
+
+    put_in_place(monkeypatch, [Step(function=stub_step("look", Calls()), title="Look",
+                                    reads=("objective",))])
+    monkeypatch.setattr(run_module, "_measured_call", slow_call)
+    run, _ = started_run(tmp_path, [TARGETS[0]])
+    capsys.readouterr()
+    run.go()
+    assert "revenue: done in 1,235 s, Python's memory peak 2,048 MiB" in capsys.readouterr().out
+
+
+def test_the_runner_s_record_is_json_written_the_one_way(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, [Step(function=stub_step("look", Calls()), title="Look",
+                                    reads=("objective",))])
+    run, run_folder = started_run(tmp_path, [TARGETS[0]])
+    run.go()
+    text = (run_folder / "run-record.json").read_text(encoding="utf-8")
+    assert text == json.dumps(json.loads(text), ensure_ascii=False, indent=1)
+
+
+def test_a_run_s_folder_is_a_record_in_the_one_spelling() -> None:
+    assert RunFolder.__dataclass_params__.frozen
+    assert all(field.kw_only for field in dataclasses.fields(RunFolder))
+
+
+def test_until_it_is_built_run_model_refuses(tmp_path: Path) -> None:
+    run, _ = started_run(tmp_path)
+    with pytest.raises(Refused, match="isn't built yet"):
+        run.model("revenue", "ols")

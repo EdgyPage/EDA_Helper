@@ -1,9 +1,11 @@
-"""The Toolbox's public names: exactly the eleven the tracker decided, each with its signature.
+"""The Toolbox's public names: exactly the fourteen the tracker decided, each with its
+signature.
 
 v1-16 Q101 decided nine, v1-29 the tenth (`guide`) and v1-30 Q124 the eleventh
 (`example_study`); gap G3 made `to_csv` a top-level function and G4 gave `example_study` its
-folder. A new public name needs a ticket ("No new public name without a ticket"), so a name
-added, dropped or reshaped fails here until this table is changed with that ticket.
+folder. 0.2's D18 Q8 added three: a Run's `model`, and the `predict` and `card` of the fitted
+model it returns. A new public name needs a ticket ("No new public name without a ticket"), so
+a name added, dropped or reshaped fails here until this table is changed with that ticket.
 
 It also holds that every Python file the registry lists imports and says its one job.
 """
@@ -25,13 +27,17 @@ import toolbox_registry
 # is imported by eda_helper itself, whose `guide` is the function).
 from eda_helper import (  # noqa: F401 - imported to show each one imports
     artifacts, associations, cache, charts_distributions, charts_findings, checkpoints,
-    clean_dataset, cleaning, cleaning_template, collinearity, column_types, dashboard,
-    effect_sizes, effects_models, example, graph, graph_data, intervals, leads, lineage,
-    notebooks, page, period_search, period_tests, read, records, refusals, report,
-    report_effects, report_explore, report_periods, report_prepare, run, run_file, run_plan,
-    segments, split, steps_effects, steps_explore, steps_periods, steps_prepare, streamed_fits,
-    study, suite_control_charts, suite_distributions, suite_models, suite_tests,
-    suite_transforms, units, wording, workflows)
+    clean_dataset, cleaning, cleaning_template, collinearity, column_types, comparing, costs,
+    dashboard, data_quality, effect_sizes, effects_models, example, graph, graph_data,
+    graph_menu, intervals, leads, leakage, lineage, missing_data, model_cards, notebooks, notes,
+    page, paths, period_search, period_tests, predictions, read, records, refusals, report,
+    report_describe, report_effects, report_explore, report_periods, report_prepare, rules, run,
+    run_file, run_plan, run_summary, segments, split, steps_describe, steps_effects,
+    steps_explore, steps_periods, steps_prepare, streamed_fits, study, suite_control_charts,
+    suite_distributions, suite_models, suite_tests, suite_transforms, text, units, wording,
+    workflows)
+from eda_helper.predictions import FittedModel
+from eda_helper.refusals import Refused
 from eda_helper.run import Run
 from eda_helper.study import Study
 
@@ -56,7 +62,15 @@ RUN_METHODS = {
     "decide": ("(self, proposal_id: 'str', answer: 'object', *, reason: 'str' = '') "
                "-> 'None'"),
     "accept_all": "(self) -> 'None'",
+    "model": ("(self, target: 'str', model: 'str', predictors: 'str' = 'full') "
+              "-> 'FittedModel'"),
 }
+# The fitted model `Run.model` returns: its one method, with its signature, and its `card`, a
+# property holding the Model card as a dict.
+FITTED_MODEL_METHODS = {
+    "predict": "(self, path: 'str | Path') -> 'Path'",
+}
+FITTED_MODEL_PROPERTIES = {"card"}
 PYTHON_FILES = sorted(name for name in toolbox_registry.FILES if name.endswith(".py"))
 
 
@@ -68,8 +82,9 @@ def public_names_of(value: object) -> set[str]:
             and not isinstance(getattr(value, name), types.ModuleType)}
 
 
-def test_there_are_eleven_public_names() -> None:
-    assert len(TOP_LEVEL) + len(STUDY_METHODS) + len(RUN_METHODS) == 11
+def test_there_are_fourteen_public_names() -> None:
+    assert len(TOP_LEVEL) + len(STUDY_METHODS) + len(RUN_METHODS) + len(
+        FITTED_MODEL_METHODS) + len(FITTED_MODEL_PROPERTIES) == 14
 
 
 def test_the_toolbox_s_module_level_public_names_are_exactly_the_five() -> None:
@@ -80,6 +95,13 @@ def test_the_toolbox_s_module_level_public_names_are_exactly_the_five() -> None:
 def test_a_study_and_a_run_have_exactly_their_public_methods() -> None:
     assert public_names_of(Study) == set(STUDY_METHODS)
     assert public_names_of(Run) == set(RUN_METHODS)
+    assert public_names_of(FittedModel) == set(FITTED_MODEL_METHODS) | FITTED_MODEL_PROPERTIES
+
+
+def test_a_fitted_model_s_card_is_a_property_saying_what_it_holds_for_help() -> None:
+    for name in FITTED_MODEL_PROPERTIES:
+        assert isinstance(vars(FittedModel)[name], property), name
+        assert inspect.getdoc(vars(FittedModel)[name]), name
 
 
 @pytest.mark.parametrize("name", sorted(TOP_LEVEL))
@@ -88,11 +110,21 @@ def test_each_module_level_name_has_its_decided_signature(name: str) -> None:
 
 
 @pytest.mark.parametrize(("public_class", "methods"),
-                         [(Study, STUDY_METHODS), (Run, RUN_METHODS)])
+                         [(Study, STUDY_METHODS), (Run, RUN_METHODS),
+                          (FittedModel, FITTED_MODEL_METHODS)])
 def test_each_method_has_its_decided_signature(public_class: type,
                                                 methods: dict[str, str]) -> None:
     for name, signature in methods.items():
         assert str(inspect.signature(getattr(public_class, name))) == signature, name
+
+
+def test_until_it_is_built_a_fitted_model_refuses_to_predict_or_give_its_card(
+        tmp_path: Path) -> None:
+    fitted = FittedModel()
+    with pytest.raises(Refused, match="isn't built yet"):
+        fitted.predict(tmp_path / "new-orders.csv")
+    with pytest.raises(Refused, match="isn't built yet"):
+        print(fitted.card)
 
 
 @pytest.mark.parametrize("name", sorted(TOP_LEVEL))
@@ -101,7 +133,8 @@ def test_each_module_level_name_says_what_it_does_for_help(name: str) -> None:
 
 
 def test_each_method_says_what_it_does_for_help() -> None:
-    for public_class, methods in ((Study, STUDY_METHODS), (Run, RUN_METHODS)):
+    for public_class, methods in ((Study, STUDY_METHODS), (Run, RUN_METHODS),
+                                  (FittedModel, FITTED_MODEL_METHODS)):
         for name in methods:
             assert inspect.getdoc(getattr(public_class, name)), name
 

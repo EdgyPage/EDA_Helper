@@ -1,7 +1,8 @@
 """A run of a Workflow, its public methods, and the one runner that writes everything.
 
-A Run's `apply_edit`, `go`, `decide` and `accept_all` are what a Workflow notebook calls. The
-runner calls each step with its `records.StepInputs`, takes its `records.StepResult`, and
+A Run's `apply_edit`, `go`, `decide` and `accept_all` are what a Workflow notebook calls, and
+its `model` loads one of the run's fitted models afterwards (`predictions.FittedModel`).
+The runner calls each step with its `records.StepInputs`, takes its `records.StepResult`, and
 writes what it returns; no step writes anything itself.
 
 **What `go` does**, step by step in the Workflow's order (`workflows.py`):
@@ -89,9 +90,10 @@ from .lineage import (
 )
 from .paths import (CLEANING_FOLDER, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FILE, RUN_PREFIX,
                     toolbox_version)
+from .predictions import FittedModel
 from .records import ArtifactData, ChangeRecord, Decision, LineageEntry, Proposal, StepInputs
 from .records import CleaningScriptRecord, CleanDatasetToWrite, ColumnCacheToWrite
-from .records import DerivedSetToWrite, StepResult
+from .records import DerivedSetToWrite, LedgerEntry, StepResult
 from .refusals import Refused, refuse
 from .run_file import (
     DECISION_KEYS,
@@ -103,6 +105,7 @@ from .run_file import (
     read_run_file,
     write_run_file,
 )
+from .text import number_text
 from .wording import count_of
 from .workflows import WORKFLOWS, Step, Workflow
 
@@ -137,7 +140,7 @@ OVERVIEW_INTRODUCTION = (
     "opened, or a run writes something for later runs, so edit nothing here.")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class RunFolder:
     """A run's folder in a Study, `run-<workflow>-<name>-<version>`, and what its name says."""
 
@@ -257,6 +260,28 @@ class Run:
         write_run_file(content, run_path)
         print(_accepted_in_bulk_text(accepted, left))
 
+    def model(self, target: str, model: str, predictors: str = "full") -> FittedModel:
+        """Load one of the models this run fitted, after the run, to read its Model card or to
+        predict on new data.
+
+        `target` is the Target the model predicts, such as "delivery_days". `model` is the
+        model's name, such as "ols", as the Statistics guide's Model library page lists it.
+        `predictors` says which of its two fits to load: "full", fitted on every Predictor
+        offered, or "pruned", fitted on only the Predictors your pruning Decisions kept.
+
+        It loads the model the run saved in its `models/` folder, when the file is the same as
+        the run left it and the installed libraries can read it. If they can't read it, it
+        fits the model again, exactly, from the run's Run file, Clean dataset and seed. It
+        prints which it did. A saved file changed since the run is refused, and never fitted
+        again in its place without a word.
+
+        It returns the model: its `card` is its Model card, and its `predict(path)` predicts
+        on new Raw data. Print it to read its card in plain words.
+        """
+        refuse("Loading a run's fitted model isn't built yet in this version of the Toolbox. "
+               "Until it is, the run's Report shows each model's scores, and its Data packet "
+               "the tables behind them.")
+
 
 # --- go ---------------------------------------------------------------------------------------
 
@@ -359,8 +384,8 @@ def _take_piece_result(run_folder: Path, step: Step, piece: tuple[str, ...],
         record["confirmation_openings"].append(
             {"step": name, "piece": piece_text, "date": datetime.date.today().isoformat()})
     _write_json(record_file, record)
-    print(f"  {piece_text}: done in {seconds:.1f} s, Python's memory peak {peak:.0f} MiB "
-          "(columns read from their files not counted).")
+    print(f"  {piece_text}: done in {number_text(round(seconds, 1))} s, Python's memory peak "
+          f"{number_text(round(peak))} MiB (columns read from their files not counted).")
     if name == CONFIRMATION_STEP:
         _warn_past_one_opening(record, piece_text)
     return result
@@ -681,7 +706,7 @@ def _delete_superseded_caches(study_folder: Path, cache_name: str) -> None:
     hex digits at its end, which come from other Decisions (`typed-columns-orders-<hex>`).
     Another dataset's caches are kept. Print each deleted."""
     stem, suffix = cache_name.rsplit("-", 1)
-    superseded = re.compile(re.escape(stem) + f"-[0-9a-f]{{{len(suffix)}}}")
+    superseded = re.compile(f"{re.escape(stem)}-[0-9a-f]{{{len(suffix)}}}")
     for path in sorted(study_folder.iterdir()):
         if path.name != cache_name and path.is_dir() and superseded.fullmatch(path.name):
             shutil.rmtree(path)
@@ -724,7 +749,7 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     step_times = pd.DataFrame(record["step_times"],
                               columns=["step", "title", "piece", "seconds", "memory_peak_mib"])
     openings = pd.DataFrame(record["confirmation_openings"], columns=["step", "piece", "date"])
-    run_record = StepResult(artifacts=[
+    run_record = StepResult(ledger_entries=_run_plan_warning_entries(content), artifacts=[
         ArtifactData(id=STEP_TIMES_ID, kind="table",
                      title="Each step's run time and memory peak",
                      caption="The seconds each step took in each piece it ran in, and the "
@@ -741,11 +766,6 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     ])
     for artifact in run_record.artifacts:
         write_artifact(artifact, run_folder / PACKET_FOLDER)
-    for entry in content["proposals"]:
-        decision = decision_in(content["decisions"], entry["id"])
-        if entry["id"] == run_plan.PROPOSAL_ID and decision is not None:
-            run_record.ledger_entries += run_plan.warning_ledger_entries(Proposal(**entry),
-                                                                         decision)
     sections = {section: content[section] for section in workflow.report_reads}
     inputs = StepInputs(columns=dict(columns), run_file=sections,
                         earlier={**results, RUN_RECORD: run_record},
@@ -756,6 +776,17 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     report_path = run_folder / REPORT_FILE
     report_path.write_text(written.text, encoding="utf-8", newline="\n")
     print(f"The run is done. Its Report is {report_path}: open it in a browser.")
+
+
+def _run_plan_warning_entries(content: dict[str, object]) -> list[LedgerEntry]:
+    """A Test ledger entry for each warning of the Run plan, with its Decision's reason, once
+    the Run file `content` holds a Decision on it; none before."""
+    entries = []
+    for entry in content["proposals"]:
+        decision = decision_in(content["decisions"], entry["id"])
+        if entry["id"] == run_plan.PROPOSAL_ID and decision is not None:
+            entries += run_plan.warning_ledger_entries(Proposal(**entry), decision)
+    return entries
 
 
 def _warn_past_one_opening(record: dict[str, list[dict[str, object]]], piece_text: str) -> None:
@@ -779,8 +810,8 @@ def _read_record(record_file: Path) -> dict[str, list[dict[str, object]]]:
 
 def _write_json(path: Path, value: dict[str, object]) -> None:
     """Write `value` to `path` as indented JSON."""
-    text = json.dumps(value, indent=2, ensure_ascii=False) + "\n"
-    path.write_text(text, encoding="utf-8", newline="\n")
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8",
+                    newline="\n")
 
 
 # --- A run's fingerprints, and the Study's overview ----------------------------------------
@@ -830,8 +861,8 @@ def runs_of(study_folder: Path) -> list[RunFolder]:
     for path in study_folder.iterdir():
         found = RUN_FOLDER_PATTERN.fullmatch(path.name)
         if path.is_dir() and found is not None:
-            runs.append(RunFolder(path.name, found.group(1), found.group(2),
-                                  int(found.group(3))))
+            runs.append(RunFolder(folder_name=path.name, workflow=found.group(1),
+                                  name=found.group(2), version=int(found.group(3))))
     return sorted(runs, key=lambda run: (run.workflow, run.name, run.version))
 
 
@@ -874,9 +905,10 @@ def _overview_body(study_name: str, rows: list[str]) -> str:
     if not rows:
         return (f"{heading}\n<main><p>No run yet. Start one with the Study's new_run, such "
                 'as study.new_run("prepare", "orders").</p></main>')
+    rows_html = "\n".join(rows)
     return (f"{heading}\n<main><p>{OVERVIEW_INTRODUCTION}</p>\n<table>\n<tr><th>Run</th>"
             "<th>Workflow</th><th>Objective</th><th>Targets</th><th>Reads</th>"
-            "<th>Read by</th></tr>\n" + "\n".join(rows) + "\n</table></main>")
+            f"<th>Read by</th></tr>\n{rows_html}\n</table></main>")
 
 
 def _overview_row(folder_name: str, run_files: dict[str, dict[str, object]],
@@ -906,7 +938,8 @@ def _overview_row(folder_name: str, run_files: dict[str, dict[str, object]],
 
 def _table_row(cells_html: list[str]) -> str:
     """A row of the overview's table, from each cell's HTML."""
-    return "<tr>" + "".join(f"<td>{cell}</td>" for cell in cells_html) + "</tr>"
+    cells = "".join(f"<td>{cell}</td>" for cell in cells_html)
+    return f"<tr>{cells}</tr>"
 
 
 def _listed(names: list[str], when_none: str) -> str:

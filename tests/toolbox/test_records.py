@@ -2,7 +2,9 @@
 
 Twenty-one build tickets code against these shapes at once, so each record's fields are held
 here, by name and in order: changing one is a change to every ticket's contract. Each record is
-a plain dataclass, built by keyword, with nothing in its class body but its fields.
+a plain dataclass, built by keyword, with nothing in its class body but its fields. 0.2's
+build ticket 03 added the three records 0.2's tickets share (a Run summary row, a Graph
+request, a Source line) and the one function that writes a Source line as text.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from eda_helper import records
 
@@ -44,7 +47,19 @@ FIELDS = {
     "StepInputs": ["columns", "run_file", "earlier", "study_folder"],
     "StepResult": ["proposals", "artifacts", "change_records", "lineage_entries",
                    "ledger_entries", "claims", "cleaning_scripts", "samples", "study_items"],
+    # 0.2's shared records: D05 Q11, D15 Q12 with D16's Comments, D14 and D01 Q15.
+    "RunSummaryRow": ["step", "piece", "sitting", "start", "end", "seconds", "memory_peak_mib",
+                      "rows", "columns", "big_o", "operations"],
+    "GraphRequest": ["kind", "y", "x", "group", "parts", "table", "artifact_id"],
+    "SourceLine": ["run", "datasets", "columns", "rows_drawn", "rows_left_out", "made_by",
+                   "artifact_id"],
 }
+# The records a step or a test still changes after building them (a `+=` on a StepResult's
+# list, a claim made primary, an Artifact's id set again, a Cleaning script's rows counted up
+# chunk by chunk), in files other tickets of 0.2's stage 2 own: frozen once each is built
+# once. Every other record is frozen.
+NOT_YET_FROZEN = {"Proposal", "LineageEntry", "CleaningScriptRecord", "ArtifactData",
+                  "LedgerEntry", "Claim", "StepInputs", "StepResult"}
 
 
 def test_records_holds_exactly_these_records_with_these_fields_in_order() -> None:
@@ -77,6 +92,57 @@ def test_a_record_is_built_by_keyword_only() -> None:
     # A record of eight fields built by position is a record whose fields a reader can't see.
     for name in FIELDS:
         assert all(field.kw_only for field in dataclasses.fields(getattr(records, name))), name
+
+
+def test_a_record_is_frozen_so_nothing_changes_it_once_it_is_made() -> None:
+    for name in FIELDS:
+        frozen = getattr(records, name).__dataclass_params__.frozen
+        assert frozen == (name not in NOT_YET_FROZEN), name
+
+
+def test_a_run_summary_row_holds_one_piece_s_times_memory_size_and_work() -> None:
+    row = records.RunSummaryRow(
+        step="models", piece="late", sitting=2, start="2026-12-05T14:03:22Z",
+        end="2026-12-05T14:05:01Z", seconds=99.2, memory_peak_mib=412.5, rows=196_400,
+        columns=38, big_o="O(n·p²), n = 196,400, p = 38", operations=2.4e9)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        row.sitting = 1
+
+
+def test_a_graph_request_holds_what_it_asks_for_and_its_artifact_id() -> None:
+    from_columns = records.GraphRequest(
+        kind="box", y="delivery_days", x="site", group=None, parts=["training", "validation"],
+        table=None, artifact_id="graph:box-delivery_days-by-site")
+    from_a_table = records.GraphRequest(
+        kind="error_bars", y="mae", x="model", group=None, parts=["validation"],
+        table="table:model-scores", artifact_id="graph:error_bars-model-scores-mae-by-model")
+    assert from_columns.table is None
+    assert from_a_table.table == "table:model-scores"
+
+
+def source_line(**changes: object) -> records.SourceLine:
+    """A box plot's Source line, from an explore run, with `changes` made to it."""
+    line = records.SourceLine(
+        run="run-explore-orders-2", datasets=["clean-orders-3", "periods-weekly-2"],
+        columns=["delivery_days", "site"], rows_drawn=196_400, rows_left_out=1_200,
+        made_by="distributions", artifact_id="graph:box-delivery_days-by-site")
+    return dataclasses.replace(line, **changes)
+
+
+def test_a_source_line_says_where_its_graph_came_from_in_one_line() -> None:
+    assert records.source_line_text(source_line()) == (
+        "Source: run-explore-orders-2; data: clean-orders-3, periods-weekly-2; columns: "
+        "delivery_days, site; rows drawn: 196,400, left out: 1,200; drawn by the "
+        "distributions step; Artifact graph:box-delivery_days-by-site.")
+
+
+def test_a_source_line_names_a_graph_request() -> None:
+    text = records.source_line_text(source_line(
+        datasets=["clean-orders-3"], columns=["delivery_days"], rows_drawn=1, rows_left_out=0,
+        made_by=records.GRAPH_REQUEST, artifact_id="graph:histogram-delivery_days"))
+    assert text == ("Source: run-explore-orders-2; data: clean-orders-3; columns: "
+                    "delivery_days; rows drawn: 1, left out: 0; drawn for your Graph request; "
+                    "Artifact graph:histogram-delivery_days.")
 
 
 def test_a_step_that_finds_nothing_returns_an_empty_result_whose_lists_are_its_own() -> None:

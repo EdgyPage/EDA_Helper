@@ -4,7 +4,15 @@ A step is a plain function from a `StepInputs` to a `StepResult` that writes not
 its Proposals, its Artifacts as data, its change records and Lineage entries, its Test ledger
 entries and its claims, and one runner writes them all. Every shape a step, the runner and a
 Report's writer pass between them is one of these records, so every file codes against one
-contract. Each is a dataclass built by keyword, with nothing but its fields.
+contract. Each is a dataclass built by keyword, with nothing but its fields, and frozen, so
+nothing changes it once it is made; eight the Toolbox or its tests still change after building
+them (a Proposal, a Lineage entry, a Cleaning script's record, an Artifact's data, a Test ledger
+entry, a claim, a step's inputs and a step's result) are not frozen yet.
+
+Three more records are shared by several parts of the Toolbox: a Run summary row (one piece of
+a step: its times, memory, size and work), a Graph request (one graph a person asks a run's
+Report for), and a Source line (where a graph came from), which `source_line_text` writes as
+the line under the graph.
 
 Values bound for the Run file (a Proposal's change, a Decision's new value) are JSON values:
 text, numbers, true or false, None, and lists and dicts of them.
@@ -18,6 +26,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+from .text import number_text
+
+# A Source line's `made_by` for a graph a person asked for, not one a step drew.
+GRAPH_REQUEST = "Graph request"
 
 
 @dataclass(kw_only=True)
@@ -44,7 +57,7 @@ class Proposal:
     warn: list[str] = field(default_factory=list)
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Decision:
     """The person's answer to a Proposal, written in the Run file's `decisions`, keyed by the
     Proposal's id.
@@ -64,7 +77,7 @@ class Decision:
     stale: bool = False
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class ChangeRecord:
     """What a step returns for each column it adds or changes; the runner refuses a new or
     changed column without one.
@@ -137,7 +150,7 @@ class ArtifactData:
     svg: str | None = None
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Sample:
     """A seeded sample of rows, for work that can't read every row, stated wherever it is used:
     the row numbers drawn, out of `population` rows (N), `size` of them (n), how
@@ -210,7 +223,7 @@ class Claim:
     checked_on_confirmation: bool = False
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class ColumnCacheToWrite:
     """A column cache a step hands the runner to write, since a step writes nothing:
     `name`, its folder in the Study; `chunks`, the Raw data strings, read only as the
@@ -223,7 +236,7 @@ class ColumnCacheToWrite:
     column_types: dict[str, dict[str, object]]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class CleanDatasetToWrite:
     """A Clean dataset a step hands the runner to write: `name`, its folder in
     the Study with its version, such as `clean-orders-3`; `cache_name`, the column cache whose
@@ -240,7 +253,7 @@ class CleanDatasetToWrite:
     profile: dict[str, object]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class DerivedSetToWrite:
     """A Derived set a step hands the runner to write: `name`, its folder in the
     Study with its version, such as `periods-weekly-2`; `clean_dataset`, the Clean dataset it
@@ -285,3 +298,90 @@ class StepResult:
     samples: list[Sample] = field(default_factory=list)
     study_items: list[ColumnCacheToWrite | CleanDatasetToWrite | DerivedSetToWrite] = field(
         default_factory=list)
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunSummaryRow:
+    """One line of a run's Run summary: one piece of one step, as the runner measured it.
+
+    `step` is the step's name, such as `models`, and `piece` the piece's, as the run's
+    progress names it: its Target, model or Batch folder, or "all" where the step ran once on
+    everything. `sitting` counts the calls of `go()` that ran the run, from 1: a run that
+    stopped and carried on later runs its later pieces in sitting 2, and each piece keeps the
+    times of the sitting that ran it. `start` and `end` are in UTC, to the second, written as
+    2026-12-05T14:03:22Z; `seconds` is how long it took, and `memory_peak_mib` the most memory
+    Python had allocated while it ran, in MiB. `rows` by `columns` is the size of what it read.
+    `big_o` is the step's stated cost with this piece's sizes filled in, such as
+    "O(n·p²), n = 196,400, p = 38", and `operations` the count of work that cost comes to.
+    Nothing in it says which computer ran it.
+    """
+
+    step: str
+    piece: str
+    sitting: int
+    start: str
+    end: str
+    seconds: float
+    memory_peak_mib: float
+    rows: int
+    columns: int
+    big_o: str
+    operations: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class GraphRequest:
+    """One graph a person asks a run's Report for, from the Graph menu, as the Run file's
+    `graphs` list holds it.
+
+    `kind` is the Graph menu's kind, such as "box"; `y` and `x` are the columns it draws, and
+    `group` the Grouping column whose levels split it, each None where the kind takes none.
+    `parts` are the parts of the Split it draws: "training", "validation" or both, never the
+    Confirmation part. `table` is the Data packet table it draws from, such as
+    `table:model-scores`, its `y` and `x` then that table's columns; None for a graph drawn
+    from the Clean dataset's and Derived sets' columns. `artifact_id` is its Artifact's id,
+    made from what it asks for, never its place in the list, so moving it keeps its id.
+    """
+
+    kind: str
+    y: str | None
+    x: str | None
+    group: str | None
+    parts: list[str]
+    table: str | None
+    artifact_id: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class SourceLine:
+    """Where one graph came from, written under it and in its SVG file's description.
+
+    `run` is the run's folder, such as `run-explore-orders-2`. `datasets` are the data it
+    read, each by its version: the Clean dataset and any Derived sets (`clean-orders-3`,
+    `periods-weekly-2`), or, for a prepare run, its Raw data sources. `columns` are the
+    columns it draws; `rows_drawn` the rows behind it, and `rows_left_out` those it left out
+    (a missing value, a part not drawn). `made_by` is the step that drew it, by name, such as
+    `distributions`, or `GRAPH_REQUEST` for a graph a person asked for. `artifact_id` is the
+    graph's Artifact id.
+    """
+
+    run: str
+    datasets: list[str]
+    columns: list[str]
+    rows_drawn: int
+    rows_left_out: int
+    made_by: str
+    artifact_id: str
+
+
+def source_line_text(line: SourceLine) -> str:
+    """`line` as the one line written under its graph, such as "Source: run-explore-orders-2;
+    data: clean-orders-3; columns: delivery_days, site; rows drawn: 196,400, left out: 1,200;
+    drawn by the distributions step; Artifact graph:box-delivery_days-by-site." The one
+    function that writes a Source line."""
+    made_by = f"drawn by the {line.made_by} step"
+    if line.made_by == GRAPH_REQUEST:
+        made_by = "drawn for your Graph request"
+    return (f"Source: {line.run}; data: {', '.join(line.datasets)}; columns: "
+            f"{', '.join(line.columns)}; rows drawn: {number_text(line.rows_drawn)}, left out: "
+            f"{number_text(line.rows_left_out)}; {made_by}; Artifact {line.artifact_id}.")

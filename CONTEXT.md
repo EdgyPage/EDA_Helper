@@ -10,8 +10,22 @@ behind it.
 
 **Workflow**:
 An ordered list of steps that takes its start materials to one end goal: prepare, explore,
-effects or periods.
+effects, periods or describe.
 _Avoid_: pipeline, process, job
+
+**describe**:
+The Workflow that explores a Clean dataset with no Target, built from explore's steps: each
+column's distribution, the missing values, how every pair of columns goes together, and groups
+of similar rows, each described by how it differs from the rest. Every finding is exploratory, and its Report ends with questions worth asking
+in a later explore run.
+_Avoid_: survey (it reads as survey data), data profiling (profile is prepare's word)
+
+**Sitting**:
+One call of a run's `go()` that runs steps, from its start until it stops or finishes. A run
+that stopped (at a Decision, a crash or a closed notebook) and carries on later does so in its
+next sitting, and its Run summary marks each piece with the sitting that ran it: "sitting 1",
+"sitting 2".
+_Avoid_: session, attempt
 
 **Objective**:
 The question one run of a Workflow answers, with its Targets and any hypotheses stated before
@@ -54,6 +68,12 @@ _Avoid_: script, template notebook
 The offline HTML page a person edits a Run file from, and draws a Causal graph in. It exports
 an edit the Workflow notebook reads; it runs nothing itself.
 _Avoid_: control panel, editor, UI (and never the Report)
+
+**Take-away Dashboard**:
+A run's own Dashboard, one HTML file with the run's inputs inside (its Run file, column names
+and types, its Proposals' sentences and numbers, never a data row), written into the run's
+folder to carry to another computer, edit there, and bring back the one edit file it saves.
+_Avoid_: dashboard packet, take-away packet (packet is the Data packet's word)
 
 **Lineage**:
 The record of every step that made a final Predictor from its Raw data columns (a cast, a
@@ -133,8 +153,29 @@ _Avoid_: preprocessing script, fixer
 
 **Analysis**:
 The stage that reads a Clean dataset and studies each Target: collinearity, effect sizes,
-tests, models and Periods.
+tests, models and Periods; or, in describe, the columns themselves, with no Target.
 _Avoid_: modelling stage, EDA (for this stage alone)
+
+**Data quality rule**:
+A check a person writes in a prepare run's Run file that each row must pass, comparing columns
+or numbers, such as `end_date >= start_date` or `0 <= discount <= 1`. A row that fails is left
+out, with a count, or the run refuses, as the rule says. A row with a blank in a column the
+rule checks passes it.
+_Avoid_: validation rule (Validation is a part of the Split), data constraint
+
+**Fill**:
+How a Predictor's missing values are given a value for fitting a model and predicting with it:
+the mean, the median or the mode for a number, or missing as its own level for a category,
+each worked out on the Training part only. Beside each filled Predictor the model gets a missing
+indicator, one more Predictor marking which rows were filled. A fill never changes the Clean
+dataset. The tests, effect sizes and effects models read observed values only, leaving out
+rows with a missing value, so their n can be smaller than a model's.
+_Avoid_: imputation method, replacement value
+
+**Filled value**:
+A value a fill put where one was missing. It is never counted as observed: a model score's n
+(the rows it was worked out on) says how many of them hold one ("n = 196,400 rows (8,210 with a filled value)").
+_Avoid_: imputed value, estimated value
 
 **Proposal**:
 A change the Toolbox suggests, with the evidence for it: a cast, a dropped column, a
@@ -179,8 +220,8 @@ _Avoid_: ID, join key, primary key
 ### A run and what it writes
 
 **Target**:
-A column a run explains or predicts. A run has at least one; each Target is analysed on its
-own, against the Predictors offered for it.
+A column a run explains or predicts. An explore, effects or periods run has at least one, and
+a describe run none; each Target is analysed on its own, against the Predictors offered for it.
 _Avoid_: response, dependent variable, label, y
 
 **Predictor**:
@@ -255,6 +296,13 @@ and the work it did, beside each method's stated cost. It holds nothing that ide
 computer.
 _Avoid_: performance log, timings, benchmark
 
+**Operation**:
+One basic calculation, as a method's stated cost counts them: a rough count of work from the
+cost's formula (its big O, such as n·p² for n rows and p Predictors), not an exact one. A Run
+summary gives each piece's count in millions or billions, such as "2.4 billion operations",
+beside its seconds.
+_Avoid_: work unit, unit of work (a unit is the Unit, or what a Target is measured in)
+
 ### What ships
 
 **Toolbox**:
@@ -296,7 +344,7 @@ _Avoid_: preview, dry run
 - A **Lead** is followed up outside the Toolbox, by qualitative research; what it finds may come
   back as new **Predictors**.
 - Every **Workflow** but prepare reads a **Clean dataset**. "Preparation" is the prepare
-  **Workflow**; "Analysis" is any of the other three.
+  **Workflow**; "Analysis" is any of the other four.
 
 - **Preparation** reads **Raw data** and exports a **Clean dataset**; **Analysis** reads only
   a **Clean dataset**. Both stages make **Proposals**, and nothing changes until a
