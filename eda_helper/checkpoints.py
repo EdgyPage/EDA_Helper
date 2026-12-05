@@ -8,9 +8,11 @@ The runner, the one writer, uses them in this order:
 - `steps_to_run`: the first step without a finished Checkpoint under its fingerprint now,
   and every step after it. A step before those is skipped, and its result read back with
   `saved_result`;
-- in a long step, `piece_results` gives each Target or model it saved before it stopped, and
-  `write_piece_checkpoint` saves each one it does next;
-- `write_checkpoint` saves the step's whole result once it finishes.
+- in a long step, `piece_results` gives each Target or model it saved before it stopped, with
+  `piece_lines` its Run summary line, and `write_piece_checkpoint` saves each one it does
+  next, with its line;
+- `write_checkpoint` saves the step's whole result once it finishes, with every piece's Run
+  summary line.
 
 Each step's Checkpoint is one JSON file, `checkpoints/<step>.json` in the run's folder. A
 saved result loads back as it was saved: its records, its tables with their dtypes and
@@ -39,6 +41,7 @@ from .records import (
     LedgerEntry,
     LineageEntry,
     Proposal,
+    RunSummaryRow,
     Sample,
     StepResult,
 )
@@ -71,20 +74,27 @@ def fingerprint_of(step: str, data_versions: list[str], sections: dict[str, obje
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def write_checkpoint(run_folder: Path, step: str, fingerprint: str, result: StepResult) -> None:
+def write_checkpoint(run_folder: Path, step: str, fingerprint: str, result: StepResult, *,
+                     lines: list[RunSummaryRow] | None = None) -> None:
     """Save `step`'s whole result in the run's folder, as the step finished under
-    `fingerprint`."""
+    `fingerprint`, with the Run summary's `lines`, one for each piece it ran in; none for a
+    result saved without being run, as a test saves one."""
+    if lines is None:
+        lines = []
     step_file = {"step": step, "fingerprint": fingerprint, "finished": True,
-                 "result": _result_json(result), "pieces": []}
+                 "result": _result_json(result), "pieces": [],
+                 "run_summary": [dataclasses.asdict(line) for line in lines]}
     _write_step_file(run_folder, step, step_file)
 
 
 def write_piece_checkpoint(run_folder: Path, step: str, fingerprint: str,
-                           piece: tuple[str, ...], result: StepResult) -> None:
+                           piece: tuple[str, ...], result: StepResult, *,
+                           line: RunSummaryRow) -> None:
     """Save the result of one piece of a long step, such as one Target, `("revenue",)`, or
-    one model of one Target, `("revenue", "ols")`, so a run that stops inside the step
-    resumes after it. The step's earlier pieces stay saved while the step's fingerprint is
-    the same; under a new fingerprint, or once the step has finished, it starts afresh."""
+    one model of one Target, `("revenue", "ols")`, with its Run summary `line`, so a run that
+    stops inside the step resumes after it. The step's earlier pieces stay saved while the
+    step's fingerprint is the same; under a new fingerprint, or once the step has finished, it
+    starts afresh."""
     step_file = _read_step_file(run_folder, step)
     if step_file is None or step_file["finished"] or step_file["fingerprint"] != fingerprint:
         step_file = {"step": step, "fingerprint": fingerprint, "finished": False,
@@ -93,7 +103,8 @@ def write_piece_checkpoint(run_folder: Path, step: str, fingerprint: str,
     for saved_piece in step_file["pieces"]:
         if tuple(saved_piece["piece"]) != piece:
             pieces.append(saved_piece)
-    pieces.append({"piece": list(piece), "result": _result_json(result)})
+    pieces.append({"piece": list(piece), "result": _result_json(result),
+                   "run_summary": dataclasses.asdict(line)})
     step_file["pieces"] = pieces
     _write_step_file(run_folder, step, step_file)
 
@@ -116,6 +127,17 @@ def piece_results(run_folder: Path, step: str,
     if step_file is None or step_file["finished"] or step_file["fingerprint"] != fingerprint:
         return {}
     return {tuple(saved_piece["piece"]): _result_from(saved_piece["result"])
+            for saved_piece in step_file["pieces"]}
+
+
+def piece_lines(run_folder: Path, step: str,
+                fingerprint: str) -> dict[tuple[str, ...], RunSummaryRow]:
+    """The Run summary line of each piece a step saved under `fingerprint` before it stopped,
+    by piece, as `piece_results` gives their results."""
+    step_file = _read_step_file(run_folder, step)
+    if step_file is None or step_file["finished"] or step_file["fingerprint"] != fingerprint:
+        return {}
+    return {tuple(saved_piece["piece"]): RunSummaryRow(**saved_piece["run_summary"])
             for saved_piece in step_file["pieces"]}
 
 

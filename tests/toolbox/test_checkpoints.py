@@ -25,6 +25,7 @@ from eda_helper.records import (
     LedgerEntry,
     LineageEntry,
     Proposal,
+    RunSummaryRow,
     Sample,
     StepResult,
 )
@@ -261,6 +262,14 @@ def a_result(text: str) -> StepResult:
     return StepResult(claims=[Claim(text=text, n=10, primary=False, citations=[])])
 
 
+def a_line(piece: str = "revenue", operations: float = 2.4e9) -> RunSummaryRow:
+    """The Run summary line of one piece, as the runner measures it."""
+    return RunSummaryRow(step="models", piece=piece, sitting=1, start="2026-12-05T14:03:22Z",
+                         end="2026-12-05T14:03:25Z", seconds=2.5, memory_peak_mib=12.3,
+                         rows=1_000, columns=12, big_o="O(n·c), n = 1,000, c = 12",
+                         operations=operations)
+
+
 def finish_every_step(run_folder: Path, fingerprints: dict[str, str]) -> None:
     """Save a Checkpoint for every step, as a run that got to the end does."""
     for step in STEPS:
@@ -308,7 +317,7 @@ def test_a_run_stopped_mid_step_resumes_at_that_step_after_its_last_saved_target
     checkpoints.write_checkpoint(tmp_path, "run_plan_proposal",
                                  fingerprints["run_plan_proposal"], a_result("plan"))
     checkpoints.write_piece_checkpoint(tmp_path, "distributions", fingerprints["distributions"],
-                                      ("revenue",), a_result("revenue"))
+                                      ("revenue",), a_result("revenue"), line=a_line())
     # ...and the run stopped, or crashed, before the Target cost.
 
     to_run = checkpoints.steps_to_run(tmp_path, STEPS, fingerprints)
@@ -324,7 +333,7 @@ def test_a_long_step_keeps_each_target_s_and_each_model_s_result_in_the_order_sa
     fingerprint = fingerprints_of(RUN_FILE)["models"]
     for piece in [("revenue", "ols"), ("revenue", "gamma"), ("cost", "ols")]:
         checkpoints.write_piece_checkpoint(tmp_path, "models", fingerprint, piece,
-                                          a_result(" ".join(piece)))
+                                          a_result(" ".join(piece)), line=a_line())
 
     done = checkpoints.piece_results(tmp_path, "models", fingerprint)
 
@@ -339,7 +348,7 @@ def test_targets_saved_before_an_earlier_step_s_inputs_changed_are_done_again(
     before = fingerprints_of(RUN_FILE)
     finish_every_step(tmp_path, before)
     checkpoints.write_piece_checkpoint(tmp_path, "models", before["models"], ("revenue", "ols"),
-                                      a_result("revenue ols"))
+                                      a_result("revenue ols"), line=a_line())
     after = fingerprints_of({**RUN_FILE, "targets": ["revenue"]})
 
     assert checkpoints.piece_results(tmp_path, "models", after["models"]) == {}
@@ -349,13 +358,13 @@ def test_a_step_saved_whole_keeps_no_pieces_and_a_new_piece_starts_it_afresh(
         tmp_path: Path) -> None:
     fingerprint = fingerprints_of(RUN_FILE)["models"]
     checkpoints.write_piece_checkpoint(tmp_path, "models", fingerprint, ("revenue",),
-                                      a_result("revenue"))
+                                      a_result("revenue"), line=a_line())
     checkpoints.write_checkpoint(tmp_path, "models", fingerprint, a_result("models"))
 
     assert checkpoints.piece_results(tmp_path, "models", fingerprint) == {}
 
     checkpoints.write_piece_checkpoint(tmp_path, "models", fingerprint, ("cost",),
-                                      a_result("cost"))
+                                      a_result("cost"), line=a_line())
 
     assert list(checkpoints.piece_results(tmp_path, "models", fingerprint)) == [("cost",)]
     assert checkpoints.saved_result(tmp_path, "models", fingerprint) is None
@@ -364,7 +373,7 @@ def test_a_step_saved_whole_keeps_no_pieces_and_a_new_piece_starts_it_afresh(
 def test_saving_leaves_only_the_step_s_checkpoint_file(tmp_path: Path) -> None:
     checkpoints.write_checkpoint(tmp_path, "models", "fingerprint-1", a_result("models"))
     checkpoints.write_piece_checkpoint(tmp_path, "segments_and_leads", "fingerprint-2",
-                                      ("revenue",), a_result("revenue"))
+                                      ("revenue",), a_result("revenue"), line=a_line())
 
     saved = sorted(path.name for path in (tmp_path / "checkpoints").iterdir())
 
@@ -399,7 +408,7 @@ def test_how_far_a_run_got_when_it_stopped_inside_a_step(tmp_path: Path) -> None
                                  a_result("distributions"))
     for piece in [("revenue", "ols"), ("revenue", "gamma")]:
         checkpoints.write_piece_checkpoint(tmp_path, "models", fingerprints["models"], piece,
-                                          a_result(" ".join(piece)))
+                                          a_result(" ".join(piece)), line=a_line())
 
     text = checkpoints.progress_text(tmp_path, STEPS, fingerprints)
 
@@ -442,3 +451,34 @@ def test_how_far_a_run_got_when_every_step_is_done(tmp_path: Path) -> None:
         "  done   distributions\n"
         "  done   models\n"
         "  done   segments_and_leads")
+
+
+# --- The Run summary's lines ------------------------------------------------------------------
+
+
+def test_each_piece_keeps_its_run_summary_line_and_it_loads_back_exactly(tmp_path: Path
+                                                                        ) -> None:
+    fingerprint = fingerprints_of(RUN_FILE)["models"]
+    counted = a_line("revenue")
+    not_counted = a_line("cost", operations=float("nan"))
+    checkpoints.write_piece_checkpoint(tmp_path, "models", fingerprint, ("revenue",),
+                                       a_result("revenue"), line=counted)
+    checkpoints.write_piece_checkpoint(tmp_path, "models", fingerprint, ("cost",),
+                                       a_result("cost"), line=not_counted)
+
+    lines = checkpoints.piece_lines(tmp_path, "models", fingerprint)
+
+    assert list(lines) == [("revenue",), ("cost",)]
+    assert lines[("revenue",)] == counted
+    assert np.isnan(lines[("cost",)].operations)
+    assert checkpoints.piece_lines(tmp_path, "models", "another fingerprint") == {}
+
+
+def test_a_step_saved_whole_keeps_every_piece_s_line(tmp_path: Path) -> None:
+    lines = [a_line("revenue"), a_line("cost")]
+    checkpoints.write_checkpoint(tmp_path, "models", "fingerprint-1", a_result("models"),
+                                 lines=lines)
+
+    saved = json.loads((tmp_path / "checkpoints" / "models.json").read_text(encoding="utf-8"))
+
+    assert saved["run_summary"] == [dataclasses.asdict(line) for line in lines]

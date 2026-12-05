@@ -37,3 +37,8 @@ D09 Q1, Q2 (the fallback), Q7, Q8.
 ## Comments
 
 - From 13: `tests/toolbox/test_end_to_end.py`'s `associations` RESAMPLES patch is gone, since `associations` no longer holds RESAMPLES; the `intervals.RESAMPLES` patch alone sets every bootstrap's count (`intervals.resamples_of`).
+- From 14: `tests/toolbox/test_end_to_end.py`'s `STEP_TIMES_FILE` now reads
+  `packet/table/run-summary.csv`, since the Run summary Artifact (`table:run-summary`) replaced
+  `table:step-run-times` (agreed with the coordinator). Its `step`, `seconds` and
+  `memory_peak_mib` columns are kept, and so are `run-record.json`'s `step_times` key and its
+  `memory_peak_mib` field, which `test_memory_budget.py` reads.

@@ -1,0 +1,184 @@
+"""The Run summary, `eda_helper/run_summary.py`: each piece of each step as the runner measured
+it (its times in UTC, seconds, memory peak, rows by columns, and its stated cost with the
+sizes filled in), the `table:run-summary` Artifact that holds every line, the counts of work
+in words, and the software that ran. Nothing in it says which computer ran it.
+
+The sizes are read from a synthetic Clean dataset the tests write
+(`test_clean_dataset.write_example`); the stated costs are `rules.json`'s.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime
+import math
+import platform
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from eda_helper import run_summary
+from eda_helper.records import RunSummaryRow
+
+from test_clean_dataset import write_example
+
+STARTED = datetime.datetime(2026, 12, 5, 14, 3, 22, 654_000, tzinfo=datetime.UTC)
+
+
+def row_at(step: str, sizes: dict[str, float], workflow: str = "explore") -> RunSummaryRow:
+    """The line of one piece of `step`, run at `sizes`, which took 2.5 seconds."""
+    return run_summary.run_summary_row_of(
+        workflow=workflow, step=step, piece="revenue", sitting=1, start=STARTED,
+        seconds=2.5, memory_peak_mib=12.25, sizes=sizes)
+
+
+# --- The times ------------------------------------------------------------------------------
+
+
+def test_a_time_is_written_in_utc_to_the_second() -> None:
+    assert run_summary.utc_text(STARTED) == "2026-12-05T14:03:22Z"
+    eastern = datetime.timezone(datetime.timedelta(hours=-5))
+    assert run_summary.utc_text(STARTED.astimezone(eastern)) == "2026-12-05T14:03:22Z"
+
+
+def test_a_line_holds_its_start_its_end_its_seconds_and_its_memory_peak() -> None:
+    row = row_at("clean_dataset_and_objective", {"n": 1_000, "c": 10})
+    assert (row.step, row.piece, row.sitting) == ("clean_dataset_and_objective", "revenue", 1)
+    assert row.start == "2026-12-05T14:03:22Z"
+    assert row.end == "2026-12-05T14:03:25Z"
+    assert (row.seconds, row.memory_peak_mib) == (2.5, 12.25)
+
+
+# --- Rows by columns, and the stated cost ---------------------------------------------------
+
+
+def test_a_step_whose_sizes_are_all_known_has_its_big_o_filled_in_and_its_count_of_work(
+        ) -> None:
+    row = row_at("clean_dataset_and_objective", {"n": 1_000, "c": 10})
+    assert (row.rows, row.columns) == (1_000, 10)
+    assert row.big_o == "O(n·c), n = 1,000, c = 10"
+    assert row.operations == 10_000
+
+
+def test_a_step_whose_cost_reads_a_size_the_runner_can_t_read_says_so_and_counts_nothing(
+        ) -> None:
+    row = row_at("collinearity_and_pruning", {"n_tv": 800, "targets": 1, "p": 3})
+    assert math.isnan(row.operations)
+    # Each method the step calls once a Target is that many times its whole big O.
+    assert row.big_o.startswith("targets × (O(2·n_tv·q²) + O(2·q³)) + targets × (")
+    assert "n_tv = 800" in row.big_o
+    assert row.big_o.endswith("not known: q")
+
+
+def test_a_model_s_fits_are_never_taken_as_none_when_the_runner_can_t_read_them() -> None:
+    # Each model's fits default to 0 in the stated costs, for a model a run doesn't fit, so
+    # reading them as 0 would count the models step as almost no work.
+    row = row_at("models", {"n": 1_000, "n_tr": 600, "n_v": 200, "targets": 1, "p": 3})
+    assert math.isnan(row.operations)
+    assert "ols_fits" in row.big_o.split("not known: ")[1]
+
+
+def test_a_piece_that_read_no_clean_dataset_has_no_rows_or_columns_known() -> None:
+    row = row_at("raw_data_profile", {}, workflow="prepare")
+    assert (row.rows, row.columns) == (0, 0)
+    assert math.isnan(row.operations)
+    assert row.big_o == "O(n·c), not known: n, c"
+
+
+def test_a_step_with_no_stated_cost_says_so() -> None:
+    row = row_at("a_step_of_no_workflow", {"n": 1_000, "c": 10})
+    assert row.big_o == "no stated cost"
+    assert math.isnan(row.operations)
+
+
+def test_each_size_a_line_names_is_given_with_its_meaning_once() -> None:
+    first = row_at("clean_dataset_and_objective", {"n": 1_000, "c": 10})
+    second = row_at("raw_data_profile", {}, workflow="prepare")
+    named = run_summary.sizes_named([first.big_o, second.big_o, "no stated cost"])
+    assert [name for name, _ in named] == ["n", "c"]
+    assert dict(named)["n"].startswith("rows of the dataset read")
+
+
+def test_a_count_of_work_is_written_in_millions_or_billions() -> None:
+    assert run_summary.operations_text(2.4e9) == "2.4 billion"
+    assert run_summary.operations_text(3_500_000) == "3.5 million"
+    assert run_summary.operations_text(1_200) == "0.0012 million"
+    assert run_summary.operations_text(float("nan")) == "not counted"
+
+
+# --- The sizes the runner reads ---------------------------------------------------------------
+
+
+def run_file_reading(dataset: str, targets: list[dict[str, object]]) -> dict[str, object]:
+    """A Run file's sections, as a piece reads them, naming the Clean dataset `dataset` and
+    `targets`."""
+    return {"inputs": {"clean_datasets": [dataset], "raw_data_sources": [],
+                       "batch_folders": [], "derived_sets": [], "causal_graphs": ["g-1"]},
+            "objective": {"question": "", "targets": targets, "hypotheses": [], "notes": ""},
+            "columns": {"grouping_columns": ["site"], "period_columns": [], "kinds": [],
+                        "notes": ""}}
+
+
+def test_the_sizes_are_read_from_the_clean_dataset_s_split_and_the_run_file(
+        tmp_path: Path) -> None:
+    write_example(tmp_path)
+    targets = [{"target": "late", "predictors": ["price", "units", "site"], "notes": ""}]
+    run_file = run_file_reading("clean-orders-1", targets)
+    datasets = run_summary.dataset_sizes_of(run_file, tmp_path)
+    sizes = run_summary.sizes_of(run_file, datasets)
+    # Four rows, two of them Training, one Validation and one Confirmation; seven columns
+    # beside the Split's; price and units are the measures among the three Predictors.
+    assert sizes == {"n": 4, "n_tr": 2, "n_v": 1, "n_c": 1, "n_tv": 3, "c": 7, "targets": 1,
+                     "p": 3, "p_m": 2, "g": 1, "graphs": 1}
+
+
+def test_each_piece_reads_its_own_targets_beside_the_datasets_read_once(tmp_path: Path
+                                                                       ) -> None:
+    write_example(tmp_path)
+    targets = [{"target": "late", "predictors": ["price"], "notes": ""},
+               {"target": "units", "predictors": ["price", "site"], "notes": ""}]
+    datasets = run_summary.dataset_sizes_of(run_file_reading("clean-orders-1", targets),
+                                            tmp_path)
+    piece = run_summary.sizes_of(run_file_reading("clean-orders-1", targets[1:]), datasets)
+    assert (piece["n"], piece["targets"], piece["p"], piece["p_m"]) == (4, 1, 2, 1)
+
+
+def test_a_clean_dataset_not_written_yet_gives_no_rows(tmp_path: Path) -> None:
+    run_file = run_file_reading("clean-orders-1", [])
+    sizes = run_summary.sizes_of(run_file, run_summary.dataset_sizes_of(run_file, tmp_path))
+    assert "n" not in sizes and "c" not in sizes and "p_m" not in sizes
+    assert sizes["targets"] == 0
+
+
+# --- The table, the Artifact and the software -------------------------------------------------
+
+
+def test_the_run_summary_artifact_holds_every_line_with_its_step_s_title() -> None:
+    first = row_at("clean_dataset_and_objective", {"n": 1_000, "c": 10})
+    second = row_at("collinearity_and_pruning", {"n_tv": 800})
+    artifact = run_summary.run_summary_artifact(
+        [first, second], {"clean_dataset_and_objective": "Read the Clean dataset",
+                          "collinearity_and_pruning": "Check collinearity"})
+    assert artifact.id == "table:run-summary"
+    assert artifact.n == 2
+    assert list(artifact.data.columns) == [
+        "step", "title", "piece", "sitting", "start", "end", "seconds", "memory_peak_mib",
+        "rows", "columns", "big_o", "operations"]
+    assert artifact.data["title"].tolist() == ["Read the Clean dataset", "Check collinearity"]
+    lines = pd.DataFrame([dataclasses.asdict(first), dataclasses.asdict(second)])
+    pd.testing.assert_frame_equal(artifact.data.drop(columns="title"), lines)
+
+
+def test_the_software_is_python_s_and_each_library_s_version() -> None:
+    names = [name for name, _ in run_summary.software_versions()]
+    assert names == ["The Toolbox", "Python", "numpy", "pandas", "scipy", "statsmodels",
+                     "scikit-learn"]
+    assert dict(run_summary.software_versions())["Python"] == platform.python_version()
+
+
+@pytest.mark.parametrize("field", ["start", "end"])
+def test_a_line_s_times_name_no_time_zone_but_utc(field: str) -> None:
+    row = row_at("clean_dataset_and_objective", {"n": 1, "c": 1})
+    assert getattr(row, field).endswith("Z")
+    assert "+" not in getattr(row, field)

@@ -68,7 +68,7 @@ GRAPH = "causal-graph-1"
 # Unit key it lacks.
 STAFFING_ROWS_A_DAY = "staffing has more than one row on"
 STAFFING_HAS_NO_UNIT_KEY = "staffing has no Unit key"
-STEP_TIMES_FILE = "packet/table/step-run-times.csv"
+STEP_TIMES_FILE = "packet/table/run-summary.csv"
 
 
 @dataclasses.dataclass
