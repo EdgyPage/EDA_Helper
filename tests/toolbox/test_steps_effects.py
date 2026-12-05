@@ -496,7 +496,8 @@ def test_each_claim_names_its_causal_graph(finished: Finished) -> None:
                 assert f"{row['claim']}{after}" in texts
 
 
-def test_the_confirmation_says_whether_each_estimate_held_up(finished: Finished) -> None:
+def test_the_confirmation_says_whether_each_estimate_is_consistent_with_the_earlier_one(
+        finished: Finished) -> None:
     table = artifact_of(finished.results["confirmation"],
                         f"{steps_effects.CONFIRMATION_ID}-delivery_days")
     compared = table[(table["note"] == "") & (table["earlier_n"] > 0)]
@@ -519,66 +520,76 @@ def test_the_confirmation_says_whether_each_estimate_held_up(finished: Finished)
         assert (row["difference"], row["difference_low"], row["difference_high"]) == (
             pytest.approx(difference), pytest.approx(low), pytest.approx(high))
         held_up = low <= 0.0 <= high
-        verdict, opening = "didn't hold up", "It didn't hold up on the Confirmation part: "
-        check_result = "a different result from the one"
+        verdict = "not consistent with the earlier estimate"
+        opening = "It is not consistent with the earlier estimate on the Confirmation part: "
+        check_result = "a measurable change"
         if held_up:
-            verdict, opening = "held up", "It held up on the Confirmation part: "
-            check_result = "the same result as"
+            verdict = "consistent with the earlier estimate"
+            opening = "It is consistent with the earlier estimate on the Confirmation part: "
+            check_result = "no measurable change"
         if not row["reaches_target"]:
-            opening = (f"As a check of the graph, it gave {check_result} on the Training and "
-                       "Validation parts: ")
+            opening = (f"As a check of the graph, its estimate here shows {check_result} from "
+                       "its estimate on the Training and Validation parts: ")
         assert row["verdict"] == verdict
         assert opening in row["sentence"], row["sentence"]
         assert not re.search(r"\bconfirm(?:s|ed)?\b", row["sentence"]), row["sentence"]
     row = one_row(table, graph=TRUE_GRAPH, exposure="items", target="delivery_days")
-    assert row["verdict"] == "held up"
+    assert row["verdict"] == "consistent with the earlier estimate"
     caption = finished.results["confirmation"].artifacts[0].caption
-    assert "verdict" in caption and "held up" in caption
+    assert "verdict" in caption and "consistent with the earlier estimate" in caption
+    assert "held up" not in caption
 
 
 def _confirmed(estimate: float, interval: tuple[float, float],
                reaches_target: bool = True) -> effects_models.NodeEffect:
-    """An estimate on the Confirmation part, for the held-up sentence."""
+    """An estimate on the Confirmation part, for the consistency sentence."""
     return effects_models.NodeEffect(graph=TRUE_GRAPH, node="orders", exposure="items",
                                      target="delivery_days", segment=EVERY_UNIT,
                                      estimate=estimate, interval=interval,
                                      reaches_target=reaches_target)
 
 
-def test_the_held_up_sentence_says_the_difference_and_whether_chance_gives_it() -> None:
+def test_the_consistency_sentence_says_the_difference_and_whether_chance_gives_it() -> None:
     earlier = (0.9, 1.1)
     held = effects_models.difference_from_earlier_of(1.15, (0.95, 1.35), None,
                                                      earlier_estimate=1.0,
                                                      earlier_interval=earlier,
                                                      earlier_days=None)
-    assert steps_effects._held_up_sentence(_confirmed(1.15, (0.95, 1.35)), earlier, held) == (
-        "It held up on the Confirmation part: it differs from the earlier estimate by 0.15 "
-        "(95% CI −0.07 to 0.37), within what chance alone gives with this many Units in each "
-        "part.")
+    sentence = steps_effects._consistency_sentence(_confirmed(1.15, (0.95, 1.35)), earlier,
+                                                   held)
+    assert sentence == (
+        "It is consistent with the earlier estimate on the Confirmation part: the two differ "
+        "by 0.15 (95% CI −0.07 to 0.37), within what chance alone gives with this many Units "
+        "in each part.")
     apart = effects_models.difference_from_earlier_of(1.6, (1.4, 1.8), None,
                                                       earlier_estimate=1.0,
                                                       earlier_interval=earlier,
                                                       earlier_days=None)
-    assert steps_effects._held_up_sentence(_confirmed(1.6, (1.4, 1.8)), earlier, apart) == (
-        "It didn't hold up on the Confirmation part: it differs from the earlier estimate by "
-        "0.60 (95% CI 0.38 to 0.82), more than chance alone gives with this many Units in each "
-        "part.")
-    check = steps_effects._held_up_sentence(_confirmed(1.6, (1.4, 1.8), reaches_target=False),
-                                            earlier, apart)
-    assert check.startswith("As a check of the graph, it gave a different result from the one "
-                            "on the Training and Validation parts: it differs from the earlier "
-                            "estimate by 0.60")
-    assert check.endswith("Its interval here leaves out 0, where the graph says it should hold "
-                          "0.")
+    assert steps_effects._consistency_sentence(_confirmed(1.6, (1.4, 1.8)), earlier, apart) == (
+        "It is not consistent with the earlier estimate on the Confirmation part: the two "
+        "differ by 0.60 (95% CI 0.38 to 0.82), more than chance alone gives with this many "
+        "Units in each part.")
+    check = steps_effects._consistency_sentence(
+        _confirmed(1.6, (1.4, 1.8), reaches_target=False), earlier, apart)
+    assert check.startswith("As a check of the graph, its estimate here shows a measurable "
+                            "change from its estimate on the Training and Validation parts: "
+                            "the two differ by 0.60")
+    still = steps_effects._consistency_sentence(_confirmed(0.15, (-0.05, 0.35),
+                                                       reaches_target=False),
+                                            (0.0, 0.2), held)
+    assert still.startswith("As a check of the graph, its estimate here shows no measurable "
+                            "change from its estimate on the Training and Validation parts")
+    assert check.endswith("Its own interval here leaves out 0, where the graph says it should "
+                          "hold 0.")
 
 
-def test_an_estimate_that_held_up_but_holds_0_on_the_confirmation_part_says_so() -> None:
+def test_a_consistent_estimate_that_holds_0_on_the_confirmation_part_says_so() -> None:
     earlier = (0.5, 1.5)
     wide = effects_models.difference_from_earlier_of(0.6, (-0.4, 1.6), None,
                                                      earlier_estimate=1.0,
                                                      earlier_interval=earlier,
                                                      earlier_days=None)
-    sentence = steps_effects._held_up_sentence(_confirmed(0.6, (-0.4, 1.6)), earlier, wide)
+    sentence = steps_effects._consistency_sentence(_confirmed(0.6, (-0.4, 1.6)), earlier, wide)
     assert sentence.endswith(
         "within what chance alone gives with this many Units in each part. Its own interval "
         "here holds 0, though, so "

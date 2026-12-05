@@ -22,8 +22,9 @@ The page, in order:
   graph side by side for every Unit (`charts_findings.effects_chart`), each claim under its
   graph with the sentences after it (its p-value adjusted by Benjamini-Hochberg, its
   sensitivity, the Units that dropped out), each estimate that couldn't be made and why, each
-  named Segment's, and the Confirmation part's, opening on how many estimates held up there
-  (the confirmation step's verdicts). A check of a graph's dot says it is one.
+  named Segment's, and the Confirmation part's, opening on how many estimates are consistent
+  with the earlier estimate there (the confirmation step's verdicts). A check of a graph's
+  dot says it is one.
 - **How sturdy each estimate is**: the E-values and robustness values.
 
 Causal words stand only inside "If the drawn graph is right and complete": a claim opens with
@@ -73,7 +74,7 @@ from .steps_effects import (
     GRAPH_CHECKS_ID,
     GRAPH_SEARCH_ID,
     GRAPHS_READ_ID,
-    HELD_UP,
+    CONSISTENT,
     NODE_EFFECTS_ID,
     ROBUSTNESS_ID,
     SEARCH_LINKS_ID,
@@ -575,8 +576,12 @@ def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLin
     """Each Node's every-Unit estimate on `target` under each graph, side by side on one axis,
     with the Citation of the table it is read from."""
     unit = f"the units of {target}"
-    if (every_unit["units"] == YES_NO_UNITS).any():
-        unit = YES_NO_UNITS
+    # A table read back from its file holds NaN where the units were "".
+    units_written = [units for units in every_unit["units"]
+                     if isinstance(units, str) and units != ""]
+    if units_written:
+        # Percentage points for a yes/no Target, or the units the Run file names.
+        unit = units_written[0]
     drawn = every_unit[list(effects_table_of([]).columns)].reset_index(drop=True)
     drawn["note"] = [_dot_note(row) for row in every_unit.to_dict("records")]
     chart = effects_chart(drawn, target, unit,
@@ -641,12 +646,13 @@ def _reason_text(reason: str, artifact_id: str) -> str:
 
 
 def _confirmation_html(read: _Read, target: str, links: ReportLinks) -> list[str]:
-    """How many of the estimates made again on the Confirmation part held up, then each, under
+    """How many of the estimates made again on the Confirmation part are consistent with the
+    earlier estimate, then each, under
     its graph, beside its estimate on the Training and Validation parts."""
     rows = read.confirmation[read.confirmation["target"] == target]
     if not len(rows):
         return ["<p>No estimate on this Target was made on the Confirmation part.</p>"]
-    shown = [_held_up_html(rows, target, links)]
+    shown = [_consistency_html(rows, target, links)]
     for graph in read.graphs:
         under = rows[rows["graph"] == graph.version].to_dict("records")
         if under:
@@ -662,10 +668,11 @@ def _confirmation_html(read: _Read, target: str, links: ReportLinks) -> list[str
     return shown
 
 
-def _held_up_html(rows: pd.DataFrame, target: str, links: ReportLinks) -> str:
+def _consistency_html(rows: pd.DataFrame, target: str, links: ReportLinks) -> str:
     """How many of the effects on `target` made again on the Confirmation part, with an
-    earlier estimate to compare, held up there, by the confirmation step's verdicts; checks of
-    a graph are counted apart, since their estimates aren't effects."""
+    earlier estimate to compare, are consistent with it there (by the confirmation step's
+    verdicts), and what consistent means. Checks of a graph are counted apart, since their
+    estimates aren't effects: how many of them show no measurable change."""
     with_verdict = rows[rows["verdict"] != ""]
     is_effect = with_verdict["reaches_target"].astype(bool)
     effects = with_verdict[is_effect]
@@ -673,20 +680,23 @@ def _held_up_html(rows: pd.DataFrame, target: str, links: ReportLinks) -> str:
     if not len(with_verdict):
         return (f"<p>No estimate on {page.escaped_text(target)} made again on the Confirmation "
                 "part has an earlier estimate to compare, so none has a verdict.</p>")
-    held = int((effects["verdict"] == HELD_UP).sum())
+    consistent = int((effects["verdict"] == CONSISTENT).sum())
     sentence = (f"Of the {count_of(len(effects), 'estimate')} on {page.escaped_text(target)} "
-                f"made again with an earlier estimate to compare, {held:,} held up on the "
-                f"Confirmation part and {len(effects) - held:,} didn't. An estimate holds up "
-                "where it and its earlier estimate, over the same step of the exposure, differ "
-                "by no more than chance alone gives with this many Units in each part: where "
-                "the 95% interval of the difference (the Confirmation estimate less the "
-                "earlier one) holds 0. Holding up says the two don't differ measurably, not "
-                "that the Confirmation part shows the estimate on its own "
+                f"made again with an earlier estimate to compare, {consistent:,} are "
+                "consistent with the earlier estimate on the Confirmation part and "
+                f"{len(effects) - consistent:,} are not. An estimate is consistent with the "
+                "earlier estimate where the 95% interval of the difference (the Confirmation "
+                "estimate less the earlier one) holds 0: over the same step of the exposure, "
+                "the two differ by no more than chance alone gives with this many Units in "
+                "each part. Consistent says the two don't differ measurably, not that the "
+                "Confirmation part shows the estimate on its own "
                 f"({guide_link(EFFECT_ENTRY, links)}).")
     if len(checks):
-        same = int((checks["verdict"] == HELD_UP).sum())
+        unchanged = int((checks["verdict"] == CONSISTENT).sum())
         sentence += (f" Of the {count_of(len(checks), 'check')} of a graph made again, "
-                     f"{same:,} gave the same result as on the Training and Validation parts.")
+                     f"{unchanged:,} show no measurable change from their estimates on the "
+                     "Training and Validation parts, by the same 95% interval of the "
+                     "difference.")
     return f"<p>{sentence}</p>"
 
 

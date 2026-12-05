@@ -15,10 +15,10 @@ numbers and Artifact ids. For an effects run's Report, the person loads file
   by an id: a lower-case prefix, a colon and a name, such as `table:types-form` (the file
   `packet/table/types-form.csv`) or `test:delivery_days-region-welch`. Each claim's
   **Citation chips** show its ids; pasted, they appear as the ids, often in brackets.
-- **Claim**: a finding the Summary lists. **Primary**: it answers the Objective, or a
-  hypothesis declared before the run saw its results. **Exploratory**: anything else the
-  run found, something to confirm in a later run. **Greyed**: its tests' assumptions don't
-  hold; kept, with the reason beside it.
+- **Claim**: a finding the Summary lists. **Primary**: about a hypothesis declared before
+  the run saw its results, or the Confirmation part's check of one. **Exploratory**:
+  anything else, to confirm in a later run. **Greyed**: its tests' assumptions don't hold;
+  kept, with its reason.
 - **Target**: a column a run explains. **Predictor**: a column offered to explain it.
 - **Unit**: one thing followed, such as an order. **Segment**: Units the models predict
   worse than the rest.
@@ -119,8 +119,8 @@ Report: "Primary. order_value by items: change from items's 25th to its 75th per
 
 Reply: The Report gives order_value a change of 18.4 from the 25th to the 75th percentile of
 items, with a 95% CI from 15.9 to 20.9, from 7,215 rows (test:order_value-items-spearman).
-It is a Primary claim: it answers the Objective, or a hypothesis declared before the run
-saw its results.
+It is a Primary claim: the run's Objective declared a hypothesis on items before the run saw
+its results.
 
 ### W3: a Lead
 

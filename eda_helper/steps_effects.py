@@ -24,11 +24,12 @@ no Decision but the Run plan: the drawn graph is the Decision, naming each Node'
    Segment (`effects_models.node_effects_of`), on the Training and Validation parts.
 7. `robustness`: each estimate's E-value or robustness value, in one table.
 8. `confirmation`: every estimate made again on the Confirmation part, over its earlier
-   contrast, with a verdict on whether it held up: whether it and the earlier estimate differ
-   by no more than chance gives (`effects_models.difference_from_earlier_of`; 0.2 ticket 19,
-   Q11). Under a graph the search found (one whose notes open as the search's Proposal writes
-   them), the Training and Validation parts chose the graph, so its effects are estimated here
-   only, with no verdict.
+   contrast, with a verdict on whether it is consistent with the earlier estimate: whether
+   the 95% interval of their difference holds 0, so the two differ by no more than chance
+   gives (`effects_models.difference_from_earlier_of`; 0.2 ticket 19, Q11). Under a graph
+   the search found (one whose notes open as the search's Proposal writes them), the
+   Training and Validation parts chose the graph, so its effects are estimated here only,
+   with no verdict.
 
 An estimate under a graph that draws no path from its Node to the Target is a check of that
 graph, not an effect: its claim gives its number in its text only, its ledger note says so, and
@@ -95,6 +96,7 @@ from .records import (
     StepResult,
 )
 from .refusals import Refused, refuse
+from .run_file import target_units_of
 from .run_plan import run_plan_result
 from .steps_prepare import LEFT_OUT_COLUMN
 from .units import (
@@ -122,10 +124,11 @@ ADJUSTMENT_SETS_ID = "table:adjustment-sets"
 ROBUSTNESS_ID = "table:robustness"
 NODE_EFFECTS_ID = "table:node-effects"
 CONFIRMATION_ID = "table:confirmation"
-# The confirmation table's verdict on each estimate made again with an earlier one beside it,
+# The confirmation table's verdict on each estimate made again with an earlier one beside it:
+# consistent where the 95% interval of their difference holds 0 (the fix wave's decisions);
 # and what the verdict's sentence says chance gives.
-HELD_UP = "held up"
-NOT_HELD_UP = "didn't hold up"
+CONSISTENT = "consistent with the earlier estimate"
+NOT_CONSISTENT = "not consistent with the earlier estimate"
 CHANCE_TEXT = "chance alone gives with this many Units in each part"
 # What the effects tables' captions say of an estimate under a graph with no path to the Target.
 NO_PATH_CAPTION = ("Where a graph draws no path from a Node to the Target, the estimate under "
@@ -360,7 +363,8 @@ def node_effects(inputs: StepInputs) -> StepResult:
     targets = _targets_estimated(inputs, target, built, rows)
     effects = []
     if drawn:
-        effects = _effects_of(built, drawn, targets, rows, named)
+        effects = _effects_of(built, drawn, targets, rows, named,
+                              target_units_of(inputs.run_file["objective"]))
     searched = [graph.version for graph in graphs if _is_searched(graph)]
     caption = ("If the drawn graph is right and complete, these are each exposure's effects "
                "on the Target under it: one model per exposure, holding fixed its adjustment "
@@ -426,7 +430,7 @@ def confirmation(inputs: StepInputs) -> StepResult:
     contrasts = {key: (float(row["contrast_low"]), float(row["contrast_high"]))
                  for key, row in earlier.items() if row["note"] == ""}
     effects = _effects_of(built, _modelled_graphs_of(inputs.study_folder, graphs), targets,
-                          rows, [], contrasts)
+                          rows, [], target_units_of(inputs.run_file["objective"]), contrasts)
     searched = {graph.version for graph in graphs if _is_searched(graph)}
     compared = [(effect, _confirmation_sentence(effect, earlier, searched))
                 for effect in effects]
@@ -437,11 +441,11 @@ def confirmation(inputs: StepInputs) -> StepResult:
                "found has no earlier estimate). Each moves the exposure between the same two "
                "values as its earlier estimate did. The Confirmation part is opened once, so "
                "it is a fair check of the estimates made before it. Its verdict says whether "
-               "each held up: \"held up\" where it and its earlier estimate differ by no more "
-               "than chance alone gives with this many Units in each part (the 95% interval "
-               "of the difference, the Confirmation estimate less the earlier one, "
-               "difference_low to difference_high, holds 0), \"didn't hold up\" where they "
-               "differ by more, and nothing where there is no earlier estimate. "
+               f"each is {CONSISTENT}: \"{CONSISTENT}\" where the 95% interval of the "
+               "difference (the Confirmation estimate less the earlier one, difference_low "
+               "to difference_high) holds 0, so the two differ by no more than chance alone "
+               f"gives with this many Units in each part; \"{NOT_CONSISTENT}\" where it "
+               "leaves out 0; and nothing where there is no earlier estimate. "
                + NO_PATH_CAPTION)
     artifacts = [ArtifactData(
         id=_confirmation_id_of(estimated), kind="table",
@@ -1153,17 +1157,18 @@ def _segments_caption(table: pd.DataFrame, columns: list[str]) -> str:
 
 
 def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
-                rows: np.ndarray, segment_columns: list[str],
+                rows: np.ndarray, segment_columns: list[str], units_of: dict[str, str],
                 earlier_contrasts: dict[tuple[str, str, str, str], tuple[float, float]]
                 | None = None) -> list[NodeEffect]:
     """Every exposure's effect on each of `targets` under each of `graphs`, on the Units
-    `rows` marks, for every Unit and each named Segment of `segment_columns`, over
-    `earlier_contrasts` where given (as `effects_models.node_effects_of` reads them)."""
+    `rows` marks, for every Unit and each named Segment of `segment_columns`, in the units
+    `units_of` names for a Target, over `earlier_contrasts` where given (as
+    `effects_models.node_effects_of` reads them)."""
     table = built.table[rows]
     effects = node_effects_of(table, graphs, targets=targets, day_columns=built.day_columns,
                               dropped_out_share=built.unit_table.dropped_out_share,
                               segments=_segments_of(table, segment_columns),
-                              earlier_contrasts=earlier_contrasts)
+                              earlier_contrasts=earlier_contrasts, units_of=units_of)
     unreached = table[table[REACHED_THE_END].to_numpy() == 0]
     return [_with_reached_note(effect, unreached, graphs) for effect in effects]
 
@@ -1228,8 +1233,9 @@ def _claim_text(effect: NodeEffect) -> str:
 
 def _claim_units_of(effect: NodeEffect) -> str:
     """The units a claim's effect is given in: the effect's own (percentage points for a
-    yes/no Target), else the Target's units, named by the Target."""
-    if effect.units:
+    yes/no Target, or the units the Run file names), else the Target's units, named by the
+    Target."""
+    if effect.units != "":
         return effect.units
     return f"units of {effect.target}"
 
@@ -1292,52 +1298,52 @@ def _confirmation_sentence(effect: NodeEffect, earlier: dict[tuple[str, str, str
     earlier_interval = (float(row["low"]), float(row["high"]))
     before = estimate_text(float(row["estimate"]), earlier_interval, n=int(row["n"]),
                            units=effect.units)
-    held_up = _held_up_sentence(effect, earlier_interval, _difference_of(effect, earlier))
+    consistency = _consistency_sentence(effect, earlier_interval,
+                                        _difference_of(effect, earlier))
     return (f"Estimated again on the Confirmation part, over the same step of "
             f"{effect.exposure} as before ({row['contrast']}, on the Training and Validation "
-            f"parts): {here}, against {before} there. {held_up}")
+            f"parts): {here}, against {before} there. {consistency}")
 
 
-def _held_up_sentence(effect: NodeEffect, earlier_interval: tuple[float, float],
-                      difference: tuple[float, tuple[float, float]]) -> str:
-    """Whether `effect` held up on the Confirmation part, from `difference`, its estimate
-    there less the earlier one with that difference's 95% interval: within what chance alone
-    gives with this many Units in each part, or beyond it. A check of the graph (no drawn path
-    to the Target) says whether it gave the same result as before, and whether its interval
-    here holds 0, as the graph says it should, since its estimate isn't an effect. Where an
-    effect held up but its own interval holds 0 and the earlier one doesn't, that the
-    Confirmation part alone can't tell it from 0."""
+def _consistency_sentence(effect: NodeEffect, earlier_interval: tuple[float, float],
+                          difference: tuple[float, tuple[float, float]]) -> str:
+    """Whether `effect` is consistent with the earlier estimate on the Confirmation part,
+    from `difference`, its estimate there less the earlier one with that difference's 95%
+    interval: consistent where the interval holds 0, within what chance alone gives with this
+    many Units in each part. A check of the graph (no drawn path to the Target) says whether
+    it shows a measurable change from before, and whether its interval here holds 0, as the
+    graph says it should, since its estimate isn't an effect. Where a consistent effect's own
+    interval holds 0 and the earlier one doesn't, that the Confirmation part alone can't
+    tell it from 0."""
     amount, interval = difference
-    differs = (f"it differs from the earlier estimate by "
-               f"{difference_text(amount, interval, effect.units)}")
-    held_up = _verdict_of(interval) == HELD_UP
+    differs = f"the two differ by {difference_text(amount, interval, effect.units)}"
+    verdict = _verdict_of(interval)
+    consistent = verdict == CONSISTENT
     within = f"more than {CHANCE_TEXT}"
-    if held_up:
+    if consistent:
         within = f"within what {CHANCE_TEXT}"
     if not effect.reaches_target:
-        return _check_held_up_sentence(effect, held_up, f"{differs}, {within}")
-    opening = "It didn't hold up on the Confirmation part"
-    if held_up:
-        opening = "It held up on the Confirmation part"
-    sentence = f"{opening}: {differs}, {within}."
-    if held_up and _holds_zero(effect.interval) and not _holds_zero(earlier_interval):
+        return _check_consistency_sentence(effect, consistent, f"{differs}, {within}")
+    sentence = f"It is {verdict} on the Confirmation part: {differs}, {within}."
+    if consistent and _holds_zero(effect.interval) and not _holds_zero(earlier_interval):
         sentence += (" Its own interval here holds 0, though, so the Confirmation part alone "
                      "can't tell it from 0.")
     return sentence
 
 
-def _check_held_up_sentence(effect: NodeEffect, held_up: bool, differs: str) -> str:
-    """A check of the graph made again on the Confirmation part: whether it gave the same
-    result as on the Training and Validation parts (`differs` saying by how much), and whether
-    its 95% interval here holds 0, as the graph says it should."""
-    result = "a different result from the one"
-    if held_up:
-        result = "the same result as"
+def _check_consistency_sentence(effect: NodeEffect, consistent: bool, differs: str) -> str:
+    """A check of the graph made again on the Confirmation part: whether it shows a
+    measurable change from its estimate on the Training and Validation parts (`differs`
+    saying by how much), and whether its 95% interval here holds 0, as the graph says it
+    should."""
+    change = "a measurable change"
+    if consistent:
+        change = "no measurable change"
     zero = "leaves out 0, where the graph says it should hold 0"
     if _holds_zero(effect.interval):
         zero = "holds 0, as the graph says it should"
-    return (f"As a check of the graph, it gave {result} on the Training and Validation parts: "
-            f"{differs}. Its interval here {zero}.")
+    return (f"As a check of the graph, its estimate here shows {change} from its estimate on "
+            f"the Training and Validation parts: {differs}. Its own interval here {zero}.")
 
 
 def _holds_zero(interval: tuple[float, float]) -> bool:
@@ -1368,12 +1374,13 @@ def _clustered_days_of(row: pd.Series) -> int | None:
 
 
 def _verdict_of(difference_interval: tuple[float, float]) -> str:
-    """Whether an estimate held up on the Confirmation part: "held up" where the interval of
-    its difference from the earlier estimate holds 0, "didn't hold up" where it doesn't, and
-    "" where there is no earlier estimate (the interval is NaN)."""
+    """Whether an estimate on the Confirmation part is consistent with the earlier one:
+    CONSISTENT where the 95% interval of its difference from the earlier estimate holds 0,
+    NOT_CONSISTENT where it leaves out 0, and "" where there is no earlier estimate (the
+    interval is NaN)."""
     low, high = difference_interval
     if math.isnan(low):
         return ""
     if _holds_zero(difference_interval):
-        return HELD_UP
-    return NOT_HELD_UP
+        return CONSISTENT
+    return NOT_CONSISTENT

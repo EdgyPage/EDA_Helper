@@ -108,8 +108,8 @@ OBJECTIVE_FIELD = field("objective", "Objective", "object", fields=[
                         "One column name per line."),
                   field("units", "Measured in", "text_or_left_out",
                         "The Target's units, such as dollars or minutes, which explore's "
-                        "Report writes beside its numbers. Leave it empty where it has none, "
-                        "such as a yes or no."),
+                        "and effects' Reports write beside its numbers. Leave it empty where "
+                        "it has none, such as a yes or no."),
                   notes_field()]),
     field("hypotheses", "Declared hypotheses", "rows",
           "Claims about a Target, written before the run sees its results. Only these can "

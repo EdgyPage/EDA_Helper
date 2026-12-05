@@ -374,6 +374,14 @@ def test_a_number_s_and_a_date_s_cards_draw_their_histograms_from_their_bins(
         assert sum(int(count.replace(",", "")) for count in bars) == rows.sum()
 
 
+def test_a_number_s_histogram_links_the_guide_entry_on_its_bins(example: Written) -> None:
+    # Ticket 60's hand-on: prepare's histograms take Freedman-Diaconis bins.
+    card = card_of(example.text, "distance_km")
+    assert 'href="#guide-freedman-diaconis-bins"' in card
+    methods = example.text.split(f'<section id="{report.METHODS[0]}">')[1]
+    assert '<section id="guide-freedman-diaconis-bins">' in methods
+
+
 def test_a_category_with_more_levels_than_its_profile_counts_says_what_is_left_out(
         example: Written) -> None:
     card = card_of(example.text, "supplier")

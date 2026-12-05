@@ -1,6 +1,6 @@
 """Segments: naive Segments by Grouping column and time, supervised Segments on the
-Validation part's errors, clusters as description only, each Segment's error measures,
-and the best model per Segment (v1-24, v1-25).
+Validation part's errors, Segments of rows alike (found by clustering) as description only,
+each Segment's error measures, and the best model per Segment (v1-24, v1-25).
 
 Everything here reads the Validation part's rows only, and each model's predictions for them;
 the Confirmation part is scored once, elsewhere. The work runs in this order:
@@ -8,12 +8,13 @@ the Confirmation part is scored once, elsewhere. The work runs in this order:
 1. `large_misses_of` marks each row a model misses by more than its 90th-percentile miss.
 2. The Segments: `naive_segments_of` (each Grouping column, and each by span of time),
    `scan_segments_of` and `tree_segments_of` (the supervised Segments, always built, where
-   the large misses gather), and `cluster_segments_of` (rows alike in their Predictors,
-   found by k-means clustering, as description only).
+   the large misses gather), and `cluster_segments_of` (Segments of rows alike in their
+   Predictors, found by k-means clustering, as description only).
 3. `segment_table_of` gives one model's measures in every Segment, by
    `error_measures_of` (the one function for a Segment's error measures), each with an
    interval resampling whole Units. It ranks only Segments with at least 100 Validation
-   rows and 5 Units, never a cluster, adjusts their p-values by Benjamini-Hochberg, and marks
+   rows and 5 Units, never one found by clustering, adjusts their p-values by
+   Benjamini-Hochberg, and marks
    the worst-looking one, which `winners_curse_sentence` cautions about. A Segment's
    measures count each row once; the models' overall scores (`suite_models`) weigh theirs by
    the Split's stratum weights, through the same `error_measures_of`.
@@ -61,14 +62,15 @@ TREE_LEAF_SHARE = 0.01
 # Segments it finds it keeps, those with the largest score first.
 SCAN_BINS = 5
 SCAN_TOP = 10
-# Clusters on the Predictors: how many, and the most rows of the stated sample they are
-# found on before every row is placed in one.
+# The Segments found by clustering the Predictors: how many, and the most rows of the stated
+# sample they are found on before every row is placed in one.
 CLUSTERS = 5
 CLUSTER_SAMPLE_ROWS = 100_000
-# What a cluster's row says, in place of a rank.
-CLUSTER_NOTE = ("A cluster describes Validation rows alike in their Predictors: it shows how "
-                "the models miss for rows like these, isn't ranked or used to find where they "
-                "miss, and uses the model chosen best overall.")
+# What the row of a Segment found by clustering says, in place of a rank.
+CLUSTER_NOTE = ("A Segment of rows alike in their Predictors, found by clustering, describes "
+                "Validation rows like these: it shows how the models miss for them, isn't "
+                "ranked or used to find where they miss, and uses the model chosen best "
+                "overall.")
 # What a ranked Segment the tree or the scan found says beside its p-value in a table scored
 # on the Validation part (`found_note_of` gives each part's).
 FOUND_NOTE = ("Found by searching these same Validation rows for large misses, so its p-value "
@@ -108,7 +110,8 @@ class Segment:
     plain words, such as "site = harbour" or "site in {harbour} and staff > 7.5"; `kind` is
     "naive" (a Grouping column, or one by time), "tree" (a leaf of the tree on the errors),
     "scan" (one column's value, or two columns' values together) or "cluster" (rows alike in
-    their Predictors, as description only); `columns` are the columns it is made from; and
+    their Predictors, found by clustering, as description only); `columns` are the columns it
+    is made from; and
     `rows` are its row positions among the Validation rows. A tree's or scan's Segment also
     keeps its rule as data, in `conditions`, one per column it tests (none for a tree that
     never split): `rows_meeting` re-forms the Segment on other rows from them."""
@@ -471,10 +474,10 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     overall scores (`suite_models.validation_scores_of`) are the weighted ones.
 
     A Segment is ranked only with at least `FLOOR_ROWS` Validation rows and `FLOOR_UNITS`
-    Units, and never a cluster, which describes rows alike and doesn't find where models
-    miss; `note` says why one isn't, and for one the tree or the scan found, that its p-value
-    is smaller than a fresh one would be. A Segment named as an earlier one is (the scan's
-    "site = harbour" is the naive one's) is left out, so names are unique.
+    Units, and never one found by clustering, which describes rows alike and doesn't find
+    where models miss; `note` says why one isn't, and for one the tree or the scan found,
+    that its p-value is smaller than a fresh one would be. A Segment named as an earlier one
+    is (the scan's "site = harbour" is the naive one's) is left out, so names are unique.
 
     `gap` is how much worse the model does here than overall: the 90th-percentile error less
     the overall one, or for a yes/no Target the overall AUC less this one. `p_value` is
@@ -484,7 +487,8 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     and the p-value asks whether the big misses gather here more than chance would put them.
     `worst_looking` marks the ranked Segment with the largest gap, which
     `winners_curse_sentence` cautions about. The overall row comes first, then the ranked
-    Segments by `gap`, largest first, then those under the floors, then the clusters."""
+    Segments by `gap`, largest first, then those under the floors, then those found by
+    clustering."""
     overall_p90 = p90_miss_of(actual - predicted)
     period_codes = None
     if periods is not None:
@@ -497,8 +501,8 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     table = pd.DataFrame(rows)
     table["periods"] = table["periods"].astype("Int64")
     _add_gaps_and_ranks(table, units, actual, predicted, segments, yes_no)
-    # The overall row (0), the ranked Segments (1), those under the floors (2), the clusters
-    # (3): no unranked row sits among the ranked ones.
+    # The overall row (0), the ranked Segments (1), those under the floors (2), those found by
+    # clustering (3): no unranked row sits among the ranked ones.
     table["order"] = 1 + (~table["ranked"]).astype(int) + (table["kind"] == "cluster")
     table.loc[0, "order"] = 0
     table = table.sort_values(["order", "gap"], ascending=[True, False], na_position="last",
@@ -542,7 +546,8 @@ def _table_row(segment: Segment, actual: np.ndarray, predicted: np.ndarray,
 
 
 def _is_rankable(segment: Segment, unit_count: int) -> bool:
-    """Whether `segment` is ranked: not the overall row nor a cluster, and at the floors."""
+    """Whether `segment` is ranked: not the overall row nor one found by clustering, and at
+    the floors."""
     if segment.kind in ("overall", "cluster"):
         return False
     return len(segment.rows) >= FLOOR_ROWS and unit_count >= FLOOR_UNITS
@@ -907,24 +912,26 @@ def _range_text(condition: SegmentCondition) -> str:
 
 def cluster_segments_of(table: pd.DataFrame, predictors: list[str],
                         seed: int) -> tuple[list[Segment], Sample]:
-    """`CLUSTERS` clusters of the Validation rows in `table`, alike in their number
-    `predictors`, as description only: "rows like these" (Gao, Bien and Witten 2022 show
-    why a cluster's Predictors can't be tested against the others'). `segment_table_of` gives
-    each its measures and never ranks one. Each name gives its Predictors' medians, such as
-    "cluster 2 (staff about 9, distance about 80)".
+    """`CLUSTERS` Segments of the Validation rows in `table`, each a k-means cluster of rows
+    alike in their number `predictors`, as description only: "rows like these" (Gao, Bien
+    and Witten 2022 show why a cluster's Predictors can't be tested against the others').
+    `segment_table_of` gives each its measures and never ranks one. Each name gives the
+    cluster's number and its Predictors' medians, such as "group 2 of rows alike (staff
+    about 9, distance about 80)".
 
     Each Predictor is centred on its median and scaled by its interquartile range, so a
     skewed one's tail doesn't decide the clusters. k-means (scikit-learn's MiniBatchKMeans,
     seeded by `seed`) finds them on a stated sample of at most `CLUSTER_SAMPLE_ROWS` rows,
     returned with them for the Report, then places every row. A row missing any of
-    `predictors` is left out of every cluster, so the sample's population is the complete
+    `predictors` is left out of every one, so the sample's population is the complete
     rows. Refused for a Predictor that isn't a number."""
     for column in predictors:
         values = table[column]
         if not is_number_dtype(values.dtype):
-            refuse(f"Clusters are found on number Predictors, and {column} isn't one. Leave "
-                   f"it out of the Predictors clustered; a category column makes naive "
-                   f"Segments when the Run file names it a Grouping column.")
+            refuse(f"Segments of rows alike are found by clustering number Predictors, and "
+                   f"{column} isn't one. Leave it out of the Predictors clustered; a category "
+                   "column makes naive Segments when the Run file names it a Grouping "
+                   "column.")
     numbers = table[predictors].to_numpy(dtype=np.float32)
     complete = np.flatnonzero(~np.isnan(numbers).any(axis=1))
     numbers = numbers[complete]
@@ -943,8 +950,8 @@ def cluster_segments_of(table: pd.DataFrame, predictors: list[str],
                    for position in range(len(predictors))]
         described = ", ".join(f"{column} about {_number_text(median)}"
                               for column, median in zip(predictors, medians, strict=True))
-        found.append(Segment(name=f"cluster {cluster + 1} ({described})", kind="cluster",
-                             columns=list(predictors), rows=complete[here]))
+        found.append(Segment(name=f"group {cluster + 1} of rows alike ({described})",
+                             kind="cluster", columns=list(predictors), rows=complete[here]))
     return found, sample
 
 

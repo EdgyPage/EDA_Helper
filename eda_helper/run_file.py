@@ -11,11 +11,11 @@ newline, so the Dashboard computes the same hash from the same content.
 **The sections**, in their order. Every input is a list, even of one.
 
 - `workflow`: "prepare", "explore", "effects" or "periods".
-- `objective`: the `question` in one sentence; the `targets`, each with the `predictors`
-  offered for it and, if you name them, its `units`, such as "dollars", which explore's
-  Report writes beside the Target's numbers (left out, it writes "in revenue's units"); the
-  declared `hypotheses`, each a `claim` about one Target and the Predictors it names, written
-  before the run sees its results; and `notes`.
+- `objective`: the `question` in one sentence; the `targets`, each with the `predictors` offered
+  for it and, if you name them, its `units`, such as "dollars", which explore's and effects'
+  Reports write beside the Target's numbers (left out, explore writes "in revenue's units" and
+  effects the bare number); the declared `hypotheses`, each a `claim` about one Target and the
+  Predictors it names, written before the run sees its results; and `notes`.
 - `inputs`: what the run reads, each Study item by its exact version, such as
   "clean-orders-3", never "latest": `clean_datasets`, `raw_data_sources` (file names in
   `raw/`), `batch_folders` (the Batch folders, subfolders of `raw/`, each read as one
@@ -232,6 +232,13 @@ def hash_of(run_file: dict[str, object]) -> str:
     its sections came in."""
     check_run_file(run_file, "The Run file to hash")
     return hashlib.sha256(_run_file_text(run_file).encode("utf-8")).hexdigest()
+
+
+def target_units_of(objective: dict[str, object]) -> dict[str, str]:
+    """The units the Objective names for each Target that names them, such as
+    {"order_value": "dollars"}; a Target that names none is left out."""
+    return {str(entry["target"]): str(entry["units"]) for entry in objective["targets"]
+            if "units" in entry}
 
 
 def read_edit(edit_path: Path, run_path: Path) -> dict[str, object]:

@@ -6,6 +6,7 @@ a Segment under the floors is never ranked, and clusters never rank failures."""
 from __future__ import annotations
 
 import math
+import re
 import tracemalloc
 from collections.abc import Callable
 from functools import cache
@@ -535,6 +536,8 @@ def test_clusters_describe_rows_alike_and_never_rank_where_models_miss() -> None
     far = max(found, key=lambda segment: rows["distance"].iloc[segment.rows].median())
     assert (rows["site"].iloc[far.rows] == "harbour").all()
     assert "distance about" in far.name
+    # A Segment's name says Segment's words, not "cluster" (0.2 ticket 19, Q28).
+    assert all(re.match(r"group \d of rows alike \(", segment.name) for segment in found)
     table = table_of(rows, found + segments.naive_segments_of(rows, ["site"], None))
     clusters = table[table["kind"] == "cluster"]
     assert not clusters["ranked"].any()
@@ -555,8 +558,19 @@ def test_rows_missing_a_predictor_are_left_out_of_the_clusters() -> None:
 
 
 def test_clusters_are_found_on_number_predictors_only() -> None:
-    with pytest.raises(Refused):
+    with pytest.raises(Refused) as refused:
         segments.cluster_segments_of(planted_rows(), ["staff", "site"], seed=4)
+    # The refusal names a Segment as one, and "cluster" only as the method (0.2 ticket 19, Q28).
+    assert str(refused.value).startswith("Segments of rows alike are found by clustering "
+                                         "number Predictors")
+
+
+def test_a_segment_found_by_clustering_is_called_a_segment_not_a_cluster() -> None:
+    # The glossary keeps "cluster" for its statistical sense (0.2 ticket 19, Q28): the note a
+    # Segment table shows says Segment.
+    assert segments.CLUSTER_NOTE.startswith("A Segment of rows alike in their Predictors, "
+                                            "found by clustering, ")
+    assert "A cluster" not in segments.CLUSTER_NOTE
 
 
 def with_a_site_aware_model(rows: pd.DataFrame) -> pd.DataFrame:

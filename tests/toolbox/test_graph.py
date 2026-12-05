@@ -221,7 +221,11 @@ def test_an_exposure_with_no_path_to_the_Target_still_gets_a_set_and_says_so() -
     found = graph.adjustment_set(no_path, "X", "x")
     assert not found.reaches_target
     assert found.nodes == ["C"]
-    assert any("no path" in note for note in found.notes)
+    (note,) = [note for note in found.notes if "no path" in note]
+    # "Clearly away from 0", as the fix wave's decisions define it.
+    assert ("an estimate whose 95% interval leaves out 0 suggests the graph is missing a "
+            "path") in note
+    assert "clearly" not in note
 
 
 # --- Columns from the exposure's own Node ---------------------------------------------------

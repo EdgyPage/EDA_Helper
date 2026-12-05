@@ -47,6 +47,8 @@ EFFECT_ENTRIES = ["total-effect-model", "e-value", "robustness-value", "adjustme
 GUIDE_MODULE = importlib.import_module("eda_helper.guide")
 # G9: the Report's size budget.
 MOST_BYTES = 5 * 1024 * 1024
+# The units the Run file names for delivery_days (0.2 ticket 19, Q16).
+DELIVERY_UNITS = "days"
 
 
 @dataclasses.dataclass
@@ -63,6 +65,10 @@ def name_the_run(content: dict[str, object]) -> None:
     """Ticket 43's Objective, inputs and options, with this file's third graph."""
     effects_study.name_the_run(content)
     content["inputs"]["causal_graphs"] = list(GRAPHS)
+    # delivery_days names its units; late, a yes/no Target, is in percentage points.
+    for target in content["objective"]["targets"]:
+        if target["target"] == "delivery_days":
+            target["units"] = DELIVERY_UNITS
 
 
 @pytest.fixture(scope="module")
@@ -374,14 +380,46 @@ def test_a_check_s_claim_gives_no_effect(finished: Finished) -> None:
     assert any("Effect:" in shown_text(claim) for claim in claims if claim not in checks)
 
 
-def test_the_confirmation_part_says_how_many_estimates_held_up(finished: Finished) -> None:
+def test_the_confirmation_part_says_how_many_estimates_are_consistent_with_the_earlier_one(
+        finished: Finished) -> None:
     section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
     confirmation = section.split("On the Confirmation part")[1]
     tables = [artifact.data for artifact in finished.inputs.earlier["confirmation"].artifacts]
     rows = pd.concat(tables, ignore_index=True)
     rows = rows[(rows["target"] == "delivery_days") & rows["reaches_target"].astype(bool)
                 & (rows["verdict"] != "")]
-    held = int((rows["verdict"] == "held up").sum())
+    consistent = int((rows["verdict"] == "consistent with the earlier estimate").sum())
     assert (f"Of the {len(rows)} estimates on delivery_days made again with an earlier "
-            f"estimate to compare, {held} held up") in confirmation
-    assert "It held up on the Confirmation part" in confirmation
+            f"estimate to compare, {consistent} are consistent with the earlier estimate on "
+            "the Confirmation part") in confirmation
+    # What "consistent" means, as the total-effect model's guide entry defines it.
+    assert ("An estimate is consistent with the earlier estimate where the 95% interval of "
+            "the difference (the Confirmation estimate less the earlier one) holds 0") in (
+        confirmation)
+    assert "It is consistent with the earlier estimate on the Confirmation part" in confirmation
+    assert "held up" not in confirmation
+    checks = pd.concat(tables, ignore_index=True)
+    checks = checks[(checks["target"] == "delivery_days")
+                    & ~checks["reaches_target"].astype(bool) & (checks["verdict"] != "")]
+    assert len(checks) > 0
+    assert ("show no measurable change from their estimates on the Training and Validation "
+            "parts") in confirmation
+    assert "same result" not in confirmation
+
+
+def test_an_estimate_in_the_target_s_units_names_the_units_the_run_file_gives(
+        finished: Finished) -> None:
+    section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
+    effects = node_effects(finished)
+    items = effects[(effects["graph"] == effects_study.TRUE_GRAPH)
+                    & (effects["exposure"] == "items") & (effects["segment"] == EVERY_UNIT)
+                    & (effects["target"] == "delivery_days")]
+    (claim,) = items["claim"]
+    assert re.search(r"changes delivery_days by -?[\d.,−]+ days \(95% CI", claim), claim
+    assert claim in section
+    assert "units of delivery_days" not in section
+    figure = section_of(finished.text, report.target_anchor_of("delivery_days")).split(
+        'id="caption-graph:effects-delivery_days"')[0]
+    assert "the units of delivery_days" not in html.unescape(figure[figure.rindex("<svg"):])
+    late = shown_text(section_of(finished.text, report.target_anchor_of("late")))
+    assert "percentage points" in late and " days (95% CI" not in late

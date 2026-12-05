@@ -23,7 +23,9 @@ Segment:
   Confirmation part's) compares like with like; a yes/no exposure moves from no to yes. Each
   Segment's estimate uses the every-Unit contrast, so the Segments compare over one span.
   `difference_from_earlier_of` sets an estimate made again beside the earlier one: their
-  difference and its 95% interval, which says whether it held up (0.2 ticket 19, Q11).
+  difference and its 95% interval, which says whether it is consistent with the earlier
+  estimate: where that interval holds 0 (0.2 ticket 19, Q11; the wording, the fix wave's
+  decisions).
 - **The estimate is standardized** (the g-formula): the model's prediction for every row with
   the exposure set to the contrast's high end, less the same with it at the low end, the mean
   taken over the rows. For OLS, which holds no product of terms, that is the slope times the
@@ -114,6 +116,7 @@ class NodeEffect:
       no") and `contrast_values`, its low and high ends;
     - `estimate` and its 95% `interval`: the Target's change across the contrast, in its own
       units, or in `units` (YES_NO_UNITS) for a yes/no Target; NaN where not estimated;
+      `units` holds the units the Run file names for a numeric Target, or "" for none;
     - for a yes/no Target, `risk_ratio`, the share of yes at the contrast's high end over the
       share at its low end, and its 95% `risk_ratio_interval`; NaN otherwise;
     - `p_value`, and `adjusted_p_value` after Benjamini-Hochberg across the Target's family;
@@ -220,7 +223,8 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
                     day_columns: dict[str, str], dropped_out_share: float,
                     segments: dict[str, np.ndarray],
                     earlier_contrasts: dict[tuple[str, str, str, str], tuple[float, float]]
-                    | None = None) -> list[NodeEffect]:
+                    | None = None, units_of: dict[str, str] | None = None
+                    ) -> list[NodeEffect]:
     """Every exposure's effect on each of `targets` under each of `graphs`, for every Unit and
     then each named Segment, in that order: Target, graph, Node, exposure, Segment.
 
@@ -238,6 +242,9 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
       estimate for every Unit and each Segment then moves the exposure between, so that an
       estimate made again on other rows, such as the Confirmation part's, measures the same
       step of the exposure. An effect it has no entry for finds its own contrast.
+    - `units_of`, where given, maps a numeric Target to the units the Run file names for it,
+      such as "days" (`run_file.target_units_of`), which its estimates are written in; a
+      yes/no Target's are in percentage points whatever it says.
 
     For example, `node_effects_of(unit_table.table, [graph], targets=["delivery days"],
     day_columns={"staffing": "staffing: day read for pick"}, dropped_out_share=0.04,
@@ -249,6 +256,8 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
     _check_segments(table, segments)
     if earlier_contrasts is None:
         earlier_contrasts = {}
+    if units_of is None:
+        units_of = {}
     effects = []
     for target in targets:
         is_yes_no_target = _is_yes_no(_numbers_of(table, target, "Target"))
@@ -259,7 +268,8 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
                 for exposure in node.exposures:
                     family += _exposure_effects_of(
                         table, graph, node, exposure, target=target,
-                        is_yes_no_target=is_yes_no_target, day_columns=day_columns,
+                        is_yes_no_target=is_yes_no_target, units=units_of.get(target, ""),
+                        day_columns=day_columns,
                         dropped_out_share=dropped_out_share, segments=segments,
                         earlier_contrast=earlier_contrasts.get(
                             (graph.version, node.name, exposure, target)))
@@ -278,11 +288,13 @@ def _check_segments(table: pd.DataFrame, segments: dict[str, np.ndarray]) -> Non
 
 
 def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, exposure: str, *,
-                         target: str, is_yes_no_target: bool, day_columns: dict[str, str],
+                         target: str, is_yes_no_target: bool, units: str,
+                         day_columns: dict[str, str],
                          dropped_out_share: float, segments: dict[str, np.ndarray],
                          earlier_contrast: tuple[float, float] | None) -> list[NodeEffect]:
     """One exposure's effects on `target` under `graph`: for every Unit, then each Segment
-    over the every-Unit contrast, which is `earlier_contrast` where given."""
+    over the every-Unit contrast, which is `earlier_contrast` where given, each in the
+    Target's `units` where the Run file names them ("" where not)."""
     parts = [(EVERY_UNIT, table)] + [(name, table[np.asarray(rows, dtype=bool)])
                                      for name, rows in segments.items()]
     try:
@@ -303,7 +315,8 @@ def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, ex
         try:
             effect = _node_effect_of(rows, _held_within(adjustment, rows, name),
                                      graph=graph.version, target=target,
-                                     is_yes_no_target=is_yes_no_target, day_column=day_column,
+                                     is_yes_no_target=is_yes_no_target, units=units,
+                                     day_column=day_column,
                                      dropped_out_share=dropped_out_share, segment=name,
                                      contrast=contrast,
                                      claim_wording=claim_wording)
@@ -389,14 +402,14 @@ def _p_value_sentence(effect: NodeEffect, family_size: int) -> str:
 # --- One effect -------------------------------------------------------------------------------
 
 def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: str,
-                    target: str, is_yes_no_target: bool, day_column: str | None,
+                    target: str, is_yes_no_target: bool, units: str, day_column: str | None,
                     dropped_out_share: float, segment: str,
                     contrast: tuple[float, float] | None,
                     claim_wording: _Wording) -> NodeEffect:
     """One exposure's effect on `target`, on the rows of `table`, holding fixed its
     `adjustment` set and, as a cross-check on the same rows, its minimal set. `contrast` is
     the every-Unit or earlier contrast, or None to find it here; `claim_wording` sets the
-    claim's words."""
+    claim's words; `units` are the Target's, as the Run file names them, or "" for none."""
     exposure = adjustment.exposure_column
     model = _model_of(table, target, exposure, adjustment.columns, day_column, contrast)
     found = _estimate_of(model, is_yes_no_target)
@@ -410,7 +423,7 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
         segment=segment, model=OLS,
         contrast=_contrast_text(model, claim_wording.is_earlier_contrast),
         contrast_values=model.contrast, estimate=found.estimate, interval=found.interval,
-        risk_ratio=found.risk_ratio, risk_ratio_interval=found.risk_ratio_interval,
+        units=units, risk_ratio=found.risk_ratio, risk_ratio_interval=found.risk_ratio_interval,
         p_value=found.p_value, standard_error_kind=found.standard_error_kind, days=found.days,
         n=found.rows_used, rows_left_out=len(table) - found.rows_used,
         adjustment=list(adjustment.columns),

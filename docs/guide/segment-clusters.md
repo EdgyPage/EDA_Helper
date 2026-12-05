@@ -8,11 +8,12 @@ Source checked: yes
 ## What it is
 
 A way to sort the Validation part's rows into a few groups whose number Predictors are alike,
-with no Target and no model's misses involved: "rows like these". Each cluster is named by its
-Predictors' medians, such as "cluster 2 (staff about 9, distance about 80)". The Toolbox finds 5
-clusters by k-means: it places 5 centres among the rows, puts each row with its nearest centre,
-moves each centre to the middle of its rows, and repeats until they settle. It groups rows, so
-one Unit's rows, such as one customer's orders, can fall in different clusters.
+with no Target and no model's misses involved: "rows like these". Each cluster is a Segment,
+named by its number and its Predictors' medians, such as "group 2 of rows alike (staff about 9,
+distance about 80)". The Toolbox finds 5 clusters by k-means: it places 5 centres among the
+rows, puts each row with its nearest centre, moves each centre to the middle of its rows, and
+repeats until they settle. It groups rows, so one Unit's rows, such as one customer's orders,
+can fall in different clusters.
 
 ## When the Toolbox runs or proposes it
 

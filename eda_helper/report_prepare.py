@@ -76,6 +76,10 @@ LEVEL_TYPES = ("categorical", "ordinal", "boolean")
 SPLIT_ENTRIES = ("the-split", "standardized-mean-difference", "ks-statistic",
                  "stratum-weights")
 SKEW_ENTRY = "skew-and-qq-correlation"
+# The guide entry on a histogram's bins, which `cache.histogram_of` chooses by the
+# Freedman–Diaconis rule, its `rule` saying so (ticket 60's hand-on).
+HISTOGRAM_ENTRY = "freedman-diaconis-bins"
+FREEDMAN_DIACONIS = "Freedman–Diaconis"
 # A table of the Split with more rows than this is shown collapsed.
 LONG_TABLE_ROWS = 30
 # The flag on a card of a column that needed the person's own Decision.
@@ -475,7 +479,8 @@ def _histogram_figure(links: report.ReportLinks, profile: dict[str, object],
                       position: int) -> str:
     """A number's or a date's histogram, as ticket 23's histogram draws it, from the bins
     the transform step counted over every row (a date's as days since its first day), whose
-    file its caption links; nothing for a column it has no bins for."""
+    file its caption links, then the guide entry on its bins where the Freedman–Diaconis rule
+    chose them; nothing for a column it has no bins for."""
     if HISTOGRAMS_ID not in links.artifacts:
         return ""
     column = str(profile["column"])
@@ -493,7 +498,11 @@ def _histogram_figure(links: report.ReportLinks, profile: dict[str, object],
         x_title=str(rows["measured as"].iloc[0]),
         added_caption=f"Bins from {HISTOGRAMS_ID}, linked here after the graph's own "
                       "files.")
-    return report.add_figure(chart, links, sources=[links.artifacts[HISTOGRAMS_ID]])
+    figure = report.add_figure(chart, links, sources=[links.artifacts[HISTOGRAMS_ID]])
+    if not histogram.rule.startswith(FREEDMAN_DIACONIS):
+        return figure
+    return (figure + '<p><span class="method">The Statistics guide explains its bins: '
+            f"{report.guide_link(HISTOGRAM_ENTRY, links)}</span>.</p>")
 
 
 def _levels_and_rows(inputs: StepInputs, profile: dict[str, object], decided: str

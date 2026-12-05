@@ -354,35 +354,65 @@ Done when it prints that; go to step 11.
 
 ### Step 11. Run the Workflow to its end
 
-Goal: prepare's other steps run, and it writes the Clean dataset.
+Goal: prepare's other steps run, the Split has your Decision, and prepare writes the Clean
+dataset.
 
 Action: run the notebook's step 3 cell again. Each time it stops, run the notebook's step 4
-cell, then the step 3 cell again, until the step 3 cell prints that the run is done.
+cell, then the step 3 cell again. At the third stop, decide the Split in the notebook's step 5
+cell, as below, before you run the step 3 cell once more.
 
 ```python
 # In run-prepare-orders-1.ipynb, its step 3 cell, run again at each stop after its step 4 cell
 run.go()
 ```
 
-You get: three more stops, each answered by the notebook's step 4 cell. A step done before
-isn't run again: it is read back from its **Checkpoint**, what a step saves of its work so
-that a run carries on after the last step it finished. The stops are:
+At the third stop, `Step 6 of 7`, the step 4 cell leaves the Split for you. Among the 14
+Proposals step 9 accepted, `grouping:supplier` marked `supplier` as a column to group by, and
+the Split balances its parts by such a column: the Run file's `split.floors`, 100 rows unless
+you change it, asks for at least that many rows of each supplier in every part. Here
+six small suppliers fall a few rows short in the Validation or Confirmation part, with 74 to 99
+rows each, so the Split carries a warning, and only you can say whether that is close enough.
+It is close enough here: a few rows short, for a few small suppliers. Accept it, with your
+reason, in the notebook's step 5 cell:
+
+```python
+# In run-prepare-orders-1.ipynb, its step 5 cell, filled in
+run.decide("split", "accept", reason="Six small suppliers fall a few rows short of the 100-row floor in one part; close enough for a first look.")
+```
+
+Then run the notebook's step 3 cell once more:
+
+```python
+# In run-prepare-orders-1.ipynb, its step 3 cell
+run.go()
+```
+
+You get: three more stops. A step done before isn't run again: it is read back from its
+**Checkpoint**, what a step saves of its work so that a run carries on after the last step it
+finished. The stops are:
 
 - `Step 4 of 7`: which values mean missing, a "was missing" column beside each column with
   gaps, `currency` to drop since it never changes, and `order_id` as the **Unit key**. A
   **Unit** is one thing the data follows, here an order; its Unit key is the identifier that
-  names the same Unit in every dataset that tracks it.
+  names the same Unit in every dataset that tracks it. The step 4 cell accepts them.
 - `Step 5 of 7`: transforms, each a new column beside its raw one, such as `distance_km_log`,
-  the log of a skewed column, and `order_date_day_of_week`.
-- `Step 6 of 7`: the Split, which states how many rows each part holds.
+  the log of a skewed column, and `order_date_day_of_week`. The step 4 cell accepts them.
+- `Step 6 of 7`: the Split, which states how many rows each part holds. The step 4 cell prints
+  `Proposals accepted in bulk: 0` and
+  `Skipped, since each carries a warning or a refusal, and left open for your Decision: 1 Proposal.`,
+  then `split` under `Left for you`, with its warning. The step 5 cell prints
+  `Decided split: accept.`
 
-Then `Wrote the Clean dataset clean-orders-1` and `The run is done`, with the path of the run's
-page of findings.
+Then the step 3 cell prints `Wrote the Clean dataset clean-orders-1` and `The run is done`,
+with the path of the run's page of findings.
 
 Done when the notebook's step 3 cell prints `The run is done`; go to step 12.
 
-- If the notebook's step 4 cell lists a Proposal under `Left for you`, decide it as step 10
-  does, then run the notebook's step 3 cell again.
+- If the step 4 cell lists another Proposal under `Left for you`, decide it as step 10 does,
+  then run the notebook's step 3 cell again.
+- If you judge the Split not close enough, change `split.floors` in `run.json` instead of
+  accepting it, such as to `{"rows": 70, "units": 5}`, then run the notebook's step 2 cell and
+  the step 3 cell again: the Split is drawn again, and the stop shows it.
 
 ### Step 12. Write the Clean dataset as a CSV file
 
@@ -610,12 +640,24 @@ several minutes, longer on a smaller computer; it prints each step and each Targ
 run.go()
 ```
 
-You get: the Workflow's steps 2 to 8 for `order_value`, and one stop, at
-`Step 5 of 8: Measure how much the Predictors overlap`. There `distance_km`, `travel_minutes`
-and `fuel_cost` say nearly the same thing, so it proposes to drop `distance_km` and
-`fuel_cost` and keep `travel_minutes`, by their variance inflation factor (VIF): the number of
-times the overlap multiplies the variance of each one's estimated effect. The notebook's step 4
-cell accepts it. Then `The run is done`.
+You get: the Workflow's steps 2 to 8 for `order_value`, with two stops on the way, each
+answered by the notebook's step 4 cell:
+
+- `Step 5 of 8: Measure how much the Predictors overlap`. Here `distance_km`, `travel_minutes`
+  and `fuel_cost` say nearly the same thing, so it proposes to drop `distance_km` and
+  `fuel_cost` and keep `travel_minutes`, by their variance inflation factor (VIF): the number
+  of times the overlap multiplies the variance of each one's estimated effect. The step 4 cell
+  accepts the Proposal.
+- `Step 6 of 8: Fit the models`. It fits the models it always runs, among them the
+  straight-line model, OLS, then checks how OLS misses. Here two checks find a reason for more
+  models: OLS's misses grow with order value, so it proposes `model:order_value:gamma` and
+  `model:order_value:log_ols`; and a few large misses pull OLS, so it proposes
+  `model:order_value:robust_regression`. Each carries its check's evidence. They carry no warning,
+  so the step 4 cell accepts all three, and when you run the step 3 cell again, step 6 runs
+  again and fits them too.
+
+Only then do steps 7 and 8 run: the Segments, and the chosen models scored once on the
+Confirmation part. Then `The run is done`.
 
 Done when the notebook's step 3 cell prints `The run is done`; go to step 20.
 
@@ -631,11 +673,10 @@ the top.
 
 You get: a page in these parts:
 
-- "Summary": the Objective, and how many claims answer it. A claim marked Primary answers the
-  Objective or a Declared hypothesis; one marked Exploratory is anything else the run found,
-  to confirm in a later run. A greyed claim is one whose tests' assumptions don't hold here: it
-  is kept, and says why beside it. The Summary also lists the Proposals still open: here
-  three, one model each (step 21).
+- "Summary": the Objective, and every claim the run makes. A claim marked Primary is about a
+  Declared hypothesis, or is the Confirmation part's check of one; one marked Exploratory is
+  anything else the run found, to confirm in a later run. A greyed claim is one whose tests'
+  assumptions don't hold here: it is kept, and says why beside it.
 - "The Run plan", as you accepted it.
 - One section for `order_value`, its parts listed at its top: what explore read, each
   Predictor's distribution shown whole, "Predictors ranked by effect size" (each effect in
@@ -660,27 +701,27 @@ Done when you have read each part; go to step 21.
 - If a method's name is new to you, follow its link to its entry in the Statistics guide.
 - If a number puzzles you, open its Citation: the Artifact holds the number with its n.
 
-### Step 21. Read the Proposals still open
+### Step 21. Read the models you accepted
 
-Goal: you know why three Proposals are still open, and when to answer such a Proposal.
+Goal: you know why each of the three models was proposed, and how it scored beside OLS.
 
-Action: in the Report's "Models" part, read the three Proposals the Summary lists,
+Action: in the Report's "Models" part, find the three Proposals step 19's second stop made,
 `model:order_value:gamma`, `model:order_value:log_ols` and
-`model:order_value:robust_regression`. Each proposes a model beside the straight-line model,
-OLS, because a check on how OLS misses failed, and its evidence says which check.
+`model:order_value:robust_regression`. Read each one's evidence, which says which check of how
+OLS misses found a reason for it, then find the model's scores beside OLS's on the Validation part.
 
-You get: the reason each model is proposed. These Proposals come from the Workflow's step 6,
-which doesn't wait for a Decision, so the run went on to step 8 and scored its chosen models
-on the Confirmation part without them.
+You get: each Proposal with its evidence and its Decision, `Accepted in bulk`, and each model
+scored beside OLS. The Workflow's step 6 waits for these Decisions, so every model was
+chosen before the Confirmation part was opened: it was opened once, and no choice was made
+after seeing its scores.
 
-Done when you have read each one; go to step 22.
+Done when you have read each model's evidence and scores; go to step 22.
 
-- If you answer one now, with `run.decide` or `run.accept_all()`, the next `run.go()` runs
-  steps 6 to 8 again and opens the Confirmation part a second time. The Report then says so,
-  and its Confirmation scores are no longer a fair check, since they follow a choice made after
-  seeing the first scores. In this tutorial, leave them open.
-- If you want such a model in a later run, name it in that run's `suite.add`, such as
-  `["gamma"]`, before its first `run.go()`.
+- If you would rather not fit a proposed model, decide it at the `Step 6 of 8` stop before
+  running the step 4 cell, which then accepts the others, such as
+  `run.decide("model:order_value:gamma", "reject", reason="OLS and the robust model are enough for this question.")`.
+- If you want such a model from the start of a later run, name it in that run's `suite.add`,
+  such as `["gamma"]`, before its first `run.go()`.
 
 ## After the tutorial
 
@@ -766,8 +807,8 @@ what to write in its Run file.
 - `practice/clean-orders-1/` is there, and the notebook's step 3 cell of each run last printed
   `The run is done`.
 - In prepare's `run.json`, each Proposal in `proposals` has a Decision in `decisions`, and the
-  Decision on `type:billing_date` holds your reason. In explore's, each has one but the three
-  model Proposals step 21 leaves open.
+  Decisions on `type:billing_date` and `split` hold your reasons. In explore's, each has one,
+  the three model Proposals among them.
 - Each run's `report.html` opens in a browser, and a Citation in it opens its file in the run's
   `packet/`.
 - The notebook's step 2 cell of the explore run's Workflow notebook has the `# ` back at the

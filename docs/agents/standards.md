@@ -104,6 +104,7 @@ function stubbed with its signature in its file until the ticket in brackets wri
 | An Artifact of an earlier step's result | `run_plan.artifact_of` (41, 42) |
 | Gathering one step's results into another | `run_plan.add_result` (37, 41, 42) |
 | Each column's type, from a column folder's index | `run_plan.column_types_of` (31, 42) |
+| The units the Objective names for each Target | `run_file.target_units_of` (56, 61) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.

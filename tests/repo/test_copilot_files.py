@@ -213,3 +213,14 @@ def test_each_cleaning_script_runs_through_the_toolbox_on_raw_data(tmp_path: Pat
         changed = (record.rows_out < 4 or record.columns_added or record.columns_removed
                    or record.columns_changed)
         assert changed, script
+
+
+def test_reading_a_report_words_primary_as_the_glossary_does() -> None:
+    # 0.2 ticket 19, Q27: only declared hypotheses, and the Confirmation part's checks of them,
+    # are primary; a claim never answers the Objective by being primary.
+    text = " ".join(text_of(COPILOT / "05-reading-a-report.md").split())
+    assert "answers the Objective" not in text
+    assert ("**Primary**: about a hypothesis declared before the run saw its results, or the "
+            "Confirmation part's check of one.") in text
+    # Its example of a Primary claim names the hypothesis it is about.
+    assert "It is a Primary claim: the run's Objective declared a hypothesis on items" in text

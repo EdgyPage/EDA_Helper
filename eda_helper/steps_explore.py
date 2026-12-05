@@ -87,7 +87,7 @@ from .lineage import raw_columns_of, read_lineage
 from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, Proposal, Sample
 from .records import StepInputs, StepResult
 from .refusals import refuse
-from .run_file import read_run_file
+from .run_file import read_run_file, target_units_of
 from .run_plan import add_result, artifact_of, column_types_of, run_plan_result, unit_keys_of
 from .segments import (
     Segment,
@@ -103,10 +103,8 @@ from .segments import (
 )
 from .steps_prepare import LEFT_OUT_COLUMN, WEIGHT_COLUMN
 from .suite_control_charts import (
-    CHARTS,
     RUN_RULES,
     ControlChart,
-    charts_for,
     i_mr_chart_of_means,
 )
 from .suite_distributions import DistributionFits, fits_of
@@ -151,14 +149,6 @@ QUANTILE_NAMES = ["minimum", "1st percentile", "5th percentile", "10th percentil
                   "95th percentile", "99th percentile", "maximum"]
 BOX_QUANTILES = [0.0, 0.25, 0.5, 0.75, 1.0]
 BOX_NAMES = ["minimum", "lower quartile", "median", "upper quartile", "maximum"]
-# How a weekly control chart charts a week of many rows: as one point, the week's mean (or
-# share of yes), on an I-MR chart, whose limits come from the spread between weeks
-# (WEEK_MEANS); or as a subgroup of its rows on the chart `charts_for` picks, whose limits
-# come from the spread within weeks, so narrow with hundreds of rows a week that many weeks
-# fall outside them (WEEK_ROWS). Build 19 recommended week means, and explore charts them.
-WEEK_MEANS = "week means"
-WEEK_ROWS = "week rows"
-CHART_EACH_WEEK_AS = WEEK_MEANS
 # The types each kind of column is read as.
 MEASURE_TYPES = ("numeric", "integer")
 YES_NO_TYPES = ("boolean",)
@@ -341,15 +331,6 @@ def _predictors_named(objective: dict[str, object], target: str) -> list[str]:
            "file's objective.targets.")
 
 
-def _units_named(objective: dict[str, object], target: str) -> str:
-    """The units the Objective names for `target`, such as "dollars", or empty text where it
-    names none."""
-    for entry in objective["targets"]:
-        if entry["target"] == target and "units" in entry:
-            return str(entry["units"])
-    return ""
-
-
 def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
     """What explore reads for `target`: the first Clean dataset named that holds it and every
     Predictor offered, each column's type, its Unit key, date, transforms, top levels and raw
@@ -365,7 +346,7 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
             _check_types(target, predictors, types)
             profile = _profile_of_dataset(inputs.study_folder, dataset, derived, target,
                                           predictors, types)
-            profile["units"] = _units_named(inputs.run_file["objective"], target)
+            profile["units"] = target_units_of(inputs.run_file["objective"]).get(target, "")
             return profile
     refuse(f"No Clean dataset named in the Run file holds {target} and every Predictor offered "
            f"for it ({', '.join(predictors)}). Check their names against the Clean dataset's "
@@ -841,30 +822,27 @@ def _chart_artifacts(added: list[str], profile: dict[str, object],
             refuse(f"A control chart charts a number or yes/no column, and {name} is a "
                    f"{profile['types'][name]} column. Take control_chart:{name} out of "
                    "suite.add.")
-        weekly = _weekly_chart_of(columns[name], profile["types"][name], columns[date], rules)
+        weekly = _weekly_chart_of(columns[name], columns[date], rules)
         if weekly is not None:
             artifacts.append(_chart_artifact(artifact_id, name, *weekly))
     return artifacts
 
 
-def _weekly_chart_of(values: pd.Series, column_type: str, dates: pd.Series,
+def _weekly_chart_of(values: pd.Series, dates: pd.Series,
                      rules: list[str]) -> tuple[ControlChart, np.ndarray] | None:
-    """`values` charted week by week (weeks starting Monday), as `CHART_EACH_WEEK_AS` says,
-    with the rows behind each week; None with fewer than 2 weeks."""
+    """`values` charted week by week (weeks starting Monday) as each week's mean (for yes/no,
+    its share of yes), one point a week on an I-MR chart, whose limits come from the spread
+    between weeks: a week's own rows, hundreds of them, would give limits so narrow that many
+    weeks fall outside them (build 19; 0.2 ticket 19, Q9). With the rows behind each week;
+    None with fewer than 2 weeks."""
     days = dates.to_numpy().astype("datetime64[D]")
     dated = ~np.isnat(days)
     numbers = _numbers_of(values)[dated]
     mondays = period_search.mondays_of(days[dated].astype(np.int64))
     weeks = mondays.astype("datetime64[D]").astype(str)
     present = ~np.isnan(numbers)
-    labels, positions = np.unique(weeks[present], return_inverse=True)
-    if len(labels) < 2:
+    if len(np.unique(weeks[present])) < 2:
         return None
-    rows = np.bincount(positions)
-    if CHART_EACH_WEEK_AS == WEEK_ROWS:
-        chart_name = charts_for(column_type, numbers, weeks)[0]
-        chart = next(row.function for row in CHARTS if row.name == chart_name)
-        return chart(numbers, weeks, rules), rows
     chart = i_mr_chart_of_means(numbers, weeks, rules)
     return chart, chart.sizes
 
@@ -884,8 +862,7 @@ def _chart_artifact(artifact_id: str, name: str, chart: ControlChart,
         table[f"{panel.statistic} upper limit"] = panel.upper
     for rule, flagged in chart.panels[0].signals.items():
         table[rule] = np.isin(np.arange(len(table)), flagged)
-    each_week = {WEEK_MEANS: "the week's mean (for yes/no, its share of yes) as one point",
-                 WEEK_ROWS: "the week's rows as one subgroup"}[CHART_EACH_WEEK_AS]
+    each_week = "the week's mean (for yes/no, its share of yes) as one point"
     return ArtifactData(
         id=artifact_id, kind="table", title=f"{name} week by week",
         caption=" ".join([f"{name} each week on the {chart.chart} chart, {each_week}, from the "

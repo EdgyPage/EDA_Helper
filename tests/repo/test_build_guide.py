@@ -577,3 +577,18 @@ def test_the_build_of_main_s_tree_refuses_an_unchecked_guide(
     with pytest.raises(export_main.ExportRefused, match="Source checked: no"):
         export_main.build(sources, tmp_path / "main", datetime.datetime(2026, 12, 4, 9, 0),
                           "0" * 40)
+
+
+def test_the_total_effect_model_entry_words_both_verdicts_by_the_95_percent_interval() -> None:
+    # The fix wave's decisions: "consistent with the earlier estimate" in place of "held up",
+    # "no measurable change" for a check of the graph, and "clearly away from 0" said as an
+    # interval that leaves out 0.
+    text = " ".join((ROOT / build_guide.GUIDE_FOLDER / "total-effect-model.md").read_text(
+        encoding="utf-8").split())
+    assert ("consistent with the earlier estimate where the 95% interval of the difference "
+            "(the Confirmation estimate less the earlier one) holds 0") in text
+    assert "no measurable change" in text
+    assert ("An estimate whose 95% interval leaves out 0 suggests the graph is missing a "
+            "path") in text
+    for old in ("held up", "hold up", "holding up", "same result", "clearly away"):
+        assert old not in text.lower(), old

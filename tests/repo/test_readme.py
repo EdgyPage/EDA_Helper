@@ -79,11 +79,16 @@ QUOTED_PRINTS = [
     "Proposals accepted in bulk: 14",
     LEFT_FOR_YOU,
     "Decided type:billing_date: change.",
+    "Step 6 of 7",
+    "Skipped, since each carries a warning or a refusal, and left open for your Decision: "
+    "1 Proposal.",
+    "Decided split: accept.",
     "Wrote the Clean dataset clean-orders-1",
     RUN_IS_DONE,
     "Applied.",
     "Step 1 of 8: Propose the Run plan",
     "Step 5 of 8: Measure how much the Predictors overlap",
+    "Step 6 of 8: Fit the models",
     "Every check passed.",
     "No Proposal waits for a Decision now",
 ]
@@ -99,9 +104,10 @@ REPORT_HEADINGS = {
 SHIPPED = ["eda_helper/", "eda_helper/guide.html", "copilot/", "copilot/00-start-here.md",
            "CHANGES.md", "LICENSE", "requirements.txt"]
 SHIPPED_FOLDERS = ("eda_helper/", "copilot/")
-# The model Proposals explore leaves open, which the README's step 21 reads and leaves open.
-MODELS_LEFT_OPEN = ["model:order_value:gamma", "model:order_value:log_ols",
-                    "model:order_value:robust_regression"]
+# The model Proposals explore's step 6 makes and waits for, which the README's step 19
+# accepts at that stop and its step 21 reads (0.2 ticket 19, Q8).
+MODELS_ACCEPTED = ["model:order_value:gamma", "model:order_value:log_ols",
+                   "model:order_value:robust_regression"]
 # File names the brief sections give as examples, which the walk doesn't make.
 EXAMPLES_NOT_WALKED = ["clean-staffing-1", "causal-graph-1.json", "run-periods-busy-weeks-1"]
 # Why every Lead of the example is partial, as the README's step 20 says it: two years of data,
@@ -226,14 +232,17 @@ def block_run(code: str, notebook: Notebook, work: Path) -> str:
 
 def go_until_done(code: str, notebook: Notebook, work: Path) -> list[str]:
     """Run a go block as its first line says: at each stop, step 4's cell, then the block
-    again, until the run is done. Return what each cell printed."""
+    again, until the run is done, or until step 4's cell leaves a Proposal under "Left for
+    you", which the README's next block decides, as its step 11 does the Split. Return what
+    each cell printed."""
     printed = [block_run(code, notebook, work)]
     for _ in range(MOST_STOPS):
         if RUN_IS_DONE in printed[-1]:
             return printed
         assert RUN_WAITS in printed[-1], printed[-1]
         printed.append(block_run("run.accept_all()", notebook, work))
-        assert LEFT_FOR_YOU not in printed[-1], printed[-1]
+        if LEFT_FOR_YOU in printed[-1]:
+            return printed
         printed.append(block_run(code, notebook, work))
     raise AssertionError("The run never finished:\n" + "\n".join(printed))
 
@@ -326,18 +335,23 @@ def test_the_tutorial_s_blocks_run_in_order_on_the_example_study(walked: Walked)
     assert (walked.work / "q3-review").is_dir()
 
 
-def test_the_proposals_left_open_are_the_models_the_readme_names(walked: Walked) -> None:
+def test_every_proposal_is_decided_the_models_the_readme_names_among_them(
+        walked: Walked) -> None:
     explore = walked.work / "practice" / "run-explore-order-value-1"
     content = run_file.read_run_file(explore / "run.json")
-    left_open = [proposal["id"] for proposal in content["proposals"]
-                 if proposal["id"] not in content["decisions"]]
-    assert left_open == MODELS_LEFT_OPEN
-    for proposal_id in left_open:
+    assert set(content["decisions"]) == {proposal["id"] for proposal in content["proposals"]}
+    models = [proposal["id"] for proposal in content["proposals"]
+              if proposal["id"].startswith("model:")]
+    assert models == MODELS_ACCEPTED
+    for proposal_id in models:
+        assert content["decisions"][proposal_id]["answer"] == "accept"
         assert f"`{proposal_id}`" in readme_text()
     prepare = run_file.read_run_file(walked.work / "practice" / "run-prepare-orders-1"
                                      / "run.json")
     assert set(prepare["decisions"]) == {proposal["id"] for proposal in prepare["proposals"]}
-    # The Confirmation part was opened once, as the README's step 21 keeps it.
+    # The Split, which misses its balance rule, was decided with the README's reason.
+    assert prepare["decisions"]["split"]["reason"] in readme_text()
+    # The Confirmation part was opened once, as the README's step 21 says.
     openings = (explore / "packet" / "table" / "confirmation-openings.csv").read_text(
         encoding="utf-8")
     assert len(openings.strip().splitlines()) == 2
