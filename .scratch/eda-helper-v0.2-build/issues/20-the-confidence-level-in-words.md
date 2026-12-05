@@ -51,3 +51,6 @@ D49 Q12 (round 9).
   "drawn from 48,210 orders; 312 left out (missing order_value)": the Unit's noun where the run
   has one, else "rows", and the reason rows were left out. This ticket owns
   `charts_distributions.py`, so it carries this change.
+- From ticket 13's builder (maintainer, 2026-12-05): `charts_findings.py` still computes its
+  Wilson interval at a fixed 0.95, whatever the run's level. This ticket owns that file, so it
+  passes the run's level through, as ticket 13 did for every other interval.
