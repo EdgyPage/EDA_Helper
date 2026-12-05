@@ -102,6 +102,9 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
   2026-12-05): Segments by each Period column and by Grouping column x Period, in the Segments
   step and the Confirmation's re-forming; the Run plan offers Period sections to explore again
   once they exist. Periods stay optional, so a run with none is unchanged.
+- **Joining a dataset on several keys** (the fix wave's decisions, 2026-12-05): a dataset such
+  as staffing, one row per site per day, joined to orders on day and site, where today effects
+  joins only on a Unit key.
 - **A category exposure's effect per level** (Q13): one estimate per level in place of a refusal.
 - **A claim's test and p-value** (Q29): `Claim` records the test that ran and its p-value, as
   the Holm and Benjamini-Hochberg entries say a claim shows; likely with the Source line work.

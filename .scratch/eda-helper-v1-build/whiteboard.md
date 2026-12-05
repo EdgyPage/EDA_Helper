@@ -12,6 +12,14 @@ by the user unless it says so.
   below and under "Questions for the next version" are decided there; nineteen are the v1 fix
   wave 3 on dev.
 
+- **The fix wave's four decisions** (the user, 2026-12-05, "all as you said"): the example's
+  staffing stays one row per order with its site's staff (build 57's reading of "keyed by
+  site"), and joining a dataset on several keys, such as day and site, goes to 0.2's fog;
+  effects' Confirmation says "consistent with the earlier estimate" and a graph check "no
+  measurable change"; "clearly away from 0" means its 95% interval leaves out 0; no `ctypes`
+  entry, so the 2 GB whole-run check runs on CI's Linux jobs only, like the work computer.
+  Ticket 61 makes the wording changes.
+
 - **The user's answers, 2026-12-03:** the usage log's three guard entries approved and added;
   dev is pushed at the end of the build, so CI first runs then; Statistics guide sources use
   Wikipedia or another large trusted, freely readable site where it makes sense, never a
