@@ -1,7 +1,7 @@
 # The Dashboard to take away
 
 Type: grilling
-Status: open
+Status: resolved
 Release: 0.2
 Blocked by: -
 
@@ -30,6 +30,41 @@ step that bundles a run's inputs so the page needs no pickers, and if so:
   `dashboard.html` in place (for example a workspace that shows HTML files sandboxed, with
   scripts off), or if the person configures runs on another computer. A fact to ask the user
   first.
+
+## Answer
+
+Resolved 2026-12-05 by grilling (round 3, `.scratch/eda-helper-v0.2/round-3.md`): the user took every recommendation ("all else good").
+
+### Q23 - The packet's form, and when it is written
+
+One self-contained HTML file, `dashboard-<run>.html`, with the run's inputs embedded as JSON.
+There is nothing to unpack and nothing to pick, and the pickers stay for anything not embedded.
+`go()` writes it into the run folder each time it stops at a Decision or finishes, replacing
+the last one, so no new public name is needed. You carry it to a computer whose browser runs
+scripts, edit there, and bring back the one file it saves.
+
+### Q24 - What the packet may carry
+
+It carries:
+- the Run file;
+- column names and confirmed types;
+- the Run plan's counts;
+- each Proposal's sentence and numbers (counts, shares, λ, VIF);
+- the Causal graphs;
+- the Data packet tables the Dashboard reads, with any table that holds row values left out.
+
+It never carries a data row, the Types form's example values, or a level name that isn't
+already written in the Run file. A test builds a packet from the example Study and refuses one
+that holds any Raw value not in its Run file.
+
+### Q25 - Coming back
+
+The page saves one `run.edit.json` holding every edit, the Causal graphs included (no
+separate `causal-graph-<n>.json`). `run.apply_edit(path)` applies it as today:
+- it prints what will change, section by section;
+- it refuses an edit made from a Run file whose hash has since changed, naming the run and
+  saying to make a new packet;
+- it writes each Causal graph as the Study's next version.
 
 ## Comments
 

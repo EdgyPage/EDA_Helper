@@ -99,15 +99,18 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - [Data quality rules and duplicates](issues/30-data-quality-rules-and-duplicates.md): duplicate rows and keys proposed out with counts; Run file rules read by a fixed grammar, failing rows left out with a count or refused per rule; a Data quality section in prepare's Report.
 - [The rote feature catalog](issues/27-the-rote-feature-catalog.md) (0.3): cheap safe features on, costly or leak-prone ones proposed or named, per type; the person may fill missing values by mean, median or mode, or missing as a level; a "will get" column on the Types form.
 
+- [The tests that hold the standards](issues/04-the-tests-that-hold-the-standards.md): source-read colour and `style=` test, a `LAYERS` table with no upward imports or cycles, a row-loop test, and `Chart` fields every graph must fill.
+- [Units of work and the time estimate](issues/07-units-of-work-and-the-time-estimate.md): a unit is the stated big O with the run's sizes filled in; seconds per unit per step from the last 3 runs; a range, or shares and "can't estimate yet".
+- [Model settings](issues/11-model-settings.md): a vetted list per model with defaults and ranges in `suite.settings`, refused outside them, a memory check at 1 GB, each change stated in the Report and the Model card.
+- [Graph requests](issues/15-graph-requests.md): a `graphs` list of up to 50 requests with ids from what they ask, drawn by `go()` with no step rerun, links past 5 MB.
+- [Using a run's models afterwards](issues/20-using-a-run-s-models-afterwards.md): `run.model(...)` loads a hash-checked pickle or refits exactly, `predict(path)` writes a prediction table with `uncertain_because`, a Model card per model; the user OK'd the pickle policy entry.
+- [Augmentation and selection as standard practice](issues/23-augmentation-and-selection-as-standard-practice.md) (0.3): default variants kept only where they beat the plain fit, target encoding at 50 levels, `suite.search` default/off/overnight with a cap of 12, calibration after reweighting.
+- [The Dashboard to take away](issues/42-the-dashboard-to-take-away.md): one self-contained `dashboard-<run>.html` written at each stop, carrying no data row, saving one `run.edit.json` that `apply_edit` checks by hash.
+
 ## Not yet specified
 
 - **The 0.2 build map's slicing**: which build tickets, and which run in parallel. Graduates
   once the decision tickets resolve.
-- **The Copilot files for 0.2**: what Copilot needs to know to write Graph requests, choose
-  models and write notes; and whether the Copilot evaluation's tasks grow.
-- **Comparing runs**: a graph or table across two runs of one Study (before and after a change),
-  if the Run summary and Graph requests make it cheap.
-
 - **Explore's Segments by Period** (from the whiteboard review, Q5; kept in 0.2 by the user,
   2026-12-05): Segments by each Period column and by Grouping column x Period, in the Segments
   step and the Confirmation's re-forming; the Run plan offers Period sections to explore again
