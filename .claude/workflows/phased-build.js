@@ -87,16 +87,26 @@ then read its last lines and each failure's assertion. Report every failing test
     { label: `${label} ${t.n}`, phase: 'Suite', schema: SUITE, effort: 'low', agentType: 'builder' })
 }
 
+// Per ticket, what the old one-agent build hid: how many fix rounds the suite took, and how
+// long each reviewer's report ran, returned with the results to compare approaches.
+const stats = {}
+const statsOf = (t) => (stats[t.n] ??= { fixRounds: 0, standardsWords: 0, specWords: 0, readerWords: 0 })
+const words = (text) => (text ?? '').split(/\s+/).filter(Boolean).length
+
 async function suiteUntilGreen(t, full) {
   for (let round = 1; round <= 3; round++) {
     const result = await runSuite(t, full, full ? 'full' : 'suite')
     if (!result || result.passed) return result
     log(`ticket ${t.n}: ${result.failures.length} failing after round ${round}`)
+    statsOf(t).fixRounds += 1
     await agent(`${RULES(t)}
 
 This phase fixes the failing tests below, nothing else. Find each failure's cause in the
 ticket's change (\`git diff ${tip}\`) and fix the code, or the test where the ticket's new
 behaviour makes the old expectation wrong. Rerun only those test files until they pass.
+Never weaken a test the tests phase wrote (its diff: \`${scratch}/t${t.n}/tests-phase.diff\`) to
+make it pass: no loosened assertion, deleted test or case, or wider tolerance. If such a test is
+right, fix the code; if it is truly wrong, say why in one line under the ticket's Comments.
 
 ${result.failures.map(f => `- ${f.test}: ${f.error}`).join('\n')}`,
       { label: `fix ${t.n} r${round}`, phase: 'Suite', schema: NOTE, agentType: 'builder' })
@@ -115,7 +125,8 @@ decision ticket it cites (\`${decisions}/\`), reading by section. Write the
 tests that pin what the ticket's "What to build" and "Done when" ask, test-first: through each
 module's public interface, on synthetic data the test makes. Run them: each must fail for the
 reason that the behaviour is missing, not on a typo. Add one line to the ticket's Comments naming
-the tests and the seam they test. Write no implementation.`,
+the tests and the seam they test. Write no implementation. Last, save the tests' diff for later
+phases: \`git diff ${tip} > "${scratch}/t${t.n}/tests-phase.diff"\`.`,
     { label: `tests ${t.n}`, phase: 'Tests', schema: NOTE, agentType: 'builder' }),
 
   (tests, t) => agent(`${RULES(t)}
@@ -143,7 +154,9 @@ Under 400 words. ${SMELLS}`, { label: `standards ${t.n}`, phase: 'Review', agent
       () => agent(`Review the change ${diff} against its spec, the ticket \`${t.worktree}/${t.file}\`
 read with its map \`${t.worktree}/${build}/map.md\` and the decision tickets
 it cites. Report (a) requirements missing or partial, (b) behaviour not asked for, (c)
-requirements implemented wrongly, quoting the spec line for each. Under 400 words.`,
+requirements implemented wrongly, quoting the spec line for each, and (d) any test the tests phase
+wrote (\`${scratch}/t${t.n}/tests-phase.diff\`) that was later loosened or removed, quoting both
+versions. Under 400 words.`,
         { label: `spec ${t.n}`, phase: 'Review', agentType: 'review-spec' }),
     ])
     const fixed = await agent(`${RULES(t)}
@@ -156,6 +169,8 @@ ${standards ?? '(no report)'}
 
 ## Spec
 ${spec ?? '(no report)'}`, { label: `review fixes ${t.n}`, phase: 'Review', schema: NOTE, agentType: 'builder' })
+    statsOf(t).standardsWords = words(standards)
+    statsOf(t).specWords = words(spec)
     return { suites, fixed }
   },
 
@@ -166,6 +181,7 @@ changes, in the worktree \`${t.worktree}\`: the diff is \`git -C "${t.worktree}"
 Read the changed docstrings, printouts, refusals, Report sentences and guide or Copilot text as
 your agent definition describes, and report every place you had to stop and study.`,
       { label: `reader ${t.n}`, phase: 'Reader', agentType: 'beginner-reader' })
+    statsOf(t).readerWords = words(report)
     const fixed = await agent(`${RULES(t)}
 
 PHASE: WORDING. Save the beginner reader's report below verbatim as
@@ -194,4 +210,8 @@ user can decide.`, { label: `finish ${t.n}`, phase: 'Finish', schema: DONE, agen
   },
 )
 
-return results.map((r, i) => ({ ticket: args.tickets[i].n, ...(r ?? { commit: 'none', summary: 'dropped: a stage threw' }) }))
+return results.map((r, i) => ({
+  ticket: args.tickets[i].n,
+  stats: stats[args.tickets[i].n] ?? null,
+  ...(r ?? { commit: 'none', summary: 'dropped: a stage threw' }),
+}))
