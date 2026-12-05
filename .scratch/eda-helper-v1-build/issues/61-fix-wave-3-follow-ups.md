@@ -22,12 +22,23 @@ Blocked by: 56, 59
 - **"Clearly away from 0"** (Q3): defined as "its 95% interval leaves out 0" and worded that
   way everywhere it appears (`docs/guide/total-effect-model.md`, `docs/guide/point-biserial.md`,
   and any Report sentence).
+- **README step 11** (ticket 56's Answer): after `accept_all` the walk prints `Skipped, since
+  each carries a warning or a refusal, and left open for your Decision: 1 Proposal.` and the
+  Split's line; the README adds `run.decide("split", "accept", reason="...")` before the next
+  `go`, saying why in plain words.
+- **A Target's `units` in effects** (ticket 56's hand-on): the effects Report writes a Target's
+  `units` where it gives an estimate in the Target's units, as explore now does. (Periods are
+  left as they are: the user keeps Periods work to the minimum.)
+- **`copilot/05-reading-a-report.md`** (ticket 56's hand-on): it words "primary" the old way;
+  match the glossary (only declared hypotheses, and the Confirmation part's checks of them).
+  A Copilot evaluation round is due before any export.
 
 ## Files
 
 - `docs/main-readme.md`, `tests/toolbox/test_readme.py`
 - `eda_helper/report_prepare.py`, `eda_helper/report_effects.py`, `eda_helper/steps_effects.py`,
   `eda_helper/effects_models.py`, `eda_helper/graph.py` (wording only), and their tests
+- `copilot/05-reading-a-report.md`
 - `docs/guide/total-effect-model.md`, `docs/guide/point-biserial.md`, `eda_helper/guide.html`
   (regenerated)
 
