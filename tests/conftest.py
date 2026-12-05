@@ -39,8 +39,9 @@ offline_trap.install()
 # test repo started a daemon that outlived it, thousands of them holding the machine's memory.
 os.environ["GIT_CONFIG_PARAMETERS"] = "'core.fsmonitor=false'"
 
-# The most workers `-n auto` starts: the suite is small, and each worker costs a Python's start.
-MOST_WORKERS = 4
+# The most workers `-n auto` starts, each one Python: 12 ran the fast suite in 7 minutes where 4
+# took 15, the rest being one file's setup no worker count shortens. CI's 4 CPUs start 4.
+MOST_WORKERS = 12
 
 # The test files too heavy to run on every ticket: the million-row runs and whole Studies end
 # to end. With the tests using SLOW_FIXTURES and those marked `slow` (timed scaling bounds, fits
