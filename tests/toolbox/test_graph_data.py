@@ -11,6 +11,7 @@ tested on the Units that reached them; and the memory the table holds.
 from __future__ import annotations
 
 import itertools
+import os
 import re
 import time
 import tracemalloc
@@ -396,6 +397,9 @@ def thirty_columns() -> tuple[graph_data.CrossProductTable, graph_data.CrossProd
     return training, validation, nodes, links, time.perf_counter() - started
 
 
+# How many times v1-27's measured times a GitHub shared runner may take.
+SHARED_RUNNER_ROOM = 3
+
 def test_the_search_recovers_the_true_skeleton_of_thirty_columns_within_v1_27_s_times(
         thirty_columns: tuple[graph_data.CrossProductTable, graph_data.CrossProductTable,
                               dict[str, list[str]], set[frozenset[str]], float]) -> None:
@@ -410,9 +414,11 @@ def test_the_search_recovers_the_true_skeleton_of_thirty_columns_within_v1_27_s_
     found = {(link.cause, link.effect) for link in search.node_links}
     assert found == _node_links(links, nodes)
     # Research v1-27 measured 14 s for both tables (at 800,000 rows) and under half a second
-    # for the search.
-    assert table_seconds < 14
-    assert fastest < 0.5
+    # for the search, on this repo's own computer. GitHub's shared runners are slower (0.7 s
+    # for the search on the first CI run), so CI gets SHARED_RUNNER_ROOM times the room.
+    room = SHARED_RUNNER_ROOM if os.environ.get("GITHUB_ACTIONS") == "true" else 1
+    assert table_seconds < 14 * room
+    assert fastest < 0.5 * room
     assert search.ran and not search.stopped_early
 
 
