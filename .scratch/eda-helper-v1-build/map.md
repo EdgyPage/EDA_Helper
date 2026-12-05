@@ -384,3 +384,9 @@ Settled with the user, 2026-12-03 (Q132-Q140, "All as you said").
 - [README tutorial](issues/52-readme-tutorial.md): `main`'s README walks a new person from pasting the folder through prepare and explore on the example Study to its Report, every block tested in order.
 - [End to end and memory](issues/54-end-to-end-and-memory.md): all five runs on one example Study pass the Report checks under 5 MB and resume to the same Report; on a million orders every step peaks under 1 GiB (explore's 497 MiB the most), measured in-process.
 - [The v1 release](issues/55-the-v1-release.md): everything but the export (change notes, the export's Copilot check, the first Copilot baseline of 31 of 31 and 30 of 31); the export waits on the user's decision to release.
+- [Run file and runner fixes](issues/56-run-file-and-runner-fixes.md) (fix wave 3): transformed columns listed as such, `accept_all` leaves warned Proposals open, Target `units`, `batch_folders`, a Run file copy per Derived set, caches cleaned on export.
+- [Example Study and README fixes](issues/57-example-and-readme-fixes.md) (fix wave 3): every printed hint works, the example's wording and walk match the code.
+- [Effects fixes](issues/58-effects-fixes.md) (fix wave 3): a strong chain held fixed by normal scores, and effects' other two decisions from the whiteboard review.
+- [Charts and models fixes](issues/59-charts-and-models-fixes.md) (fix wave 3): explore stops for its model Decisions, weekly means on periods' I-MR charts, no log model near λ 1.
+- [Guards and guide fixes](issues/60-guards-and-guide-fixes.md) (fix wave 3): the memory test in fresh Pythons, and the guards' and guide's fixes.
+- [Fix wave 3's follow-ups](issues/61-fix-wave-3-follow-ups.md): the README walk decides the Split and the models, "consistent with the earlier estimate", "its 95% interval leaves out 0", units in effects.
