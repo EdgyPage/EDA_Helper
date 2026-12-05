@@ -21,8 +21,8 @@ A 0.2 spec for EDA Helper, ready to build ticket by ticket in its own build map,
 the Python and HTML standards and the tests that hold them, the performance rule and the work
 list from profiling at size, the Model library and how a Run file chooses from it, the Graph
 menu and Graph requests with a Source line on every graph, Analyst notes, the Run summary,
-using a run's models afterwards, graphical models, and augmentation and selection kept where
-they make models better.
+using a run's models afterwards, graphical models, and augmentation, selection and dimensionality reduction kept
+where they make models better.
 When it is built and exported, the Toolbox is 0.2.0; the user raises the version.
 
 ## Notes
@@ -63,7 +63,8 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
   in `notes.md`, and a Run summary in UTC that names no computer; later, a Model card, an exact
   refit and a hash-checked pickle per fitted model, to predict on new data after the run;
   probabilistic graphical models (Markov blankets, a Bayesian network, a Gaussian graphical
-  model); and data augmentation and selection explored, to become standard where they help.
+  model); and data augmentation, selection and dimensionality reduction explored, to become standard
+  where they help.
 - [Each method's stated cost](issues/06-each-method-s-stated-cost.md): big O for every model and heavy method in the Toolbox's sizes; the uncapped 2,000-resample intervals, not the models, look like the cost at size.
 - [Tabular data augmentation](issues/22-tabular-data-augmentation.md): class weights with a prior shift and rare-class-keeping samples by default, SMOTE only when named, synthetic rows out; balancing rarely helps a strong learner and breaks calibration.
 

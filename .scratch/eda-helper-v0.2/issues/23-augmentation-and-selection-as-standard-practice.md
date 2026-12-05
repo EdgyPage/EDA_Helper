@@ -2,7 +2,7 @@
 
 Type: grilling
 Status: open
-Blocked by: 10, 22
+Blocked by: 10, 22, 24
 
 ## Question
 
@@ -21,4 +21,6 @@ augmentation technique and its settings, and Training rows (scored always on the
 and Confirmation parts); justified defaults with a cap, widened in the Run file up to a full
 overnight sweep that the Run plan estimates and checkpoints resume. Left here: the defaults
 themselves and their justifications, the cap, the sweep's levels and their Run file form, the row
-selection rules (which outliers, which years) and their Report wording.
+selection rules (which outliers, which years) and their Report wording; and, from 24 (Q30), the
+dimensionality reduction suite as a third kind of variant: which techniques run by default,
+how components are chosen, and how a component model's loadings show on its Model card.
