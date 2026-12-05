@@ -49,6 +49,7 @@ from .records import Sample
 from .wording import count_of
 from .refusals import refuse
 from .suite_transforms import is_number_dtype
+from .text import number_text
 
 # The share of the overall misses a large miss lies beyond: the 90th percentile.
 LARGE_MISS_QUANTILE = 0.9
@@ -86,7 +87,7 @@ MISSING_LEVEL = "missing"
 FLIPPED_SIGNS = {"<": ">", "≤": "≥"}
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class SegmentCondition:
     """One condition of a tree's or scan's Segment, as data, so `rows_meeting` can find the
     Segment's rows again in other rows, such as the Confirmation part's. `column` is the
@@ -106,7 +107,7 @@ class SegmentCondition:
     missing: bool = False
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Segment:
     """A group of Validation rows analysed apart from the rest. `name` says which rows, in
     plain words, such as "site = harbour" or "site in {harbour} and staff > 7.5"; `kind` is
@@ -296,8 +297,9 @@ def _check_rows(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
     outside 0 to 1, or a weight that isn't a number above 0."""
     if not len(actual) == len(predicted) == len(units):
         refuse(f"A Segment's error measures need one predicted value and one Unit for each "
-               f"actual value, and these rows hold {len(actual)} actual, {len(predicted)} "
-               f"predicted and {len(units)} Units.")
+               f"actual value, and these rows hold {number_text(len(actual))} actual, "
+               f"{number_text(len(predicted))} predicted and {number_text(len(units))} "
+               "Units.")
     if len(actual) == 0:
         refuse("A Segment's error measures need at least one Validation row, and this "
                "Segment has none.")
@@ -530,7 +532,7 @@ def under_floors_sentence(rows: int, units: int, *, part: str = "Validation") ->
     floors = f"the floor of {under[0]}"
     if len(under) == 2:
         floors = f"the floors of {under[0]} and {under[1]}"
-    return (f"Not ranked: {rows:,} {part} rows from "
+    return (f"Not ranked: {number_text(rows)} {part} rows from "
             f"{count_of(units, 'Unit')}, under {floors}, so it uses the model chosen best "
             f"overall.")
 
@@ -591,10 +593,10 @@ def winners_curse_sentence(table: pd.DataFrame) -> str:
     ranked = int(table["ranked"].sum())
     if worst.empty or ranked < 2:
         return ""
-    return (f"{worst.iloc[0]} looks the worst of {ranked} ranked Segments, and the worst of "
-            f"many is partly worst by chance (the winner's curse): expect its gap to look "
-            f"smaller on new data. Its gap scored on the Confirmation part, which no search "
-            f"saw, is the fairer size.")
+    return (f"{worst.iloc[0]} looks the worst of {number_text(ranked)} ranked Segments, and "
+            "the worst of many is partly worst by chance (the winner's curse): expect its gap "
+            "to look smaller on new data. Its gap scored on the Confirmation part, which no "
+            "search saw, is the fairer size.")
 
 
 def large_misses_of(actual: np.ndarray, predicted: np.ndarray) -> np.ndarray:
@@ -653,9 +655,9 @@ def _scan_codes_and_names(column: str, values: pd.Series
     numbers = values.to_numpy(dtype=float)
     edges = np.unique(exact_quantiles(numbers, np.linspace(0, 1, SCAN_BINS + 1).tolist()))
     codes = np.searchsorted(edges[1:-1], numbers, side="right")
-    names = [f"{_number_text(low)} ≤ {column} < {_number_text(high)}"
+    names = [f"{number_text(low)} ≤ {column} < {number_text(high)}"
              for low, high in zip(edges[:-2], edges[1:-1], strict=True)]
-    names.append(f"{_number_text(edges[-2])} ≤ {column} ≤ {_number_text(edges[-1])}")
+    names.append(f"{number_text(edges[-2])} ≤ {column} ≤ {number_text(edges[-1])}")
     # As the codes do, the first bin keeps every value below its top edge and the last every
     # value from its bottom edge up, so values beyond the edges found here fall in a bin.
     inner_edges = edges[1:-1].tolist()
@@ -816,12 +818,12 @@ def _narrowed_range(before: SegmentCondition | None, column: str, threshold: flo
     where every split on the way sends it this way."""
     if before is None:
         before = SegmentCondition(column=column, missing=True)
-    narrowed = replace(before, missing=before.missing and missing_here)
-    if goes_left and (narrowed.high is None or threshold < narrowed.high):
-        narrowed.high, narrowed.high_included = threshold, True
-    if not goes_left and (narrowed.low is None or threshold > narrowed.low):
-        narrowed.low, narrowed.low_included = threshold, False
-    return narrowed
+    missing = before.missing and missing_here
+    if goes_left and (before.high is None or threshold < before.high):
+        return replace(before, missing=missing, high=threshold, high_included=True)
+    if not goes_left and (before.low is None or threshold > before.low):
+        return replace(before, missing=missing, low=threshold, low_included=False)
+    return replace(before, missing=missing)
 
 
 def _levels_on_side(levels_by_rank: list[str], threshold: float, goes_left: bool) -> list[str]:
@@ -838,12 +840,12 @@ def _range_text(condition: SegmentCondition) -> str:
     low_sign = "≤" if condition.low_included else "<"
     high_sign = "≤" if condition.high_included else "<"
     if condition.low is None:
-        text = f"{column} {high_sign} {_number_text(condition.high)}"
+        text = f"{column} {high_sign} {number_text(condition.high)}"
     elif condition.high is None:
-        text = f"{column} {FLIPPED_SIGNS[low_sign]} {_number_text(condition.low)}"
+        text = f"{column} {FLIPPED_SIGNS[low_sign]} {number_text(condition.low)}"
     else:
-        text = (f"{_number_text(condition.low)} {low_sign} {column} {high_sign} "
-                f"{_number_text(condition.high)}")
+        text = (f"{number_text(condition.low)} {low_sign} {column} {high_sign} "
+                f"{number_text(condition.high)}")
     if condition.missing:
         return f"({text} or missing)"
     return text
@@ -887,19 +889,12 @@ def cluster_segments_of(table: pd.DataFrame, predictors: list[str],
         here = cluster_of_row == cluster
         medians = [exact_quantiles(numbers[here, position], [0.5])[0]
                    for position in range(len(predictors))]
-        described = ", ".join(f"{column} about {_number_text(median)}"
+        described = ", ".join(f"{column} about {number_text(median)}"
                               for column, median in zip(predictors, medians, strict=True))
         found.append(Segment(name=f"group {cluster + 1} of rows alike ({described})",
                              kind="cluster", columns=list(predictors), rows=complete[here]))
     return found, sample
 
-
-def _number_text(value: float) -> str:
-    """`value` as a Segment's name writes it: whole with thousands separators from 1,000 up,
-    such as 45,700, and to 3 significant figures below, such as 7.5 or 0.25."""
-    if abs(value) >= 1000:
-        return f"{value:,.0f}"
-    return f"{value:.3g}"
 
 
 def _robustly_scaled(numbers: np.ndarray) -> np.ndarray:

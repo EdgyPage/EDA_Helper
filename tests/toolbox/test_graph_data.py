@@ -10,6 +10,7 @@ tested on the Units that reached them; and the memory the table holds.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import os
 import re
@@ -289,6 +290,17 @@ def test_a_date_column_is_refused_with_what_to_give_instead() -> None:
                                        part="Training")
 
 
+def test_a_strength_in_words_writes_its_numbers_as_a_report_does() -> None:
+    # As every number a person reads: four significant figures, thousands separated.
+    measured = graph_data.PartialCorrelation(
+        first=["x"], second=["y"], given=[], strength=0.12345, low=0.0001234, high=0.2,
+        noise_floor=0.01, threshold=0.02, rows=1234, rows_are="Units", part="Training",
+        among_units_that_reached=None, adjusted_in={})
+    assert graph_data.strength_text(measured) == (
+        "strength 0.1235 (95% interval 0.0001234 to 0.2) given nothing else, on 1,234 Units "
+        "of the Training part")
+
+
 # --- Later Nodes, and keyless Nodes -------------------------------------------------------
 
 def test_tests_on_a_later_node_use_only_the_units_that_reached_it_and_say_so() -> None:
@@ -510,7 +522,7 @@ def test_a_drawn_link_the_data_does_not_support_is_listed_in_the_tickets_words(
     cause, effect = missing[0]
     assert sentences[0].startswith(
         f"{cause} → {effect} is not supported by the data: strength ")
-    assert re.search(r": strength 0\.\d{3} \(95% interval 0\.\d{3} to 0\.\d{3}\) given .+, "
+    assert re.search(r": strength 0\.\d+ \(95% interval 0\.?\d* to 0\.\d+\) given .+, "
                      r"below the threshold 0\.02, on 120,000 Units of the Training part\.$",
                      sentences[0])
 
@@ -581,3 +593,14 @@ def test_the_table_holds_a_few_bytes_a_row_a_column_and_one_chunk(tmp_path: Path
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
     assert peak < 200_000 * 30 * 8 + 48 * 2 ** 20
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(graph_data).values()
+               if isinstance(value, type) and dataclasses.is_dataclass(value)
+               and value.__module__ == graph_data.__name__]
+    loose = [record.__name__ for record in records
+             if not record.__dataclass_params__.frozen
+             or not all(field.kw_only for field in dataclasses.fields(record))]
+    assert records
+    assert loose == []

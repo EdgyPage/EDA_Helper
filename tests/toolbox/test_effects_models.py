@@ -11,6 +11,7 @@ Unit key, `staff` on each day, shared by every Unit passing that day, with a sho
 
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import numpy as np
@@ -24,6 +25,7 @@ from eda_helper.charts_findings import effects_chart
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, adjustment_set
 from eda_helper.intervals import benjamini_hochberg_adjusted
 from eda_helper.refusals import Refused
+from eda_helper.text import number_text
 from eda_helper.units import REACHED_THE_END
 
 # The planted effects: delivery days per pick hour, and for a rushed pick.
@@ -560,10 +562,11 @@ def test_the_share_of_units_that_dropped_out_is_said_but_not_for_reaching_the_en
     table = _delivery_table()
     table[REACHED_THE_END] = table["on time"]
     effects = _effects_of(table, [_true_graph()], ["delivery days", REACHED_THE_END],
-                          dropped_out_share=0.125)
+                          dropped_out_share=0.25)
 
     def says_dropped_out(effect: effects_models.NodeEffect) -> bool:
-        return any("12.5% of the run's Units" in sentence for sentence in effect.sentences)
+        return any(sentence.startswith("25% of the run's Units")
+                   for sentence in effect.sentences)
 
     assert says_dropped_out(effects[0])
     assert not says_dropped_out(effects[1])
@@ -744,7 +747,8 @@ def test_the_robustness_sentence_says_what_something_unmeasured_would_have_to_ex
 
     assert any(sentence.startswith(
         "To bring this estimate to zero, something not measured, beyond distance and site, "
-        f"would have to explain at least {effect.sensitivity:.1%} of what the model leaves "
+        f"would have to explain at least {number_text(round(100 * effect.sensitivity, 1))}% of "
+        "what the model leaves "
         "unexplained in pick hours, and as much in delivery days (its robustness value).")
         for sentence in effect.sentences)
 
@@ -805,3 +809,14 @@ def test_a_difference_reads_a_clustered_interval_on_the_t_of_its_days_less_one()
         earlier_interval=(-1.96, 1.96), earlier_days=None)
     # Both standard errors are 1, so the difference's is sqrt(2).
     assert interval == pytest.approx((-1.96 * math.sqrt(2), 1.96 * math.sqrt(2)), rel=1e-3)
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(effects_models).values()
+               if isinstance(value, type) and dataclasses.is_dataclass(value)
+               and value.__module__ == effects_models.__name__]
+    loose = [record.__name__ for record in records
+             if not record.__dataclass_params__.frozen
+             or not all(field.kw_only for field in dataclasses.fields(record))]
+    assert records
+    assert loose == []

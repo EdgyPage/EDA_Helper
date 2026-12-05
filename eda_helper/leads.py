@@ -45,6 +45,7 @@ from . import wording
 from .cache import exact_quantiles
 from .refusals import refuse
 from .segments import Segment, p90_miss_of
+from .text import number_text
 
 # A model's gap in a Segment is measurable when the Segment is ranked, misses more than
 # overall, and the p-value for its share of large misses (misses beyond the overall 90th
@@ -75,7 +76,7 @@ DATA_CHECK_MARGIN = 0.05
 CATEGORY_VALUES = 254
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Lead:
     """A Segment where every model does measurably worse than elsewhere. `segment` is its name;
     `error_here` and `error_overall` the 90th-percentile miss of the model chosen best overall
@@ -176,12 +177,13 @@ def _check_inputs(tables: dict[str, pd.DataFrame], validation: pd.DataFrame,
     persistence, no later tables, or later tables of other models."""
     if len(tables) < 2:
         refuse(f"Whether every model shares a Segment's gap needs at least two models' Segment "
-               f"tables, and {len(tables)} was given.")
+               f"tables, and {number_text(len(tables))} was given.")
     if not len(validation) == len(actual) == len(predicted) == len(units):
         refuse(f"Leads need one row of the Validation rows' table, one actual value, one "
                f"prediction and one Unit for each Validation row, and these hold "
-               f"{len(validation)} rows, {len(actual)} actual values, {len(predicted)} "
-               f"predictions and {len(units)} Units.")
+               f"{number_text(len(validation))} rows, {number_text(len(actual))} actual "
+               f"values, {number_text(len(predicted))} predictions and "
+               f"{number_text(len(units))} Units.")
     absent = [column for column in predictors if column not in validation.columns]
     if absent:
         refuse(f"Each Predictor must be a column of the Validation rows given, and these "
@@ -189,9 +191,10 @@ def _check_inputs(tables: dict[str, pd.DataFrame], validation: pd.DataFrame,
     if years_of_history < YEARS_TO_TEST_PERSISTENCE:
         return
     if later_tables is None:
-        refuse(f"With {years_of_history:g} years of history, whether a gap persisted is tested "
-               f"on the Confirmation part, the latest year: pass each model's "
-               f"segment_table_of on its rows, over the same Segments, as later_tables.")
+        refuse(f"With {number_text(years_of_history)} years of history, whether a gap "
+               "persisted is tested on the Confirmation part, the latest year: pass each "
+               "model's segment_table_of on its rows, over the same Segments, as "
+               "later_tables.")
     if set(later_tables) != set(tables):
         refuse(f"The later rows' Segment tables are of {', '.join(later_tables)}, and the "
                f"Validation part's of {', '.join(tables)}: pass the same models' tables.")
@@ -314,12 +317,14 @@ def _data_problems_of(rows: np.ndarray, missing: dict[str, np.ndarray],
     for column, is_missing in missing.items():
         here, elsewhere = _shares_of(is_missing, rows)
         if here - elsewhere >= DATA_CHECK_MARGIN:
-            problems.append(f"{column} is missing in {here:.0%} of the Validation rows here, "
-                            f"against {elsewhere:.0%} elsewhere.")
+            problems.append(f"{column} is missing in {number_text(round(100 * here))}% of "
+                            "the Validation rows here, against "
+                            f"{number_text(round(100 * elsewhere))}% elsewhere.")
     here, elsewhere = _shares_of(repeated, rows)
     if here - elsewhere >= DATA_CHECK_MARGIN:
-        problems.append(f"{here:.0%} of the Validation rows here repeat an earlier row's "
-                        f"Predictors and Target exactly, against {elsewhere:.0%} elsewhere.")
+        problems.append(f"{number_text(round(100 * here))}% of the Validation rows here "
+                        "repeat an earlier row's Predictors and Target exactly, against "
+                        f"{number_text(round(100 * elsewhere))}% elsewhere.")
     return problems
 
 

@@ -5,6 +5,7 @@ column, and never reads a Target."""
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterator, Mapping
 
 import numpy as np
@@ -17,6 +18,10 @@ from eda_helper.refusals import Refused
 
 # A Monday, and the first day of ISO year 2024.
 FIRST_MONDAY = "2024-01-01"
+
+# Two records stay loose for now: steps_periods sets a search's column_stem, and a
+# charts test sets fragile Periods, after each is built.
+STILL_CHANGED_AFTER_BUILT = {"PeriodSearch", "TimelinePeriods"}
 
 
 def _daily_rows(period_weeks: list[int], levels: list[float], seed: int, *,
@@ -383,3 +388,14 @@ def test_iso_years_and_weeks_follow_the_thursday_rule() -> None:
 def test_the_shortest_period_is_3_weeks_or_21_days() -> None:
     assert period_search.shortest_steps("week") == 3
     assert period_search.shortest_steps("day") == 21
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(period_search).values()
+               if isinstance(value, type) and dataclasses.is_dataclass(value)
+               and value.__module__ == period_search.__name__]
+    loose = [record.__name__ for record in records
+             if not record.__dataclass_params__.frozen
+             or not all(field.kw_only for field in dataclasses.fields(record))]
+    assert records
+    assert sorted(loose) == sorted(STILL_CHANGED_AFTER_BUILT)

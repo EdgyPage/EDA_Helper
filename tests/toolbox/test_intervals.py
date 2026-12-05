@@ -51,6 +51,10 @@ def test_a_p_value_outside_zero_to_one_is_refused(p_values: list[float]) -> None
         intervals.benjamini_hochberg_adjusted(p_values)
 
 
+def test_a_refused_p_value_is_written_as_a_report_writes_numbers() -> None:
+    with pytest.raises(Refused, match="and \u22120.1235 isn't"):  # a true minus
+        intervals.holm_adjusted([-0.123456])
+
 def _coverage(true_value: float, intervals_found: list[tuple[float, float]]) -> float:
     """The share of `intervals_found` that hold `true_value`."""
     held = [low <= true_value <= high for low, high in intervals_found]

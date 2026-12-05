@@ -23,6 +23,7 @@ import numpy as np
 from statsmodels.stats.multitest import multipletests
 
 from .refusals import refuse
+from .text import number_text
 
 # How many resamples every bootstrap here draws, which the Report states with the seed.
 RESAMPLES = 2000
@@ -99,7 +100,8 @@ def block_length_of(values: np.ndarray) -> int:
     size = len(values)
     if size < 10:
         refuse(f"A block length is chosen from at least 10 values in time order, and this "
-               f"series has {size}. Use a longer span of time, or a finer grain.")
+               f"series has {number_text(size)}. Use a longer span of time, or a finer "
+               "grain.")
     centred = values - values.mean()
     if not centred.any():
         return 1
@@ -265,8 +267,8 @@ def check_weights(weights: np.ndarray, rows: int) -> None:
     """Refuse weights that can't weigh `rows` rows: another count of them, a missing or
     negative weight, or none above 0."""
     if len(weights) != rows:
-        refuse(f"Weighted measures need one weight for each row, and these rows hold {rows} "
-               f"values and {len(weights)} weights.")
+        refuse(f"Weighted measures need one weight for each row, and these rows hold "
+               f"{number_text(rows)} values and {number_text(len(weights))} weights.")
     if not np.isfinite(weights).all() or (weights < 0).any() or not (weights > 0).any():
         refuse("Each row's weight must be a number of at least 0, with some above 0, and some "
                "here aren't. Check the column of weights, such as the Split's "
@@ -317,8 +319,8 @@ def _check_two_units(unit_codes: np.ndarray) -> None:
     unit_count = len(np.unique(unit_codes))
     if unit_count < 2:
         refuse(f"An interval that resamples whole Units needs at least 2 Units, and these rows "
-               f"hold {unit_count}. Give each row's Unit key, or use an interval that "
-               f"resamples rows.")
+               f"hold {number_text(unit_count)}. Give each row's Unit key, or use an interval "
+               "that resamples rows.")
 
 
 def _units_drawn(rng: np.random.Generator, unit_count: int) -> np.ndarray:
@@ -390,8 +392,8 @@ def _adjusted(p_values: list[float], method: str) -> list[float]:
     is between 0 and 1."""
     for p_value in p_values:
         if not 0 <= p_value <= 1:
-            refuse(f"A p-value must be between 0 and 1, and {p_value} isn't, so the family "
-                   "can't be adjusted. Check the test that gave it.")
+            refuse(f"A p-value must be between 0 and 1, and {number_text(p_value)} isn't, so "
+                   "the family can't be adjusted. Check the test that gave it.")
     if not p_values:
         return []
     return [float(p_value) for p_value in multipletests(p_values, method=method)[1]]

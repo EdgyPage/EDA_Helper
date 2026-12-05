@@ -4,6 +4,7 @@ any chunk size; and its memory flat as the rows grow."""
 
 from __future__ import annotations
 
+import dataclasses
 import tracemalloc
 from pathlib import Path
 
@@ -446,3 +447,14 @@ def test_a_yes_no_target_coded_as_the_cache_codes_it_leaves_out_its_missing_rows
     np.testing.assert_allclose(fit.coefficients, full.params, rtol=1e-8, atol=1e-12)
     np.testing.assert_allclose(fit.standard_errors, full.bse, rtol=1e-8)
     assert fit.rows_left_out == 4000 - int(complete.sum())
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(streamed_fits).values()
+               if isinstance(value, type) and dataclasses.is_dataclass(value)
+               and value.__module__ == streamed_fits.__name__]
+    loose = [record.__name__ for record in records
+             if not record.__dataclass_params__.frozen
+             or not all(field.kw_only for field in dataclasses.fields(record))]
+    assert records
+    assert loose == []

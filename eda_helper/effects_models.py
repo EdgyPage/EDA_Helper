@@ -101,7 +101,7 @@ YES_NO_UNITS = "percentage points"
 INTERVAL_LEVEL = 0.95
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class NodeEffect:
     """One exposure's effect on one Target under one Causal graph, for every Unit or one named
     Segment.
@@ -166,7 +166,7 @@ class NodeEffect:
     why_not_estimated: str = ""
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Model:
     """One model's columns, on its complete rows only: the Target, the Predictors (the
     exposure first, then each column held fixed, a category as integer codes into its
@@ -183,7 +183,7 @@ class _Model:
     complete: np.ndarray
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Estimate:
     """What one fit gives an effect: the estimate and its interval in the Target's units (or
     percentage points), the ratio of shares and its interval for a Logit (else NaN), the
@@ -202,7 +202,7 @@ class _Estimate:
     interval_sensitivity: float
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Wording:
     """What sets one exposure's claim apart: whether its own Node has no Unit key (so the
     claim speaks of the days Units pass on), whether its contrast is an earlier estimate's,
@@ -270,8 +270,7 @@ def node_effects_of(table: pd.DataFrame, graphs: list[CausalGraph], *, targets: 
                         dropped_out_share=dropped_out_share, segments=segments,
                         earlier_contrast=earlier_contrasts.get(
                             (graph.version, node.name, exposure, target)))
-        _adjust_p_values(family)
-        effects += family
+        effects += _with_adjusted_p_values(family)
     return effects
 
 
@@ -279,9 +278,9 @@ def _check_segments(table: pd.DataFrame, segments: dict[str, np.ndarray]) -> Non
     """Refuse a Segment whose mask doesn't have one value per row of the table."""
     for name, rows in segments.items():
         if len(rows) != len(table):
-            refuse(f'The Segment "{name}" marks {len(rows):,} rows, but the Unit table has '
-                   f"{len(table):,}, so its rows don't line up. Give one yes/no value per "
-                   "Unit.")
+            refuse(f'The Segment "{name}" marks {number_text(len(rows))} rows, but the Unit '
+                   f"table has {number_text(len(table))}, so its rows don't line up. Give one "
+                   "yes/no value per Unit.")
 
 
 def _exposure_effects_of(table: pd.DataFrame, graph: CausalGraph, node: Node, exposure: str, *,
@@ -375,15 +374,24 @@ def _not_estimated(graph: CausalGraph, node: Node, exposure: str, target: str, s
                       segment=segment, why_not_estimated=why)
 
 
-def _adjust_p_values(family: list[NodeEffect]) -> None:
-    """Set each estimated effect's adjusted p-value by Benjamini-Hochberg across `family`, and
-    say both p-values first among its sentences; an effect not estimated keeps NaN, and
-    counts in no family."""
+def _with_adjusted_p_values(family: list[NodeEffect]) -> list[NodeEffect]:
+    """`family`, in its order, each estimated effect with its adjusted p-value by
+    Benjamini-Hochberg across the family, and both p-values said first among its sentences;
+    an effect not estimated keeps NaN, and counts in no family."""
     estimated = [effect for effect in family if not math.isnan(effect.p_value)]
-    adjusted = benjamini_hochberg_adjusted([effect.p_value for effect in estimated])
-    for effect, adjusted_p_value in zip(estimated, adjusted, strict=True):
-        effect.adjusted_p_value = adjusted_p_value
-        effect.sentences.insert(0, _p_value_sentence(effect, len(estimated)))
+    adjusted = iter(benjamini_hochberg_adjusted([effect.p_value for effect in estimated]))
+    return [effect if math.isnan(effect.p_value)
+            else _effect_adjusted(effect, next(adjusted), len(estimated))
+            for effect in family]
+
+
+def _effect_adjusted(effect: NodeEffect, adjusted_p_value: float,
+                     family_size: int) -> NodeEffect:
+    """`effect` with its adjusted p-value, and both p-values said first among its
+    sentences."""
+    adjusted = replace(effect, adjusted_p_value=adjusted_p_value)
+    return replace(adjusted, sentences=[_p_value_sentence(adjusted, family_size),
+                                        *effect.sentences])
 
 
 def _p_value_sentence(effect: NodeEffect, family_size: int) -> str:
@@ -392,8 +400,8 @@ def _p_value_sentence(effect: NodeEffect, family_size: int) -> str:
         return (f"p = {number_text(effect.p_value)}; it is the run's only estimate on "
                 f"{effect.target}, so adjusting for many estimates leaves it as it is.")
     return (f"p = {number_text(effect.p_value)}, or {number_text(effect.adjusted_p_value)} "
-            f"once adjusted across the run's {family_size:,} estimates on {effect.target} "
-            "(Benjamini-Hochberg).")
+            f"once adjusted across the run's {number_text(family_size)} estimates on "
+            f"{effect.target} (Benjamini-Hochberg).")
 
 
 # --- One effect -------------------------------------------------------------------------------
@@ -415,9 +423,12 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
         minimal_model = _model_of(table[model.complete], target, exposure,
                                   adjustment.minimal_columns, day_column, model.contrast)
         minimal = _estimate_of(minimal_model, is_yes_no_target)
+    model_name, sensitivity_measure = OLS, ROBUSTNESS_VALUE
+    if is_yes_no_target:
+        model_name, units, sensitivity_measure = LOGIT, YES_NO_UNITS, E_VALUE
     effect = NodeEffect(
         graph=graph, node=adjustment.exposure_node, exposure=exposure, target=target,
-        segment=segment, model=OLS,
+        segment=segment, model=model_name,
         contrast=_contrast_text(model, claim_wording.is_earlier_contrast),
         contrast_values=model.contrast, estimate=found.estimate, interval=found.interval,
         units=units, risk_ratio=found.risk_ratio, risk_ratio_interval=found.risk_ratio_interval,
@@ -426,17 +437,13 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
         adjustment=list(adjustment.columns),
         minimal_adjustment=list(adjustment.minimal_columns),
         minimal_estimate=minimal.estimate, minimal_interval=minimal.interval,
-        sensitivity_measure=ROBUSTNESS_VALUE, sensitivity=found.sensitivity,
+        sensitivity_measure=sensitivity_measure, sensitivity=found.sensitivity,
         interval_sensitivity=found.interval_sensitivity,
         reaches_target=claim_wording.reaches_target)
-    if is_yes_no_target:
-        effect.model = LOGIT
-        effect.units = YES_NO_UNITS
-        effect.sensitivity_measure = E_VALUE
-    effect.claim = _claim_of(effect, model, claim_wording)
-    effect.sentences = (_sensitivity_sentences(effect) + _warning_sentences(effect)
-                        + _dropped_out_sentences(target, dropped_out_share) + adjustment.notes)
-    return effect
+    return replace(effect, claim=_claim_of(effect, model, claim_wording),
+                   sentences=(_sensitivity_sentences(effect) + _warning_sentences(effect)
+                              + _dropped_out_sentences(target, dropped_out_share)
+                              + adjustment.notes))
 
 
 def _model_of(table: pd.DataFrame, target: str, exposure: str, held_fixed: list[str],
@@ -656,8 +663,8 @@ def e_value_of(risk_ratio: float) -> float:
     fixed, to explain the estimate away, were it equally strong with both. RR + sqrt(RR (RR -
     1)), a ratio below 1 inverted first."""
     if not risk_ratio > 0:
-        refuse(f"An E-value needs a risk ratio above 0, and {risk_ratio} isn't one. Check the "
-               "standardized shares it came from.")
+        refuse(f"An E-value needs a risk ratio above 0, and {number_text(risk_ratio)} isn't "
+               "one. Check the standardized shares it came from.")
     ratio = risk_ratio
     if ratio < 1.0:
         ratio = 1.0 / risk_ratio
@@ -773,9 +780,9 @@ def estimate_text(estimate: float, interval: tuple[float, float], *, n: int, uni
     significant figures of the width), in `units` where given, with its 95% interval and n:
     "0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)", or "−3.1 percentage points (95% CI …)",
     with the days for standard errors clustered by day where `days` is given."""
-    n_text = f"n = {n:,} Units"
+    n_text = f"n = {number_text(n)} Units"
     if days is not None:
-        n_text += f" on {days:,} days, standard errors clustered by day"
+        n_text += f" on {number_text(days)} days, standard errors clustered by day"
     return _with_interval_text(estimate, interval, units, n_text)
 
 
@@ -851,8 +858,9 @@ def _sensitivity_sentences(effect: NodeEffect) -> list[str]:
         return _e_value_sentences(effect, beyond)
     sentences = [
         f"To bring this estimate to zero, something not measured{beyond} would have to explain "
-        f"at least {effect.sensitivity:.1%} of what the model leaves unexplained in "
-        f"{effect.exposure}, and as much in {effect.target} (its robustness value)."]
+        f"at least {number_text(round(100 * effect.sensitivity, 1))}% of what the model "
+        f"leaves unexplained in {effect.exposure}, and as much in {effect.target} (its "
+        "robustness value)."]
     if effect.days is not None:
         sentences.append("The robustness value reads the model's plain standard errors, not "
                          "those clustered by day, so it may look sturdier than the interval "
@@ -885,9 +893,9 @@ def _warning_sentences(effect: NodeEffect) -> list[str]:
     from this one than its interval is wide."""
     sentences = []
     if effect.days is not None and effect.days < FEWEST_DAYS:
-        sentences.append(f"Only {effect.days} days stand behind this estimate, under the "
-                         f"{FEWEST_DAYS} that standard errors clustered by day need, so its "
-                         "interval may be too narrow.")
+        sentences.append(f"Only {number_text(effect.days)} days stand behind this estimate, "
+                         f"under the {number_text(FEWEST_DAYS)} that standard errors "
+                         "clustered by day need, so its interval may be too narrow.")
     width = effect.interval[1] - effect.interval[0]
     if abs(effect.minimal_estimate - effect.estimate) > width:
         held = "nothing"
@@ -907,8 +915,9 @@ def _dropped_out_sentences(target: str, dropped_out_share: float) -> list[str]:
     Target leaves out; none for "reached the end" itself, which every Unit has."""
     if target == REACHED_THE_END or dropped_out_share == 0.0:
         return []
-    return [f"{dropped_out_share:.1%} of the run's Units hadn't reached the end, so they "
-            "aren't in this estimate, which holds for the Units that did."]
+    return [f"{number_text(round(100 * dropped_out_share, 1))}% of the run's Units hadn't "
+            "reached the end, so they aren't in this estimate, which holds for the Units that "
+            "did."]
 
 
 # --- The table the findings graph draws -------------------------------------------------------

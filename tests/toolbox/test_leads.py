@@ -7,6 +7,7 @@ check."""
 
 from __future__ import annotations
 
+import dataclasses
 from functools import cache
 
 import numpy as np
@@ -248,3 +249,14 @@ def test_the_gap_closed_column_is_explained_below_0_and_at_its_threshold() -> No
     assert f"at {leads.GAP_SHARE_A_COLUMN_EXPLAINS} or more" in words
     assert "below 0" in words
     assert banned_phrases_in(words, is_effects=False, inside_conditional=False) == []
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(leads).values()
+               if isinstance(value, type) and dataclasses.is_dataclass(value)
+               and value.__module__ == leads.__name__]
+    loose = [record.__name__ for record in records
+             if not record.__dataclass_params__.frozen
+             or not all(field.kw_only for field in dataclasses.fields(record))]
+    assert records
+    assert loose == []

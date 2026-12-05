@@ -60,7 +60,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -69,9 +69,11 @@ from scipy.stats import ks_2samp
 from sklearn.cluster import MiniBatchKMeans
 
 from .cache import stated_sample
+from .intervals import unit_codes_of
 from .records import Sample
 from .refusals import refuse
 from .run_file import PARTS
+from .text import number_text
 from .wording import count_of
 
 # Each part's code in `Split.part`, in the order of PARTS.
@@ -111,7 +113,7 @@ METHOD_WORDS = {
 EPOCH_DAY = np.datetime64("1970-01-01", "D")
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Split:
     """One Split of a Clean dataset, never changed: a new draw or an extension is a new
     version, with the next name.
@@ -157,7 +159,7 @@ class Split:
     rule_failures: list[str]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Rows:
     """What a Split reads of each row, Target-blind: its Unit (a code from 0, every row its
     own Unit with no Unit key), its placement day and its own day (days since 1970-01-01,
@@ -178,7 +180,7 @@ class _Rows:
     samples: list[Sample]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Drawn:
     """One draw of the parts: each row's part code, whether it is a buffer row, whether it is
     left out because its Unit sits in another part, how many rows are dated in another
@@ -192,7 +194,7 @@ class _Drawn:
     rows_dated_in_another_part: int = 0
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Strata:
     """Strata after the merges: each row's stratum code, each stratum's name, and the merges
     listed as stratum, merged_into, rows and units."""
@@ -202,7 +204,7 @@ class _Strata:
     merges: pd.DataFrame
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Blocks:
     """The blocked shape's never-cut blocks: each row's block, each block's month-of-year
     stratum, and each calendar day's block (-1 for a day in no block) from `first_day`."""
@@ -355,7 +357,7 @@ def _rows_of(columns: Mapping[str, pd.Series], options: dict[str, object],
         refuse("The Split names no column at all, so it can't tell how many rows there "
                "are. Name a Grouping column, a check column, or the Split's date_column.")
     count = len(columns[named[0]])
-    units = _unit_codes_of(columns, options["unit_key"], count)
+    units = unit_codes_of(_unit_keys_of(columns, options["unit_key"], count))
     own_days = None
     if options["date_column"] is not None:
         own_days = _days_of(columns[options["date_column"]], options["date_column"])
@@ -393,20 +395,22 @@ def _check_present(columns: Mapping[str, pd.Series], named: list[str]) -> None:
                "hold. Check the names in the Run file's split section and Grouping columns.")
 
 
-def _unit_codes_of(columns: Mapping[str, pd.Series], unit_key: str | None,
-                   count: int) -> np.ndarray:
-    """Each row's Unit as a code from 0 with no gaps: by the Unit key, a row with no Unit key
-    value its own Unit; every row its own Unit with no Unit key."""
+def _unit_keys_of(columns: Mapping[str, pd.Series], unit_key: str | None,
+                  count: int) -> np.ndarray:
+    """Each row's Unit key as a whole number, for `intervals.unit_codes_of` to make the Unit
+    codes from: the Unit key's own order (its categories' order, or the order its values
+    first appear in), a row with no Unit key value its own Unit after them; every row its
+    own Unit with no Unit key."""
     if unit_key is None:
         return np.arange(count, dtype=np.int64)
     values = columns[unit_key]
     if isinstance(values.dtype, pd.CategoricalDtype):
-        codes = values.cat.codes.to_numpy().astype(np.int64)
+        keys = values.cat.codes.to_numpy().astype(np.int64)
     else:
-        codes = pd.factorize(values)[0].astype(np.int64)
-    missing = codes < 0
-    codes[missing] = codes.max() + 1 + np.arange(int(missing.sum()))
-    return np.unique(codes, return_inverse=True)[1].astype(np.int64)
+        keys = pd.factorize(values)[0].astype(np.int64)
+    missing = keys < 0
+    keys[missing] = keys.max() + 1 + np.arange(int(missing.sum()))
+    return keys
 
 
 def _days_of(dates: pd.Series, column: str) -> np.ndarray:
@@ -418,7 +422,8 @@ def _days_of(dates: pd.Series, column: str) -> np.ndarray:
     missing = int(np.isnat(values).sum())
     if missing:
         rows_word = "row has" if missing == 1 else "rows have"
-        refuse(f"{missing} {rows_word} no {column}, so the Split can't place them in time. "
+        refuse(f"{number_text(missing)} {rows_word} no {column}, so the Split can't place "
+               "them in time. "
                "Drop or fill them in prepare first, or cut by another date column.")
     return (values - EPOCH_DAY).astype(np.int64)
 
@@ -651,7 +656,8 @@ def _forward_drawn(rows: _Rows, options: dict[str, object], cuts: tuple[int, int
                    cut_dates=cut_dates, held_out_blocks=0,
                    rows_dated_in_another_part=int((own_part != part).sum()))
     if options["hold_out_units"]:
-        _hold_out_long_lived_units(drawn, rows, options, np.random.default_rng([seed, 0]))
+        return _hold_out_long_lived_units(drawn, rows, options,
+                                          np.random.default_rng([seed, 0]))
     return drawn
 
 
@@ -746,7 +752,7 @@ def _blocked_drawn(rows: _Rows, blocks: _Blocks, options: dict[str, object],
                    held_out_blocks=_calendar_blocks_in(rows, part, options["block"]),
                    rows_dated_in_another_part=int((own_part != part).sum()))
     if options["hold_out_units"]:
-        _hold_out_long_lived_units(drawn, rows, options, rng)
+        return _hold_out_long_lived_units(drawn, rows, options, rng)
     return drawn
 
 
@@ -775,15 +781,16 @@ def _part_counts(count: int, validation: int, confirmation: int) -> tuple[int, i
 
 
 def _hold_out_long_lived_units(drawn: _Drawn, rows: _Rows, options: dict[str, object],
-                               rng: np.random.Generator) -> None:
+                               rng: np.random.Generator) -> _Drawn:
     """Under `hold_out_units`, each long-lived Unit given one part, within its stratum, and
     its rows in any other part's time left out: so no Unit is in the Training part and a
     held-out part both. A Unit placed whole by its first date is in one part already."""
     if not rows.long_lived.any():
-        return
+        return drawn
     unit_part = _units_drawn(rows, options, rng, rows.long_lived)
     is_long_lived = rows.long_lived[rows.units]
-    drawn.unit_held_out = is_long_lived & (unit_part[rows.units] != drawn.part)
+    return replace(drawn,
+                   unit_held_out=is_long_lived & (unit_part[rows.units] != drawn.part))
 
 
 # --- Whole Units within each stratum ------------------------------------------------------
@@ -897,7 +904,8 @@ def _column_drawn(columns: Mapping[str, pd.Series], rows: _Rows,
                 level_part[levels.index(value)] = code
     unsent = [levels[code] for code in np.unique(codes) if level_part[code] < 0]
     if unsent:
-        refuse(f"The partition_map sends {len(unsent)} value(s) of {column} to no part, "
+        refuse(f"The partition_map sends {number_text(len(unsent))} value(s) of {column} to "
+               "no part, "
                f"such as {', '.join(unsent[:5])}. Add each to the training, validation or "
                "confirmation list.")
     part = level_part[codes]
@@ -971,18 +979,20 @@ def _rule_failures(rows: _Rows, drawn: _Drawn, options: dict[str, object]) -> li
             gap = abs(shares[part, stratum] - whole[stratum])
             if gap > rule["max_share_gap"]:
                 failures.append(
-                    f"the stratum {name} is {shares[part, stratum]:.1%} of the "
-                    f"{PARTS[part].capitalize()} part against {whole[stratum]:.1%} of all "
-                    f"rows, a share gap of {gap:.3g}, above the rule's limit of "
-                    f"{rule['max_share_gap']}")
+                    f"the stratum {name} is "
+                    f"{number_text(round(100 * shares[part, stratum], 1))}% of the "
+                    f"{PARTS[part].capitalize()} part against "
+                    f"{number_text(round(100 * whole[stratum], 1))}% of all rows, a share gap "
+                    f"of {number_text(gap)}, above the rule's limit of "
+                    f"{number_text(rule['max_share_gap'])}")
     for column, numbers in rows.numbers.items():
         for part in HELD_OUT:
             difference = abs(_standardized_mean_difference(numbers, drawn.part, kept, part))
             if difference > rule["max_abs_smd"]:
                 failures.append(
                     f"the standardized mean difference of {column} between the Training "
-                    f"and {PARTS[part].capitalize()} parts is {difference:.3f}, above the "
-                    f"rule's limit of {rule['max_abs_smd']}")
+                    f"and {PARTS[part].capitalize()} parts is {number_text(difference)}, "
+                    f"above the rule's limit of {number_text(rule['max_abs_smd'])}")
     return failures
 
 
@@ -1217,7 +1227,7 @@ def _confirmation_sentence(method: str, options: dict[str, object], drawn: _Draw
                     f"{last_day}, the latest data, {unseen}: it estimates how a model will do "
                     "over the next year, if that year is like these")
     elif method == "blocked_season":
-        blocks = f"{drawn.held_out_blocks} {BLOCK_WORDS[options['block']]}"
+        blocks = f"{number_text(drawn.held_out_blocks)} {BLOCK_WORDS[options['block']]}"
         sentence = (f"The score on the Confirmation part is measured on {blocks} held out "
                     "from inside the same years the models were fitted on, so it likely "
                     "flatters them: expect a forecast of a new year to score worse")
@@ -1238,4 +1248,4 @@ def _confirmation_sentence(method: str, options: dict[str, object], drawn: _Draw
     if options["hold_out_units"] and method in ("forward_cycles", "blocked_season", "column"):
         sentence += ("; its Units were kept out of the Training part, so it is also a score "
                      "for new Units")
-    return sentence + "."
+    return f"{sentence}."

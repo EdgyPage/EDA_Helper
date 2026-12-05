@@ -38,7 +38,7 @@ method's Statistics guide entry names its sources.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -49,6 +49,7 @@ from .artifacts import artifact_of, id_name_of
 from .cache import exact_quantiles
 from .records import StepResult
 from .refusals import refuse
+from .text import number_text
 
 # The grains a search can run at: a week starting Monday (the default), or a day.
 GRAINS = ["week", "day"]
@@ -114,7 +115,7 @@ def id_name_of_parts(*parts: str) -> str:
     return "-".join(id_name_of(part) for part in parts)
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class TimeTable:
     """Each Predictor's distribution in each week (or day, at day grain), in time order: what
     the Period search reads. Weeks with no rows are left out. A measure is kept as its 100
@@ -136,7 +137,7 @@ class TimeTable:
     levels: dict[str, list[str]]
 
 
-@dataclass
+@dataclass(kw_only=True)
 class TimelinePeriods:
     """The exact search's best Periods for each number of them, and how many it proposes.
     `starts[k]` holds the first week (its position in the time table) of each of the k
@@ -156,7 +157,7 @@ class TimelinePeriods:
     fragile: list[int]
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class RecurringPeriods:
     """Periods that recur each year, by ISO week number (weeks start Monday; week 53 joins the
     year's last Period). `first_weeks_by_year` holds the first week of each Period each full
@@ -171,7 +172,7 @@ class RecurringPeriods:
     note: str
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class DayGroups:
     """Days of the week whose Predictors are distributed alike, found at day grain.
     `distances` holds how differently each two days of `days` are distributed, measured
@@ -414,7 +415,7 @@ def elbow_and_runner_up(costs: dict[int, float]) -> tuple[int, int]:
     counts = sorted(costs)
     if len(counts) < 3:
         refuse(f"The bend in a cost curve is read from at least 3 numbers of Periods, and "
-               f"this curve has {len(counts)}.")
+               f"this curve has {number_text(len(counts))}.")
     first, last = counts[0], counts[-1]
     drop = costs[first] - costs[last]
     bends = {}
@@ -462,7 +463,7 @@ def timeline_periods(table: TimeTable) -> TimelinePeriods:
     if size < 3 * shortest:
         refuse(f"Finding Periods needs at least {3 * shortest} {table.grain}s with rows, "
                f"three of the shortest Period, so the cost curve can show a bend; this data "
-               f"has {size}.")
+               f"has {number_text(size)}.")
     distances = distances_of(table)
     by_count = best_periods_by_count(distances, shortest, MOST_PERIODS)
     costs = _costs_of(by_count)
@@ -534,17 +535,15 @@ def _recurring_from(years: list[int], first_weeks_by_year: dict[int, list[int]]
                                     proposed=False, first_weeks=[], note="")
     counts = {len(first_weeks) for first_weeks in first_weeks_by_year.values()}
     if len(counts) > 1:
-        not_proposed.note = "The years found different numbers of Periods."
-        return not_proposed
+        return replace(not_proposed, note="The years found different numbers of Periods.")
     if counts == {1}:
-        not_proposed.note = "Each year is one Period."
-        return not_proposed
+        return replace(not_proposed, note="Each year is one Period.")
     boundaries = np.array(list(first_weeks_by_year.values()))
     if np.any(boundaries.max(axis=0) - boundaries.min(axis=0) > RECURRING_WEEKS_APART):
-        not_proposed.note = (f"The years' boundaries are more than {RECURRING_WEEKS_APART} "
-                             f"weeks apart.")
-        return not_proposed
-    note = f"seen in all {len(years)} years"
+        return replace(not_proposed, note=(
+            f"The years' boundaries are more than {number_text(RECURRING_WEEKS_APART)} weeks "
+            "apart."))
+    note = f"seen in all {number_text(len(years))} years"
     if len(years) == 2:
         note = SEEN_IN_BOTH_YEARS
     first_weeks = [int(week) for week in np.floor(np.median(boundaries, axis=0))]
