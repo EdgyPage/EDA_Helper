@@ -44,6 +44,25 @@ SciPy has it only from version 1.16 (`tukey_hsd(..., equal_var=False)`), so the 
 it on SciPy's `studentized_range` distribution; its own software checks hold each pair to that
 formula worked by hand, and to SciPy's where SciPy has it.
 
+Each value of the studentized range is a numerical integral, and its critical value `q` a
+search over many of them, so with many levels (780 pairs for 40) working each pair out on its
+own takes minutes. The Toolbox works every pair out at once. At infinite degrees of freedom
+the studentized range is quick to work out, and close to its value at many degrees of freedom,
+so the Toolbox reads it there past a cut-off. The p-value and the interval take different
+cut-offs, since a p-value is read to its decimals and an interval's ends are not:
+
+- **The p-value** is read at each pair's own degrees of freedom up to 10,000, and at infinite
+  degrees of freedom past that. This moves it by under 0.0005 for up to 100 levels (about
+  0.0007 at 200 levels, and slowly more with more levels), so it stays within 0.0005 of the
+  p-value at the pair's own degrees of freedom. The Toolbox's own software checks hold its
+  p-values to that, from under 10 degrees of freedom to over 40,000.
+- **The interval's critical value** is read at infinite degrees of freedom past 1,000. There the
+  interval is slightly narrower than at the pair's own degrees of freedom, so slightly short of
+  its stated confidence: under 0.6% narrower for up to 200 levels, and slowly more with more
+  levels. Up to 1,000, the degrees of freedom are rounded down to a whole number, and the
+  critical value is worked out once for each whole number the pairs share; rounding down makes
+  an interval slightly wider, never narrower.
+
 ## Sources
 
 - SciPy's documentation of `scipy.stats.tukey_hsd`,

@@ -5,9 +5,11 @@ entry in the Statistics guide names."""
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 
 import numpy as np
 import pytest
+import scaling
 from scipy import stats
 from scipy.stats import contingency
 from statsmodels.stats.proportion import confint_proportions_2indep
@@ -228,7 +230,51 @@ def test_the_odds_ratio_matches_fisher_s_tea_tasting_table() -> None:
     effect = effect_sizes.odds_ratio(first, second, level=0.95)
     assert effect.estimate == pytest.approx(6.408309, abs=1e-4)
     assert effect.interval[0] < 1 < effect.interval[1]
-    assert effect.interval_method == "exact conditional interval"
+    assert effect.interval_method == (
+        "exact conditional interval, since a group has under 10 yes or under 10 no")
+
+
+def test_the_odds_ratio_of_a_table_with_every_cell_at_10_or_more_is_woolf_s() -> None:
+    # 56 and 14 against 48 and 32, worked by hand: the sample odds ratio (56 x 32) / (14 x 48)
+    # is 2.6667; Woolf's standard error of its log is sqrt(1/56 + 1/14 + 1/48 + 1/32) =
+    # 0.37599, so its 95% interval is exp(ln 2.6667 -/+ 1.95996 x 0.37599), 1.2762 to 5.5720.
+    first = np.array([True] * 56 + [False] * 14)
+    second = np.array([True] * 48 + [False] * 32)
+    effect = effect_sizes.odds_ratio(first, second, level=0.95)
+    assert effect.estimate == pytest.approx(2.6667, abs=1e-4)
+    assert effect.interval == pytest.approx((1.2762, 5.5720), abs=1e-4)
+    assert effect.interval_method == (
+        "Woolf's log interval, since each group has 10 or more yes and 10 or more no")
+
+
+@pytest.mark.parametrize(("smallest", "method"), [(9, "exact"), (10, "Woolf's")])
+def test_the_odds_ratio_is_exact_only_with_a_cell_under_10(smallest: int, method: str) -> None:
+    # Every cell but the first group's no is far over 10.
+    first = np.array([True] * 40 + [False] * smallest)
+    second = np.array([True] * 30 + [False] * 35)
+    effect = effect_sizes.odds_ratio(first, second, level=0.95)
+    assert effect.interval_method.startswith(method)
+    kind = {"exact": "conditional", "Woolf's": "sample"}[method]
+    library = contingency.odds_ratio([[40, smallest], [30, 35]], kind=kind)
+    assert effect.estimate == pytest.approx(library.statistic)
+    assert effect.interval == pytest.approx(tuple(library.confidence_interval(0.95)))
+
+
+def _odds_ratio_job_at(rows: int) -> Callable[[], object]:
+    """The odds ratio's job on two groups of `rows` rows in all, made first."""
+    rng = np.random.default_rng([16, rows])
+    first = rng.random(rows // 2) < 0.3
+    second = rng.random(rows - rows // 2) < 0.2
+
+    def job() -> object:
+        return effect_sizes.odds_ratio(first, second, level=0.95)
+
+    return job
+
+
+@pytest.mark.slow
+def test_the_odds_ratio_s_time_scales_with_its_rows() -> None:
+    scaling.check_time_scales(_odds_ratio_job_at, scaling.ROWS)
 
 
 def test_a_yes_no_group_that_isn_t_yes_or_no_is_refused() -> None:
@@ -326,8 +372,12 @@ def test_the_share_and_odds_intervals_are_the_libraries_at_the_level(level: floa
     assert risk.interval == pytest.approx(confint_proportions_2indep(
         56, 70, 48, 80, method="newcomb", alpha=1 - level))
     odds = effect_sizes.odds_ratio(first, second, level=level)
-    exact = contingency.odds_ratio([[56, 14], [48, 32]]).confidence_interval(level)
-    assert odds.interval == pytest.approx((exact.low, exact.high))
+    woolf = contingency.odds_ratio([[56, 14], [48, 32]], kind="sample").confidence_interval(
+        level)
+    assert odds.interval == pytest.approx((woolf.low, woolf.high))
+    small = effect_sizes.odds_ratio(first[-20:], second, level=level)
+    exact = contingency.odds_ratio([[6, 14], [48, 32]]).confidence_interval(level)
+    assert small.interval == pytest.approx((exact.low, exact.high))
 
 
 @pytest.mark.parametrize("level", [0.90, 0.99])

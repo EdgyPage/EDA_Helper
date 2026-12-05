@@ -12,11 +12,13 @@ import itertools
 import json
 import math
 import tracemalloc
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+import scaling
 import statsmodels.api as sm
 import statsmodels.formula.api as smf
 from scipy import special, stats
@@ -327,17 +329,93 @@ def test_welch_s_anova_is_statsmodels_with_the_largest_gap_then_omega_squared() 
 def _games_howell_by_hand(first: np.ndarray, second: np.ndarray, groups: int,
                           level: float = 0.95) -> tuple[float, float, float, float]:
     """Games and Howell's (1976) test of one pair: the second's mean less the first's, its
-    p-value on the studentized range at Welch's degrees of freedom, and its interval at
-    confidence `level`."""
+    p-value on the studentized range at Welch's degrees of freedom (infinite past 10,000),
+    and its interval at confidence `level`, whose critical value is the studentized range's
+    at those degrees of freedom rounded down to a whole number (infinite past 1,000)."""
     first_share = first.var(ddof=1) / len(first)
     second_share = second.var(ddof=1) / len(second)
     error = math.sqrt(first_share + second_share)
     df = (first_share + second_share) ** 2 / (first_share ** 2 / (len(first) - 1)
                                               + second_share ** 2 / (len(second) - 1))
     difference = second.mean() - first.mean()
-    p_value = stats.studentized_range.sf(abs(difference) / error * math.sqrt(2), groups, df)
-    margin = stats.studentized_range.ppf(level, groups, df) / math.sqrt(2) * error
+    p_value_df = df
+    if df > 10_000:
+        p_value_df = math.inf
+    p_value = stats.studentized_range.sf(abs(difference) / error * math.sqrt(2), groups,
+                                         p_value_df)
+    critical_df = math.floor(df)
+    if df > 1_000:
+        critical_df = math.inf
+    margin = stats.studentized_range.ppf(level, groups, critical_df) / math.sqrt(2) * error
     return difference, p_value, difference - margin, difference + margin
+
+
+def _evenly_spread_groups(sizes: list[int], means: list[float],
+                          spreads: list[float]) -> list[np.ndarray]:
+    """Groups of the given sizes, means and standard deviations, each value a normal
+    quantile at evenly spaced shares, so the groups are the same on every computer and
+    every library version."""
+    return [mean + spread * stats.norm.ppf((np.arange(size) + 0.5) / size)
+            for size, mean, spread in zip(sizes, means, spreads, strict=True)]
+
+
+# Groups whose pairs' degrees of freedom run from under 10 to over 40,000, and each pair's
+# p-value as the Toolbox gave it before its critical values were worked out once per distinct
+# degrees of freedom: then, the studentized range's p-value and critical value were each
+# worked out pair by pair at Welch's exact degrees of freedom.
+GAMES_HOWELL_CASES = {
+    "under ten": (([4, 6, 9], [10.0, 12.0, 15.0], [1.0, 3.0, 2.0]),
+                  [0.334403, 0.000238069, 0.133372]),
+    "hundreds": (([40, 60, 80, 100, 120], [0.0, 0.5, 1.0, 0.2, 0.8],
+                  [1.0, 2.0, 1.5, 1.0, 3.0]),
+                 [0.466409, 0.000295282, 0.820269, 0.0883359, 0.483492, 0.813335, 0.930762,
+                  0.000667407, 0.971145, 0.242918]),
+    "just past a thousand": (
+        ([600, 650, 700, 750, 800, 850, 900, 950, 1000, 1100],
+         [0.0, 0.05, 0.1, 0.15, 0.2, 0.12, 0.08, 0.03, 0.18, 0.25],
+         [1.0, 1.1, 0.9, 1.2, 1.0, 0.8, 1.3, 1.0, 1.1, 0.9]),
+        [0.997894, 0.681217, 0.266409, 0.00837874, 0.302978, 0.943194, 0.999905, 0.0278312,
+         1.74723e-05, 0.996168, 0.835195, 0.178794, 0.936342, 0.999975, 0.999998, 0.359779,
+         0.00364302, 0.99644, 0.571622, 0.999986, 0.999998, 0.896574, 0.825922, 0.0205627,
+         0.996823, 0.999898, 0.980955, 0.456219, 0.999948, 0.641071, 0.743034, 0.494952,
+         0.0147808, 0.999995, 0.982516, 0.998847, 0.514563, 0.940489, 0.026563, 0.995724,
+         0.735449, 0.0307046, 0.0520548, 9.64917e-06, 0.85471]),
+    "thousands": (
+        ([1500, 1700, 1900, 2100, 2300, 2500, 2000, 1800],
+         [0.0, 0.04, 0.08, 0.02, 0.1, 0.06, 0.12, 0.03],
+         [1.0, 1.2, 0.9, 1.1, 1.0, 1.3, 0.8, 1.0]),
+        [0.970253, 0.23182, 0.999226, 0.0529199, 0.727383, 0.00340611, 0.989534, 0.952385,
+         0.999504, 0.702968, 0.999604, 0.271116, 0.999995, 0.554322, 0.997476, 0.998857,
+         0.826444, 0.753049, 0.188676, 0.950243, 0.0191042, 0.99999, 0.932082, 0.996178,
+         0.337044, 0.550037, 0.989775, 0.0486865]),
+    "tens of thousands": (([20000, 30000, 25000, 40000], [0.0, 0.01, 0.025, 0.02],
+                           [1.0, 1.1, 0.9, 1.0]),
+                          [0.718627, 0.0300195, 0.0958644, 0.293409, 0.603116, 0.912064]),
+}
+
+
+@pytest.mark.parametrize("case", list(GAMES_HOWELL_CASES))
+def test_games_howell_s_p_values_match_those_it_gave_pair_by_pair_to_the_third_decimal(
+        case: str) -> None:
+    shape, p_values = GAMES_HOWELL_CASES[case]
+    groups = _evenly_spread_groups(*shape)
+    levels = [f"level {index}" for index in range(len(groups))]
+    table = suite_tests.games_howell_table(groups, levels, 0.95)
+    assert np.abs(table["p_value"].to_numpy() - np.array(p_values)).max() < 0.0005
+
+
+@pytest.mark.parametrize("case", ["under ten", "hundreds", "tens of thousands"])
+def test_games_howell_s_critical_value_is_at_whole_degrees_of_freedom_infinite_past_1000(
+        case: str) -> None:
+    shape, _ = GAMES_HOWELL_CASES[case]
+    groups = _evenly_spread_groups(*shape)
+    levels = [f"level {index}" for index in range(len(groups))]
+    table = suite_tests.games_howell_table(groups, levels, 0.95)
+    for row, (first, second) in zip(table.to_dict("records"),
+                                    itertools.combinations(groups, 2), strict=True):
+        difference, p_value, low, high = _games_howell_by_hand(first, second, len(groups))
+        assert (row["difference"], row["p_value"], row["low"], row["high"]) == pytest.approx(
+            (difference, p_value, low, high))
 
 
 def test_games_howell_holds_each_pair_to_the_studentized_range_worked_by_hand() -> None:
@@ -364,6 +442,38 @@ def test_games_howell_s_intervals_are_at_the_run_s_level(level: float) -> None:
         assert (row["low"], row["high"]) == pytest.approx((low, high))
 
 
+def _games_howell_job_at(rows: int, levels: int) -> Callable[[], object]:
+    """Games-Howell's job on `rows` rows split among `levels` levels, its groups made first."""
+    rng = np.random.default_rng([16, rows, levels])
+    codes = rng.integers(0, levels, rows)
+    values = rng.normal(100.0, 15.0, rows) + codes
+    groups = [values[codes == code] for code in range(levels)]
+    names = [f"level {code}" for code in range(levels)]
+
+    def job() -> object:
+        return suite_tests.games_howell_table(groups, names, 0.95)
+
+    return job
+
+
+@pytest.mark.slow
+def test_games_howell_s_time_scales_with_its_rows() -> None:
+    def job_at(rows: int) -> Callable[[], object]:
+        return _games_howell_job_at(rows, 5)
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+
+
+@pytest.mark.slow
+def test_games_howell_s_time_scales_with_its_levels() -> None:
+    # Doubling the levels makes about four times the pairs, each pair's p-value a quick call
+    # at these degrees of freedom: no pair works out its own critical value.
+    def job_at(levels: int) -> Callable[[], object]:
+        return _games_howell_job_at(scaling.ROWS[0], levels)
+
+    scaling.check_time_scales(job_at, (5, 10))
+
+
 @pytest.mark.skipif(not _has_parameter(stats.tukey_hsd, "equal_var"),
                     reason="SciPy has Games-Howell from 1.16; the floor is held by hand above")
 def test_games_howell_is_scipy_s_where_scipy_has_it() -> None:
@@ -373,8 +483,13 @@ def test_games_howell_is_scipy_s_where_scipy_has_it() -> None:
     interval = library.confidence_interval(0.95)
     for row, (first, second) in zip(table.itertuples(), [(0, 1), (0, 2), (1, 2)], strict=True):
         assert row.p_value == pytest.approx(library.pvalue[first, second], abs=1e-6)
-        assert (row.low, row.high) == pytest.approx(
-            (-interval.high[first, second], -interval.low[first, second]), abs=1e-6)
+        low, high = -interval.high[first, second], -interval.low[first, second]
+        # The Toolbox's critical value is at the degrees of freedom rounded down to a whole
+        # number, SciPy's at the exact ones: a few hundred here, so the half-widths agree to
+        # well within 0.1%.
+        assert (row.low + row.high) / 2 == pytest.approx((low + high) / 2, abs=1e-6)
+        assert row.high - row.low == pytest.approx(high - low, rel=1e-3)
+        assert row.high - row.low >= high - low - 1e-9
 
 
 def test_kruskal_wallis_is_scipy_s_with_epsilon_squared() -> None:
@@ -478,6 +593,20 @@ def test_a_yes_no_target_s_claim_writes_its_share_gap_in_percentage_points() -> 
     assert claim.interval == pytest.approx((low * 100, high * 100))
     assert claim.units == "percentage points"
     assert outcome.in_units.estimate == pytest.approx(effect.estimate)
+
+
+@pytest.mark.parametrize(("rows", "interval"), [
+    (ROWS, "Woolf's log interval, since each group has 10 or more yes and 10 or more no"),
+    (30, "exact conditional interval, since a group has under 10 yes or under 10 no")])
+def test_an_odds_ratio_s_claim_says_which_interval_it_uses(rows: int, interval: str) -> None:
+    columns = {name: column[:rows] for name, column in COLUMNS.items()}
+    claim = suite_tests.grid_of(columns, {"late": ["weekend"]}, seed=7, level=0.95).claims[0]
+    odds = _outcome(_outcomes_of("late", "weekend", columns), "two_proportions").standardized
+    low, high = odds.interval
+    assert (f"odds ratio {page.number_text(odds.estimate)} (95% CI {page.number_text(low)} "
+            f"to {page.number_text(high)}, {interval})") in claim.text
+    # Only the odds ratio, whose interval is of two kinds, names its own.
+    assert "Newcombe" not in claim.text
 
 
 def test_a_target_s_named_units_follow_its_effect_in_its_units() -> None:

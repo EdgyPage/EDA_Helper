@@ -66,7 +66,7 @@ from .charts_findings import (
     model_errors_chart,
     segment_gaps_chart,
 )
-from .effect_sizes import Effect
+from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, Effect
 from .lineage import add_lineage_entry, read_lineage
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
 from .segments import FLOOR_ROWS, FLOOR_UNITS
@@ -118,6 +118,12 @@ DISTRIBUTION_ENTRIES = ("why-no-mean-for-skewed-data", "skew-and-qq-correlation"
                         "anderson-darling", "qq-plot")
 CONTROL_CHART_ENTRIES = ("i-mr-chart", "western-electric-rules")
 RANKING_ENTRIES = ("benjamini-hochberg", "holm")
+# How a yes/no Target's ranking says its odds ratios' intervals are chosen.
+ODDS_INTERVAL_SENTENCE = (
+    "An odds ratio's interval is exact where a group has under "
+    f"{number_text(FEWEST_ROWS_FOR_WOOLF)} yes or under {number_text(FEWEST_ROWS_FOR_WOOLF)} "
+    "no, else Woolf's log interval, which is close to the exact one there and quick at any "
+    "size; each claim says which. ")
 COLLINEARITY_ENTRIES = ("vif", "gvif", "condition-indices", "vif-pruning")
 MODEL_ENTRIES = ("baseline-model", "skill-against-baseline", "unit-resampled-interval",
                  "why-no-stepwise")
@@ -655,6 +661,9 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
     ids = [artifact_id_of("table:tests-ranked", target, "declared"),
            artifact_id_of("table:tests-ranked", target)]
     rankings = [links.artifacts[ranking] for ranking in ids if ranking in links.artifacts]
+    entries, odds_interval = RANKING_ENTRIES, ""
+    if profile["target_type"] in YES_NO_TYPES:
+        entries, odds_interval = (*RANKING_ENTRIES, "odds-ratio"), ODDS_INTERVAL_SENTENCE
     shown = ["<p>Each Predictor, ranked by how large a difference in "
              f"{page.escaped_text(target)} goes with it: in the Target's own units where the "
              "test gives one, else by its standardized measure, never by its p-value. A "
@@ -662,7 +671,7 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
              "hypothesis names is ranked apart, with Holm's adjustment across the declared "
              "hypotheses; the rest take Benjamini-Hochberg's across them. Each Predictor below "
              "opens to its claim: its tests, the assumptions checked and its 95% interval. "
-             f"{_guide_links(RANKING_ENTRIES, links)}</p>"]
+             f"{odds_interval}{_guide_links(entries, links)}</p>"]
     effects = _effects_figure(inputs, links, rankings, profile)
     if effects:
         shown.append(effects)

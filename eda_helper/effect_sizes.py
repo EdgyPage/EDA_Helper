@@ -40,6 +40,17 @@ ROWS_PER_SQUARED_SKEW = 25
 # Why an interval is a bootstrap one, as the Report states it after the bootstrap's seed.
 SMALL_OR_SKEWED = "since a group is under 30 rows or too skewed for its size (Cochran's rule)"
 NO_ANALYTIC = "since no analytic interval exists"
+# An odds ratio's interval is Woolf's only where each group has at least this many yes and
+# this many no, else exact; each interval's name, as the Report states it, says why it was
+# used.
+FEWEST_ROWS_FOR_WOOLF = 10
+ODDS_RATIO = "odds ratio"
+EXACT_ODDS_INTERVAL = ("exact conditional interval, since a group has under "
+                       f"{number_text(FEWEST_ROWS_FOR_WOOLF)} yes or under "
+                       f"{number_text(FEWEST_ROWS_FOR_WOOLF)} no")
+WOOLF_ODDS_INTERVAL = ("Woolf's log interval, since each group has "
+                       f"{number_text(FEWEST_ROWS_FOR_WOOLF)} or more yes and "
+                       f"{number_text(FEWEST_ROWS_FOR_WOOLF)} or more no")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -222,18 +233,24 @@ def risk_difference(first: np.ndarray, second: np.ndarray, level: float) -> Effe
 
 
 def odds_ratio(first: np.ndarray, second: np.ndarray, level: float) -> Effect:
-    """The odds of yes in the first group over the odds in the second: the conditional
-    maximum likelihood estimate, with its exact interval (Fisher's) at confidence `level`,
-    which holds for small groups and empty cells. Each group holds a yes/no Target's values:
-    True or False, or 1 or 0."""
+    """The odds of yes in the first group over the odds in the second, with its interval at
+    confidence `level`. Where a group has under `FEWEST_ROWS_FOR_WOOLF` (10) yes or under 10
+    no, it is the conditional maximum likelihood estimate with its exact interval (Fisher's),
+    made for small groups and empty cells. Where each group has 10 or more of both, it is the
+    sample odds ratio with Woolf's log interval: close to the exact one there, and quick at
+    any size, while the exact interval's search grows slow as the counts grow. Each group
+    holds a yes/no Target's values: True or False, or 1 or 0."""
     yes_first, yes_second = _yes_count_of(first), _yes_count_of(second)
-    table = [[yes_first, len(first) - yes_first], [yes_second, len(second) - yes_second]]
-    result = contingency.odds_ratio(table)
+    no_first, no_second = len(first) - yes_first, len(second) - yes_second
+    if min(yes_first, no_first, yes_second, no_second) >= FEWEST_ROWS_FOR_WOOLF:
+        kind, method = "sample", WOOLF_ODDS_INTERVAL
+    else:
+        kind, method = "conditional", EXACT_ODDS_INTERVAL
+    result = contingency.odds_ratio([[yes_first, no_first], [yes_second, no_second]], kind=kind)
     interval = result.confidence_interval(level)
-    return Effect(measure="odds ratio", estimate=float(result.statistic),
+    return Effect(measure=ODDS_RATIO, estimate=float(result.statistic),
                   interval=(float(interval.low), float(interval.high)),
-                  interval_method="exact conditional interval", standardized=True,
-                  n=_rows_in([first, second]))
+                  interval_method=method, standardized=True, n=_rows_in([first, second]))
 
 
 def percentile_contrast(percentiles: tuple[float, float], slope: float,
