@@ -21,8 +21,9 @@ from eda_helper import graph, page, rules, run_file, run_plan, text, wording
 
 TOOLBOX = Path(rules.__file__).parent
 RULES_PATH = TOOLBOX / "rules.json"
-# The modules whose rules the Dashboard restates, and which read their data from rules.json.
-READERS = ("run_file.py", "graph.py", "run_plan.py")
+# The modules that read their data from rules.json, one for each section in its order: those
+# whose rules the Dashboard restates, and costs.py, whose stated costs it will fill in.
+READERS = ("run_file.py", "graph.py", "run_plan.py", "costs.py")
 # What a sentence's braces may be: a placeholder filled from a value, or a brace written twice
 # to stand for one.
 PLACEHOLDER_OR_BRACE = re.compile(r"\{\w+\}|\{\{|\}\}")

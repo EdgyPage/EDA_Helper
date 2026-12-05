@@ -543,5 +543,3089 @@
    "tagged": "is tagged {kind}",
    "typed": "is typed {type} in {dataset}"
   }
+ },
+ "costs": {
+  "sizes": {
+   "n": {
+    "meaning": "rows of the dataset read: the Clean dataset, or in prepare a Raw data source"
+   },
+   "n_tv": {
+    "meaning": "Training and Validation rows"
+   },
+   "n_tr": {
+    "meaning": "Training rows"
+   },
+   "n_v": {
+    "meaning": "Validation rows"
+   },
+   "n_c": {
+    "meaning": "Confirmation rows"
+   },
+   "c": {
+    "meaning": "columns of the dataset read"
+   },
+   "targets": {
+    "meaning": "Targets"
+   },
+   "p": {
+    "meaning": "Predictors of one Target; in describe, the columns described"
+   },
+   "p_m": {
+    "meaning": "measures among those Predictors or columns"
+   },
+   "q": {
+    "meaning": "terms of a model's design: the constant, each number Predictor, and each category's levels but one (at most 50 levels a category, a level under 100 Training rows pooled)"
+   },
+   "k": {
+    "meaning": "levels of the widest category a test reads"
+   },
+   "K": {
+    "meaning": "classes of a Target of classes; 1 for a number Target"
+   },
+   "g": {
+    "meaning": "Grouping columns"
+   },
+   "c_s": {
+    "meaning": "columns the Segments are found on: the Predictors and the Grouping columns",
+    "sum_of": [
+     "p",
+     "g"
+    ]
+   },
+   "number_pairs": {
+    "meaning": "pairs of a Target and a Predictor that are both numbers, over every Target"
+   },
+   "two_group_pairs": {
+    "meaning": "pairs of a number and a category of two levels, either the Target, over every Target"
+   },
+   "many_group_pairs": {
+    "meaning": "pairs of a number and a category of three levels or more, either the Target, over every Target"
+   },
+   "table_pairs": {
+    "meaning": "pairs of a Target and a Predictor that are both categories, over every Target"
+   },
+   "chosen_fits": {
+    "meaning": "models scored on the Confirmation part, over every Target"
+   },
+   "compared_fits": {
+    "meaning": "models whose Segment tables are made, over every Target"
+   },
+   "S": {
+    "meaning": "Segments found, over every Target"
+   },
+   "segment_rows": {
+    "meaning": "rows over every Segment, a row counted once for each Segment that holds it"
+   },
+   "W": {
+    "meaning": "time steps of a time table: weeks, or days where the Run file asks for days"
+   },
+   "years": {
+    "meaning": "full years a Periods search's time table spans"
+   },
+   "series": {
+    "meaning": "what a Periods search compares week by week: each measure, and each level of each category"
+   },
+   "searches": {
+    "meaning": "Periods searches: one for each date column, Target and group of rows searched"
+   },
+   "u": {
+    "meaning": "Units of the effects' Unit table"
+   },
+   "a": {
+    "meaning": "terms of one effects model: the exposure, its adjustment set and the constant"
+   },
+   "basis": {
+    "meaning": "columns of the effects' cross-product table: a few hundred"
+   },
+   "graphs": {
+    "meaning": "Causal graphs a run reads"
+   },
+   "nodes": {
+    "meaning": "Nodes of one Causal graph"
+   },
+   "independences": {
+    "meaning": "independences the drawn graphs imply, over every graph"
+   },
+   "search_tests": {
+    "meaning": "tests the graph search runs before it finishes or reaches its time limit"
+   },
+   "effects_fits": {
+    "meaning": "effects models: one for each Target, graph, exposure and group of Units (every Unit, and each named Segment)"
+   },
+   "strongest_pairs": {
+    "meaning": "pairs of columns measured again on the Confirmation part"
+   },
+   "B": {
+    "meaning": "resamples of an interval",
+    "default": 2000
+   },
+   "P": {
+    "meaning": "shuffles of a Periods test",
+    "default": 199
+   },
+   "F": {
+    "meaning": "tables drawn for Fisher's exact test past two by two",
+    "default": 10000
+   },
+   "sample_rows": {
+    "meaning": "the most Training rows a sampled model fit reads",
+    "default": 200000
+   },
+   "m": {
+    "meaning": "rows a sampled model fit reads",
+    "least_of": [
+     "n_tr",
+     "sample_rows"
+    ]
+   },
+   "distribution_rows": {
+    "meaning": "the most rows a distribution fit reads",
+    "default": 200000
+   },
+   "m_d": {
+    "meaning": "rows a distribution fit reads",
+    "least_of": [
+     "n_tv",
+     "distribution_rows"
+    ]
+   },
+   "elastic_net_rows": {
+    "meaning": "the most Training rows the elastic net reads",
+    "default": 50000
+   },
+   "m_e": {
+    "meaning": "rows the elastic net reads",
+    "least_of": [
+     "n_tr",
+     "elastic_net_rows"
+    ]
+   },
+   "knn_rows": {
+    "meaning": "the most Training rows k-nearest neighbours keeps",
+    "default": 20000
+   },
+   "m_k": {
+    "meaning": "rows k-nearest neighbours keeps",
+    "least_of": [
+     "n_tr",
+     "knn_rows"
+    ]
+   },
+   "cluster_rows": {
+    "meaning": "the most Validation rows the clusters are fit on",
+    "default": 100000
+   },
+   "m_c": {
+    "meaning": "rows the clusters are fit on",
+    "least_of": [
+     "n_v",
+     "cluster_rows"
+    ]
+   },
+   "energy_rows": {
+    "meaning": "rows of each part the Split's balance check compares",
+    "default": 5000
+   },
+   "chunk_values": {
+    "meaning": "values a streamed fit reads at a time",
+    "default": 1000000
+   },
+   "design_cells": {
+    "meaning": "values the collinearity checks read at a time",
+    "default": 2000000
+   },
+   "predict_rows": {
+    "meaning": "rows predicted, or streamed into naive Bayes, at a time",
+    "default": 100000
+   },
+   "raw_chunk_rows": {
+    "meaning": "rows of Raw data read at a time",
+    "default": 200000
+   },
+   "glm_passes": {
+    "meaning": "the most passes of a streamed fit by reweighted least squares",
+    "default": 100
+   },
+   "newton_iterations": {
+    "meaning": "the most Newton steps of the multinomial Logit",
+    "default": 500
+   },
+   "bfgs_iterations": {
+    "meaning": "the most steps of the ordered Logit's search",
+    "default": 500
+   },
+   "quantile_iterations": {
+    "meaning": "the most steps of a quantile regression",
+    "default": 1000
+   },
+   "huber_iterations": {
+    "meaning": "the most steps of robust regression",
+    "default": 500
+   },
+   "alphas": {
+    "meaning": "penalties the elastic net tries",
+    "default": 100
+   },
+   "coordinate_sweeps": {
+    "meaning": "the most sweeps of the elastic net at each penalty",
+    "default": 1000
+   },
+   "svm_iterations": {
+    "meaning": "the most steps of the linear SVM",
+    "default": 1000
+   },
+   "fit_iterations": {
+    "meaning": "the most steps of a distribution fit found by search (gamma, beta, Weibull)",
+    "default": 100
+   },
+   "largest_count": {
+    "meaning": "the largest count a count distribution's fit reads",
+    "default": 1000000
+   },
+   "cluster_epochs": {
+    "meaning": "the most passes of the clusters' fit",
+    "default": 100
+   },
+   "boosting_iterations": {
+    "meaning": "the most trees gradient boosting grows",
+    "default": 100
+   },
+   "boosting_depth": {
+    "meaning": "the depth of a balanced tree of gradient boosting's 31 leaves",
+    "default": 5
+   },
+   "trees": {
+    "meaning": "trees of the random forest",
+    "default": 100
+   },
+   "leaves": {
+    "meaning": "the most leaves of a random forest's tree",
+    "default": 1000
+   },
+   "rows_per_tree": {
+    "meaning": "rows each random forest tree is grown on",
+    "default": 20000
+   },
+   "forest_depth": {
+    "meaning": "the depth of a balanced tree of the forest's 1,000 leaves",
+    "default": 10
+   },
+   "most_periods": {
+    "meaning": "the most Periods a search finds",
+    "default": 8
+   },
+   "baseline_fits": {
+    "meaning": "times the run fits baseline: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "ols_fits": {
+    "meaning": "times the run fits ols: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "logit_fits": {
+    "meaning": "times the run fits logit: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "multinomial_logit_fits": {
+    "meaning": "times the run fits multinomial_logit: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "ordered_logit_fits": {
+    "meaning": "times the run fits ordered_logit: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "poisson_fits": {
+    "meaning": "times the run fits poisson: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "gradient_boosting_fits": {
+    "meaning": "times the run fits gradient_boosting: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "shallow_tree_fits": {
+    "meaning": "times the run fits shallow_tree: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "quantile_median_fits": {
+    "meaning": "times the run fits quantile_median: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "quantile_p90_fits": {
+    "meaning": "times the run fits quantile_p90: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "gamma_fits": {
+    "meaning": "times the run fits gamma: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "log_ols_fits": {
+    "meaning": "times the run fits log_ols: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "negative_binomial_fits": {
+    "meaning": "times the run fits negative_binomial: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "robust_regression_fits": {
+    "meaning": "times the run fits robust_regression: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "elastic_net_fits": {
+    "meaning": "times the run fits elastic_net: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "random_forest_fits": {
+    "meaning": "times the run fits random_forest: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "naive_bayes_fits": {
+    "meaning": "times the run fits naive_bayes: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "lda_fits": {
+    "meaning": "times the run fits lda: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "qda_fits": {
+    "meaning": "times the run fits qda: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "knn_fits": {
+    "meaning": "times the run fits knn: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "linear_svm_fits": {
+    "meaning": "times the run fits linear_svm: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "models_fit": {
+    "meaning": "models fit, over every Target",
+    "sum_of": [
+     "baseline_fits",
+     "ols_fits",
+     "logit_fits",
+     "multinomial_logit_fits",
+     "ordered_logit_fits",
+     "poisson_fits",
+     "gradient_boosting_fits",
+     "shallow_tree_fits",
+     "quantile_median_fits",
+     "quantile_p90_fits",
+     "gamma_fits",
+     "log_ols_fits",
+     "negative_binomial_fits",
+     "robust_regression_fits",
+     "elastic_net_fits",
+     "random_forest_fits",
+     "naive_bayes_fits",
+     "lda_fits",
+     "qda_fits",
+     "knn_fits",
+     "linear_svm_fits"
+    ]
+   }
+  },
+  "methods": {
+   "baseline": {
+    "big_o": "O(n_tr)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_tr": 1
+      }
+     }
+    ],
+    "source": "numpy's quantile partitions only the indices it needs, O(n) (numpy.partition)"
+   },
+   "ols": {
+    "big_o": "O(2·n_tr·q²) + O(q³): two passes of the Training rows",
+    "time": [
+     {
+      "coefficient": 2,
+      "powers": {
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "chunk_values": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "least squares by QR, each chunk stacked under the running R (Wikipedia, QR decomposition; numpy.linalg.qr); own count"
+   },
+   "logit": {
+    "big_o": "O((glm_passes+1)·n_tr·q²) + O(q³)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "glm_passes": 1,
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "chunk_values": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "iteratively reweighted least squares, one chunked QR pass a step (Wikipedia, Iteratively reweighted least squares); own count"
+   },
+   "multinomial_logit": {
+    "big_o": "O(newton_iterations·K²·m·q²) + O(newton_iterations·K³·q³)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "newton_iterations": 1,
+       "K": 2,
+       "m": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "newton_iterations": 1,
+       "K": 3,
+       "q": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "m": 1,
+       "K": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "K": 2,
+       "q": 2
+      }
+     }
+    ],
+    "source": "statsmodels 0.14.6 MNLogit: Newton steps, its Hessian (K−1)² blocks each O(m·q²); own count"
+   },
+   "ordered_logit": {
+    "big_o": "O(bfgs_iterations·m·q·(q+K)) + O(m·q·(q+K)²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "bfgs_iterations": 1,
+       "m": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "bfgs_iterations": 1,
+       "m": 1,
+       "q": 1,
+       "K": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "m": 1,
+       "q": 3
+      }
+     },
+     {
+      "coefficient": 2,
+      "powers": {
+       "m": 1,
+       "q": 2,
+       "K": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "m": 1,
+       "q": 1,
+       "K": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "m": 1
+      }
+     }
+    ],
+    "source": "statsmodels 0.14.6 OrderedModel: BFGS with its score and Hessian by numerical differences (GenericLikelihoodModel); own count"
+   },
+   "poisson": {
+    "big_o": "O((glm_passes+1)·n_tr·q²) + O(q³)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "glm_passes": 1,
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "chunk_values": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "iteratively reweighted least squares, one chunked QR pass a step (Wikipedia, Iteratively reweighted least squares); own count"
+   },
+   "gradient_boosting": {
+    "big_o": "O(m·p·log 255) + O(boosting_iterations·K·p·m·boosting_depth)",
+    "time": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m": 1,
+       "p": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "boosting_iterations": 1,
+       "K": 1,
+       "p": 1,
+       "m": 1,
+       "boosting_depth": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "m": 1,
+       "p": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "m": 1,
+       "p": 1
+      }
+     },
+     {
+      "coefficient": 2048,
+      "powers": {
+       "p": 1
+      }
+     }
+    ],
+    "source": "scikit-learn 1.5 user guide, Ensembles: a node's split is O(features × samples) from histograms of at most 255 bins"
+   },
+   "shallow_tree": {
+    "big_o": "O(3·p·m·log m)",
+    "time": [
+     {
+      "coefficient": 3,
+      "powers": {
+       "p": 1,
+       "m": 1
+      },
+      "log": "m"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 12,
+      "powers": {
+       "m": 1,
+       "p": 1
+      }
+     }
+    ],
+    "source": "scikit-learn 1.5 user guide, Decision trees, Complexity: O(features × samples × log samples) at each node"
+   },
+   "quantile_median": {
+    "big_o": "O(quantile_iterations·m·q²) + O(quantile_iterations·q³) + O(m·q²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "quantile_iterations": 1,
+       "m": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "quantile_iterations": 1,
+       "q": 3
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "m": 1,
+       "q": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     }
+    ],
+    "source": "statsmodels 0.14.6 QuantReg: reweighted least squares, each step X'WX and its inverse; own count"
+   },
+   "quantile_p90": {
+    "big_o": "O(quantile_iterations·m·q²) + O(quantile_iterations·q³) + O(m·q²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "quantile_iterations": 1,
+       "m": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "quantile_iterations": 1,
+       "q": 3
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "m": 1,
+       "q": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     }
+    ],
+    "source": "statsmodels 0.14.6 QuantReg: reweighted least squares, each step X'WX and its inverse; own count"
+   },
+   "gamma": {
+    "big_o": "O((glm_passes+1)·n_tr·q²) + O(q³)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "glm_passes": 1,
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "chunk_values": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "iteratively reweighted least squares, one chunked QR pass a step (Wikipedia, Iteratively reweighted least squares); own count"
+   },
+   "log_ols": {
+    "big_o": "O(2·n_tr·q²) + O(q³) + O(n_tr·q): two passes, and one for the residuals",
+    "time": [
+     {
+      "coefficient": 2,
+      "powers": {
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 3
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1,
+       "q": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "chunk_values": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_tr": 1
+      }
+     }
+    ],
+    "source": "least squares by QR on the log of the Target, keeping every Training row's residual for the smearing; own count"
+   },
+   "negative_binomial": {
+    "big_o": "O((glm_passes+1)·n_tr·q²) + O(q³)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "glm_passes": 1,
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "chunk_values": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "as the Logit, with one Newton step in the dispersion a pass, O(n_tr); own count"
+   },
+   "robust_regression": {
+    "big_o": "O(huber_iterations·m·q²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "huber_iterations": 1,
+       "m": 1,
+       "q": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     }
+    ],
+    "source": "Huber's M-estimator by reweighted least squares, each step one least squares by SVD (Wikipedia, Iteratively reweighted least squares); own count"
+   },
+   "elastic_net": {
+    "big_o": "O(6·m_e·q²) + O(6·alphas·coordinate_sweeps·q²) + O(alphas·m_e·q)",
+    "time": [
+     {
+      "coefficient": 6,
+      "powers": {
+       "m_e": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 6,
+      "powers": {
+       "alphas": 1,
+       "coordinate_sweeps": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "alphas": 1,
+       "m_e": 1,
+       "q": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_e": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "alphas": 1,
+       "m_e": 1
+      }
+     }
+    ],
+    "source": "scikit-learn 1.5 ElasticNetCV, five folds and the whole sample, by coordinate descent on the Gram matrix (Friedman, Hastie and Tibshirani 2010); own count"
+   },
+   "random_forest": {
+    "big_o": "O(trees·p·rows_per_tree·log rows_per_tree·forest_depth) + O(trees·m)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "trees": 1,
+       "p": 1,
+       "rows_per_tree": 1,
+       "forest_depth": 1
+      },
+      "log": "rows_per_tree"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "trees": 1,
+       "m": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 4,
+      "powers": {
+       "m": 1,
+       "p": 1
+      }
+     },
+     {
+      "coefficient": 16,
+      "powers": {
+       "trees": 1,
+       "leaves": 1,
+       "K": 1
+      }
+     }
+    ],
+    "source": "scikit-learn 1.5 user guide, Decision trees, Complexity: O(features × samples × log samples) at each node; scikit-learn 1.5 RandomForestRegressor and Classifier"
+   },
+   "naive_bayes": {
+    "big_o": "O(n_tr·q·K)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1,
+       "q": 1,
+       "K": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "predict_rows": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "K": 1,
+       "q": 1
+      }
+     }
+    ],
+    "source": "scikit-learn 1.5 user guide, Naive Bayes (partial_fit over chunks); own count"
+   },
+   "lda": {
+    "big_o": "O(m·q²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "m": 1,
+       "q": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     }
+    ],
+    "source": "scikit-learn 1.5 user guide, LDA and QDA: the SVD of the centred design (Wikipedia, Computational complexity of mathematical operations)"
+   },
+   "qda": {
+    "big_o": "O(m·q²) over the classes together",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "m": 1,
+       "q": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     }
+    ],
+    "source": "as LDA, one SVD for each class"
+   },
+   "knn": {
+    "big_o": "O(m_k·q) to fit + O(n_v·m_k·q) to predict, by brute force",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "m_k": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1,
+       "m_k": 1,
+       "q": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_k": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 67108864,
+      "powers": {}
+     }
+    ],
+    "source": "scikit-learn 1.5 user guide, Nearest neighbours: brute force is O(D·N) a query, under 64 MB of distances at a time"
+   },
+   "linear_svm": {
+    "big_o": "O(3·K·svm_iterations·m·q)",
+    "time": [
+     {
+      "coefficient": 3,
+      "powers": {
+       "K": 1,
+       "svm_iterations": 1,
+       "m": 1,
+       "q": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     }
+    ],
+    "source": "scikit-learn 1.5 LinearSVC (liblinear's sparse copy of the data) in CalibratedClassifierCV, three folds; own count"
+   },
+   "kernel_svm": {
+    "big_o": "none: never run",
+    "time": [],
+    "memory": [],
+    "source": "out of the Model library, never run"
+   },
+   "uncapped_random_forest": {
+    "big_o": "none: never run",
+    "time": [],
+    "memory": [],
+    "source": "out of the Model library, never run"
+   },
+   "hierarchical_clustering": {
+    "big_o": "none: never run",
+    "time": [],
+    "memory": [],
+    "source": "out of the Model library, never run"
+   },
+   "deep_learning": {
+    "big_o": "none: never run",
+    "time": [],
+    "memory": [],
+    "source": "out of the Model library, never run"
+   },
+   "predictions": {
+    "big_o": "O(n_v·q) a model",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1,
+       "q": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "predict_rows": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_v": 1
+      }
+     }
+    ],
+    "source": "each model's predictions, 100,000 rows at a time; a tree's or a forest's cost a row is its depth, which is no more than the terms; own count"
+   },
+   "validation_scores": {
+    "big_o": "O(6·K·B·n_v) + O(n_v·log n_v) a model",
+    "time": [
+     {
+      "coefficient": 6,
+      "powers": {
+       "K": 1,
+       "B": 1,
+       "n_v": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1
+      },
+      "log": "n_v"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "n_v": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "K": 1,
+       "n_v": 1
+      }
+     }
+    ],
+    "source": "five measures and the skill against the baseline, each resampled over whole Units B times on every Validation row (Wikipedia, Bootstrapping); own count"
+   },
+   "confirmation_scores": {
+    "big_o": "O(6·K·B·n_c) a model",
+    "time": [
+     {
+      "coefficient": 6,
+      "powers": {
+       "K": 1,
+       "B": 1,
+       "n_c": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "n_c": 1
+      }
+     }
+    ],
+    "source": "as the Validation scores, on the Confirmation part"
+   },
+   "model_checks": {
+    "big_o": "O(huber_iterations·m·q²) + O(n_tr·q)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "huber_iterations": 1,
+       "m": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1,
+       "q": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     }
+    ],
+    "source": "the outlier check's robust fit on the sample, and the overdispersion check's pass over the Training rows; own count"
+   },
+   "number_pair_tests": {
+    "big_o": "O(n_tv) + O(n_tv·log n_tv)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tv": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tv": 1
+      },
+      "log": "n_tv"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "n_tv": 1
+      }
+     }
+    ],
+    "source": "Pearson's and Spearman's correlations; scipy 1.14.1 ranks by sorting"
+   },
+   "two_group_tests": {
+    "big_o": "O(n_tv·log n_tv) + O(3·B·n_tv)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tv": 1
+      },
+      "log": "n_tv"
+     },
+     {
+      "coefficient": 3,
+      "powers": {
+       "B": 1,
+       "n_tv": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "n_tv": 1
+      }
+     }
+    ],
+    "source": "Welch's t, Mann–Whitney and their effect sizes, the difference in medians bootstrapped, and the bootstraps a small or skewed group or an outer fence calls for, each counted, so this is a bound; own count"
+   },
+   "many_group_tests": {
+    "big_o": "O(B·n_tv·log n_tv) + O(2·B·n_tv) + O(2·k²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "B": 1,
+       "n_tv": 1
+      },
+      "log": "n_tv"
+     },
+     {
+      "coefficient": 2,
+      "powers": {
+       "B": 1,
+       "n_tv": 1
+      }
+     },
+     {
+      "coefficient": 2,
+      "powers": {
+       "k": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "n_tv": 1
+      }
+     }
+    ],
+    "source": "Kruskal–Wallis with its effect size bootstrapped (scipy 1.14.1 ranks every row each resample), Welch's ANOVA, Mood's median, and Games–Howell twice over every pair of levels, each pair's studentized range counted as one operation, though scipy states no cost for it; each bootstrap counted, so this is a bound; own count"
+   },
+   "table_tests": {
+    "big_o": "O(n_tv) + O(F·k²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tv": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "F": 1,
+       "k": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "k": 2
+      }
+     }
+    ],
+    "source": "the chi-square test and two proportions, and Fisher's exact test past two by two by F drawn tables (numpy's multivariate hypergeometric draw); own count"
+   },
+   "associations": {
+    "big_o": "O(p²·n_tv·log n_tv) + O(p²·B·n_tv) + O(p²·B·k²) over every pair",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "p": 2,
+       "n_tv": 1
+      },
+      "log": "n_tv"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "p": 2,
+       "B": 1,
+       "n_tv": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "p": 2,
+       "B": 1,
+       "k": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "n_tv": 1
+      }
+     }
+    ],
+    "source": "each pair's correlation, Spearman's ranks, eta (bootstrapped where a level is small or skewed) and Cramér's V with B tables, every branch counted, so this is a bound; own count"
+   },
+   "vif": {
+    "big_o": "O(2·n_tv·q²) + O(2·q³)",
+    "time": [
+     {
+      "coefficient": 2,
+      "powers": {
+       "n_tv": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 2,
+      "powers": {
+       "q": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "design_cells": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     }
+    ],
+    "source": "two chunked passes of cross-products, then an eigen-decomposition and each Predictor's determinant (Wikipedia, Eigenvalue algorithm); own count"
+   },
+   "condition_indices": {
+    "big_o": "O(2·n_tv·q²) + O(q³)",
+    "time": [
+     {
+      "coefficient": 2,
+      "powers": {
+       "n_tv": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "design_cells": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     }
+    ],
+    "source": "as the VIF table"
+   },
+   "vif_pruning": {
+    "big_o": "O(n_tv·q²) + O(2·p·q³) + O(p²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tv": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 2,
+      "powers": {
+       "p": 1,
+       "q": 3
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "p": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "design_cells": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     }
+    ],
+    "source": "an eigen-decomposition for each Predictor dropped or flagged; own count"
+   },
+   "distribution_fits": {
+    "big_o": "O(8·m_d·log m_d) + O(3·fit_iterations·m_d) + O(largest_count) a measure",
+    "time": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_d": 1
+      },
+      "log": "m_d"
+     },
+     {
+      "coefficient": 3,
+      "powers": {
+       "fit_iterations": 1,
+       "m_d": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "largest_count": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_d": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "largest_count": 1
+      }
+     }
+    ],
+    "source": "eight families, each sorting the sample for Anderson–Darling; gamma, beta and Weibull by search (scipy 1.14.1's fit methods, brentq's 100 steps at most); own count"
+   },
+   "control_charts": {
+    "big_o": "O(n_tv + W) a column",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tv": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "W": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_tv": 1
+      }
+     }
+    ],
+    "source": "each week's mean, then the chart's limits; own count"
+   },
+   "large_misses_and_naive_segments": {
+    "big_o": "O(n_v) + O(g·n_v·log n_v)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "g": 1,
+       "n_v": 1
+      },
+      "log": "n_v"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_v": 1
+      }
+     }
+    ],
+    "source": "a quantile, then each Grouping column's levels by sorting; own count"
+   },
+   "tree_segments": {
+    "big_o": "O(3·c_s·n_v·log n_v)",
+    "time": [
+     {
+      "coefficient": 3,
+      "powers": {
+       "c_s": 1,
+       "n_v": 1
+      },
+      "log": "n_v"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 4,
+      "powers": {
+       "n_v": 1,
+       "c_s": 1
+      }
+     }
+    ],
+    "source": "scikit-learn 1.5 user guide, Decision trees, Complexity: O(features × samples × log samples) at each node"
+   },
+   "scan_segments": {
+    "big_o": "O(c_s²·n_v·log n_v)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "c_s": 2,
+       "n_v": 1
+      },
+      "log": "n_v"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_v": 1
+      }
+     }
+    ],
+    "source": "each column and each pair of columns' groups, found by sorting; own count"
+   },
+   "cluster_segments": {
+    "big_o": "O(15·cluster_epochs·m_c·p_m) + O(6·n_v·p_m)",
+    "time": [
+     {
+      "coefficient": 15,
+      "powers": {
+       "cluster_epochs": 1,
+       "m_c": 1,
+       "p_m": 1
+      }
+     },
+     {
+      "coefficient": 6,
+      "powers": {
+       "n_v": 1,
+       "p_m": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_v": 1,
+       "p_m": 1
+      }
+     }
+    ],
+    "source": "MiniBatchKMeans, five clusters, three starts; Lloyd's O(n·k·d·i) a pass (Wikipedia, k-means clustering); own count"
+   },
+   "segment_tables": {
+    "big_o": "O(5·K·B·segment_rows) + O(5·K·B·S) a model",
+    "time": [
+     {
+      "coefficient": 5,
+      "powers": {
+       "K": 1,
+       "B": 1,
+       "segment_rows": 1
+      }
+     },
+     {
+      "coefficient": 5,
+      "powers": {
+       "K": 1,
+       "B": 1,
+       "S": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "n_v": 1
+      }
+     }
+    ],
+    "source": "five measures for each Segment, each resampled over whole Units B times; own count"
+   },
+   "time_table": {
+    "big_o": "O(n·log n) + O(n·p_m) + O(W·series)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      },
+      "log": "n"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "p_m": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "W": 1,
+       "series": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 800,
+      "powers": {
+       "W": 1,
+       "p_m": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "W": 1,
+       "series": 1
+      }
+     }
+    ],
+    "source": "rows sorted by week, then 100 quantiles of each measure each week; own count"
+   },
+   "distances": {
+    "big_o": "O(100·W²·p_m) + O(W²·series)",
+    "time": [
+     {
+      "coefficient": 100,
+      "powers": {
+       "W": 2,
+       "p_m": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "W": 2,
+       "series": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "W": 2
+      }
+     },
+     {
+      "coefficient": 800,
+      "powers": {
+       "W": 1
+      }
+     }
+    ],
+    "source": "the distance between every two weeks, a row of the table at a time; own count"
+   },
+   "period_search": {
+    "big_o": "O(most_periods·W²) + O(W²) + O(53²·years·most_periods)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "most_periods": 1,
+       "W": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "W": 2
+      }
+     },
+     {
+      "coefficient": 2809,
+      "powers": {
+       "years": 1,
+       "most_periods": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 56,
+      "powers": {
+       "W": 2
+      }
+     }
+    ],
+    "source": "the best cuts by dynamic programming over every cut, O(N²) (Jackson and others 2005), about seven tables of W² numbers; own count"
+   },
+   "period_gate": {
+    "big_o": "O(P·most_periods·W²) + O(W^1.5)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "P": 1,
+       "most_periods": 1,
+       "W": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "W": 1.5
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "W": 2
+      }
+     }
+    ],
+    "source": "the whole search again on P block-shuffled tables (Künsch's moving blocks; Wikipedia, Bootstrapping); own count"
+   },
+   "period_held_out_tests": {
+    "big_o": "O(53²·P) + O(series·most_periods·P·W) + O(P·W)",
+    "time": [
+     {
+      "coefficient": 2809,
+      "powers": {
+       "P": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "series": 1,
+       "most_periods": 1,
+       "P": 1,
+       "W": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "P": 1,
+       "W": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "W": 2
+      }
+     }
+    ],
+    "source": "P shuffles of a cut held fixed, on a held-out year and on later weeks; own count"
+   },
+   "period_effects": {
+    "big_o": "O(series·most_periods·B·W)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "series": 1,
+       "most_periods": 1,
+       "B": 1,
+       "W": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "W": 1
+      }
+     }
+    ],
+    "source": "block-bootstrap intervals of the weekly medians between neighbouring Periods; own count"
+   },
+   "period_column": {
+    "big_o": "O(n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "each row's Period, from its date; own count"
+   },
+   "unit_table": {
+    "big_o": "O(n·c) + O(n·log n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "c": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      },
+      "log": "n"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "u": 1,
+       "c": 1
+      }
+     }
+    ],
+    "source": "each Node's dataset read and joined into one row a Unit by sorting its keys; own count"
+   },
+   "cross_product_table": {
+    "big_o": "O(u·basis²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "u": 1,
+       "basis": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "basis": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "u": 1
+      }
+     }
+    ],
+    "source": "every column read once and its basis columns' cross-products summed; own count"
+   },
+   "graph_check": {
+    "big_o": "O(independences·basis³)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "independences": 1,
+       "basis": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "basis": 2
+      }
+     }
+    ],
+    "source": "each partial correlation a small matrix calculation on the cross-product table; own count"
+   },
+   "graph_search": {
+    "big_o": "O(search_tests·basis³)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "search_tests": 1,
+       "basis": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "basis": 2
+      }
+     }
+    ],
+    "source": "PC-stable's search (Colombo and Maathuis 2014), each test a partial correlation on the cross-product table; own count"
+   },
+   "adjustment_sets": {
+    "big_o": "O(nodes³) a graph",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "nodes": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "nodes": 2
+      }
+     }
+    ],
+    "source": "each Node's ancestors and descendants walked for each exposure; own count"
+   },
+   "effects_model": {
+    "big_o": "O((glm_passes+3)·u·a²) a model",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "glm_passes": 1,
+       "u": 1,
+       "a": 2
+      }
+     },
+     {
+      "coefficient": 3,
+      "powers": {
+       "u": 1,
+       "a": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "chunk_values": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "a": 2
+      }
+     }
+    ],
+    "source": "streamed least squares or Logit by reweighted least squares, as the streamed models; own count"
+   },
+   "robustness": {
+    "big_o": "O(1) an estimate",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {}
+     }
+    ],
+    "source": "the E-value or robustness value from each estimate and its interval"
+   },
+   "raw_profile": {
+    "big_o": "O(n·c)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "c": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 64,
+      "powers": {
+       "raw_chunk_rows": 1,
+       "c": 1
+      }
+     }
+    ],
+    "source": "every value read as text, 200,000 rows at a time, about 64 bytes a value; own count"
+   },
+   "cleaning_scripts": {
+    "big_o": "O(n·c)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "c": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 64,
+      "powers": {
+       "raw_chunk_rows": 1,
+       "c": 1
+      }
+     }
+    ],
+    "source": "every value through its Cleaning script, the script's own work aside; own count"
+   },
+   "type_checks": {
+    "big_o": "O(n·c)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "c": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "each column's values read once; own count"
+   },
+   "column_checks": {
+    "big_o": "O(n·c)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "c": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "each column's values read once; own count"
+   },
+   "transform_checks": {
+    "big_o": "O(n·p_m)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "p_m": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "each measure's skew, before and after each transform; own count"
+   },
+   "split": {
+    "big_o": "O(n·log n) + O(energy_rows²·c)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      },
+      "log": "n"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "energy_rows": 2,
+       "c": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "the Units sorted into parts, then the parts' balance by energy distance on a sample; own count"
+   },
+   "export": {
+    "big_o": "O(n·c)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "c": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 64,
+      "powers": {
+       "raw_chunk_rows": 1,
+       "c": 1
+      }
+     }
+    ],
+    "source": "every value read, cleaned and written once; own count"
+   },
+   "run_plan": {
+    "big_o": "O(n·c)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "c": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "each column of the Clean dataset read once for its checks; own count"
+   },
+   "read_clean_dataset": {
+    "big_o": "O(n·c)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "c": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1,
+       "c": 1
+      }
+     }
+    ],
+    "source": "every column of the Clean dataset read; own count"
+   },
+   "missingness_profile": {
+    "big_o": "O(n·c²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "c": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "c": 1
+      }
+     }
+    ],
+    "source": "each column's missing rows, and each pair of columns' missing rows together; own count"
+   },
+   "confirmation_associations": {
+    "big_o": "O(B·n_c) a pair",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "B": 1,
+       "n_c": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "n_c": 1
+      }
+     }
+    ],
+    "source": "each pair's association again on the Confirmation part, bootstrapped; own count"
+   }
+  },
+  "steps": {
+   "prepare": {
+    "raw_data_profile": [
+     {
+      "method": "raw_profile",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "cleaning_scripts": [
+     {
+      "method": "cleaning_scripts",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "type_proposals": [
+     {
+      "method": "type_checks",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "column_proposals": [
+     {
+      "method": "column_checks",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "transform_proposals": [
+     {
+      "method": "transform_checks",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "split_proposal": [
+     {
+      "method": "split",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "clean_dataset_export": [
+     {
+      "method": "export",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ]
+   },
+   "explore": {
+    "run_plan_proposal": [
+     {
+      "method": "run_plan",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "clean_dataset_and_objective": [
+     {
+      "method": "read_clean_dataset",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "distributions": [
+     {
+      "method": "distribution_fits",
+      "coefficient": 2,
+      "powers": {
+       "targets": 1,
+       "p_m": 1
+      }
+     },
+     {
+      "method": "control_charts",
+      "coefficient": 1,
+      "powers": {
+       "targets": 1,
+       "p_m": 1
+      }
+     }
+    ],
+    "predictors_against_targets": [
+     {
+      "method": "number_pair_tests",
+      "coefficient": 1,
+      "powers": {
+       "number_pairs": 1
+      }
+     },
+     {
+      "method": "two_group_tests",
+      "coefficient": 1,
+      "powers": {
+       "two_group_pairs": 1
+      }
+     },
+     {
+      "method": "many_group_tests",
+      "coefficient": 1,
+      "powers": {
+       "many_group_pairs": 1
+      }
+     },
+     {
+      "method": "table_tests",
+      "coefficient": 1,
+      "powers": {
+       "table_pairs": 1
+      }
+     },
+     {
+      "method": "associations",
+      "coefficient": 1,
+      "powers": {
+       "targets": 1
+      }
+     }
+    ],
+    "collinearity_and_pruning": [
+     {
+      "method": "vif",
+      "coefficient": 1,
+      "powers": {
+       "targets": 1
+      }
+     },
+     {
+      "method": "condition_indices",
+      "coefficient": 1,
+      "powers": {
+       "targets": 1
+      }
+     },
+     {
+      "method": "vif_pruning",
+      "coefficient": 1,
+      "powers": {
+       "targets": 1
+      }
+     }
+    ],
+    "models": [
+     {
+      "method": "baseline",
+      "coefficient": 1,
+      "powers": {
+       "baseline_fits": 1
+      }
+     },
+     {
+      "method": "ols",
+      "coefficient": 1,
+      "powers": {
+       "ols_fits": 1
+      }
+     },
+     {
+      "method": "logit",
+      "coefficient": 1,
+      "powers": {
+       "logit_fits": 1
+      }
+     },
+     {
+      "method": "multinomial_logit",
+      "coefficient": 1,
+      "powers": {
+       "multinomial_logit_fits": 1
+      }
+     },
+     {
+      "method": "ordered_logit",
+      "coefficient": 1,
+      "powers": {
+       "ordered_logit_fits": 1
+      }
+     },
+     {
+      "method": "poisson",
+      "coefficient": 1,
+      "powers": {
+       "poisson_fits": 1
+      }
+     },
+     {
+      "method": "gradient_boosting",
+      "coefficient": 1,
+      "powers": {
+       "gradient_boosting_fits": 1
+      }
+     },
+     {
+      "method": "shallow_tree",
+      "coefficient": 1,
+      "powers": {
+       "shallow_tree_fits": 1
+      }
+     },
+     {
+      "method": "quantile_median",
+      "coefficient": 1,
+      "powers": {
+       "quantile_median_fits": 1
+      }
+     },
+     {
+      "method": "quantile_p90",
+      "coefficient": 1,
+      "powers": {
+       "quantile_p90_fits": 1
+      }
+     },
+     {
+      "method": "gamma",
+      "coefficient": 1,
+      "powers": {
+       "gamma_fits": 1
+      }
+     },
+     {
+      "method": "log_ols",
+      "coefficient": 1,
+      "powers": {
+       "log_ols_fits": 1
+      }
+     },
+     {
+      "method": "negative_binomial",
+      "coefficient": 1,
+      "powers": {
+       "negative_binomial_fits": 1
+      }
+     },
+     {
+      "method": "robust_regression",
+      "coefficient": 1,
+      "powers": {
+       "robust_regression_fits": 1
+      }
+     },
+     {
+      "method": "elastic_net",
+      "coefficient": 1,
+      "powers": {
+       "elastic_net_fits": 1
+      }
+     },
+     {
+      "method": "random_forest",
+      "coefficient": 1,
+      "powers": {
+       "random_forest_fits": 1
+      }
+     },
+     {
+      "method": "naive_bayes",
+      "coefficient": 1,
+      "powers": {
+       "naive_bayes_fits": 1
+      }
+     },
+     {
+      "method": "lda",
+      "coefficient": 1,
+      "powers": {
+       "lda_fits": 1
+      }
+     },
+     {
+      "method": "qda",
+      "coefficient": 1,
+      "powers": {
+       "qda_fits": 1
+      }
+     },
+     {
+      "method": "knn",
+      "coefficient": 1,
+      "powers": {
+       "knn_fits": 1
+      }
+     },
+     {
+      "method": "linear_svm",
+      "coefficient": 1,
+      "powers": {
+       "linear_svm_fits": 1
+      }
+     },
+     {
+      "method": "predictions",
+      "coefficient": 1,
+      "powers": {
+       "models_fit": 1
+      }
+     },
+     {
+      "method": "validation_scores",
+      "coefficient": 1,
+      "powers": {
+       "models_fit": 1
+      }
+     },
+     {
+      "method": "model_checks",
+      "coefficient": 1,
+      "powers": {
+       "targets": 1
+      }
+     }
+    ],
+    "segments_and_leads": [
+     {
+      "method": "large_misses_and_naive_segments",
+      "coefficient": 1,
+      "powers": {
+       "targets": 1,
+       "K": 1
+      }
+     },
+     {
+      "method": "tree_segments",
+      "coefficient": 1,
+      "powers": {
+       "targets": 1,
+       "K": 1
+      }
+     },
+     {
+      "method": "scan_segments",
+      "coefficient": 1,
+      "powers": {
+       "targets": 1,
+       "K": 1
+      }
+     },
+     {
+      "method": "cluster_segments",
+      "coefficient": 1,
+      "powers": {
+       "targets": 1,
+       "K": 1
+      }
+     },
+     {
+      "method": "segment_tables",
+      "coefficient": 1,
+      "powers": {
+       "compared_fits": 1
+      }
+     }
+    ],
+    "confirmation": [
+     {
+      "method": "confirmation_scores",
+      "coefficient": 1,
+      "powers": {
+       "chosen_fits": 1
+      }
+     },
+     {
+      "method": "segment_tables",
+      "coefficient": 1,
+      "powers": {
+       "chosen_fits": 1
+      }
+     }
+    ]
+   },
+   "effects": {
+    "run_plan_proposal": [
+     {
+      "method": "run_plan",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "graphs_and_units": [
+     {
+      "method": "unit_table",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "graph_checks": [
+     {
+      "method": "cross_product_table",
+      "coefficient": 1,
+      "powers": {}
+     },
+     {
+      "method": "graph_check",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "graph_search": [
+     {
+      "method": "cross_product_table",
+      "coefficient": 2,
+      "powers": {}
+     },
+     {
+      "method": "graph_search",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "adjustment_sets": [
+     {
+      "method": "adjustment_sets",
+      "coefficient": 1,
+      "powers": {
+       "graphs": 1
+      }
+     }
+    ],
+    "node_effects": [
+     {
+      "method": "effects_model",
+      "coefficient": 1,
+      "powers": {
+       "effects_fits": 1
+      }
+     }
+    ],
+    "robustness": [
+     {
+      "method": "robustness",
+      "coefficient": 1,
+      "powers": {
+       "effects_fits": 1
+      }
+     }
+    ],
+    "confirmation": [
+     {
+      "method": "effects_model",
+      "coefficient": 1,
+      "powers": {
+       "effects_fits": 1
+      }
+     }
+    ]
+   },
+   "periods": {
+    "run_plan_proposal": [
+     {
+      "method": "run_plan",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "dated_clean_dataset": [
+     {
+      "method": "read_clean_dataset",
+      "coefficient": 1,
+      "powers": {}
+     },
+     {
+      "method": "baseline",
+      "coefficient": 1,
+      "powers": {
+       "baseline_fits": 1
+      }
+     },
+     {
+      "method": "ols",
+      "coefficient": 1,
+      "powers": {
+       "ols_fits": 1
+      }
+     },
+     {
+      "method": "logit",
+      "coefficient": 1,
+      "powers": {
+       "logit_fits": 1
+      }
+     },
+     {
+      "method": "multinomial_logit",
+      "coefficient": 1,
+      "powers": {
+       "multinomial_logit_fits": 1
+      }
+     },
+     {
+      "method": "ordered_logit",
+      "coefficient": 1,
+      "powers": {
+       "ordered_logit_fits": 1
+      }
+     },
+     {
+      "method": "poisson",
+      "coefficient": 1,
+      "powers": {
+       "poisson_fits": 1
+      }
+     },
+     {
+      "method": "gradient_boosting",
+      "coefficient": 1,
+      "powers": {
+       "gradient_boosting_fits": 1
+      }
+     },
+     {
+      "method": "shallow_tree",
+      "coefficient": 1,
+      "powers": {
+       "shallow_tree_fits": 1
+      }
+     },
+     {
+      "method": "quantile_median",
+      "coefficient": 1,
+      "powers": {
+       "quantile_median_fits": 1
+      }
+     },
+     {
+      "method": "quantile_p90",
+      "coefficient": 1,
+      "powers": {
+       "quantile_p90_fits": 1
+      }
+     },
+     {
+      "method": "predictions",
+      "coefficient": 1,
+      "powers": {
+       "models_fit": 1
+      }
+     },
+     {
+      "method": "segment_tables",
+      "coefficient": 1,
+      "powers": {
+       "compared_fits": 1
+      }
+     }
+    ],
+    "weekly_distances": [
+     {
+      "method": "time_table",
+      "coefficient": 1,
+      "powers": {
+       "searches": 1
+      }
+     },
+     {
+      "method": "distances",
+      "coefficient": 1,
+      "powers": {
+       "searches": 1
+      }
+     }
+    ],
+    "found_periods": [
+     {
+      "method": "period_search",
+      "coefficient": 1,
+      "powers": {
+       "searches": 1
+      }
+     }
+    ],
+    "held_out_tests": [
+     {
+      "method": "period_gate",
+      "coefficient": 1,
+      "powers": {
+       "searches": 1
+      }
+     },
+     {
+      "method": "period_held_out_tests",
+      "coefficient": 1,
+      "powers": {
+       "searches": 1
+      }
+     },
+     {
+      "method": "period_effects",
+      "coefficient": 1,
+      "powers": {
+       "searches": 1
+      }
+     }
+    ],
+    "period_column_proposal": [
+     {
+      "method": "period_column",
+      "coefficient": 1,
+      "powers": {
+       "searches": 1
+      }
+     }
+    ]
+   },
+   "describe": {
+    "distributions": [
+     {
+      "method": "distribution_fits",
+      "coefficient": 1,
+      "powers": {
+       "p_m": 1
+      }
+     }
+    ],
+    "missingness": [
+     {
+      "method": "missingness_profile",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "associations": [
+     {
+      "method": "associations",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "collinearity": [
+     {
+      "method": "vif",
+      "coefficient": 1,
+      "powers": {}
+     },
+     {
+      "method": "condition_indices",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "row_groups": [
+     {
+      "method": "cluster_segments",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "weekly_charts": [
+     {
+      "method": "control_charts",
+      "coefficient": 1,
+      "powers": {
+       "p": 1
+      }
+     }
+    ],
+    "confirmation": [
+     {
+      "method": "confirmation_associations",
+      "coefficient": 1,
+      "powers": {
+       "strongest_pairs": 1
+      }
+     }
+    ]
+   }
+  },
+  "sentences": {}
  }
 }
