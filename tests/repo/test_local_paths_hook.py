@@ -21,12 +21,16 @@ import local_paths_hook  # noqa: E402
 
 NAMES = ("zorbax",)
 COMMIT = 'git commit -m "x"'
+# The address GitHub gives each account to commit with, in place of its own email.
+NO_REPLY = "123+jo@users.noreply.github.com"
 
 
 def repo_with(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, files: dict[str, str],
-              staged: list[str], on_disk: Sequence[str] = ()) -> Path:
-    """A folder holding `files`, and a `git` that says `staged` is in the index and `on_disk`
-    is modified or untracked."""
+              staged: list[str], on_disk: Sequence[str] = (), email: str = NO_REPLY,
+              pushed: Sequence[str] = ()) -> Path:
+    """A folder holding `files`, and a `git` that says `staged` is in the index, `on_disk`
+    is modified or untracked, `email` is who the next commit is by, and `pushed` are the
+    author and committer emails of the commits a push would send."""
     for name, text in files.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(text, encoding="utf-8")
@@ -35,6 +39,12 @@ def repo_with(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, files: dict[str, 
         assert Path(folder) == tmp_path
         if args[0] == "diff":
             return "\0".join(staged)
+        if args[0] == "var":
+            return f"Jo <{email}> 1700000000 +0000"
+        if args[0] == "rev-parse":
+            return "main"
+        if args[0] == "log":
+            return "\n".join(pushed)
         assert args[0] == "ls-files"
         return "\0".join(on_disk)
 
@@ -146,3 +156,32 @@ def test_the_hook_is_registered_for_bash_and_powershell() -> None:
     entries = [entry for entry in settings["hooks"]["PreToolUse"]
                if any("local_paths_hook.py" in hook["command"] for hook in entry["hooks"])]
     assert [entry["matcher"] for entry in entries] == ["Bash|PowerShell"]
+
+
+def test_a_commit_by_a_personal_email_is_refused(monkeypatch: pytest.MonkeyPatch,
+                                                tmp_path: Path) -> None:
+    repo = repo_with(monkeypatch, tmp_path, {"a.md": "ok"}, staged=["a.md"],
+                     email="jo@corp.co")
+    why = refusal(COMMIT, repo)
+    assert why and "jo@corp.co" not in why and "users.noreply.github.com" in why
+    assert "git config user.email" in why
+
+
+def test_a_commit_by_the_no_reply_address_goes_through(monkeypatch: pytest.MonkeyPatch,
+                                                      tmp_path: Path) -> None:
+    repo = repo_with(monkeypatch, tmp_path, {"a.md": "ok"}, staged=["a.md"])
+    assert refusal(COMMIT, repo) is None
+
+
+def test_a_push_that_sends_a_commit_by_a_personal_email_is_refused(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    repo = repo_with(monkeypatch, tmp_path, {}, staged=[],
+                     pushed=[NO_REPLY, NO_REPLY, "jo@corp.co", NO_REPLY])
+    why = refusal("git push -u origin dev", repo)
+    assert why and "1 commit" in why and "jo@corp.co" not in why
+
+
+def test_a_push_of_commits_by_the_no_reply_address_goes_through(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    repo = repo_with(monkeypatch, tmp_path, {}, staged=[], pushed=[NO_REPLY, NO_REPLY])
+    assert refusal("git push origin dev", repo) is None

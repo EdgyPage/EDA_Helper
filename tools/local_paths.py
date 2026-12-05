@@ -78,6 +78,13 @@ def own_names(here: Path = Path(__file__),
     return ()
 
 
+def is_shareable_email(address: str) -> bool:
+    """Whether `address` names no one: an example domain's, Claude's attribution line's, or the
+    no-reply address GitHub gives an account to commit with."""
+    match = EMAIL.fullmatch(address.strip())
+    return match is not None and match.group(1).lower() in EXAMPLE_DOMAINS
+
+
 def findings_in(text: str, path: str, names: Iterable[str] | None = None) -> list[str]:
     """Each local path or personal detail in `text`, as `path:line kind: the text`, in order.
     `names` is the user's folder names, `own_names()` when not given."""
@@ -93,7 +100,7 @@ def findings_in(text: str, path: str, names: Iterable[str] | None = None) -> lis
         if WORK_FOLDER.search(line):
             found.append(f"{path}:{number} work folder: {line.strip()[:80]}")
         for match in EMAIL.finditer(line):
-            if match.group(1).lower() not in EXAMPLE_DOMAINS:
+            if not is_shareable_email(match.group(0)):
                 found.append(f"{path}:{number} email: {match.group(0)}")
         for name, pattern in name_patterns.items():
             if pattern.search(line):

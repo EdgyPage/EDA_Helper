@@ -42,6 +42,10 @@ person or Copilot follows are written to `docs/agents/instruction-rules.md`.
   `<scratchpad>`. `tools/local_paths.py` is the one reader of this: a test reads every tracked
   file with it, a commit hook refuses a commit that would hold one, and the export refuses a
   `main` tree that does.
+- Every commit is by the no-reply address GitHub gives the account
+  (`<id>+<name>@users.noreply.github.com`), never a personal email, since the repo is public
+  and its history shows each commit's author and committer. This repo's own git config sets
+  it; the same hook refuses a commit by any other email, and a push that would send one.
 - Research findings live on throwaway `research/<ticket>` branches, which are never merged.
 
 ## The Toolbox's folder
