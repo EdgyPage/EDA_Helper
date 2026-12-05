@@ -6,12 +6,12 @@ one, which stays, with the change record the runner needs for it (`NewColumn`). 
 function has one shape: the columns, the Proposal, the change its Decision kept, and the id
 of the Artifact that is its evidence.
 
-- **Box–Cox** for a number column above zero: λ by maximum likelihood with its 95% interval
-  (`scipy.stats.boxcox`), rounded to the simplest standard value inside it (none, the log,
-  the square root, the reciprocal).
-- **Yeo–Johnson** for a number column with zeros or negatives, with a 95% interval for λ
-  written here, since SciPy gives none; never log(1 + x), whose added 1 is arbitrary, so its
-  results swing with the column's units.
+- **Box–Cox** for a number column above zero: λ by maximum likelihood with its interval at
+  the run's confidence level (`scipy.stats.boxcox`), rounded to the simplest standard value
+  inside it (none, the log, the square root, the reciprocal).
+- **Yeo–Johnson** for a number column with zeros or negatives, with an interval for λ at the
+  run's confidence level written here, since SciPy gives none; never log(1 + x), whose added 1
+  is arbitrary, so its results swing with the column's units.
 - A date's two Predictors, and nothing more: its **day of the week** and its **days since the
   first date**.
 - The **combination** Predictors the Run file names: ratio, difference, product, sum.
@@ -37,6 +37,7 @@ from scipy import optimize, special, stats
 # The column cache's reader of a number column's text, `measure_values`, so stripping $ , %
 # reads numbers exactly as the cast does.
 from .cache import DATE_TYPES, MEASURE_TYPES, SLICE_ROWS, measure_values, stated_sample
+from .intervals import level_text, significance_level_of
 from .records import ChangeRecord, Proposal
 from .run_file import OPERATIONS, TWO_COLUMN_OPERATIONS
 from .refusals import Refused, refuse
@@ -46,8 +47,6 @@ from .wording import count_of, joined_as_list
 # The λ values a Box–Cox λ is rounded to, simplest first, each with the name a Proposal gives
 # it: λ 1 changes nothing; 0 is the log, 0.5 the square root, -1 the reciprocal.
 STANDARD_LAMBDAS = {1.0: "none", 0.0: "log", 0.5: "square root", -1.0: "reciprocal"}
-# The interval around a λ is 95%.
-CONFIDENCE = 0.95
 # How far from its estimate an end of λ's interval is looked for before giving up.
 MOST_REACH = 64.0
 # The step of the grid of λ from -5 to 5 the residual Box–Cox searches before refining.
@@ -79,12 +78,11 @@ DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 @dataclass(frozen=True, kw_only=True)
 class PowerLambda:
     """A power transform's λ, chosen by maximum likelihood (the Statistics guide's "Box–Cox"
-    entry): `estimate` is the λ that fits best, `interval` its 95% interval, and `proposed`
-    the λ a Proposal offers, named `proposed_as` ("log", "square root", "none" or
-    "reciprocal" for Box–Cox, "Yeo–Johnson λ 0.3712" for Yeo–Johnson). `standard_inside` says
-    whether `proposed` is a standard Box–Cox value inside the interval; when none lies
-    inside, the nearest is offered, and the Proposal says so."""
-
+    entry): `estimate` is the λ that fits best, `interval` its interval at the run's confidence
+    level, and `proposed` the λ a Proposal offers, named `proposed_as` ("log", "square root",
+    "none" or "reciprocal" for Box–Cox, "Yeo–Johnson λ 0.3712" for Yeo–Johnson).
+    `standard_inside` says whether `proposed` is a standard Box–Cox value inside the interval;
+    when none lies inside, the nearest is offered, and the Proposal says so."""
     estimate: float
     interval: tuple[float, float]
     proposed: float
@@ -116,31 +114,33 @@ class TransformRow:
     guide_entry: str
 
 
-def box_cox_lambda(values: np.ndarray) -> PowerLambda:
-    """The Box–Cox λ of `values`, every one above zero, by maximum likelihood with its 95%
-    interval (`scipy.stats.boxcox`), rounded to the simplest standard value inside the
-    interval: none, then the log, the square root and the reciprocal. When none lies inside,
-    the one nearest the estimate is proposed, and `standard_inside` is False."""
+def box_cox_lambda(values: np.ndarray, level: float) -> PowerLambda:
+    """The Box–Cox λ of `values`, every one above zero, by maximum likelihood with its
+    interval at confidence `level` (`scipy.stats.boxcox`), rounded to the simplest standard
+    value inside the interval: none, then the log, the square root and the reciprocal. When
+    none lies inside, the one nearest the estimate is proposed, and `standard_inside` is
+    False."""
     _check_above_zero(values, "The column")
-    _, estimate, (low, high) = stats.boxcox(values, alpha=1 - CONFIDENCE)
+    _, estimate, (low, high) = stats.boxcox(values, alpha=significance_level_of(level))
     return _rounded_lambda(float(estimate), (float(low), float(high)))
 
 
-def yeo_johnson_lambda(values: np.ndarray) -> PowerLambda:
+def yeo_johnson_lambda(values: np.ndarray, level: float) -> PowerLambda:
     """The Yeo–Johnson λ of `values`, any numbers, zeros and negatives included, by maximum
-    likelihood (`scipy.stats.yeojohnson_normmax`), with its 95% profile-likelihood interval,
-    which SciPy doesn't give: every λ whose log-likelihood is within half the 95% point of
-    chi-squared on 1 df of the best (the Statistics guide's "Yeo–Johnson" entry). The
-    estimate itself is proposed, never rounded: rounded to 0, Yeo–Johnson would be
+    likelihood (`scipy.stats.yeojohnson_normmax`), with its profile-likelihood interval at
+    confidence `level`, which SciPy doesn't give: every λ whose log-likelihood is within half
+    the `level` point of chi-squared on 1 df of the best (the Statistics guide's "Yeo–Johnson"
+    entry). The estimate itself is proposed, never rounded: rounded to 0, Yeo–Johnson would be
     log(1 + x), whose added 1 is arbitrary, so its results swing with the column's units."""
     estimate = float(stats.yeojohnson_normmax(values))
-    interval = _profile_interval(partial(stats.yeojohnson_llf, data=values), estimate)
+    interval = _profile_interval(partial(stats.yeojohnson_llf, data=values), estimate, level)
     return PowerLambda(estimate=estimate, interval=interval, proposed=estimate,
                        proposed_as=f"Yeo–Johnson λ {number_text(estimate)}",
                        standard_inside=False)
 
 
-def residual_box_cox_lambda(target: np.ndarray, design: np.ndarray) -> PowerLambda:
+def residual_box_cox_lambda(target: np.ndarray, design: np.ndarray,
+                            level: float) -> PowerLambda:
     """The Box–Cox λ of a Target, every value above zero, that best fits a straight-line
     model on `design` (rows by model columns, its intercept column included): the λ whose
     model leaves the most normal, even residuals, not the λ of the Target's own spread
@@ -150,8 +150,9 @@ def residual_box_cox_lambda(target: np.ndarray, design: np.ndarray) -> PowerLamb
 
     By maximum likelihood, Box and Cox's profile log-likelihood
     `-(n / 2) log(RSS(λ) / n) + (λ - 1) Σ log y`, RSS(λ) the residual sum of squares of the
-    transformed Target on the design; with its 95% profile-likelihood interval, rounded as
-    `box_cox_lambda` rounds. The design is read a slice of rows at a time."""
+    transformed Target on the design; with its profile-likelihood interval at confidence
+    `level`, rounded as `box_cox_lambda` rounds. The design is read a slice of rows at a
+    time."""
     if not np.all(np.asarray(target) > 0):
         refuse("The Target has zeros or negatives, and a Box–Cox transform (a log, a square "
                "root or another power) takes only values above zero, so no log-OLS model is "
@@ -167,7 +168,7 @@ def residual_box_cox_lambda(target: np.ndarray, design: np.ndarray) -> PowerLamb
     refined = optimize.minimize_scalar(_below_best, args=(log_likelihood,), method="bounded",
                                        bounds=(best - GRID_STEP, best + GRID_STEP))
     estimate = float(refined.x)
-    return _rounded_lambda(estimate, _profile_interval(log_likelihood, estimate))
+    return _rounded_lambda(estimate, _profile_interval(log_likelihood, estimate, level))
 
 
 def smeared_means(log_predictions: np.ndarray, residuals: np.ndarray) -> np.ndarray:
@@ -221,12 +222,13 @@ def _check_above_zero(values: np.ndarray, what: str) -> None:
                "Use Yeo–Johnson, which takes any number (see the Statistics guide's entries).")
 
 
-def _profile_interval(log_likelihood: Callable[[float], float],
-                      estimate: float) -> tuple[float, float]:
-    """The λ values either side of `estimate` where `log_likelihood` falls half the 95% point
-    of chi-squared on 1 df below its best: the ends of λ's 95% profile-likelihood interval.
-    Each end is looked for within 1 of the estimate, then 2, 4 and so on, up to 64."""
-    cut = log_likelihood(estimate) - stats.chi2.ppf(CONFIDENCE, 1) / 2
+def _profile_interval(log_likelihood: Callable[[float], float], estimate: float,
+                      level: float) -> tuple[float, float]:
+    """The λ values either side of `estimate` where `log_likelihood` falls half the `level`
+    point of chi-squared on 1 df below its best: the ends of λ's profile-likelihood interval
+    at confidence `level`. Each end is looked for within 1 of the estimate, then 2, 4 and so
+    on, up to 64."""
+    cut = log_likelihood(estimate) - stats.chi2.ppf(level, 1) / 2
     ends = []
     for side in (-1.0, 1.0):
         reach = 1.0
@@ -386,34 +388,34 @@ def transform_row(name: str) -> TransformRow:
 
 
 def power_transform_table(columns: dict[str, pd.Series], predictors: list[str],
-                          seed: int) -> pd.DataFrame:
+                          seed: int, level: float) -> pd.DataFrame:
     """For each number Predictor `predictors` names, read from `columns` and never any other
     column, so never a Target: how skewed it is, and the power transform that would make it
     less so (the Statistics guide's "Skew and the Q–Q correlation" entry). The Artifact
-    prepare's transform Proposals cite.
-
-    One row per number Predictor, in their order: its `rows` present and `rows_sampled`, a
-    seeded sample of at most MOST_ROWS of them drawn with `seed`; its `skew` and
-    `qq_correlation`, the correlation of its normal Q–Q plot (1 for a straight line); the
-    `transform`, "box_cox" when every value is above zero and "yeo_johnson" otherwise; λ's
-    `lambda_estimate`, `interval_low` and `interval_high`, and the `lambda_proposed`, named
-    `proposed_as`; the `skew_after` and `qq_correlation_after` that λ gives; whether it is
-    `proposed`; and the `reason`. A transform is proposed when the skew is beyond ±1, the
-    λ proposed changes something, and the Q–Q correlation rises: judged by the size of the
-    skew and the straightness of the Q–Q plot, never a normality test's p-value, which at
-    this many rows calls almost every column not normal."""
+    prepare's transform Proposals cite. One row per number Predictor, in their order: its
+    `rows` present and `rows_sampled`, a seeded sample of at most MOST_ROWS of them drawn with
+    `seed`; its `skew` and `qq_correlation`, the correlation of its normal Q–Q plot (1 for a
+    straight line); the `transform`, "box_cox" when every value is above zero and "yeo_johnson"
+    otherwise; λ's `lambda_estimate`, `interval_low` and `interval_high` (at confidence
+    `level`), and the `lambda_proposed`, named `proposed_as`; the `skew_after` and
+    `qq_correlation_after` that λ gives; whether it is `proposed`; and the `reason`. A transform
+    is proposed when the skew is beyond ±1, the λ proposed changes something, and the Q–Q
+    correlation rises: judged by the size of the skew and the straightness of the Q–Q plot,
+    never a normality test's p-value, which at this many rows calls almost every column not
+    normal."""
     rows = []
     for name in predictors:
         if is_number_dtype(columns[name].dtype):
-            rows.append(_power_transform_row(name, _numbers_of(columns, name), seed))
+            rows.append(_power_transform_row(name, _numbers_of(columns, name), seed, level))
     return pd.DataFrame(rows, columns=list(TABLE_COLUMNS))
 
 
-def power_transform_proposals(table: pd.DataFrame, artifact_id: str) -> list[Proposal]:
+def power_transform_proposals(table: pd.DataFrame, artifact_id: str,
+                              level: float) -> list[Proposal]:
     """A `transform:<column>` Proposal for each row of `power_transform_table`'s `table`
-    that is proposed, citing the table's Artifact, `artifact_id`. Its change names the
-    transform and λ, such as {"transform": "box_cox", "lambda": 0.0}; a Decision may change
-    the λ."""
+    that is proposed, citing the table's Artifact, `artifact_id`, its λ intervals made at
+    confidence `level`. Its change names the transform and λ, such as
+    {"transform": "box_cox", "lambda": 0.0}; a Decision may change the λ."""
     proposals = []
     for row in table.to_dict("records"):
         if row["proposed"]:
@@ -421,7 +423,7 @@ def power_transform_proposals(table: pd.DataFrame, artifact_id: str) -> list[Pro
                 id=f"transform:{row['predictor']}", step=STEP, columns=[row["predictor"]],
                 change={"transform": row["transform"],
                         "lambda": float(row["lambda_proposed"])},
-                evidence=_power_evidence(row), artifact_ids=[artifact_id]))
+                evidence=_power_evidence(row, level), artifact_ids=[artifact_id]))
     return proposals
 
 
@@ -478,8 +480,10 @@ def combination_proposals(columns: dict[str, pd.Series],
     return proposals
 
 
-def _power_transform_row(name: str, values: np.ndarray, seed: int) -> dict[str, object]:
-    """One row of `power_transform_table`, for the number Predictor `name`."""
+def _power_transform_row(name: str, values: np.ndarray, seed: int,
+                         level: float) -> dict[str, object]:
+    """One row of `power_transform_table`, for the number Predictor `name`, its λ's interval
+    at confidence `level`."""
     present = values[~np.isnan(values)]
     if len(present) < FEWEST_VALUES or np.all(present == present[0]):
         return {"predictor": name, "rows": len(present), "rows_sampled": 0, "seed": seed,
@@ -492,14 +496,14 @@ def _power_transform_row(name: str, values: np.ndarray, seed: int) -> dict[str, 
     if np.all(present > 0):
         transform = "box_cox"
     try:
-        power = _power_lambda_of(transform, sampled)
+        power = _power_lambda_of(transform, sampled, level)
     except Refused as refusal:
         return {"predictor": name, "rows": len(present), "rows_sampled": sample.size,
                 "seed": seed, "transform": transform, "proposed": False,
                 "reason": str(refusal)}
     skew, qq = _shape_of(sampled)
     skew_after, qq_after = _shape_after(sampled, transform, power.proposed)
-    reason_not_proposed = _reason_not_proposed(skew, qq, qq_after, transform, power)
+    reason_not_proposed = _reason_not_proposed(skew, qq, qq_after, transform, power, level)
     reason = reason_not_proposed
     if reason_not_proposed is None:
         reason = (f"Its skew is beyond ±{number_text(SKEW_LIMIT)}, and λ "
@@ -513,11 +517,12 @@ def _power_transform_row(name: str, values: np.ndarray, seed: int) -> dict[str, 
             "proposed": reason_not_proposed is None, "reason": reason}
 
 
-def _power_lambda_of(transform: str, values: np.ndarray) -> PowerLambda:
-    """The λ of `values` for the power transform named `transform`."""
+def _power_lambda_of(transform: str, values: np.ndarray, level: float) -> PowerLambda:
+    """The λ of `values` for the power transform named `transform`, its interval at
+    confidence `level`."""
     if transform == "box_cox":
-        return box_cox_lambda(values)
-    return yeo_johnson_lambda(values)
+        return box_cox_lambda(values, level)
+    return yeo_johnson_lambda(values, level)
 
 
 def _shape_of(values: np.ndarray) -> tuple[float, float]:
@@ -536,8 +541,9 @@ def _shape_after(values: np.ndarray, transform: str, lam: float) -> tuple[float,
 
 
 def _reason_not_proposed(skew: float, qq: float, qq_after: float, transform: str,
-                         power: PowerLambda) -> str | None:
-    """Why a power transform isn't proposed, or None when it is."""
+                         power: PowerLambda, level: float) -> str | None:
+    """Why a power transform isn't proposed, or None when it is; λ's interval is at
+    confidence `level`."""
     if abs(skew) <= SKEW_LIMIT:
         return (f"Its skew, {number_text(skew)}, is within ±{number_text(SKEW_LIMIT)}: left as "
                 "it is.")
@@ -548,17 +554,18 @@ def _reason_not_proposed(skew: float, qq: float, qq_after: float, transform: str
                 "none is a standard value. Name a transform in a Cleaning script if you need "
                 "one.")
     if transform == "yeo_johnson" and low <= 1.0 <= high:
-        return "λ 1, which changes nothing, lies inside λ's 95% interval."
+        return f"λ 1, which changes nothing, lies inside λ's {level_text(level)} interval."
     if qq_after <= qq:
         return (f"The λ proposed would not straighten its Q–Q plot (its correlation goes from "
                 f"{number_text(qq)} to {number_text(qq_after)}).")
     return None
 
 
-def _power_evidence(row: dict[str, object]) -> str:
-    """A power transform Proposal's evidence, in plain sentences, from its table row."""
+def _power_evidence(row: dict[str, object], level: float) -> str:
+    """A power transform Proposal's evidence, in plain sentences, from its table row, its
+    λ's interval at confidence `level`."""
     name = row["predictor"]
-    interval = (f"{number_text(row['lambda_estimate'])} (95% interval "
+    interval = (f"{number_text(row['lambda_estimate'])} ({level_text(level)} interval "
                 f"{number_text(row['interval_low'])} to {number_text(row['interval_high'])})")
     proposed = number_text(row["lambda_proposed"])
     if row["transform"] == "yeo_johnson":

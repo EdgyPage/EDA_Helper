@@ -12,9 +12,9 @@ to +1,783 MiB on a 168 MiB design).
   such as a multinomial, ordered or quantile model or HistGradientBoosting.
 
 Each fit gives what statsmodels' summary gives for explanation (coefficients, standard errors,
-95% intervals, exact p-values, degrees of freedom, rows used) and states the rows it read: N,
-n, how they were chosen and the seed, as every fit in a Report does. A row missing its Target,
-a Predictor or its cluster is left out of the fit and counted.
+intervals at the confidence `level` it is given, exact p-values, degrees of freedom, rows used)
+and states the rows it read: N, n, how they were chosen and the seed, as every fit in a Report
+does. A row missing its Target, a Predictor or its cluster is left out of the fit and counted.
 
 The columns come as the column cache holds them (`cache.cached_column`): a measure as float64,
 missing as NaN; a category as integer codes into its levels, missing as -1. A column named in
@@ -37,6 +37,7 @@ import numpy as np
 from scipy import linalg, special, stats
 
 from .cache import stated_sample
+from .intervals import interval_ends_of
 from .records import Sample
 from .refusals import refuse
 from .text import number_text
@@ -71,13 +72,14 @@ class StreamedFit:
     """One fitted model, with what statsmodels' summary gives for explanation.
 
     `terms` names each coefficient in order, "constant" first; `coefficients`,
-    `standard_errors`, `statistics` (each coefficient over its standard error), `p_values`
-    and the 95% interval from `interval_low` to `interval_high` follow that order, and so do
-    the rows and columns of `covariance`, the coefficients' covariance, whose diagonal's
-    square roots are the standard errors. `standard_error_kind` is "classical", "HC3", "HC0"
-    or "clustered". Each p-value and interval comes from the t distribution with `t_df`
-    degrees of freedom, or from the normal distribution where `t_df` is None. `residual_df` is
-    the rows used less the terms; `clusters` the number of clusters for clustered standard
+    `standard_errors`, `statistics` (each coefficient over its standard error), `p_values` and
+    the interval at the run's confidence level from `interval_low` to `interval_high` follow
+    that order, and so do the rows and columns of `covariance`, the coefficients' covariance,
+    whose diagonal's square roots are the standard errors. `standard_error_kind` is "classical",
+    "HC3", "HC0" or "clustered". Each p-value and interval comes from the t distribution with
+    `t_df` degrees of freedom, or from the normal distribution where `t_df` is None.
+    `residual_df` is the rows used less the terms; `clusters` the number of clusters for
+    clustered standard
     errors, else None.
 
     The rows: `population` (N) rows were offered, `size` (n) of them read, chosen as `method`
@@ -150,9 +152,10 @@ def sample_for_fit(population: int, seed: int) -> Sample:
 
 
 def ols_fit(target: np.ndarray, predictors: dict[str, np.ndarray], *,
-            standard_errors: str, levels: dict[str, list[str]] | None = None,
+            standard_errors: str, level: float, levels: dict[str, list[str]] | None = None,
             clusters: np.ndarray | None = None, chunk_rows: int | None = None) -> StreamedFit:
-    """Least squares of `target` on a constant and `predictors`, reading the rows in chunks.
+    """Least squares of `target` on a constant and `predictors`, reading the rows in chunks,
+    each coefficient's interval at confidence `level`.
 
     `standard_errors` is "classical", "HC3" (each row's squared residual inflated by its
     leverage, robust to a spread that changes from row to row), or "clustered", robust to
@@ -191,7 +194,7 @@ def ols_fit(target: np.ndarray, predictors: dict[str, np.ndarray], *,
         standard_error_kind=standard_errors, t_df=t_df, residual_df=residual_df,
         clusters=cluster_count, population=len(target), rows_used=rows_used,
         rows_left_out=rows_left_out, dispersion=dispersion, alpha=None,
-        r_squared=1.0 - residual_sum / total_sum, passes=passes)
+        r_squared=1.0 - residual_sum / total_sum, passes=passes, level=level)
 
 
 def _least_squares_middle(target: np.ndarray, predictors: dict[str, np.ndarray],
@@ -270,11 +273,12 @@ def _sandwich_of(bread: np.ndarray, middle: np.ndarray, cluster_count: int | Non
 
 
 def glm_fit(family: str, target: np.ndarray, predictors: dict[str, np.ndarray], *,
-            standard_errors: str, levels: dict[str, list[str]] | None = None,
+            standard_errors: str, level: float, levels: dict[str, list[str]] | None = None,
             clusters: np.ndarray | None = None, chunk_rows: int | None = None) -> StreamedFit:
     """A generalized linear model of `target` on a constant and `predictors`, by iteratively
     reweighted least squares, one pass over the rows per iteration, until the coefficients
-    settle; then one more pass for the standard errors.
+    settle; then one more pass for the standard errors. Each coefficient's interval is at
+    confidence `level`.
 
     `family` is one of FAMILIES: "Logit" for a yes/no Target coded 0 and 1, "Poisson" for
     counts, "negative binomial" for counts more spread out than Poisson's (its overdispersion,
@@ -323,7 +327,7 @@ def glm_fit(family: str, target: np.ndarray, predictors: dict[str, np.ndarray], 
         standard_error_kind=standard_errors, t_df=t_df, residual_df=residual_df,
         clusters=cluster_count, population=len(target), rows_used=final.rows_used,
         rows_left_out=final.rows_left_out, dispersion=dispersion, alpha=model_alpha,
-        r_squared=None, passes=passes + 1)
+        r_squared=None, passes=passes + 1, level=level)
 
 
 def _irls_solution(family: str, target: np.ndarray, predictors: dict[str, np.ndarray],
@@ -587,10 +591,11 @@ def _fit_of(*, model: str, terms: list[str], coefficients: np.ndarray,
                 covariance: np.ndarray, standard_error_kind: str, t_df: int | None,
                 residual_df: int, clusters: int | None, population: int, rows_used: int,
                 rows_left_out: int, dispersion: float, alpha: float | None,
-                r_squared: float | None, passes: int) -> StreamedFit:
-    """The fit's record, with each coefficient's standard error, statistic, p-value and 95%
-    interval worked out from its covariance, by the t distribution with `t_df` degrees of
-    freedom, or the normal where `t_df` is None. Every row was read, so N = n."""
+                r_squared: float | None, passes: int, level: float) -> StreamedFit:
+    """The fit's record, with each coefficient's standard error, statistic, p-value and
+    interval at confidence `level` worked out from its covariance, by the t distribution with
+    `t_df` degrees of freedom, or the normal where `t_df` is None. Every row was read, so
+    N = n."""
     standard_errors = np.sqrt(np.diag(covariance))
     statistics = coefficients / standard_errors
     if t_df is None:
@@ -598,7 +603,7 @@ def _fit_of(*, model: str, terms: list[str], coefficients: np.ndarray,
     else:
         distribution = stats.t(t_df)
     p_values = 2.0 * distribution.sf(np.abs(statistics))
-    reach = distribution.ppf(0.975) * standard_errors
+    reach = distribution.ppf(interval_ends_of(level)[1]) * standard_errors
     return StreamedFit(
         model=model, terms=terms, coefficients=coefficients, standard_errors=standard_errors,
         covariance=covariance, statistics=statistics, p_values=p_values,

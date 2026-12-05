@@ -25,12 +25,11 @@ no Decision but the Run plan: the drawn graph is the Decision, naming each Node'
    Segment (`effects_models.node_effects_of`), on the Training and Validation parts.
 7. `robustness`: each estimate's E-value or robustness value, in one table.
 8. `confirmation`: every estimate made again on the Confirmation part, over its earlier
-   contrast, with a verdict on whether it is consistent with the earlier estimate: whether
-   the 95% interval of their difference holds 0, so the two differ by no more than chance
-   gives (`effects_models.difference_from_earlier_of`). Under a graph
-   the search found (one whose notes open as the search's Proposal writes them), the
-   Training and Validation parts chose the graph, so its effects are estimated here only,
-   with no verdict.
+   contrast, with a verdict on whether it is consistent with the earlier estimate: whether the
+   interval of their difference, at the run's confidence level, holds 0, so the two differ by no
+   more than chance gives (`effects_models.difference_from_earlier_of`). Under a graph the
+   search found (one whose notes open as the search's Proposal writes them), the Training and
+   Validation parts chose the graph, so its effects are estimated here only, with no verdict.
 
 An estimate under a graph that draws no path from its Node to the Target is a check of that
 graph, not an effect: its claim gives its number in its text only, its ledger note says so, and
@@ -57,7 +56,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import graph_data
+from . import graph_data, intervals
 from .artifacts import artifact_id_of
 from .cache import DATE_TYPES, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
@@ -131,8 +130,8 @@ GRAPH_VERSION_STEM = "causal-graph"
 GRAPH_CHECK_ID = "check:causal-graph"
 DRAWN_GRAPH_ID = "graph:causal-graph"
 # The confirmation table's verdict on each estimate made again with an earlier one beside it:
-# consistent where the 95% interval of their difference holds 0; and what the verdict's
-# sentence says chance gives.
+# consistent where the interval of their difference, at the run's confidence level, holds 0;
+# and what the verdict's sentence says chance gives.
 CONSISTENT = "consistent with the earlier estimate"
 NOT_CONSISTENT = "not consistent with the earlier estimate"
 CHANCE_TEXT = "chance alone gives with this many Units in each part"
@@ -249,11 +248,12 @@ def graph_checks(inputs: StepInputs) -> StepResult:
     """Check each graph against the data on the Validation part: each pair of Nodes it leaves
     unjoined should be unrelated once the Nodes drawn into either are held fixed. The Unit
     keys, coverage and time order are the Unit table's Artifacts. A keyless Node is offered
-    a Calendar Node."""
+    a Calendar Node. Each strength's interval is at the run's confidence level."""
+    level = intervals.confidence_of(inputs.run_file)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
     built = _units_of(inputs.study_folder, graphs, read.effects)
-    table = _cross_product_table_of(built, VALIDATION)
+    table = _cross_product_table_of(built, VALIDATION, level)
     rows = []
     artifacts = []
     ledger = []
@@ -272,7 +272,8 @@ def graph_checks(inputs: StepInputs) -> StepResult:
                                          "sentence"])
     caption = ("Each pair of Nodes a graph leaves unjoined, measured on the Validation part: "
                "how related the two stay once the Nodes drawn as pointing into either are "
-               "held fixed, as a strength from 0 to 1 with its 95% interval, beside the noise "
+               "held fixed, as a strength from 0 to 1 with its "
+               f"{intervals.level_text(level)} interval, beside the noise "
                "floor (what chance alone reaches at this many rows) and the threshold it is "
                "judged against. A pair at or above its threshold contradicts the graph. A "
                "test with a Node that has no Unit key reads one row per day.")
@@ -285,12 +286,14 @@ def graph_checks(inputs: StepInputs) -> StepResult:
 def graph_search(inputs: StepInputs) -> StepResult:
     """Search the Training part for a graph, within the Run file's time limit, each link
     measured again on the Validation part, proposed as the Causal graph's next version for a
-    later run. Each drawn edge the data don't support is said in the fixed sentence."""
+    later run. Each drawn edge the data don't support is said in the fixed sentence. Each
+    strength's interval is at the run's confidence level."""
+    level = intervals.confidence_of(inputs.run_file)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
     built = _units_of(inputs.study_folder, graphs, read.effects)
-    training = _cross_product_table_of(built, TRAINING)
-    validation = _cross_product_table_of(built, VALIDATION)
+    training = _cross_product_table_of(built, TRAINING, level)
+    validation = _cross_product_table_of(built, VALIDATION, level)
     drawn = {graph.version: _drawn_edges_of(graph, training) for graph in graphs}
     limit = float(inputs.run_file["effects"]["search_time_limit_minutes"]) * 60
     found = graph_data.graph_search(training, validation, drawn=drawn,
@@ -373,7 +376,8 @@ def node_effects(inputs: StepInputs) -> StepResult:
     effects = []
     if drawn:
         effects = _effects_of(built, drawn, targets, rows, named,
-                              target_units_of(inputs.run_file["objective"]))
+                              target_units_of(inputs.run_file["objective"]),
+                              intervals.confidence_of(inputs.run_file))
     searched = [graph.version for graph in graphs if _is_searched(graph)]
     caption = ("If the drawn graph is right and complete, these are each exposure's effects "
                "on the Target under it: one model per exposure, holding fixed its adjustment "
@@ -428,7 +432,9 @@ def confirmation(inputs: StepInputs) -> StepResult:
     """The effects confirmed on the Confirmation part, opened once per Target: every
     exposure under every graph, for every Unit, beside its estimate on the Training and
     Validation parts and over that estimate's contrast, so the two measure the same step of
-    the exposure. Under a graph the search found, this is its only estimate."""
+    the exposure. Under a graph the search found, this is its only estimate. Every interval
+    and verdict is at the run's confidence level."""
+    level = intervals.confidence_of(inputs.run_file)
     target = _target_of(inputs)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
@@ -439,9 +445,10 @@ def confirmation(inputs: StepInputs) -> StepResult:
     contrasts = {key: (float(row["contrast_low"]), float(row["contrast_high"]))
                  for key, row in earlier.items() if row["note"] == ""}
     effects = _effects_of(built, _modelled_graphs_of(inputs.study_folder, graphs), targets,
-                          rows, [], target_units_of(inputs.run_file["objective"]), contrasts)
+                          rows, [], target_units_of(inputs.run_file["objective"]), level,
+                          contrasts)
     searched = {graph.version for graph in graphs if _is_searched(graph)}
-    compared = [(effect, _confirmation_sentence(effect, earlier, searched))
+    compared = [(effect, _confirmation_sentence(effect, earlier, searched, level))
                 for effect in effects]
     caption = ("If the drawn graph is right and complete, these are each exposure's effects "
                "on the Target, estimated again on the Confirmation part for every Unit, "
@@ -450,7 +457,8 @@ def confirmation(inputs: StepInputs) -> StepResult:
                "found has no earlier estimate). Each moves the exposure between the same two "
                "values as its earlier estimate did. The Confirmation part is opened once, so "
                "it is a fair check of the estimates made before it. Its verdict says whether "
-               f"each is {CONSISTENT}: \"{CONSISTENT}\" where the 95% interval of the "
+               f"each is {CONSISTENT}: \"{CONSISTENT}\" where the "
+               f"{intervals.level_text(level)} interval of the "
                "difference (the Confirmation estimate less the earlier one, difference_low "
                "to difference_high) holds 0, so the two differ by no more than chance alone "
                f"gives with this many Units in each part; \"{NOT_CONSISTENT}\" where it "
@@ -460,7 +468,7 @@ def confirmation(inputs: StepInputs) -> StepResult:
         id=_confirmation_id_of(estimated), kind="table",
         title=f"Each estimate on {estimated}, made again on the Confirmation part",
         caption=caption, n=int(rows.sum()),
-        data=_confirmation_table_of(compared, estimated, earlier))
+        data=_confirmation_table_of(compared, estimated, earlier, level))
         for estimated in targets]
     made = [(effect, sentence) for effect, sentence in compared
             if not effect.why_not_estimated]
@@ -478,10 +486,11 @@ def _effects_on(effects: list[NodeEffect], target: str) -> list[NodeEffect]:
 
 
 def _confirmation_table_of(compared: list[tuple[NodeEffect, str]], target: str,
-                           earlier: EarlierEstimates) -> pd.DataFrame:
+                           earlier: EarlierEstimates, level: float) -> pd.DataFrame:
     """The confirmation step's table of the effects in `compared` on `target`: each beside
-    its earlier estimate, the difference between the two with its interval, whether it held
-    up, and the sentence `compared` pairs it with, which sets the two side by side."""
+    its earlier estimate, the difference between the two with its interval at confidence
+    `level`, whether it held up, and the sentence `compared` pairs it with, which sets the two
+    side by side."""
     on_target = [(effect, sentence) for effect, sentence in compared if effect.target == target]
     effects = [effect for effect, _ in on_target]
     table = _effects_table_of(effects)
@@ -489,7 +498,7 @@ def _confirmation_table_of(compared: list[tuple[NodeEffect, str]], target: str,
         table[f"earlier_{column}"] = [_earlier_value(earlier, effect, column, math.nan)
                                       for effect in effects]
     table["earlier_n"] = [int(_earlier_value(earlier, effect, "n", 0)) for effect in effects]
-    differences = [_difference_of(effect, earlier) for effect in effects]
+    differences = [_difference_of(effect, earlier, level) for effect in effects]
     table["difference"] = [difference for difference, _ in differences]
     table["difference_low"] = [interval[0] for _, interval in differences]
     table["difference_high"] = [interval[1] for _, interval in differences]
@@ -869,10 +878,12 @@ def _days_of(node_events: NodeEvents) -> pd.DataFrame:
 # --- The check and the search -----------------------------------------------------------------
 
 
-def _cross_product_table_of(built: _Units, part: str) -> graph_data.CrossProductTable:
+def _cross_product_table_of(built: _Units, part: str,
+                            level: float) -> graph_data.CrossProductTable:
     """The cross-product table of one part of the Split, over every measured Node's columns:
     one row per Unit, and one per day where a Node has no Unit key, its days lined up with
-    the Units by the first keyless Node's day column."""
+    the Units by the first keyless Node's day column; each strength read off it has its
+    interval at confidence `level`."""
     rows = np.flatnonzero(built.parts == part)
     columns = {}
     for node, names in built.node_columns.items():
@@ -892,8 +903,9 @@ def _cross_product_table_of(built: _Units, part: str) -> graph_data.CrossProduct
         keyless_days = days
         unit_days = built.table[next(iter(built.day_columns.values()))].to_numpy()
     return graph_data.cross_product_table(
-        columns, built.node_columns, nominal=built.nominal, part=part.capitalize(), rows=rows,
-        unit_days=unit_days, keyless_columns=keyless_columns, keyless_days=keyless_days)
+        columns, built.node_columns, nominal=built.nominal, part=part.capitalize(),
+        level=level, rows=rows, unit_days=unit_days, keyless_columns=keyless_columns,
+        keyless_days=keyless_days)
 
 
 def _cached_form_of(series: pd.Series) -> np.ndarray:
@@ -1166,17 +1178,19 @@ def _segments_caption(table: pd.DataFrame, columns: list[str]) -> str:
 
 def _effects_of(built: _Units, graphs: list[CausalGraph], targets: list[str],
                 rows: np.ndarray, segment_columns: list[str], units_of: dict[str, str],
+                level: float,
                 earlier_contrasts: dict[tuple[str, str, str, str], tuple[float, float]]
                 | None = None) -> list[NodeEffect]:
     """Every exposure's effect on each of `targets` under each of `graphs`, on the Units
     `rows` marks, for every Unit and each named Segment of `segment_columns`, in the units
-    `units_of` names for a Target, over `earlier_contrasts` where given (as
-    `effects_models.node_effects_of` reads them)."""
+    `units_of` names for a Target, at confidence `level`, over `earlier_contrasts` where given
+    (as `effects_models.node_effects_of` reads them)."""
     table = built.table[rows]
     effects = node_effects_of(table, graphs, targets=targets, day_columns=built.day_columns,
                               dropped_out_share=built.unit_table.dropped_out_share,
                               segments=_segments_of(table, segment_columns),
-                              earlier_contrasts=earlier_contrasts, units_of=units_of)
+                              level=level, earlier_contrasts=earlier_contrasts,
+                              units_of=units_of)
     unreached = table[table[REACHED_THE_END].to_numpy() == 0]
     return [_with_reached_note(effect, unreached, graphs) for effect in effects]
 
@@ -1288,12 +1302,13 @@ def _earlier_value(earlier: EarlierEstimates, effect: NodeEffect, column: str,
 
 
 def _confirmation_sentence(effect: NodeEffect, earlier: EarlierEstimates,
-                           searched: set[str]) -> str:
+                           searched: set[str], level: float) -> str:
     """How `effect` reads on the Confirmation part, beside its estimate on the Training and
-    Validation parts, over the same contrast."""
+    Validation parts, over the same contrast, each interval at confidence `level`."""
     if effect.why_not_estimated:
         return effect.why_not_estimated
-    here = estimate_text(effect.estimate, effect.interval, n=effect.n, units=effect.units)
+    here = estimate_text(effect.estimate, effect.interval, n=effect.n, level=level,
+                         units=effect.units)
     if effect.graph in searched:
         return (f"Estimated on the Confirmation part only, since the graph search found "
                 f"{effect.graph} on the Training and Validation parts: {here}.")
@@ -1304,26 +1319,27 @@ def _confirmation_sentence(effect: NodeEffect, earlier: EarlierEstimates,
     row = earlier[key]
     earlier_interval = (float(row["low"]), float(row["high"]))
     before = estimate_text(float(row["estimate"]), earlier_interval, n=int(row["n"]),
-                           units=effect.units)
+                           level=level, units=effect.units)
     consistency = _consistency_sentence(effect, earlier_interval,
-                                        _difference_of(effect, earlier))
+                                        _difference_of(effect, earlier, level), level)
     return (f"Estimated again on the Confirmation part, over the same step of "
             f"{effect.exposure} as before ({row['contrast']}, on the Training and Validation "
             f"parts): {here}, against {before} there. {consistency}")
 
 
 def _consistency_sentence(effect: NodeEffect, earlier_interval: tuple[float, float],
-                          difference: tuple[float, tuple[float, float]]) -> str:
-    """Whether `effect` is consistent with the earlier estimate on the Confirmation part,
-    from `difference`, its estimate there less the earlier one with that difference's 95%
-    interval: consistent where the interval holds 0, within what chance alone gives with this
-    many Units in each part. A check of the graph (no drawn path to the Target) says whether
-    it shows a measurable change from before, and whether its interval here holds 0, as the
-    graph says it should, since its estimate isn't an effect. Where a consistent effect's own
-    interval holds 0 and the earlier one doesn't, that the Confirmation part alone can't
+                          difference: tuple[float, tuple[float, float]], level: float) -> str:
+    """Whether `effect` is consistent with the earlier estimate on the Confirmation part, from
+    `difference`, its estimate there less the earlier one with that difference's interval at
+    confidence `level`: consistent where the interval holds 0, within what chance alone gives
+    with this many Units in each part. A check of the graph (no drawn path to the Target) says
+    whether it shows a measurable change from before, and whether its interval here holds 0, as
+    the graph says it should, since its estimate isn't an effect. Where a consistent effect's
+    own interval holds 0 and the earlier one doesn't, that the Confirmation part alone can't
     tell it from 0."""
     amount, interval = difference
-    differs = f"the two differ by {difference_text(amount, interval, effect.units)}"
+    differs = (f"the two differ by "
+               f"{difference_text(amount, interval, level=level, units=effect.units)}")
     verdict = _verdict_of(interval)
     consistent = verdict == CONSISTENT
     within = f"more than {CHANCE_TEXT}"
@@ -1341,7 +1357,7 @@ def _consistency_sentence(effect: NodeEffect, earlier_interval: tuple[float, flo
 def _check_consistency_sentence(effect: NodeEffect, consistent: bool, differs: str) -> str:
     """A check of the graph made again on the Confirmation part: whether it shows a
     measurable change from its estimate on the Training and Validation parts (`differs`
-    saying by how much), and whether its 95% interval here holds 0, as the graph says it
+    saying by how much), and whether its interval here holds 0, as the graph says it
     should."""
     change = "a measurable change"
     if consistent:
@@ -1354,15 +1370,15 @@ def _check_consistency_sentence(effect: NodeEffect, consistent: bool, differs: s
 
 
 def _holds_zero(interval: tuple[float, float]) -> bool:
-    """Whether a 95% interval holds 0."""
+    """Whether an interval holds 0."""
     return interval[0] <= 0.0 <= interval[1]
 
 
-def _difference_of(effect: NodeEffect, earlier: EarlierEstimates
-                   ) -> tuple[float, tuple[float, float]]:
-    """`effect`'s estimate on the Confirmation part less its earlier one, and the 95%
-    interval of that difference (`effects_models.difference_from_earlier_of`); NaN where it
-    has no earlier estimate to set beside it."""
+def _difference_of(effect: NodeEffect, earlier: EarlierEstimates,
+                   level: float) -> tuple[float, tuple[float, float]]:
+    """`effect`'s estimate on the Confirmation part less its earlier one, and the interval at
+    confidence `level` of that difference (`effects_models.difference_from_earlier_of`); NaN
+    where it has no earlier estimate to set beside it."""
     key = (effect.graph, effect.node, effect.exposure, effect.target)
     if effect.why_not_estimated or key not in earlier or earlier[key]["note"] != "":
         return math.nan, (math.nan, math.nan)
@@ -1370,7 +1386,7 @@ def _difference_of(effect: NodeEffect, earlier: EarlierEstimates
     return difference_from_earlier_of(
         effect.estimate, effect.interval, effect.days, earlier_estimate=float(row["estimate"]),
         earlier_interval=(float(row["low"]), float(row["high"])),
-        earlier_days=_clustered_days_of(row))
+        earlier_days=_clustered_days_of(row), level=level)
 
 
 def _clustered_days_of(row: dict[str, object]) -> int | None:
@@ -1382,7 +1398,7 @@ def _clustered_days_of(row: dict[str, object]) -> int | None:
 
 def _verdict_of(difference_interval: tuple[float, float]) -> str:
     """Whether an estimate on the Confirmation part is consistent with the earlier one:
-    CONSISTENT where the 95% interval of its difference from the earlier estimate holds 0,
+    CONSISTENT where the interval of its difference from the earlier estimate holds 0,
     NOT_CONSISTENT where it leaves out 0, and "" where there is no earlier estimate (the
     interval is NaN)."""
     low, high = difference_interval

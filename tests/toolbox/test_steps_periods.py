@@ -527,7 +527,7 @@ def test_the_leads_models_leave_out_the_rows_the_split_left_out(tmp_path: Path) 
         new_columns={"split_left_out": left_out}, part=part,
         lineage={"entries": [], "cleaning_scripts": []}, profile={}, run_file=prepare_path)
     sections = {
-        "objective": {"question": "", "hypotheses": [], "targets": [
+        "objective": {"question": "", "hypotheses": [], "confidence": 0.95, "targets": [
             {"target": "staffing", "predictors": ["volume", "channel"], "notes": ""}]},
         "inputs": {"clean_datasets": [CLEAN], "derived_sets": [], "raw_data_sources": [],
                    "causal_graphs": []},

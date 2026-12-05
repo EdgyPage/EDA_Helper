@@ -112,7 +112,7 @@ PREPARE = Workflow(
         Step(function=steps_prepare.transform_proposals,
              title="Propose transforms, each a new column beside its raw one, judged on "
                    "each column's own shape (its skew), never on a Target",
-             reads=("combinations", "decisions"), decision=True),
+             reads=("objective.confidence", "combinations", "decisions"), decision=True),
         Step(function=steps_prepare.split_proposal,
              title="Propose the Split into the Training, Validation and Confirmation parts",
              reads=("columns", "split", "decisions"), decision=True),
@@ -240,7 +240,7 @@ PERIODS = Workflow(
              reads=("objective.confidence", "periods")),
         Step(function=steps_periods.period_column_proposal,
              title="Propose a Period column, written as a Derived set for later runs",
-             reads=("decisions",), decision=True),
+             reads=("objective.confidence", "decisions"), decision=True),
     ),
     report=report_periods.periods_report,
     report_reads=("objective", "inputs", "graphs", "compare_with", "decisions"),

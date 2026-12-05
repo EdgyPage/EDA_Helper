@@ -99,7 +99,8 @@ from statsmodels.robust.scale import mad
 from .cache import exact_quantiles, histogram_of, stated_sample
 from .clean_dataset import PART_COLUMN, PARTS
 from .column_types import MANY_LEVELS
-from .intervals import estimates_with_unit_intervals_of, unit_codes_of, weighted_quantiles_of
+from .intervals import (estimates_with_unit_intervals_of, level_text, normal_reach_of,
+                        significance_level_of, unit_codes_of, weighted_quantiles_of)
 from .records import LineageEntry, Proposal, Sample
 from .refusals import Refused, refuse
 from .segments import error_statistics_of
@@ -156,8 +157,6 @@ LOG_LOSS_EPSILON = float(np.finfo(np.float64).eps)
 ERROR_PERCENTILES = (0.05, 0.25, 0.5, 0.75, 0.95)
 ERROR_PERCENTILE_COLUMNS = ("model", "rows", "p5", "p25", "p50", "p75", "p95")
 ERROR_BIN_COLUMNS = ("model", "bin start", "bin end", "rows", "bins")
-# The share a 95% interval covers, for a sampled fit's coefficients.
-CONFIDENCE = 0.95
 COEFFICIENT_COLUMNS = ("class", "term", "coefficient", "standard_error", "p_value",
                        "interval_low", "interval_high")
 # The library warnings a fit reports to the person; others (a library's notice that an
@@ -175,7 +174,7 @@ EXPLANATORY_ROWS = {"numeric": "ols", "integer": "poisson", "boolean": "logit",
 # where α's interval leaves out 0 for almost any spread.
 WIDER_SPREAD = 1.2
 # The skew check proposes neither the Gamma model nor log-OLS when the residual Box–Cox λ's
-# 95% interval lies wholly within these bounds, even below 1: λ that near 1, which leaves the
+# interval lies wholly within these bounds, even below 1: λ that near 1, which leaves the
 # Target as it is, says the misses grow at most slightly with the Target's level. With many
 # rows the interval is narrow enough to leave out 1 even for growth that slight. The bounds are
 # the user's, with no published source.
@@ -242,7 +241,8 @@ class ModelRows:
     part left out, and why. `units` is each row's Unit as a code, numbered as
     `intervals.unit_codes_of` numbers them, or None when there is no Unit key (each row is
     then its own Unit). `pooled` lists each level pooled, and `sample` is the stated sample of
-    the complete Training rows the sampled fits read. `left_out_column`
+    the complete Training rows the sampled fits read. `level` is the run's confidence level,
+    which every interval of every model, score and check on these rows is at. `left_out_column`
     is the column that marked rows to leave out, such as the Split's `split_left_out`, or
     None; `weights` is each row's weight, such as the Split's `split_stratum_weight`, or
     None. Every overall score on the Validation and Confirmation parts reads the weights
@@ -262,6 +262,7 @@ class ModelRows:
     pooled: pd.DataFrame
     sample: Sample
     seed: int
+    level: float
     left_out_column: str | None = None
     weights: np.ndarray | None = None
 
@@ -272,9 +273,9 @@ class FittedModel:
     Predictors, such as "ols (full)". `sample` is the stated sample it was fitted on, or None
     when it streamed through every complete Training row; `rows_used` counts the rows it read.
     `coefficients` is an explanatory model's table (one row per class and term, with its
-    standard error, p-value and 95% interval); `tree` is the shallow tree's table of nodes,
-    and `split_pairs` the pairs of columns it splits on one below the other. `estimator` is
-    what its row's predict function reads."""
+    standard error, p-value and interval at the rows' confidence level); `tree` is the shallow
+    tree's table of nodes, and `split_pairs` the pairs of columns it splits on one below the
+    other. `estimator` is what its row's predict function reads."""
 
     name: str
     row: str
@@ -302,7 +303,8 @@ class ModelFits:
 class ModelScores:
     """Models scored on one part of the Split (`part`, "validation" or "confirmation"):
     `table` has one row per model (per model and class, for a Target of several classes), each
-    measure with its 95% interval as `<measure>`, `<measure>_low` and `<measure>_high`;
+    measure with its interval at the rows' confidence level as `<measure>`, `<measure>_low`
+    and `<measure>_high`;
     `predictions` holds each model's predictions for the rows at `positions`, for the
     Segments' tables; `calibration` each chance model's calibration curve, and `confusion`
     each such model's confusion matrix (`confusion_matrix_of`), by model; for a number Target,
@@ -345,7 +347,7 @@ class ModelRow:
 
 def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: str,
                   predictor_sets: dict[str, list[str]], *, unit_key: str | None = None,
-                  seed: int, left_out: str | None = None,
+                  seed: int, level: float, left_out: str | None = None,
                   weights: str | None = None) -> ModelRows:
     """The rows the models of `target` read, from a Clean dataset's `columns` as
     `clean_dataset.open_clean_dataset` gives them, its part column among them.
@@ -353,7 +355,8 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     `target_type` is the Target's type ("numeric", "integer", "boolean", "categorical" or
     "ordinal"); `predictor_sets` names each list of Predictors, such as
     `{"full": [...], "pruned": [...]}`; `unit_key` is the Unit key's column, whose Units the
-    scores' intervals resample. Only complete rows are read: a row missing the Target, any
+    scores' intervals resample; `level` is the run's confidence level, which every interval
+    on the rows is at. Only complete rows are read: a row missing the Target, any
     Predictor of any list, or its Unit is left out of every model, and counted. `left_out`
     names a true-or-false column whose true rows are left out too, and counted apart, such
     as the Split's `split_left_out`; `weights` names a column of each row's weight, such as
@@ -390,7 +393,7 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
                      predictor_sets=predictor_sets, predictors=predictors, levels=levels,
                      part=part, units=units, counts=_counts_of(part_codes, complete, marked),
                      pooled=pooled, sample=sample_for_fit(int(training.sum()), seed),
-                     seed=seed, left_out_column=left_out, weights=row_weights)
+                     seed=seed, level=level, left_out_column=left_out, weights=row_weights)
 
 
 def _check_model_request(columns: Mapping[str, pd.Series], target: str, target_type: str,
@@ -689,7 +692,7 @@ def _streamed_model(row: str, rows: ModelRows, set_name: str, fit: StreamedFit) 
 
 def _coefficients_table_of(fit: StreamedFit) -> pd.DataFrame:
     """A streamed fit's coefficients table: one row per term, with its standard error, p-value
-    and 95% interval."""
+    and interval."""
     return pd.DataFrame({"class": "", "term": fit.terms, "coefficient": fit.coefficients,
                          "standard_error": fit.standard_errors, "p_value": fit.p_values,
                          "interval_low": fit.interval_low, "interval_high": fit.interval_high})
@@ -737,7 +740,7 @@ def fit_ols(rows: ModelRows, set_name: str) -> FittedModel:
     standard errors, which allow the spread to change from row to row."""
     predictors = rows.predictor_sets[set_name]
     fit = ols_fit(_training_target_of(rows), _columns_in(rows, predictors),
-                  standard_errors="HC3", levels=_levels_in(rows, predictors))
+                  standard_errors="HC3", level=rows.level, levels=_levels_in(rows, predictors))
     return _streamed_model("ols", rows, set_name, fit)
 
 
@@ -757,7 +760,7 @@ def _glm_model(row: str, family: str, rows: ModelRows, set_name: str) -> FittedM
     """A streamed GLM of `family` on one list of Predictors."""
     predictors = rows.predictor_sets[set_name]
     fit = glm_fit(family, _training_target_of(rows), _columns_in(rows, predictors),
-                  standard_errors="HC0", levels=_levels_in(rows, predictors))
+                  standard_errors="HC0", level=rows.level, levels=_levels_in(rows, predictors))
     return _streamed_model(row, rows, set_name, fit)
 
 
@@ -791,7 +794,7 @@ def fit_multinomial_logit(rows: ModelRows, set_name: str) -> FittedModel:
     results = sm.MNLogit(target, _design_of(rows, predictors, positions)).fit(
         disp=False, maxiter=MOST_ITERATIONS)
     terms = _terms_of(rows, predictors)
-    reach = _half_widths_of(results.bse.T.ravel())
+    reach = normal_reach_of(rows.level) * results.bse.T.ravel()
     params = results.params.T.ravel()
     table = pd.DataFrame({"class": np.repeat(rows.classes[1:], len(terms)),
                           "term": terms * (len(rows.classes) - 1), "coefficient": params,
@@ -818,7 +821,7 @@ def fit_ordered_logit(rows: ModelRows, set_name: str) -> FittedModel:
         method="bfgs", disp=False, maxiter=MOST_ITERATIONS)
     terms = _terms_of(rows, predictors)[1:]
     return _sampled_model("ordered_logit", rows, set_name, results,
-                          _statsmodels_table(results, terms))
+                          _statsmodels_table(results, terms, rows.level))
 
 
 def predict_ordered_logit(fit: FittedModel, rows: ModelRows,
@@ -844,7 +847,7 @@ def _quantile_model(row: str, quantile: float, rows: ModelRows, set_name: str) -
     positions = _sample_positions_of(rows)
     results = QuantReg(rows.values[positions], _design_of(rows, predictors, positions)).fit(
         q=quantile)
-    coefficients = _statsmodels_table(results, _terms_of(rows, predictors))
+    coefficients = _statsmodels_table(results, _terms_of(rows, predictors), rows.level)
     # The fit drops its own copy of the sample's rows (statsmodels' remove_data), once the
     # coefficients table above has read what it needs: a prediction reads only the
     # coefficients, and each quantile model kept would otherwise hold its sample's rows of
@@ -858,11 +861,12 @@ def predict_quantile(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -
     return _design_of(rows, fit.predictors, positions) @ fit.estimator.params
 
 
-def _statsmodels_table(results: OrderedResults | QuantRegResults,
-                       terms: list[str]) -> pd.DataFrame:
-    """A sampled statsmodels fit's coefficients table, the first `len(terms)` parameters."""
+def _statsmodels_table(results: OrderedResults | QuantRegResults, terms: list[str],
+                       level: float) -> pd.DataFrame:
+    """A sampled statsmodels fit's coefficients table, the first `len(terms)` parameters,
+    each interval at confidence `level`."""
     count = len(terms)
-    interval = np.asarray(results.conf_int(alpha=1 - CONFIDENCE))[:count]
+    interval = np.asarray(results.conf_int(alpha=significance_level_of(level)))[:count]
     return pd.DataFrame({"class": "", "term": terms,
                          "coefficient": np.asarray(results.params)[:count],
                          "standard_error": np.asarray(results.bse)[:count],
@@ -1092,12 +1096,6 @@ def predictions_of(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> 
     return np.concatenate([row.predict(fit, rows, part) for part in _chunks_of(positions)])
 
 
-def _half_widths_of(standard_errors: np.ndarray) -> np.ndarray:
-    """Each estimate's 95% interval half-width from its standard error, read on the bell
-    curve: the interval is the estimate minus and plus it."""
-    return stats.norm.ppf(0.5 + CONFIDENCE / 2) * standard_errors
-
-
 def _chunks_of(positions: np.ndarray) -> list[np.ndarray]:
     """`positions` cut into chunks of at most PREDICT_ROWS, so work done a chunk at a time
     holds a few columns of that many rows at once."""
@@ -1151,7 +1149,7 @@ def fit_log_ols(rows: ModelRows, set_name: str) -> FittedModel:
     log_target = np.full(len(rows.values), np.nan)
     log_target[training] = np.log(rows.values[training])
     fit = ols_fit(log_target, _columns_in(rows, predictors), standard_errors="HC3",
-                  levels=_levels_in(rows, predictors))
+                  level=rows.level, levels=_levels_in(rows, predictors))
     residuals = [log_target[part] - _design_of(rows, predictors, part) @ fit.coefficients
                  for part in _chunks_of(np.flatnonzero(training))]
     return FittedModel(name=model_name_of("log_ols", set_name), row="log_ols",
@@ -1176,7 +1174,7 @@ def fit_robust_regression(rows: ModelRows, set_name: str) -> FittedModel:
     predictors = rows.predictor_sets[set_name]
     positions = _sample_positions_of(rows)
     fit = _huber_fit(rows.values[positions], _design_of(rows, predictors, positions))
-    reach = _half_widths_of(fit.standard_errors)
+    reach = normal_reach_of(rows.level) * fit.standard_errors
     table = pd.DataFrame({"class": "", "term": _terms_of(rows, predictors),
                           "coefficient": fit.coefficients,
                           "standard_error": fit.standard_errors,
@@ -1318,7 +1316,7 @@ def elastic_net_inference_of(fit: FittedModel, rows: ModelRows) -> pd.DataFrame:
     terms = _terms_of(rows, fit.predictors)[1:]
     columns = {term: design[:, terms.index(term)] for term in kept}
     return _coefficients_table_of(ols_fit(rows.values[positions], columns,
-                                          standard_errors="HC3"))
+                                          standard_errors="HC3", level=rows.level))
 
 
 def predict_on_design(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> np.ndarray:
@@ -1466,8 +1464,8 @@ def _refuse_out_row(name: str) -> NoReturn:
 def validation_scores_of(fits: list[FittedModel], rows: ModelRows, seed: int) -> ModelScores:
     """Each model scored on the complete rows of the Validation part, which models are
     judged on, the baseline among them: a Segment's error measures over every Validation row
-    (`segments.error_measures_of`) and the skill against the baseline, each with a 95%
-    interval resampling whole Units, seeded by `seed`.
+    (`segments.error_measures_of`) and the skill against the baseline, each with an interval
+    at the rows' confidence level resampling whole Units, seeded by `seed`.
 
     Where `rows.weights` holds the Split's stratum weights, every score is weighted by them,
     the error measures, the skill, the share at or below a quantile model and the calibration
@@ -1588,16 +1586,16 @@ def _measured_rows_of(fit: FittedModel, rows: ModelRows,
                       scored: tuple[np.ndarray, np.ndarray, np.ndarray], units: np.ndarray,
                       seed: int, weights: np.ndarray | None) -> list[dict[str, object]]:
     """One model's measures over `scored`, its rows' (actual, predicted, baseline), each with
-    its 95% interval resampling whole Units, every measure of a row measured on the same
-    resamples, weighted by `weights` where given: one row for a number or a yes/no Target,
-    and one per class for a Target of several classes, each with its `class` ("" for the
-    whole Target)."""
+    its interval at the rows' confidence level resampling whole Units, every measure of a row
+    measured on the same resamples, weighted by `weights` where given: one row for a number or a
+    yes/no Target, and one per class for a Target of several classes, each with its `class` (""
+    for the whole Target)."""
     actual, predicted, baseline = scored
     if rows.target_type in NUMBER_TYPES:
         statistics = number_statistics_of(
             actual, predicted, baseline, units, weights=weights,
             quantile_row=fit.row in ("quantile_median", "quantile_p90"))
-        measures = estimates_with_unit_intervals_of(statistics, units, seed)
+        measures = estimates_with_unit_intervals_of(statistics, units, seed, rows.level)
         return [{"class": ""} | _measure_columns_of(measures)]
     codes = actual.astype(np.int64)
     chances = _chances_of(predicted, rows.target_type)
@@ -1610,7 +1608,7 @@ def _measured_rows_of(fit: FittedModel, rows: ModelRows,
     for code, class_name in scored_classes:
         statistics = class_statistics_of(codes, chances, predicted_classes, code,
                                          baselines[:, code], units, weights=weights)
-        measures = estimates_with_unit_intervals_of(statistics, units, seed)
+        measures = estimates_with_unit_intervals_of(statistics, units, seed, rows.level)
         measured.append({"class": class_name} | _measure_columns_of(measures))
     return measured
 
@@ -1833,9 +1831,10 @@ class Overdispersion:
     """How much more widely a count Target spreads around a Poisson fit than Poisson's own
     spread (the Statistics guide's "Overdispersion check" entry). `alpha` is the share of the
     mean's square the variance adds (the variance is the mean plus α times its square), by
-    Cameron and Trivedi's regression, with its 95% interval from `interval_low` to
-    `interval_high`; `pearson_ratio` is Pearson's χ² over its degrees of freedom, near 1 where
-    the spread is Poisson's; `rows_used` counts the Training rows read."""
+    Cameron and Trivedi's regression, with its interval at the rows' confidence level from
+    `interval_low` to `interval_high`; `pearson_ratio` is Pearson's χ² over its degrees of
+    freedom, near 1 where the spread is Poisson's; `rows_used` counts the Training rows
+    read."""
 
     alpha: float
     interval_low: float
@@ -1857,7 +1856,7 @@ def overdispersion_of(rows: ModelRows, fit: FittedModel) -> Overdispersion:
     cross, squares, middle_squares, middle_cross, fourth_powers, pearson = sums
     alpha = cross / squares
     middle = middle_squares - 2 * alpha * middle_cross + alpha ** 2 * fourth_powers
-    reach = float(_half_widths_of(np.array([math.sqrt(middle) / squares]))[0])
+    reach = normal_reach_of(rows.level) * math.sqrt(middle) / squares
     return Overdispersion(alpha=float(alpha), interval_low=float(alpha - reach),
                           interval_high=float(alpha + reach),
                           pearson_ratio=float(pearson / fit.estimator.residual_df),
@@ -1903,7 +1902,7 @@ def skew_checks_of(rows: ModelRows) -> list[dict[str, object]]:
     """The check that proposes the Gamma model and log-OLS for a number Target (chosen
     from the residuals, never from the Target's own spread): Box–Cox λ from OLS's residuals on
     the first list of Predictors, on the stated sample (`suite_transforms
-    .residual_box_cox_lambda`). Both are proposed when λ's 95% interval lies below 1, where 1
+    .residual_box_cox_lambda`). Both are proposed when λ's interval lies below 1, where 1
     leaves the Target as it is and 0 is its log: a sign the misses grow with the Target's level.
     An interval lying wholly within `NEAR_ONE`, 0.9 to 1.1, proposes nothing even so: the
     growth it shows is slight. Neither is proposed for a Target with a zero or a negative in
@@ -1919,7 +1918,8 @@ def skew_checks_of(rows: ModelRows) -> list[dict[str, object]]:
     set_name = _first_set_of(rows)
     positions = _sample_positions_of(rows)
     power = residual_box_cox_lambda(
-        rows.values[positions], _design_of(rows, rows.predictor_sets[set_name], positions))
+        rows.values[positions], _design_of(rows, rows.predictor_sets[set_name], positions),
+        rows.level)
     proposed = power.interval[1] < 1.0 and not _is_near_one(power)
     return [_checks_table_row(rows, name, check=check, measure=measure,
                               estimate=power.estimate, interval=power.interval, threshold=1.0,
@@ -1933,7 +1933,8 @@ def _skew_reason(rows: ModelRows, name: str, power: PowerLambda, sampled: int,
     """Why the Gamma model or log-OLS (`name`) was or wasn't proposed, from λ."""
     low, high = power.interval
     found = (f"Box–Cox on OLS's residuals puts λ, the power that leaves the most even misses, "
-             f"at {number_text(power.estimate)} (95% interval {number_text(low)} to "
+             f"at {number_text(power.estimate)} ({level_text(rows.level)} interval "
+             f"{number_text(low)} to "
              f"{number_text(high)}, on {number_text(sampled)} sampled Training rows), where 1 "
              f"leaves {rows.target} as it is and 0 is its log")
     if not proposed and high < 1.0:
@@ -1957,7 +1958,7 @@ def _skew_reason(rows: ModelRows, name: str, power: PowerLambda, sampled: int,
 
 
 def _is_near_one(power: PowerLambda) -> bool:
-    """Whether λ's 95% interval lies wholly within `NEAR_ONE`, so near 1 that any growth of
+    """Whether λ's interval lies wholly within `NEAR_ONE`, so near 1 that any growth of
     the misses with the Target's level is slight."""
     return NEAR_ONE[0] <= power.interval[0] and power.interval[1] <= NEAR_ONE[1]
 
@@ -1984,16 +1985,17 @@ def overdispersion_check_of(rows: ModelRows, fits: ModelFits) -> dict[str, objec
                              interval=(spread.interval_low, spread.interval_high),
                              threshold=0.0, checked_rows=spread.rows_used, proposed=proposed,
                              reason=_overdispersion_reason(spread, set_name, is_above_zero,
-                                                           proposed))
+                                                           proposed, rows.level))
 
 
 def _overdispersion_reason(spread: Overdispersion, set_name: str, is_above_zero: bool,
-                           proposed: bool) -> str:
+                           proposed: bool, level: float) -> str:
     """Why the negative binomial model was or wasn't proposed, from the spread found."""
     found = (f"Around Poisson regression on the {set_name} Predictors, the counts' variance "
              f"is {number_text(spread.pearson_ratio)} times what Poisson's allows (the Pearson "
              f"ratio), and the overdispersion α, how much of the mean's square the variance "
-             f"adds (0 for Poisson), is {number_text(spread.alpha)} (95% interval "
+             f"adds (0 for Poisson), is {number_text(spread.alpha)} ({level_text(level)} "
+             "interval "
              f"{number_text(spread.interval_low)} to {number_text(spread.interval_high)}, "
              f"{number_text(spread.rows_used)} Training rows; see the Statistics guide entry "
              "\"The overdispersion check\")")
@@ -2016,7 +2018,7 @@ def outlier_check_of(rows: ModelRows) -> dict[str, object]:
     """The check that proposes robust regression for a number Target: on the stated sample,
     robust regression (Huber's weights) and OLS on the first list of Predictors, and the term
     whose coefficient differs most between them, in OLS's standard errors (HC3). Proposed when
-    the robust coefficient lies outside OLS's 95% interval: a few rows with large misses pull
+    the robust coefficient lies outside OLS's interval: a few rows with large misses pull
     OLS."""
     set_name = _first_set_of(rows)
     predictors = rows.predictor_sets[set_name]
@@ -2027,7 +2029,8 @@ def outlier_check_of(rows: ModelRows) -> dict[str, object]:
         robust = fit_robust_regression(rows, set_name).estimator.coefficients
         ols = ols_fit(rows.values[positions],
                       {name: rows.predictors[name][positions] for name in predictors},
-                      standard_errors="HC3", levels=_levels_in(rows, predictors))
+                      standard_errors="HC3", level=rows.level,
+                      levels=_levels_in(rows, predictors))
     except (Refused, np.linalg.LinAlgError) as failure:
         return _unchecked_row(rows, "robust_regression", check=check, measure=measure,
                               reason=f"The check couldn't be made: {failure}")
@@ -2041,17 +2044,18 @@ def outlier_check_of(rows: ModelRows) -> dict[str, object]:
                              proposed=proposed,
                              reason=_outlier_reason(ols, robust[term], term,
                                                     float(shifts[term]), len(positions),
-                                                    proposed))
+                                                    proposed, rows.level))
 
 
 def _outlier_reason(ols: StreamedFit, robust: float, term: int, shift: float, sampled: int,
-                    proposed: bool) -> str:
+                    proposed: bool, level: float) -> str:
     """Why robust regression was or wasn't proposed, from the term it moves most."""
     name = ols.terms[term]
     low, high = ols.interval_low[term], ols.interval_high[term]
     found = (f"On the stated sample of {number_text(sampled)} Training rows, the term robust "
              f"regression moves most from OLS is '{name}': {number_text(robust)} against OLS's "
-             f"{number_text(ols.coefficients[term])} (95% interval {number_text(low)} to "
+             f"{number_text(ols.coefficients[term])} ({level_text(level)} interval "
+             f"{number_text(low)} to "
              f"{number_text(high)}), {number_text(shift)} of OLS's standard errors apart")
     if proposed:
         return (f"{found}, outside OLS's interval: a sign that a few rows with large misses, "
@@ -2119,16 +2123,18 @@ def bend_check_of(rows: ModelRows, scores: ModelScores) -> dict[str, object]:
                                        float(pair["skill_against_baseline_high"])),
                              threshold=float(pair["skill_against_baseline_high_straight"]),
                              checked_rows=int(pair["rows"]), proposed=proposed,
-                             reason=_bend_reason(pair, model_row(straight_row).title, proposed))
+                             reason=_bend_reason(pair, model_row(straight_row).title, proposed,
+                                                 rows.level))
 
 
-def _bend_reason(pair: pd.Series, straight_title: str, proposed: bool) -> str:
+def _bend_reason(pair: pd.Series, straight_title: str, proposed: bool, level: float) -> str:
     """Why the random forest was or wasn't proposed, from the two models' skills."""
     class_words = ""
     if pair["class"] != "":
         class_words = f" for the class {pair['class']}"
     found = (f"On the Validation part{class_words}, gradient boosting's skill against the "
-             f"baseline is {number_text(pair['skill_against_baseline'])} (95% interval "
+             f"baseline is {number_text(pair['skill_against_baseline'])} "
+             f"({level_text(level)} interval "
              f"{number_text(pair['skill_against_baseline_low'])} to "
              f"{number_text(pair['skill_against_baseline_high'])}), and "
              f"{_title_inside_sentence(straight_title)}'s is "

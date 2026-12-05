@@ -171,7 +171,7 @@ def segment_table(seed: int = 1) -> pd.DataFrame:
     predicted = actual + generator.normal(0.0, spread)
     found = segments.naive_segments_of(pd.DataFrame({"site": sites}), ["site"], None)
     return segments.segment_table_of(found, actual, predicted, units, None, yes_no=False,
-                                     seed=seed)
+                                     seed=seed, level=0.95)
 
 
 @pytest.fixture(scope="module")
@@ -304,7 +304,7 @@ def model_tables(seed: int = 2) -> dict[str, pd.DataFrame]:
                    "OLS, full": actual + generator.normal(0.0, 4.0, size=400),
                    "gradient boosting": actual + generator.normal(0.0, 2.0, size=400)}
     return {name: segments.segment_table_of([], actual, predicted, units, None, yes_no=False,
-                                            seed=seed)
+                                            seed=seed, level=0.95)
             for name, predicted in predictions.items()}
 
 
@@ -356,7 +356,7 @@ def test_a_yes_no_target_s_models_show_auc_and_calibration() -> None:
     actual = (generator.uniform(size=300) < chance).astype(float)
     units = np.repeat(np.arange(30), 10)
     tables = {name: segments.segment_table_of([], actual, predicted, units, None,
-                                              yes_no=True, seed=3)
+                                              yes_no=True, seed=3, level=0.95)
               for name, predicted in (("baseline", np.full(300, actual.mean())),
                                       ("Logit", chance))}
     chart = charts.model_errors_chart(tables, "baseline", "late", "graph:yes-no-models",
@@ -473,10 +473,10 @@ def predictor_effects() -> tuple[list[str], list[Effect]]:
     for name, shift in (("weekend", 1.0), ("rain", 6.0), ("new_driver", -3.0)):
         names.append(name)
         effects.append(mean_difference(base + shift + generator.normal(0, 5, 200),
-                                       base, seed=4))
+                                       base, seed=4, level=0.95))
     names.append("promotion")
     effects.append(odds_ratio(generator.uniform(size=300) < 0.4,
-                              generator.uniform(size=300) < 0.2))
+                              generator.uniform(size=300) < 0.2, level=0.95))
     return names, effects
 
 

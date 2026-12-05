@@ -16,11 +16,12 @@ are not on one scale and each cell names its own:
 - an ordered column against a number, a yes/no column or another ordered column: Spearman's
   rho, which reads the ordered column's levels in their order.
 
-Each pair reads only the rows where both columns have a value, two whole columns in memory
-at a time (8 bytes a row each, and a few such copies while Spearman's rho ranks them). Each
-measure's Statistics guide entry names its source and how its interval is made. Cramér's V
-as the effect size of Mood's median test is `effect_sizes.py`'s, on that test's own table;
-here it is the association between two columns.
+Each interval is made at the confidence `level` the function is given (0.95 for a 95% interval).
+Each pair reads only the rows where both columns have a value, two whole columns in memory at a
+time (8 bytes a row each, and a few such copies while Spearman's rho ranks them). Each measure's
+Statistics guide entry names its source and how its interval is made. Cramér's V as the effect
+size of Mood's median test is `effect_sizes.py`'s, on that test's own table; here it is the
+association between two columns.
 """
 
 from __future__ import annotations
@@ -32,8 +33,8 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from .effect_sizes import Z_975, eta_squared
-from .intervals import RESAMPLES
+from .effect_sizes import eta_squared
+from .intervals import normal_reach_of, percentile_interval_of, resamples_of
 from .refusals import refuse
 from .suite_transforms import is_number_dtype
 from .text import number_text
@@ -51,10 +52,10 @@ NO_INTERVAL = (math.nan, math.nan)
 
 @dataclass(frozen=True, kw_only=True)
 class Association:
-    """How strongly two columns go together, by one measure, with its 95% interval.
-    `measure` names it, such as "Pearson r"; `interval_method` says how the interval was
-    made, as the Report states it; `n` is the rows it was measured on: those where both
-    columns have a value, less any the note says were left out. When the measure can't be
+    """How strongly two columns go together, by one measure, with its interval at the run's
+    confidence level. `measure` names it, such as "Pearson r"; `interval_method` says how the
+    interval was made, as the Report states it; `n` is the rows it was measured on: those where
+    both columns have a value, less any the note says were left out. When the measure can't be
     taken, its estimate and interval are NaN and `note` says why."""
 
     first: str
@@ -67,39 +68,41 @@ class Association:
     note: str = ""
 
 
-def pearson(first: pd.Series, second: pd.Series) -> Association:
-    """Pearson's r between two number columns, with Fisher's z interval (SciPy's)."""
-    return _pearson_as("Pearson r", first, second)
+def pearson(first: pd.Series, second: pd.Series, level: float) -> Association:
+    """Pearson's r between two number columns, with Fisher's z interval (SciPy's) at
+    confidence `level`."""
+    return _pearson_as("Pearson r", first, second, level)
 
 
-def spearman(first: pd.Series, second: pd.Series) -> Association:
+def spearman(first: pd.Series, second: pd.Series, level: float) -> Association:
     """Spearman's rho between two number or ordered columns (an ordered column by its
-    levels' order), with Fisher's z interval at Fieller, Hartley and Pearson's (1957)
-    variance, 1.06 / (n - 3)."""
+    levels' order), with Fisher's z interval at confidence `level`, at Fieller, Hartley and
+    Pearson's (1957) variance, 1.06 / (n - 3)."""
     x, y = _values_both_have(first, second)
     reason = _why_unmeasurable(first.name, x, second.name, y)
     if reason is not None:
         return _unmeasurable_association(first, second, "Spearman rho", len(x), reason)
     rho = float(stats.spearmanr(x, y).statistic)
-    margin = Z_975 * math.sqrt(SPEARMAN_VARIANCE / (len(x) - 3))
+    margin = normal_reach_of(level) * math.sqrt(SPEARMAN_VARIANCE / (len(x) - 3))
     return Association(first=first.name, second=second.name, measure="Spearman rho",
                        estimate=rho, interval=_fisher_z_interval(rho, margin),
                        interval_method="Fisher's z, variance 1.06 / (n - 3)", n=len(x))
 
 
-def point_biserial(yes_no: pd.Series, number: pd.Series) -> Association:
+def point_biserial(yes_no: pd.Series, number: pd.Series, level: float) -> Association:
     """The point-biserial r between a yes/no column and a number column: Pearson's r with no
-    as 0 and yes as 1, with Fisher's z interval (SciPy's)."""
+    as 0 and yes as 1, with Fisher's z interval (SciPy's) at confidence `level`."""
     if kind_of(yes_no) != "yes/no":
         refuse(f"The point-biserial r reads a yes/no column first, and {yes_no.name} isn't "
                "one.")
-    return _pearson_as("point-biserial r", yes_no, number)
+    return _pearson_as("point-biserial r", yes_no, number, level)
 
 
-def correlation_ratio(category: pd.Series, number: pd.Series, seed: int) -> Association:
+def correlation_ratio(category: pd.Series, number: pd.Series, seed: int,
+                      level: float) -> Association:
     """The correlation ratio eta between a category column and a number column: the square
     root of eta squared, the share of the number's sum of squares that lies between the
-    category's levels. Its interval is the square root of eta squared's
+    category's levels. Its interval is the square root of eta squared's at confidence `level`
     (`effect_sizes.eta_squared`), seeded for when that is a bootstrap one. A level with one
     row is left out, and the note says so."""
     codes, values = _values_both_have(category, number)
@@ -117,7 +120,7 @@ def correlation_ratio(category: pd.Series, number: pd.Series, seed: int) -> Asso
                   "have two or more rows, so eta would be 1 but no interval can be made.")
         return _unmeasurable_association(category, number, "correlation ratio eta",
                                          len(codes), reason)
-    share = eta_squared(kept, seed)
+    share = eta_squared(kept, seed, level)
     low, high = share.interval
     return Association(first=category.name, second=number.name,
                        measure="correlation ratio eta", estimate=math.sqrt(share.estimate),
@@ -125,9 +128,10 @@ def correlation_ratio(category: pd.Series, number: pd.Series, seed: int) -> Asso
                        interval_method=share.interval_method, n=share.n, note=note)
 
 
-def cramers_v(first: pd.Series, second: pd.Series, seed: int) -> Association:
+def cramers_v(first: pd.Series, second: pd.Series, seed: int, level: float) -> Association:
     """Cramér's V between two category columns, with Bergsma's (2013) correction for the
-    association chance alone puts in, and a percentile bootstrap interval, seeded.
+    association chance alone puts in, and a percentile bootstrap interval at confidence
+    `level`, seeded.
 
     Each resample draws as many rows as the table holds, each falling in a cell with the
     cell's share: the same as resampling the rows, at the cost of the table's cells rather
@@ -141,17 +145,19 @@ def cramers_v(first: pd.Series, second: pd.Series, seed: int) -> Association:
     return Association(first=first.name, second=second.name,
                        measure="Cramér's V, bias-corrected",
                        estimate=_corrected_v_of(table),
-                       interval=_table_bootstrap_interval(table, seed),
+                       interval=_table_bootstrap_interval(table, seed, level),
                        interval_method=("percentile bootstrap of the table, "
-                                        f"{number_text(RESAMPLES)} resamples, seed {seed}, "
-                                        "since no analytic interval exists"),
+                                        f"{number_text(resamples_of(level))} resamples, "
+                                        f"seed {seed}, since no analytic interval exists"),
                        n=len(x))
 
 
-def association_matrix(columns: dict[str, pd.Series], seed: int) -> pd.DataFrame:
+def association_matrix(columns: dict[str, pd.Series], seed: int,
+                       level: float) -> pd.DataFrame:
     """Every pair of `columns`, each measured as its two types call for (see the module's
     docstring), as one table: a row per pair and measure, the pair in the order given, with
-    its measure, estimate, 95% interval, how the interval was made, its rows and any note.
+    its measure, estimate, interval at confidence `level`, how the interval was made, its
+    rows and any note.
     Two number columns get two rows, Pearson's r then Spearman's rho. The bootstrap
     intervals are seeded with `seed`. A date or any column that isn't a number, a category,
     an ordered category or a yes/no column is refused."""
@@ -162,7 +168,8 @@ def association_matrix(columns: dict[str, pd.Series], seed: int) -> pd.DataFrame
     rows = []
     for position, first in enumerate(names):
         for second in names[position + 1:]:
-            for association in _associations_of_pair(columns[first], columns[second], seed):
+            for association in _associations_of_pair(columns[first], columns[second], seed,
+                                                     level):
                 rows.append([first, second, association.measure, association.estimate,
                              association.interval[0], association.interval[1],
                              association.interval_method, association.n, association.note])
@@ -190,31 +197,33 @@ def kind_of(series: pd.Series) -> str:
            "association measure.")
 
 
-def _associations_of_pair(first: pd.Series, second: pd.Series, seed: int
-                          ) -> list[Association]:
-    """The association measures of one pair of columns, as their two types call for."""
+def _associations_of_pair(first: pd.Series, second: pd.Series, seed: int,
+                          level: float) -> list[Association]:
+    """The association measures of one pair of columns, as their two types call for, each
+    with its interval at confidence `level`."""
     kinds = (kind_of(first), kind_of(second))
     if kinds == ("number", "number"):
-        return [pearson(first, second), spearman(first, second)]
+        return [pearson(first, second, level), spearman(first, second, level)]
     if "number" in kinds:
         number, other = first, second
         if kinds[1] == "number":
             number, other = second, first
-        return [_association_with_number(other, number, seed)]
+        return [_association_with_number(other, number, seed, level)]
     if "category" in kinds or kinds == ("yes/no", "yes/no"):
-        return [cramers_v(first, second, seed)]
-    return [spearman(first, second)]
+        return [cramers_v(first, second, seed, level)]
+    return [spearman(first, second, level)]
 
 
-def _association_with_number(other: pd.Series, number: pd.Series, seed: int
-                             ) -> Association:
-    """The measure of a number column against a column that isn't one."""
+def _association_with_number(other: pd.Series, number: pd.Series, seed: int,
+                             level: float) -> Association:
+    """The measure of a number column against a column that isn't one, with its interval
+    at confidence `level`."""
     kind = kind_of(other)
     if kind == "yes/no":
-        return point_biserial(other, number)
+        return point_biserial(other, number, level)
     if kind == "ordinal":
-        return spearman(other, number)
-    return correlation_ratio(other, number, seed)
+        return spearman(other, number, level)
+    return correlation_ratio(other, number, seed, level)
 
 
 def _values_of(series: pd.Series) -> np.ndarray:
@@ -226,14 +235,16 @@ def _values_of(series: pd.Series) -> np.ndarray:
     return series.to_numpy(dtype=np.float64)
 
 
-def _pearson_as(measure: str, first: pd.Series, second: pd.Series) -> Association:
-    """Pearson's r between two columns, named `measure`, with Fisher's z interval (SciPy's)."""
+def _pearson_as(measure: str, first: pd.Series, second: pd.Series,
+                level: float) -> Association:
+    """Pearson's r between two columns, named `measure`, with Fisher's z interval (SciPy's)
+    at confidence `level`."""
     x, y = _values_both_have(first, second)
     reason = _why_unmeasurable(first.name, x, second.name, y)
     if reason is not None:
         return _unmeasurable_association(first, second, measure, len(x), reason)
     result = stats.pearsonr(x, y)
-    interval = result.confidence_interval(0.95)
+    interval = result.confidence_interval(level)
     return Association(first=first.name, second=second.name, measure=measure,
                        estimate=float(result.statistic),
                        interval=(float(interval.low), float(interval.high)),
@@ -305,18 +316,18 @@ def _corrected_v_of(table: np.ndarray) -> float:
     return math.sqrt(corrected / min(corrected_rows - 1, corrected_columns - 1))
 
 
-def _table_bootstrap_interval(table: np.ndarray, seed: int) -> tuple[float, float]:
-    """The 95% percentile bootstrap interval of the corrected Cramér's V of `table`, from
-    `RESAMPLES` tables each drawn with the table's own shares and size; NaN when some
-    resample's V can't be taken, as `intervals.bootstrap_interval` does."""
+def _table_bootstrap_interval(table: np.ndarray, seed: int,
+                              level: float) -> tuple[float, float]:
+    """The percentile bootstrap interval at confidence `level` of the corrected Cramér's V of
+    `table`, from `intervals.resamples_of(level)` tables each drawn with the table's own
+    shares and size; NaN when some resample's V can't be taken, as
+    `intervals.bootstrap_interval` does."""
     rng = np.random.default_rng(seed)
     rows = int(table.sum())
     shares = table.ravel() / rows
-    replicates = np.empty(RESAMPLES)
-    for resample in range(RESAMPLES):
+    replicates = np.empty(resamples_of(level))
+    for resample in range(len(replicates)):
         drawn = rng.multinomial(rows, shares).reshape(table.shape)
         replicates[resample] = _corrected_v_of(drawn)
-    if not np.isfinite(replicates).all():
-        return NO_INTERVAL
-    low, high = np.quantile(replicates, [0.025, 0.975])
-    return (float(low), float(high))
+    return percentile_interval_of(replicates, level)
+

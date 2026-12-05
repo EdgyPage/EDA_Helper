@@ -114,7 +114,7 @@ def design_of(columns: dict[str, pd.Series], rows: np.ndarray,
 def model_rows(target_type: str) -> suite_models.ModelRows:
     """The planted columns of `target_type` as the models read them, Units from `unit`."""
     return suite_models.model_rows_of(planted_columns(target_type), "target", target_type,
-                                      SETS, unit_key="unit", seed=7)
+                                      SETS, unit_key="unit", seed=7, level=0.95)
 
 
 @cache
@@ -182,6 +182,20 @@ def test_ols_matches_statsmodels_hc3_on_every_training_row_and_finds_the_slopes(
     assert fit.sample is None and fit.rows_used == len(rows)
     assert coefficient(fit, "x1") == pytest.approx(2.0, abs=0.1)
     assert coefficient(fit, "x2") == pytest.approx(-1.6, abs=0.1)
+
+
+@pytest.mark.parametrize("level", [0.90, 0.99])
+def test_ols_s_intervals_are_at_the_run_s_level_as_statsmodels(level: float) -> None:
+    columns = planted_columns("numeric")
+    rows = training_rows(columns)
+    direct = sm.OLS(columns["target"].to_numpy()[rows], design_of(columns, rows)).fit(
+        cov_type="HC3", use_t=True)
+    model = suite_models.model_rows_of(columns, "target", "numeric", SETS, unit_key="unit",
+                                       seed=7, level=level)
+    fit = {fit.name: fit for fit in suite_models.fitted_models_of(model).fits}["ols (full)"]
+    expected = np.asarray(direct.conf_int(alpha=1 - level))
+    np.testing.assert_allclose(fit.coefficients["interval_low"], expected[:, 0], rtol=1e-8)
+    np.testing.assert_allclose(fit.coefficients["interval_high"], expected[:, 1], rtol=1e-8)
 
 
 def test_logit_matches_statsmodels_on_every_training_row() -> None:
@@ -283,7 +297,7 @@ def test_the_shallow_tree_reports_the_pair_it_splits_on_together_as_a_candidate(
     # A Target that jumps only where both hold: the south site and x1 above 0.
     jump = 10.0 * ((site == 1) & (x1 > 0))
     columns["target"] = pd.Series(jump + rng.normal(size=len(jump)), name="target")
-    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7)
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7, level=0.95)
     tree = suite_models.fit_shallow_tree(rows, "full")
     assert ("site", "x1") in tree.split_pairs
     assert tree.tree.loc[0, "split"].startswith("site in {")
@@ -299,7 +313,7 @@ def test_models_read_complete_rows_and_count_those_left_out_in_each_part() -> No
     x1 = columns["x1"].to_numpy().copy()
     x1[::10] = np.nan
     columns["x1"] = pd.Series(x1, name="x1")
-    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7)
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7, level=0.95)
     part = columns["part"].array.codes
     counts = rows.counts.set_index("part")
     for code, name in enumerate(PARTS):
@@ -332,7 +346,7 @@ def test_rows_a_column_marks_are_left_out_and_counted_apart_from_incomplete_ones
     columns = _with_split_columns(columns)
     marked = np.arange(len(x1)) % 7 == 0
     rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7,
-                                      left_out="split_left_out")
+                                      left_out="split_left_out", level=0.95)
     part = columns["part"].array.codes
     counts = rows.counts.set_index("part")
     for code, name in enumerate(PARTS):
@@ -350,7 +364,7 @@ def test_rows_a_column_marks_are_left_out_and_counted_apart_from_incomplete_ones
 
 def test_rows_with_nothing_marked_keep_the_plain_sentence() -> None:
     plain = suite_models.model_rows_of(planted_columns("numeric"), "target", "numeric", SETS,
-                                       seed=7)
+                                       seed=7, level=0.95)
     assert "marked" not in suite_models.complete_rows_sentence(plain)
     assert (plain.counts["marked_left_out"] == 0).all()
 
@@ -359,11 +373,11 @@ def test_the_split_s_stratum_weights_are_carried_on_the_rows_row_for_row() -> No
     columns = _with_split_columns(planted_columns("numeric"))
     rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7,
                                       left_out="split_left_out",
-                                      weights="split_stratum_weight")
+                                      weights="split_stratum_weight", level=0.95)
     assert rows.weights is not None
     assert rows.weights.tolist() == columns["split_stratum_weight"].to_numpy(float).tolist()
     plain = suite_models.model_rows_of(planted_columns("numeric"), "target", "numeric", SETS,
-                                       seed=7)
+                                       seed=7, level=0.95)
     assert plain.weights is None
 
 
@@ -372,7 +386,7 @@ def test_rare_levels_are_pooled_into_other_for_the_models_with_a_lineage_entry()
     site = columns["site"].array.codes.copy()
     site[:30] = 3
     columns["site"] = _categories(site, [*SITES, "quay"], "site")
-    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7)
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7, level=0.95)
     assert rows.levels["site"] == ["north", "south", "east", "Other"]
     assert list(rows.pooled["level"]) == ["quay"]
     entries = suite_models.pooling_lineage_of(rows, "table:models-target-pooled-levels")
@@ -385,7 +399,7 @@ def test_full_and_pruned_predictors_are_both_fitted_on_the_same_rows() -> None:
     columns = planted_columns("numeric")
     rows = suite_models.model_rows_of(columns, "target", "numeric",
                                       {"full": ["x1", "x2", "site"], "pruned": ["x1", "site"]},
-                                      seed=7)
+                                      seed=7, level=0.95)
     names = [fit.name for fit in suite_models.fitted_models_of(rows).fits]
     assert "ols (full)" in names and "ols (pruned)" in names
     assert len(names) == 12
@@ -402,7 +416,8 @@ def test_a_request_the_models_cannot_read_is_refused(change: dict[str, object],
     request = {"target_type": "numeric", "predictor_sets": SETS} | change
     with pytest.raises(Refused, match=message):
         suite_models.model_rows_of(planted_columns("numeric"), "target",
-                                   request["target_type"], request["predictor_sets"], seed=7)
+                                   request["target_type"], request["predictor_sets"], seed=7,
+                                   level=0.95)
 
 
 # --- A failed fit warns and proposes, never switches silently ---------------------------------
@@ -412,7 +427,7 @@ def test_a_logit_split_by_one_predictor_warns_proposes_and_leaves_the_others_run
     columns = planted_columns("boolean")
     yes = columns["target"].array.codes
     columns["x2"] = pd.Series(np.where(yes == 1, 1.0, -1.0), name="x2")
-    rows = suite_models.model_rows_of(columns, "target", "boolean", SETS, seed=7)
+    rows = suite_models.model_rows_of(columns, "target", "boolean", SETS, seed=7, level=0.95)
     result = suite_models.fitted_models_of(rows)
     assert "logit" not in [fit.row for fit in result.fits]
     assert "gradient_boosting" in [fit.row for fit in result.fits]
@@ -424,7 +439,8 @@ def test_a_target_of_more_classes_than_a_multinomial_logit_takes_warns() -> None
     columns = planted_columns("categorical")
     many = np.random.default_rng(2).integers(0, 8, ROWS)
     columns["target"] = _categories(many, [f"kind {n}" for n in range(8)], "target")
-    rows = suite_models.model_rows_of(columns, "target", "categorical", SETS, seed=7)
+    rows = suite_models.model_rows_of(columns, "target", "categorical", SETS, seed=7,
+                                      level=0.95)
     result = suite_models.fitted_models_of(rows)
     assert "multinomial_logit" not in [fit.row for fit in result.fits]
     assert any("8 classes" in text for text in result.warnings)
@@ -448,7 +464,8 @@ def test_each_model_s_validation_scores_are_the_segment_measures_of_its_predicti
     actual = columns["target"].to_numpy()[validation]
     units = columns["unit"].array.codes[validation]
     for fit in fits("numeric").fits:
-        expected = segments.error_measures_of(actual, scores.predictions[fit.name], units, 11)
+        expected = segments.error_measures_of(actual, scores.predictions[fit.name], units, 11,
+                                              level=0.95)
         row = scores.table.set_index("model").loc[fit.name]
         for measure, (estimate, low, high) in expected.items():
             assert row[measure] == pytest.approx(estimate)
@@ -523,7 +540,8 @@ def test_every_measure_s_interval_resamples_whole_units_as_its_own_interval_woul
         return float(np.mean(np.abs(values[:, 0] - values[:, 1])))
 
     _, low, high = intervals.estimate_with_unit_interval_of(
-        np.column_stack([actual, predicted]), units, mean_absolute_error_of, seed=11)
+        np.column_stack([actual, predicted]), units, mean_absolute_error_of, seed=11,
+        level=0.95)
     row = scores.table.set_index("model").loc["ols (full)"]
     assert (row["mean_absolute_error_low"], row["mean_absolute_error_high"]) == pytest.approx(
         (low, high), rel=1e-9)
@@ -677,7 +695,7 @@ def floored_scores(target_type: str) -> tuple[suite_models.ModelRows, suite_mode
     the Split's stratum weights and unweighted."""
     rows = suite_models.model_rows_of(floored_columns(target_type), "target", target_type,
                                       SETS, unit_key="unit", seed=7,
-                                      weights="split_stratum_weight")
+                                      weights="split_stratum_weight", level=0.95)
     fitted = suite_models.fitted_models_of(rows)
     weighted = suite_models.validation_scores_of(fitted.fits, rows, seed=11)
     plain = suite_models.validation_scores_of(fitted.fits, replace(rows, weights=None), seed=11)
@@ -764,7 +782,7 @@ def test_fitting_and_validation_never_read_the_confirmation_part() -> None:
     target[columns["part"].array.codes == CONFIRMATION] = 1e9
     poisoned["target"] = pd.Series(target, name="target")
     rows = suite_models.model_rows_of(poisoned, "target", "numeric", SETS, unit_key="unit",
-                                      seed=7)
+                                      seed=7, level=0.95)
     poisoned_fits = suite_models.fitted_models_of(rows).fits
     for clean_fit, poisoned_fit in zip(fits("numeric").fits, poisoned_fits, strict=True):
         if clean_fit.coefficients is not None:
@@ -794,7 +812,7 @@ def test_a_number_unit_key_s_units_are_numbered_as_unit_codes_of_numbers_them() 
     keys[::97] = np.nan
     columns["unit"] = pd.Series(keys, name="unit")
     rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, unit_key="unit",
-                                      seed=7)
+                                      seed=7, level=0.95)
     complete = rows.part >= 0
     assert not np.any(complete[::97])
     np.testing.assert_array_equal(rows.units[complete],
@@ -842,7 +860,7 @@ def test_the_scores_at_250_000_rows_take_at_most_twice_their_time_before(
     if target_type == "boolean":
         columns["target"] = _categories((columns["target"].to_numpy() > 3.0).astype(int),
                                         [False, True], "target")
-    rows = suite_models.model_rows_of(columns, "target", target_type, SETS, seed=3)
+    rows = suite_models.model_rows_of(columns, "target", target_type, SETS, seed=3, level=0.95)
     fitted = suite_models.fitted_models_of(rows).fits
     started = time.perf_counter()
     suite_models.validation_scores_of(fitted, rows, seed=5)
@@ -858,7 +876,7 @@ def test_the_scores_at_250_000_rows_take_at_most_twice_their_time_before(
 def test_a_million_row_number_target_fits_with_memory_flat_as_rows_grow(rows: int) -> None:
     columns = million_row_columns(rows)
     tracemalloc.start()
-    model = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=3)
+    model = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=3, level=0.95)
     result = suite_models.fitted_models_of(model)
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
@@ -874,7 +892,7 @@ def test_a_quantile_model_keeps_none_of_the_rows_it_was_fitted_on(row: str) -> N
     # Ticket 64: each quantile model kept its design, and with four of them at a million rows
     # by 40 columns explore's models step passed 1 GB.
     model = suite_models.model_rows_of(planted_columns("numeric", rows=100_000), "target",
-                                       "numeric", SETS, seed=3)
+                                       "numeric", SETS, seed=3, level=0.95)
     # The design: the constant, x1, x2 and site's two levels past the first, as float64.
     design_bytes = model.sample.size * 5 * 8
     tracemalloc.start()
@@ -895,7 +913,7 @@ def every_sentence_a_user_reads() -> list[str]:
     columns = planted_columns("boolean")
     yes = columns["target"].array.codes
     columns["x2"] = pd.Series(np.where(yes == 1, 1.0, -1.0), name="x2")
-    rows = suite_models.model_rows_of(columns, "target", "boolean", SETS, seed=7)
+    rows = suite_models.model_rows_of(columns, "target", "boolean", SETS, seed=7, level=0.95)
     sentences += suite_models.fitted_models_of(rows).warnings
     sentences.append(suite_models.library_warning_sentence("ols", "full", "ConvergenceWarning"))
     sentences.append(suite_models.complete_rows_sentence(model_rows("numeric")))
@@ -903,13 +921,13 @@ def every_sentence_a_user_reads() -> list[str]:
     site = pooled["site"].array.codes.copy()
     site[:30] = 3
     pooled["site"] = _categories(site, [*SITES, "quay"], "site")
-    rows = suite_models.model_rows_of(pooled, "target", "numeric", SETS, seed=7)
+    rows = suite_models.model_rows_of(pooled, "target", "numeric", SETS, seed=7, level=0.95)
     sentences += [entry.reason for entry in suite_models.pooling_lineage_of(rows, "table:x")]
     for target_type, sets in [("boolean", SETS), ("numeric", {"full": ["target"]}),
                               ("numeric", {"full": ["no_such"]}), ("numeric", {"full": []})]:
         with pytest.raises(Refused) as refused:
             suite_models.model_rows_of(planted_columns("numeric"), "target", target_type,
-                                       sets, seed=7)
+                                       sets, seed=7, level=0.95)
         sentences.append(str(refused.value))
     return sentences
 

@@ -26,7 +26,7 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
-from eda_helper import associations, intervals, leads, report, run_file, segments
+from eda_helper import intervals, leads, report, run_file, segments
 from eda_helper import steps_explore, suite_models
 from eda_helper import wording, workflows
 from eda_helper.artifacts import artifact_id_of
@@ -59,7 +59,6 @@ def fewer_resamples() -> Iterator[None]:
     """The suite's bootstraps at RESAMPLES resamples, for as long as the block runs."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(intervals, "RESAMPLES", RESAMPLES)
-        patch.setattr(associations, "RESAMPLES", RESAMPLES)
         yield
 
 

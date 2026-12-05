@@ -41,7 +41,7 @@ def _table_as_columns(table: list[list[int]]) -> tuple[pd.Series, pd.Series]:
 
 
 def test_pearson_s_r_and_its_interval_are_scipy_s() -> None:
-    association = associations.pearson(SPEND, VISITS)
+    association = associations.pearson(SPEND, VISITS, level=0.95)
     scipy_result = stats.pearsonr(SPEND, VISITS)
     interval = scipy_result.confidence_interval(0.95)
     assert association.measure == "Pearson r"
@@ -52,7 +52,7 @@ def test_pearson_s_r_and_its_interval_are_scipy_s() -> None:
 
 
 def test_spearman_s_rho_is_scipy_s_with_fieller_s_interval() -> None:
-    association = associations.spearman(SPEND, VISITS)
+    association = associations.spearman(SPEND, VISITS, level=0.95)
     rho = stats.spearmanr(SPEND, VISITS).statistic
     # Fieller, Hartley and Pearson (1957): Fisher's z of rho has a variance of about
     # 1.06 / (n - 3).
@@ -65,7 +65,7 @@ def test_spearman_s_rho_is_scipy_s_with_fieller_s_interval() -> None:
 
 
 def test_the_point_biserial_r_is_scipy_s() -> None:
-    association = associations.point_biserial(RETURNED, SPEND)
+    association = associations.point_biserial(RETURNED, SPEND, level=0.95)
     flags = RETURNED.cat.codes.to_numpy()
     expected = stats.pointbiserialr(flags, SPEND)
     interval = stats.pearsonr(flags, SPEND).confidence_interval(0.95)
@@ -77,13 +77,13 @@ def test_the_point_biserial_r_is_scipy_s() -> None:
 def test_the_correlation_ratio_is_the_root_of_the_anova_s_r_squared() -> None:
     lifted = SPEND + SITE.map({"north": 0.0, "south": 6.0, "east": 12.0}).astype(float)
     lifted.name = "spend"
-    association = associations.correlation_ratio(SITE, lifted, seed=3)
+    association = associations.correlation_ratio(SITE, lifted, seed=3, level=0.95)
     frame = pd.DataFrame({"spend": lifted, "site": SITE.astype(str)})
     r_squared = smf.ols("spend ~ C(site)", data=frame).fit().rsquared
     assert association.measure == "correlation ratio eta"
     assert association.estimate == pytest.approx(math.sqrt(r_squared))
     groups = [lifted[SITE == level].to_numpy() for level in SITE.cat.categories]
-    share = effect_sizes.eta_squared(groups, seed=3)
+    share = effect_sizes.eta_squared(groups, seed=3, level=0.95)
     assert association.interval == pytest.approx(
         (math.sqrt(share.interval[0]), math.sqrt(share.interval[1])))
     assert association.interval_method == share.interval_method
@@ -95,7 +95,7 @@ def test_cramer_s_v_takes_bergsma_s_correction_worked_by_hand() -> None:
     # count as 2 - 1 / 99 = 1.989899 and the columns as 3 - 4 / 99 = 2.959596, so
     # V = sqrt(0.179798 / 0.989899) = 0.426184. Uncorrected it would be sqrt(0.2) = 0.4472.
     first, second = _table_as_columns([[30, 10, 10], [10, 30, 10]])
-    association = associations.cramers_v(first, second, seed=1)
+    association = associations.cramers_v(first, second, seed=1, level=0.95)
     assert association.measure == "Cramér's V, bias-corrected"
     assert association.estimate == pytest.approx(0.426184, abs=1e-6)
     assert association.n == 100
@@ -103,14 +103,15 @@ def test_cramer_s_v_takes_bergsma_s_correction_worked_by_hand() -> None:
 
 def test_cramer_s_v_is_one_for_a_perfect_table_even_corrected() -> None:
     first, second = _table_as_columns([[50, 0], [0, 50]])
-    assert associations.cramers_v(first, second, seed=1).estimate == pytest.approx(1.0)
+    assert associations.cramers_v(first, second, seed=1,
+                                  level=0.95).estimate == pytest.approx(1.0)
 
 
 def test_the_correction_takes_out_what_chance_alone_puts_in_cramer_s_v() -> None:
     rng = np.random.default_rng(4)
     first = pd.Series(pd.Categorical(rng.choice(list("abcdef"), 300)), name="first")
     second = pd.Series(pd.Categorical(rng.choice(list("uvwxyz"), 300)), name="second")
-    corrected = associations.cramers_v(first, second, seed=1).estimate
+    corrected = associations.cramers_v(first, second, seed=1, level=0.95).estimate
     table = pd.crosstab(first, second).to_numpy()
     uncorrected = stats.contingency.association(table, method="cramer")
     assert corrected < 0.5 * uncorrected
@@ -118,8 +119,8 @@ def test_the_correction_takes_out_what_chance_alone_puts_in_cramer_s_v() -> None
 
 def test_cramer_s_v_s_interval_is_a_seeded_bootstrap_of_the_table() -> None:
     first, second = _table_as_columns([[30, 10, 10], [10, 30, 10]])
-    association = associations.cramers_v(first, second, seed=7)
-    again = associations.cramers_v(first, second, seed=7)
+    association = associations.cramers_v(first, second, seed=7, level=0.95)
+    again = associations.cramers_v(first, second, seed=7, level=0.95)
     assert association.interval == again.interval
     assert association.interval[0] < association.estimate < association.interval[1]
     assert association.interval_method == (
@@ -138,7 +139,7 @@ def test_cramer_s_v_s_bootstrap_covers_the_truth_about_95_in_100() -> None:
     for trial in range(100):
         counts = rng.multinomial(300, shares.ravel()).reshape(2, 3)
         first, second = _table_as_columns(counts.tolist())
-        low, high = associations.cramers_v(first, second, seed=trial).interval
+        low, high = associations.cramers_v(first, second, seed=trial, level=0.95).interval
         covered += low <= truth <= high
     assert 88 <= covered <= 100
 
@@ -146,18 +147,18 @@ def test_cramer_s_v_s_bootstrap_covers_the_truth_about_95_in_100() -> None:
 def test_missing_values_leave_out_only_the_rows_a_pair_lacks() -> None:
     spend = SPEND.copy()
     spend.iloc[:10] = np.nan
-    association = associations.pearson(spend, VISITS)
+    association = associations.pearson(spend, VISITS, level=0.95)
     assert association.n == 390
     expected = stats.pearsonr(spend.iloc[10:], VISITS.iloc[10:]).statistic
     assert association.estimate == pytest.approx(expected)
     site = SITE.copy()
     site.iloc[:5] = np.nan
-    assert associations.correlation_ratio(site, SPEND, seed=1).n == 395
+    assert associations.correlation_ratio(site, SPEND, seed=1, level=0.95).n == 395
 
 
 def test_a_column_with_one_value_has_no_measure_and_says_why() -> None:
     flat = pd.Series(np.full(ROWS, 3.0), name="flat")
-    association = associations.pearson(flat, SPEND)
+    association = associations.pearson(flat, SPEND, level=0.95)
     assert math.isnan(association.estimate)
     assert all(math.isnan(bound) for bound in association.interval)
     assert association.note == "flat holds only one value in the rows both columns have."
@@ -166,7 +167,7 @@ def test_a_column_with_one_value_has_no_measure_and_says_why() -> None:
 def test_the_matrix_labels_each_cell_with_the_measure_its_types_call_for() -> None:
     columns = {"spend": SPEND, "visits": VISITS, "site": SITE, "returned": RETURNED,
                "size": SIZE}
-    matrix = associations.association_matrix(columns, seed=5)
+    matrix = associations.association_matrix(columns, seed=5, level=0.95)
     measures = {(row.first, row.second): [] for row in matrix.itertuples()}
     for row in matrix.itertuples():
         measures[(row.first, row.second)].append(row.measure)
@@ -187,9 +188,9 @@ def test_the_matrix_labels_each_cell_with_the_measure_its_types_call_for() -> No
 
 
 def test_the_matrix_s_cells_are_the_measures_own_answers() -> None:
-    matrix = associations.association_matrix({"site": SITE, "spend": SPEND}, seed=5)
+    matrix = associations.association_matrix({"site": SITE, "spend": SPEND}, seed=5, level=0.95)
     row = matrix.iloc[0]
-    alone = associations.correlation_ratio(SITE, SPEND, seed=5)
+    alone = associations.correlation_ratio(SITE, SPEND, seed=5, level=0.95)
     assert (row["first"], row["second"]) == ("site", "spend")
     assert row["estimate"] == pytest.approx(alone.estimate)
     assert (row["low"], row["high"]) == pytest.approx(alone.interval)
@@ -198,14 +199,15 @@ def test_the_matrix_s_cells_are_the_measures_own_answers() -> None:
 def test_an_integer_column_counts_as_a_number() -> None:
     counts = pd.Series(np.arange(ROWS) % 7, name="items")
     assert associations.kind_of(counts) == "number"
-    assert associations.pearson(counts, SPEND).estimate == pytest.approx(
+    assert associations.pearson(counts, SPEND, level=0.95).estimate == pytest.approx(
         stats.pearsonr(counts, SPEND).statistic)
 
 
 def test_a_date_column_is_refused_with_what_to_use_instead() -> None:
     dates = pd.Series(pd.date_range("2025-01-01", periods=ROWS, freq="D"), name="ordered_on")
     with pytest.raises(Refused, match="ordered_on is a date"):
-        associations.association_matrix({"spend": SPEND, "ordered_on": dates}, seed=1)
+        associations.association_matrix({"spend": SPEND, "ordered_on": dates}, seed=1,
+                                        level=0.95)
 
 
 def test_every_record_here_is_frozen_and_built_by_name() -> None:
@@ -217,3 +219,23 @@ def test_every_record_here_is_frozen_and_built_by_name() -> None:
              or not all(field.kw_only for field in dataclasses.fields(record))]
     assert records
     assert loose == []
+
+
+@pytest.mark.parametrize("level", [0.90, 0.99])
+def test_each_interval_is_scipy_s_or_the_worked_one_at_the_level(level: float) -> None:
+    pearson = associations.pearson(SPEND, VISITS, level=level)
+    interval = stats.pearsonr(SPEND, VISITS).confidence_interval(level)
+    assert pearson.interval == pytest.approx((interval.low, interval.high))
+    spearman = associations.spearman(SPEND, VISITS, level=level)
+    rho = stats.spearmanr(SPEND, VISITS).statistic
+    margin = stats.norm.ppf((1 + level) / 2) * math.sqrt(1.06 / (400 - 3))
+    assert spearman.interval == pytest.approx(
+        (math.tanh(math.atanh(rho) - margin), math.tanh(math.atanh(rho) + margin)))
+
+
+def test_cramer_s_v_at_99_percent_draws_5000_tables_and_widens() -> None:
+    first, second = _table_as_columns([[30, 10, 10], [10, 30, 10]])
+    narrow = associations.cramers_v(first, second, seed=1, level=0.90)
+    wide = associations.cramers_v(first, second, seed=1, level=0.99)
+    assert "5,000 resamples" in wide.interval_method
+    assert wide.interval[0] < narrow.interval[0] < narrow.interval[1] < wide.interval[1]

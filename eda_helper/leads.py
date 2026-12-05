@@ -43,16 +43,11 @@ from sklearn.model_selection import GroupKFold
 
 from . import wording
 from .cache import exact_quantiles
+from .intervals import significance_level_of
 from .refusals import refuse
 from .segments import Segment, p90_miss_of
 from .text import number_text
 
-# A model's gap in a Segment is measurable when the Segment is ranked, misses more than
-# overall, and the p-value for its share of large misses (misses beyond the overall 90th
-# percentile) being above the overall share is under this, once adjusted by Benjamini-Hochberg
-# across the ranked Segments: the false discovery rate, the share of such gaps expected to be
-# chance.
-GAP_FALSE_DISCOVERY_RATE = 0.05
 # The share of a Segment's gap that, closed by predicting its misses from the Predictors, means
 # a column checked may explain it: half.
 GAP_SHARE_A_COLUMN_EXPLAINS = 0.5
@@ -101,13 +96,15 @@ class Lead:
 def leads_of(segments_found: list[Segment], tables: dict[str, pd.DataFrame],
              validation: pd.DataFrame, actual: np.ndarray, predicted: np.ndarray,
              units: np.ndarray, predictors: list[str], *, years_of_history: float,
-             later_tables: dict[str, pd.DataFrame] | None, seed: int) -> list[Lead]:
+             later_tables: dict[str, pd.DataFrame] | None, seed: int,
+             level: float) -> list[Lead]:
     """The Leads among `segments_found`, in the order of the first model's Segment table.
 
     `tables` holds each model's `segments.segment_table_of` over `segments_found`, by model
     name, at least two. A Segment is a Lead only when every model's table shows it ranked,
-    missing more than overall (`gap` above 0), with a Benjamini-Hochberg adjusted p-value
-    under `GAP_FALSE_DISCOVERY_RATE`. A Segment of the same rows as an earlier Lead's (the
+    missing more than overall (`gap` above 0), with a Benjamini-Hochberg adjusted p-value under
+    1 minus the run's confidence `level` (the false discovery rate, the share of such gaps
+    expected to be chance: 0.05 at 0.95). A Segment of the same rows as an earlier Lead's (the
     tree's "site in {harbour}" and the naive "site = harbour") gives no second one: the name
     first in the table is kept.
 
@@ -129,7 +126,7 @@ def leads_of(segments_found: list[Segment], tables: dict[str, pd.DataFrame],
     repeated = _repeated_rows_of(validation, predictors, actual)
     found = []
     rows_of_leads = []
-    for name in _shared_gaps_of(tables):
+    for name in _shared_gaps_of(tables, level):
         if name not in by_name:
             refuse(f"{name} is in the Segment tables but not among the Segments given: pass "
                    f"the same Segments the tables were made from.")
@@ -146,7 +143,7 @@ def leads_of(segments_found: list[Segment], tables: dict[str, pd.DataFrame],
             not_passed.append("columns")
         if years_of_history < YEARS_TO_TEST_PERSISTENCE:
             not_passed.append("persistence_not_testable")
-        elif not _has_persisted(name, later_tables):
+        elif not _has_persisted(name, later_tables, level):
             not_passed.append("not_persisted")
         if problems:
             not_passed.append("data_checks")
@@ -200,26 +197,27 @@ def _check_inputs(tables: dict[str, pd.DataFrame], validation: pd.DataFrame,
                f"Validation part's of {', '.join(tables)}: pass the same models' tables.")
 
 
-def _shared_gaps_of(tables: dict[str, pd.DataFrame]) -> list[str]:
-    """The Segments whose gap every model in `tables` shares, in the first table's order."""
+def _shared_gaps_of(tables: dict[str, pd.DataFrame], level: float) -> list[str]:
+    """The Segments whose gap every model in `tables` shares at confidence `level`, in the
+    first table's order."""
     by_segment = [table.set_index("segment") for table in tables.values()]
     shared = []
     for name in by_segment[0].index:
         in_every_model = True
         for table in by_segment:
-            if name not in table.index or not _is_measurably_worse(table.loc[name]):
+            if name not in table.index or not _is_measurably_worse(table.loc[name], level):
                 in_every_model = False
         if in_every_model:
             shared.append(name)
     return shared
 
 
-def _is_measurably_worse(row: pd.Series) -> bool:
+def _is_measurably_worse(row: pd.Series, level: float) -> bool:
     """Whether one model's row of a Segment table shows a measurable gap: ranked, missing more
-    than overall, and an adjusted p-value under `GAP_FALSE_DISCOVERY_RATE` (a missing one is
-    never under it)."""
+    than overall, and an adjusted p-value under 1 minus the confidence `level` (a missing one
+    is never under it)."""
     return (bool(row["ranked"]) and row["gap"] > 0
-            and row["bh_adjusted_p_value"] < GAP_FALSE_DISCOVERY_RATE)
+            and row["bh_adjusted_p_value"] < significance_level_of(level))
 
 
 def _is_among(rows: np.ndarray, rows_of_leads: list[np.ndarray]) -> bool:
@@ -337,15 +335,16 @@ def _shares_of(is_marked: np.ndarray, rows: np.ndarray) -> tuple[float, float]:
     return marked_here / len(rows), (int(is_marked.sum()) - marked_here) / other_rows
 
 
-def _has_persisted(name: str, later_tables: dict[str, pd.DataFrame]) -> bool:
+def _has_persisted(name: str, later_tables: dict[str, pd.DataFrame], level: float) -> bool:
     """Whether the gap of the Segment `name` shows again in every model's Segment table on the
-    Confirmation part, by the same rule as on the Validation part (`_is_measurably_worse`).
-    Its Benjamini-Hochberg adjustment is across the Segments ranked there."""
+    Confirmation part, by the same rule, at confidence `level`, as on the Validation part
+    (`_is_measurably_worse`). Its Benjamini-Hochberg adjustment is across the Segments ranked
+    there."""
     for model, table in later_tables.items():
         later = table.set_index("segment")
         if name not in later.index:
             refuse(f"{name} could be a Lead, and {model}'s Segment table on the Confirmation "
                    f"part doesn't hold it: score each Segment there, re-formed on its rows.")
-        if not _is_measurably_worse(later.loc[name]):
+        if not _is_measurably_worse(later.loc[name], level):
             return False
     return True

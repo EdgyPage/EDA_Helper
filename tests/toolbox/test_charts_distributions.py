@@ -670,7 +670,7 @@ def association_columns(seed: int) -> dict[str, pd.Series]:
 
 
 def test_the_heatmap_shades_each_cell_by_size_with_its_measure_and_sign_in_text() -> None:
-    matrix = association_matrix(association_columns(seed=29), seed=7)
+    matrix = association_matrix(association_columns(seed=29), seed=7, level=0.95)
     chart = charts.association_heatmap_chart(matrix, "graph:associations", drawn_for=DRAWN_FOR)
     tree = drawn(chart)
     cells = marks(tree, "rect", "cell")
@@ -697,7 +697,7 @@ def test_the_heatmap_shades_each_cell_by_size_with_its_measure_and_sign_in_text(
 
 
 def test_heatmap_text_on_a_dark_cell_takes_the_light_text_colour() -> None:
-    matrix = association_matrix(association_columns(seed=30), seed=8)
+    matrix = association_matrix(association_columns(seed=30), seed=8, level=0.95)
     chart = charts.association_heatmap_chart(matrix, "graph:dark-cells", drawn_for=DRAWN_FOR)
     tree = drawn(chart)
     values = marks(tree, "text", "cell-value")
@@ -724,7 +724,7 @@ def test_an_unmeasured_pair_is_drawn_blank_with_its_note() -> None:
 def test_the_heatmap_keeps_the_page_rules_and_escapes_its_names() -> None:
     columns = association_columns(seed=31)
     columns[HOSTILE] = columns.pop("rating")
-    chart = charts.association_heatmap_chart(association_matrix(columns, seed=9),
+    chart = charts.association_heatmap_chart(association_matrix(columns, seed=9, level=0.95),
                                              "graph:hostile-heatmap", drawn_for=DRAWN_FOR)
     check_the_page_rules(chart)
     check_escaped(chart)

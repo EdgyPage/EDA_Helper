@@ -515,8 +515,10 @@ def test_a_column_prepare_transformed_is_listed_as_transformed(run_folder: Path)
 
 def test_a_transform_proposal_is_named_as_the_report_reads_it() -> None:
     skewed = pd.Series(np.random.default_rng(3).lognormal(0, 1, 500))
-    table = suite_transforms.power_transform_table({"distance_km": skewed}, ["distance_km"], 3)
-    proposals = suite_transforms.power_transform_proposals(table, "table:power-transforms")
+    table = suite_transforms.power_transform_table({"distance_km": skewed}, ["distance_km"], 3,
+                                                   level=0.95)
+    proposals = suite_transforms.power_transform_proposals(table, "table:power-transforms",
+                                                         level=0.95)
     assert proposals[0].id.startswith(report.TRANSFORM_PROPOSAL_PREFIX)
 
 

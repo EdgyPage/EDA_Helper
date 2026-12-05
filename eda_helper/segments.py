@@ -154,12 +154,13 @@ def rows_meeting(table: pd.DataFrame, conditions: list[SegmentCondition]) -> np.
 
 
 def error_measures_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
-                      seed: int, *, overall_p90: float | None = None, yes_no: bool = False,
-                      weights: np.ndarray | None = None
+                      seed: int, *, level: float, overall_p90: float | None = None,
+                      yes_no: bool = False, weights: np.ndarray | None = None
                       ) -> dict[str, tuple[float, float, float]]:
-    """A Segment's error measures, each by name as its estimate and its 95% interval
-    resampling whole Units (`intervals.unit_resampled_intervals_of`, seeded by `seed`, a
-    batch of resamples measured at once): the one function for a Segment's error measures.
+    """A Segment's error measures, each by name as its estimate and its interval at
+    confidence `level` resampling whole Units (`intervals.unit_resampled_intervals_of`, seeded
+    by `seed`, a batch of resamples measured at once): the one function for a Segment's error
+    measures.
     `actual` and `predicted` are the Segment's Validation rows, and `units` each row's Unit.
 
     For a number Target: `median_error`, the median of how far each prediction misses;
@@ -182,7 +183,7 @@ def error_measures_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarr
     Rows of one Unit give each estimate with no interval, `(estimate, nan, nan)`."""
     statistics = error_statistics_of(actual, predicted, units, overall_p90=overall_p90,
                                      yes_no=yes_no, weights=weights)
-    return estimates_with_unit_intervals_of(statistics, units, seed)
+    return estimates_with_unit_intervals_of(statistics, units, seed, level)
 
 
 def error_statistics_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray, *,
@@ -401,12 +402,12 @@ def _segments_by_codes(codes: np.ndarray, names: list[str], columns: list[str],
 
 def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.ndarray,
                      units: np.ndarray, periods: np.ndarray | None, *, yes_no: bool,
-                     seed: int, part: str = "Validation") -> pd.DataFrame:
-    """One row per Segment, after one for every row ("overall"), for one model: its rows,
-    Units and periods (the spans of `periods` it covers, a date's calendar months), each of
-    `error_measures_of`'s measures with its interval resampling whole Units, and whether it
-    is ranked. The rows are the `part` part's, "Validation" or, for found Segments re-formed
-    there, "Confirmation", which the notes name.
+                     seed: int, level: float, part: str = "Validation") -> pd.DataFrame:
+    """One row per Segment, after one for every row ("overall"), for one model: its rows, Units
+    and periods (the spans of `periods` it covers, a date's calendar months), each of
+    `error_measures_of`'s measures with its interval at confidence `level` resampling whole
+    Units, and whether it is ranked. The rows are the `part` part's, "Validation" or, for found
+    Segments re-formed there, "Confirmation", which the notes name.
 
     Every measure here is unweighted, the overall row's too, even where the Split weighs its
     strata: a Segment is read against the overall row, its gap and its p-value comparing the
@@ -438,7 +439,7 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     everything = Segment(name="overall", kind="overall", columns=[],
                          rows=np.arange(len(actual)))
     rows = [_table_row(segment, actual, predicted, units, period_codes, overall_p90, yes_no,
-                       seed, part) for segment in [everything, *segments]]
+                       seed, level, part) for segment in [everything, *segments]]
     table = pd.DataFrame(rows)
     table["periods"] = table["periods"].astype("Int64")
     _add_gaps_and_ranks(table, units, actual, predicted, segments, yes_no)
@@ -465,8 +466,9 @@ def _first_of_each_name(segments: list[Segment]) -> list[Segment]:
 
 def _table_row(segment: Segment, actual: np.ndarray, predicted: np.ndarray,
                units: np.ndarray, period_codes: np.ndarray | None, overall_p90: float,
-               yes_no: bool, seed: int, part: str) -> dict[str, object]:
-    """One Segment's row of the Segment table, before its gap and ranks."""
+               yes_no: bool, seed: int, level: float, part: str) -> dict[str, object]:
+    """One Segment's row of the Segment table, before its gap and ranks, each interval at
+    confidence `level`."""
     units_here = units[segment.rows]
     unit_count = len(np.unique(units_here))
     periods = None
@@ -478,7 +480,7 @@ def _table_row(segment: Segment, actual: np.ndarray, predicted: np.ndarray,
            "ranked": _is_rankable(segment, unit_count),
            "note": _note_of(segment, unit_count, part)}
     measures = error_measures_of(actual[segment.rows], predicted[segment.rows], units_here,
-                                 seed, overall_p90=overall_p90, yes_no=yes_no)
+                                 seed, level=level, overall_p90=overall_p90, yes_no=yes_no)
     for name, (estimate, low, high) in measures.items():
         row[name] = estimate
         row[f"{name}_low"] = low

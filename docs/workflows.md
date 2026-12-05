@@ -62,7 +62,7 @@ flowchart TD
 | 2 | Run each Raw data source's Cleaning script | `steps_prepare.cleaning_scripts` | inputs, cleaning_scripts |  |
 | 3 | Propose each column's type | `steps_prepare.type_proposals` | columns | ◆ |
 | 4 | Propose which values mean missing, a "was missing" column beside a column with gaps, columns to drop, and which columns are constant or identifiers | `steps_prepare.column_proposals` | decisions | ◆ |
-| 5 | Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target | `steps_prepare.transform_proposals` | combinations, decisions | ◆ |
+| 5 | Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target | `steps_prepare.transform_proposals` | objective.confidence, combinations, decisions | ◆ |
 | 6 | Propose the Split into the Training, Validation and Confirmation parts | `steps_prepare.split_proposal` | columns, split, decisions | ◆ |
 | 7 | Export the Clean dataset | `steps_prepare.clean_dataset_export` | columns, split, decisions |  |
 | 8 | Write the Report | `report_prepare.prepare_report` | inputs, quality_rules, compare_with, decisions |  |
@@ -205,7 +205,7 @@ flowchart TD
 | 3 | Measure how far apart the Predictors' distributions are, week by week (day by day when the Run file asks) | `steps_periods.weekly_distances` | objective, periods |  |
 | 4 | Find Periods: one-off spans along the timeline, spans that recur from year to year, and day-of-week patterns | `steps_periods.found_periods` | objective.confidence, periods |  |
 | 5 | Test the Periods: the timeline's against shuffled weeks, recurring Periods on a held-out year, day-of-week groups on later weeks | `steps_periods.held_out_tests` | objective.confidence, periods |  |
-| 6 | Propose a Period column, written as a Derived set for later runs | `steps_periods.period_column_proposal` | decisions | ◆ |
+| 6 | Propose a Period column, written as a Derived set for later runs | `steps_periods.period_column_proposal` | objective.confidence, decisions | ◆ |
 | 7 | Write the Report | `report_periods.periods_report` | objective, inputs, graphs, compare_with, decisions |  |
 
 ## describe

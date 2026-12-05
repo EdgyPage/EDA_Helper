@@ -29,7 +29,7 @@ TEN_UNITS = np.arange(10)
 
 
 def test_a_segment_s_median_and_90th_percentile_error_match_the_hand_worked_values() -> None:
-    measures = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1)
+    measures = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, level=0.95)
     # Misses, sorted: 0, 1, 1, 2, 2, 3, 4, 5, 8, 12. The median is (2 + 3) / 2; the 90th
     # percentile sits 0.1 of the way from 8 to 12 (numpy's straight line between values).
     assert measures["median_error"][0] == pytest.approx(2.5)
@@ -37,14 +37,14 @@ def test_a_segment_s_median_and_90th_percentile_error_match_the_hand_worked_valu
 
 
 def test_bias_is_the_median_of_actual_less_predicted() -> None:
-    measures = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1)
+    measures = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, level=0.95)
     # Signed: -4, -2, -1, 0, 1, 2, 3, 5, 8, 12; the median is (1 + 2) / 2, so the model
     # predicts too low here.
     assert measures["bias"][0] == pytest.approx(1.5)
 
 
 def test_skill_against_the_segment_s_own_median_matches_scikit_learn_s_d2() -> None:
-    measures = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1)
+    measures = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, level=0.95)
     # By hand: the misses sum to 38; the actual values' median is 11.5, and their distances
     # from it sum to 5.5+3.5+2.5+1.5+0.5+0.5+1.5+3.5+6.5+10.5 = 36, so 1 - 38/36.
     assert measures["skill"][0] == pytest.approx(1 - 38 / 36)
@@ -52,10 +52,11 @@ def test_skill_against_the_segment_s_own_median_matches_scikit_learn_s_d2() -> N
 
 
 def test_the_large_miss_share_counts_misses_beyond_the_overall_90th_percentile() -> None:
-    given = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, overall_p90=4.5)
+    given = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, overall_p90=4.5,
+                                       level=0.95)
     # Misses beyond 4.5: 5, 8 and 12, three of ten.
     assert given["large_miss_share"][0] == pytest.approx(0.3)
-    own = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1)
+    own = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, level=0.95)
     # With no overall 90th percentile given, the rows' own (8.4): only 12 is beyond it.
     assert own["large_miss_share"][0] == pytest.approx(0.1)
 
@@ -65,7 +66,7 @@ def test_each_measure_has_an_interval_resampling_whole_units_around_its_estimate
     actual = rng.lognormal(3, 0.5, 400)
     predicted = actual * rng.normal(1, 0.2, 400)
     units = np.repeat(np.arange(40), 10)
-    measures = segments.error_measures_of(actual, predicted, units, seed=4)
+    measures = segments.error_measures_of(actual, predicted, units, seed=4, level=0.95)
     assert set(measures) == {"median_error", "p90_error", "large_miss_share", "bias", "skill"}
     for estimate, low, high in measures.values():
         assert low <= estimate <= high
@@ -73,13 +74,13 @@ def test_each_measure_has_an_interval_resampling_whole_units_around_its_estimate
 
 
 def test_the_same_seed_gives_the_same_intervals() -> None:
-    first = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=7)
-    second = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=7)
+    first = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=7, level=0.95)
+    second = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=7, level=0.95)
     assert first == second
 
 
 def test_rows_of_one_unit_give_an_estimate_with_no_interval() -> None:
-    measures = segments.error_measures_of(ACTUAL, PREDICTED, np.zeros(10), seed=1)
+    measures = segments.error_measures_of(ACTUAL, PREDICTED, np.zeros(10), seed=1, level=0.95)
     estimate, low, high = measures["median_error"]
     assert estimate == pytest.approx(2.5)
     assert math.isnan(low)
@@ -89,7 +90,8 @@ def test_rows_of_one_unit_give_an_estimate_with_no_interval() -> None:
 def test_a_yes_no_target_gets_auc_and_calibration_as_scikit_learn_and_hand_give_them() -> None:
     actual = np.array([0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0])
     chance = np.array([0.1, 0.3, 0.35, 0.4, 0.8, 0.7, 0.2, 0.9])
-    measures = segments.error_measures_of(actual, chance, np.arange(8), seed=2, yes_no=True)
+    measures = segments.error_measures_of(actual, chance, np.arange(8), seed=2, yes_no=True,
+                                          level=0.95)
     assert set(measures) == {"auc", "calibration", "large_miss_share"}
     assert measures["auc"][0] == pytest.approx(roc_auc_score(actual, chance))
     # By hand: four yes in eight is 0.5; the chances sum to 3.75, 0.46875 each; 0.5 less that.
@@ -132,7 +134,7 @@ def _measures_one_resample_at_a_time(actual: np.ndarray, predicted: np.ndarray,
         statistics = {"auc": auc, "calibration": calibration,
                       "large_miss_share": large_miss_share}
     rows = np.column_stack([actual, predicted])
-    return {name: intervals.unit_resampled_interval(rows, units, statistic, seed)
+    return {name: intervals.unit_resampled_interval(rows, units, statistic, seed, level=0.95)
             for name, statistic in statistics.items()}
 
 
@@ -148,7 +150,8 @@ def test_each_interval_is_the_one_resampling_whole_units_one_resample_at_a_time(
     if yes_no:
         actual = (rng.random(150) < 0.4).astype(float)
         predicted = np.round(np.clip(0.3 + 0.3 * actual + rng.normal(0, 0.2, 150), 0, 1), 1)
-    measures = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no)
+    measures = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no,
+                                          level=0.95)
     expected = _measures_one_resample_at_a_time(actual, predicted, units, 5, yes_no)
     assert set(measures) == set(expected)
     for name, (low, high) in expected.items():
@@ -176,9 +179,10 @@ def _weighted_rows(yes_no: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray, np
 def test_weights_of_one_give_the_unweighted_measures_and_intervals() -> None:
     for yes_no in (False, True):
         actual, predicted, units, _ = _weighted_rows(yes_no)
-        plain = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no)
+        plain = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no,
+                                           level=0.95)
         ones = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no,
-                                          weights=np.ones(len(actual)))
+                                          weights=np.ones(len(actual)), level=0.95)
         assert set(ones) == set(plain)
         for name, measured in plain.items():
             assert ones[name] == pytest.approx(measured, rel=1e-12, abs=1e-15)
@@ -245,8 +249,9 @@ def test_weighted_measures_weigh_each_row_and_each_unit_resample_by_its_weight(
     # weights. The over-drawn rows, missed widely, weigh less, so the measures move.
     actual, predicted, units, weights = _weighted_rows(yes_no)
     measures = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no,
-                                          weights=weights)
-    plain = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no)
+                                          weights=weights, level=0.95)
+    plain = segments.error_measures_of(actual, predicted, units, seed=5, yes_no=yes_no,
+                                       level=0.95)
     rows = np.column_stack([actual, predicted, weights])
     overall_p90 = intervals.weighted_quantiles_of(np.abs(actual - predicted), weights, [0.9])[0]
     statistics = _weighted_statistics_of(yes_no, overall_p90)
@@ -254,7 +259,7 @@ def test_weighted_measures_weigh_each_row_and_each_unit_resample_by_its_weight(
     for name, statistic in statistics.items():
         estimate, low, high = measures[name]
         assert estimate == pytest.approx(statistic(rows), rel=1e-12, abs=1e-15)
-        expected = intervals.unit_resampled_interval(rows, units, statistic, seed=5)
+        expected = intervals.unit_resampled_interval(rows, units, statistic, seed=5, level=0.95)
         assert (low, high) == pytest.approx(expected, rel=1e-9, abs=1e-12)
         assert low <= estimate <= high
     moved = ["median_error", "p90_error", "large_miss_share", "skill"]
@@ -268,7 +273,8 @@ def test_weighted_measures_weigh_each_row_and_each_unit_resample_by_its_weight(
                                      np.concatenate([np.ones(9), [0.0]])])
 def test_weights_the_measures_can_t_read_are_refused(weights: np.ndarray) -> None:
     with pytest.raises(Refused):
-        segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, weights=weights)
+        segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, weights=weights,
+                                   level=0.95)
 
 
 @pytest.mark.parametrize(("actual", "predicted", "yes_no"), [
@@ -282,7 +288,7 @@ def test_rows_that_can_t_be_measured_are_refused(actual: np.ndarray, predicted: 
                                                  yes_no: bool) -> None:
     with pytest.raises(Refused):
         segments.error_measures_of(actual, predicted, np.arange(len(actual)), seed=1,
-                                   yes_no=yes_no)
+                                   yes_no=yes_no, level=0.95)
 
 
 # The planted Validation rows: five sites of 600 rows from 30 Units each, over 2025, where a
@@ -319,7 +325,8 @@ def table_of(rows: pd.DataFrame, found: list[segments.Segment],
     """The Segment table of `found` for the model whose predictions are column `model`."""
     return segments.segment_table_of(found, rows["actual"].to_numpy(),
                                      rows[model].to_numpy(), rows["unit"].to_numpy(),
-                                     rows["order_date"].to_numpy(), yes_no=False, seed=5)
+                                     rows["order_date"].to_numpy(), yes_no=False, seed=5,
+                                     level=0.95)
 
 
 @cache
@@ -610,7 +617,7 @@ def test_a_yes_no_target_s_best_model_has_the_highest_auc() -> None:
     tables = {model: segments.segment_table_of(found, rows["actual"].to_numpy(),
                                                rows[model].to_numpy(),
                                                rows["unit"].to_numpy(), None, yes_no=True,
-                                               seed=5)
+                                               seed=5, level=0.95)
               for model in ["blunt", "sharp"]}
     best = segments.best_models_of(tables, yes_no=True).set_index("segment")
     assert best.loc["overall", "best_model"] == "sharp"
@@ -657,11 +664,12 @@ def every_sentence_a_user_reads() -> list[str]:
     for actual, predicted, yes_no in refusals:
         with pytest.raises(Refused) as refused:
             segments.error_measures_of(actual, predicted, np.arange(len(actual)), seed=1,
-                                       yes_no=yes_no)
+                                       yes_no=yes_no, level=0.95)
         sentences.append(str(refused.value))
     for weights in (np.ones(9), np.zeros(10)):
         with pytest.raises(Refused) as refused:
-            segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, weights=weights)
+            segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, weights=weights,
+                                       level=0.95)
         sentences.append(str(refused.value))
     with pytest.raises(Refused) as refused:
         segments.cluster_segments_of(rows, ["site"], seed=1)
@@ -721,7 +729,8 @@ def test_a_table_scored_on_the_confirmation_part_names_that_part_in_its_notes() 
                             rows=np.flatnonzero(rows["site"] == "tiny"))
     table = segments.segment_table_of([*found, tiny], rows["actual"].to_numpy(),
                                       rows["predicted"].to_numpy(), rows["unit"].to_numpy(),
-                                      None, yes_no=False, seed=5, part="Confirmation")
+                                      None, yes_no=False, seed=5, part="Confirmation",
+                                      level=0.95)
     notes = table.set_index("segment")["note"]
     found_note = segments.found_note_of("Confirmation")
     assert "Confirmation part" in found_note and "same Validation rows" not in found_note
@@ -749,7 +758,7 @@ def test_a_segment_whose_units_all_miss_alike_gets_no_p_value() -> None:
     alike = segments.Segment(name="alike", kind="naive", columns=["x"],
                              rows=np.arange(900, 1000))
     table = segments.segment_table_of([alike], actual, np.zeros(1000), units, None,
-                                      yes_no=False, seed=1).set_index("segment")
+                                      yes_no=False, seed=1, level=0.95).set_index("segment")
     assert math.isnan(table.loc["alike", "p_value"])
     assert table.loc["alike", "ranked"]
 

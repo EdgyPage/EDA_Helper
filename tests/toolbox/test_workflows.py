@@ -59,11 +59,13 @@ REPORTS_WITH_GRAPHS = ["explore", "effects", "periods", "describe"]
 # The steps that judge an interval or a test, each reading the run's confidence level (D49
 # Q10): the whole Objective, or its confidence alone.
 JUDGING_STEPS = {
+    "prepare": ["transform_proposals"],
     "explore": ["distributions", "predictors_against_targets", "collinearity_and_pruning",
                 "models", "segments_and_leads", "confirmation"],
     "effects": ["graph_checks", "graph_search", "adjustment_sets", "node_effects",
                 "robustness", "confirmation"],
-    "periods": ["weekly_distances", "found_periods", "held_out_tests"],
+    "periods": ["dated_clean_dataset", "weekly_distances", "found_periods", "held_out_tests",
+                "period_column_proposal"],
     "describe": ["distributions", "associations", "confirmation"],
 }
 # The Workflows whose suite waits on a Run plan (v1-31 Q130, Q131).

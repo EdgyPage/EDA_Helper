@@ -42,7 +42,7 @@ import copilot_eval
 import eda_helper as eh
 import export_main
 import local_paths
-from eda_helper import associations, intervals, run_file, wording
+from eda_helper import intervals, run_file, wording
 from eda_helper import leads as leads_module
 from eda_helper.refusals import Refused
 
@@ -319,7 +319,6 @@ def walked(tmp_path_factory: pytest.TempPathFactory) -> Walked:
     work = tmp_path_factory.mktemp("work")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(intervals, "RESAMPLES", RESAMPLES)
-        patch.setattr(associations, "RESAMPLES", RESAMPLES)
         printed = walk(readme_text(), work)
     return Walked(work=work, printed=printed)
 

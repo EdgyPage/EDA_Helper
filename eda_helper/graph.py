@@ -555,8 +555,8 @@ def adjustment_set(graph: CausalGraph, exposure_node: str,
         notes.append(f'The graph draws no path from "{exposure_node}" to "{target}", the '
                      f"Target's Node, so the graph says {exposure_column} does not affect "
                      "the Target. The run still estimates it, as a check: an "
-                     "estimate whose 95% interval leaves out 0 suggests the graph is missing "
-                     "a path.")
+                     "estimate whose interval leaves out 0 suggests the graph is missing a "
+                     "path.")
     elif chosen is not o_set:
         notes.append(_stand_in_note(graph, exposure_column, o_set - measured, chosen))
     return AdjustmentSet(

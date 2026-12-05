@@ -87,12 +87,12 @@ def planted_table() -> period_search.TimeTable:
 def test_planted_periods_pass_the_permutation_test_and_are_kept(
         planted_table: period_search.TimeTable) -> None:
     found = period_search.timeline_periods(planted_table)
-    tested = period_tests.timeline_test(planted_table, found, seed=7)
+    tested = period_tests.timeline_test(planted_table, found, seed=7, level=0.95)
     assert found.count == 5
     assert tested.found_count == 5
     assert tested.kept
     assert tested.count == 5
-    assert tested.p_value <= period_tests.MOST_P_VALUE_KEPT
+    assert tested.p_value <= 0.05
     assert tested.permutations == period_tests.PERMUTATIONS == 199
     assert len(tested.shuffled_shares) == 199
     assert 0 < tested.share_removed <= 1
@@ -108,7 +108,8 @@ def test_on_data_with_no_periods_the_test_falls_back_to_one_period_at_its_stated
         rows = _daily_rows(np.zeros(7 * 40), seed=1000 + seed)
         table = _table(rows, ["volume"])
         found = period_search.timeline_periods(table)
-        tested = period_tests.timeline_test(table, found, seed=seed, permutations=99)
+        tested = period_tests.timeline_test(table, found, seed=seed, permutations=99,
+                                            level=0.95)
         found_more_than_one += found.count > 1
         kept += tested.kept
         if not tested.kept:
@@ -129,28 +130,31 @@ def test_the_whole_search_is_rerun_on_each_shuffle(planted_table: period_search.
         return search(distances, shortest, most)
 
     monkeypatch.setattr(period_search, "best_periods_by_count", counted_search)
-    period_tests.timeline_test(planted_table, found, seed=7, permutations=20)
+    period_tests.timeline_test(planted_table, found, seed=7, permutations=20, level=0.95)
     assert calls == [len(planted_table.starts)] * 20
 
 
 def test_the_block_length_comes_from_the_predictors_autocorrelation() -> None:
     rows = _daily_rows(_days_of_periods([6, 6, 6], [0.0, 2.0, 0.0]), seed=3)
     table = _table(rows, ["volume"])
-    tested = period_tests.timeline_test(table, period_search.timeline_periods(table), seed=1)
+    tested = period_tests.timeline_test(table, period_search.timeline_periods(table), seed=1,
+                                        level=0.95)
     assert tested.block_length == intervals.block_length_of(table.medians["volume"])
 
 
 def test_the_same_seed_gives_the_same_test(planted_table: period_search.TimeTable) -> None:
     found = period_search.timeline_periods(planted_table)
-    first = period_tests.timeline_test(planted_table, found, seed=11, permutations=30)
-    second = period_tests.timeline_test(planted_table, found, seed=11, permutations=30)
+    first = period_tests.timeline_test(planted_table, found, seed=11, permutations=30,
+                                       level=0.95)
+    second = period_tests.timeline_test(planted_table, found, seed=11, permutations=30,
+                                        level=0.95)
     assert first.p_value == second.p_value
     assert np.array_equal(first.shuffled_shares, second.shuffled_shares)
 
 
 def test_one_period_found_needs_no_test(planted_table: period_search.TimeTable) -> None:
     found = dataclasses.replace(period_search.timeline_periods(planted_table), count=1)
-    tested = period_tests.timeline_test(planted_table, found, seed=7)
+    tested = period_tests.timeline_test(planted_table, found, seed=7, level=0.95)
     assert not tested.kept
     assert tested.count == 1
     assert tested.p_value is None
@@ -161,7 +165,7 @@ def test_one_period_found_needs_no_test(planted_table: period_search.TimeTable) 
 def test_the_sentence_says_what_was_shuffled_and_what_was_kept(
         planted_table: period_search.TimeTable) -> None:
     found = period_search.timeline_periods(planted_table)
-    tested = period_tests.timeline_test(planted_table, found, seed=7)
+    tested = period_tests.timeline_test(planted_table, found, seed=7, level=0.95)
     as_clear = int(np.sum(tested.shuffled_shares >= tested.share_removed))
     blocks = wording.count_of(tested.block_length, "week")
     median = np.median(tested.shuffled_shares)
@@ -179,7 +183,8 @@ def test_the_sentence_says_what_was_shuffled_and_what_was_kept(
 def test_periods_not_kept_say_the_data_are_one_period() -> None:
     rows = _daily_rows(np.zeros(7 * 40), seed=1000)
     table = _table(rows, ["volume"])
-    tested = period_tests.timeline_test(table, period_search.timeline_periods(table), seed=1)
+    tested = period_tests.timeline_test(table, period_search.timeline_periods(table), seed=1,
+                                        level=0.95)
     assert not tested.kept
     assert tested.sentence.endswith(
         f"more often than 1 in 20, so the data are taken as one Period, and the "
@@ -191,7 +196,8 @@ def test_a_week_with_no_value_of_a_predictor_is_left_out_of_the_block_length() -
     rows["spare"] = rows["volume"].where(rows["date"] >= pd.Timestamp("2024-01-08"))
     table = _table(rows, ["volume", "spare"])
     assert np.isnan(table.medians["spare"][0])
-    tested = period_tests.timeline_test(table, period_search.timeline_periods(table), seed=1)
+    tested = period_tests.timeline_test(table, period_search.timeline_periods(table), seed=1,
+                                        level=0.95)
     assert tested.block_length >= 1
 
 
@@ -199,7 +205,7 @@ def test_too_few_weeks_to_choose_a_block_length_are_taken_as_one_period() -> Non
     rows = _daily_rows(_days_of_periods([3, 3, 3], [0.0, 4.0, 4.5]), seed=13)
     table = _table(rows, ["volume"])
     found = period_search.timeline_periods(table)
-    tested = period_tests.timeline_test(table, found, seed=1)
+    tested = period_tests.timeline_test(table, found, seed=1, level=0.95)
     assert found.count > 1
     assert not tested.kept
     assert tested.count == 1
@@ -215,7 +221,7 @@ def test_too_few_weeks_to_choose_a_block_length_are_taken_as_one_period() -> Non
 
 def test_two_years_of_a_recurring_period_are_seen_in_both_never_tested_never_primary() -> None:
     rows = _daily_rows(_yearly_levels(104, pattern_years=2), seed=4)
-    tested = period_tests.recurring_test(_table(rows, ["volume"]), seed=2)
+    tested = period_tests.recurring_test(_table(rows, ["volume"]), seed=2, level=0.95)
     assert tested.years == [2024, 2025]
     assert tested.proposed
     assert not tested.tested
@@ -231,7 +237,7 @@ def test_two_years_of_a_recurring_period_are_seen_in_both_never_tested_never_pri
 def test_three_years_find_on_two_and_test_the_frozen_boundaries_on_the_third() -> None:
     # ISO years 2024, 2025 and 2026 (53 weeks): 157 weeks from 2024-01-01.
     rows = _daily_rows(_yearly_levels(157, pattern_years=3), seed=5)
-    tested = period_tests.recurring_test(_table(rows, ["volume", "site"]), seed=2)
+    tested = period_tests.recurring_test(_table(rows, ["volume", "site"]), seed=2, level=0.95)
     assert tested.years == [2024, 2025, 2026]
     assert tested.found_on == [2024, 2025]
     assert tested.held_out_year == 2026
@@ -239,7 +245,7 @@ def test_three_years_find_on_two_and_test_the_frozen_boundaries_on_the_third() -
     assert tested.proposed
     assert not tested.exploratory_only
     assert tested.recurring.first_weeks == [1, 13, 31]
-    assert tested.p_value <= period_tests.MOST_P_VALUE_KEPT
+    assert tested.p_value <= 0.05
     assert tested.sentences[0].startswith(
         "Found on 2024 and 2025, the 3 recurring Periods held on 2026, a year they were not "
         "found on: there, the weeks' mean distance to the weeks of their own Period is "
@@ -256,7 +262,7 @@ def test_three_years_find_on_two_and_test_the_frozen_boundaries_on_the_third() -
 
 def test_held_out_effects_carry_p_values_adjusted_across_predictors() -> None:
     rows = _daily_rows(_yearly_levels(157, pattern_years=3), seed=5)
-    tested = period_tests.recurring_test(_table(rows, ["volume", "site"]), seed=2)
+    tested = period_tests.recurring_test(_table(rows, ["volume", "site"]), seed=2, level=0.95)
     effects = tested.effects
     assert [(effect.predictor, effect.earlier, effect.later) for effect in effects] == [
         ("volume", 1, 2), ("volume", 2, 3), ("site", 1, 2), ("site", 2, 3)]
@@ -271,10 +277,10 @@ def test_held_out_effects_carry_p_values_adjusted_across_predictors() -> None:
 
 def test_a_pattern_the_held_out_year_lacks_is_not_proposed() -> None:
     rows = _daily_rows(_yearly_levels(157, pattern_years=2), seed=6)
-    tested = period_tests.recurring_test(_table(rows, ["volume"]), seed=2)
+    tested = period_tests.recurring_test(_table(rows, ["volume"]), seed=2, level=0.95)
     assert tested.tested
     assert not tested.proposed
-    assert tested.p_value > period_tests.MOST_P_VALUE_KEPT
+    assert tested.p_value > 0.05
     assert "did not hold on 2026" in tested.sentences[0]
     assert tested.sentences[0].endswith("so no recurring Period is proposed.")
 
@@ -287,7 +293,7 @@ def test_a_held_out_year_whose_own_boundaries_lie_elsewhere_is_not_proposed() ->
     in_2026 = np.asarray(dates.isocalendar()["year"] == 2026)
     levels[in_2026] = np.linspace(0.0, 3.0, in_2026.sum())
     tested = period_tests.recurring_test(_table(_daily_rows(levels, seed=14), ["volume"]),
-                                         seed=2)
+                                         seed=2, level=0.95)
     assert tested.tested
     assert not tested.proposed
     assert tested.held_out_first_weeks != tested.recurring.first_weeks
@@ -296,7 +302,7 @@ def test_a_held_out_year_whose_own_boundaries_lie_elsewhere_is_not_proposed() ->
 
 def test_fewer_than_two_full_years_propose_no_recurring_period(
         planted_table: period_search.TimeTable) -> None:
-    tested = period_tests.recurring_test(planted_table, seed=2)
+    tested = period_tests.recurring_test(planted_table, seed=2, level=0.95)
     assert not tested.proposed
     assert not tested.tested
     assert tested.sentences == ["No recurring Period is proposed. Recurring Periods need at "
@@ -306,7 +312,7 @@ def test_fewer_than_two_full_years_propose_no_recurring_period(
 def test_recurring_periods_are_tested_week_by_week() -> None:
     rows = _daily_rows(np.zeros(7 * 30), seed=7)
     with pytest.raises(Refused, match="week by week"):
-        period_tests.recurring_test(_table(rows, ["volume"], grain="day"), seed=1)
+        period_tests.recurring_test(_table(rows, ["volume"], grain="day"), seed=1, level=0.95)
 
 
 # --- Day-of-week groups on held-out weeks -----------------------------------------------------
@@ -314,12 +320,13 @@ def test_recurring_periods_are_tested_week_by_week() -> None:
 
 def test_a_weekend_group_found_on_earlier_weeks_holds_on_the_later_weeks() -> None:
     rows = _daily_rows(np.zeros(7 * 20), seed=8, weekend_shift=3.0)
-    tested = period_tests.day_groups_test(_table(rows, ["volume"], grain="day"), seed=3)
+    tested = period_tests.day_groups_test(_table(rows, ["volume"], grain="day"), seed=3,
+                                          level=0.95)
     assert tested.found.groups == [["Mon", "Tue", "Wed", "Thu", "Fri"], ["Sat", "Sun"]]
     assert (tested.earlier_weeks, tested.later_weeks) == (10, 10)
     assert tested.tested
     assert tested.holds
-    assert tested.p_value <= period_tests.MOST_P_VALUE_KEPT
+    assert tested.p_value <= 0.05
     assert tested.sentence.startswith(
         "Found on the earlier 10 weeks, the day-of-week groups Mon, Tue, Wed, Thu, Fri against "
         "Sat, Sun held on the later 10 weeks: there, the days' mean distance to the days of "
@@ -333,7 +340,7 @@ def test_days_alike_fall_back_to_one_group_at_about_the_stated_rate() -> None:
     for seed in range(30):
         rows = _daily_rows(np.zeros(7 * 16), seed=200 + seed)
         tested = period_tests.day_groups_test(_table(rows, ["volume"], grain="day"), seed=seed,
-                                              permutations=99)
+                                              permutations=99, level=0.95)
         holds += tested.holds
     assert holds <= 4
 
@@ -341,13 +348,13 @@ def test_days_alike_fall_back_to_one_group_at_about_the_stated_rate() -> None:
 def test_day_of_week_groups_are_tested_day_by_day(
         planted_table: period_search.TimeTable) -> None:
     with pytest.raises(Refused, match="day by day"):
-        period_tests.day_groups_test(planted_table, seed=1)
+        period_tests.day_groups_test(planted_table, seed=1, level=0.95)
 
 
 def test_day_of_week_groups_need_four_weeks() -> None:
     rows = _daily_rows(np.zeros(7 * 3), seed=9)
     with pytest.raises(Refused, match="at least 4 weeks"):
-        period_tests.day_groups_test(_table(rows, ["volume"], grain="day"), seed=1)
+        period_tests.day_groups_test(_table(rows, ["volume"], grain="day"), seed=1, level=0.95)
 
 
 # --- Effects between Periods, in-sample and labelled optimistic -------------------------------
@@ -364,7 +371,7 @@ def long_periods() -> period_search.TimeTable:
 
 def test_in_sample_effects_carry_block_bootstrap_intervals_and_are_labelled_optimistic(
         long_periods: period_search.TimeTable) -> None:
-    effects = period_tests.in_sample_effects(long_periods, [0, 12, 26], seed=4)
+    effects = period_tests.in_sample_effects(long_periods, [0, 12, 26], seed=4, level=0.95)
     assert [(effect.predictor, effect.earlier, effect.later) for effect in effects] == [
         ("volume", 1, 2), ("volume", 2, 3), ("site", 1, 2), ("site", 2, 3)]
     assert all(effect.label == period_tests.IN_SAMPLE for effect in effects)
@@ -385,9 +392,20 @@ def test_in_sample_effects_carry_block_bootstrap_intervals_and_are_labelled_opti
     assert effects[2].p_value is None
 
 
+def test_in_sample_effects_at_99_percent_draw_5000_resamples_and_widen(
+        long_periods: period_search.TimeTable) -> None:
+    at_95 = period_tests.in_sample_effects(long_periods, [0, 12, 26], seed=4, level=0.95)
+    at_99 = period_tests.in_sample_effects(long_periods, [0, 12, 26], seed=4, level=0.99)
+    narrow, wide = at_95[0].effect, at_99[0].effect
+    assert wide.interval_method.endswith("5,000 resamples, seed 4")
+    assert wide.estimate == narrow.estimate
+    assert wide.interval[0] < narrow.interval[0] and narrow.interval[1] < wide.interval[1]
+
+
 def test_a_period_too_short_for_a_block_length_gets_no_interval(
         planted_table: period_search.TimeTable) -> None:
-    effects = period_tests.in_sample_effects(planted_table, [0, 5, 8, 13, 16], seed=4)
+    effects = period_tests.in_sample_effects(planted_table, [0, 5, 8, 13, 16], seed=4,
+                                             level=0.95)
     first = effects[0].effect
     assert np.isnan(first.interval[0]) and np.isnan(first.interval[1])
     assert first.interval_method == ("no interval: a Period under 10 weeks is too short to "
@@ -432,16 +450,17 @@ def test_targets_are_shown_per_period_only_from_a_period_column() -> None:
 def test_every_sentence_and_label_passes_the_banned_check(
         planted_table: period_search.TimeTable) -> None:
     found = period_search.timeline_periods(planted_table)
-    kept = period_tests.timeline_test(planted_table, found, seed=7)
+    kept = period_tests.timeline_test(planted_table, found, seed=7, level=0.95)
     null_rows = _daily_rows(np.zeros(7 * 40), seed=1000)
     null_table = _table(null_rows, ["volume"])
     null_found = period_search.timeline_periods(null_table)
-    not_kept = period_tests.timeline_test(null_table, null_found, seed=1)
+    not_kept = period_tests.timeline_test(null_table, null_found, seed=1, level=0.95)
     held = period_tests.recurring_test(
-        _table(_daily_rows(_yearly_levels(157, pattern_years=3), seed=5), ["volume"]), seed=2)
+        _table(_daily_rows(_yearly_levels(157, pattern_years=3), seed=5), ["volume"]), seed=2,
+        level=0.95)
     days = period_tests.day_groups_test(
         _table(_daily_rows(np.zeros(7 * 20), seed=8, weekend_shift=3.0), ["volume"],
-               grain="day"), seed=3)
+               grain="day"), seed=3, level=0.95)
     texts = [kept.sentence, not_kept.sentence, *held.sentences, days.sentence,
              period_tests.IN_SAMPLE, period_tests.HELD_OUT]
     for text in texts:

@@ -43,7 +43,7 @@ import pytest
 
 import eda_helper as eh
 import report_checks
-from eda_helper import associations, intervals, run_file, workflows
+from eda_helper import intervals, run_file, workflows
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
 from eda_helper.run import Run
@@ -169,7 +169,6 @@ def fewer_resamples() -> Iterator[None]:
     """The suite's bootstraps at RESAMPLES resamples, for as long as the block runs."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(intervals, "RESAMPLES", RESAMPLES)
-        patch.setattr(associations, "RESAMPLES", RESAMPLES)
         yield
 
 
