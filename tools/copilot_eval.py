@@ -58,8 +58,8 @@ offline (build ticket 49; v1-28 Q115, Q116). Ported lean from SQL-Composer's eva
   task's: `routes_to`, or in arm R its own file and `loads_with`.
 
 **Before an export** (Q116): `export_problems` reads dev's tree and main's; the export,
-`tools/export_main.py`, is to call it before it commits and `record_export` after (ticket 55
-wires it; until then, run `export-check` by hand before each export). If `copilot/`, a
+`tools/export_main.py`, calls it before it commits and `record_export` after
+(`export-check` runs the same check by hand). If `copilot/`, a
 public name or the Run file's shape changed (`changed_since_export`), a held-out round of each
 of arms C and R, every file, must have been scored on dev as it is now, and its pass rate must
 be no lower than the rate `record_export` kept at the last export. Otherwise the evaluation
@@ -1180,8 +1180,7 @@ def export_problems(dev_root: Path, main_root: Path) -> list[str]:
 
 def record_export(dev_root: Path) -> None:
     """Keep each required arm's held-out pass rate on dev as it is now, the rate the next
-    export must not fall below; for the export to call once it has committed (ticket 55
-    wires it)."""
+    export must not fall below; the export calls it once it has committed."""
     make_local_folder(dev_root)
     for arm in REQUIRED_ARMS:
         current_result = held_out_result(dev_root, arm)

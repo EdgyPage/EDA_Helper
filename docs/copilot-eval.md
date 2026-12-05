@@ -98,8 +98,8 @@ file.
 ## Before an export
 
 `copilot_eval.export_problems(dev tree, main tree)` says whether an export may go (v1-28
-Q116). `tools/export_main.py` doesn't call it yet (ticket 55 wires it): until then, run
-`export-check` by hand before each export, as shown below.
+Q116). `tools/export_main.py` calls it before it commits; `export-check`, shown below, runs
+the same check by hand.
 
 
 - If dev has no Copilot files, or none of `copilot/`, the public names and the Run file's
@@ -109,8 +109,8 @@ Q116). `tools/export_main.py` doesn't call it yet (ticket 55 wires it): until th
   shape after scoring needs a new round), and its pass rate must be no lower than the rate
   kept at the last export.
 - Once the export has committed, `copilot_eval.record_export(dev tree)` keeps those rates for
-  the next export to compare with; the export is to call it (ticket 55), and until then run
-  `.venv/Scripts/python tools/copilot_eval.py export-record` once the export has committed.
+  the next export to compare with; the export calls it, and if that fails,
+  `.venv/Scripts/python tools/copilot_eval.py export-record` keeps them by hand.
 
 To check by hand, give a folder holding main's tree:
 

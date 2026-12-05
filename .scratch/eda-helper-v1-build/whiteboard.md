@@ -105,6 +105,20 @@ by the user unless it says so.
   paragraph promises one. Change the example data (key staffing by site; Periods long enough
   to keep), or change the README's effects and periods text?
 
+- **No release yet** (your answer, 2026-12-04): v1 stays on dev; nothing is exported to `main`
+  until you say so, and `version.txt` stays at 0.1.0. Build 55 (`bed5294`) made everything
+  but the export: the change notes, the export's Copilot check, and the first Copilot baseline
+  (held-out, Haiku: arm C 31 of 31, arm R 30 of 31).
+
+- **The beginner reader over what `main` would ship** (build 55,
+  [report](reports/55-beginner-reader.md)), four points for you to decide on:
+  1. The explore Report says "no transform was offered" for columns prepare did transform
+     (`report.py` reads the wrong Lineage step name), on every run. A bug: fix it?
+  2. Some printed hints lead to refusals (the `billing_date` accept hint; applying an edit
+     twice), and the notebook's self-check contradicts README step 21.
+  3. The example's 22 Partial Leads read oddly beside the README's harbour story.
+  4. The Split Proposal fails its own balance rule, yet `accept_all` takes it with no warning.
+
 ## Open issues
 
 - **[Fixed in the fix wave, `8e0054e`] Honesty bugs found by the README walk** (build 52), fixed before v1 ends, in the fix wave
@@ -509,5 +523,10 @@ by the user unless it says so.
   described a chart no Report draws; prepare Reports took 100 s to check (now 1.3 s). pytest now
   runs `--dist loadscope`, since `xdist_group` does nothing on pytest 9.2, and each module's
   runs are built once.
+- **The v1 release, all but the export** (build 55, `bed5294`; full suite 2,877 passed): the
+  0.1.0 change notes say what v1 does; `export_main.py` runs the Copilot check against old
+  `main` before it commits and keeps the pass rates after, refusing if the checkout's Copilot
+  rounds don't match dev's commit. Every commit is now by your GitHub no-reply address
+  (`dc6d1e4`), and dev's earlier commits were rewritten to it before the first push.
 - **The chip's hover was checked in Node, not a real browser** (build 08): the Browser pane only
   snapshots local files. A real hover check is worth doing once a Report exists (ticket 38).
