@@ -16,6 +16,7 @@ import contextlib
 import dataclasses
 import io
 import json
+import math
 import re
 import shutil
 from collections.abc import Callable, Iterator
@@ -29,6 +30,7 @@ import eda_helper as eh
 from eda_helper import (
     cache,
     clean_dataset,
+    effects_models,
     graph_data,
     run_file,
     steps_effects,
@@ -494,26 +496,119 @@ def test_each_claim_names_its_causal_graph(finished: Finished) -> None:
                 assert f"{row['claim']}{after}" in texts
 
 
-def test_the_confirmation_says_whether_it_agrees_with_the_earlier_estimate(
-        finished: Finished) -> None:
+def test_the_confirmation_says_whether_each_estimate_held_up(finished: Finished) -> None:
     table = artifact_of(finished.results["confirmation"],
                         f"{steps_effects.CONFIRMATION_ID}-delivery_days")
-    for row in table[table["note"] == ""].to_dict("records"):
-        if row["earlier_n"] == 0:
-            continue
-        inside = row["earlier_low"] <= row["estimate"] <= row["earlier_high"]
-        same_sign = np.sign(row["estimate"]) == np.sign(row["earlier_estimate"])
-        said = "falls inside the earlier 95% interval: consistent with it."
-        if not inside:
-            sign = "the same sign as"
-            if not same_sign:
-                sign = "the opposite sign to"
-            said = f"falls outside the earlier 95% interval, with {sign} the earlier estimate."
-        assert row["sentence"].endswith(said), row["sentence"]
+    compared = table[(table["note"] == "") & (table["earlier_n"] > 0)]
+    assert len(compared) > 0
+    for row in compared.to_dict("records"):
+        days = None
+        if row["standard_error_kind"] == "clustered":
+            days = int(row["days"])
+        earlier = one_row(effects_table(finished, "delivery_days"), graph=row["graph"],
+                          exposure=row["exposure"], target=row["target"],
+                          segment=EVERY_UNIT)
+        earlier_days = None
+        if earlier["standard_error_kind"] == "clustered":
+            earlier_days = int(earlier["days"])
+        difference, (low, high) = effects_models.difference_from_earlier_of(
+            row["estimate"], (row["low"], row["high"]), days,
+            earlier_estimate=row["earlier_estimate"],
+            earlier_interval=(row["earlier_low"], row["earlier_high"]),
+            earlier_days=earlier_days)
+        assert (row["difference"], row["difference_low"], row["difference_high"]) == (
+            pytest.approx(difference), pytest.approx(low), pytest.approx(high))
+        held_up = low <= 0.0 <= high
+        verdict, opening = "didn't hold up", "It didn't hold up on the Confirmation part: "
+        check_result = "a different result from the one"
+        if held_up:
+            verdict, opening = "held up", "It held up on the Confirmation part: "
+            check_result = "the same result as"
+        if not row["reaches_target"]:
+            opening = (f"As a check of the graph, it gave {check_result} on the Training and "
+                       "Validation parts: ")
+        assert row["verdict"] == verdict
+        assert opening in row["sentence"], row["sentence"]
         assert not re.search(r"\bconfirm(?:s|ed)?\b", row["sentence"]), row["sentence"]
     row = one_row(table, graph=TRUE_GRAPH, exposure="items", target="delivery_days")
-    assert row["sentence"].endswith(
-        "falls inside the earlier 95% interval: consistent with it.")
+    assert row["verdict"] == "held up"
+    caption = finished.results["confirmation"].artifacts[0].caption
+    assert "verdict" in caption and "held up" in caption
+
+
+def _confirmed(estimate: float, interval: tuple[float, float],
+               reaches_target: bool = True) -> effects_models.NodeEffect:
+    """An estimate on the Confirmation part, for the held-up sentence."""
+    return effects_models.NodeEffect(graph=TRUE_GRAPH, node="orders", exposure="items",
+                                     target="delivery_days", segment=EVERY_UNIT,
+                                     estimate=estimate, interval=interval,
+                                     reaches_target=reaches_target)
+
+
+def test_the_held_up_sentence_says_the_difference_and_whether_chance_gives_it() -> None:
+    earlier = (0.9, 1.1)
+    held = effects_models.difference_from_earlier_of(1.15, (0.95, 1.35), None,
+                                                     earlier_estimate=1.0,
+                                                     earlier_interval=earlier,
+                                                     earlier_days=None)
+    assert steps_effects._held_up_sentence(_confirmed(1.15, (0.95, 1.35)), earlier, held) == (
+        "It held up on the Confirmation part: it differs from the earlier estimate by 0.15 "
+        "(95% CI −0.07 to 0.37), within what chance alone gives with this many Units in each "
+        "part.")
+    apart = effects_models.difference_from_earlier_of(1.6, (1.4, 1.8), None,
+                                                      earlier_estimate=1.0,
+                                                      earlier_interval=earlier,
+                                                      earlier_days=None)
+    assert steps_effects._held_up_sentence(_confirmed(1.6, (1.4, 1.8)), earlier, apart) == (
+        "It didn't hold up on the Confirmation part: it differs from the earlier estimate by "
+        "0.60 (95% CI 0.38 to 0.82), more than chance alone gives with this many Units in each "
+        "part.")
+    check = steps_effects._held_up_sentence(_confirmed(1.6, (1.4, 1.8), reaches_target=False),
+                                            earlier, apart)
+    assert check.startswith("As a check of the graph, it gave a different result from the one "
+                            "on the Training and Validation parts: it differs from the earlier "
+                            "estimate by 0.60")
+    assert check.endswith("Its interval here leaves out 0, where the graph says it should hold "
+                          "0.")
+
+
+def test_an_estimate_that_held_up_but_holds_0_on_the_confirmation_part_says_so() -> None:
+    earlier = (0.5, 1.5)
+    wide = effects_models.difference_from_earlier_of(0.6, (-0.4, 1.6), None,
+                                                     earlier_estimate=1.0,
+                                                     earlier_interval=earlier,
+                                                     earlier_days=None)
+    sentence = steps_effects._held_up_sentence(_confirmed(0.6, (-0.4, 1.6)), earlier, wide)
+    assert sentence.endswith(
+        "within what chance alone gives with this many Units in each part. Its own interval "
+        "here holds 0, though, so "
+        "the Confirmation part alone can't tell it from 0.")
+
+
+def test_an_estimate_under_a_graph_with_no_path_is_a_check_in_its_claim_and_ledger(
+        finished: Finished) -> None:
+    table = effects_table(finished, "delivery_days")
+    wrong_staff = one_row(table, graph=WRONG_GRAPH, exposure="staff", segment=EVERY_UNIT,
+                          target="delivery_days")
+    true_staff = one_row(table, graph=TRUE_GRAPH, exposure="staff", segment=EVERY_UNIT,
+                         target="delivery_days")
+    assert not wrong_staff["reaches_target"]
+    assert true_staff["reaches_target"]
+    for name in ("node_effects", "confirmation"):
+        result = finished.results[name]
+        checks = [claim for claim in result.claims
+                  if WRONG_GRAPH in claim.text and "draws no path" in claim.text]
+        assert len(checks) > 0
+        # A check's number isn't an effect: it is in the claim's text, and not given as one.
+        assert all(claim.effect_in_units is None and claim.units == "" for claim in checks)
+        effects = [claim for claim in result.claims if "draws no path" not in claim.text]
+        assert all(claim.effect_in_units is not None for claim in effects)
+        notes = [entry.note for entry in result.ledger_entries
+                 if entry.note.startswith(f"{WRONG_GRAPH}, staffing")]
+        assert notes and all(note.endswith(", a check of the graph") for note in notes)
+    for name in ("node_effects", "confirmation"):
+        caption = finished.results[name].artifacts[0].caption
+        assert "draws no path from a Node to the Target" in caption, caption
 
 
 def test_a_graph_whose_one_unjoined_pair_couldn_t_be_tested_reads_as_one() -> None:
@@ -552,7 +647,7 @@ def test_each_estimate_has_a_claim_and_a_ledger_entry(finished: Finished) -> Non
     assert {entry.family for entry in result.ledger_entries} == {"exploratory"}
     assert all(claim.text.startswith("If the drawn graph is right and complete, ")
                for claim in result.claims)
-    assert {claim.units for claim in result.claims} == {
+    assert {claim.units for claim in result.claims if claim.effect_in_units is not None} == {
         "units of delivery_days", "percentage points"}
 
 
@@ -673,6 +768,9 @@ def test_effects_under_a_searched_graph_read_only_the_confirmation_part(
     row = one_row(confirmation, exposure="items", target="delivery_days")
     assert row["earlier_n"] == 0
     assert "Confirmation part only" in row["sentence"]
+    # With no earlier estimate to set beside it, there is no verdict.
+    assert row["verdict"] == ""
+    assert math.isnan(row["difference"])
 
 
 def piece_inputs(content: dict[str, object], sections: tuple[str, ...],

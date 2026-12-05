@@ -6,7 +6,9 @@ The page, in order:
 - **The Summary opens on the Causal graphs** the run read, each drawn as the Dashboard lays it
   out (`charts_findings.causal_graph_chart`), each Node's box carrying its exposures' estimates
   under that graph, beside the sentence that every number sits inside, "If the drawn graph is
-  right and complete, …", and the graph's check against the data. Then the shell's claims.
+  right and complete, …", and the graph's check against the data. A Node with no drawn path
+  to the Target is marked "(a check)": its number is a check of the graph, not an effect.
+  Then the shell's claims.
 - **The Run plan**, and **the Units** followed across the Nodes: the share that never reached
   the last Node, and each edge whose times run against it.
 - **Each graph checked against the data**: a passing graph is "not contradicted", never
@@ -20,7 +22,8 @@ The page, in order:
   graph side by side for every Unit (`charts_findings.effects_chart`), each claim under its
   graph with the sentences after it (its p-value adjusted by Benjamini-Hochberg, its
   sensitivity, the Units that dropped out), each estimate that couldn't be made and why, each
-  named Segment's, and the Confirmation part's.
+  named Segment's, and the Confirmation part's, opening on how many estimates held up there
+  (the confirmation step's verdicts). A check of a graph's dot says it is one.
 - **How sturdy each estimate is**: the E-values and robustness values.
 
 Causal words stand only inside "If the drawn graph is right and complete": a claim opens with
@@ -70,6 +73,7 @@ from .steps_effects import (
     GRAPH_CHECKS_ID,
     GRAPH_SEARCH_ID,
     GRAPHS_READ_ID,
+    HELD_UP,
     NODE_EFFECTS_ID,
     ROBUSTNESS_ID,
     SEARCH_LINKS_ID,
@@ -113,6 +117,8 @@ THRESHOLD_TEXT = (f"<p>A pair counts as related when its strength reaches its th
                   "its threshold, even with an interval above 0, is too weak to tell from "
                   "chance at that many rows, so it doesn't contradict the graph; it doesn't "
                   "show the pair unrelated either.</p>")
+# How a Node's box marks an estimate under a graph with no path from it to the Target.
+CHECK_MARK = "(a check)"
 # How the Proposals no step waits on are acted on.
 GRAPH_PROPOSAL_NOTE = ("No step of this run waits on this Proposal: to take it, draw the "
                        "graph's next version in the Dashboard and name it in a later run.")
@@ -251,9 +257,12 @@ def _opening_html(read: _Read, links: ReportLinks) -> str:
              "exposure moves from its 25th to its 75th percentile (or from no to yes), for "
              "every Unit, on the Training and Validation parts, in the Target's units, or in "
              "percentage points for a yes/no Target")
-    shown = [f"<p>{page.escaped_text(graph_conditional_sentence(claim))} Each estimate is "
-             f"set out with its interval and n in its Target's section below; read it "
-             f"with {guide_link(CONDITIONAL_ENTRY, links)}.</p>"]
+    shown = [f"<p>{page.escaped_text(graph_conditional_sentence(claim))} But a number marked "
+             f"{CHECK_MARK} is under a graph that draws no path from that Node to the Target: "
+             f"it is not an effect but a check of that graph: if the graph is right, the "
+             f"number should stay near 0. Each "
+             f"estimate is set out with its interval and n in its Target's section below; read "
+             f"it with {guide_link(CONDITIONAL_ENTRY, links)}.</p>"]
     for graph in read.graphs:
         findings = _findings_of(read.effects, graph)
         chart = causal_graph_chart(graph, findings, f"graph:{graph.version}")
@@ -264,7 +273,8 @@ def _opening_html(read: _Read, links: ReportLinks) -> str:
 
 def _findings_of(effects: pd.DataFrame, graph: CausalGraph) -> dict[str, list[str]]:
     """Each Node's short lines under `graph`: each exposure's every-Unit estimate on each
-    Target, "no estimate" where none was made."""
+    Target, marked as a check where the graph draws no path from the Node to the Target, "no
+    estimate" where none was made."""
     rows = effects[(effects["graph"] == graph.version) & (effects["segment"] == EVERY_UNIT)]
     findings = {}
     for node in graph.nodes:
@@ -275,6 +285,8 @@ def _findings_of(effects: pd.DataFrame, graph: CausalGraph) -> dict[str, list[st
                 label = f"{row['exposure']}, {row['target']}"
             if row["note"]:
                 lines.append(f"{label}: no estimate")
+            elif not row["reaches_target"]:
+                lines.append(f"{label}: {number_text(row['estimate'])} {CHECK_MARK}")
             else:
                 lines.append(f"{label}: {number_text(row['estimate'])}")
         if lines:
@@ -504,7 +516,10 @@ def _estimates_html(read: _Read, links: ReportLinks) -> str:
             f"day shares that day's values, so the standard errors are clustered by day: the "
             f"Units of one day count together, and the interval rests on the number of days, "
             f"not of Units. A numeric exposure moves from its 25th to its 75th percentile "
-            f"({guide_link(CONTRAST_ENTRY, links)}), a yes/no one from no to yes.</p>"
+            f"({guide_link(CONTRAST_ENTRY, links)}), a yes/no one from no to yes. Where a "
+            f"graph draws no path from a Node to the Target, the estimate under it is a check "
+            f"of that graph: if the graph is right it should stay near 0, so it is given as a "
+            f"check, never as an effect.</p>"
             f"<p>The columns these estimates read, each linking its Lineage: {columns}.</p>"
             + artifact_table_html(
                 _adjustment_sets_for_page(read.artifacts[ADJUSTMENT_SETS_ID])))
@@ -563,14 +578,25 @@ def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLin
     if (every_unit["units"] == YES_NO_UNITS).any():
         unit = YES_NO_UNITS
     drawn = every_unit[list(effects_table_of([]).columns)].reset_index(drop=True)
-    drawn["note"] = [_reason_text(note, artifact_id) for note, artifact_id
-                     in zip(every_unit["note"], every_unit["artifact_id"], strict=True)]
+    drawn["note"] = [_dot_note(row) for row in every_unit.to_dict("records")]
     chart = effects_chart(drawn, target, unit,
                           f"graph:effects-{id_name_of(target)}")
     cited = list(dict.fromkeys(every_unit["artifact_id"]))
     return (add_figure(chart, links)
             + f"<p>Read from {citation_chips(cited, links)}, which holds every estimate with "
             "its model, its p-values and what it held fixed.</p>")
+
+
+def _dot_note(row: dict[str, object]) -> str:
+    """What an estimate's dot in the effects graph says after its contrast: why it wasn't
+    estimated, as `_reason_text` shows it; that it is a check of its graph, where the graph
+    draws no path from its Node to the Target; or nothing."""
+    if row["note"]:
+        return _reason_text(row["note"], row["artifact_id"])
+    if not row["reaches_target"]:
+        return (f"A check of {row['graph']}, which draws no path from {row['node']} to the "
+                f"Target: if {row['graph']} is right, this estimate should stay near 0.")
+    return ""
 
 
 def _estimates_under(read: _Read, rows: pd.DataFrame, links: ReportLinks) -> list[str]:
@@ -615,12 +641,12 @@ def _reason_text(reason: str, artifact_id: str) -> str:
 
 
 def _confirmation_html(read: _Read, target: str, links: ReportLinks) -> list[str]:
-    """Each estimate made again on the Confirmation part, under its graph, beside its
-    estimate on the Training and Validation parts."""
+    """How many of the estimates made again on the Confirmation part held up, then each, under
+    its graph, beside its estimate on the Training and Validation parts."""
     rows = read.confirmation[read.confirmation["target"] == target]
     if not len(rows):
         return ["<p>No estimate on this Target was made on the Confirmation part.</p>"]
-    shown = []
+    shown = [_held_up_html(rows, target, links)]
     for graph in read.graphs:
         under = rows[rows["graph"] == graph.version].to_dict("records")
         if under:
@@ -634,6 +660,34 @@ def _confirmation_html(read: _Read, target: str, links: ReportLinks) -> list[str
     cited = list(dict.fromkeys(rows["artifact_id"]))
     shown.append(f"<p>Every estimate made again: {citation_chips(cited, links)}</p>")
     return shown
+
+
+def _held_up_html(rows: pd.DataFrame, target: str, links: ReportLinks) -> str:
+    """How many of the effects on `target` made again on the Confirmation part, with an
+    earlier estimate to compare, held up there, by the confirmation step's verdicts; checks of
+    a graph are counted apart, since their estimates aren't effects."""
+    with_verdict = rows[rows["verdict"] != ""]
+    is_effect = with_verdict["reaches_target"].astype(bool)
+    effects = with_verdict[is_effect]
+    checks = with_verdict[~is_effect]
+    if not len(with_verdict):
+        return (f"<p>No estimate on {page.escaped_text(target)} made again on the Confirmation "
+                "part has an earlier estimate to compare, so none has a verdict.</p>")
+    held = int((effects["verdict"] == HELD_UP).sum())
+    sentence = (f"Of the {count_of(len(effects), 'estimate')} on {page.escaped_text(target)} "
+                f"made again with an earlier estimate to compare, {held:,} held up on the "
+                f"Confirmation part and {len(effects) - held:,} didn't. An estimate holds up "
+                "where it and its earlier estimate, over the same step of the exposure, differ "
+                "by no more than chance alone gives with this many Units in each part: where "
+                "the 95% interval of the difference (the Confirmation estimate less the "
+                "earlier one) holds 0. Holding up says the two don't differ measurably, not "
+                "that the Confirmation part shows the estimate on its own "
+                f"({guide_link(EFFECT_ENTRY, links)}).")
+    if len(checks):
+        same = int((checks["verdict"] == HELD_UP).sum())
+        sentence += (f" Of the {count_of(len(checks), 'check')} of a graph made again, "
+                     f"{same:,} gave the same result as on the Training and Validation parts.")
+    return f"<p>{sentence}</p>"
 
 
 # --- How sturdy each estimate is ------------------------------------------------------------

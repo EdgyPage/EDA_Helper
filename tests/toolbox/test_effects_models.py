@@ -762,3 +762,46 @@ def test_held_within_a_segment_leaves_out_a_column_with_one_value_there() -> Non
     assert held.columns == ["distance"]
     assert held.minimal_columns == ["distance"]
     assert every_unit is adjustment
+
+
+# --- Added by fix wave 3 (0.2 ticket 19's Q11 and Q12) ----------------------------------------
+
+def test_an_estimate_under_a_graph_with_no_path_is_marked_as_a_check_in_its_table() -> None:
+    no_path = CausalGraph(version="causal-graph-7",
+                          nodes=[_region(), _pick(), _node("complaint", ["complaints"]),
+                                 _delivery()],
+                          edges=[("region", "pick"), ("region", "delivery"),
+                                 ("pick", "complaint")])
+    effects = _effects_of(_delivery_table(), [_true_graph(), no_path], ["delivery days"])
+    table = effects_models.effects_table_of(effects)
+
+    assert [effect.reaches_target for effect in effects] == [True, False]
+    assert list(table["reaches_target"]) == [True, False]
+
+
+def test_a_difference_from_an_earlier_estimate_combines_both_intervals() -> None:
+    # Each standard error is its interval's half-width over 1.96 (0.1 / 1.96 earlier, 0.2 /
+    # 1.96 here), the two taken as independent: the difference's half-width is 1.96 times
+    # sqrt(se² + se²), here sqrt(0.1² + 0.2²).
+    half_width = math.sqrt(0.1**2 + 0.2**2)
+    difference, interval = effects_models.difference_from_earlier_of(
+        1.15, (0.95, 1.35), None, earlier_estimate=1.0, earlier_interval=(0.9, 1.1),
+        earlier_days=None)
+    assert difference == pytest.approx(0.15)
+    assert interval == pytest.approx((0.15 - half_width, 0.15 + half_width))
+    # Outside the earlier interval, yet the two differ by less than chance gives at these
+    # sizes: the difference's interval holds 0.
+    assert interval[0] < 0.0 < interval[1]
+    _, apart = effects_models.difference_from_earlier_of(
+        1.3, (1.1, 1.5), None, earlier_estimate=1.0, earlier_interval=(0.9, 1.1),
+        earlier_days=None)
+    assert apart[0] > 0.0
+
+
+def test_a_difference_reads_a_clustered_interval_on_the_t_of_its_days_less_one() -> None:
+    reach = stats.t.ppf(0.975, 19)
+    _, interval = effects_models.difference_from_earlier_of(
+        0.0, (-reach, reach), 20, earlier_estimate=0.0,
+        earlier_interval=(-1.96, 1.96), earlier_days=None)
+    # Both standard errors are 1, so the difference's is sqrt(2).
+    assert interval == pytest.approx((-1.96 * math.sqrt(2), 1.96 * math.sqrt(2)), rel=1e-3)

@@ -333,3 +333,55 @@ def test_a_reason_with_causal_words_outside_the_conditional_points_to_its_table(
     assert report_checks.banned_wording_in(text, is_effects=True) == []
     section = shown_text(section_of(text, report.target_anchor_of("delivery_days")))
     assert "its reason is in table:node-effects-delivery_days" in section
+
+
+# --- Added by fix wave 3 (0.2 ticket 19's Q11 and Q12) ----------------------------------------
+
+
+def test_a_node_with_no_drawn_path_is_marked_as_a_check_in_its_box(finished: Finished) -> None:
+    # causal-graph-2 draws no edge from staffing to deliveries, so staff's estimate under it
+    # is a check of the graph, not an effect.
+    summary = section_of(finished.text, report.SUMMARY[0])
+    opening = shown_text(summary.split('class="claim')[0])
+    assert "a number marked (a check) is under a graph that draws no path" in opening
+    wrong_svg = html.unescape(
+        summary.split(f'id="caption-graph:{effects_study.WRONG_GRAPH}"')[0].split(
+            f'id="caption-graph:{effects_study.TRUE_GRAPH}"')[1])
+    table = node_effects(finished)
+    staff = table[(table["graph"] == effects_study.WRONG_GRAPH) & (table["exposure"] == "staff")
+                  & (table["segment"] == EVERY_UNIT) & (table["target"] == "delivery_days")]
+    assert f"delivery_days: {number_text(float(staff['estimate'].iloc[0]))} (a check)" in (
+        wrong_svg)
+    before_true = summary.split(f'id="caption-graph:{effects_study.TRUE_GRAPH}"')[0]
+    assert "(a check)" not in html.unescape(before_true[before_true.rindex("<svg"):])
+
+
+def test_a_check_s_dot_in_the_effects_graph_says_it_is_a_check(finished: Finished) -> None:
+    section = section_of(finished.text, report.target_anchor_of("delivery_days"))
+    figure = html.unescape(section.split('id="caption-graph:effects-delivery_days"')[0])
+    svg = figure[figure.rindex("<svg"):]
+    assert (f"A check of {effects_study.WRONG_GRAPH}, which draws no path from staffing to "
+            f"the Target: if {effects_study.WRONG_GRAPH} is right, this estimate should stay "
+            "near 0.") in svg
+
+
+def test_a_check_s_claim_gives_no_effect(finished: Finished) -> None:
+    section = section_of(finished.text, report.target_anchor_of("delivery_days"))
+    claims = re.findall(r'<div class="claim[^"]*">.*?</div>', section, re.DOTALL)
+    checks = [claim for claim in claims if "draws no path" in claim]
+    assert checks
+    assert all("Effect:" not in shown_text(claim) for claim in checks)
+    assert any("Effect:" in shown_text(claim) for claim in claims if claim not in checks)
+
+
+def test_the_confirmation_part_says_how_many_estimates_held_up(finished: Finished) -> None:
+    section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
+    confirmation = section.split("On the Confirmation part")[1]
+    tables = [artifact.data for artifact in finished.inputs.earlier["confirmation"].artifacts]
+    rows = pd.concat(tables, ignore_index=True)
+    rows = rows[(rows["target"] == "delivery_days") & rows["reaches_target"].astype(bool)
+                & (rows["verdict"] != "")]
+    held = int((rows["verdict"] == "held up").sum())
+    assert (f"Of the {len(rows)} estimates on delivery_days made again with an earlier "
+            f"estimate to compare, {held} held up") in confirmation
+    assert "It held up on the Confirmation part" in confirmation

@@ -22,6 +22,8 @@ Segment:
   `earlier_contrasts` gives one, so an estimate made again on new rows (such as the
   Confirmation part's) compares like with like; a yes/no exposure moves from no to yes. Each
   Segment's estimate uses the every-Unit contrast, so the Segments compare over one span.
+  `difference_from_earlier_of` sets an estimate made again beside the earlier one: their
+  difference and its 95% interval, which says whether it held up (0.2 ticket 19, Q11).
 - **The estimate is standardized** (the g-formula): the model's prediction for every row with
   the exposure set to the contrast's high end, less the same with it at the low end, the mean
   taken over the rows. For OLS, which holds no product of terms, that is the slope times the
@@ -38,7 +40,8 @@ Segment:
   …"; an exposure of a keyless Node reads "for Units passing on days with …", since such an
   estimate says what goes with the days, not with any one Unit. Where the graph draws no path
   from the exposure's Node to the Target, the claim says the Target would stay as it is, and
-  gives the estimate as a check of the graph. The sentences this module writes after it
+  gives the estimate as a check of the graph; `reaches_target` marks it, so no later writer
+  shows it as an effect (0.2 ticket 19, Q12). The sentences this module writes after it
   (the p-values, the sensitivity, the share of Units that never reached the end, the warnings)
   use no causal word; the adjustment set's notes after them are `graph.py`'s. No effect is
   split into direct and indirect parts.
@@ -126,6 +129,8 @@ class NodeEffect:
       1, or the robustness value for the plain interval to reach zero;
     - `claim`, the one sentence inside "If the drawn graph is right and complete, …", and
       `sentences`, the ones a Report shows after it; both empty where not estimated;
+    - `reaches_target`: False where the graph draws no path from the exposure's Node to the
+      Target, so the estimate is a check of the graph (it should stay near 0), not an effect;
     - `why_not_estimated`: "" or the plain sentences saying why.
     """
 
@@ -157,6 +162,7 @@ class NodeEffect:
     interval_sensitivity: float = math.nan
     claim: str = ""
     sentences: list[str] = field(default_factory=list)
+    reaches_target: bool = True
     why_not_estimated: str = ""
 
 
@@ -411,7 +417,8 @@ def _node_effect_of(table: pd.DataFrame, adjustment: AdjustmentSet, *, graph: st
         minimal_adjustment=list(adjustment.minimal_columns),
         minimal_estimate=minimal.estimate, minimal_interval=minimal.interval,
         sensitivity_measure=ROBUSTNESS_VALUE, sensitivity=found.sensitivity,
-        interval_sensitivity=found.interval_sensitivity)
+        interval_sensitivity=found.interval_sensitivity,
+        reaches_target=claim_wording.reaches_target)
     if is_yes_no_target:
         effect.model = LOGIT
         effect.units = YES_NO_UNITS
@@ -756,15 +763,60 @@ def estimate_text(estimate: float, interval: tuple[float, float], *, n: int, uni
     significant figures of the width), in `units` where given, with its 95% interval and n:
     "0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)", or "−3.1 percentage points (95% CI …)",
     with the days for standard errors clustered by day where `days` is given."""
-    decimals = _decimals_for(interval[1] - interval[0])
-    amount = _rounded_text(estimate, decimals)
-    if units:
-        amount = f"{amount} {units}"
     n_text = f"n = {n:,} Units"
     if days is not None:
         n_text += f" on {days:,} days, standard errors clustered by day"
-    return (f"{amount} (95% CI {_rounded_text(interval[0], decimals)} to "
-            f"{_rounded_text(interval[1], decimals)}; {n_text})")
+    return _with_interval_text(estimate, interval, units, n_text)
+
+
+def difference_text(difference: float, interval: tuple[float, float], units: str = "") -> str:
+    """A difference between two estimates in words, rounded as `estimate_text` rounds, with
+    its 95% interval: "0.03 (95% CI −0.07 to 0.13)". It has no n of its own: each of the two
+    estimates is given with its own."""
+    return _with_interval_text(difference, interval, units, "")
+
+
+def _with_interval_text(value: float, interval: tuple[float, float], units: str,
+                        after: str) -> str:
+    """`value` rounded to two significant figures of its interval's width, in `units` where
+    given, then its 95% interval in brackets, with `after` (such as its n) where given."""
+    decimals = _decimals_for(interval[1] - interval[0])
+    amount = _rounded_text(value, decimals)
+    if units:
+        amount = f"{amount} {units}"
+    inside = (f"95% CI {_rounded_text(interval[0], decimals)} to "
+              f"{_rounded_text(interval[1], decimals)}")
+    if after:
+        inside += f"; {after}"
+    return f"{amount} ({inside})"
+
+
+def difference_from_earlier_of(estimate: float, interval: tuple[float, float],
+                               days: int | None, *, earlier_estimate: float,
+                               earlier_interval: tuple[float, float],
+                               earlier_days: int | None) -> tuple[float, tuple[float, float]]:
+    """How far an estimate made again on other Units, such as the Confirmation part's, sits
+    from an earlier estimate of the same step of the exposure: this estimate less the earlier
+    one, and the 95% interval of that difference. Each estimate's standard error is read off
+    its own 95% interval, as its half-width over the normal's 97.5th percentile, or over the t
+    distribution's on the days less one where `days` (or `earlier_days`) says its standard
+    errors were clustered by day. The two are taken as independent, since their Units differ,
+    so the difference's standard error is the square root of the sum of their squares. Where
+    the interval holds 0, the two differ by no more than chance gives at these sizes."""
+    difference = estimate - earlier_estimate
+    standard_error = math.hypot(_standard_error_from(interval, days),
+                                _standard_error_from(earlier_interval, earlier_days))
+    reach = stats.norm.ppf(0.5 + INTERVAL_LEVEL / 2) * standard_error
+    return difference, (difference - reach, difference + reach)
+
+
+def _standard_error_from(interval: tuple[float, float], days: int | None) -> float:
+    """The standard error behind a 95% interval: its half-width over the normal's 97.5th
+    percentile, or the t distribution's on `days` less one where clustered by day."""
+    distribution = stats.norm
+    if days is not None:
+        distribution = stats.t(days - 1)
+    return (interval[1] - interval[0]) / 2 / distribution.ppf(0.5 + INTERVAL_LEVEL / 2)
 
 
 def _decimals_for(width: float) -> int:
@@ -855,8 +907,9 @@ def effects_table_of(effects: list[NodeEffect]) -> pd.DataFrame:
     """One row per effect, as `charts_findings.effects_chart` reads it (`graph`, `node`,
     `exposure`, `contrast`, `estimate`, `low`, `high`, `n`, `note`), with `segment`, `target`,
     the ratio of shares, the p-values, the kind of standard errors and the days clustered
-    on, what was held fixed, the minimal set's estimate and the sensitivity beside them. The
-    graph draws one Segment's rows at a time."""
+    on, what was held fixed, the minimal set's estimate, the sensitivity, and whether the
+    graph draws a path from the Node to the Target (`reaches_target`; where not, the estimate
+    is a check of the graph) beside them. The graph draws one Segment's rows at a time."""
     return pd.DataFrame({
         "graph": [effect.graph for effect in effects],
         "node": [effect.node for effect in effects],
@@ -885,4 +938,5 @@ def effects_table_of(effects: list[NodeEffect]) -> pd.DataFrame:
         "sensitivity_measure": [effect.sensitivity_measure for effect in effects],
         "sensitivity": [effect.sensitivity for effect in effects],
         "interval_sensitivity": [effect.interval_sensitivity for effect in effects],
+        "reaches_target": [effect.reaches_target for effect in effects],
         "note": [effect.why_not_estimated for effect in effects]})

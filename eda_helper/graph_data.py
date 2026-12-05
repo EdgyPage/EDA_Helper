@@ -12,11 +12,13 @@ two ways:
 - as a column being tested: its normal scores (the normal quantile of its rank, which lets a
   skewed measure, an ordinal and a yes/no share one scale), or for a category, one 0/1 column
   for each of its levels but the most common (its 9 most common levels, and one for the rest);
-- as a column being adjusted for (a control column): one 0/1 column for each of its values
-  when it has 10 or fewer, else for each tenth of its values (10 bins, fewer when ties merge
-  them). Adjusting for the bins removes any step-shaped curve the column has on the others,
-  not only a straight line. A category adjusts by its levels, its 9 most common and one for
-  the rest.
+- as a column being adjusted for (a control column): its normal scores, as a straight line,
+  and one 0/1 column for each of its values when it has 10 or fewer, else for each tenth of
+  its values (10 bins, fewer when ties merge them). Adjusting for the bins removes any
+  step-shaped curve the column has on the others, not only a straight line; the straight line
+  removes what the column still does inside each bin, which in a chain of strong links would
+  otherwise leave the chain's ends related given its middle (0.2 ticket 19, Q4). A category
+  adjusts by its levels, its 9 most common and one for the rest.
 
 **The test.** `partial_correlation` measures how related two lists of columns stay once a
 third list is adjusted for: the largest correlation between what the adjustment leaves of each
@@ -420,7 +422,8 @@ def _cross_products(plans: list[_Column], blocks: dict[str, list[str]],
     Node each row reached. `blocks` names each column's plans (a category's day-level
     shares are several); `nodes` lists each Node's columns; `always_plans` are adjusted for
     in every test."""
-    tested_of, adjusting_of, width = _layout_of(plans)
+    tested_of, dummies_of, width = _layout_of(plans)
+    adjusting_of = _adjusting_of(plans, tested_of, dummies_of)
     reached = _reached_of(plans, blocks, nodes)
     node_count = len(nodes)
     sums = np.zeros((node_count + 1, width, width))
@@ -428,7 +431,7 @@ def _cross_products(plans: list[_Column], blocks: dict[str, list[str]],
     chunk_rows = max(1, CHUNK_VALUES // width)
     for start in range(0, row_count, chunk_rows):
         stop = min(start + chunk_rows, row_count)
-        basis = _basis_of(plans, tested_of, adjusting_of, width, start, stop)
+        basis = _basis_of(plans, tested_of, dummies_of, width, start, stop)
         levels = reached[start:stop]
         for level in np.unique(levels[levels > 0]):
             chosen = basis[levels == level]
@@ -447,10 +450,10 @@ def _cross_products(plans: list[_Column], blocks: dict[str, list[str]],
 
 def _layout_of(plans: list[_Column]) -> tuple[dict[str, list[int]], dict[str, list[int]], int]:
     """Where each plan's basis columns sit, after the constant at 0: tested (its score, or a
-    category's level columns) and adjusting (its bin or level columns, the first left out as
-    the baseline). Returns both and the basis's width."""
+    category's level columns) and its 0/1 columns (one for each bin or level, the first left
+    out as the baseline). Returns both and the basis's width."""
     tested: dict[str, list[int]] = {}
-    adjusting: dict[str, list[int]] = {}
+    dummies_of: dict[str, list[int]] = {}
     width = 1
     for plan in plans:
         if plan.scores is not None:
@@ -458,10 +461,26 @@ def _layout_of(plans: list[_Column]) -> tuple[dict[str, list[int]], dict[str, li
             width += 1
         dummies = list(range(width, width + max(plan.group_count - 1, 0)))
         width += len(dummies)
-        adjusting[plan.name] = dummies
+        dummies_of[plan.name] = dummies
         if plan.scores is None:
             tested[plan.name] = dummies
-    return tested, adjusting, width
+    return tested, dummies_of, width
+
+
+def _adjusting_of(plans: list[_Column], tested_of: dict[str, list[int]],
+                  dummies_of: dict[str, list[int]]) -> dict[str, list[int]]:
+    """The basis columns that hold each plan fixed: a category's level columns; any other
+    column's normal scores, as a straight line, beside its bins. A column still varies inside
+    a bin, most in the open-ended top and bottom bins, so where two tested columns both follow
+    it strongly, bins alone leave part of it behind: in a chain x → m → y with links of
+    correlation 0.7 and 0.8, about 0.05 between x and y given m (build 15; 0.2 ticket 19
+    Q4)."""
+    adjusting = {}
+    for plan in plans:
+        adjusting[plan.name] = list(dummies_of[plan.name])
+        if plan.scores is not None:
+            adjusting[plan.name] = tested_of[plan.name] + adjusting[plan.name]
+    return adjusting
 
 
 def _reached_of(plans: list[_Column], blocks: dict[str, list[str]],
@@ -481,7 +500,7 @@ def _reached_of(plans: list[_Column], blocks: dict[str, list[str]],
 
 
 def _basis_of(plans: list[_Column], tested_of: dict[str, list[int]],
-              adjusting_of: dict[str, list[int]], width: int, start: int,
+              dummies_of: dict[str, list[int]], width: int, start: int,
               stop: int) -> np.ndarray:
     """The basis for rows `start` to `stop`: the constant, each column's normal scores, and
     a 0/1 column for each bin or level but the first."""
@@ -493,7 +512,7 @@ def _basis_of(plans: list[_Column], tested_of: dict[str, list[int]],
         groups = plan.groups[start:stop]
         in_a_dummy = np.flatnonzero(groups > 0)
         if in_a_dummy.size:
-            first = adjusting_of[plan.name][0]
+            first = dummies_of[plan.name][0]
             basis[in_a_dummy, first - 1 + groups[in_a_dummy].astype(np.int64)] = 1.0
     return basis
 
@@ -554,11 +573,9 @@ def _day_products(day_means: dict[str, dict[str, np.ndarray]], nodes: dict[str, 
     plans += [_ordered_plan(name, values)
               for name, values in _calendar_of(sorted_days).items()]
     blocks.update({name: [name] for name in CALENDAR})
-    products = _cross_products(plans, blocks, nodes, list(CALENDAR), "days")
-    # The trend is adjusted for as a straight line as well as in its bins: a trend shared by
-    # two day series rises within each bin too, and bins alone would leave that rise.
-    products.always += products.tested[CALENDAR[0]]
-    return products
+    # The trend is held fixed as a straight line as well as in its bins, as every column held
+    # fixed is: a trend shared by two day series rises within each bin too.
+    return _cross_products(plans, blocks, nodes, list(CALENDAR), "days")
 
 
 def _day_of_row(unit_days: np.ndarray, sorted_days: np.ndarray) -> np.ndarray:

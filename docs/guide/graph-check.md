@@ -29,9 +29,14 @@ and needs no Decision; its results sit beside each graph's effects in the Report
   as pointing into either of them. A claim that needs a Node that can't be measured (such as
   market conditions) can't be tested, and the Report says so.
 - **The test can see the relationship.** Each claim is measured as the partial correlation with
-  binned adjustment, whose entry says what it can and can't see. A claim that fails may mean a
-  link is missing, or that the test's shape left something behind; the strength shows how far
-  above the threshold it is.
+  binned adjustment, whose entry says what it can and can't see. Each Node held fixed is held as
+  a straight line in its normal scores and in 10 bins, so even in a chain of strong links the
+  two ends show as unrelated once the middle is held steady: in simulated chains x → m → y with
+  links of correlation 0.7 and 0.8 at 400,000 rows, bins alone left about 0.05 between x and y
+  given m, so a true graph failed its own check, and the straight line beside them brings it
+  below the noise floor (0.0006 to 0.0025). A claim that fails may mean a link is missing, or
+  that the test's shape left something behind; the strength shows how far above the threshold
+  it is.
 - **Units and days.** A claim that involves a Node with no Unit key is measured on one row per
   day, the calendar held steady; one that involves a later Node, among the Units that reached
   it, and says how many.

@@ -32,7 +32,8 @@ the Run file names.
   on that contrast), and each Segment's estimate uses the same two values, so the Segments'
   estimates compare like with like; a yes/no exposure moves from no to yes. On the
   Confirmation part, each estimate moves the exposure between the same two values as its
-  estimate on the Training and Validation parts did, so the two measure the same step.
+  estimate on the Training and Validation parts did, so the two measure the same step, and
+  the Report says whether it held up there (below).
 - The standard errors allow the spread of the misses to change from row to row (HC3 for OLS,
   HC0 for the Logit). Where the exposure's Node, or a Node held fixed, has no Unit key, such as
   staffing per day, every Unit passing on one day shares its value, so the standard errors are
@@ -88,7 +89,26 @@ right and complete, moving staff from 8.318 to 10.62 (its 25th to 75th percentil
 delivery days as it is, since causal-graph-2 draws no path from "staffing" to the Target; as a
 check of that graph, with nothing held fixed, delivery days changes by −0.41 (95% CI −0.57 to
 −0.25; n = 800 Units on 20 days, standard errors clustered by day), where it should stay near
-0." An estimate clearly away from 0 suggests the graph is missing a path.
+0." An estimate clearly away from 0 suggests the graph is missing a path. Such an estimate is
+never shown as an effect: the Report marks it "(a check)" in its Node's box, its claim shows
+no "Effect:" line, only its sentence, and its row in the Report's list of every test made (the
+Test ledger) is noted as a check of the graph.
+
+**Did it hold up on the Confirmation part?** Each estimate made on the Training and Validation
+parts is made again on the Confirmation part, over the same step of the exposure, and the two
+are compared. It held up where they differ by no more than chance alone gives with this many
+Units in each part: the 95% interval of the difference (the Confirmation estimate less the
+earlier one) holds 0. For example: "It held up on the Confirmation part: it differs from the
+earlier estimate by 0.03 (95% CI −0.07 to 0.13), within what chance alone gives with this many
+Units in each part." Where the difference's interval leaves out 0, it didn't hold up. Holding
+up says the two don't differ measurably; it doesn't show the estimate a second time, and a
+small Confirmation part with a wide interval agrees with almost anything. A check of the graph
+says instead whether it gave the same result as on the Training and Validation parts, and
+whether its interval on the Confirmation part holds 0, as the graph says it should. Where an
+estimate held up but its own
+interval on the Confirmation part holds 0 while the earlier one didn't, the Report adds that
+the Confirmation part alone can't tell it from 0: a small part can agree with an estimate
+without showing it on its own.
 
 ## What it can't tell you
 
@@ -112,6 +132,20 @@ way no single coefficient shows, so the Toolbox works its interval by the delta 
 share's change, as a function of the coefficients, is drawn straight near the fit, and its
 variance is read from the coefficients' covariance. The p-value comes from the same standard
 error, and the family's are adjusted by Benjamini-Hochberg.
+
+The held-up comparison reads each estimate's standard error off its own 95% interval (its
+half-width over 1.96, or over the t distribution's 97.5th percentile on the days less one
+where clustered by day), and takes the two as independent, since the Confirmation part's Units
+are not the others': the difference's standard error is the square root of the sum of their
+squares. The difference's interval then reaches 1.96 of those standard errors either side,
+even where both estimates were clustered by day, so with few days it runs a little too
+narrow, and a few too many estimates read "didn't hold up".
+It doesn't ask whether the Confirmation estimate falls inside the earlier interval:
+the Confirmation part is smaller, so its estimate varies more, and a steady estimate would
+fall outside the earlier interval far more often than 1 time in 20. Where a Node has no Unit
+key and the parts share days, the two estimates aren't fully independent: they move together,
+so their difference varies less than the formula allows, its interval runs too wide, and a few
+too many estimates read "held up".
 
 Clustered standard errors sum each day's Units' contributions before squaring them, so where
 a day's Units move together, a day of a hundred Units counts for less than a hundred
@@ -140,3 +174,10 @@ correction, and t on the days less one, follow Cameron and Miller (2015).
   clusters practitioners often cite.
 - Wikipedia, "Delta method", en.wikipedia.org/wiki/Delta_method: the variance of a smooth
   function of estimated coefficients, from its gradient and their covariance.
+- Wikipedia, "Variance", section "Sum of uncorrelated variables",
+  en.wikipedia.org/wiki/Variance: the variance of the difference of two uncorrelated
+  estimates is the sum of their variances, so the difference's standard error is the square
+  root of the sum of their squared standard errors.
+- Wikipedia, "Standard error", section "Assumptions and usage",
+  en.wikipedia.org/wiki/Standard_error: a 95% interval reaching 1.96 standard errors either
+  side of its estimate, so a standard error is the interval's half-width over 1.96.

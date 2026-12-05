@@ -23,9 +23,16 @@ no Decision but the Run plan: the drawn graph is the Decision, naming each Node'
 6. `node_effects`: one total-effect model per Node and exposure, per graph and per named
    Segment (`effects_models.node_effects_of`), on the Training and Validation parts.
 7. `robustness`: each estimate's E-value or robustness value, in one table.
-8. `confirmation`: every estimate made again on the Confirmation part. Under a graph the
-   search found (one whose notes open as the search's Proposal writes them), the Training and
-   Validation parts chose the graph, so its effects are estimated here only.
+8. `confirmation`: every estimate made again on the Confirmation part, over its earlier
+   contrast, with a verdict on whether it held up: whether it and the earlier estimate differ
+   by no more than chance gives (`effects_models.difference_from_earlier_of`; 0.2 ticket 19,
+   Q11). Under a graph the search found (one whose notes open as the search's Proposal writes
+   them), the Training and Validation parts chose the graph, so its effects are estimated here
+   only, with no verdict.
+
+An estimate under a graph that draws no path from its Node to the Target is a check of that
+graph, not an effect: its claim gives its number in its text only, its ledger note says so, and
+the captions say how to read it (0.2 ticket 19, Q12).
 
 **Pieces.** The runner calls a step that reads the Objective once per Target. The Unit table,
 the graphs' copies and the adjustment sets are the same for every Target, so only the
@@ -60,6 +67,8 @@ from .effects_models import (
     EVERY_UNIT,
     SENSITIVITY_FORMULAS_CHECKED,
     NodeEffect,
+    difference_from_earlier_of,
+    difference_text,
     effects_table_of,
     estimate_text,
     node_effects_of,
@@ -113,6 +122,15 @@ ADJUSTMENT_SETS_ID = "table:adjustment-sets"
 ROBUSTNESS_ID = "table:robustness"
 NODE_EFFECTS_ID = "table:node-effects"
 CONFIRMATION_ID = "table:confirmation"
+# The confirmation table's verdict on each estimate made again with an earlier one beside it,
+# and what the verdict's sentence says chance gives.
+HELD_UP = "held up"
+NOT_HELD_UP = "didn't hold up"
+CHANCE_TEXT = "chance alone gives with this many Units in each part"
+# What the effects tables' captions say of an estimate under a graph with no path to the Target.
+NO_PATH_CAPTION = ("Where a graph draws no path from a Node to the Target, the estimate under "
+                   "it is not an effect but a check of that graph: if the graph is right, the "
+                   "estimate should stay near 0 (reaches_target is False).")
 # The Split's parts, as a Clean dataset's `part` column names them, and as sentences do.
 TRAINING = "training"
 VALIDATION = "validation"
@@ -349,7 +367,7 @@ def node_effects(inputs: StepInputs) -> StepResult:
                "set, for every Unit and then each named Segment, on the Training and "
                "Validation parts. Each estimate is the Target's change as the exposure moves "
                "from its 25th to its 75th percentile (or from no to yes), in the Target's "
-               "units or in percentage points for a yes/no Target.")
+               "units or in percentage points for a yes/no Target. " + NO_PATH_CAPTION)
     caption += _segments_caption(built.table, named)
     if searched:
         caption += (f" {', '.join(searched)} came from the graph search, so its estimates "
@@ -418,7 +436,13 @@ def confirmation(inputs: StepInputs) -> StepResult:
                "earlier_low and earlier_high, on earlier_n Units; 0 where a graph the search "
                "found has no earlier estimate). Each moves the exposure between the same two "
                "values as its earlier estimate did. The Confirmation part is opened once, so "
-               "it is a fair check of the estimates made before it.")
+               "it is a fair check of the estimates made before it. Its verdict says whether "
+               "each held up: \"held up\" where it and its earlier estimate differ by no more "
+               "than chance alone gives with this many Units in each part (the 95% interval "
+               "of the difference, the Confirmation estimate less the earlier one, "
+               "difference_low to difference_high, holds 0), \"didn't hold up\" where they "
+               "differ by more, and nothing where there is no earlier estimate. "
+               + NO_PATH_CAPTION)
     artifacts = [ArtifactData(
         id=_confirmation_id_of(estimated), kind="table",
         title=f"Each estimate on {estimated}, made again on the Confirmation part",
@@ -444,8 +468,8 @@ def _confirmation_table_of(compared: list[tuple[NodeEffect, str]], target: str,
                            earlier: dict[tuple[str, str, str, str], pd.Series]
                            ) -> pd.DataFrame:
     """The confirmation step's table of the effects in `compared` on `target`: each beside
-    its earlier estimate, with the sentence `compared` pairs it with, which sets the two side
-    by side."""
+    its earlier estimate, the difference between the two with its interval, whether it held
+    up, and the sentence `compared` pairs it with, which sets the two side by side."""
     on_target = [(effect, sentence) for effect, sentence in compared if effect.target == target]
     effects = [effect for effect, _ in on_target]
     table = _effects_table_of(effects)
@@ -453,6 +477,11 @@ def _confirmation_table_of(compared: list[tuple[NodeEffect, str]], target: str,
         table[f"earlier_{column}"] = [_earlier_value(earlier, effect, column, math.nan)
                                       for effect in effects]
     table["earlier_n"] = [int(_earlier_value(earlier, effect, "n", 0)) for effect in effects]
+    differences = [_difference_of(effect, earlier) for effect in effects]
+    table["difference"] = [difference for difference, _ in differences]
+    table["difference_low"] = [interval[0] for _, interval in differences]
+    table["difference_high"] = [interval[1] for _, interval in differences]
+    table["verdict"] = [_verdict_of(interval) for _, interval in differences]
     table["sentence"] = [sentence for _, sentence in on_target]
     return table
 
@@ -1174,10 +1203,17 @@ def _effects_table_of(effects: list[NodeEffect]) -> pd.DataFrame:
 
 def _claim_of(effect: NodeEffect, artifact_id: str, after: str) -> Claim:
     """An estimated effect's claim, inside "If the drawn graph is right and complete, …",
-    naming its graph, with `after`, a sentence that follows it, where given."""
+    naming its graph, with `after`, a sentence that follows it, where given. Where the graph
+    draws no path from the Node to the Target, the claim is a check of the graph, and gives
+    its number in its text only, not as an effect."""
     text = _claim_text(effect)
     if after:
         text = f"{text} {after}"
+    if not effect.reaches_target:
+        # A check of the graph: its number, in the claim's text, should stay near 0, and is
+        # not an effect, so the claim gives none.
+        return Claim(text=text, n=effect.n, primary=False, citations=[artifact_id],
+                     target=effect.target, guide_entries=list(EFFECT_GUIDE_ENTRIES))
     return Claim(text=text, n=effect.n, primary=False, citations=[artifact_id],
                  target=effect.target, estimate=effect.estimate, interval=effect.interval,
                  effect_in_units=effect.estimate, units=_claim_units_of(effect),
@@ -1200,14 +1236,16 @@ def _claim_units_of(effect: NodeEffect) -> str:
 
 def _effect_ledger_entry(effect: NodeEffect, artifact_id: str, part: str) -> LedgerEntry:
     """An estimated effect's Test ledger entry, in its Target's family, adjusted by
-    Benjamini-Hochberg."""
+    Benjamini-Hochberg; its note says where it is a check of the graph."""
+    note = f"{effect.graph}, {effect.node}, {effect.segment}"
+    if not effect.reaches_target:
+        note += ", a check of the graph"
     return LedgerEntry(method=f"total-effect model ({effect.model}){part}",
                        family="exploratory", shown=True, target=effect.target,
                        columns=[effect.exposure, *effect.adjustment], n=effect.n,
                        estimate=effect.estimate, interval=effect.interval,
                        p_value=effect.p_value, adjusted_p_value=effect.adjusted_p_value,
-                       artifact_id=artifact_id,
-                       note=f"{effect.graph}, {effect.node}, {effect.segment}")
+                       artifact_id=artifact_id, note=note)
 
 
 def _earlier_estimates_of(earlier: dict[str, StepResult],
@@ -1251,25 +1289,91 @@ def _confirmation_sentence(effect: NodeEffect, earlier: dict[tuple[str, str, str
         return (f"Estimated on the Confirmation part: {here}; it has no estimate on the "
                 "Training and Validation parts to set beside it.")
     row = earlier[key]
-    before = estimate_text(float(row["estimate"]), (float(row["low"]), float(row["high"])),
-                           n=int(row["n"]), units=effect.units)
-    agreement = _agreement_sentence(effect.estimate, float(row["estimate"]),
-                                    (float(row["low"]), float(row["high"])))
+    earlier_interval = (float(row["low"]), float(row["high"]))
+    before = estimate_text(float(row["estimate"]), earlier_interval, n=int(row["n"]),
+                           units=effect.units)
+    held_up = _held_up_sentence(effect, earlier_interval, _difference_of(effect, earlier))
     return (f"Estimated again on the Confirmation part, over the same step of "
             f"{effect.exposure} as before ({row['contrast']}, on the Training and Validation "
-            f"parts): {here}, against {before} there. {agreement}")
+            f"parts): {here}, against {before} there. {held_up}")
 
 
-def _agreement_sentence(estimate: float, earlier_estimate: float,
-                        earlier_interval: tuple[float, float]) -> str:
-    """How an estimate on the Confirmation part sits beside the earlier one: inside the
-    earlier 95% interval, consistent with it; outside it, with the earlier estimate's sign or
-    the opposite one. One interval's comparison, so it says no more than that."""
-    low, high = earlier_interval
-    if low <= estimate <= high:
-        return "The estimate here falls inside the earlier 95% interval: consistent with it."
-    sign = "the opposite sign to"
-    if np.sign(estimate) == np.sign(earlier_estimate):
-        sign = "the same sign as"
-    return (f"The estimate here falls outside the earlier 95% interval, with {sign} the "
-            "earlier estimate.")
+def _held_up_sentence(effect: NodeEffect, earlier_interval: tuple[float, float],
+                      difference: tuple[float, tuple[float, float]]) -> str:
+    """Whether `effect` held up on the Confirmation part, from `difference`, its estimate
+    there less the earlier one with that difference's 95% interval: within what chance alone
+    gives with this many Units in each part, or beyond it. A check of the graph (no drawn path
+    to the Target) says whether it gave the same result as before, and whether its interval
+    here holds 0, as the graph says it should, since its estimate isn't an effect. Where an
+    effect held up but its own interval holds 0 and the earlier one doesn't, that the
+    Confirmation part alone can't tell it from 0."""
+    amount, interval = difference
+    differs = (f"it differs from the earlier estimate by "
+               f"{difference_text(amount, interval, effect.units)}")
+    held_up = _verdict_of(interval) == HELD_UP
+    within = f"more than {CHANCE_TEXT}"
+    if held_up:
+        within = f"within what {CHANCE_TEXT}"
+    if not effect.reaches_target:
+        return _check_held_up_sentence(effect, held_up, f"{differs}, {within}")
+    opening = "It didn't hold up on the Confirmation part"
+    if held_up:
+        opening = "It held up on the Confirmation part"
+    sentence = f"{opening}: {differs}, {within}."
+    if held_up and _holds_zero(effect.interval) and not _holds_zero(earlier_interval):
+        sentence += (" Its own interval here holds 0, though, so the Confirmation part alone "
+                     "can't tell it from 0.")
+    return sentence
+
+
+def _check_held_up_sentence(effect: NodeEffect, held_up: bool, differs: str) -> str:
+    """A check of the graph made again on the Confirmation part: whether it gave the same
+    result as on the Training and Validation parts (`differs` saying by how much), and whether
+    its 95% interval here holds 0, as the graph says it should."""
+    result = "a different result from the one"
+    if held_up:
+        result = "the same result as"
+    zero = "leaves out 0, where the graph says it should hold 0"
+    if _holds_zero(effect.interval):
+        zero = "holds 0, as the graph says it should"
+    return (f"As a check of the graph, it gave {result} on the Training and Validation parts: "
+            f"{differs}. Its interval here {zero}.")
+
+
+def _holds_zero(interval: tuple[float, float]) -> bool:
+    """Whether a 95% interval holds 0."""
+    return interval[0] <= 0.0 <= interval[1]
+
+
+def _difference_of(effect: NodeEffect, earlier: dict[tuple[str, str, str, str], pd.Series]
+                   ) -> tuple[float, tuple[float, float]]:
+    """`effect`'s estimate on the Confirmation part less its earlier one, and the 95%
+    interval of that difference (`effects_models.difference_from_earlier_of`); NaN where it
+    has no earlier estimate to set beside it."""
+    key = (effect.graph, effect.node, effect.exposure, effect.target)
+    if effect.why_not_estimated or key not in earlier or earlier[key]["note"] != "":
+        return math.nan, (math.nan, math.nan)
+    row = earlier[key]
+    return difference_from_earlier_of(
+        effect.estimate, effect.interval, effect.days, earlier_estimate=float(row["estimate"]),
+        earlier_interval=(float(row["low"]), float(row["high"])),
+        earlier_days=_clustered_days_of(row))
+
+
+def _clustered_days_of(row: pd.Series) -> int | None:
+    """The days a node_effects row's standard errors were clustered on, or None."""
+    if row["standard_error_kind"] != "clustered":
+        return None
+    return int(row["days"])
+
+
+def _verdict_of(difference_interval: tuple[float, float]) -> str:
+    """Whether an estimate held up on the Confirmation part: "held up" where the interval of
+    its difference from the earlier estimate holds 0, "didn't hold up" where it doesn't, and
+    "" where there is no earlier estimate (the interval is NaN)."""
+    low, high = difference_interval
+    if math.isnan(low):
+        return ""
+    if _holds_zero(difference_interval):
+        return HELD_UP
+    return NOT_HELD_UP

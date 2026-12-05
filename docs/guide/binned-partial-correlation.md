@@ -31,10 +31,13 @@ Split, so a test takes a fraction of a millisecond however many rows there are.
   each value is replaced by the point of the normal curve at its rank, so a skewed measure, an
   ordinal and a yes/no can be compared. A category with no order enters as one yes/no column for
   each of its levels but the most common (its 9 most common levels, and one for the rest).
-- **A column held steady is held steady in steps.** It is split into its values when it has 10
-  or fewer, else into 10 bins of a tenth of its rows each (fewer when many rows share a value),
-  and the tested columns are compared within each bin. This removes most of any curve the held-steady
-  column has on them, not only a straight line, which a linear adjustment would miss.
+- **A column held steady is held steady as a straight line and in steps.** It is split into
+  its values when it has 10 or fewer, else into 10 bins of a tenth of its rows each (fewer when
+  many rows share a value), and the tested columns are adjusted for a straight line in its
+  normal scores with a jump at each bin's edge. The jumps remove most of any curve the
+  held-steady column has on the tested columns, which a straight line alone would miss; the
+  straight line removes what the column still does inside each bin, which jumps alone would
+  leave (see "What it can't tell you").
 - **Enough rows for the columns held steady.** Each bin costs a row's worth of information. A
   test with fewer than 30 rows left over, beyond the columns it reads, isn't measured, and says
   so.
@@ -52,7 +55,8 @@ is tested, the largest correlation any mix of its levels reaches (the largest ca
 correlation). It comes with:
 
 - its **95% interval**, from Fisher's z: about 1.96 / sqrt(n - k - 3) either side on Fisher's
-  scale, where k counts the bin columns held steady;
+  scale, where k counts the columns held steady (each bin's yes/no column and each straight
+  line);
 - the **noise floor**, the strength chance alone would reach at this many rows: about
   (sqrt(a) + sqrt(b)) / sqrt(n - k), where a and b count the columns on each side (so about
   2 / sqrt(n) for two single columns);
@@ -75,12 +79,18 @@ units come from the effects Workflow's models.
 - **Not "no relationship".** A strength below the threshold means "below the threshold given
   these columns, by this test". The test sees what a straight line through the tested columns'
   normal scores shows; a U-shaped relationship between the two can be missed.
-- **Steps leave a little behind.** Within a bin, a column held steady still varies, most in the
-  open-ended top and bottom bins. Where two tested columns both follow it strongly, what is left
-  can show as a weak relationship: in a chain of two strong links (correlations of 0.7 and
-  0.8), about 0.05 is left between its two ends, enough to pass the threshold. The same holds
-  for holding several columns steady at once: each is removed on its own, so a pattern in how
-  two of them combine, such as a weekend dip that grows with the trend, can be left behind.
+- **Steps alone would leave a little behind, so a straight line goes with them.** Within a
+  bin, a column held steady still varies, most in the open-ended top and bottom bins. Where two
+  tested columns both follow it strongly, bins alone would leave what it does inside each bin,
+  which shows as a weak relationship: in simulated chains of two strong links (correlations
+  of 0.7 and 0.8) at 400,000 rows, about 0.05 was left between the two ends given the middle,
+  above the threshold, so a true graph would fail its own check. Holding the middle's normal
+  scores steady as a straight line as well brings that to 0.0006 to 0.0025, below the noise
+  floor at that many rows (about 0.003), and the same held in the Toolbox's test where the
+  middle reaches the end through a curve. What a curve does inside one bin, beyond a straight
+  line, can still be left behind. And several columns held steady at once are each
+  removed on their own, so a pattern in how two of them combine, such as a weekend dip that
+  grows with the trend, can be left behind too.
 - **No verdict from one strength.** The interval says how precisely the strength is measured
   at this many rows; at a million rows it is narrow, and the doubt is the test's shape and its
   assumptions, not the sampling.
@@ -88,8 +98,9 @@ units come from the effects Workflow's models.
 ## Going further
 
 The partial correlation of x and y given a set Z is the correlation of what least squares on
-Z leaves of each. With Z entered as yes/no columns, one per bin, that least squares is a step
-function: piecewise constant in each held-steady column. The Toolbox reads every test off one
+Z leaves of each. With Z entered as yes/no columns, one per bin, and its normal scores beside
+them, that least squares is a step function plus a straight line in each held-steady column's
+normal scores: a straight line with a jump at each bin's edge. The Toolbox reads every test off one
 matrix of sums of cross-products of the basis columns (the constant, each column's normal
 scores and each bin's yes/no column), built once per part of the Split; holding Z steady is a
 Schur complement of that matrix, and the strength is the largest singular value of the

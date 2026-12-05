@@ -184,9 +184,10 @@ def test_a_set_column_of_few_values_is_adjusted_by_each_of_its_values() -> None:
     assert graph_data.partial_correlation(table, ["x"], ["y"], []).strength > 0.4
 
 
-def test_a_set_column_of_many_values_is_adjusted_in_ten_bins() -> None:
-    # x and y each follow z through a curve no straight line removes; ten bins of z do, near
-    # enough, and the strength is what the bins leave, done by hand.
+def test_a_set_column_of_many_values_is_adjusted_as_a_line_and_in_ten_bins() -> None:
+    # x and y each follow z through a curve no straight line removes; a straight line in z's
+    # normal scores and ten bins of z together do, near enough, and the strength is what they
+    # leave, done by hand.
     rng = np.random.default_rng(3)
     z = rng.normal(0.0, 1.0, 20_000)
     x = np.abs(z) + rng.normal(0.0, 0.3, 20_000)
@@ -195,12 +196,39 @@ def test_a_set_column_of_many_values_is_adjusted_in_ten_bins() -> None:
                                            {"Z": ["z"], "X": ["x"], "Y": ["y"]}, nominal=[],
                                            part="Training")
     given = graph_data.partial_correlation(table, ["x"], ["y"], ["z"])
-    bins = _decile_bins(z)
-    expected = abs(np.corrcoef(_residuals(_normal_scores(x), _dummies(bins)),
-                               _residuals(_normal_scores(y), _dummies(bins)))[0, 1])
+    held = np.column_stack([_normal_scores(z), _dummies(_decile_bins(z))])
+    expected = abs(np.corrcoef(_residuals(_normal_scores(x), held),
+                               _residuals(_normal_scores(y), held))[0, 1])
     assert given.strength == pytest.approx(expected, abs=1e-9)
     assert graph_data.partial_correlation(table, ["x"], ["y"], []).strength > 0.6
     assert given.adjusted_in == {"z": 10}
+
+
+def _strong_chain(rows: int, seed: int, curved: bool) -> dict[str, np.ndarray]:
+    """x → m → y with strong links: m correlates 0.7 with x, and y 0.8 with m, through a
+    straight line or, where `curved`, through a curve that bends at m's top."""
+    rng = np.random.default_rng(seed)
+    x = rng.normal(0.0, 1.0, rows)
+    m = 0.7 * x + np.sqrt(1 - 0.7**2) * rng.normal(0.0, 1.0, rows)
+    follows = m
+    if curved:
+        follows = m + 0.3 * np.maximum(m, 0.0) ** 2
+    y = 0.8 * follows / follows.std() + np.sqrt(1 - 0.8**2) * rng.normal(0.0, 1.0, rows)
+    return {"x": x, "m": m, "y": y}
+
+
+@pytest.mark.parametrize("curved", [False, True])
+def test_a_strong_chain_s_ends_read_apart_given_its_middle(curved: bool) -> None:
+    # Ten bins of m alone leave m varying inside each bin, most in the open-ended top and
+    # bottom bins, and in a chain this strong that left about 0.05 between x and y (build
+    # 15), above the 0.02 threshold. With m's normal score held as well, little is left.
+    table = graph_data.cross_product_table(_strong_chain(200_000, seed=31, curved=curved),
+                                           {"First": ["x"], "Middle": ["m"], "Last": ["y"]},
+                                           nominal=[], part="Validation")
+    assert graph_data.partial_correlation(table, ["x"], ["y"], []).strength > 0.5
+    given = graph_data.partial_correlation(table, ["x"], ["y"], ["m"])
+    assert given.strength < 0.005
+    assert given.strength < given.threshold
 
 
 def test_the_strength_carries_its_interval_its_noise_floor_and_the_threshold_used() -> None:
@@ -210,12 +238,12 @@ def test_the_strength_carries_its_interval_its_noise_floor_and_the_threshold_use
     assert measured.low <= measured.strength <= measured.high
     assert measured.low >= 0.0
     # Fisher's z: 1.96 standard errors of 1 / sqrt(n - |set| - 3) either side, the set here
-    # being m's 9 bin columns.
+    # being m's normal score and its 9 bin columns.
     z = np.arctanh(measured.strength)
-    assert measured.high == pytest.approx(np.tanh(z + 1.96 / np.sqrt(2000 - 9 - 3)))
+    assert measured.high == pytest.approx(np.tanh(z + 1.96 / np.sqrt(2000 - 10 - 3)))
     # Two single columns: a floor of 2 / sqrt(n - the set's size and the constant), and a
     # threshold never below twice it, here above 0.02.
-    assert measured.noise_floor == pytest.approx(2 / np.sqrt(2000 - 10))
+    assert measured.noise_floor == pytest.approx(2 / np.sqrt(2000 - 11))
     assert measured.threshold == pytest.approx(2 * measured.noise_floor)
     assert not hasattr(measured, "p_value")
 
