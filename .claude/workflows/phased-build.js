@@ -12,8 +12,10 @@ export const meta = {
   ],
 }
 
-// args: { tip, python, scratch, workers, tickets: [{ n, file, worktree, full, userFacing }] }
-const { tip, python, scratch, workers } = args
+// args: { tip, python, scratch, workers, build: '.scratch/eda-helper-v0.2-build',
+//         decisions: '.scratch/eda-helper-v0.2/issues', tag: '0.2-build',
+//         tickets: [{ n, file, worktree, full, userFacing }] }
+const { tip, python, scratch, workers, build, decisions, tag } = args
 
 const RULES = (t) => `You build ONE PHASE of build ticket ${t.n}, \`${t.file}\`, in the git worktree
 \`${t.worktree}\`. Start every Bash command with \`cd "${t.worktree}" && \`. Run Python as
@@ -108,8 +110,8 @@ const results = await pipeline(
   t => agent(`${RULES(t)}
 
 PHASE: TESTS. Read the ticket, the build map's Notes it needs
-(\`.scratch/eda-helper-v0.2-build/map.md\`), and the \`## Answer\` and \`## Comments\` of each
-decision ticket it cites (\`.scratch/eda-helper-v0.2/issues/\`), reading by section. Write the
+(\`${build}/map.md\`), and the \`## Answer\` and \`## Comments\` of each
+decision ticket it cites (\`${decisions}/\`), reading by section. Write the
 tests that pin what the ticket's "What to build" and "Done when" ask, test-first: through each
 module's public interface, on synthetic data the test makes. Run them: each must fail for the
 reason that the behaviour is missing, not on a typo. Add one line to the ticket's Comments naming
@@ -139,7 +141,7 @@ a documented standard, citing the rule, and (b) any baseline smell, naming it an
 hunk. Documented breaches can be hard; smells are judgement calls. Skip what tooling enforces.
 Under 400 words. ${SMELLS}`, { label: `standards ${t.n}`, phase: 'Review', agentType: 'review-standards' }),
       () => agent(`Review the change ${diff} against its spec, the ticket \`${t.worktree}/${t.file}\`
-read with its map \`${t.worktree}/.scratch/eda-helper-v0.2-build/map.md\` and the decision tickets
+read with its map \`${t.worktree}/${build}/map.md\` and the decision tickets
 it cites. Report (a) requirements missing or partial, (b) behaviour not asked for, (c)
 requirements implemented wrongly, quoting the spec line for each. Under 400 words.`,
         { label: `spec ${t.n}`, phase: 'Review', agentType: 'review-spec' }),
@@ -167,7 +169,7 @@ your agent definition describes, and report every place you had to stop and stud
     const fixed = await agent(`${RULES(t)}
 
 PHASE: WORDING. Save the beginner reader's report below verbatim as
-\`.scratch/eda-helper-v0.2-build/reports/${t.n}-beginner-reader.md\` and link it from the ticket.
+\`${build}/reports/${t.n}-beginner-reader.md\` and link it from the ticket.
 Fix its small wording stops yourself. A fix that would change what a sentence claims you leave
 undone and list in outsideFiles as "for the user: ...". Rerun the test files you touch.
 
@@ -184,7 +186,7 @@ PHASE: FINISH. The suite ${fast?.passed ? 'passed' : 'did NOT pass: ' + (fast?.s
 ${fast?.passed && (!t.full || full?.passed) ? `Set the ticket's \`Status: resolved\`. Check the ticket's
 Comments answer every review finding. Then commit everything (\`git add -A && git commit\`, never
 --no-verify; the repo's configured no-reply email), with a message in the repo's style
-(\`feat(0.2-build): ${t.n} ...\`) ending with the line
+(\`feat(${tag}): ${t.n} ...\`) ending with the line
 \`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\`. Report the commit hash.` : `Do not commit.
 Report commit as "none" and say in summary what still fails.`}
 Gather from the ticket's Comments: every outside edit made or left undone, and anything only the
