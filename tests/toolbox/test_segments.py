@@ -5,6 +5,7 @@ a Segment under the floors is never ranked, and clusters never rank failures."""
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 import tracemalloc
@@ -768,6 +769,18 @@ def test_names_a_user_reads_are_plain_for_large_numbers_and_missing_months() -> 
     assert [segment.name for segment in nothing_to_split] == ["every row"]
 
 
+def test_a_segment_s_name_writes_its_numbers_as_a_report_does() -> None:
+    # As every number a person reads: four significant figures and a true minus sign.
+    rows = planted_rows()
+    rows["balance"] = np.linspace(-1.23456, 98_765.4, len(rows))
+    is_large_miss = (rows["balance"] < rows["balance"].quantile(0.1)).to_numpy()
+    found = segments.scan_segments_of(rows, ["balance"], is_large_miss,
+                                      rows["unit"].to_numpy())
+    assert found[0].name.startswith("\u22121.235 ≤ balance < ")  # a true minus
+    named = segments.scan_segments_of(rows, ["balance"], ~is_large_miss,
+                                      rows["unit"].to_numpy())
+    assert any(segment.name.endswith("≤ balance ≤ 98,765") for segment in named)
+
 def test_the_under_floors_sentence_names_each_floor_it_falls_under() -> None:
     assert "under the floor of 5 Units," in segments.under_floors_sentence(300, 3)
     assert "under the floor of 100 rows," in segments.under_floors_sentence(40, 7)
@@ -779,3 +792,14 @@ def test_one_ranked_segment_gets_no_winner_s_curse_caution() -> None:
     harbour = [segment for segment in segments.naive_segments_of(rows, ["site"], None)
                if segment.name == "site = harbour"]
     assert segments.winners_curse_sentence(table_of(rows, harbour)) == ""
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(segments).values()
+               if isinstance(value, type) and dataclasses.is_dataclass(value)
+               and value.__module__ == segments.__name__]
+    loose = [record.__name__ for record in records
+             if not record.__dataclass_params__.frozen
+             or not all(field.kw_only for field in dataclasses.fields(record))]
+    assert records
+    assert loose == []

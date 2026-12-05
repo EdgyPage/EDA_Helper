@@ -4,6 +4,7 @@ interval made the way its Statistics guide entry says."""
 
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import numpy as np
@@ -205,3 +206,14 @@ def test_a_date_column_is_refused_with_what_to_use_instead() -> None:
     dates = pd.Series(pd.date_range("2025-01-01", periods=ROWS, freq="D"), name="ordered_on")
     with pytest.raises(Refused, match="ordered_on is a date"):
         associations.association_matrix({"spend": SPEND, "ordered_on": dates}, seed=1)
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(associations).values()
+               if isinstance(value, type) and dataclasses.is_dataclass(value)
+               and value.__module__ == associations.__name__]
+    loose = [record.__name__ for record in records
+             if not record.__dataclass_params__.frozen
+             or not all(field.kw_only for field in dataclasses.fields(record))]
+    assert records
+    assert loose == []

@@ -5,6 +5,7 @@ ever read; on synthetic panels this file makes."""
 
 from __future__ import annotations
 
+import dataclasses
 import time
 import tracemalloc
 from collections.abc import Iterator, Mapping
@@ -17,6 +18,7 @@ import pytest
 from eda_helper import split as split_module
 from eda_helper.refusals import Refused
 from eda_helper.run_file import starting_run_file
+from eda_helper.text import number_text
 from synthetic import seasonal_daily_table
 
 SITES = ("north", "south", "east")
@@ -396,7 +398,8 @@ def test_a_rule_no_draw_can_meet_stops_at_the_most_draws_and_says_so(
                            & (split.checks["compared"] == "training and validation"),
                            "standardized_mean_difference"].iloc[0]
     assert (f"the standardized mean difference of staff between the Training and Validation "
-            f"parts is {abs(smd):.3f}, above the rule's limit of 1e-09") in split.rule_failures
+            f"parts is {number_text(abs(smd))}, above the rule's limit of 1e\u221209") in (
+        split.rule_failures)  # the limit as every number a person reads, a true minus
 
 
 def test_a_rule_met_or_not_set_lists_no_failure(blocked: split_module.Split,
@@ -413,9 +416,9 @@ def test_a_failed_share_gap_says_its_stratum_and_values() -> None:
                      check_columns=["staff"])
     assert split.rule_met is False
     assert len(split.rule_failures) > 0
-    assert all(failure.startswith("the stratum ") and "above the rule's limit of 1e-06"
+    assert all(failure.startswith("the stratum ") and "above the rule's limit of 1e\u221206"
                in failure for failure in split.rule_failures)
-    assert not any("share gap of 0.000," in failure for failure in split.rule_failures)
+    assert not any("share gap of 0," in failure for failure in split.rule_failures)
 
 
 def test_a_failed_floor_says_its_part_stratum_and_counts() -> None:
@@ -733,3 +736,14 @@ def test_the_persons_column_names_each_value_it_confirms_on(
     split = split_of(two_years, options_with(method="column", partition_column="site",
                                              partition_map=partition, seed=1))
     assert "east or west" in split.sentence
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(split_module).values()
+               if isinstance(value, type) and dataclasses.is_dataclass(value)
+               and value.__module__ == split_module.__name__]
+    loose = [record.__name__ for record in records
+             if not record.__dataclass_params__.frozen
+             or not all(field.kw_only for field in dataclasses.fields(record))]
+    assert records
+    assert loose == []

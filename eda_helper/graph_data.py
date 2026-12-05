@@ -57,7 +57,7 @@ from __future__ import annotations
 import itertools
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy import stats
@@ -65,6 +65,7 @@ from scipy import stats
 from .cache import exact_quantiles
 from .records import Proposal
 from .refusals import refuse
+from .text import number_text
 
 # The weakest strength a link may have and still be kept.
 THRESHOLD = 0.02
@@ -92,7 +93,7 @@ CALENDAR = ("(trend)", "(season)", "(weekday)")
 WEEKDAY_OF_DAY_ZERO = 3
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class CrossProducts:
     """One cross-product table: over one row per Unit (`rows_are` "Units") or one per day
     ("days").
@@ -116,7 +117,7 @@ class CrossProducts:
     groups: dict[str, int]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class CrossProductTable:
     """What `cross_product_table` builds from one part of the Split (`part`, such as
     "Training"): each Node's columns, in time order, the keyless Nodes among them, and the
@@ -129,7 +130,7 @@ class CrossProductTable:
     days: CrossProducts | None
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class PartialCorrelation:
     """How related the columns `first` and `second` stay once the columns `given` are
     adjusted for: `strength`, from 0 to 1, with its 95% interval from `low` to `high`; the
@@ -155,7 +156,7 @@ class PartialCorrelation:
     why_not_testable: str | None = None
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class CheckedIndependence:
     """One independence a drawn graph implies, measured: `first_node` and `second_node`
     should be unrelated once `given_nodes` are known. `contradicted` when the measured
@@ -169,7 +170,7 @@ class CheckedIndependence:
     sentence: str
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class GraphCheck:
     """The check of one drawn graph: each independence it implies, measured, and a
     `sentence` on the whole, "not contradicted by the data" when none reaches its threshold."""
@@ -178,7 +179,7 @@ class GraphCheck:
     sentence: str
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class ColumnLink:
     """A link the search kept between two columns: `weakest` is its smallest strength over
     every set tried, on the Training part, and `validation` the same test on the Validation
@@ -194,7 +195,7 @@ class ColumnLink:
     validation: PartialCorrelation
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class NodeLink:
     """A link the search proposes between two Nodes, from `cause`, the earlier, to `effect`:
     `strongest` is the strongest of the column links between them. `drawn_in` names the drawn
@@ -207,7 +208,7 @@ class NodeLink:
     sentence: str
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class GraphSearch:
     """What the search found. `ran` is False where even its first round would pass the time
     limit; `stopped_early` where it ran but a later round would. `largest_set_tested` is the
@@ -231,7 +232,7 @@ class GraphSearch:
     proposal: Proposal | None
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Column:
     """One column made ready for a table, over its rows: its normal scores as float32, 0
     where missing (None for a category, which is tested by its levels), and each row's bin
@@ -243,7 +244,7 @@ class _Column:
     group_count: int
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Measure:
     """A test's raw result: the strength, the rows read, the products table read, the
     Node whose Units it was limited to, and the rank of the adjusting columns and of each
@@ -637,8 +638,8 @@ def strength_text(measured: PartialCorrelation) -> str:
 
 
 def _figures_of(measured: PartialCorrelation) -> str:
-    return (f"strength {measured.strength:.3f} (95% interval {measured.low:.3f} to "
-            f"{measured.high:.3f})")
+    return (f"strength {number_text(measured.strength)} (95% interval "
+            f"{number_text(measured.low)} to {number_text(measured.high)})")
 
 
 def _rows_text(measured: PartialCorrelation) -> str:
@@ -653,13 +654,13 @@ def measured_on_text(measured: PartialCorrelation) -> str:
     reached = measured.among_units_that_reached
     part = f"the {measured.part} part"
     if measured.rows_are == "days" and reached is not None:
-        return (f"on the {measured.rows:,} days of {part} with a value for every Node up to "
-                f"{reached}")
+        return (f"on the {number_text(measured.rows)} days of {part} with a value for every "
+                f"Node up to {reached}")
     if measured.rows_are == "days":
-        return f"on {measured.rows:,} days of {part}"
+        return f"on {number_text(measured.rows)} days of {part}"
     if reached is not None:
-        return f"among the {measured.rows:,} Units of {part} that reached {reached}"
-    return f"on {measured.rows:,} Units of {part}"
+        return f"among the {number_text(measured.rows)} Units of {part} that reached {reached}"
+    return f"on {number_text(measured.rows)} Units of {part}"
 
 
 def _names_text(names: list[str]) -> str:
@@ -774,17 +775,16 @@ def _record_of(table: CrossProductTable, measure: _Measure, first: list[str],
         adjusted_in={name: products.groups[name] for name in given})
     if spare < FEWEST_SPARE_ROWS:
         needed = measure.rows - spare + FEWEST_SPARE_ROWS
-        record.why_not_testable = (
+        return replace(record, why_not_testable=(
             f"too few {products.rows_are} to test {_names_text(first)} against "
-            f"{_names_text(second)} given {_names_text(given)}: it needs at least {needed:,} "
-            f"({FEWEST_SPARE_ROWS} more than the columns it reads) and has {measure.rows:,}")
-        return record
+            f"{_names_text(second)} given {_names_text(given)}: it needs at least "
+            f"{number_text(needed)} ({number_text(FEWEST_SPARE_ROWS)} more than the columns "
+            f"it reads) and has {number_text(measure.rows)}"))
     half_width = Z_95 / math.sqrt(measure.rows - measure.given_rank - 2)
     centre = math.atanh(min(measure.strength, 1 - 1e-12))
-    record.strength = measure.strength
-    record.low = max(0.0, math.tanh(centre - half_width))
-    record.high = math.tanh(centre + half_width)
-    return record
+    return replace(record, strength=measure.strength,
+                   low=max(0.0, math.tanh(centre - half_width)),
+                   high=math.tanh(centre + half_width))
 
 
 def _is_below(measured: PartialCorrelation) -> bool:
@@ -837,10 +837,12 @@ def _independence_sentence(first: str, second: str, given: list[str],
     if contradicted:
         return (f"{first} and {second} stay related given {_names_text(given)}: "
                 f"{_figures_of(measured)}{_rows_text(measured)}, at or above the threshold "
-                f"{measured.threshold:.3g}, which the drawn graph says they shouldn't.")
+                f"{number_text(measured.threshold)}, which the drawn graph says they "
+                "shouldn't.")
     return (f"{first} and {second}, given {_names_text(given)}: {_figures_of(measured)}"
-            f"{_rows_text(measured)}, below the threshold {measured.threshold:.3g}: no link as "
-            "strong as the threshold, so this pair doesn't contradict the drawn graph.")
+            f"{_rows_text(measured)}, below the threshold {number_text(measured.threshold)}: "
+            "no link as strong as the threshold, so this pair doesn't contradict the drawn "
+            "graph.")
 
 
 def _check_sentence(checked: list[CheckedIndependence]) -> str:
@@ -848,15 +850,15 @@ def _check_sentence(checked: list[CheckedIndependence]) -> str:
     contradicted = [claim for claim in checked if claim.contradicted]
     untested = [claim for claim in checked if claim.measured.why_not_testable is not None]
     if contradicted:
-        return (f"The data contradicts {len(contradicted)} of the {len(checked)} independences "
-                "the drawn graph implies.")
+        return (f"The data contradicts {number_text(len(contradicted))} of the "
+                f"{number_text(len(checked))} independences the drawn graph implies.")
     if checked and len(untested) == len(checked):
-        return (f"None of the {len(checked)} independences the drawn graph implies could be "
-                "tested, so the data can't say whether the graph fits.")
+        return (f"None of the {number_text(len(checked))} independences the drawn graph "
+                "implies could be tested, so the data can't say whether the graph fits.")
     sentence = "The drawn graph is not contradicted by the data."
     if untested:
-        sentence += (f" {len(untested)} of the {len(checked)} independences it implies "
-                     "couldn't be tested.")
+        sentence += (f" {number_text(len(untested))} of the {number_text(len(checked))} "
+                     "independences it implies couldn't be tested.")
     return sentence
 
 
@@ -893,7 +895,7 @@ def graph_search(training: CrossProductTable, validation: CrossProductTable, *,
                           time_limit_seconds)
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Rounds:
     """The search's state: which columns are still linked to which, the weakest test of each
     pair tried, the largest set tried, the tests made, and, where it stopped before a round,
@@ -930,25 +932,30 @@ def _search_rounds(table: CrossProductTable, columns: list[str], tier: dict[str,
     """The search's rounds, sets of 0 columns first, each on the links the round before
     left, until no pair has a set of the next size to try, the deepest set is tried, or the
     next round's estimated time would pass the time limit."""
-    rounds = _Rounds(linked={name: set(columns) - {name} for name in columns}, weakest={},
-                     largest_set_tested=None, tests=0, stopped_before=None)
+    linked = {name: set(columns) - {name} for name in columns}
+    weakest: dict[tuple[str, str], PartialCorrelation] = {}
+    largest_set_tested = None
+    tests = 0
+    stopped_before = None
     for size in range(deepest_set + 1):
-        work = _round_work(columns, rounds.linked, tier, size)
+        work = _round_work(columns, linked, tier, size)
         needed = 0
         for _, _, candidate_lists in work:
             needed += sum(math.comb(len(candidates), size) for candidates in candidate_lists)
         if needed == 0:
             if size == 0:
-                rounds.largest_set_tested = 0
+                largest_set_tested = 0
             break
         estimate = needed * _seconds_per_test(table, work, size)
         if time.perf_counter() - started + estimate > time_limit_seconds:
-            rounds.stopped_before = (needed, estimate)
+            stopped_before = (needed, estimate)
             break
         for first, second, candidate_lists in work:
-            _test_pair(table, first, second, candidate_lists, size, threshold, rounds)
-        rounds.largest_set_tested = size
-    return rounds
+            tests += _test_pair(table, first, second, candidate_lists, size, threshold,
+                                linked, weakest)
+        largest_set_tested = size
+    return _Rounds(linked=linked, weakest=weakest, largest_set_tested=largest_set_tested,
+                   tests=tests, stopped_before=stopped_before)
 
 
 def _round_work(columns: list[str], linked: dict[str, set[str]], tier: dict[str, int],
@@ -990,9 +997,11 @@ def _seconds_per_test(table: CrossProductTable, work: list[tuple[str, str, list[
 
 def _test_pair(table: CrossProductTable, first: str, second: str,
                candidate_lists: list[list[str]], size: int, threshold: float,
-               rounds: _Rounds) -> None:
-    """Test one pair given each set of `size` from its candidates, keeping its weakest test,
-    and unlink it at the first set that brings it below its threshold."""
+               linked: dict[str, set[str]],
+               weakest: dict[tuple[str, str], PartialCorrelation]) -> int:
+    """Test one pair given each set of `size` from its candidates, keeping its weakest test in
+    `weakest`, and unlink it in `linked` at the first set that brings it below its threshold.
+    The tests made."""
     tried: set[tuple[str, ...]] = set()
     for candidates in candidate_lists:
         for chosen in itertools.combinations(candidates, size):
@@ -1001,16 +1010,16 @@ def _test_pair(table: CrossProductTable, first: str, second: str,
             tried.add(chosen)
             measured = _record_of(table, _measure_of(table, [first], [second], list(chosen)),
                                   [first], [second], list(chosen), threshold)
-            rounds.tests += 1
             if measured.why_not_testable is not None:
                 continue
-            weakest = rounds.weakest.get((first, second))
-            if weakest is None or measured.strength < weakest.strength:
-                rounds.weakest[(first, second)] = measured
+            weakest_so_far = weakest.get((first, second))
+            if weakest_so_far is None or measured.strength < weakest_so_far.strength:
+                weakest[(first, second)] = measured
             if _is_below(measured):
-                rounds.linked[first].discard(second)
-                rounds.linked[second].discard(first)
-                return
+                linked[first].discard(second)
+                linked[second].discard(first)
+                return len(tried)
+    return len(tried)
 
 
 def _search_result(training: CrossProductTable, validation: CrossProductTable,
@@ -1024,12 +1033,13 @@ def _search_result(training: CrossProductTable, validation: CrossProductTable,
     if rounds.stopped_before is not None:
         needed, estimate = rounds.stopped_before
         sentences.append(
-            f"The search stopped after testing sets of up to {rounds.largest_set_tested} "
-            f"columns: sets of {rounds.largest_set_tested + 1} would need about {needed:,} "
-            f"tests (about {_duration_text(estimate)}), past the time limit of "
-            f"{_duration_text(time_limit_seconds)}. Links kept were not tested against larger "
-            "sets, so some may be weaker than shown. Links not kept are unaffected: each was "
-            "dropped for a set that was tested.")
+            "The search stopped after testing sets of up to "
+            f"{number_text(rounds.largest_set_tested)} columns: sets of "
+            f"{number_text(rounds.largest_set_tested + 1)} would need about "
+            f"{number_text(needed)} tests (about {_duration_text(estimate)}), past the time "
+            f"limit of {_duration_text(time_limit_seconds)}. Links kept were not tested "
+            "against larger sets, so some may be weaker than shown. Links not kept are "
+            "unaffected: each was dropped for a set that was tested.")
     sentences.append(
         "Each link found means the earlier Node may affect the later one, or something "
         "unmeasured may affect both. A link is kept only for the sets tried: a set the search "
@@ -1038,8 +1048,9 @@ def _search_result(training: CrossProductTable, validation: CrossProductTable,
     untested = [link for link in column_links if link.weakest.why_not_testable is not None]
     if untested:
         sentences.append(
-            f"{len(untested)} of the links kept couldn't be tested, for too few rows: they are "
-            "kept because nothing removed them, not because the data showed them.")
+            f"{number_text(len(untested))} of the links kept couldn't be tested, for too few "
+            "rows: they are kept because nothing removed them, not because the data showed "
+            "them.")
     found = {(link.cause, link.effect) for link in node_links}
     not_supported = {}
     for version, links in drawn.items():
@@ -1145,7 +1156,8 @@ def _not_supported_sentence(cause: str, effect: str, measured: PartialCorrelatio
     if measured.why_not_testable is not None:
         return f"{cause} → {effect} couldn't be tested: {measured.why_not_testable}."
     return (f"{cause} → {effect} is not supported by the data: {_figures_of(measured)} given "
-            f"{_names_text(measured.given)}, below the threshold {measured.threshold:.3g}"
+            f"{_names_text(measured.given)}, below the threshold "
+            f"{number_text(measured.threshold)}"
             f"{_rows_text(measured)}.")
 
 
@@ -1154,18 +1166,19 @@ def _proposal_of(training: CrossProductTable, validation: CrossProductTable,
     """The found graph as a Proposal for the Causal graph's next version."""
     notes = (f"Found by the tiered PC-stable search on the {training.part} part: a link kept "
              f"where its weakest partial correlation over every set tried reached its "
-             f"threshold ({threshold:g}, or twice the noise floor where that is higher), "
-             f"with sets of up to {rounds.largest_set_tested} columns tried; "
-             f"each link's strength measured again on the {validation.part} part.")
+             f"threshold ({number_text(threshold)}, or twice the noise floor where that is "
+             f"higher), with sets of up to {number_text(rounds.largest_set_tested)} columns "
+             f"tried; each link's strength measured again on the {validation.part} part.")
     return Proposal(
         id="graph_search:found-graph", step="graph_search",
         columns=_columns_of_nodes(training, list(training.nodes)),
         change={"nodes": list(training.nodes),
                 "edges": [{"cause": link.cause, "effect": link.effect} for link in node_links],
                 "notes": notes},
-        evidence=(f"The graph the data suggests, from {rounds.tests:,} tests: "
-                  f"{len(node_links)} links between Nodes. Accepted, it is saved as the Causal "
-                  "graph's new version, beside the drawn ones, never merged with them."))
+        evidence=(f"The graph the data suggests, from {number_text(rounds.tests)} tests: "
+                  f"{number_text(len(node_links))} links between Nodes. Accepted, it is saved "
+                  "as the Causal graph's new version, beside the drawn ones, never merged with "
+                  "them."))
 
 
 def _search_not_run(training: CrossProductTable, validation: CrossProductTable,
@@ -1190,10 +1203,11 @@ def _search_not_run(training: CrossProductTable, validation: CrossProductTable,
         part=training.part, threshold=threshold, ran=False, stopped_early=False,
         largest_set_tested=None, tests=0, seconds=seconds, column_links=[], node_links=[],
         not_supported=not_supported,
-        sentences=[f"The search was not run: its first round would need about {needed:,} "
-                   f"tests (about {_duration_text(estimate)}), past the time limit of "
-                   f"{_duration_text(time_limit_seconds)}. Instead, each drawn link is tested "
-                   "given the drawn graph's other arrows into the Node it points into."],
+        sentences=["The search was not run: its first round would need about "
+                   f"{number_text(needed)} tests (about {_duration_text(estimate)}), past the "
+                   f"time limit of {_duration_text(time_limit_seconds)}. Instead, each drawn "
+                   "link is tested given the drawn graph's other arrows into the Node it "
+                   "points into."],
         proposal=None)
 
 
@@ -1202,7 +1216,7 @@ def _duration_text(seconds: float) -> str:
     if seconds < 1:
         return "under a second"
     if seconds < 120:
-        return f"{seconds:.0f} seconds"
+        return f"{number_text(round(seconds))} seconds"
     if seconds < 7200:
-        return f"{seconds / 60:.0f} minutes"
-    return f"{seconds / 3600:.1f} hours"
+        return f"{number_text(round(seconds / 60))} minutes"
+    return f"{number_text(round(seconds / 3600, 1))} hours"

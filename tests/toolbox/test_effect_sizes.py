@@ -4,6 +4,8 @@ entry in the Statistics guide names."""
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
 from scipy import stats
@@ -278,3 +280,14 @@ def test_the_rank_biserial_interval_stays_within_minus_one_to_one() -> None:
     second = np.array([10.0, 11, 13, 14, 15, 16, 17, 18, 19, 20])
     effect = effect_sizes.rank_biserial(first, second)
     assert effect.interval[0] == -1.0 and effect.estimate < effect.interval[1] < 1.0
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(effect_sizes).values()
+               if isinstance(value, type) and dataclasses.is_dataclass(value)
+               and value.__module__ == effect_sizes.__name__]
+    loose = [record.__name__ for record in records
+             if not record.__dataclass_params__.frozen
+             or not all(field.kw_only for field in dataclasses.fields(record))]
+    assert records
+    assert loose == []

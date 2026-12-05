@@ -5,6 +5,7 @@ here, on Predictors alone, never a Target."""
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import numpy as np
@@ -319,3 +320,14 @@ def test_keeping_a_column_that_isn_t_a_predictor_is_refused() -> None:
     with pytest.raises(Refused, match="revenue isn't one of the Predictors"):
         collinearity.pruning_proposals(COLUMNS, PREDICTORS, keep=["revenue"],
                                        artifact_id="table:collinearity")
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(collinearity).values()
+               if isinstance(value, type) and dataclasses.is_dataclass(value)
+               and value.__module__ == collinearity.__name__]
+    loose = [record.__name__ for record in records
+             if not record.__dataclass_params__.frozen
+             or not all(field.kw_only for field in dataclasses.fields(record))]
+    assert records
+    assert loose == []

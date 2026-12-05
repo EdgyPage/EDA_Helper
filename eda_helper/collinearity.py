@@ -42,6 +42,7 @@ from .cache import SLICE_ROWS
 from .records import Proposal
 from .refusals import refuse
 from .suite_transforms import is_number_dtype
+from .text import number_text
 from .wording import joined_as_list
 
 # A VIF over 5 is flagged, and pruning drops Predictors until every VIF is under 10: both the
@@ -61,7 +62,7 @@ STEP = "collinearity_and_pruning"
 VIF_TABLE_COLUMNS = ["predictor", "kind", "df", "GVIF", "GVIF^(1/(2 df))", "VIF", "flag", "n"]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Design:
     """The Predictors as a model's columns, summed over the rows every Predictor has.
 
@@ -234,7 +235,7 @@ def _proposal_of(group: list[str], dropped: list[str], vifs_before: dict[str, fl
     """The pruning Proposal for one collinear group."""
     drops = [name for name in dropped if name in group]
     members_kept = [name for name in group if name not in drops]
-    return Proposal(id="prune:" + ",".join(sorted(group)), step=STEP, columns=group,
+    return Proposal(id=f"prune:{','.join(sorted(group))}", step=STEP, columns=group,
                     change={"drop": drops, "keep": members_kept},
                     evidence=_evidence_of(group, drops, members_kept, vifs_before,
                                           vifs_after, keep),
@@ -278,14 +279,16 @@ def _drop_order(drops: list[str]) -> str:
     the highest VIF each time, measured again after each drop"."""
     if len(drops) == 1:
         return f"{drops[0]}, the highest VIF"
-    return ", then ".join(drops) + ", the highest VIF each time, measured again after each drop"
+    return (f"{', then '.join(drops)}, the highest VIF each time, measured again after "
+            "each drop")
 
 
 def _vif_text(vif: float) -> str:
-    """A VIF as the evidence writes it."""
+    """A VIF as the evidence writes it: rounded to two decimal places, then written as every
+    number a person reads (so 2.50 reads 2.5)."""
     if math.isinf(vif):
         return "endless (an exact copy or sum of others)"
-    return f"{vif:.2f}"
+    return number_text(round(vif, 2))
 
 
 def _flag_of(vif: float) -> str:
@@ -365,7 +368,7 @@ def _design_of(columns: dict[str, pd.Series], predictors: list[str]) -> _Design:
                    centred=centred)
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _FirstPass:
     """What the first pass counts over the rows every Predictor has: `length`, the rows in
     all; `rows`, those every Predictor has; each number's sum, smallest and largest; and
@@ -383,27 +386,27 @@ def _first_pass(columns: dict[str, pd.Series], predictors: list[str],
                 kinds: dict[str, str]) -> _FirstPass:
     """The first pass over the Predictors, a chunk of rows at a time."""
     length = len(columns[predictors[0]])
-    counted = _FirstPass(length=length, rows=0, sums=dict.fromkeys(predictors, 0.0),
-                         lowest=dict.fromkeys(predictors, math.inf),
-                         highest=dict.fromkeys(predictors, -math.inf), level_counts={})
-    for name in predictors:
-        if kinds[name] == "category":
-            counted.level_counts[name] = np.zeros(len(columns[name].cat.categories), np.int64)
+    rows = 0
+    sums = dict.fromkeys(predictors, 0.0)
+    lowest = dict.fromkeys(predictors, math.inf)
+    highest = dict.fromkeys(predictors, -math.inf)
+    level_counts = {name: np.zeros(len(columns[name].cat.categories), np.int64)
+                    for name in predictors if kinds[name] == "category"}
     for start in range(0, length, SLICE_ROWS):
         values = _chunk_values(columns, predictors, kinds, start, start + SLICE_ROWS)
         present = _rows_every_one_has(values, kinds)
-        counted.rows += int(present.sum())
+        rows += int(present.sum())
         for name in predictors:
             present_values = values[name][present]
             if kinds[name] == "category":
-                counted.level_counts[name] += np.bincount(
-                    present_values, minlength=len(counted.level_counts[name]))
+                level_counts[name] += np.bincount(present_values,
+                                                  minlength=len(level_counts[name]))
             elif present_values.size > 0:
-                counted.sums[name] += float(present_values.sum())
-                counted.lowest[name] = min(counted.lowest[name], float(present_values.min()))
-                counted.highest[name] = max(counted.highest[name],
-                                            float(present_values.max()))
-    return counted
+                sums[name] += float(present_values.sum())
+                lowest[name] = min(lowest[name], float(present_values.min()))
+                highest[name] = max(highest[name], float(present_values.max()))
+    return _FirstPass(length=length, rows=rows, sums=sums, lowest=lowest, highest=highest,
+                      level_counts=level_counts)
 
 
 def _columns_of(columns: dict[str, pd.Series], predictors: list[str], kinds: dict[str, str],
@@ -437,8 +440,9 @@ def _columns_of(columns: dict[str, pd.Series], predictors: list[str], kinds: dic
             names.append(name)
             means.append(counted.sums[name] / counted.rows)
     if counted.rows <= len(names) + 1:
-        refuse(f"Only {counted.rows} rows have every Predictor, too few to measure how "
-               f"{len(names)} columns overlap. Leave out the Predictors most often missing.")
+        refuse(f"Only {number_text(counted.rows)} rows have every Predictor, too few to "
+               f"measure how {number_text(len(names))} columns overlap. Leave out the "
+               "Predictors most often missing.")
     return names, terms, np.array(means), levels
 
 

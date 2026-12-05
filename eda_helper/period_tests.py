@@ -28,9 +28,8 @@ names its sources.
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -43,6 +42,7 @@ from .intervals import (RESAMPLES, benjamini_hochberg_adjusted, block_bootstrap_
 from .period_search import (DAY_NAMES, DayGroups, RecurringPeriods, TimelinePeriods, TimeTable,
                             cost_of_groups, iso_years_and_weeks, mondays_of, weekday_of)
 from .refusals import refuse
+from .text import number_text
 from .suite_transforms import is_number_dtype
 from .wording import count_of, joined_as_list, recurring_period_sentence
 
@@ -68,7 +68,7 @@ TARGET_QUANTILES = (0.05, 0.25, 0.5, 0.75, 0.95)
 EVERY_STEP = {"week": "weekly", "day": "daily"}
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class TimelineTest:
     """The block permutation test of the Periods along the timeline. `found_count` is the
     search's count, and `count` the count kept: the same when `kept`, otherwise 1.
@@ -92,7 +92,7 @@ class TimelineTest:
     sentence: str
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class PeriodEffect:
     """How one Predictor changed from Period `earlier` to the next, Period `later` (numbered
     from 1): `effect` holds the estimate in the Predictor's own units, later less earlier, its
@@ -112,7 +112,7 @@ class PeriodEffect:
     adjusted_p_value: float | None
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class RecurringTest:
     """Recurring Periods and their test. `years` are the full years; with three or more,
     `recurring` holds the Periods found on `found_on`, every year but the last, and they are
@@ -141,7 +141,7 @@ class RecurringTest:
     sentences: list[str]
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class DayGroupsTest:
     """Day-of-week groups found on the earlier `earlier_weeks` weeks (`found`) and tested on
     the later `later_weeks`. `tested` is False when the earlier weeks found one group. The
@@ -163,7 +163,7 @@ class DayGroupsTest:
     sentence: str
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class TargetInPeriod:
     """One Target's distribution in one Period: its `rows` with a value, and its `quantiles`
     (at `TARGET_QUANTILES`) for a measure, or each level's `shares` for a category."""
@@ -174,7 +174,7 @@ class TargetInPeriod:
     shares: dict[str, float] | None
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class _StepSeries:
     """One Predictor's value in each step of a time table: a measure's step medians, or a
     category level's step shares, with what the values are ("medians", "shares of south")."""
@@ -184,7 +184,7 @@ class _StepSeries:
     values: np.ndarray
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class _Shuffles:
     """One permutation test's numbers: how clear the Periods (or groups) are, `observed`, the
     same for each shuffle, `shuffled`, and the seed of the shuffles."""
@@ -208,12 +208,10 @@ def timeline_test(table: TimeTable, found: TimelinePeriods, seed: int,
                             permutations=permutations, seed=seed, sentence="")
     length = _block_length_of(table)
     if found.count == 1:
-        untested.sentence = ("The search found one Period, so there is nothing to test: the "
-                             "data are one Period.")
-        return untested
+        return replace(untested, sentence=("The search found one Period, so there is nothing "
+                                           "to test: the data are one Period."))
     if length is None:
-        untested.sentence = _too_short_sentence(table, found.count)
-        return untested
+        return replace(untested, sentence=_too_short_sentence(table, found.count))
     shortest = period_search.shortest_steps(table.grain)
     rng = np.random.default_rng(seed)
     shuffled = np.empty(permutations)
@@ -230,7 +228,7 @@ def timeline_test(table: TimeTable, found: TimelinePeriods, seed: int,
     count = 1
     if kept:
         count = found.count
-    return dataclasses.replace(
+    return replace(
         untested, count=count, kept=kept, share_removed=shuffles.observed,
         shuffled_shares=shuffled, p_value=p_value, block_length=length,
         sentence=_timeline_sentence(table.grain, found.count, kept, shuffles, length))
@@ -254,9 +252,10 @@ def _too_short_sentence(table: TimeTable, found_count: int) -> str:
     """Why Periods found in `table` can't be tested: too few steps to choose a block length."""
     steps = len(table.starts)
     return (f"The {count_of(found_count, 'Period')} found can't be tested: shuffling in blocks "
-            f"needs at least {FEWEST_FOR_A_BLOCK_LENGTH} {table.grain}s of a Predictor to "
-            f"choose the blocks' length from, and this data has {steps:,}. So the data are "
-            f"taken as one Period.")
+            f"needs at least {number_text(FEWEST_FOR_A_BLOCK_LENGTH)} {table.grain}s of a "
+            f"Predictor to choose the blocks' length from, and this data has "
+            f"{number_text(steps)}. So "
+            "the data are taken as one Period.")
 
 
 def _share_removed(costs: dict[int, float], count: int) -> float:
@@ -290,18 +289,19 @@ def _shuffles_text(shuffles: _Shuffles, shuffled_how: str) -> str:
     their median, the p-value and the seed, for a test's sentence."""
     as_clear = int(np.sum(shuffles.shuffled >= shuffles.observed))
     median = exact_quantiles(shuffles.shuffled, [0.5])[0]
-    return (f"{as_clear:,} of {len(shuffles.shuffled):,} {shuffled_how} did as well (the "
-            f"shuffles' median: {median:.0%} less; p = {_p_value_of(shuffles):.3f}, seed "
-            f"{shuffles.seed})")
+    return (f"{number_text(as_clear)} of {number_text(len(shuffles.shuffled))} "
+            f"{shuffled_how} did as well (the shuffles' median: "
+            f"{number_text(round(100 * median))}% less; p = "
+            f"{number_text(_p_value_of(shuffles))}, seed {shuffles.seed})")
 
 
 def _closer_text(share: float, step: str, group: str, steps_compared: str) -> str:
     """How clear Periods (or groups) are, in words: how much less the `step`s' mean distance
     to the `step`s of their own `group` is than to all of `steps_compared`, which is the share
     of one Period's cost they take off."""
-    return (f"the {step}s' mean distance to the {step}s of their own {group} is {share:.0%} "
-            f"less than to all {steps_compared} (distance: how differently their Predictors "
-            "are distributed)")
+    return (f"the {step}s' mean distance to the {step}s of their own {group} is "
+            f"{number_text(round(100 * share))}% less than to all {steps_compared} (distance: "
+            "how differently their Predictors are distributed)")
 
 
 def _blocks_text(length: int, grain: str) -> str:
@@ -330,13 +330,15 @@ def _step_series_of(table: TimeTable) -> list[_StepSeries]:
     series = []
     for name in table.predictors:
         if name in table.medians:
-            series.append(_StepSeries(name, "medians", table.medians[name]))
+            series.append(_StepSeries(predictor=name, what="medians",
+                                      values=table.medians[name]))
             continue
         levels = table.levels[name]
         shown = range(len(levels))
         if len(levels) == 2:
             shown = [1]
-        series += [_StepSeries(name, f"shares of {levels[level]}", table.shares[name][:, level])
+        series += [_StepSeries(predictor=name, what=f"shares of {levels[level]}",
+                               values=table.shares[name][:, level])
                    for level in shown]
     return series
 
@@ -379,12 +381,12 @@ def recurring_test(table: TimeTable, seed: int,
     holds = (_p_value_of(shuffles) <= MOST_P_VALUE_KEPT
              and apart <= period_search.RECURRING_WEEKS_APART)
     periods = [np.flatnonzero(codes == code) for code in range(count)]
-    tested = dataclasses.replace(
+    tested = replace(
         untested, tested=True, proposed=holds, held_out_first_weeks=own_weeks,
         share_removed=shuffles.observed, p_value=_p_value_of(shuffles), block_length=length,
         effects=_held_out_effects(held_out, periods, seed, length, rng, permutations))
-    tested.sentences = [_held_out_year_sentence(tested, found.first_weeks, shuffles, length)]
-    return tested
+    return replace(tested, sentences=[_held_out_year_sentence(tested, found.first_weeks,
+                                                              shuffles, length)])
 
 
 def _untested_recurring(recurring: RecurringPeriods, seed: int,
@@ -413,7 +415,7 @@ def _weeks_of(first_weeks: list[int]) -> list[str]:
 
 def _table_of(table: TimeTable, kept: np.ndarray) -> TimeTable:
     """`table` with only the steps `kept` (a mask), in their order."""
-    return dataclasses.replace(
+    return replace(
         table, starts=table.starts[kept], rows=table.rows[kept], dropped=[],
         quantiles={name: values[kept] for name, values in table.quantiles.items()},
         medians={name: values[kept] for name, values in table.medians.items()},
@@ -455,7 +457,7 @@ def _held_out_year_sentence(test: RecurringTest, first_weeks: list[int], shuffle
     if test.proposed:
         return (f"Found on {years}, the {periods} held on {year}, a year they were not found "
                 f"on: {shown}, and {year}'s own search put each boundary within "
-                f"{period_search.RECURRING_WEEKS_APART} weeks of theirs.")
+                f"{number_text(period_search.RECURRING_WEEKS_APART)} weeks of theirs.")
     opening = (f"Found on {years}, the {periods} did not hold on {year}, a year they were not "
                f"found on")
     if _p_value_of(shuffles) > MOST_P_VALUE_KEPT:
@@ -463,7 +465,7 @@ def _held_out_year_sentence(test: RecurringTest, first_weeks: list[int], shuffle
                 f"proposed.")
     return (f"{opening}: {shown}, but {year}'s own search put its boundaries at weeks "
             f"{joined_as_list([str(week) for week in test.held_out_first_weeks])}, more "
-            f"than {period_search.RECURRING_WEEKS_APART} weeks from theirs (weeks "
+            f"than {number_text(period_search.RECURRING_WEEKS_APART)} weeks from theirs (weeks "
             f"{joined_as_list([str(week) for week in first_weeks])}), so no recurring Period "
             f"is proposed.")
 
@@ -480,9 +482,8 @@ def _held_out_effects(held_out: TimeTable, periods: list[np.ndarray], seed: int,
 
     effects = _effects_between(held_out, periods, seed, HELD_OUT, p_value_of)
     adjusted = benjamini_hochberg_adjusted([effect.p_value for effect in effects])
-    for effect, adjusted_p_value in zip(effects, adjusted, strict=True):
-        effect.adjusted_p_value = adjusted_p_value
-    return effects
+    return [replace(effect, adjusted_p_value=adjusted_p_value)
+            for effect, adjusted_p_value in zip(effects, adjusted, strict=True)]
 
 
 def _pair_p_value(first: np.ndarray, second: np.ndarray, length: int,
@@ -556,15 +557,16 @@ def _effect_of(measure: str, groups: list[np.ndarray], rows: int, grain: str,
     estimate = _median_difference(groups)
     if min(len(group) for group in groups) < FEWEST_FOR_A_BLOCK_LENGTH:
         return Effect(measure=measure, estimate=estimate, interval=(np.nan, np.nan),
-                      interval_method=(f"no interval: a Period under "
-                                       f"{FEWEST_FOR_A_BLOCK_LENGTH} {grain}s is too short to "
-                                       f"choose a block length from"),
+                      interval_method=(
+                          "no interval: a Period under "
+                          f"{number_text(FEWEST_FOR_A_BLOCK_LENGTH)} {grain}s is too short to "
+                          "choose a block length from"),
                       standardized=False, n=rows)
     low, high, length = block_bootstrap_interval(groups, _median_difference, seed)
     earlier, later = [len(group) for group in groups]
-    method = (f"block bootstrap of {earlier:,} and {count_of(later, grain)} (each Period "
-              f"resampled within itself), blocks of {count_of(length, grain)}, {RESAMPLES:,} "
-              f"resamples, seed {seed}")
+    method = (f"block bootstrap of {number_text(earlier)} and {count_of(later, grain)} "
+              f"(each Period resampled within itself), blocks of {count_of(length, grain)}, "
+              f"{number_text(RESAMPLES)} resamples, seed {seed}")
     return Effect(measure=measure, estimate=estimate, interval=(low, high),
                   interval_method=method, standardized=False, n=rows)
 
@@ -582,8 +584,8 @@ def day_groups_test(table: TimeTable, seed: int,
     weeks = np.unique(mondays)
     if len(weeks) < FEWEST_WEEKS_FOR_DAY_GROUPS:
         refuse(f"Day-of-week groups are found on some weeks and tested on others, so they need "
-               f"at least {FEWEST_WEEKS_FOR_DAY_GROUPS} weeks with rows; this data has "
-               f"{len(weeks)}.")
+               f"at least {number_text(FEWEST_WEEKS_FOR_DAY_GROUPS)} weeks with rows; this "
+               f"data has {number_text(len(weeks))}.")
     earlier_weeks = (len(weeks) + 1) // 2
     earlier = np.isin(mondays, weeks[:earlier_weeks])
     found = period_search.day_of_week_groups(_table_of(table, earlier))
@@ -599,11 +601,9 @@ def day_groups_test(table: TimeTable, seed: int,
     shuffles = _day_shuffles(later, found.groups, seed, permutations)
     later_groups = period_search.day_of_week_groups(later).groups
     holds = _p_value_of(shuffles) <= MOST_P_VALUE_KEPT and later_groups == found.groups
-    tested = dataclasses.replace(untested, tested=True, holds=holds, later_groups=later_groups,
-                                 share_removed=shuffles.observed,
-                                 p_value=_p_value_of(shuffles))
-    tested.sentence = _day_groups_sentence(tested, shuffles)
-    return tested
+    tested = replace(untested, tested=True, holds=holds, later_groups=later_groups,
+                     share_removed=shuffles.observed, p_value=_p_value_of(shuffles))
+    return replace(tested, sentence=_day_groups_sentence(tested, shuffles))
 
 
 def _day_shuffles(later: TimeTable, groups: list[list[str]], seed: int,
@@ -704,8 +704,8 @@ def targets_by_period(targets: Mapping[str, pd.Series], periods: pd.Series
     shown = {}
     for name, target in targets.items():
         if len(target) != len(periods):
-            refuse(f"{name} has {len(target):,} rows and the Period column {len(periods):,}, "
-                   f"so they can't be read row for row.")
+            refuse(f"{name} has {number_text(len(target))} rows and the Period column "
+                   f"{number_text(len(periods))}, so they can't be read row for row.")
         shown[name] = [_target_in_period(str(period), target[codes == code])
                        for code, period in enumerate(periods.cat.categories)]
     return shown

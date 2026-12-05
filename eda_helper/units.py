@@ -37,6 +37,7 @@ import pandas as pd
 from .records import ArtifactData, ChangeRecord, Proposal, StepResult
 from .wording import count_of
 from .refusals import refuse
+from .text import number_text
 
 # The effects step whose work this is (as `workflows` names the steps).
 STEP = "graphs_and_units"
@@ -62,7 +63,7 @@ SECONDS = "datetime64[s]"
 NO_TIME = np.datetime64("NaT", "s")
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class NodeEvents:
     """One Node's dataset, as events.
 
@@ -83,7 +84,7 @@ class NodeEvents:
     end_column: str | None = None
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class EdgeOrder:
     """One edge, `from_node` -> `into_node`, against the times.
 
@@ -105,7 +106,7 @@ class EdgeOrder:
     note: str = ""
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class UnitTable:
     """One row per Unit for an effects run, and what made it.
 
@@ -136,7 +137,7 @@ class UnitTable:
     step_result: StepResult
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _KeyedNode:
     """A Node whose dataset carries the Unit key, read once.
 
@@ -155,7 +156,7 @@ class _KeyedNode:
     last_times: np.ndarray
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Outcomes:
     """Each Unit's outcome.
 
@@ -179,7 +180,7 @@ class _Outcomes:
     follow_up_days: int | None
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _UnitTableParts:
     """What `unit_table_of` builds as it goes.
 
@@ -562,9 +563,10 @@ def _add_targets(parts: _UnitTableParts, target: _KeyedNode, targets: list[str],
     by_when = "by the data's last time"
     if outcomes.follow_up_days is not None:
         by_when = f"within {count_of(outcomes.follow_up_days, 'day')} of their first event"
-    reason = (f"{followed - reached} of the {followed} Units ({dropped_out_share:.0%}) hadn't "
-              f"reached {name} {by_when}, so estimates for {', '.join(targets)} use only the "
-              f"{reached} that had.")
+    reason = (f"{number_text(followed - reached)} of the {number_text(followed)} Units "
+              f"({number_text(round(100 * dropped_out_share))}%) hadn't reached {name} "
+              f"{by_when}, so estimates for {', '.join(targets)} use only the "
+              f"{number_text(reached)} that had.")
     proposal_id = f"units:{REACHED_THE_END}"
     parts.step.proposals.append(Proposal(
         id=proposal_id, step=STEP, columns=[REACHED_THE_END],
@@ -595,7 +597,8 @@ def _add_keyless_predictors(parts: _UnitTableParts, keyless: NodeEvents, into: s
     crowded_days = int((np.bincount(day_codes[day_codes >= 0]) > 1).sum())
     if crowded_days:
         parts.warnings.append(
-            f"{name} has more than one row on {crowded_days} of its {len(days)} days, such as "
+            f"{name} has more than one row on {number_text(crowded_days)} of its "
+            f"{number_text(len(days))} days, such as "
             f"one per site. A Node with no Unit key is read as one row a day, so each Unit "
             f"takes its day's last row (by time, then by its place in the file), whatever "
             f"else that row holds: a Unit may take another site's value.")
@@ -615,10 +618,9 @@ def _add_keyless_predictors(parts: _UnitTableParts, keyless: NodeEvents, into: s
         missing = int((with_a_day & values.isna().to_numpy()).sum())
         if missing:
             parts.warnings.append(
-                f"{name} had no {column} {_day_read_text(lag_days)} at {into} for {missing} "
-                f"of the "
-                f"{int(with_a_day.sum())} Units that were at {into}, so their {predictor} is "
-                f"missing.")
+                f"{name} had no {column} {_day_read_text(lag_days)} at {into} for "
+                f"{number_text(missing)} of the {number_text(int(with_a_day.sum()))} Units "
+                f"that were at {into}, so their {predictor} is missing.")
     day_column = f"{name}: day read for {into}"
     parts.columns[day_column] = unit_days
     parts.day_columns.append(day_column)
@@ -702,8 +704,9 @@ def _add_edge_warnings(parts: _UnitTableParts, edge: EdgeOrder,
     from_name, into_name = edge.from_node, edge.into_node
     if edge.share_against is not None and edge.share_against > SHARE_AGAINST_WARNED:
         parts.warnings.append(
-            f"{edge.share_against:.1%} of Units ({edge.units_against} of "
-            f"{edge.units_with_both_times}) were first at {into_name} more than "
+            f"{number_text(round(100 * edge.share_against, 1))}% of Units "
+            f"({number_text(edge.units_against)} of {number_text(edge.units_with_both_times)}) "
+            f"were first at {into_name} more than "
             f"{_tolerance_text(tolerance)} before they were first at {from_name}, against the "
             f"drawn edge {from_name} -> {into_name}. "
             f"If {into_name} can come first, the edge or the times may be wrong, and the "
@@ -785,7 +788,8 @@ def _left_out_text(name: str, left_out: int, has_times: bool, outcomes: _Outcome
         return f"No {name} event ended after its Unit's {limit}."
     if left_out == 1:
         return f"1 {name} event that ended after its Unit's {limit} is left out."
-    return f"{left_out} {name} events that ended after their Unit's {limit} are left out."
+    return (f"{number_text(left_out)} {name} events that ended after their Unit's {limit} "
+            "are left out.")
 
 
 def _on_the_day_text(lag_days: int, into: str) -> str:
@@ -809,4 +813,4 @@ def _tolerance_text(tolerance: pd.Timedelta) -> str:
     hours = tolerance / pd.Timedelta(hours=1)
     if hours == 1:
         return "1 hour"
-    return f"{hours:g} hours"
+    return f"{number_text(hours)} hours"

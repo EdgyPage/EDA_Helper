@@ -28,6 +28,7 @@ from statsmodels.stats.proportion import confint_proportions_2indep
 
 from .intervals import RESAMPLES, bootstrap_interval
 from .refusals import refuse
+from .text import number_text
 
 # Cochran's rule (Cochran 1977, section 2.15), with a floor: a group's mean is taken as close
 # to normal only with at least SMALLEST_GROUP rows and more than ROWS_PER_SQUARED_SKEW times
@@ -41,7 +42,7 @@ NO_ANALYTIC = "since no analytic interval exists"
 Z_975 = float(stats.norm.ppf(0.975))
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Effect:
     """One effect size with its 95% interval. `measure` names it, such as "difference in
     means" or "Hedges' g". `standardized` is False for an effect in the Target's own units
@@ -237,8 +238,9 @@ def percentile_contrast(percentiles: tuple[float, float], slope: float,
     `slope_interval`, times the same spread; `n` is the rows the model was fitted on."""
     low_percentile, high_percentile = percentiles
     if high_percentile < low_percentile:
-        refuse(f"The Predictor's 75th percentile ({high_percentile}) is below its 25th "
-               f"({low_percentile}). Give them in order: 25th, then 75th.")
+        refuse(f"The Predictor's 75th percentile ({number_text(high_percentile)}) is below "
+               f"its 25th ({number_text(low_percentile)}). Give them in order: 25th, then "
+               "75th.")
     spread = high_percentile - low_percentile
     return Effect(measure="change from the Predictor's 25th to its 75th percentile",
                   estimate=slope * spread,
@@ -256,7 +258,8 @@ def _effect_with_bootstrap_interval(measure: str, groups: list[np.ndarray],
     the `reason` it is a bootstrap one."""
     return Effect(measure=measure, estimate=statistic(groups),
                   interval=bootstrap_interval(groups, statistic, seed),
-                  interval_method=(f"percentile bootstrap, {RESAMPLES:,} resamples, "
+                  interval_method=(f"percentile bootstrap, {number_text(RESAMPLES)} "
+                                   "resamples, "
                                    f"seed {seed}, {reason}"),
                   standardized=standardized, n=_rows_in(groups))
 
@@ -271,7 +274,8 @@ def _check_groups(groups: list[np.ndarray]) -> None:
     for group in groups:
         if len(group) < 2:
             refuse(f"An effect size needs at least 2 values in each group, and one group "
-                   f"has {len(group)}. Leave that group out, or merge it with another.")
+                   f"has {number_text(len(group))}. Leave that group out, or merge it "
+                   "with another.")
 
 
 def _check_spread_within(groups: list[np.ndarray]) -> None:

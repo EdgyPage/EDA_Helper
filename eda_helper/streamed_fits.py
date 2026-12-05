@@ -39,6 +39,7 @@ from scipy import linalg, special, stats
 from .cache import stated_sample
 from .records import Sample
 from .refusals import refuse
+from .text import number_text
 
 # How many rows a fit that can't stream is given, drawn at random with a stated seed.
 SAMPLE_ROWS = 200_000
@@ -65,7 +66,7 @@ GLM_STANDARD_ERRORS = ("classical", "HC0", "clustered")
 CLOSEST_TO_EDGE = float(np.finfo(np.float64).eps)
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class StreamedFit:
     """One fitted model, with what statsmodels' summary gives for explanation.
 
@@ -112,7 +113,7 @@ class StreamedFit:
     passes: int
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Chunk:
     """One chunk's complete rows: the design (a constant, then each term), the Target, and
     each row's cluster, or None; and how many of the chunk's rows missed a value."""
@@ -123,7 +124,7 @@ class _Chunk:
     rows_left_out: int
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _FinalSums:
     """What a GLM's last pass, at its settled coefficients, adds up over the rows: the
     triangle R of the weighted design (RᵀR is the expected information, XᵀWX), the Pearson
@@ -571,8 +572,9 @@ def _check_no_combination(design_part: np.ndarray, terms: list[str]) -> None:
     the diagonal holds the size of each term's part the earlier terms don't explain, and the
     column the size of the whole term."""
     if len(design_part) < len(terms):
-        refuse(f"There are no more complete rows than the model's {len(terms)} terms, so it "
-               "can't be fitted. Offer fewer Predictors, or rows with fewer missing values.")
+        refuse(f"There are no more complete rows than the model's {number_text(len(terms))} "
+               "terms, so it can't be fitted. Offer fewer Predictors, or rows with fewer "
+               "missing values.")
     for column, term in enumerate(terms):
         whole = np.linalg.norm(design_part[: column + 1, column])
         if whole == 0.0 or abs(design_part[column, column]) <= COLLINEAR_SHARE * whole:
@@ -627,12 +629,13 @@ def _check_fit_request(standard_errors: str, kinds: tuple[str, ...], target: np.
                "clusters out.")
     for name, values in predictors.items():
         if len(values) != len(target):
-            refuse(f"The Predictor {name!r} has {len(values):,} rows but the Target has "
-                   f"{len(target):,}, so their rows don't line up. Give columns of the same "
-                   "rows.")
+            refuse(f"The Predictor {name!r} has {number_text(len(values))} rows but the "
+                   f"Target has {number_text(len(target))}, so their rows don't line up. Give "
+                   "columns of the same rows.")
     if clusters is not None and len(clusters) != len(target):
-        refuse(f"The clusters have {len(clusters):,} rows but the Target has "
-               f"{len(target):,}, so their rows don't line up. Give columns of the same rows.")
+        refuse(f"The clusters have {number_text(len(clusters))} rows but the Target has "
+               f"{number_text(len(target))}, so their rows don't line up. Give columns of the "
+               "same rows.")
     for name in levels:
         if name not in predictors:
             refuse(f"Levels were given for {name!r}, which isn't one of the Predictors.")
@@ -688,7 +691,8 @@ def _chunks_of(target: np.ndarray, predictors: dict[str, np.ndarray],
             if name in levels:
                 if (part >= len(levels[name])).any():
                     refuse(f"The category {name!r} has a stored value with no level of "
-                           f"its own (it has {len(levels[name])} levels), so its stored "
+                           f"its own (it has {number_text(len(levels[name]))} levels), so "
+                           "its stored "
                            "values and its levels don't match. Export the Clean dataset "
                            "again from its Raw data.")
                 columns.extend((part == code).astype(np.float64)

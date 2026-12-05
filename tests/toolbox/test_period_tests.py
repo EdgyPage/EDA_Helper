@@ -7,6 +7,8 @@ intervals and their in-sample label; each Target is shown per Period afterwards.
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -14,6 +16,7 @@ import pytest
 from eda_helper import intervals, period_search, period_tests, wording
 from eda_helper.cache import exact_quantiles
 from eda_helper.refusals import Refused
+from eda_helper.text import number_text
 
 # A Monday, and the first day of ISO year 2024.
 FIRST_MONDAY = "2024-01-01"
@@ -146,8 +149,7 @@ def test_the_same_seed_gives_the_same_test(planted_table: period_search.TimeTabl
 
 
 def test_one_period_found_needs_no_test(planted_table: period_search.TimeTable) -> None:
-    found = period_search.timeline_periods(planted_table)
-    found.count = 1
+    found = dataclasses.replace(period_search.timeline_periods(planted_table), count=1)
     tested = period_tests.timeline_test(planted_table, found, seed=7)
     assert not tested.kept
     assert tested.count == 1
@@ -165,12 +167,13 @@ def test_the_sentence_says_what_was_shuffled_and_what_was_kept(
     median = np.median(tested.shuffled_shares)
     assert tested.sentence == (
         f"With the 5 Periods found, the weeks' mean distance to the weeks of their own Period "
-        f"is {tested.share_removed:.0%} less than to all the weeks (distance: how differently "
-        f"their Predictors are distributed). Shuffled in "
+        f"is {number_text(round(100 * tested.share_removed))}% less than to all the weeks "
+        f"(distance: how differently their Predictors are distributed). Shuffled in "
         f"blocks of {blocks} (how long neighbouring weeks stay alike in these rows, so the "
         f"length can differ from one search or Segment to another) and searched again, "
-        f"{as_clear} of 199 shuffles did as well (the shuffles' median: {median:.0%} less; "
-        f"p = {tested.p_value:.3f}, seed 7), so the 5 Periods are kept.")
+        f"{as_clear} of 199 shuffles did as well (the shuffles' median: "
+        f"{number_text(round(100 * median))}% less; "
+        f"p = {number_text(tested.p_value)}, seed 7), so the 5 Periods are kept.")
 
 
 def test_periods_not_kept_say_the_data_are_one_period() -> None:
@@ -240,8 +243,8 @@ def test_three_years_find_on_two_and_test_the_frozen_boundaries_on_the_third() -
     assert tested.sentences[0].startswith(
         "Found on 2024 and 2025, the 3 recurring Periods held on 2026, a year they were not "
         "found on: there, the weeks' mean distance to the weeks of their own Period is "
-        f"{tested.share_removed:.0%} less than to all of 2026's weeks (distance: how "
-        "differently their Predictors are distributed), and ")
+        f"{number_text(round(100 * tested.share_removed))}% less than to all of 2026's weeks "
+        "(distance: how differently their Predictors are distributed), and ")
     # Plain Python values, as an Artifact's JSON holds them.
     flags = [tested.tested, tested.proposed, tested.exploratory_only]
     assert [type(flag) for flag in flags] == [bool, bool, bool]
@@ -320,8 +323,8 @@ def test_a_weekend_group_found_on_earlier_weeks_holds_on_the_later_weeks() -> No
     assert tested.sentence.startswith(
         "Found on the earlier 10 weeks, the day-of-week groups Mon, Tue, Wed, Thu, Fri against "
         "Sat, Sun held on the later 10 weeks: there, the days' mean distance to the days of "
-        f"their own group is {tested.share_removed:.0%} less than to all the days (distance: "
-        "how differently their Predictors are distributed), and ")
+        f"their own group is {number_text(round(100 * tested.share_removed))}% less than to "
+        "all the days (distance: how differently their Predictors are distributed), and ")
 
 
 def test_days_alike_fall_back_to_one_group_at_about_the_stated_rate() -> None:
@@ -443,3 +446,14 @@ def test_every_sentence_and_label_passes_the_banned_check(
              period_tests.IN_SAMPLE, period_tests.HELD_OUT]
     for text in texts:
         assert wording.banned_phrases_in(text, is_effects=False, inside_conditional=False) == []
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(period_tests).values()
+               if isinstance(value, type) and dataclasses.is_dataclass(value)
+               and value.__module__ == period_tests.__name__]
+    loose = [record.__name__ for record in records
+             if not record.__dataclass_params__.frozen
+             or not all(field.kw_only for field in dataclasses.fields(record))]
+    assert records
+    assert loose == []

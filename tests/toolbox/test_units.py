@@ -10,6 +10,7 @@ staffing Node has no Unit key: one row per day.
 
 from __future__ import annotations
 
+import dataclasses
 import tracemalloc
 
 import numpy as np
@@ -180,7 +181,7 @@ def test_with_no_outcome_time_the_order_could_not_be_checked() -> None:
 
 def test_a_node_with_no_time_column_is_said_to_be_unchecked() -> None:
     nodes = _nodes()
-    nodes[0].time_column = None
+    nodes[0] = dataclasses.replace(nodes[0], time_column=None)
     result = _unit_table(nodes)
     assert any(warning.startswith("order has no time column") for warning in result.warnings)
 
@@ -191,9 +192,9 @@ def test_a_follow_up_window_counts_only_outcomes_inside_it() -> None:
     # u3 now ships 8 days after it starts, outside a 2-day window.
     ship.loc[2, "shipped_at"] = pd.Timestamp("2025-01-10 08:00")
     order = nodes[0].events
-    nodes[0].events = pd.concat([order, pd.DataFrame({
+    nodes[0] = dataclasses.replace(nodes[0], events=pd.concat([order, pd.DataFrame({
         "order_id": ["u5"], "placed_at": _times("2025-01-09 12:00"), "amount": [50.0]})],
-        ignore_index=True)
+        ignore_index=True))
     result = _unit_table(nodes, follow_up_days=2)
     # u5 started a day before the data's last time: too late to follow for 2 days.
     assert "u5" not in result.table.index
@@ -271,7 +272,8 @@ def test_the_day_each_unit_took_is_kept_for_clustering() -> None:
 
 def test_units_whose_day_has_no_keyless_value_are_counted() -> None:
     nodes = _nodes()
-    nodes[3].events = nodes[3].events.iloc[[0, 1]]  # staffing on 31 December and 1 January only
+    # staffing on 31 December and 1 January only
+    nodes[3] = dataclasses.replace(nodes[3], events=nodes[3].events.iloc[[0, 1]])
     result = _unit_table(nodes)
     assert _column(result, "staffing: staff on the day at pick") == [7.0, 7.0, None, None]
     assert any("staffing had no staff on the day at pick for 1 of the 3 Units" in warning
@@ -292,9 +294,9 @@ def test_a_keyless_node_with_several_rows_a_day_is_warned_about_and_its_last_row
     # the day's last row without a word.
     nodes = _nodes()
     staffing = nodes[3].events
-    nodes[3].events = pd.concat([staffing, pd.DataFrame({
+    nodes[3] = dataclasses.replace(nodes[3], events=pd.concat([staffing, pd.DataFrame({
         "day": _times("2025-01-01 18:00", "2025-01-02 18:00"), "staff": [8.0, 10.0]})],
-        ignore_index=True)
+        ignore_index=True))
     result = _unit_table(nodes)
     assert _column(result, "staffing: staff on the day at pick") == [8.0, 8.0, 10.0, None]
     assert ("staffing has more than one row on 2 of its 4 days, such as one per site. A Node "
@@ -309,7 +311,8 @@ def test_a_keyless_node_with_one_row_a_day_gives_no_such_warning() -> None:
 
 def test_an_edge_no_unit_has_both_times_for_is_said_to_be_unchecked() -> None:
     nodes = _nodes()
-    nodes[1].events = nodes[1].events[nodes[1].events["order_id"] == "u9"]  # no pick events
+    pick = nodes[1].events
+    nodes[1] = dataclasses.replace(nodes[1], events=pick[pick["order_id"] == "u9"])  # none
     result = _unit_table(nodes)
     order_to_pick = next(edge for edge in result.edge_orders if edge.from_node == "order")
     assert order_to_pick.share_against is None
@@ -339,7 +342,7 @@ def test_a_targets_node_with_no_unit_key_is_refused() -> None:
 
 def test_a_column_the_dataset_lacks_is_refused() -> None:
     nodes = _nodes()
-    nodes[1].columns = ["weight", "height"]
+    nodes[1] = dataclasses.replace(nodes[1], columns=["weight", "height"])
     with pytest.raises(Refused, match="height"):
         _unit_table(nodes)
 
@@ -412,3 +415,14 @@ def test_memory_per_unit_stays_flat_as_units_grow() -> None:
     # Five events and eleven columns per Unit: the work holds a few dozen numbers per Unit at
     # once (about 400 bytes), never hundreds.
     assert more < 1_000, f"{more:.0f} bytes per Unit"
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(units).values()
+               if isinstance(value, type) and dataclasses.is_dataclass(value)
+               and value.__module__ == units.__name__]
+    loose = [record.__name__ for record in records
+             if not record.__dataclass_params__.frozen
+             or not all(field.kw_only for field in dataclasses.fields(record))]
+    assert records
+    assert loose == []

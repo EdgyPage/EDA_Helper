@@ -36,6 +36,7 @@ from .effect_sizes import Z_975, eta_squared
 from .intervals import RESAMPLES
 from .refusals import refuse
 from .suite_transforms import is_number_dtype
+from .text import number_text
 
 # The fewest rows both columns must have: Fisher's z interval divides by n - 3.
 FEWEST_ROWS = 4
@@ -48,7 +49,7 @@ MATRIX_COLUMNS = ["first", "second", "measure", "estimate", "low", "high", "inte
 NO_INTERVAL = (math.nan, math.nan)
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Association:
     """How strongly two columns go together, by one measure, with its 95% interval.
     `measure` names it, such as "Pearson r"; `interval_method` says how the interval was
@@ -110,7 +111,7 @@ def correlation_ratio(category: pd.Series, number: pd.Series, seed: int) -> Asso
     kept = [group for group in groups if len(group) >= 2]
     note = ""
     if len(kept) < len(groups):
-        note = f"{len(groups) - len(kept)} level(s) with one row left out."
+        note = f"{number_text(len(groups) - len(kept))} level(s) with one row left out."
     if len(kept) < 2 or all(np.ptp(group) == 0 for group in kept):
         reason = (f"{number.name} doesn't vary within the levels of {category.name} that "
                   "have two or more rows, so eta would be 1 but no interval can be made.")
@@ -141,9 +142,9 @@ def cramers_v(first: pd.Series, second: pd.Series, seed: int) -> Association:
                        measure="Cramér's V, bias-corrected",
                        estimate=_corrected_v_of(table),
                        interval=_table_bootstrap_interval(table, seed),
-                       interval_method=(f"percentile bootstrap of the table, {RESAMPLES:,} "
-                                        f"resamples, seed {seed}, since no analytic interval "
-                                        "exists"),
+                       interval_method=("percentile bootstrap of the table, "
+                                        f"{number_text(RESAMPLES)} resamples, seed {seed}, "
+                                        "since no analytic interval exists"),
                        n=len(x))
 
 
@@ -251,8 +252,8 @@ def _why_unmeasurable(first_name: str, x: np.ndarray, second_name: str,
                       y: np.ndarray) -> str | None:
     """Why no measure can be taken of these two columns' values, or None when one can."""
     if len(x) < FEWEST_ROWS:
-        return (f"Only {len(x)} rows have both columns, and a measure with its interval "
-                f"needs {FEWEST_ROWS}.")
+        return (f"Only {number_text(len(x))} rows have both columns, and a measure with its "
+                f"interval needs {number_text(FEWEST_ROWS)}.")
     for name, values in ((first_name, x), (second_name, y)):
         if np.ptp(values) == 0:
             return f"{name} holds only one value in the rows both columns have."
