@@ -21,7 +21,7 @@ A 0.2 spec for EDA Helper, ready to build ticket by ticket in its own build map,
 the Python and HTML standards and the tests that hold them, the performance rule and the work
 list from profiling at size, the Model library and how a Run file chooses from it, the Graph
 menu and Graph requests with a Source line on every graph, Analyst notes, the Run summary,
-using a run's models afterwards, graphical models, augmentation, selection and dimensionality reduction kept where
+using a run's models afterwards, a `describe` Workflow that explores without a Target, graphical models, augmentation, selection and dimensionality reduction kept where
 they make models better, a catalog of rote features per column type, interactions found by
 screening, a guided, budgeted search through all of it, and the rest of a data scientist's
 workflow: missing data, leakage, quality rules, outliers and drift, model understanding,
