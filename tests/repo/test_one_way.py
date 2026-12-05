@@ -52,9 +52,7 @@ ROW_HOMES = {"a path": "paths.py", "an HTML table": "page.py",
 # Breaks a sweep left, each for its file's next ticket to fix (ticket 09's Comments say which
 # and how): the test allows each at this count only, and fails once the count changes, so the
 # list only shrinks.
-LEFT_FOR_THEIR_TICKETS = Counter({
-    ("run.py", "an HTML table"): 1,
-})
+LEFT_FOR_THEIR_TICKETS: Counter[tuple[str, str]] = Counter()
 
 
 def toolbox_trees() -> list[tuple[str, ast.Module]]:

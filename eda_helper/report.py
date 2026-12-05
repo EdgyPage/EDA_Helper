@@ -25,8 +25,9 @@ sections from these parts and hands them to `report_page`, which writes the whol
 - **What the run read, dropped and decided**, always shown: the inputs, rows dropped at each
   step and why, every Decision (and how many were accepted in bulk), every sample with its
   size and seed, and how many times the Confirmation part was opened.
-- **Run times, memory and software**: each step's run time and memory peak, and the
-  Toolbox's, Python's and each library's version.
+- **Run summary**: each piece of each step, as the runner measured it (its sitting, its start
+  and end in UTC, its seconds, memory peak, rows by columns, stated cost and count of work),
+  every line in a collapsed table, and the Toolbox's, Python's and each library's version.
 - **The appendices**: the Test ledger, every test the run made, shown or not, with each Run
   plan warning's reason; and the Methods appendix, collapsed, the Statistics guide's entry
   for every method and idea the page links, copied from the guide so it matches the version
@@ -40,9 +41,7 @@ that module for the classes each check reads.
 
 from __future__ import annotations
 
-import importlib.metadata
 import json
-import platform
 import re
 from dataclasses import dataclass, field, replace
 
@@ -54,17 +53,19 @@ from .artifacts import CHECK_METHOD, packet_path_of
 from .charts_distributions import Chart, DrawnFor
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .lineage import decision_in, lineage_of
-from .paths import PACKET_FOLDER, toolbox_version
+from .paths import PACKET_FOLDER
 from .records import ArtifactData, Claim, Decision, LedgerEntry, LineageEntry, Proposal
 from .records import StepInputs, StepResult
 from .run_file import target_units_of
+from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
+from .run_summary import operations_text, sizes_named, software_versions
 from .wording import count_of, sample_size_text
 
-# What the runner names: its own record among the results, and that record's two Artifacts
-# (run.py, which imports this module through the Workflows, so the names are written here too;
-# a test holds them equal). The Data packet's folder beside the Report is `paths.PACKET_FOLDER`.
+# What the runner names, which run.py imports from here: its own record among the results,
+# and that record's Artifact of each opening of the Confirmation part; its other Artifact is
+# the Run summary (`run_summary.ARTIFACT_ID`). The Data packet's folder beside the Report is
+# `paths.PACKET_FOLDER`.
 RUN_RECORD = "run_record"
-STEP_TIMES_ID = "table:step-run-times"
 OPENINGS_ID = "table:confirmation-openings"
 # What the id of a Proposal of prepare's transform step starts with: a Lineage entry whose
 # Decision is on one says its column was transformed (an entry the export step made, of the
@@ -80,8 +81,6 @@ DATA_CHECKS = (CHECK_METHOD,)
 # The guide entry of each family's adjustment of its p-values.
 ADJUSTMENTS = {"declared": ("holm", "Holm"),
                "exploratory": ("benjamini-hochberg", "Benjamini–Hochberg")}
-# The libraries whose versions a Report shows, by the names pip installs them by.
-LIBRARIES = ("numpy", "pandas", "scipy", "statsmodels", "scikit-learn")
 # Each kind of input a Run file names, and how the Report names it.
 INPUT_WORDS = {"clean_datasets": "Clean datasets", "raw_data_sources": "Raw data",
                "batch_folders": "Batch folders", "derived_sets": "Derived sets",
@@ -95,7 +94,9 @@ RUN_FOLDER_SECTION = "run_folder"
 SUMMARY = ("summary", "Summary")
 LINEAGE = ("lineage", "Each Predictor's Lineage")
 WHAT_IT_READ = ("what-it-read", "What the run read, dropped and decided")
-RUN_TIMES = ("run-times-and-versions", "Run times, memory and software")
+# The Run summary's section keeps its anchor from before it was named so: links and tests
+# that read the section by it still find it.
+RUN_SUMMARY = ("run-times-and-versions", "Run summary")
 TEST_LEDGER = ("test-ledger", "Test ledger")
 METHODS = ("methods", "Methods: the Statistics guide's entries")
 HOW_COMPUTED = "How this was computed"
@@ -176,9 +177,9 @@ def links_of(inputs: StepInputs, predictors: list[str]) -> ReportLinks:
             artifacts[artifact.id] = artifact
             made_by[artifact.id] = step
     step_titles = {}
-    if STEP_TIMES_ID in artifacts:
-        times = artifacts[STEP_TIMES_ID].data
-        step_titles = dict(zip(times["step"], times["title"], strict=True))
+    if RUN_SUMMARY_ID in artifacts:
+        lines = artifacts[RUN_SUMMARY_ID].data
+        step_titles = dict(zip(lines["step"], lines["title"], strict=True))
     shown = PAGE.read_text(encoding="utf-8")
     guide_titles = dict(GUIDE_HEADING.findall(shown))
     units = {}
@@ -642,7 +643,7 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
                      (LINEAGE[0], f"Each {lineage_of_what}'s Lineage",
                       _lineage_html(links, lineage, lineage_of_what)),
                      (*WHAT_IT_READ, _what_it_read_html(inputs, links, rows_dropped)),
-                     (*RUN_TIMES, _run_times_html(links)),
+                     (*RUN_SUMMARY, _run_summary_html(links)),
                      (*TEST_LEDGER, _ledger_html(ledger_entries_of(inputs), links,
                                                  method_entries))]
     linked = "".join(body for _, _, body in body_sections)
@@ -922,28 +923,56 @@ def _openings_html(links: ReportLinks) -> str:
     return "".join(shown) + citation_chips([OPENINGS_ID], links)
 
 
-def _run_times_html(links: ReportLinks) -> str:
-    """Each step's run time and memory peak, from the runner's record, and the
-    software that ran."""
-    times = "<p>The runner's record of step times wasn't given.</p>"
-    if STEP_TIMES_ID in links.artifacts:
-        times = artifact_table_html(links.artifacts[STEP_TIMES_ID])
+def _run_summary_html(links: ReportLinks) -> str:
+    """The Run summary, from the runner's record: how many lines and sittings it holds, then
+    every line, collapsed, each in words (`_run_summary_table`), and each size the stated
+    costs name with what it counts; and the software that ran."""
+    lines_html = "<p>The runner's Run summary wasn't given.</p>"
+    if RUN_SUMMARY_ID in links.artifacts:
+        artifact = links.artifacts[RUN_SUMMARY_ID]
+        lines = artifact.data
+        sittings = count_of(lines["sitting"].nunique(), "sitting")
+        shown = replace(artifact, data=_run_summary_table(lines))
+        line_count = count_of(len(lines), "line")
+        opened = page.collapsed(f"Open the {line_count} of the Run summary",
+                                artifact_table_html(shown))
+        sizes = "".join(f"<li><code>{page.escaped_text(name)}</code>: "
+                        f"{page.escaped_text(meaning)}</li>"
+                        for name, meaning in sizes_named(lines["big_o"].tolist()))
+        lines_html = (
+            "<p>When each step of this run started and ended, how long it took and Python's "
+            f"memory peak while it ran: one line for each piece of each step, {line_count} in "
+            f"{sittings}. Each line also shows the step's stated cost, the Toolbox's own big O "
+            "formula for its work, filled in with this run's sizes, and the operations that "
+            "formula comes to: a rough count, not measured. Read the operations beside the "
+            "seconds: a step that took long for few operations was slow for its size, and one "
+            "with many operations is where a larger dataset will cost most. A step whose "
+            "formula needs a size the Toolbox couldn't read names that size as not known, and "
+            f"its operations aren't counted.</p>{opened}")
+        if sizes:
+            lines_html += f"<p>The sizes the stated costs name:</p><ul>{sizes}</ul>"
     versions = "".join(f"<li>{page.escaped_text(name)}: {page.escaped_text(version)}</li>"
                        for name, version in software_versions())
-    return f"{times}<h3>Software</h3><ul>{versions}</ul>"
+    return f"{lines_html}<h3>Software</h3><ul>{versions}</ul>"
 
 
-def software_versions() -> list[tuple[str, str]]:
-    """The software that ran: the Toolbox, Python and each library, each with its version;
-    "not found" for a library whose version can't be read."""
-    versions = [("The Toolbox", toolbox_version()), ("Python", platform.python_version())]
-    for library in LIBRARIES:
-        try:
-            version = importlib.metadata.version(library)
-        except importlib.metadata.PackageNotFoundError:
-            version = "not found"
-        versions.append((library, version))
-    return versions
+def _run_summary_table(lines: pd.DataFrame) -> pd.DataFrame:
+    """The Run summary's lines as the page shows them: each step by its title, each sitting
+    and count of work in words, and its rows by columns together, or "no Clean dataset read"
+    where a piece read none (prepare reads Raw data). A loop over pieces, one line each."""
+    return pd.DataFrame([_run_summary_cells(line) for line in lines.to_dict("records")])
+
+
+def _run_summary_cells(line: dict[str, object]) -> dict[str, object]:
+    """One line of the Run summary, `line`, as the page shows it."""
+    size = "no Clean dataset read"
+    if line["rows"] != 0:
+        size = f"{number_text(line['rows'])} × {number_text(line['columns'])}"
+    return {"Step": line["title"], "Piece": line["piece"],
+            "Sitting": f"sitting {line['sitting']}", "Start (UTC)": line["start"],
+            "End (UTC)": line["end"], "Seconds": line["seconds"],
+            "Memory peak (MiB)": line["memory_peak_mib"], "Rows × columns": size,
+            "Stated cost": line["big_o"], "Operations": operations_text(line["operations"])}
 
 
 def _ledger_html(entries: list[LedgerEntry], links: ReportLinks,

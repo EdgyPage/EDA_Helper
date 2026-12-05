@@ -9,13 +9,19 @@ Proposals, Artifacts and columns, never real data.
 from __future__ import annotations
 
 import ast
+import csv
 import dataclasses
 import json
+import math
+import platform
+import re
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
 import pytest
+from scaling import check_peak_flat
 
 import eda_helper as eh
 from eda_helper import run_file, workflows, wording
@@ -36,6 +42,9 @@ from eda_helper.workflows import RUN_PLAN_TITLE, Step, Workflow
 TARGETS = [{"target": "revenue", "predictors": ["staff"], "notes": ""},
            {"target": "late", "predictors": ["staff"], "notes": ""}]
 REPORT_TEXT = "<!DOCTYPE html><title>The stub Report</title>"
+# The folder pytest makes its temporary folders in is named for the user: pytest-of-<user>.
+PYTEST_FOLDER = "pytest-of-"
+MEBIBYTE = 2**20
 
 
 # --- The made-up Workflow -------------------------------------------------------------------
@@ -701,10 +710,16 @@ def test_each_step_s_artifacts_and_its_run_time_and_memory_are_written(
     written = json.loads((run_folder / "packet" / "test" / "welch-revenue-site.json")
                          .read_text(encoding="utf-8"))
     assert written == {"statistic": 2.5, "p_value": 0.013}
-    times = (run_folder / "packet" / "table" / "step-run-times.csv").read_text(
-        encoding="utf-8").splitlines()
-    assert times[0] == "step,title,piece,seconds,memory_peak_mib"
-    assert times[1].startswith("tests,Test each Predictor,revenue,")
+    (line,) = summary_lines(run_folder)
+    assert list(line) == ["step", "title", "piece", "sitting", "start", "end", "seconds",
+                          "memory_peak_mib", "rows", "columns", "big_o", "operations"]
+    assert (line["step"], line["title"], line["piece"], line["sitting"]) == (
+        "tests", "Test each Predictor", "revenue", "1")
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", line["start"])
+    assert line["end"] >= line["start"]
+    assert float(line["seconds"]) >= 0 and float(line["memory_peak_mib"]) >= 0
+    # A made-up step has no stated cost, and read no Clean dataset.
+    assert (line["rows"], line["columns"], line["big_o"]) == ("0", "0", "no stated cost")
 
 
 def test_the_report_is_given_the_run_times_and_every_earlier_result(
@@ -729,7 +744,146 @@ def test_the_report_is_given_the_run_times_and_every_earlier_result(
     assert given[0].run_file["run_folder"] == run._folder.name
     assert list(given[0].earlier) == ["tests", "run_record"]
     assert [artifact.id for artifact in given[0].earlier["run_record"].artifacts] == [
-        "table:step-run-times", "table:confirmation-openings"]
+        "table:run-summary", "table:confirmation-openings"]
+
+
+# --- The Run summary --------------------------------------------------------------------------
+
+
+def summary_lines(run_folder: Path) -> list[dict[str, str]]:
+    """Each line of the run's `table:run-summary` Artifact, as its CSV file holds it."""
+    with (run_folder / "packet" / "table" / "run-summary.csv").open(
+            encoding="utf-8", newline="") as file:
+        return list(csv.DictReader(file))
+
+
+def checkpoint_lines(run_folder: Path, step: str) -> list[dict[str, object]]:
+    """The Run summary's lines a finished step's Checkpoint holds."""
+    saved = json.loads((run_folder / "checkpoints" / f"{step}.json").read_text(
+        encoding="utf-8"))
+    return saved["run_summary"]
+
+
+def test_each_piece_s_line_in_the_run_summary_is_the_line_its_checkpoint_holds(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("read_data", Calls()), title="Read the data",
+             reads=("inputs",)),
+        Step(function=stub_step("per_target", Calls()), title="Look at each Target",
+             reads=("objective",)),
+    ])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    held = checkpoint_lines(run_folder, "read_data") + checkpoint_lines(run_folder,
+                                                                        "per_target")
+    shown = summary_lines(run_folder)
+    assert [(line["step"], line["piece"]) for line in held] == [
+        ("read_data", "all"), ("per_target", "revenue"), ("per_target", "late")]
+    for checkpoint_line, artifact_line in zip(held, shown, strict=True):
+        # A count of operations not counted is NaN in the Checkpoint and empty in the CSV.
+        assert math.isnan(checkpoint_line.pop("operations"))
+        assert artifact_line.pop("operations") == ""
+        assert {key: str(value) for key, value in checkpoint_line.items()} == {
+            key: value for key, value in artifact_line.items() if key != "title"}
+
+
+def test_a_resumed_run_keeps_each_piece_s_own_sitting(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    crashes = ["late"]
+
+    def crash_once(inputs: StepInputs) -> StepResult:
+        target = inputs.run_file["objective"]["targets"][0]["target"]
+        if target in crashes:
+            crashes.remove(target)
+            raise MemoryError("the kernel ran out of memory")
+        return StepResult()
+
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("models", Calls(), crash_once), title="Fit the models",
+             reads=("objective",)),
+    ])
+    run, run_folder = started_run(tmp_path)
+    with pytest.raises(MemoryError):
+        run.go()
+    run.go()
+    sittings = {line["piece"]: line["sitting"] for line in summary_lines(run_folder)}
+    assert sittings == {"revenue": "1", "late": "2"}
+    assert [line["sitting"] for line in checkpoint_lines(run_folder, "models")] == [1, 2]
+    # A go() with no step left to run is no sitting: the lines stay as they were.
+    run.go()
+    assert {line["piece"]: line["sitting"] for line in summary_lines(run_folder)} == sittings
+
+
+def user_of(study_folder: Path) -> str:
+    """The user running the tests, as pytest names its folder of temporary folders,
+    `pytest-of-<user>`, an ancestor of `study_folder`; "" where the folder is set otherwise."""
+    folders = [part for part in study_folder.parts if part.startswith(PYTEST_FOLDER)]
+    return folders[0].removeprefix(PYTEST_FOLDER) if folders else ""
+
+
+def identifying_texts_in(text: str, study_folder: Path) -> list[str]:
+    """Each thing `text` holds that says which computer ran a run: its host, its user, the
+    Study's path on it, its operating system or processor, or its time zone (UTC, which every
+    time is written in, names no computer)."""
+    zones = [zone for zone in time.tzname if zone not in ("UTC", "GMT")]
+    named = [platform.node(), user_of(study_folder), str(study_folder),
+             study_folder.as_posix(), platform.system(), platform.release(),
+             platform.processor(), *zones]
+    return [name for name in named if name.strip() and name in text]
+
+
+def test_the_run_summary_and_each_checkpoint_name_no_host_user_path_system_or_time_zone(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("per_target", Calls()), title="Look at each Target",
+             reads=("objective",)),
+    ])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    study_folder = tmp_path / "study"
+    artifact = (run_folder / "packet" / "table" / "run-summary.csv").read_text(
+        encoding="utf-8")
+    checkpoint = (run_folder / "checkpoints" / "per_target.json").read_text(encoding="utf-8")
+    assert identifying_texts_in(artifact, study_folder) == []
+    assert identifying_texts_in(checkpoint, study_folder) == []
+
+
+@pytest.mark.parametrize("planted", ["host", "user", "path", "time zone"])
+def test_the_check_finds_a_planted_host_user_path_or_time_zone(tmp_path: Path,
+                                                               planted: str) -> None:
+    zones = [zone for zone in time.tzname if zone not in ("UTC", "GMT")]
+    if planted == "time zone" and not zones:
+        pytest.skip("This computer's time zone is UTC, which names no computer.")
+    if planted == "user" and not user_of(tmp_path):
+        pytest.skip("pytest's temporary folders are set elsewhere, so they name no user.")
+    text = {"host": platform.node(), "user": user_of(tmp_path),
+            "path": str(tmp_path / "study" / "run-explore-look-1"),
+            "time zone": next(iter(zones), "")}[planted]
+    line = f"per_target,Look,revenue,1,2026-12-05T14:03:22Z,{text},0.1,1.0,0,0,x,"
+    assert identifying_texts_in(line, tmp_path / "study") != []
+
+
+def test_what_the_runner_keeps_grows_by_one_small_line_a_piece(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+
+    def holding_one_mebibyte(inputs: StepInputs) -> StepResult:
+        """A piece that holds 1 MiB while it runs, and lets it go."""
+        block = bytearray(MEBIBYTE)
+        del block
+        return StepResult()
+
+    put_in_place(monkeypatch, [
+        Step(function=stub_step("per_target", Calls(), holding_one_mebibyte),
+             title="Look at each Target", reads=("objective",)),
+    ])
+
+    def job_at(count: int) -> Callable[[], object]:
+        targets = [{"target": f"target_{number}", "predictors": ["staff"], "notes": ""}
+                   for number in range(count)]
+        run, _ = started_run(tmp_path / f"{count}-targets", targets)
+        return run.go
+
+    check_peak_flat(job_at, (8, 16))
 
 
 def test_opening_the_confirmation_part_a_second_time_warns(

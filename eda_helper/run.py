@@ -19,8 +19,11 @@ writes what it returns; no step writes anything itself.
 - **Takes each piece's result**: it refuses a column added or changed without a complete
   change record (`lineage.check_change_records`), or made from a Proposal no Decision accepts
   yet; writes each Artifact into the Data packet, `packet/` (`artifacts.write_artifact`);
-  records the piece's run time and the memory Python allocated at its peak, and each opening
-  of the Confirmation part, warning past one; and prints its progress.
+  records the piece's Run summary line (`run_summary.run_summary_row_of`: its sitting, its
+  start and end in UTC, its seconds, the memory Python allocated at its peak, its size and
+  its stated work), which its Checkpoint keeps too, and each opening of the Confirmation part,
+  warning past one; and prints its progress. A sitting is one call of `go` that runs steps:
+  a piece kept from its Checkpoint keeps the line of the sitting that ran it.
 - **Writes the Study items the step made** once every piece is done (a step writes
   nothing): a column cache (`cache.write_column_cache`), kept when one is already
   written under its name, which says what it is made from; a Clean dataset
@@ -36,8 +39,9 @@ writes what it returns; no step writes anything itself.
   to `run_plan.check_run_plan_decision`, whether `decide`, `accept_all`, an edit or a hand
   wrote it.
 - **At the end**, writes one Report, `report.html`, from the Workflow's Report function, and
-  the Artifacts of each step's run time and of each opening of the Confirmation part, which
-  the Report is given under `RUN_RECORD`, with the Run plan's warnings for the Test ledger.
+  the Artifacts of the Run summary (`table:run-summary`) and of each opening of the
+  Confirmation part, which the Report is given under `RUN_RECORD`, with the Run plan's
+  warnings for the Test ledger.
   Every time, it writes the run's Lineage, `lineage.json` in the run's folder, and the
   Study's overview, which lists what each run wrote and read.
 
@@ -69,11 +73,12 @@ from pathlib import Path
 import pandas as pd
 
 from . import page, run_plan
-from .report import RUN_FOLDER_SECTION
+from .report import OPENINGS_ID, RUN_FOLDER_SECTION, RUN_RECORD
 from .artifacts import write_artifact
 from .cache import is_column_folder, write_column_cache
 from .checkpoints import (
     fingerprint_of,
+    piece_lines,
     piece_results,
     saved_result,
     steps_to_run,
@@ -94,8 +99,10 @@ from .paths import (CLEANING_FOLDER, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FI
 from .predictions import FittedModel
 from .records import ArtifactData, ChangeRecord, Decision, LineageEntry, Proposal, StepInputs
 from .records import CleaningScriptRecord, CleanDatasetToWrite, ColumnCacheToWrite
-from .records import DerivedSetToWrite, LedgerEntry, StepResult
+from .records import DerivedSetToWrite, LedgerEntry, RunSummaryRow, StepResult
 from .refusals import Refused, refuse
+from .run_summary import (dataset_sizes_of, run_summary_artifact, run_summary_row_of,
+                          sizes_of)
 from .run_file import (
     DECISION_KEYS,
     HISTORY_FOLDER,
@@ -112,13 +119,9 @@ from .wording import count_of
 from .workflows import WORKFLOWS, Step, Workflow, run_file_sections
 
 REPORT_FILE = "report.html"
-# The runner's own record of the run, in its folder: each piece's run time and memory peak,
-# and each opening of the Confirmation part.
+# The runner's own record of the run, in its folder: each piece's Run summary line, with its
+# step's title, and each opening of the Confirmation part.
 RECORD_FILE = "run-record.json"
-# The key, in the Report's earlier results, of the runner's own Artifacts.
-RUN_RECORD = "run_record"
-STEP_TIMES_ID = "table:step-run-times"
-OPENINGS_ID = "table:confirmation-openings"
 # The step that opens the Confirmation part, in explore and effects.
 CONFIRMATION_STEP = "confirmation"
 # The answers that let a Proposal's change go ahead.
@@ -131,6 +134,7 @@ RUN_FOLDER_PATTERN = re.compile(f"{RUN_PREFIX}-({'|'.join(WORKFLOWS)})-(.+)-([1-
 MADE_BY_RUNS = ("clean_datasets", "derived_sets", "causal_graphs")
 # The overview's own CSS, after the page module's, and what it says above its table.
 OVERVIEW_CSS = "td{vertical-align:top}"
+OVERVIEW_COLUMNS = ["Run", "Workflow", "Objective", "Targets", "Reads", "Read by"]
 OVERVIEW_INTRODUCTION = (
     "Every run of this Study: the question its Objective asks, its Targets, what it reads, "
     "and the runs that read what it made. What a run reads is named by its version: Raw data "
@@ -298,6 +302,7 @@ def _go(run_folder: Path) -> None:
     workflow = WORKFLOWS[content["workflow"]]
     fingerprints = step_fingerprints_of(run_folder.parent, content)
     anything_to_run = len(steps_to_run(run_folder, list(fingerprints), fingerprints)) > 0
+    sitting = _sitting_of(_read_record(run_folder / RECORD_FILE))
     columns: dict[str, pd.Series] = {}
     results: dict[str, StepResult] = {}
     stopped = False
@@ -314,7 +319,7 @@ def _go(run_folder: Path) -> None:
                 print("  It runs again, to make the columns it made before: a run keeps "
                       "those in memory only.")
             results[name] = _run_step(run_folder, workflow, step, fingerprints[name],
-                                      content, columns, results)
+                                      content, columns, results, sitting)
             content = read_run_file(run_path)
             fingerprints = step_fingerprints_of(run_folder.parent, content)
         if step.decision and _is_waiting_at(label, results[name], content):
@@ -332,42 +337,53 @@ def _go(run_folder: Path) -> None:
 
 def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str,
               content: dict[str, object], columns: dict[str, pd.Series],
-              earlier: dict[str, StepResult]) -> StepResult:
-    """Run `step` of `workflow` piece by piece, each piece it saved before under its
-    `fingerprint` now kept, then write the Study items it made, write its Proposals into the
-    Run file and save its Checkpoint; return its whole result. `columns` gains the columns it
-    makes."""
+              earlier: dict[str, StepResult], sitting: int) -> StepResult:
+    """Run `step` of `workflow` piece by piece in this `sitting`, each piece it saved before
+    under its `fingerprint` now kept with its own sitting's Run summary line, then write the
+    Study items it made, write its Proposals into the Run file and save its Checkpoint with
+    every piece's line; return its whole result. `columns` gains the columns it makes."""
     name = step.function.__name__
     saved_pieces = piece_results(run_folder, name, fingerprint)
+    saved_lines = piece_lines(run_folder, name, fingerprint)
+    datasets = dataset_sizes_of(content, run_folder.parent)
     results = []
+    lines = []
     for piece, piece_content in _pieces_of(step, content):
         saved = saved_pieces.get(piece)
         if saved is not None and len(saved.change_records) == 0:
             print(f"  {_piece_text(piece)}: done before, kept from its Checkpoint.")
             results.append(saved)
+            lines.append(saved_lines[piece])
             continue
         sections = run_file_sections(step.reads, piece_content)
         inputs = StepInputs(columns=dict(columns), run_file=sections, earlier=dict(earlier),
                             study_folder=run_folder.parent)
-        result = _take_piece_result(run_folder, step, piece, inputs, content)
+        start = datetime.datetime.now(datetime.UTC)
+        result, seconds, peak = _take_piece_result(run_folder, step, inputs, content)
+        line = run_summary_row_of(
+            workflow=workflow.name, step=name, piece=_piece_text(piece), sitting=sitting,
+            start=start, seconds=round(seconds, 3), memory_peak_mib=round(peak, 1),
+            sizes=sizes_of(piece_content, datasets))
+        _record_piece(run_folder, step, line)
         columns.update(inputs.columns)
-        write_piece_checkpoint(run_folder, name, fingerprint, piece, result)
+        write_piece_checkpoint(run_folder, name, fingerprint, piece, result, line=line)
         results.append(result)
+        lines.append(line)
     merged = StepResult()
     for result in results:
         run_plan.add_result(merged, result)
     _write_study_items(run_folder, workflow, {**earlier, name: merged}, content, columns)
     _write_proposals(run_folder / RUN_FILE, name, merged.proposals)
-    write_checkpoint(run_folder, name, fingerprint, merged)
+    write_checkpoint(run_folder, name, fingerprint, merged, lines=lines)
     return merged
 
 
-def _take_piece_result(run_folder: Path, step: Step, piece: tuple[str, ...],
-                       inputs: StepInputs, content: dict[str, object]) -> StepResult:
+def _take_piece_result(run_folder: Path, step: Step, inputs: StepInputs,
+                       content: dict[str, object]) -> tuple[StepResult, float, float]:
     """Call `step` on one piece's `inputs` and take its result: refuse a column it made
-    without a change record or an accepting Decision, before anything is written; write its
-    Artifacts; record its run time and memory peak, and an opening of the Confirmation part;
-    and print that it is done."""
+    without a change record or an accepting Decision, before anything is written, and write
+    its Artifacts. Return the result, the seconds it took and its memory peak in MiB, as
+    `_measured_call` measures them."""
     name = step.function.__name__
     columns_before = dict(inputs.columns)
     result, seconds, peak = _measured_call(step, inputs)
@@ -376,24 +392,35 @@ def _take_piece_result(run_folder: Path, step: Step, piece: tuple[str, ...],
         _check_accepted(step, record, content)
     for artifact in result.artifacts:
         write_artifact(artifact, run_folder / PACKET_FOLDER)
+    return result, seconds, peak
+
+
+def _record_piece(run_folder: Path, step: Step, line: RunSummaryRow) -> None:
+    """Record one piece of `step` in the runner's record: its Run summary `line`, in place of
+    the line it had from an earlier sitting, with the step's title; and an opening of the
+    Confirmation part, warning past one. Print that it is done."""
     record_file = run_folder / RECORD_FILE
     record = _read_record(record_file)
-    piece_text = _piece_text(piece)
     record["step_times"] = [
         entry for entry in record["step_times"]
-        if (entry["step"], entry["piece"]) != (name, piece_text)]
-    record["step_times"].append({"step": name, "title": step.title, "piece": piece_text,
-                                 "seconds": round(seconds, 3),
-                                 "memory_peak_mib": round(peak, 1)})
-    if name == CONFIRMATION_STEP:
+        if (entry["step"], entry["piece"]) != (line.step, line.piece)]
+    record["step_times"].append({**dataclasses.asdict(line), "title": step.title})
+    if line.step == CONFIRMATION_STEP:
         record["confirmation_openings"].append(
-            {"step": name, "piece": piece_text, "date": datetime.date.today().isoformat()})
+            {"step": line.step, "piece": line.piece,
+             "date": datetime.date.today().isoformat()})
     _write_json(record_file, record)
-    print(f"  {piece_text}: done in {number_text(round(seconds, 1))} s, Python's memory peak "
-          f"{number_text(round(peak))} MiB (columns read from their files not counted).")
-    if name == CONFIRMATION_STEP:
-        _warn_past_one_opening(record, piece_text)
-    return result
+    print(f"  {line.piece}: done in {number_text(round(line.seconds, 1))} s, Python's memory "
+          f"peak {number_text(round(line.memory_peak_mib))} MiB (columns read from their files "
+          "not counted).")
+    if line.step == CONFIRMATION_STEP:
+        _warn_past_one_opening(record, line.piece)
+
+
+def _sitting_of(record: dict[str, list[dict[str, object]]]) -> int:
+    """The sitting a call of `go()` is, from the runner's `record`: one after the latest
+    sitting that ran a piece, so a call that runs no piece takes no number."""
+    return max([line["sitting"] for line in record["step_times"]], default=0) + 1
 
 
 def _measured_call(step: Step, inputs: StepInputs) -> tuple[StepResult, float, float]:
@@ -747,22 +774,15 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
                   results: dict[str, StepResult], columns: dict[str, pd.Series]) -> None:
     """Write the run's one Report, `report.html`, from the Workflow's Report function, given
     the sections it reads, every step's result, and the runner's own record under RUN_RECORD:
-    its Artifacts (each piece's run time and memory peak, each opening of the Confirmation
-    part) and a Test ledger entry for each warning of a decided Run plan, with its reason.
-    Each graph the Report function drew is written into the Data packet beside it."""
+    its Artifacts (the Run summary, each opening of the Confirmation part) and a Test ledger
+    entry for each warning of a decided Run plan, with its reason. Each graph the Report
+    function drew is written into the Data packet beside it."""
     record = _read_record(run_folder / RECORD_FILE)
-    step_times = pd.DataFrame(record["step_times"],
-                              columns=["step", "title", "piece", "seconds", "memory_peak_mib"])
+    lines = [_line_of(entry) for entry in record["step_times"]]
+    titles = {entry["step"]: entry["title"] for entry in record["step_times"]}
     openings = pd.DataFrame(record["confirmation_openings"], columns=["step", "piece", "date"])
     run_record = StepResult(ledger_entries=_run_plan_warning_entries(content), artifacts=[
-        ArtifactData(id=STEP_TIMES_ID, kind="table",
-                     title="Each step's run time and memory peak",
-                     caption="The seconds each step took in each piece it ran in, and the "
-                             "most memory Python had allocated while it ran, in MiB, from its "
-                             "last run. A piece is named by its Target or Batch folder, or is "
-                             "\"all\" where the step ran once on everything. Columns a step "
-                             "read from their files aren't counted in the memory.",
-                     n=len(step_times), data=step_times),
+        run_summary_artifact(lines, titles),
         ArtifactData(id=OPENINGS_ID, kind="table",
                      title="Each opening of the Confirmation part",
                      caption="Each time a step opened the Confirmation part, by Target. It is "
@@ -806,6 +826,13 @@ def _warn_past_one_opening(record: dict[str, list[dict[str, object]]], piece_tex
             "is meant to be opened once, to confirm: a score from a later opening may follow "
             "choices made after seeing the first, so it can't be read as a fair check. The "
             "Report says how many times it was opened.", stacklevel=6)
+
+
+def _line_of(entry: dict[str, object]) -> RunSummaryRow:
+    """A Run summary line, from its entry in the runner's record, which holds its step's
+    title beside it."""
+    fields = {key: value for key, value in entry.items() if key != "title"}
+    return RunSummaryRow(**fields)
 
 
 def _read_record(record_file: Path) -> dict[str, list[dict[str, object]]]:
@@ -898,7 +925,7 @@ def write_overview(study_folder: Path) -> None:
         if run.folder_name in unreadable:
             cells = [run.folder_name, run.workflow,
                      f"Its Run file can't be read: {unreadable[run.folder_name]}", "", "", ""]
-            rows.append(_table_row([page.escaped_text(cell) for cell in cells]))
+            rows.append(_overview_cells([page.escaped_text(cell) for cell in cells]))
         else:
             rows.append(_overview_row(run.folder_name, run_files, makers))
     text = page.page(f"Study overview: {study_folder.name}",
@@ -906,21 +933,19 @@ def write_overview(study_folder: Path) -> None:
     (study_folder / OVERVIEW).write_text(text, encoding="utf-8", newline="\n")
 
 
-def _overview_body(study_name: str, rows: list[str]) -> str:
+def _overview_body(study_name: str, rows: list[dict[str, page.HtmlCell]]) -> str:
     """The overview page's body: its heading, what it shows, and the table of runs, each
-    row's HTML in `rows`, or how to start a run when there is none."""
+    row's cells in `rows`, or how to start a run when there is none."""
     heading = f"<header><h1>Study overview: {page.escaped_text(study_name)}</h1></header>"
     if not rows:
         return (f"{heading}\n<main><p>No run yet. Start one with the Study's new_run, such "
                 'as study.new_run("prepare", "orders").</p></main>')
-    rows_html = "\n".join(rows)
-    return (f"{heading}\n<main><p>{OVERVIEW_INTRODUCTION}</p>\n<table>\n<tr><th>Run</th>"
-            "<th>Workflow</th><th>Objective</th><th>Targets</th><th>Reads</th>"
-            f"<th>Read by</th></tr>\n{rows_html}\n</table></main>")
+    table = page.data_table(pd.DataFrame(rows, columns=OVERVIEW_COLUMNS))
+    return f"{heading}\n<main><p>{OVERVIEW_INTRODUCTION}</p>\n{table}</main>"
 
 
 def _overview_row(folder_name: str, run_files: dict[str, dict[str, object]],
-                  makers: dict[str, list[str]]) -> str:
+                  makers: dict[str, list[str]]) -> dict[str, page.HtmlCell]:
     """The overview's row for the run in `folder_name`, from every readable Run file in
     `run_files` and the runs that made each Study item, `makers`."""
     run_file = run_files[folder_name]
@@ -941,13 +966,13 @@ def _overview_row(folder_name: str, run_files: dict[str, dict[str, object]],
     cells = [page.escaped_text(folder_name), page.escaped_text(run_file["workflow"]),
              page.escaped_text(question), page.escaped_text(_listed(targets, no_targets)),
              reads_html, page.escaped_text(_listed(fed, "no run yet"))]
-    return _table_row(cells)
+    return _overview_cells(cells)
 
 
-def _table_row(cells_html: list[str]) -> str:
-    """A row of the overview's table, from each cell's HTML."""
-    cells = "".join(f"<td>{cell}</td>" for cell in cells_html)
-    return f"<tr>{cells}</tr>"
+def _overview_cells(cells_html: list[str]) -> dict[str, page.HtmlCell]:
+    """A row of the overview's table, each cell's HTML by its column."""
+    return {column: page.HtmlCell(html=cell)
+            for column, cell in zip(OVERVIEW_COLUMNS, cells_html, strict=True)}
 
 
 def _listed(names: list[str], when_none: str) -> str:

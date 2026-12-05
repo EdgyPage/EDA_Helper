@@ -23,13 +23,13 @@ import pytest
 import offline_policy
 import report_checks
 from eda_helper import charts_distributions as charts
-from eda_helper import (lineage, page, paths, report, run, steps_prepare, suite_transforms,
-                        wording)
+from eda_helper import (lineage, page, paths, report, run, run_summary, steps_prepare,
+                        suite_transforms, wording)
 from eda_helper.artifacts import CHECK_METHOD, write_artifact
 from eda_helper.guide import entries_of
 from eda_helper.records import (ArtifactData, Claim, CleaningScriptRecord, Decision,
-                                LedgerEntry, LineageEntry, Proposal, Sample, StepInputs,
-                                StepResult)
+                                LedgerEntry, LineageEntry, Proposal, RunSummaryRow, Sample,
+                                StepInputs, StepResult)
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
 # A column whose name holds a banned word: the user's data, never the Report's own wording.
@@ -160,20 +160,30 @@ def _ledger() -> list[LedgerEntry]:
     ]
 
 
+def _run_summary_lines() -> list[RunSummaryRow]:
+    """Two pieces' Run summary lines: one counted, in sitting 1, and one that read no Clean
+    dataset, whose stated cost reads a size the runner couldn't read, run in sitting 2 after
+    the run stopped."""
+    return [
+        RunSummaryRow(step="distributions", piece="minutes", sitting=1,
+                      start="2026-12-05T14:03:22Z", end="2026-12-05T14:03:23Z", seconds=1.25,
+                      memory_peak_mib=40.5, rows=196_400, columns=12,
+                      big_o="O(n·c), n = 196,400, c = 12", operations=2.4e9),
+        RunSummaryRow(step="models", piece="minutes", sitting=2,
+                      start="2026-12-06T09:00:00Z", end="2026-12-06T09:00:12Z", seconds=12.5,
+                      memory_peak_mib=310.0, rows=0, columns=0,
+                      big_o="O(2·n_tr·q²), not known: n_tr, q", operations=float("nan"))]
+
+
 def _run_record() -> StepResult:
-    """The runner's record: each step's run time and memory peak, and two openings of the
-    Confirmation part (one past the one it is meant for)."""
-    times = pd.DataFrame({"step": ["distributions", "models"],
-                          "title": ["Distributions", "Models"],
-                          "piece": ["minutes", "minutes"], "seconds": [1.25, 12.5],
-                          "memory_peak_mib": [40.5, 310.0]})
+    """The runner's record: the Run summary, and two openings of the Confirmation part (one
+    past the one it is meant for)."""
     openings = pd.DataFrame({"step": ["confirmation", "confirmation"],
                              "piece": ["minutes", "minutes"],
                              "date": ["2026-12-01", "2026-12-02"]})
     return StepResult(artifacts=[
-        ArtifactData(id=report.STEP_TIMES_ID, kind="table",
-                     title="Each step's run time and memory peak", caption="Seconds and MiB.",
-                     n=2, data=times),
+        run_summary.run_summary_artifact(_run_summary_lines(), {
+            "distributions": "Distributions", "models": "Models"}),
         ArtifactData(id=report.OPENINGS_ID, kind="table",
                      title="Each opening of the Confirmation part", caption="By Target.",
                      n=2, data=openings)])
@@ -586,6 +596,31 @@ def test_always_shown_rows_dropped_decisions_samples_openings_and_versions(
     assert "12.5" in versions and "310" in versions
 
 
+def test_the_run_summary_shows_every_line_collapsed_never_trimmed(report_text: str) -> None:
+    summary = _section_of(report_text, "run-times-and-versions")
+    assert "<h2>Run summary</h2>" in summary
+    opened = re.search(r'<details class="collapsed"><summary>Open the 2 lines of the Run '
+                       r"summary</summary>(.*?)</details>", summary, re.DOTALL)
+    assert opened is not None
+    table = opened.group(1)
+    assert table.count("<tr>") == 3
+    # Each line: its step, piece and sitting, its times in UTC, its seconds and memory peak,
+    # its rows by columns, its stated cost and its count of work in words.
+    for shown in ("Distributions", "minutes", "sitting 1", "sitting 2",
+                  "2026-12-05T14:03:22Z", "2026-12-06T09:00:12Z", "1.25", "40.5",
+                  "196,400 × 12", "O(n·c), n = 196,400, c = 12", "2.4 billion",
+                  "no Clean dataset read", "not known: n_tr, q", "not counted"):
+        assert html.escape(shown, quote=False) in table, shown
+    assert "table:run-summary" in summary and "run-summary.csv" in summary
+    assert "in 2 sittings" in summary
+    # Each size a stated cost names is said in words, once, after the table.
+    after = summary.split("</details>", 1)[1]
+    for name in ("n", "c", "n_tr", "q"):
+        assert f"<li><code>{name}</code>: " in after, name
+    assert after.count("<li><code>n</code>: ") == 1
+    assert "rows of the dataset read" in after
+
+
 def _inputs_sample() -> Sample:
     return Sample(rows=np.arange(5), population=50_000, size=2_000,
                   method="simple random sample of rows, without replacement", seed=7)
@@ -710,12 +745,6 @@ def test_a_name_with_any_characters_gets_an_anchor_of_its_own() -> None:
                ["a b", "a_b", "a-b", "a.b", "a/b", 'a"b', "A b"]}
     assert len(anchors) == 7
     assert all(re.fullmatch(r"lineage-[A-Za-z0-9_-]+", anchor) for anchor in anchors)
-
-
-def test_the_constants_shared_with_the_runner_match_it() -> None:
-    assert report.RUN_RECORD == run.RUN_RECORD
-    assert report.STEP_TIMES_ID == run.STEP_TIMES_ID
-    assert report.OPENINGS_ID == run.OPENINGS_ID
 
 
 # --- Build 44's wording fixes ---------------------------------------------------------------
