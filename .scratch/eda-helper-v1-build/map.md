@@ -22,7 +22,7 @@ guide; the Copilot files and their evaluation; the README tutorial over `eh.exam
 a bare number names a ticket of this effort. `Blocked by:` may list both. "Q" numbers are the
 user's answers recorded in the v1 tickets. A v1 ticket's research findings sit on its
 `research/NN-...` branch (read with `git show <branch>:<path>`; never merge it); ticket v1-18's
-prototype is on `prototype/18-report`.
+prototype is on `prototype/18-report-anonymized`.
 
 **Read first, every ticket.** `CLAUDE.md`, `CONTEXT.md`, `docs/agents/standards.md`, the v1
 map's Notes, and the `## Answer` of each v1 ticket the ticket cites. Use the glossary's words in

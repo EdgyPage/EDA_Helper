@@ -3,7 +3,7 @@
 Type: prototype
 Status: resolved
 Blocked by: 11, 13
-Prototype: branch `prototype/18-report` (a2d1eb5), file `.scratch/eda-helper-v1/prototypes/18-report/make_prototype.py`
+Prototype: branch `prototype/18-report-anonymized` (80ad86a), file `.scratch/eda-helper-v1/prototypes/18-report/make_prototype.py`
 
 ## Question
 
@@ -28,7 +28,7 @@ HTML:
 ## Answer
 
 Settled with the user, 2026-12-03, from a prototype of three layouts of one Report on
-synthetic data (branch `prototype/18-report`): **the Article**.
+synthetic data (branch `prototype/18-report-anonymized`): **the Article**.
 
 - **Layout:** one long page by topic (Summary, Data, Split and Lineage, each Predictor,
   Associations, Model, Test ledger), with a sticky contents rail; one column below about
