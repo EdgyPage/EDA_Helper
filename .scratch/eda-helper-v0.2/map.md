@@ -27,7 +27,8 @@ screening, a guided, budgeted search through all of it, and the rest of a data s
 workflow: missing data, leakage, quality rules, outliers and drift, model understanding,
 conformal intervals, cost-based decisions, the Six Sigma views, power, designed experiments,
 forecasting, time-to-event, and text and location columns.
-When it is built and exported, the Toolbox is 0.2.0; the user raises the version.
+It ships in three releases from this one map (Q36), each ticket tagged with a `Release:` line:
+0.2, 0.3 and 0.4, each with its own build map; the user raises the version at each export.
 
 ## Notes
 
@@ -36,8 +37,15 @@ augmenting, feature engineered, model sweep on generalized columns of different 
 ... I want basic, rudimentary ideas that are too tedious to code by hand over and over again
 covered." The person confirms each column's type; the Toolbox does the rote work for each type.
 
-**Plan, then build.** Every ticket here decides; none builds beyond a throwaway prototype. The
-build gets its own map, `.scratch/eda-helper-v0.2-build/map.md`, as v1's did.
+**Plan, then build.** Every ticket here decides; none builds beyond a throwaway prototype. Each
+release's build gets its own map (`.scratch/eda-helper-v0.2-build/map.md` first), as v1's did.
+
+**Three releases** (Q36). 0.2: standards, the Run summary, performance, the Model library, Model
+cards and prediction, graphs, notes, missing data, leakage and quality rules. 0.3: graphical
+models, augmentation, selection and reduction, interactions, rote features, the guided search,
+outliers and drift, model understanding, conformal intervals and decisions from costs. 0.4: the
+Six Sigma views, power, designed experiments, forecasting, time-to-event, text and location
+columns. A release's tickets are worked before the next's, unless a later one blocks it.
 
 **When it starts.** v1's build is still running when this map is charted. The frontier opens
 once v1 is built and pushed (ticket 19 takes in the user's whiteboard review first), except

@@ -2,6 +2,7 @@
 
 Type: grilling
 Status: open
+Release: 0.4
 Blocked by: -
 
 ## Question

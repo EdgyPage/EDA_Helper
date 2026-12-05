@@ -2,6 +2,7 @@
 
 Type: research
 Status: resolved
+Release: 0.3
 Blocked by: -
 Findings: branch `research/22-tabular-augmentation`, file `.scratch/eda-helper-v0.2/research/22-tabular-data-augmentation.md`
 

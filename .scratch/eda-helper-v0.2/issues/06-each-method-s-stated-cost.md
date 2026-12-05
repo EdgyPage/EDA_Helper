@@ -2,6 +2,7 @@
 
 Type: research
 Status: resolved
+Release: 0.2
 Blocked by: -
 Findings: branch `research/06-stated-costs`, file `.scratch/eda-helper-v0.2/research/06-each-method-s-stated-cost.md`
 

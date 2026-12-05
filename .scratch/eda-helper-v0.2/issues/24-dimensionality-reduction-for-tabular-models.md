@@ -2,6 +2,7 @@
 
 Type: research
 Status: resolved
+Release: 0.3
 Blocked by: -
 Findings: branch `research/24-dimensionality-reduction`, file `.scratch/eda-helper-v0.2/research/24-dimensionality-reduction-for-tabular-models.md`
 

@@ -2,6 +2,7 @@
 
 Type: research
 Status: open
+Release: 0.2
 Blocked by: -
 
 ## Question
