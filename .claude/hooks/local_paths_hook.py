@@ -75,9 +75,11 @@ def commits_by_a_personal_email(repo: Path) -> int:
     """How many of the commits a push of this branch sends carry a personal email as author
     or committer: from its upstream to HEAD, or from `main` before it has one."""
     base = "@{upstream}" if git(repo, "rev-parse", "--abbrev-ref", "@{upstream}") else "main"
-    lines = git(repo, "log", "--format=%ae %ce", f"{base}..HEAD").splitlines()
-    return sum(not all(local_paths.is_shareable_email(email) for email in line.split())
-               for line in lines)
+    count = 0
+    for line in git(repo, "log", "--format=%ae %ce", f"{base}..HEAD").splitlines():
+        if not all(local_paths.is_shareable_email(email) for email in line.split()):
+            count += 1
+    return count
 
 
 def refusal(tool_input: dict[str, object], cwd: str,
