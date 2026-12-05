@@ -1,6 +1,6 @@
 # Round 9: the guided search
 
-Questions for ticket 25 (0.3). Each has a recommendation. Answer "all else as you said" to take
+Questions for ticket 25 (0.3), and for ticket 49 (0.2), asked by the user mid-round. Each has a recommendation. Answer "all else as you said" to take
 every recommendation you don't name. Once these are answered, every 0.3 decision is made and its
 build map can be cut.
 
@@ -120,6 +120,74 @@ on Confirmation" (62). Where the interval of the winner's gain includes 0, the R
 "the search's gain wasn't confirmed: the plain fit does about as well on the Confirmation part",
 and both stay in the Data packet. The winner is kept either way: choosing between them on
 Confirmation would spend it.
+
+## 49 - The confidence level, and one-sided tests (0.2)
+
+Asked by the user mid-round, 2026-12-05: the 95% level configurable (to 90%, 99% and the
+like), and one-tailed tests beside two-tailed ones. Facts are in the ticket: 95% is hard-coded
+across ten Toolbox files (three constants and literal 0.025/0.975 quantiles), every test is
+two-sided, and a declared hypothesis has no direction.
+
+❓ **Q9 - Where the level is written, and which values:**
+
+➡️ One setting per run, `objective.confidence: 0.95`, in the Objective because it is part of
+what the run sets out to judge, written before the run like a declared hypothesis.
+- Any value from 0.80 to 0.999 runs. 0.90, 0.95 and 0.99 are the usual ones. Outside 0.80 to
+  0.999 it warns and runs ("don't refuse ever"); a value that isn't a number between 0 and 1
+  stops the check.
+- In the code, one constant's place: `intervals.confidence_of(run_file)`, and every interval
+  function takes the level as an argument, so the hard-coded 0.025, 0.975, `Z_975`,
+  `CONFIDENCE` and `INTERVAL_LEVEL` all go.
+
+❓ **Q10 - What follows the level:**
+
+➡️ Everything judged, so an interval and its test never disagree:
+- **intervals:** every one, the Unit-resampled and bootstrap ones included, at the level;
+- **the p-value a claim is judged against:** 1 minus the level (0.05 at 95%, 0.01 at 99%);
+  "its interval leaves out 0" and "p below that" stay the same statement;
+- **Holm's and Benjamini-Hochberg's:** at the same level (Holm's family-wise error, and
+  Benjamini-Hochberg's false discovery rate, both 1 minus the level);
+- **the detectable difference (36, 0.4):** read at the claim's own level;
+- **the Confirmation part's checks:** the same level.
+
+Left alone: 33's conformal coverage (`suite.coverage`), which promises how often a new row's
+prediction lands inside its interval, a different question; and the sample sizes, seeds and
+the Split.
+
+❓ **Q11 - Resamples at a high level:**
+
+➡️ 2,000 resamples leave 10 on each side of a 99% interval, too few for a stable end. The count
+follows the level so each end rests on at least 25: 2,000 up to 97.5%, 5,000 at 99%, 25,000 at
+99.9%. The Run plan's estimate counts the extra resamples, and the Report states the count.
+
+❓ **Q12 - The wording:**
+
+➡️ Every "95% interval" in a Report is written from the level: "90% interval", "99% interval".
+The guide and the Copilot files say "the run's confidence level, 95% unless the Objective sets
+another". The Report's opening states the level once, beside the Split: "Every interval here is
+a 99% interval; a claim is judged at 1%." `wording.py` gains one function that writes the level,
+and the one-function table gains its row.
+
+❓ **Q13 - Which tests may be one-sided:**
+
+➡️ Declared hypotheses only. A direction chosen after seeing the data halves the p-value for
+free, so every exploratory test stays two-sided. A declared hypothesis gains an optional
+`direction`: "two-sided" (the default), "greater" or "less", naming which way the Predictor
+moves the Target ("greater": the first level's mean is higher, or the slope is above 0). It runs
+on every test with a one-sided form: t-tests and Welch's, proportions, Mann-Whitney, the
+correlation tests and a single coefficient. A test with no one-sided form (ANOVA, chi-square,
+Kruskal-Wallis, a Predictor of many levels) warns that the hypothesis is tested two-sided and
+says why.
+
+❓ **Q14 - How a one-sided result is shown:**
+
+➡️ With a one-sided interval, at the run's level: "order_value is at least $9.50 higher at the
+south site (95% lower bound, one-sided as declared; n = 1,200)". Its p-value is the one-sided
+one, judged at 1 minus the level, inside Holm's adjustment with the other declared hypotheses.
+If the estimate goes the other way from the declared direction, the claim says so plainly ("the
+difference went the other way from the one declared: $4 lower"), never "not detected" alone.
+The Test ledger's row names the direction. Guide entries: one for the confidence level, and one
+for one- and two-sided tests.
 
 ## Graduating from the fog
 
