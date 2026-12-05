@@ -111,6 +111,8 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - [Missing data and imputation](issues/28-missing-data-and-imputation.md): missing as a level for categories by default, number fills named in `columns.fills` or proposed past 10% of Training lost, models only, counted as filled; a missingness profile and a missing-versus-Target finding; iterative imputation only in 0.3's overnight sweep.
 - [Comparing runs](issues/44-comparing-runs.md): `compare_with` adds a descriptive "Compared with" section to the newer Report in 0.2; the paired difference waits for 0.3 (ticket 45).
 
+- [Exploring without a Target](issues/46-exploring-without-a-target.md): a `describe` Workflow from explore's functions: distributions, missingness, every pair's association ranked by effect size, collinear clusters, row groups and control charts; the top pairs checked on Confirmation; "Questions worth asking" to copy into explore.
+
 ## Not yet specified
 
 - **The 0.2 build map's slicing**: which build tickets, and which run in parallel. Graduates
