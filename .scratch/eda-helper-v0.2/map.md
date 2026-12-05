@@ -118,6 +118,8 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - [The Model library on screen](issues/12-the-model-library-on-screen.md): prototype found usable: a three-way switch for `suite.add`, `suite.only` and `"best"`, per-Target fit, settings and cost beside each row, warnings never refusals; two SVM rows added (`linear_svr`, `approximate_kernel_svm`), and the regression rows renamed apart from the distributions.
 - [Asking for a graph on screen](issues/16-asking-for-a-graph-on-screen.md): prototype found usable: columns or a run table, only fitting kinds offered with fixed sketches, duplicates and the 50 cap warned, run-table ids `graph:<kind>-<table>-<y>-by-<x>`.
 
+- [Profiling at size](issues/08-profiling-at-size.md): at 1,000,000 rows by 40 columns every run finishes, but explore passes 2 GB (every Pair held at once, the Unit key copied per Pair) and periods' Report passes 5 MB, both v1 fixes; hot spots are quantile regression, Games-Howell's per-pair ppf, the exact odds-ratio interval and prepare's string row loops.
+
 ## Not yet specified
 
 - **The 0.2 build map's slicing**: which build tickets, and which run in parallel. Graduates
