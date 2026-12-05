@@ -89,6 +89,16 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - [The code as it stands](issues/02-the-code-as-it-stands.md): one import cycle closed by four `study` imports, 8 imports up a layer, no stray colours or `style=`, half the Dashboard's script restating Python rules, one per-row Python call on a Workflow's path, and many choices made 2 to 6 ways (findings on `research/02-the-code-as-it-stands`).
 - [The v1 whiteboard review](issues/19-the-v1-whiteboard-review.md): thirty decisions, every recommendation taken; nineteen become a v1 fix wave on dev, the rest are confirmed as built, glossary and rule edits, or 0.2 fog.
 
+- [The one way table](issues/03-the-one-way-table.md): frozen dataclasses for records, `refuse` for the person and `ValueError` for a bug, numbers through `page.number_text`, one `paths.py`, one table and element builder, the Dashboard's rule data in one shared JSON file.
+- [The Run summary's record](issues/05-the-run-summary-s-record.md): per piece, UTC start and end, seconds, memory peak, rows by columns and the filled-in big O; library versions; never host, user, paths, hardware, OS or time zone; resumed pieces marked by sitting.
+- [Choosing models in the Run file](issues/10-choosing-models-in-the-run-file.md): `suite.only` takes names or `"best"`, the top 3 per Target from the latest run of the same Objective, refusing if its Targets or Predictors differ; reruns from the models step.
+- [The Graph menu](issues/13-the-graph-menu.md): histogram, box, bar, weekly line, binned scatter or hexbin, a two-category heatmap, Q-Q, calibration and the effects dot plot; 8 levels at most; a misfit refused, naming the kinds that fit.
+- [The Source line and a graph's own text](issues/14-the-source-line-and-a-graph-s-own-text.md): an automatic "Y by X" title, axis units, a legend at two series, and a Source line also kept in the SVG's `<desc>`.
+- [Analyst notes](issues/17-analyst-notes.md): `notes.md` with a heading per Report section id, empty slots in the editing view only, styled as the person's and never cited, carried in the Data packet.
+- [A leakage audit](issues/29-a-leakage-audit.md): a too-good column or a predicting identifier is proposed out; a column recorded after the outcome or a child of the Target is refused; duplicates across parts are warned and kept in one part.
+- [Data quality rules and duplicates](issues/30-data-quality-rules-and-duplicates.md): duplicate rows and keys proposed out with counts; Run file rules read by a fixed grammar, failing rows left out with a count or refused per rule; a Data quality section in prepare's Report.
+- [The rote feature catalog](issues/27-the-rote-feature-catalog.md) (0.3): cheap safe features on, costly or leak-prone ones proposed or named, per type; the person may fill missing values by mean, median or mode, or missing as a level; a "will get" column on the Types form.
+
 ## Not yet specified
 
 - **The 0.2 build map's slicing**: which build tickets, and which run in parallel. Graduates
