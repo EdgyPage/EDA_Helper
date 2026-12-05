@@ -38,6 +38,7 @@ import pandas as pd
 from scipy import integrate, special
 
 from .refusals import refuse
+from .text import number_text
 
 # How a point beyond its limits is worded, wherever a claim names one.
 UNUSUAL = "unusual against this process's own spread"
@@ -65,7 +66,7 @@ DATE_TYPES = ("date", "timestamp")
 _RANGE_CONSTANTS: dict[int, tuple[float, float]] = {}
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class ChartPanel:
     """One of a chart's plots: the location panel (the values, or the subgroups' means,
     shares or counts) or the spread panel (ranges or standard deviations). Each array holds
@@ -82,7 +83,7 @@ class ChartPanel:
     signals: dict[str, list[int]]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class ControlChart:
     """One control chart: `chart` is its row's name in `CHARTS`; `subgroups` each subgroup's
     label and `sizes` its rows, in time order; `panels` the location panel, then the spread
@@ -126,7 +127,7 @@ class RunRuleRow:
     guide: str
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _Subgroups:
     """The rows of a chart grouped by subgroup, in time order: each row's value and position
     among the subgroups, and each subgroup's label, size, sum and mean."""
@@ -198,7 +199,8 @@ def _range_spans(width: float, x: float, size: int) -> float:
 def _check_size(size: int) -> None:
     """Refuse a subgroup size that has no constant: fewer than 2 values have no spread."""
     if size < 2:
-        refuse(f"A chart constant needs at least 2 values to a subgroup, not {size}.")
+        refuse(f"A chart constant needs at least 2 values to a subgroup, not "
+               f"{number_text(size)}.")
 
 
 # The charts
@@ -250,7 +252,8 @@ def xbar_r_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) ->
     but no range."""
     grouped = _subgroups_of(values, subgroups)
     if np.max(grouped.sizes) > LARGEST_RANGE_SUBGROUP:
-        refuse(f"The X-bar and R chart takes subgroups of up to {LARGEST_RANGE_SUBGROUP} "
+        refuse(f"The X-bar and R chart takes subgroups of up to "
+               f"{number_text(LARGEST_RANGE_SUBGROUP)} "
                "values, since the range measures spread poorly in larger ones (NIST 6.3.2.1); "
                "the xbar_s chart takes them.")
     spread_sizes = _sizes_with_spread(grouped, "xbar_r")
@@ -390,8 +393,9 @@ def _subgroups_of(values: np.ndarray, subgroups: np.ndarray) -> _Subgroups:
     values = np.asarray(values)
     subgroups = np.asarray(subgroups)
     if len(values) != len(subgroups):
-        refuse(f"A chart needs a subgroup for each value: there are {len(values)} values and "
-               f"{len(subgroups)} subgroup labels.")
+        refuse(f"A chart needs a subgroup for each value: there are "
+               f"{number_text(len(values))} values and {number_text(len(subgroups))} subgroup "
+               "labels.")
     if np.any(pd.isna(subgroups)):
         refuse("Some rows have no subgroup (no week, for a chart at the Period grain); leave "
                "them out before charting, since they can't be placed in time.")
@@ -400,7 +404,7 @@ def _subgroups_of(values: np.ndarray, subgroups: np.ndarray) -> _Subgroups:
     labels, positions = np.unique(subgroups[~missing], return_inverse=True)
     if len(labels) < 2:
         refuse(f"A control chart needs at least 2 subgroups with values, and there are "
-               f"{len(labels)}.")
+               f"{number_text(len(labels))}.")
     sizes = np.bincount(positions, minlength=len(labels))
     sums = np.bincount(positions, weights=present, minlength=len(labels))
     return _Subgroups(values=present, positions=positions, labels=labels, sizes=sizes,
@@ -479,13 +483,13 @@ def _notes_of(grouped: _Subgroups, mean_count: float | None = None) -> list[str]
     notes = []
     subgroup_count = len(grouped.labels)
     if subgroup_count < FEWEST_SUBGROUPS_FOR_FIRM_LIMITS:
-        notes.append(f"The limits are provisional: they come from {subgroup_count} subgroups, "
-                     f"and Shewhart wanted at least {FEWEST_SUBGROUPS_FOR_FIRM_LIMITS} "
-                     "(NIST 6.3.2).")
+        notes.append(f"The limits are provisional: they come from "
+                     f"{number_text(subgroup_count)} subgroups, and Shewhart wanted at least "
+                     f"{number_text(FEWEST_SUBGROUPS_FOR_FIRM_LIMITS)} (NIST 6.3.2).")
     if mean_count is not None and mean_count < SMALLEST_MEAN_COUNT:
-        notes.append(f"The mean count per subgroup is {mean_count:.3g}, under "
-                     f"{SMALLEST_MEAN_COUNT}, so the limits fit the counts loosely and a point "
-                     "near a limit says little (NIST 6.3.3.1).")
+        notes.append(f"The mean count per subgroup is {number_text(mean_count)}, under "
+                     f"{number_text(SMALLEST_MEAN_COUNT)}, so the limits fit the counts "
+                     "loosely and a point near a limit says little (NIST 6.3.3.1).")
     return notes
 
 
@@ -525,8 +529,8 @@ def _check_one_size(grouped: _Subgroups, chart: str, *, instead: str) -> None:
     them `instead`."""
     if not np.all(grouped.sizes == grouped.sizes[0]):
         refuse(f"The {chart} chart needs subgroups of one size, and these hold from "
-               f"{grouped.sizes.min()} to {grouped.sizes.max()} rows; the {instead} chart "
-               "takes subgroups of any size.")
+               f"{number_text(grouped.sizes.min())} to {number_text(grouped.sizes.max())} "
+               f"rows; the {instead} chart takes subgroups of any size.")
 
 
 # The run rules: the Western Electric rules, each reading every point's distance from the

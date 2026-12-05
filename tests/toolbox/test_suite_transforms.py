@@ -4,6 +4,8 @@ from Predictors alone, never a Target."""
 
 from __future__ import annotations
 
+import ast
+import dataclasses
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +16,7 @@ from scipy import stats
 from eda_helper import suite_transforms
 from eda_helper.records import Proposal
 from eda_helper.refusals import Refused
+from eda_helper.text import number_text
 
 GUIDE = Path(__file__).resolve().parents[2] / "docs" / "guide"
 
@@ -83,7 +86,7 @@ def test_yeo_johnson_proposes_its_estimate_and_never_rounds_it_to_log1p() -> Non
     values = _from_yeo_johnson(np.random.default_rng(5).normal(1.0, 1.0, ROWS), 0.5)
     power = suite_transforms.yeo_johnson_lambda(values)
     assert power.proposed == power.estimate
-    assert power.proposed_as == f"Yeo–Johnson λ {power.estimate:.2f}"
+    assert power.proposed_as == f"Yeo–Johnson λ {number_text(power.estimate)}"
 
 
 def _design_and_line(seed: int, rows: int = ROWS) -> tuple[np.ndarray, np.ndarray]:
@@ -362,3 +365,38 @@ def test_a_combination_with_an_unknown_operation_or_the_wrong_number_of_columns_
         proposal = _proposal("combination:x", made_from, {"name": "x", "operation": operation})
         with pytest.raises(Refused, match=message):
             suite_transforms.combination(columns, proposal, proposal.change, "table:c")
+
+
+# --- One way: records and numbers in text ----------------------------------------------------
+
+
+def test_a_skew_left_as_it_is_is_written_as_number_text_writes_it() -> None:
+    values = 100.0 - np.random.default_rng(4).gamma(10.0, size=ROWS)
+    columns = {"distance": pd.Series(values, name="distance")}
+    row = suite_transforms.power_transform_table(columns, ["distance"], seed=0).iloc[0]
+    assert -1.0 < row["skew"] < 0.0
+    skew = number_text(row["skew"])
+    assert row["reason"] == f"Its skew, {skew}, is within ±1: left as it is."
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(suite_transforms).values()
+               if dataclasses.is_dataclass(value)
+               and value.__module__ == suite_transforms.__name__]
+    assert records
+    for record in records:
+        assert record.__dataclass_params__.frozen, record.__name__
+        assert all(field.kw_only for field in dataclasses.fields(record)), record.__name__
+
+
+def test_no_number_here_is_written_by_a_format_spec() -> None:
+    # Every number a person reads goes through `text.number_text`; a date's own spec, such as
+    # `%Y-%m-%d`, writes no number.
+    tree = ast.parse(Path(suite_transforms.__file__).read_text(encoding="utf-8"))
+    specs = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FormattedValue) and node.format_spec is not None:
+            spec = node.format_spec.values[0]
+            if not (isinstance(spec, ast.Constant) and spec.value.startswith("%")):
+                specs.append(f"line {node.lineno}: {ast.unparse(node.value)}")
+    assert specs == []

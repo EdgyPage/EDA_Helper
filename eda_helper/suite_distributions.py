@@ -32,6 +32,7 @@ from scipy import optimize, special, stats
 from .cache import CODED_TYPES, DATE_TYPES, MEASURE_TYPES, exact_quantiles, stated_sample
 from .records import Sample
 from .refusals import refuse
+from .text import number_text
 
 # The most rows a column is fitted on; a longer column is sampled.
 MOST_ROWS = 200_000
@@ -51,7 +52,7 @@ LOG_OF_SMALLEST = float(np.log(np.finfo(np.float64).tiny))
 LOG_SIZE_BOUNDS = (math.log(1e-3), math.log(1e8))
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Fit:
     """One distribution fitted to a column's sampled values by maximum likelihood.
 
@@ -95,7 +96,7 @@ class DistributionRow:
     guide_entry: str
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class DistributionFits:
     """Every fit of one column, on one stated sample of its rows.
 
@@ -328,8 +329,8 @@ def _reason_column_not_fitted(present: np.ndarray) -> str | None:
     """Why no distribution can be fitted to a measure's present sampled values, or None
     where one can."""
     if len(present) < FEWEST_VALUES:
-        return (f"only {len(present)} values were present in the sample, and a fit needs at "
-                f"least {FEWEST_VALUES}")
+        return (f"only {number_text(len(present))} values were present in the sample, and a "
+                f"fit needs at least {number_text(FEWEST_VALUES)}")
     if np.min(present) == np.max(present):
         return "every value is the same, so there is no spread to fit"
     return None
@@ -364,8 +365,8 @@ VALUES_REASONS = {
     "above zero": "it fits only values above zero, and this column has zero or negative values",
     "between 0 and 1": ("it fits only values between 0 and 1, and this column has values "
                         "outside them"),
-    "counts": (f"it fits only counts, whole numbers from 0 to {LARGEST_COUNT:,}, and this "
-               "column has other values"),
+    "counts": (f"it fits only counts, whole numbers from 0 to {number_text(LARGEST_COUNT)}, "
+               "and this column has other values"),
 }
 
 # The table: a distribution is added with one function, one row, one Statistics

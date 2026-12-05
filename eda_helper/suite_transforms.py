@@ -40,7 +40,8 @@ from .cache import DATE_TYPES, MEASURE_TYPES, SLICE_ROWS, measure_values, stated
 from .records import ChangeRecord, Proposal
 from .run_file import OPERATIONS, TWO_COLUMN_OPERATIONS
 from .refusals import Refused, refuse
-from .wording import joined_as_list
+from .text import number_text
+from .wording import count_of, joined_as_list
 
 # The λ values a Box–Cox λ is rounded to, simplest first, each with the name a Proposal gives
 # it: λ 1 changes nothing; 0 is the log, 0.5 the square root, -1 the reciprocal.
@@ -75,12 +76,12 @@ OPERATION_WORDS = {"ratio": " divided by ", "difference": " less ", "product": "
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class PowerLambda:
     """A power transform's λ, chosen by maximum likelihood (the Statistics guide's "Box–Cox"
     entry): `estimate` is the λ that fits best, `interval` its 95% interval, and `proposed`
     the λ a Proposal offers, named `proposed_as` ("log", "square root", "none" or
-    "reciprocal" for Box–Cox, "Yeo–Johnson λ 0.37" for Yeo–Johnson). `standard_inside` says
+    "reciprocal" for Box–Cox, "Yeo–Johnson λ 0.3712" for Yeo–Johnson). `standard_inside` says
     whether `proposed` is a standard Box–Cox value inside the interval; when none lies
     inside, the nearest is offered, and the Proposal says so."""
 
@@ -91,7 +92,7 @@ class PowerLambda:
     standard_inside: bool
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class NewColumn:
     """What every transform returns: its new column, `values`, a Series named for it, made
     beside its raw one, and the change record the runner needs for it."""
@@ -135,7 +136,8 @@ def yeo_johnson_lambda(values: np.ndarray) -> PowerLambda:
     estimate = float(stats.yeojohnson_normmax(values))
     interval = _profile_interval(partial(stats.yeojohnson_llf, data=values), estimate)
     return PowerLambda(estimate=estimate, interval=interval, proposed=estimate,
-                       proposed_as=f"Yeo–Johnson λ {estimate:.2f}", standard_inside=False)
+                       proposed_as=f"Yeo–Johnson λ {number_text(estimate)}",
+                       standard_inside=False)
 
 
 def residual_box_cox_lambda(target: np.ndarray, design: np.ndarray) -> PowerLambda:
@@ -232,8 +234,8 @@ def _profile_interval(log_likelihood: Callable[[float], float],
             reach *= 2
             if reach > MOST_REACH:
                 refuse("The data can't pin down the power λ to raise these values to: even λ "
-                       f"{MOST_REACH:g} away from the best fits them almost as well. The "
-                       "values are too few, or too even, for a power transform.")
+                       f"{number_text(MOST_REACH)} away from the best fits them almost as "
+                       "well. The values are too few, or too even, for a power transform.")
         far = estimate + side * reach
         ends.append(optimize.brentq(_above_cut, min(estimate, far), max(estimate, far),
                                     args=(log_likelihood, cut)))
@@ -280,8 +282,8 @@ def box_cox(columns: dict[str, pd.Series], proposal: Proposal, change: dict[str,
     else:
         made = special.boxcox(values, lam)
     suffix = BOX_COX_SUFFIXES.get(lam, "box_cox")
-    reason = (f"{raw} by Box–Cox with λ {lam:g} ({_power_text(lam)}), so its long tail pulls "
-              "less on a straight-line fit.")
+    reason = (f"{raw} by Box–Cox with λ {number_text(lam)} ({_power_text(lam)}), so its long "
+              "tail pulls less on a straight-line fit.")
     return _new_column(columns, f"{raw}_{suffix}", made, proposal, artifact_id, reason)
 
 
@@ -297,8 +299,8 @@ def yeo_johnson(columns: dict[str, pd.Series], proposal: Proposal, change: dict[
     present = ~np.isnan(values)
     made = np.full(len(values), np.nan)
     made[present] = stats.yeojohnson(values[present], lmbda=lam)
-    reason = (f"{raw} by Yeo–Johnson with λ {lam:.2f}, since it has zeros or negatives, so "
-              "its long tail pulls less on a straight-line fit.")
+    reason = (f"{raw} by Yeo–Johnson with λ {number_text(lam)}, since it has zeros or "
+              "negatives, so its long tail pulls less on a straight-line fit.")
     return _new_column(columns, f"{raw}_yeo_johnson", made, proposal, artifact_id, reason)
 
 
@@ -482,8 +484,8 @@ def _power_transform_row(name: str, values: np.ndarray, seed: int) -> dict[str, 
     if len(present) < FEWEST_VALUES or np.all(present == present[0]):
         return {"predictor": name, "rows": len(present), "rows_sampled": 0, "seed": seed,
                 "proposed": False,
-                "reason": f"{name} has fewer than {FEWEST_VALUES} values, or only one value, "
-                          "so it has no shape to change."}
+                "reason": (f"{name} has fewer than {number_text(FEWEST_VALUES)} values, or "
+                           "only one value, so it has no shape to change.")}
     sample = stated_sample(len(present), MOST_ROWS, seed)
     sampled = present[sample.rows]
     transform = "yeo_johnson"
@@ -500,8 +502,8 @@ def _power_transform_row(name: str, values: np.ndarray, seed: int) -> dict[str, 
     reason_not_proposed = _reason_not_proposed(skew, qq, qq_after, transform, power)
     reason = reason_not_proposed
     if reason_not_proposed is None:
-        reason = (f"Its skew is beyond ±{SKEW_LIMIT:g}, and λ {power.proposed:.2f} straightens "
-                  "its Q–Q plot: proposed.")
+        reason = (f"Its skew is beyond ±{number_text(SKEW_LIMIT)}, and λ "
+                  f"{number_text(power.proposed)} straightens its Q–Q plot: proposed.")
     return {"predictor": name, "rows": len(present), "rows_sampled": sample.size,
             "seed": seed, "skew": skew, "qq_correlation": qq, "transform": transform,
             "lambda_estimate": power.estimate, "interval_low": power.interval[0],
@@ -537,25 +539,28 @@ def _reason_not_proposed(skew: float, qq: float, qq_after: float, transform: str
                          power: PowerLambda) -> str | None:
     """Why a power transform isn't proposed, or None when it is."""
     if abs(skew) <= SKEW_LIMIT:
-        return f"Its skew, {skew:.2f}, is within ±{SKEW_LIMIT:g}: left as it is."
+        return (f"Its skew, {number_text(skew)}, is within ±{number_text(SKEW_LIMIT)}: left as "
+                "it is.")
     low, high = power.interval
     if transform == "box_cox" and power.proposed == 1.0:
-        return (f"The nearest standard λ to its best, {power.estimate:.2f}, is 1, which "
-                "changes nothing: only a power above 1 draws in a long left tail, and none is "
-                "a standard value. Name a transform in a Cleaning script if you need one.")
+        return (f"The nearest standard λ to its best, {number_text(power.estimate)}, is 1, "
+                "which changes nothing: only a power above 1 draws in a long left tail, and "
+                "none is a standard value. Name a transform in a Cleaning script if you need "
+                "one.")
     if transform == "yeo_johnson" and low <= 1.0 <= high:
         return "λ 1, which changes nothing, lies inside λ's 95% interval."
     if qq_after <= qq:
         return (f"The λ proposed would not straighten its Q–Q plot (its correlation goes from "
-                f"{qq:.3f} to {qq_after:.3f}).")
+                f"{number_text(qq)} to {number_text(qq_after)}).")
     return None
 
 
 def _power_evidence(row: dict[str, object]) -> str:
     """A power transform Proposal's evidence, in plain sentences, from its table row."""
     name = row["predictor"]
-    interval = (f"{row['lambda_estimate']:.2f} (95% interval {row['interval_low']:.2f} to "
-                f"{row['interval_high']:.2f})")
+    interval = (f"{number_text(row['lambda_estimate'])} (95% interval "
+                f"{number_text(row['interval_low'])} to {number_text(row['interval_high'])})")
+    proposed = number_text(row["lambda_proposed"])
     if row["transform"] == "yeo_johnson":
         how = (f"It has zeros or negatives, so Yeo–Johnson is used rather than log(1 + x), "
                "whose added 1 is arbitrary, so its results swing with the column's units; "
@@ -563,33 +568,30 @@ def _power_evidence(row: dict[str, object]) -> str:
                f"power, λ, to draw the tail in; the best λ is {interval}, which is proposed")
     elif row["standard_inside"]:
         how = (f"A Box–Cox transform raises each value to a power, λ, to draw the tail in; "
-               f"the best λ is {interval}, so λ {row['lambda_proposed']:g}, the "
-               f"{row['proposed_as']}, a standard value inside that interval, is "
-               "proposed")
+               f"the best λ is {interval}, so λ {proposed}, the {row['proposed_as']}, a "
+               "standard value inside that interval, is proposed")
     else:
         how = (f"A Box–Cox transform raises each value to a power, λ, to draw the tail in; "
-               f"the best λ is {interval}, and no standard λ lies inside that "
-               f"interval, so the "
-               f"nearest, λ {row['lambda_proposed']:g}, the {row['proposed_as']}, is "
-               "proposed; your Decision may use λ "
-               f"{row['lambda_estimate']:.2f} itself")
-    return (f"{name} is skewed: its skew is {row['skew']:.2f}, and the correlation of its "
-            f"normal Q–Q plot is {row['qq_correlation']:.3f}, where 1 is a straight line. A "
-            "long tail lets a few extreme values pull hard on a straight-line fit, and a "
-            f"curved relationship may straighten once the tail is drawn in. {how}: the "
-            f"transform brings "
-            f"the skew to {row['skew_after']:.2f} and the Q–Q correlation to "
-            f"{row['qq_correlation_after']:.3f}, {_sample_text(row)}. The "
-            f"transform is a new column beside {name}, which stays. The Statistics guide's "
+               f"the best λ is {interval}, and no standard λ lies inside that interval, so "
+               f"the nearest, λ {proposed}, the {row['proposed_as']}, is proposed; your "
+               f"Decision may use λ {number_text(row['lambda_estimate'])} itself")
+    return (f"{name} is skewed: its skew is {number_text(row['skew'])}, and the correlation of "
+            f"its normal Q–Q plot is {number_text(row['qq_correlation'])}, where 1 is a "
+            "straight line. A long tail lets a few extreme values pull hard on a straight-line "
+            f"fit, and a curved relationship may straighten once the tail is drawn in. {how}: "
+            f"the transform brings the skew to {number_text(row['skew_after'])} and the Q–Q "
+            f"correlation to {number_text(row['qq_correlation_after'])}, {_sample_text(row)}. "
+            f"The transform is a new column beside {name}, which stays. The Statistics guide's "
             f"Box–Cox and Yeo–Johnson entries say more. Only {name} was read, never a Target.")
 
 
 def _sample_text(row: dict[str, object]) -> str:
-    """Which values λ and the shape were worked out on, as the evidence says it."""
+    """Which values λ and the shape were worked out on, as the evidence says it. The seed is
+    a name for the sample, written as it is, not a quantity."""
     if row["rows_sampled"] == row["rows"]:
-        return f"on all {row['rows']:,} of its values"
-    return (f"on a seeded sample of {row['rows_sampled']:,} of its {row['rows']:,} values "
-            f"(seed {row['seed']})")
+        return f"on all {number_text(row['rows'])} of its values"
+    return (f"on a seeded sample of {number_text(row['rows_sampled'])} of its "
+            f"{number_text(row['rows'])} values (seed {row['seed']})")
 
 
 def _combination_evidence(columns: dict[str, pd.Series], named: dict[str, object]) -> str:
@@ -607,8 +609,8 @@ def _combination_evidence(columns: dict[str, pd.Series], named: dict[str, object
     if named["operation"] == "ratio":
         zeros = int(np.sum(values[1] == 0))
     if zeros > 0:
-        text += (f" In {_rows_counted(zeros)} {made_from[1]} is 0, where the ratio is missing "
-                 "too.")
+        text += (f" In {count_of(zeros, 'row')} {made_from[1]} is 0, where the ratio is "
+                 "missing too.")
     if named.get("notes", "") != "":
         text += f" Your note in the Run file: {named['notes']}"
     return text
@@ -622,24 +624,17 @@ def _check_combination(name: str, operation: str, made_from: list[str]) -> None:
                f"Toolbox makes. The operations are {joined_as_list(list(OPERATIONS))}.")
     if operation in TWO_COLUMN_OPERATIONS and len(made_from) != 2:
         refuse(f"The combination {name} is a {operation}, which takes exactly two columns, in "
-               f"order, not {len(made_from)}.")
+               f"order, not {number_text(len(made_from))}.")
     if len(made_from) < 2:
         refuse(f"The combination {name} is a {operation}, which takes two columns or more, not "
-               f"{len(made_from)}.")
+               f"{number_text(len(made_from))}.")
 
 
 def _rows_text(count: int) -> str:
     """"1 row has" or "12 rows have", as a sentence starts."""
     if count == 1:
         return "1 row has"
-    return f"{count:,} rows have"
-
-
-def _rows_counted(count: int) -> str:
-    """"1 row" or "12 rows"."""
-    if count == 1:
-        return "1 row"
-    return f"{count:,} rows"
+    return f"{count_of(count, 'row')} have"
 
 
 def _new_column(columns: dict[str, pd.Series], name: str, made: np.ndarray | pd.Categorical,
@@ -686,7 +681,7 @@ def _power_text(lam: float) -> str:
         return "its square root"
     if lam == -1.0:
         return "its reciprocal, 1 / x, which turns its order round"
-    return f"(x^{lam:g} - 1) / {lam:g}"
+    return f"(x^{number_text(lam)} - 1) / {number_text(lam)}"
 
 
 # The table: a transform is added with one function, one row, one Statistics guide

@@ -5,6 +5,8 @@ run rule held to a pattern planted in synthetic data; and no word of defects or 
 
 from __future__ import annotations
 
+import ast
+import dataclasses
 import math
 from pathlib import Path
 
@@ -13,6 +15,7 @@ import pytest
 
 from eda_helper import suite_control_charts as charts
 from eda_helper.refusals import Refused
+from eda_helper.text import number_text
 
 REPO = Path(__file__).resolve().parents[2]
 GUIDE = REPO / "docs" / "guide"
@@ -440,6 +443,33 @@ def test_fewer_than_25_subgroups_make_the_limits_provisional() -> None:
     many = charts.c_chart(NIST_WAFER_COUNTS, _one_value_each(NIST_WAFER_COUNTS), rules=[])
     assert any("provisional" in note for note in few.notes)
     assert not any("provisional" in note for note in many.notes)
+
+
+def test_a_low_mean_count_is_written_as_number_text_writes_it() -> None:
+    counts = np.tile([2, 2, 3], 10)
+    chart = charts.c_chart(counts, _one_value_each(counts), rules=[])
+    assert (f"The mean count per subgroup is {number_text(counts.mean())}, under 5"
+            in " ".join(chart.notes))
+
+
+# One way: records and numbers in text
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(charts).values()
+               if dataclasses.is_dataclass(value) and value.__module__ == charts.__name__]
+    assert records
+    for record in records:
+        assert record.__dataclass_params__.frozen, record.__name__
+        assert all(field.kw_only for field in dataclasses.fields(record)), record.__name__
+
+
+def test_no_number_here_is_written_by_a_format_spec() -> None:
+    # Every number a person reads goes through `text.number_text`.
+    tree = ast.parse(Path(charts.__file__).read_text(encoding="utf-8"))
+    specs = [f"line {node.lineno}: {ast.unparse(node.value)}" for node in ast.walk(tree)
+             if isinstance(node, ast.FormattedValue) and node.format_spec is not None]
+    assert specs == []
 
 
 # The table, its guide entries, and its wording

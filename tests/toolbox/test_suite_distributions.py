@@ -5,6 +5,8 @@ and stated, and every row has its Statistics guide entry."""
 
 from __future__ import annotations
 
+import ast
+import dataclasses
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -309,3 +311,21 @@ def test_every_fit_has_one_shape() -> None:
         row.function for row in suite_distributions.DISTRIBUTIONS]
     for function, (values, _, _) in zip(fit_functions, SAMPLES.values(), strict=True):
         assert isinstance(function(values), suite_distributions.Fit)
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(suite_distributions).values()
+               if dataclasses.is_dataclass(value)
+               and value.__module__ == suite_distributions.__name__]
+    assert records
+    for record in records:
+        assert record.__dataclass_params__.frozen, record.__name__
+        assert all(field.kw_only for field in dataclasses.fields(record)), record.__name__
+
+
+def test_no_number_here_is_written_by_a_format_spec() -> None:
+    # Every number a person reads goes through `text.number_text`.
+    tree = ast.parse(Path(suite_distributions.__file__).read_text(encoding="utf-8"))
+    specs = [f"line {node.lineno}: {ast.unparse(node.value)}" for node in ast.walk(tree)
+             if isinstance(node, ast.FormattedValue) and node.format_spec is not None]
+    assert specs == []

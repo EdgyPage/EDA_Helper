@@ -5,6 +5,8 @@ million-row number Target fitted with memory flat as the rows grow."""
 
 from __future__ import annotations
 
+import ast
+import dataclasses
 import math
 import os
 import time
@@ -28,6 +30,7 @@ from statsmodels.regression.quantile_regression import QuantReg
 from eda_helper import intervals, segments, suite_models
 from eda_helper.clean_dataset import PARTS
 from eda_helper.refusals import Refused
+from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
 
 GUIDE = Path(__file__).resolve().parents[2] / "docs" / "guide"
@@ -783,14 +786,19 @@ def test_the_chosen_models_are_scored_once_together_on_the_confirmation_part() -
                                            "gradient_boosting (full)"]
 
 
-def test_each_opening_of_the_confirmation_part_is_counted_for_the_report() -> None:
-    rows = suite_models.model_rows_of(planted_columns("numeric"), "target", "numeric", SETS,
+def test_a_number_unit_key_s_units_are_numbered_as_unit_codes_of_numbers_them() -> None:
+    # The runner counts each opening of the Confirmation part (test_steps_explore.py); the rows
+    # hold no count of their own, so they are never changed once made.
+    columns = planted_columns("numeric")
+    keys = np.arange(ROWS, 0, -1, dtype=np.float64) % 50
+    keys[::97] = np.nan
+    columns["unit"] = pd.Series(keys, name="unit")
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, unit_key="unit",
                                       seed=7)
-    assert rows.confirmation_openings == 0
-    suite_models.validation_scores_of(fits("numeric").fits[:2], rows, seed=11)
-    assert rows.confirmation_openings == 0
-    suite_models.confirmation_scores_of(fits("numeric").fits, ["ols (full)"], rows, seed=11)
-    assert rows.confirmation_openings == 1
+    complete = rows.part >= 0
+    assert not np.any(complete[::97])
+    np.testing.assert_array_equal(rows.units[complete],
+                                  intervals.unit_codes_of(keys)[complete])
 
 
 def test_confirming_a_model_that_was_not_fitted_is_refused() -> None:
@@ -912,3 +920,30 @@ def test_no_sentence_a_user_reads_holds_banned_wording() -> None:
     for sentence in sentences:
         assert banned_phrases_in(sentence, is_effects=False, inside_conditional=False) == [], (
             sentence)
+
+
+# --- One way: records and numbers in text ---------------------------------------------
+
+
+def test_a_check_s_reason_writes_its_numbers_as_number_text_writes_them() -> None:
+    check = suite_models.bend_check_of(model_rows("numeric"), numeric_scores())
+    assert (f"is {number_text(check['estimate'])} (95% interval "
+            f"{number_text(check['interval_low'])} to {number_text(check['interval_high'])})"
+            in check["reason"])
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(suite_models).values()
+               if dataclasses.is_dataclass(value) and value.__module__ == suite_models.__name__]
+    assert records
+    for record in records:
+        assert record.__dataclass_params__.frozen, record.__name__
+        assert all(field.kw_only for field in dataclasses.fields(record)), record.__name__
+
+
+def test_no_number_here_is_written_by_a_format_spec() -> None:
+    # Every number a person reads goes through `text.number_text`.
+    tree = ast.parse(Path(suite_models.__file__).read_text(encoding="utf-8"))
+    specs = [f"line {node.lineno}: {ast.unparse(node.value)}" for node in ast.walk(tree)
+             if isinstance(node, ast.FormattedValue) and node.format_spec is not None]
+    assert specs == []
