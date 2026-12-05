@@ -189,6 +189,33 @@ difference went the other way from the one declared: $4 lower"), never "not dete
 The Test ledger's row names the direction. Guide entries: one for the confidence level, and one
 for one- and two-sided tests.
 
+## The user's answers so far (2026-12-05)
+
+- **Q5:** "warn, don't block. Let it run and maintain checkpoints." The budget guides the Search
+  plan and never stops or skips work: running past it warns (in the run's output and the
+  Report), and the search goes on to the end, every stage and rung a Checkpoint, so the person
+  can stop it at any point and resume. The same holds for Q4: a candidate whose fit would pass
+  the budget is fitted, with a warning, not dropped.
+- **Q8:** "make sure there is care to show the top x winners, maybe top %, or top 5 or 10. I
+  don't want a scenario where I lose visibility on a whole family of models that win slots
+  2-10 but slot 1 is a random overtuned different family of model by coincidence." So:
+  - **The leaderboard:** the Report shows the top 10 candidates (`suite.leaderboard: 10`, from
+    5 to 50), each with its Validation score and interval, its family and its stage choices,
+    and every candidate in a Data packet table.
+  - **Each family's best:** beside it, the best candidate of each model family, so no family
+    disappears behind one winner.
+  - **Ties:** every candidate whose interval overlaps the winner's is marked "tied with the
+    winner", and where they are, the Report says so: "the top 6 are within each other's
+    intervals; the Validation part can't rank them".
+  - **A lone winner:** where the winner's family holds no other slot in the top 10 and another
+    family holds most of them, the Report says it plainly: "gradient boosting holds slots 2 to 9;
+    the winner, a kNN, is the only one of its family in the top 10, and may be tuned to these
+    rows."
+  - **Confirmation:** scored once for the winner, the best of each other family in the top 10,
+    and the plain fit, all "Checked on Confirmation", on the same resamples, so a family that
+    wins on Confirmation is seen. The winner stays the one chosen on Validation: choosing again
+    on Confirmation would spend it.
+
 ## Graduating from the fog
 
 - **The 0.3 build map:** every 0.3 decision is made once these are answered, so 0.3's build map
