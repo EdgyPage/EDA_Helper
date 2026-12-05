@@ -48,7 +48,7 @@ offline (build ticket 49; v1-28 Q115, Q116). Ported lean from SQL-Composer's eva
   folder. Its Lineage record (rows out, columns added, removed and changed) must match the
   good answer's, and with `compare_rows`, its cleaned rows too.
 - `notebook_code`: every Python block, read, never run: it may import only `eda_helper` (and
-  `pathlib`), call only the eleven public names (`PUBLIC_CALLS`), each with arguments its
+  `pathlib`), call only the public names (`PUBLIC_CALLS`), each with arguments its
   signature takes, and `print` and a few builtins; it calls each of `expect_calls` and writes
   each of `expect_strings`.
 - `report_explanation`: every number the reply gives is in the task's Report text; it uses no
@@ -135,14 +135,14 @@ REPLY_FORMATS = {
 ROUTING_ASK = ("Which Copilot files should be loaded for this request? Reply with the name of "
                "each, such as 02-writing-a-run-file.md, and nothing else.")
 
-# The eleven public names, the only calls notebook code may make into the Toolbox.
+# The Toolbox's public names, the only calls notebook code may make into the Toolbox.
 PUBLIC_CALLS: dict[str, Callable[..., object]] = {
     "example_study": example_study, "guide": guide, "new_study": new_study,
     "open_study": open_study, "to_csv": to_csv, "new_run": Study.new_run,
     "open_run": Study.open_run, "apply_edit": Run.apply_edit, "go": Run.go,
-    "decide": Run.decide, "accept_all": Run.accept_all,
+    "decide": Run.decide, "accept_all": Run.accept_all, "model": Run.model,
 }
-PUBLIC_METHODS = ("new_run", "open_run", "apply_edit", "go", "decide", "accept_all")
+PUBLIC_METHODS = ("new_run", "open_run", "apply_edit", "go", "decide", "accept_all", "model")
 # The other calls notebook code may make, and the modules it may import besides eda_helper.
 PLAIN_CALLS = ("print", "Path", "str", "int", "float", "len", "list", "sorted")
 NOTEBOOK_MODULES = ("eda_helper", "pathlib")

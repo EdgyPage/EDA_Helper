@@ -350,7 +350,7 @@ def test_notebook_code_that_misses_the_request_fails() -> None:
     assert not copilot_eval.score_reply(task, "Call open_study.", "C").passed
 
 
-def test_the_public_calls_are_the_eleven_public_names() -> None:
+def test_the_public_calls_are_the_toolbox_s_public_names() -> None:
     methods = [name for name in [*vars(Study), *vars(Run)] if not name.startswith("_")]
     assert sorted(copilot_eval.PUBLIC_CALLS) == sorted([*eda_helper.__all__, *methods])
 

@@ -1,0 +1,98 @@
+"""The two checks a scaling test makes, written once for every Toolbox test that needs one.
+
+A change that loops over a count (Predictors, Targets, models, Segments, requests, rules) or
+changes a hot path adds a scaling test (docs/agents/standards.md, "No Python loop over rows"
+and "Memory at size"):
+
+- `check_time_scales`: doubling the rows from 250,000 to 500,000 (`ROWS`), and doubling the
+  count, each takes at most 2.5 times as long, times `SHARED_RUNNER_ROOM` on CI;
+- `check_peak_flat`: a step's memory peak stays nearly flat as the count it loops over doubles.
+
+Each takes `job_at`, which is given a size and returns the job to measure at that size, so the
+data a job needs is made before it is timed, and each size's is let go before the next.
+
+Read-only after 0.2's build ticket 03, which wrote it: a test that needs another check writes
+it in its own file.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+import tracemalloc
+from collections.abc import Callable
+
+# The rows a scaling test doubles, from and to.
+ROWS = (250_000, 500_000)
+# How many times as long the doubled size may take.
+GROWTH_LIMIT = 2.5
+# How many times this repo's own computer's times a GitHub shared runner may take, as
+# test_graph_data.py and test_suite_models.py give their timed tests.
+SHARED_RUNNER_ROOM = 3
+# How many times the peak at the smaller count the peak at the doubled count may be: a step
+# that holds one item at a time stays near 1, and one that holds every item at once nears 2.
+FLAT_PEAK_GROWTH = 1.5
+# How many times each job is timed; the fastest is kept, as the least disturbed.
+TIMINGS = 3
+
+
+def allowed_growth() -> float:
+    """How many times as long the doubled size may take: `GROWTH_LIMIT`, times
+    `SHARED_RUNNER_ROOM` on a GitHub runner."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return GROWTH_LIMIT * SHARED_RUNNER_ROOM
+    return GROWTH_LIMIT
+
+
+def check_time_scales(job_at: Callable[[int], Callable[[], object]],
+                      sizes: tuple[int, int]) -> None:
+    """Fail unless the job `job_at` gives at the second of `sizes` takes at most
+    `allowed_growth()` times as long as the one at the first. The second size must be twice
+    the first: `ROWS` for rows, or a count and its double. Each job is timed `TIMINGS` times
+    and the fastest kept."""
+    smaller, larger = sizes
+    if larger != 2 * smaller:
+        raise ValueError(f"A scaling test doubles its size, so {larger} must be twice "
+                         f"{smaller}.")
+    smaller_seconds = _fastest_seconds_of(job_at(smaller))
+    larger_seconds = _fastest_seconds_of(job_at(larger))
+    limit = allowed_growth()
+    assert larger_seconds <= limit * smaller_seconds, (
+        f"At {larger} the job took {larger_seconds:.4f} s, more than {limit} times the "
+        f"{smaller_seconds:.4f} s it took at {smaller} (the limit is {GROWTH_LIMIT} times, "
+        "times the shared runner's room on CI).")
+
+
+def check_peak_flat(job_at: Callable[[int], Callable[[], object]],
+                    counts: tuple[int, int]) -> None:
+    """Fail unless the most memory Python allocates running the job `job_at` gives at the
+    second of `counts` is at most `FLAT_PEAK_GROWTH` times that at the first: a step that loops
+    over a count builds, uses and lets go of each item before the next ("Memory at size")."""
+    smaller, larger = counts
+    smaller_peak = _peak_bytes_of(job_at(smaller))
+    larger_peak = _peak_bytes_of(job_at(larger))
+    assert larger_peak <= FLAT_PEAK_GROWTH * smaller_peak, (
+        f"The memory peak at {larger} was {larger_peak / 2**20:.1f} MiB, more than "
+        f"{FLAT_PEAK_GROWTH} times the {smaller_peak / 2**20:.1f} MiB at {smaller}: the job "
+        "holds what grows with the count at once.")
+
+
+def _fastest_seconds_of(job: Callable[[], object]) -> float:
+    """The fewest seconds `job` took in `TIMINGS` runs."""
+    fastest = float("inf")
+    for _ in range(TIMINGS):
+        started = time.perf_counter()
+        job()
+        fastest = min(fastest, time.perf_counter() - started)
+    return fastest
+
+
+def _peak_bytes_of(job: Callable[[], object]) -> int:
+    """The most memory, in bytes, Python allocated while `job` ran."""
+    tracemalloc.start()
+    try:
+        job()
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    return peak
