@@ -5,6 +5,8 @@ by effect size in business units with Benjamini-Hochberg across a Target's Predi
 
 from __future__ import annotations
 
+import ast
+import dataclasses
 import inspect
 import itertools
 import json
@@ -22,8 +24,9 @@ from statsmodels.stats.anova import anova_lm
 from statsmodels.stats.oneway import anova_oneway
 
 from eda_helper import associations, effect_sizes, intervals, page, suite_tests
-from eda_helper.artifacts import ARTIFACT_ID
+from eda_helper.artifacts import ARTIFACT_ID, artifact_id_of
 from eda_helper.records import StepResult
+from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -282,6 +285,15 @@ def test_rows_that_pair_up_by_unit_run_the_paired_t_and_wilcoxon_in_place_of_wel
     wilcoxon = stats.wilcoxon(wide["after"], wide["before"])
     assert outcomes[1].statistic == pytest.approx(wilcoxon.statistic)
     assert outcomes[1].p_value == pytest.approx(wilcoxon.pvalue)
+
+
+def test_a_pair_s_units_are_numbered_as_unit_codes_of_numbers_them() -> None:
+    columns = _paired_columns()
+    keys = np.arange(80, 0, -1) % 23 + 0.5
+    keys[::9] = np.nan
+    columns["unit_id"] = _number(keys, "unit_id")
+    pair = suite_tests.pair_of(columns, "minutes", "when", unit_key="unit_id")
+    assert np.array_equal(pair.units, intervals.unit_codes_of(keys[~np.isnan(keys)]))
 
 
 def test_units_seen_in_one_level_only_are_not_paired() -> None:
@@ -668,7 +680,7 @@ def test_spreads_that_differ_are_said_with_brown_forsythe_s_p_value_and_welch_ru
     assert p_value < 0.05
     assert outcome.note.startswith(
         f"Brown-Forsythe's test detected a difference in the groups' spreads (p = "
-        f"{p_value:.2g}), so Welch's t-test")
+        f"{number_text(p_value)}), so Welch's t-test")
     assert banned_phrases_in(outcome.note, is_effects=False, inside_conditional=False) == []
 
 
@@ -889,3 +901,40 @@ def test_a_target_s_pairs_are_held_one_at_a_time_so_more_predictors_take_no_more
     # Before the fix each Pair held at once added about a quarter of `one` (eight took 56 MiB
     # against 20 for one); what the Pairs' results keep adds about a quarter across all eight.
     assert every < 1.5 * one, (one, every)
+
+
+# --- One way: records, numbers in text and Artifact ids --------------------------------------
+
+
+def test_every_record_here_is_frozen_and_built_by_name() -> None:
+    records = [value for value in vars(suite_tests).values()
+               if dataclasses.is_dataclass(value) and value.__module__ == suite_tests.__name__]
+    assert records
+    for record in records:
+        assert record.__dataclass_params__.frozen, record.__name__
+        assert all(field.kw_only for field in dataclasses.fields(record)), record.__name__
+
+
+def test_no_number_here_is_written_by_a_format_spec() -> None:
+    # Every number a person reads goes through `text.number_text`.
+    tree = ast.parse(Path(suite_tests.__file__).read_text(encoding="utf-8"))
+    specs = [f"line {node.lineno}: {ast.unparse(node.value)}" for node in ast.walk(tree)
+             if isinstance(node, ast.FormattedValue) and node.format_spec is not None]
+    assert specs == []
+
+
+def test_a_test_s_caption_writes_its_p_value_and_rows_as_number_text_does(
+        grid: StepResult) -> None:
+    captions = [(artifact.caption, artifact.data) for artifact in grid.artifacts
+                if artifact.kind == "test result" and artifact.data.get("p-value") is not None]
+    assert captions
+    for caption, data in captions:
+        assert f"p = {number_text(data['p-value'])}, n = {number_text(data['n'])}" in caption
+
+
+def test_a_target_s_ranking_table_takes_its_id_from_artifact_id_of() -> None:
+    columns = {"order value": _number(REVENUE_VALUES, "order value"),
+               "staff": COLUMNS["staff"]}
+    tested = suite_tests.grid_of(columns, {"order value": ["staff"]}, seed=5)
+    ids = [artifact.id for artifact in tested.artifacts if artifact.kind == "table"]
+    assert ids == [artifact_id_of("table:tests-ranked", "order value")]

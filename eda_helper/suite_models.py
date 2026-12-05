@@ -105,6 +105,7 @@ from .refusals import Refused, refuse
 from .segments import error_statistics_of
 from .streamed_fits import StreamedFit, glm_fit, ols_fit, sample_for_fit
 from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
+from .text import number_text
 from .wording import count_of, joined_as_list
 
 # The table's tiers: run for every Target its type allows; proposed when a check
@@ -227,7 +228,7 @@ OUT_REASONS = {
 }
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class ModelRows:
     """The rows every model of one Target reads, made once by `model_rows_of` so every model
     on every list of Predictors is fitted and scored on the same rows.
@@ -238,11 +239,10 @@ class ModelRows:
     as its codes into `levels`, after pooling. `part` is each row's part of the Split (0
     Training, 1 Validation, 2 Confirmation), or -1 for a row missing the Target, a Predictor
     or its Unit, or marked to be left out, which no model reads; `counts` says how many each
-    part left out, and why. `units` is each row's Unit as a code, or None when there is no
-    Unit key (each row is then its own Unit). `pooled` lists each level pooled, and `sample`
-    is the stated sample of the complete Training rows the sampled fits read.
-    `confirmation_openings` counts the times `confirmation_scores_of` opened the
-    Confirmation part, which the Report states and warns past one. `left_out_column`
+    part left out, and why. `units` is each row's Unit as a code, numbered as
+    `intervals.unit_codes_of` numbers them, or None when there is no Unit key (each row is
+    then its own Unit). `pooled` lists each level pooled, and `sample` is the stated sample of
+    the complete Training rows the sampled fits read. `left_out_column`
     is the column that marked rows to leave out, such as the Split's `split_left_out`, or
     None; `weights` is each row's weight, such as the Split's `split_stratum_weight`, or
     None. Every overall score on the Validation and Confirmation parts reads the weights
@@ -262,12 +262,11 @@ class ModelRows:
     pooled: pd.DataFrame
     sample: Sample
     seed: int
-    confirmation_openings: int = 0
     left_out_column: str | None = None
     weights: np.ndarray | None = None
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class FittedModel:
     """One model fitted on the Training part. `name` is its row's name and its list of
     Predictors, such as "ols (full)". `sample` is the stated sample it was fitted on, or None
@@ -290,7 +289,7 @@ class FittedModel:
     split_pairs: list[tuple[str, str]] = field(default_factory=list)
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class ModelFits:
     """What `fitted_models_of` gives: each model fitted, and a warning for each that failed or
     that its library warned about, each with a proposed alternative."""
@@ -299,7 +298,7 @@ class ModelFits:
     warnings: list[str]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class ModelScores:
     """Models scored on one part of the Split (`part`, "validation" or "confirmation"):
     `table` has one row per model (per model and class, for a Target of several classes), each
@@ -371,8 +370,11 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
         complete &= ~_missing_rows_of(columns[name])
     units = None
     if unit_key is not None:
-        units = _codes_of(columns[unit_key])
-        complete &= units >= 0
+        key = columns[unit_key]
+        complete &= key.notna().to_numpy()
+        if isinstance(key.dtype, pd.CategoricalDtype):
+            key = key.cat.codes
+        units = unit_codes_of(key.to_numpy())
     marked = np.zeros(len(values), dtype=bool)
     if left_out is not None:
         marked = columns[left_out].isin([True]).to_numpy()
@@ -476,13 +478,6 @@ def _missing_rows_of(series: pd.Series) -> np.ndarray:
            "week or its days since the first date.")
 
 
-def _codes_of(series: pd.Series) -> np.ndarray:
-    """A Unit key's values as codes, -1 where missing."""
-    if isinstance(series.dtype, pd.CategoricalDtype):
-        return np.asarray(series.array.codes)
-    return pd.factorize(series)[0]
-
-
 def _counts_of(part_codes: np.ndarray, complete: np.ndarray,
                marked: np.ndarray) -> pd.DataFrame:
     """Each part's rows, the complete rows the models read, and the rows left out: in all
@@ -554,10 +549,11 @@ def pooling_lineage_of(rows: ModelRows, artifact_id: str) -> list[LineageEntry]:
     entries = []
     for name, group in rows.pooled.groupby("predictor", sort=False):
         listed = _first_five_listed([str(level) for level in group["level"]])
-        reason = (f"For the models only, {len(group)} of {name}'s levels ({listed}) were "
-                  f"pooled into one level, {rows.levels[name][-1]!r}: each had fewer than "
-                  f"{RARE_LEVEL_ROWS} complete Training rows or lay beyond its {MOST_LEVELS} "
-                  "largest. The Clean dataset keeps every level.")
+        reason = (f"For the models only, {number_text(len(group))} of {name}'s levels "
+                  f"({listed}) were pooled into one level, {rows.levels[name][-1]!r}: each had "
+                  f"fewer than {number_text(RARE_LEVEL_ROWS)} complete Training rows or lay "
+                  f"beyond its {number_text(MOST_LEVELS)} largest. The Clean dataset keeps "
+                  "every level.")
         entries.append(LineageEntry(column=str(name), step=STEP, reason=reason,
                                     raw_columns=[str(name)], artifact_id=artifact_id))
     return entries
@@ -567,7 +563,8 @@ def complete_rows_sentence(rows: ModelRows) -> str:
     """What the models read, in a sentence a Report shows beside them: the complete rows of
     the Training and Validation parts, out of each part's rows."""
     counts = rows.counts.set_index("part")
-    part_counts = [f"{counts.at[part, 'complete']:,} of {counts.at[part, 'rows']:,} {part} rows"
+    part_counts = [f"{number_text(counts.at[part, 'complete'])} of "
+                   f"{number_text(counts.at[part, 'rows'])} {part} rows"
                    for part in ("training", "validation")]
     read = (f"The models read only rows with {rows.target}, every Predictor of every list and "
             f"the Unit key present, so each list's models read the same rows: "
@@ -585,7 +582,7 @@ def _first_five_listed(names: list[str], joining: str = "and") -> str:
     """Up to five names as a sentence lists them (`wording.joined_as_list`), then how many
     more; `joining` ("and" or "or") joins the last two."""
     if len(names) > 5:
-        return joined_as_list([*names[:5], f"{len(names) - 5} more"])
+        return joined_as_list([*names[:5], f"{number_text(len(names) - 5)} more"])
     return joined_as_list(names, joining)
 
 
@@ -700,7 +697,7 @@ def _coefficients_table_of(fit: StreamedFit) -> pd.DataFrame:
 
 def _sampled_model(row: str, rows: ModelRows, set_name: str,
                    estimator: (MultinomialResults | OrderedResults | QuantRegResults
-                               | BaseEstimator | _ShallowTree | _HuberFit),
+                               | BaseEstimator | _HuberFit),
                    coefficients: pd.DataFrame | None = None) -> FittedModel:
     """A model fitted on the stated sample of Training rows."""
     return FittedModel(name=model_name_of(row, set_name), row=row, predictor_set=set_name,
@@ -785,9 +782,9 @@ def fit_multinomial_logit(rows: ModelRows, set_name: str) -> FittedModel:
     """The multinomial Logit of a Target of up to MOST_CLASSES classes, on the stated sample:
     each class's coefficients against the first class's."""
     if len(rows.classes) > MOST_CLASSES:
-        refuse(f"The Target has {len(rows.classes)} classes, more than the {MOST_CLASSES} a "
-               "multinomial Logit is fitted for, where its coefficients grow too many to "
-               "read.")
+        refuse(f"The Target has {number_text(len(rows.classes))} classes, more than the "
+               f"{number_text(MOST_CLASSES)} a multinomial Logit is fitted for, where its "
+               "coefficients grow too many to read.")
     predictors = rows.predictor_sets[set_name]
     positions = _sample_positions_of(rows)
     target = _class_codes_of(rows, positions)
@@ -915,7 +912,7 @@ def predict_gradient_boosting(fit: FittedModel, rows: ModelRows,
     return _predicted_by(fit.estimator, rows, _matrix_of(rows, fit.predictors, positions, {}))
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _ShallowTree:
     """The shallow tree and, for each category, each level's rank, the order its levels are
     split in."""
@@ -944,10 +941,12 @@ def fit_shallow_tree(rows: ModelRows, set_name: str) -> FittedModel:
         tree = DecisionTreeClassifier(max_depth=TREE_DEPTH, min_samples_leaf=leaf_rows,
                                       random_state=rows.seed)
     tree.fit(_matrix_of(rows, predictors, positions, ranks), target)
-    fit = _sampled_model("shallow_tree", rows, set_name, _ShallowTree(tree=tree, ranks=ranks))
-    fit.tree = _tree_table_of(tree, predictors, rows, ranks)
-    fit.split_pairs = _split_pairs_of(tree, predictors)
-    return fit
+    return FittedModel(name=model_name_of("shallow_tree", set_name), row="shallow_tree",
+                       predictor_set=set_name, predictors=predictors, sample=rows.sample,
+                       rows_used=rows.sample.size,
+                       estimator=_ShallowTree(tree=tree, ranks=ranks),
+                       tree=_tree_table_of(tree, predictors, rows, ranks),
+                       split_pairs=_split_pairs_of(tree, predictors))
 
 
 def predict_shallow_tree(fit: FittedModel, rows: ModelRows,
@@ -994,7 +993,7 @@ def _rule_of(name: str, threshold: float, rows: ModelRows,
              ranks: dict[str, np.ndarray]) -> str:
     """The rule that sends a node's rows left: "staff ≤ 8.5", or "site in {harbour, quay}"."""
     if name not in ranks:
-        return f"{name} ≤ {threshold:.4g}"
+        return f"{name} ≤ {number_text(threshold)}"
     left = [level for level, rank in zip(rows.levels[name], ranks[name], strict=True)
             if rank <= threshold]
     return f"{name} in {{{', '.join(left)}}}"
@@ -1003,10 +1002,10 @@ def _rule_of(name: str, threshold: float, rows: ModelRows,
 def _node_prediction_of(value: np.ndarray, rows: ModelRows) -> str:
     """What a node predicts: its value, or its most likely class and that class's share."""
     if rows.target_type in NUMBER_TYPES:
-        return f"{value[0]:.4g}"
+        return number_text(value[0])
     shares = value / value.sum()
     likeliest = int(np.argmax(shares))
-    return f"{rows.classes[likeliest]} ({shares[likeliest]:.0%})"
+    return f"{rows.classes[likeliest]} ({number_text(100 * shares[likeliest])}%)"
 
 
 def _split_pairs_of(tree: DecisionTreeRegressor | DecisionTreeClassifier,
@@ -1124,7 +1123,7 @@ def fit_negative_binomial(rows: ModelRows, set_name: str) -> FittedModel:
     return _glm_model("negative_binomial", "negative binomial", rows, set_name)
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _LogOls:
     """OLS of a Target's log, and its residuals on the Training rows it was fitted on, which
     smearing reads to bring its predictions back to the Target's units."""
@@ -1155,9 +1154,11 @@ def fit_log_ols(rows: ModelRows, set_name: str) -> FittedModel:
                   levels=_levels_in(rows, predictors))
     residuals = [log_target[part] - _design_of(rows, predictors, part) @ fit.coefficients
                  for part in _chunks_of(np.flatnonzero(training))]
-    model = _streamed_model("log_ols", rows, set_name, fit)
-    model.estimator = _LogOls(fit=fit, residuals=np.concatenate(residuals))
-    return model
+    return FittedModel(name=model_name_of("log_ols", set_name), row="log_ols",
+                       predictor_set=set_name, predictors=predictors, sample=None,
+                       rows_used=fit.rows_used,
+                       estimator=_LogOls(fit=fit, residuals=np.concatenate(residuals)),
+                       coefficients=_coefficients_table_of(fit))
 
 
 def predict_log_ols(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> np.ndarray:
@@ -1186,7 +1187,7 @@ def fit_robust_regression(rows: ModelRows, set_name: str) -> FittedModel:
     return _sampled_model("robust_regression", rows, set_name, fit, table)
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class _HuberFit:
     """Huber's robust regression: each term's coefficient and its standard error (Huber's
     first, "H1", as statsmodels' RLM gives by default), the scale of the misses the weights
@@ -1481,9 +1482,10 @@ def confirmation_scores_of(fits: list[FittedModel], chosen: list[str], rows: Mod
     """The `chosen` models, by name (the best overall and the best in each Segment, from
     `segments.best_models_of`), scored together, once, on the complete rows of the
     Confirmation part, with the baseline for their skill. The one function that reads the
-    Confirmation part: a model is never praised on the data it was chosen on. Each
-    call counts one opening in `rows.confirmation_openings`. Scores are weighted by
-    `rows.weights` where given, as `validation_scores_of`'s are."""
+    Confirmation part: a model is never praised on the data it was chosen on. Each call is
+    one opening of the Confirmation part, which the runner counts for the Report when the
+    confirmation step runs. Scores are weighted by `rows.weights` where given, as
+    `validation_scores_of`'s are."""
     by_name = {fit.name: fit for fit in fits}
     for name in chosen:
         if name not in by_name:
@@ -1493,7 +1495,6 @@ def confirmation_scores_of(fits: list[FittedModel], chosen: list[str], rows: Mod
     for name in chosen:
         if by_name[name] not in scored:
             scored.append(by_name[name])
-    rows.confirmation_openings += 1
     return _scores_of(scored, rows, CONFIRMATION, seed)
 
 
@@ -1827,7 +1828,7 @@ def calibration_curve_of(actual: np.ndarray, chance: np.ndarray,
 # --- The checks that propose a model ----------------------------------------------------------
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Overdispersion:
     """How much more widely a count Target spreads around a Poisson fit than Poisson's own
     spread (the Statistics guide's "Overdispersion check" entry). `alpha` is the share of the
@@ -1932,13 +1933,14 @@ def _skew_reason(rows: ModelRows, name: str, power: PowerLambda, sampled: int,
     """Why the Gamma model or log-OLS (`name`) was or wasn't proposed, from λ."""
     low, high = power.interval
     found = (f"Box–Cox on OLS's residuals puts λ, the power that leaves the most even misses, "
-             f"at {power.estimate:.2f} (95% interval {low:.2f} to {high:.2f}, on {sampled:,} "
-             f"sampled Training rows), where 1 leaves {rows.target} as it is and 0 is its log")
+             f"at {number_text(power.estimate)} (95% interval {number_text(low)} to "
+             f"{number_text(high)}, on {number_text(sampled)} sampled Training rows), where 1 "
+             f"leaves {rows.target} as it is and 0 is its log")
     if not proposed and high < 1.0:
-        return (f"{found}. The interval lies below 1 but wholly within {NEAR_ONE[0]} to "
-                f"{NEAR_ONE[1]}: the best power is so near 1, which leaves {rows.target} as it "
-                "is, that any growth of the misses with its level is slight, and nothing is "
-                "proposed.")
+        return (f"{found}. The interval lies below 1 but wholly within "
+                f"{number_text(NEAR_ONE[0])} to {number_text(NEAR_ONE[1])}: the best power is "
+                f"so near 1, which leaves {rows.target} as it is, that any growth of the "
+                "misses with its level is slight, and nothing is proposed.")
     if not proposed:
         return (f"{found}. The interval doesn't lie below 1, so there is no clear sign the "
                 f"misses grow with {rows.target}'s level, and nothing is proposed.")
@@ -1989,11 +1991,11 @@ def _overdispersion_reason(spread: Overdispersion, set_name: str, is_above_zero:
                            proposed: bool) -> str:
     """Why the negative binomial model was or wasn't proposed, from the spread found."""
     found = (f"Around Poisson regression on the {set_name} Predictors, the counts' variance "
-             f"is {spread.pearson_ratio:.2f} times what Poisson's allows (the Pearson ratio), "
-             f"and the overdispersion α, how much of the mean's square the variance adds "
-             f"(0 for Poisson), is {spread.alpha:.3f} (95% interval "
-             f"{spread.interval_low:.3f} to {spread.interval_high:.3f}, "
-             f"{spread.rows_used:,} Training rows; see the Statistics guide entry "
+             f"is {number_text(spread.pearson_ratio)} times what Poisson's allows (the Pearson "
+             f"ratio), and the overdispersion α, how much of the mean's square the variance "
+             f"adds (0 for Poisson), is {number_text(spread.alpha)} (95% interval "
+             f"{number_text(spread.interval_low)} to {number_text(spread.interval_high)}, "
+             f"{number_text(spread.rows_used)} Training rows; see the Statistics guide entry "
              "\"The overdispersion check\")")
     if proposed:
         return (f"{found}. Poisson regression's coefficients and their HC0 intervals still "
@@ -2005,8 +2007,9 @@ def _overdispersion_reason(spread: Overdispersion, set_name: str, is_above_zero:
         return (f"{found}. α's interval reaches 0 (α can't truly be below 0; an estimate "
                 "below it is noise), so there is no clear sign the counts spread wider than "
                 "Poisson's, and nothing is proposed.")
-    return (f"{found}. α's interval lies above 0, but a spread under {WIDER_SPREAD} times "
-            "Poisson's is too slight to change a reading, so nothing is proposed.")
+    return (f"{found}. α's interval lies above 0, but a spread under "
+            f"{number_text(WIDER_SPREAD)} times Poisson's is too slight to change a reading, "
+            "so nothing is proposed.")
 
 
 def outlier_check_of(rows: ModelRows) -> dict[str, object]:
@@ -2046,10 +2049,10 @@ def _outlier_reason(ols: StreamedFit, robust: float, term: int, shift: float, sa
     """Why robust regression was or wasn't proposed, from the term it moves most."""
     name = ols.terms[term]
     low, high = ols.interval_low[term], ols.interval_high[term]
-    found = (f"On the stated sample of {sampled:,} Training rows, the term robust regression "
-             f"moves most from OLS is '{name}': {robust:.4g} against OLS's "
-             f"{ols.coefficients[term]:.4g} (95% interval {low:.4g} to {high:.4g}), "
-             f"{shift:.1f} of OLS's standard errors apart")
+    found = (f"On the stated sample of {number_text(sampled)} Training rows, the term robust "
+             f"regression moves most from OLS is '{name}': {number_text(robust)} against OLS's "
+             f"{number_text(ols.coefficients[term])} (95% interval {number_text(low)} to "
+             f"{number_text(high)}), {number_text(shift)} of OLS's standard errors apart")
     if proposed:
         return (f"{found}, outside OLS's interval: a sign that a few rows with large misses, "
                 "or misses spread more on one side, pull OLS. Robust regression, which gives "
@@ -2066,17 +2069,17 @@ def many_predictors_check_of(rows: ModelRows) -> dict[str, object]:
     set_name = _first_set_of(rows)
     terms = len(_terms_of(rows, rows.predictor_sets[set_name])) - 1
     proposed = terms >= MANY_TERMS
-    found = (f"The {set_name} list holds {terms} Predictor terms (a category counts one term "
-             "for each level after the first)")
+    found = (f"The {set_name} list holds {number_text(terms)} Predictor terms (a category "
+             "counts one term for each level after the first)")
     if proposed:
-        reason = (f"{found}, at least {MANY_TERMS}. Elastic net, which shrinks every "
-                  "coefficient and sets the weakest to 0, is proposed to find a shorter list. "
-                  "Its terms are chosen by how well they predict the Target, so its own "
+        reason = (f"{found}, at least {number_text(MANY_TERMS)}. Elastic net, which shrinks "
+                  "every coefficient and sets the weakest to 0, is proposed to find a shorter "
+                  "list. Its terms are chosen by how well they predict the Target, so its own "
                   "coefficients come with no intervals: for those, OLS on the terms it keeps "
                   "is refitted on the Validation part, which played no part in choosing them.")
     else:
-        reason = (f"{found}, fewer than {MANY_TERMS}, so OLS reads them all and nothing is "
-                  "proposed.")
+        reason = (f"{found}, fewer than {number_text(MANY_TERMS)}, so OLS reads them all and "
+                  "nothing is proposed.")
     return _checks_table_row(rows, "elastic_net", check="many Predictors",
                              measure="Predictor terms", estimate=terms,
                              interval=(math.nan, math.nan), threshold=MANY_TERMS,
@@ -2125,13 +2128,13 @@ def _bend_reason(pair: pd.Series, straight_title: str, proposed: bool) -> str:
     if pair["class"] != "":
         class_words = f" for the class {pair['class']}"
     found = (f"On the Validation part{class_words}, gradient boosting's skill against the "
-             f"baseline is {pair['skill_against_baseline']:.2f} (95% interval "
-             f"{pair['skill_against_baseline_low']:.2f} to "
-             f"{pair['skill_against_baseline_high']:.2f}), and "
+             f"baseline is {number_text(pair['skill_against_baseline'])} (95% interval "
+             f"{number_text(pair['skill_against_baseline_low'])} to "
+             f"{number_text(pair['skill_against_baseline_high'])}), and "
              f"{_title_inside_sentence(straight_title)}'s is "
-             f"{pair['skill_against_baseline_straight']:.2f} "
-             f"({pair['skill_against_baseline_low_straight']:.2f} to "
-             f"{pair['skill_against_baseline_high_straight']:.2f})")
+             f"{number_text(pair['skill_against_baseline_straight'])} "
+             f"({number_text(pair['skill_against_baseline_low_straight'])} to "
+             f"{number_text(pair['skill_against_baseline_high_straight'])})")
     if min(pair["skill_against_baseline_low"], pair["skill_against_baseline_low_straight"]) < 0:
         found += " (a skill below 0 is worse than the baseline's)"
     if proposed:
@@ -2232,10 +2235,11 @@ MODELS = (
     ModelRow(name="multinomial_logit", title="The multinomial Logit",
              fit=fit_multinomial_logit, predict=predict_multinomial_logit,
              target_types=("categorical",), tier=ALWAYS_RUN, guide_entry="multinomial-logit",
-             alternative=(f"if the Target has more than {MOST_CLASSES} classes, merge them "
-                          f"into at most {MOST_CLASSES}; if a class had no row in the sample, "
-                          "merge it into a neighbouring class; gradient boosting and the "
-                          "shallow tree still give each class's chance meanwhile.")),
+             alternative=(f"if the Target has more than {number_text(MOST_CLASSES)} classes, "
+                          f"merge them into at most {number_text(MOST_CLASSES)}; if a class "
+                          "had no row in the sample, merge it into a neighbouring class; "
+                          "gradient boosting and the shallow tree still give each class's "
+                          "chance meanwhile.")),
     ModelRow(name="ordered_logit", title="The ordered Logit", fit=fit_ordered_logit,
              predict=predict_ordered_logit, target_types=("ordinal",), tier=ALWAYS_RUN,
              guide_entry="ordered-logit",
