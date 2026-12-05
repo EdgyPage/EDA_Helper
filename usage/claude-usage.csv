@@ -313,11 +313,12 @@ date,session,parent,agent,model,ticket,requests,input,cache_write_5m,cache_write
 2026-12-04,ffa0ad4b,91b371e4,beginner-reader,claude-opus-5-5,-,3,6,18532,0,39466,3308,0,1,2,0,0,0,1,0,0
 2026-12-05,0370a9fe,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,14666,0,7026,2955,0,0,1,1,0,0,1,0,0
 2026-12-05,08670159,91b371e4,general-purpose,claude-opus-5-5,-,44,92,188836,0,6525772,71234,0,15,4,6,23,0,73,0,0
-2026-12-05,1a5b1549,91b371e4,general-purpose,claude-opus-5-5,build-55,82,182,584391,0,12537200,51683,0,51,4,14,66,10,5,0,0
+2026-12-05,1a5b1549,91b371e4,general-purpose,claude-opus-5-5,build-55,87,192,589652,0,13670083,56470,0,52,4,14,70,10,6,0,0
+2026-12-05,2850c83c,91b371e4,general-purpose,claude-sonnet-5-5,-,2,4,24965,0,81211,371,0,0,1,0,2,0,0,0,0
 2026-12-05,40dd119e,91b371e4,review-spec,claude-sonnet-5-5,build-55,4,8,26250,0,60074,2488,0,1,1,0,3,0,1,0,0
 2026-12-05,44d1b398,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,14253,0,7026,1775,0,0,1,1,0,0,1,0,0
 2026-12-05,87549729,91b371e4,review-spec,claude-sonnet-5-5,build-54,5,10,37117,0,110634,3378,0,0,11,0,1,0,1,0,0
-2026-12-05,91b371e4,-,main,claude-opus-5-5,-,79,194,0,154852,17182380,65895,11,157,3,8,47,3,16,1,1
+2026-12-05,91b371e4,-,main,claude-opus-5-5,-,94,228,0,180321,19987074,76299,11,164,3,9,59,5,17,1,1
 2026-12-05,a75ad8dd,91b371e4,general-purpose,claude-opus-5-5,build-54,210,428,331638,0,50704163,123167,0,104,1,10,196,3,8,0,1
 2026-12-05,a79cc592,91b371e4,beginner-reader,claude-opus-5-5,build-54,10,20,29165,0,209412,5302,0,1,2,0,8,0,1,0,0
 2026-12-05,a8689a61,91b371e4,beginner-reader,claude-opus-5-5,-,77,154,280384,0,12525967,47207,0,13,13,0,66,0,1,0,0
@@ -330,3 +331,4 @@ date,session,parent,agent,model,ticket,requests,input,cache_write_5m,cache_write
 2026-12-05,e9f7dc80,91b371e4,review-standards,claude-sonnet-5-5,-,3,6,27083,0,33102,2651,0,0,4,0,1,0,1,0,0
 2026-12-05,eb1e57c1,91b371e4,copilot-proxy,claude-haiku-5-5,-,3,6,18667,0,22401,3616,0,0,1,1,0,0,1,0,0
 2026-12-05,f160cedd,91b371e4,copilot-proxy,claude-haiku-5-5,-,2,4,14562,0,7026,3568,0,0,1,1,0,0,1,0,0
+2026-12-05,fecb6a4b,91b371e4,general-purpose,claude-sonnet-5-5,-,22,44,105108,0,1713852,9902,0,2,1,0,20,0,1,0,0
