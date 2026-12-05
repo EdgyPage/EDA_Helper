@@ -44,3 +44,5 @@ against them.
 - Each file is at most 9,000 characters, and stands alone, since a person loads only the files
   the task needs.
 - A file a person loads beside others says which others, and once, what each is for.
+- A Copilot file may bold each rule's id (**R1**, **A2**) beyond the one or two bold rules, and
+  may give its index as a table, since Copilot names the ids it used and a test reads them.

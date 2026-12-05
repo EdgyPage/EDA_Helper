@@ -20,12 +20,12 @@ _Avoid_: goal, aim, purpose
 
 **Declared hypothesis**:
 A claim about a Target written into an Objective before the run sees its results. Only
-declared hypotheses can be primary findings.
+declared hypotheses, and the Confirmation part's checks of them, can be primary findings.
 _Avoid_: prediction, guess, assumption
 
 **Study**:
-The folder for one business problem: its Clean datasets, Causal graph, Objectives, and every
-run's Run file, Report and Data packet.
+The folder for one business problem: its Raw data (in `raw/`), Clean datasets, Causal graph,
+Objectives, and every run's Run file, Report and Data packet.
 _Avoid_: project, analysis, workspace
 
 **Run file**:
@@ -34,8 +34,9 @@ settings and Decisions. Both its Workflow notebook and the Dashboard edit it.
 _Avoid_: config, settings file, parameters
 
 **Checkpoint**:
-What a step of a run saves of its work, so a run that stops or crashes resumes after the last
-step it finished.
+What a step of a run saves of its work, so a run that stops, crashes or has its inputs changed
+resumes at the first step whose saved work no longer matches; a long step resumes after its
+last saved Target or model.
 _Avoid_: backup, snapshot, cache
 
 **Workflow notebook**:
@@ -58,8 +59,8 @@ _Avoid_: history, provenance, audit trail
 ### Segments
 
 **Segment**:
-A group of Units the Toolbox analyses apart from the rest, made by a category × time
-grouping, a supervised split, or a cluster.
+A group of rows the Toolbox analyses apart from the rest, made by a category × time
+grouping, a supervised split, or grouping rows that are alike.
 _Avoid_: cluster, cohort, subgroup, slice
 
 **Grouping column**:
@@ -88,11 +89,30 @@ The typed, cleaned data Preparation exports, together with the record of every D
 made it. The only data Analysis reads.
 _Avoid_: processed data, prepared data, final data
 
+**Batch folder**:
+A subfolder of a Study's Raw data that Preparation reads as one batch, named in the Run file.
+_Avoid_: split folder (that word belongs to the Split)
+
+**Chunk**:
+Some of the rows of one Raw data source, read at a time; a Cleaning script cleans one chunk at
+a time and never sees the whole source.
+_Avoid_: batch (that word is for Batch folders), block
+
 **Split**:
 The three parts a Clean dataset is divided into before any Analysis: the **Training part**
 models are fitted on, the **Validation part** models and Segments are judged on, and the
 **Confirmation part**, opened only to confirm. Never made at plain random.
 _Avoid_: test set, holdout, train/test (a "test" is a statistical test)
+
+**Stratum**:
+One group the Split keeps in proportion across its three parts, such as a site in a month.
+Each row carries its stratum's weight, so scores over all rows count each stratum fairly.
+_Avoid_: bucket, cell, bin
+
+**Buffer**:
+The rows the Split leaves out beside a held-out block of time, so no model is judged on days
+next to the ones it learned from.
+_Avoid_: gap, margin
 
 **Derived set**:
 A versioned set of columns one run made from a Clean dataset, row for row, such as a Period
@@ -127,6 +147,10 @@ A span of time whose Predictors are distributed differently from the spans besid
 seasonal business with changing staffing would show.
 _Avoid_: season, regime, window, segment
 
+**Period set**:
+The Derived set a periods run writes, holding its Period column, such as `periods-weekly-2`.
+_Avoid_: period file, period columns
+
 **Causal graph**:
 A drawing of which business quantities the person believes cause which, with Raw data and
 Clean datasets attached to the Nodes they measure.
@@ -137,8 +161,8 @@ One business quantity in a Causal graph.
 _Avoid_: vertex, variable
 
 **Unit**:
-One thing followed through the Nodes of a Causal graph, such as an order, a shipment or a
-person, whose outcome is a Target at the last Node.
+One thing followed through the Nodes of a Causal graph, such as an order, a shipment, a
+customer or a site, whose outcome is a Target at the last Node. A Unit may hold many rows.
 _Avoid_: entity, case, record, item
 
 **Unit key**:
@@ -169,6 +193,15 @@ The folder that travels with a Report, holding every Artifact it cites and the d
 each graph, so anything the Report shows can be taken out and used elsewhere. The Report
 computes nothing the Data packet doesn't hold.
 _Avoid_: artifacts folder, output folder, bundle
+
+**Article**:
+The layout every page the Toolbox writes shares: a contents rail beside the page's sections.
+_Avoid_: template, theme
+
+**Citation chip**:
+The small link a Citation is drawn as in a Report, which shows its Artifact's title, graph
+and caption under the mouse or the keyboard.
+_Avoid_: badge, tag, footnote
 
 **Citation**:
 A claim's link, in the Report, to the Artifact that backs it. Never a reference to a paper or
@@ -245,8 +278,8 @@ _Avoid_: preview, dry run
 ## Relationships
 
 - A **Study** holds many **Objectives**; each run of a **Workflow** answers one **Objective**
-  and writes one **Report**. Findings that answer the **Objective** are primary; everything
-  else the run finds is exploratory.
+  and writes one **Report**. Only its declared hypotheses, and the Confirmation part's
+  checks of them, are primary findings; everything else the run finds is exploratory.
 - A **Period** is found in the data, never imposed: by default a dataset is one **Period**.
 - A **Workflow** always runs its full list of steps; the **Objective** frames the results,
   never skips a step.
@@ -286,3 +319,11 @@ _Avoid_: preview, dry run
   branch is just `main`; "clean" belongs to the **Clean dataset**.
 - "dashboard" meant both the interactive Report and the page that edits a Run file. Resolved:
   the **Report** shows a run's results; the **Dashboard** edits a **Run file**.
+- "cluster" meant a **Segment** found by grouping rows that are alike, and the groups of rows
+  whose errors move together in clustered standard errors. Resolved: say **Segment** for the
+  first; "cluster" is kept only in the statistical sense, as in "errors clustered by day".
+- "subgroup" meant a **Segment** and the rows a control chart plots as one point. Resolved: say
+  **Segment** for the first; "subgroup" is kept only for a control chart's points.
+- "primary" was given both to declared hypotheses and to any finding that answers the
+  **Objective**. Resolved: only declared hypotheses, and the Confirmation part's checks of them,
+  are primary.
