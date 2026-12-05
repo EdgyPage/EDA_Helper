@@ -159,7 +159,7 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
   2026-12-05): Segments by each Period column and by Grouping column x Period, in the Segments
   step and the Confirmation's re-forming; the Run plan offers Period sections to explore again
   once they exist. Periods stay optional, so a run with none is unchanged.
-- **Joining a dataset on several keys** (the fix wave's decisions, 2026-12-05): a dataset such
+- **Joining a dataset on several keys** (the fix wave's decisions, 2026-12-05; 0.3's fog, the user, 2026-12-05, gap G15 of the 0.2 build map): a dataset such
   as staffing, one row per site per day, joined to orders on day and site, where today effects
   joins only on a Unit key.
 - **Cox in effects with the drawn graph's adjustment set** (round 6, Q18): after 0.4.

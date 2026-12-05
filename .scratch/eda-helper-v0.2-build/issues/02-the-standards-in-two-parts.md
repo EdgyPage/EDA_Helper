@@ -49,3 +49,10 @@ D01 Q2, Q3, Q4; D03 Q9, Q10; D04 Q1, Q3 (the reviewer's part); D02's lists.
 - Nothing ships changes; the Definition of done.
 
 ## Comments
+
+## Comments
+
+- 2026-12-05, from v1 build 65's beginner reader, folded into stage 1 by the user: where
+  `standards.md` gives the memory figures' wording ("the 1 GB (2 GB at peak) the Toolbox is
+  built to use", two places), write "built to stay within". Ticket 49 makes the same change
+  in the files 02 doesn't own.
