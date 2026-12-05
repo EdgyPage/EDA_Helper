@@ -7,7 +7,9 @@ time the search didn't choose from, or re-runs the search on shuffled time.
   Periods as clear. It is the gate that makes a dataset one Period by default: the search finds
   3 to 6 Periods even in data with none, and this test sends those back to one Period about
   as often as the run's confidence level says (19 times in 20 at 95%). Its 199 shuffles
-  can't give a p-value below 1 in 200, so above 99.5% it keeps no Period, whatever the data.
+  can't give a p-value below 1 in 200, so above 99.5% it keeps no Period, whatever the data,
+  and its sentence says so (as every test's here does when its shuffles can't reach the
+  level).
 - `recurring_test` tests recurring Periods on a held-out year: with three or more full years,
   the Periods are found on all but the last, their boundaries frozen, and tested on the last.
   With two years a recurring Period is "seen in both years, not tested on a held-out year",
@@ -39,7 +41,8 @@ from . import period_search
 from .cache import exact_quantiles
 from .effect_sizes import Effect
 from .intervals import (benjamini_hochberg_adjusted, block_bootstrap_interval,
-                        block_length_of, resamples_of, significance_level_of)
+                        block_length_of, level_text, resamples_of,
+                        significance_level_of)
 from .period_search import (DAY_NAMES, DayGroups, RecurringPeriods, TimelinePeriods, TimeTable,
                             cost_of_groups, iso_years_and_weeks, mondays_of, weekday_of)
 from .refusals import refuse
@@ -281,6 +284,22 @@ def _is_rare(shuffles: _Shuffles, level: float) -> bool:
     return _p_value_of(shuffles) <= significance_level_of(level)
 
 
+def _not_rare_text(shuffles: _Shuffles, level: float, cannot_be: str, then: str) -> str:
+    """The end of a test's sentence when what it found isn't kept: why, then `then`, what
+    follows. Either the shuffles did as well as the data more often than the confidence
+    `level` allows, or there are too few of them to show anything as rare as it asks (a
+    p-value is never below 1 in 1 more than the shuffles), which `cannot_be` names, such as
+    "no Period can be kept", with the highest level the shuffles can test."""
+    count = len(shuffles.shuffled)
+    rarest = 1 / (1 + count)
+    if rarest <= significance_level_of(level):
+        return f"more often than {one_in_text(level)}, so {then}"
+    return (f"but {number_text(count)} shuffles can't show anything rarer than 1 in "
+            f"{number_text(count + 1)}, so at the run's {level_text(level)} confidence level "
+            f"{cannot_be}, however clear: set the Objective's confidence to "
+            f"{level_text(1 - rarest)} or less to test them. {then[0].upper()}{then[1:]}")
+
+
 def _block_permutation(size: int, length: int, rng: np.random.Generator) -> np.ndarray:
     """The steps 0 to `size` - 1 shuffled in blocks: shifted round, as on a circle, by a random
     number of steps fewer than `length`, cut into blocks of `length` neighbouring steps (the
@@ -331,8 +350,9 @@ def _timeline_sentence(grain: str, found_count: int, kept: bool, shuffles: _Shuf
              f"and searched again, {_shuffles_text(shuffles, 'shuffles')}")
     if kept:
         return f"{shown}, so the {periods} are kept."
-    return (f"{shown}, more often than {one_in_text(level)}, so the data are taken as one "
-            f"Period, and the {periods} found are not kept.")
+    return f"{shown}, " + _not_rare_text(
+        shuffles, level, "no Period can be kept",
+        f"the data are taken as one Period, and the {periods} found are not kept.")
 
 
 def _step_series_of(table: TimeTable) -> list[_StepSeries]:
@@ -475,8 +495,9 @@ def _held_out_year_sentence(test: RecurringTest, first_weeks: list[int], shuffle
     opening = (f"Found on {years}, the {periods} did not hold on {year}, a year they were not "
                f"found on")
     if not _is_rare(shuffles, level):
-        return (f"{opening}: {shown}, more often than {one_in_text(level)}, so no recurring "
-                f"Period is proposed.")
+        return f"{opening}: {shown}, " + _not_rare_text(
+            shuffles, level, "no recurring Period can be proposed",
+            "no recurring Period is proposed.")
     return (f"{opening}: {shown}, but {year}'s own search put its boundaries at weeks "
             f"{joined_as_list([str(week) for week in test.held_out_first_weeks])}, more "
             f"than {number_text(period_search.RECURRING_WEEKS_APART)} weeks from theirs (weeks "
@@ -700,8 +721,9 @@ def _day_groups_sentence(test: DayGroupsTest, shuffles: _Shuffles, level: float)
         return (f"{opening} held on the later {later}: {shown}, and the later weeks' own "
                 f"grouping is the same.")
     if not _is_rare(shuffles, level):
-        return (f"{opening} did not hold on the later {later}: {shown}, more often than "
-                f"{one_in_text(level)}, so no day-of-week group is proposed.")
+        return f"{opening} did not hold on the later {later}: {shown}, " + _not_rare_text(
+            shuffles, level, "no day-of-week group can be proposed",
+            "no day-of-week group is proposed.")
     return (f"{opening} did not hold on the later {later}: {shown}, but the later weeks' own "
             f"grouping is {_groups_named(test.later_groups)}, so no day-of-week group is "
             f"proposed.")

@@ -191,6 +191,22 @@ def test_periods_not_kept_say_the_data_are_one_period() -> None:
         f"{wording.count_of(tested.found_count, 'Period')} found are not kept.")
 
 
+def test_a_level_the_shuffles_cannot_reach_says_so_and_never_claims_the_shuffles_did_as_well(
+        planted_table: period_search.TimeTable) -> None:
+    # 20 shuffles can't give a p-value below 1 in 21, so at 99% no Period can be kept, however
+    # clear: the sentence says why, not that shuffles did as well "more often than 1 in 100".
+    found = period_search.timeline_periods(planted_table)
+    tested = period_tests.timeline_test(planted_table, found, seed=7, permutations=20,
+                                        level=0.99)
+    assert not tested.kept
+    assert "more often than" not in tested.sentence
+    assert tested.sentence.endswith(
+        "but 20 shuffles can't show anything rarer than 1 in 21, so at the run's 99% "
+        "confidence level no Period can be kept, however clear: set the Objective's confidence "
+        "to 95.24% or less to test them. The data are taken as one Period, and the 5 Periods "
+        "found are not kept.")
+
+
 def test_a_week_with_no_value_of_a_predictor_is_left_out_of_the_block_length() -> None:
     rows = _daily_rows(_days_of_periods([6, 6, 6], [0.0, 2.0, 0.0]), seed=12)
     rows["spare"] = rows["volume"].where(rows["date"] >= pd.Timestamp("2024-01-08"))
