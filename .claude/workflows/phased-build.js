@@ -82,7 +82,7 @@ async function runSuite(t, full, label) {
 This phase only runs the test suite and reports; change nothing. Run, with a 40-minute timeout:
 \`cd "${t.worktree}" && mkdir -p "${scratch}/t${t.n}" && ${suiteCommand(t, full)} > "${scratch}/t${t.n}/suite.txt" 2>&1\`
 then read its last lines and each failure's assertion. Report every failing test.`,
-    { label: `${label} ${t.n}`, phase: 'Suite', schema: SUITE, effort: 'low' })
+    { label: `${label} ${t.n}`, phase: 'Suite', schema: SUITE, effort: 'low', agentType: 'builder' })
 }
 
 async function suiteUntilGreen(t, full) {
@@ -97,7 +97,7 @@ ticket's change (\`git diff ${tip}\`) and fix the code, or the test where the ti
 behaviour makes the old expectation wrong. Rerun only those test files until they pass.
 
 ${result.failures.map(f => `- ${f.test}: ${f.error}`).join('\n')}`,
-      { label: `fix ${t.n} r${round}`, phase: 'Suite', schema: NOTE })
+      { label: `fix ${t.n} r${round}`, phase: 'Suite', schema: NOTE, agentType: 'builder' })
   }
   return runSuite(t, full, 'suite')
 }
@@ -114,7 +114,7 @@ tests that pin what the ticket's "What to build" and "Done when" ask, test-first
 module's public interface, on synthetic data the test makes. Run them: each must fail for the
 reason that the behaviour is missing, not on a typo. Add one line to the ticket's Comments naming
 the tests and the seam they test. Write no implementation.`,
-    { label: `tests ${t.n}`, phase: 'Tests', schema: NOTE }),
+    { label: `tests ${t.n}`, phase: 'Tests', schema: NOTE, agentType: 'builder' }),
 
   (tests, t) => agent(`${RULES(t)}
 
@@ -122,7 +122,7 @@ PHASE: IMPLEMENT. The tests phase wrote failing tests (its note: ${tests?.summar
 Implement the ticket so they pass, following \`docs/agents/standards.md\` (read only the sections
 you need). Rerun only the test files your change touches until they pass. Add one line to the
 ticket's Comments on what you built and any choice the ticket left open.`,
-    { label: `implement ${t.n}`, phase: 'Implement', schema: NOTE }),
+    { label: `implement ${t.n}`, phase: 'Implement', schema: NOTE, agentType: 'builder' }),
 
   async (_, t) => {
     const fast = await suiteUntilGreen(t, false)
@@ -153,7 +153,7 @@ each you decline, in one line under the ticket's Comments with why. Rerun the te
 ${standards ?? '(no report)'}
 
 ## Spec
-${spec ?? '(no report)'}`, { label: `review fixes ${t.n}`, phase: 'Review', schema: NOTE })
+${spec ?? '(no report)'}`, { label: `review fixes ${t.n}`, phase: 'Review', schema: NOTE, agentType: 'builder' })
     return { suites, fixed }
   },
 
@@ -171,7 +171,7 @@ PHASE: WORDING. Save the beginner reader's report below verbatim as
 Fix its small wording stops yourself. A fix that would change what a sentence claims you leave
 undone and list in outsideFiles as "for the user: ...". Rerun the test files you touch.
 
-${report ?? '(no report)'}`, { label: `wording ${t.n}`, phase: 'Reader', schema: NOTE })
+${report ?? '(no report)'}`, { label: `wording ${t.n}`, phase: 'Reader', schema: NOTE, agentType: 'builder' })
     return { ...prior, reader: fixed }
   },
 
@@ -188,7 +188,7 @@ Comments answer every review finding. Then commit everything (\`git add -A && gi
 \`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\`. Report the commit hash.` : `Do not commit.
 Report commit as "none" and say in summary what still fails.`}
 Gather from the ticket's Comments: every outside edit made or left undone, and anything only the
-user can decide.`, { label: `finish ${t.n}`, phase: 'Finish', schema: DONE })
+user can decide.`, { label: `finish ${t.n}`, phase: 'Finish', schema: DONE, agentType: 'builder' })
   },
 )
 
