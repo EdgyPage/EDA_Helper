@@ -3,7 +3,7 @@
 Type: research
 Status: resolved
 Blocked by: -
-Findings: branch `research/24-finding-segments-where-models-fail` (37e714c), file `.scratch/eda-helper-v1/research/24-finding-segments-where-models-fail.md`
+Findings: branch `research/24-finding-segments-where-models-fail` (632d0cd), file `.scratch/eda-helper-v1/research/24-finding-segments-where-models-fail.md`
 
 ## Question
 

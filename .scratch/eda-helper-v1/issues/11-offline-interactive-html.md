@@ -3,7 +3,7 @@
 Type: research
 Status: resolved
 Blocked by: -
-Findings: branch `research/11-offline-interactive-html` (fc98fa9), file `.scratch/eda-helper-v1/research/11-offline-interactive-html.md`
+Findings: branch `research/11-offline-interactive-html` (c7244c1), file `.scratch/eda-helper-v1/research/11-offline-interactive-html.md`
 
 ## Question
 

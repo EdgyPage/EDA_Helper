@@ -3,7 +3,7 @@
 Type: research
 Status: resolved
 Blocked by: -
-Findings: branch `research/12-finding-periods` (880f3b6), file `.scratch/eda-helper-v1/research/12-finding-periods.md`
+Findings: branch `research/12-finding-periods` (143a112), file `.scratch/eda-helper-v1/research/12-finding-periods.md`
 
 ## Question
 

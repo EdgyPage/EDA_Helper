@@ -12,7 +12,7 @@ AFK. On a synthetic Study of 1,000,000 rows by 40 columns, made by the repo's ow
 
 ## Answer
 
-Resolved 2026-12-05 by the profiling task (commit `dc613b2` on `research/08-profiling-at-size`;
+Resolved 2026-12-05 by the profiling task (commit `541c320` on `research/08-profiling-at-size`;
 never merged). The example Study scaled ×20 to 1,000,899 orders and widened to 40 columns, the
 Run files ticket 54's widened, bootstraps at 20 resamples. Every run finished, nothing refused,
 and no step ran past an hour, on a computer faster than the one the Toolbox plans for and shared

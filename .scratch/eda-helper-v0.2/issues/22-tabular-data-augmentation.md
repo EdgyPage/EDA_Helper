@@ -21,7 +21,7 @@ say, since imbalanced-learn isn't one of them). Sources by the user's rule.
 
 ## Answer
 
-Resolved 2026-12-04 by research (commit `067104d` on `research/22-tabular-augmentation`; never
+Resolved 2026-12-04 by research (commit `96699d9` on `research/22-tabular-augmentation`; never
 merged). A table per technique (helps when, hurts when, calibration, leakage trap, cost at size,
 doable with the five, sources), then a recommendation for ticket 23:
 

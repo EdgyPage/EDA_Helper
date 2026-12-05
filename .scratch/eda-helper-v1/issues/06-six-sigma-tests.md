@@ -3,7 +3,7 @@
 Type: research
 Status: resolved
 Blocked by: -
-Findings: branch `research/06-six-sigma-tests` (afb7fba), file `.scratch/eda-helper-v1/research/06-six-sigma-tests.md`
+Findings: branch `research/06-six-sigma-tests` (f4ba257), file `.scratch/eda-helper-v1/research/06-six-sigma-tests.md`
 
 ## Question
 

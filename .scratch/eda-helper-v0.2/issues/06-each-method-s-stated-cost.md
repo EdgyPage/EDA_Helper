@@ -12,7 +12,7 @@ What does each method the Toolbox runs cost, as a formula in its sizes? For ever
 
 ## Answer
 
-Resolved 2026-12-04 by research (commit `4f6d04d` on `research/06-stated-costs`; never merged).
+Resolved 2026-12-04 by research (commit `e29cb98` on `research/06-stated-costs`; never merged).
 One table gives each method's time and memory in big O in the Toolbox's sizes, from its code and
 the floor libraries' docs and source; nothing was timed (that is 08). It covers every `MODELS` row
 (the 200,000-row cap bounds 13 fits; elastic net and kNN fit smaller samples; OLS, the GLMs and

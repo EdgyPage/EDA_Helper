@@ -3,7 +3,7 @@
 Type: research
 Status: resolved
 Blocked by: -
-Findings: branch `research/22-node-effects-on-a-final-target` (032f834), file `.scratch/eda-helper-v1/research/22-node-effects-on-a-final-target.md`
+Findings: branch `research/22-node-effects-on-a-final-target` (428cda2), file `.scratch/eda-helper-v1/research/22-node-effects-on-a-final-target.md`
 
 ## Question
 

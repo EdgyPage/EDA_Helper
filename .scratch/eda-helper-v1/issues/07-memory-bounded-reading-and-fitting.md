@@ -3,7 +3,7 @@
 Type: research
 Status: resolved
 Blocked by: -
-Findings: branch `research/07-memory-bounded-reading-and-fitting` (53e79c8), file `.scratch/eda-helper-v1/research/07-memory-bounded-reading-and-fitting.md`
+Findings: branch `research/07-memory-bounded-reading-and-fitting` (d614933), file `.scratch/eda-helper-v1/research/07-memory-bounded-reading-and-fitting.md`
 
 ## Question
 

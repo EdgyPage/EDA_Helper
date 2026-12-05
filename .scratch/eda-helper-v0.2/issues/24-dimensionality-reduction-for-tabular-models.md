@@ -33,7 +33,7 @@ with reasons: autoencoders, LLE and Laplacian eigenmaps.
 
 ## Answer
 
-Resolved 2026-12-04 by research (commit `ccb14c7` on `research/24-dimensionality-reduction`, with
+Resolved 2026-12-04 by research (commit `926fa91` on `research/24-dimensionality-reduction`, with
 the widened scope; never merged). No large study tests reduction before each kind of model on
 tabular data, so the verdicts rest on narrower evidence and some algebra, marked so in the file.
 Recommended defaults, each kept only where it beats the plain fit on Validation:

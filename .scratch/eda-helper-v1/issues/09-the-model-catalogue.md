@@ -3,7 +3,7 @@
 Type: research
 Status: resolved
 Blocked by: -
-Findings: branch `research/09-the-model-catalogue` (76bed80), file `.scratch/eda-helper-v1/research/09-the-model-catalogue.md`
+Findings: branch `research/09-the-model-catalogue` (2faa293), file `.scratch/eda-helper-v1/research/09-the-model-catalogue.md`
 
 ## Question
 

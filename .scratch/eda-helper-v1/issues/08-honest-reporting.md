@@ -3,7 +3,7 @@
 Type: research
 Status: resolved
 Blocked by: -
-Findings: branch `research/08-honest-reporting` (eef136b), file `.scratch/eda-helper-v1/research/08-honest-reporting.md`
+Findings: branch `research/08-honest-reporting` (ddf3137), file `.scratch/eda-helper-v1/research/08-honest-reporting.md`
 
 ## Question
 

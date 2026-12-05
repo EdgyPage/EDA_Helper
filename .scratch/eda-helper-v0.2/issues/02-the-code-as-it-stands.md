@@ -12,7 +12,7 @@ What do the Toolbox's seams and pages look like once v1 is built? Map, from the 
 ## Answer
 
 Resolved 2026-12-05, from v1 as pushed (dev `0d03d34`). The findings, with every place and
-count, are on the throwaway branch `research/02-the-code-as-it-stands` (`582abcb`), in
+count, are on the throwaway branch `research/02-the-code-as-it-stands` (`bce4533`), in
 `.scratch/eda-helper-v0.2/research/02-the-code-as-it-stands.md`. The headlines:
 
 - **For 04 (imports and layers):** 327 imports, all at module level. One 12-module cycle (the

@@ -3,7 +3,7 @@
 Type: research
 Status: resolved
 Blocked by: -
-Findings: branch `research/27-inferring-graph-structure-from-data` (df34804), file `.scratch/eda-helper-v1/research/27-inferring-graph-structure-from-data.md`
+Findings: branch `research/27-inferring-graph-structure-from-data` (f02c313), file `.scratch/eda-helper-v1/research/27-inferring-graph-structure-from-data.md`
 
 ## Question
 

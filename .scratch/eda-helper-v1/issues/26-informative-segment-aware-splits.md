@@ -3,7 +3,7 @@
 Type: research
 Status: resolved
 Blocked by: -
-Findings: branch `research/26-informative-segment-aware-splits` (ce4b31a), file `.scratch/eda-helper-v1/research/26-informative-segment-aware-splits.md`
+Findings: branch `research/26-informative-segment-aware-splits` (a721b2e), file `.scratch/eda-helper-v1/research/26-informative-segment-aware-splits.md`
 
 ## Question
 
