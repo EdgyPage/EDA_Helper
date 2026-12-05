@@ -23,13 +23,13 @@ import pytest
 import offline_policy
 import report_checks
 from eda_helper import charts_distributions as charts
-from eda_helper import lineage, page, report, run, steps_prepare, suite_transforms, wording
-from eda_helper.artifacts import write_artifact
+from eda_helper import (lineage, page, paths, report, run, steps_prepare, suite_transforms,
+                        wording)
+from eda_helper.artifacts import CHECK_METHOD, write_artifact
 from eda_helper.guide import entries_of
 from eda_helper.records import (ArtifactData, Claim, CleaningScriptRecord, Decision,
                                 LedgerEntry, LineageEntry, Proposal, Sample, StepInputs,
                                 StepResult)
-from eda_helper.run_plan import CHECK_METHOD
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
 # A column whose name holds a banned word: the user's data, never the Report's own wording.
@@ -180,7 +180,7 @@ def _inputs(run_folder: Path) -> StepInputs:
     chart_list = _charts()
     graphs = [chart.artifact for chart in chart_list]
     record = _run_record()
-    packet = run_folder / report.PACKET_FOLDER
+    packet = run_folder / paths.PACKET_FOLDER
     for chart in chart_list:
         write_artifact(chart.artifact, packet, graph_css=chart.css)
     for artifact in [*_artifacts(), *record.artifacts]:
@@ -238,7 +238,7 @@ def _report_text(run_folder: Path, *, title: str = "explore: delivery minutes",
         data_names=["north", "south", "east"], css=charts.CSS, opening=opening)
     # The graphs the page drew, written into its Data packet as the runner writes them.
     for chart in written.charts:
-        write_artifact(chart.artifact, run_folder / report.PACKET_FOLDER, graph_css=chart.css)
+        write_artifact(chart.artifact, run_folder / paths.PACKET_FOLDER, graph_css=chart.css)
     return written.text
 
 
@@ -569,7 +569,7 @@ def test_always_shown_rows_dropped_decisions_samples_openings_and_versions(
     versions = _section_of(report_text, "run-times-and-versions")
     for library in ("Python", "numpy", "pandas", "scipy", "statsmodels", "scikit-learn"):
         assert library in versions
-    assert report.toolbox_version() in versions
+    assert paths.toolbox_version() in versions
     assert "12.5" in versions and "310" in versions
 
 
@@ -681,7 +681,6 @@ def test_a_name_with_any_characters_gets_an_anchor_of_its_own() -> None:
 
 
 def test_the_constants_shared_with_the_runner_match_it() -> None:
-    assert report.PACKET_FOLDER == run.PACKET_FOLDER
     assert report.RUN_RECORD == run.RUN_RECORD
     assert report.STEP_TIMES_ID == run.STEP_TIMES_ID
     assert report.OPENINGS_ID == run.OPENINGS_ID

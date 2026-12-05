@@ -31,12 +31,11 @@ from pathlib import Path
 
 import pandas as pd
 
+from .paths import LINEAGE_FILE
 from .records import ChangeRecord, CleaningScriptRecord, Decision, LineageEntry, Proposal
 from .records import StepResult
 from .refusals import refuse
 
-# The file in a Clean dataset's folder that holds its Lineage.
-LINEAGE_FILE = "lineage.json"
 # What each of a step's change records holds, as its refusals say.
 WHAT_A_CHANGE_RECORD_HOLDS = (
     "A step that adds or changes a column returns a change record for it (a "

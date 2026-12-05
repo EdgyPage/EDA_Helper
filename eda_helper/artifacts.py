@@ -18,7 +18,8 @@ letters, digits, `-`, `_` and `.`, starting with a letter or a digit.
 `citation_file_of` is the file a Citation opens (a graph's SVG, or the data file of anything
 else), and refuses one that doesn't resolve; `unresolved_citations` lists every one that
 doesn't; `packet_files_of` is all of an Artifact's files on disk, and `packet_path_of` the
-paths a page links them by, as a figure's caption does.
+paths a page links them by, as a figure's caption does. `artifact_of` is a later step's one
+reader of an earlier step's Artifact, by its id.
 """
 
 from __future__ import annotations
@@ -30,9 +31,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import page
-from .records import ArtifactData
+from .records import ArtifactData, StepResult
 from .refusals import refuse
+from .text import tokens_css
 
 # An Artifact's id: a lower-case prefix, the Data packet's folder for it, a colon, and the
 # name of its file.
@@ -44,6 +45,9 @@ KINDS = ("table", "test result", "graph")
 # What the standalone SVG file of a graph starts with: it is an XML file of its own.
 XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>\n'
 SVG_START_TAG = re.compile(r"<svg\b[^>]*>")
+# The Test ledger's name for a Run plan check: the Run plan writes its warnings under it, and
+# the Report's shell lists it among the data checks.
+CHECK_METHOD = "Run plan check"
 
 
 def write_artifact(artifact: ArtifactData, packet_folder: Path, *,
@@ -175,7 +179,7 @@ def standalone_svg_of(svg: str, css: list[str]) -> str:
     start = SVG_START_TAG.match(svg.strip())
     if start is None:
         raise ValueError("A graph's SVG must start with its <svg> tag.")
-    style_text = "".join([page.tokens_css(), *css])
+    style_text = "".join([tokens_css(), *css])
     if "]]>" in style_text:
         raise ValueError("A graph's CSS can't hold ']]>', which would end its <style> early.")
     style = f"<style><![CDATA[{style_text}]]></style>"
@@ -232,3 +236,18 @@ def unresolved_citations(citations: list[str], packet_folder: Path) -> list[str]
     the order given."""
     return [citation for citation in citations
             if not packet_files_of(citation, packet_folder)]
+
+
+def artifact_of(result: StepResult, artifact_id: str,
+                missing_ok: bool = False) -> ArtifactData | None:
+    """The Artifact `artifact_id` of a step's `result`, as a later step reads it. Where the
+    step made none: None when `missing_ok`, for an Artifact the step makes only sometimes
+    (such as a test of a search too short to search); otherwise a ValueError, a fault in the
+    step that should have made it. The one reader of an earlier step's Artifact by its id."""
+    for artifact in result.artifacts:
+        if artifact.id == artifact_id:
+            return artifact
+    if missing_ok:
+        return None
+    raise ValueError(f"No Artifact {artifact_id} in the step's result: a fault in the step "
+                     "that should have made it.")

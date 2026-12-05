@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 import copilot_eval
-from eda_helper import study
+from eda_helper import paths
 from eda_helper.cleaning import cleaning_script_records
 from eda_helper.run_file import SECTION_KEYS, SECTIONS, WORKFLOWS, problems_in_run_file
 from eda_helper.run_file import starting_run_file
@@ -155,9 +155,9 @@ def test_studies_and_runs_writes_each_public_name_with_its_arguments(name: str) 
 
 def test_studies_and_runs_names_the_study_s_folders_and_files() -> None:
     text = text_of(STUDIES_AND_RUNS)
-    names = [f"{study.RAW_FOLDER}/", f"{study.CLEANING_FOLDER}/", study.CLEANING_TEMPLATE,
-             study.DASHBOARD, study.OVERVIEW, study.RUN_FILE,
-             f"{study.RUN_PREFIX}-<workflow>-<name>-<n>/", "<run folder>.ipynb"]
+    names = [f"{paths.RAW_FOLDER}/", f"{paths.CLEANING_FOLDER}/", paths.CLEANING_TEMPLATE,
+             paths.DASHBOARD, paths.OVERVIEW, paths.RUN_FILE,
+             f"{paths.RUN_PREFIX}-<workflow>-<name>-<n>/", "<run folder>.ipynb"]
     for name in names:
         assert f"`{name}`" in text, name
     for workflow in WORKFLOWS:

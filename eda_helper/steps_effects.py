@@ -57,7 +57,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import graph_data, study
+from . import graph_data
 from .artifacts import id_name_of
 from .cache import DATE_TYPES, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
@@ -83,6 +83,7 @@ from .graph import (
     implied_independences,
     read_causal_graph,
 )
+from .paths import next_version_name
 from .records import (
     ArtifactData,
     Claim,
@@ -1061,7 +1062,7 @@ def _search_links_artifact(found: graph_data.GraphSearch, units_count: int) -> A
 
 def _found_graph_proposal(proposal: Proposal, study_folder: Path) -> Proposal:
     """The search's Proposal, named as the Causal graph's next version in the Study."""
-    version = study.next_version_name(study_folder, "causal-graph")
+    version = next_version_name(study_folder, "causal-graph")
     links = len(proposal.change["edges"])
     evidence = (f"The graph the data suggest, from the search on the Training part: "
                 f"{count_of(links, 'link')} between Nodes. To use it, save it as {version}, "

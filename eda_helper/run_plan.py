@@ -28,8 +28,8 @@ Derived set a periods run wrote); a column the named Clean datasets don't hold. 
 Decision needs a reason: a number column used as a Grouping column; one with more than 50
 levels; groups below the floors; one level holding over 95% of the rows.
 
-**Shared by the steps.** `artifact_of` and `add_result` read and gather the `StepResult`s of
-the steps that follow the plan, in every Workflow it starts.
+**Shared by the steps.** `add_result` gathers the `StepResult`s of the steps that follow the
+plan, in every Workflow it starts; `artifacts.artifact_of` reads an earlier step's Artifact.
 
 **The Decision.** `check_run_plan_decision` is the rule a Decision on the plan meets: never an
 accept while the plan refuses a column's role, `accept_all`'s included; never one made in bulk,
@@ -47,10 +47,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .artifacts import CHECK_METHOD
 from .cache import DATE_TYPES, MEASURE_TYPES, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, is_identifier
 from .lineage import raw_columns_of, read_lineage
+from .paths import RUN_FILE
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
 from .records import StepResult
 from .wording import count_of
@@ -75,8 +77,6 @@ LARGEST_LEVEL_SHARE = 0.95
 PERIOD_SET_KIND = "periods"
 # The most groups a floors warning names one by one.
 GROUPS_NAMED = 5
-# The ledger's name for a Run plan check.
-CHECK_METHOD = "Run plan check"
 # The Decisions that would let the run go ahead with the plan as it is.
 GOING_AHEAD = ("accept", "change")
 # The plan table's counts, empty in a plan from the Run file alone.
@@ -381,7 +381,7 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
     for derived in derived_sets:
         _add_derived_set(dataset, study_folder / derived)
     dataset.lineage = read_lineage(folder)[0]
-    dataset.unit_keys = unit_keys_of(read_run_file(folder / "run.json"))
+    dataset.unit_keys = unit_keys_of(read_run_file(folder / RUN_FILE))
     held_unit_keys = [key for key in dataset.unit_keys if key in dataset.columns]
     if held_unit_keys:
         unit_codes, unit_names = _codes_of(dataset.columns[held_unit_keys[0]])
@@ -422,21 +422,6 @@ def unit_keys_of(prepare_run_file: dict[str, object]) -> list[str]:
     if split_unit_key is not None and split_unit_key not in unit_keys:
         unit_keys.append(split_unit_key)
     return unit_keys
-
-
-def artifact_of(result: StepResult, artifact_id: str,
-                missing_ok: bool = False) -> ArtifactData | None:
-    """The Artifact `artifact_id` of a step's `result`, as a later step reads it. Where the
-    step made none: None when `missing_ok`, for an Artifact the step makes only sometimes
-    (such as a test of a search too short to search); otherwise a ValueError, a fault in the
-    step that should have made it. The one reader of an earlier step's Artifact by its id."""
-    for artifact in result.artifacts:
-        if artifact.id == artifact_id:
-            return artifact
-    if missing_ok:
-        return None
-    raise ValueError(f"No Artifact {artifact_id} in the step's result: a fault in the step "
-                     "that should have made it.")
 
 
 def add_result(result: StepResult, other: StepResult) -> None:

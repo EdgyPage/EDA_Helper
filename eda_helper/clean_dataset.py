@@ -25,6 +25,7 @@ from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, MEASURE_TYPES, SLIC
                     cached_column, code_dtype_of, file_names_of, is_column_folder,
                     read_column_entry, read_column_index, read_levels, write_column_index,
                     write_levels)
+from .paths import LINEAGE_FILE, RUN_FILE
 from .refusals import refuse
 
 CLEAN_KIND = "Clean dataset"
@@ -131,9 +132,9 @@ def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: lis
     write_levels(partial, files[PART_COLUMN], PARTS)
     entries.append({"name": PART_COLUMN, "file": files[PART_COLUMN], "type": "categorical"})
     write_column_index(partial, {"kind": CLEAN_KIND, "rows": rows, "columns": entries})
-    _write_json(partial / "lineage.json", lineage)
+    _write_json(partial / LINEAGE_FILE, lineage)
     _write_json(partial / "profile.json", profile)
-    shutil.copyfile(run_file, partial / "run.json")
+    shutil.copyfile(run_file, partial / RUN_FILE)
     partial.rename(folder)
 
 
@@ -159,7 +160,7 @@ def write_derived_set(folder: Path, clean_folder: Path, columns: dict[str, pd.Se
                for column, series in columns.items()]
     write_column_index(partial, {"kind": DERIVED_KIND, "rows": rows,
                                  "clean_dataset": clean_folder.name, "columns": entries})
-    _write_json(partial / "lineage.json", lineage)
+    _write_json(partial / LINEAGE_FILE, lineage)
     partial.rename(folder)
 
 

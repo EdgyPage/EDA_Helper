@@ -45,11 +45,10 @@ import pandas as pd
 from scipy import sparse
 from sklearn.cluster import AgglomerativeClustering
 
-from .artifacts import id_name_of
+from .artifacts import artifact_of, id_name_of
 from .cache import exact_quantiles
 from .records import StepResult
 from .refusals import refuse
-from .run_plan import artifact_of
 
 # The grains a search can run at: a week starting Monday (the default), or a day.
 GRAINS = ["week", "day"]

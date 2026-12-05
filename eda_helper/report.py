@@ -45,25 +45,23 @@ import json
 import platform
 import re
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 
 import pandas as pd
 
 from . import page
 from .page import number_text
-from .artifacts import packet_path_of
+from .artifacts import CHECK_METHOD, packet_path_of
 from .charts_distributions import Chart
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .lineage import decision_in, lineage_of
+from .paths import PACKET_FOLDER, toolbox_version
 from .records import ArtifactData, Claim, Decision, LedgerEntry, LineageEntry, Proposal
 from .records import StepInputs, StepResult
-from .run_plan import CHECK_METHOD
 from .wording import count_of, sample_size_text
 
-# What the runner names: its Data packet's folder beside the Report, its own record among the
-# results, and that record's two Artifacts (run.py, which imports this module through the
-# Workflows, so the names are written here too; a test holds them equal).
-PACKET_FOLDER = "packet"
+# What the runner names: its own record among the results, and that record's two Artifacts
+# (run.py, which imports this module through the Workflows, so the names are written here too;
+# a test holds them equal). The Data packet's folder beside the Report is `paths.PACKET_FOLDER`.
 RUN_RECORD = "run_record"
 STEP_TIMES_ID = "table:step-run-times"
 OPENINGS_ID = "table:confirmation-openings"
@@ -877,11 +875,6 @@ def _run_times_html(links: ReportLinks) -> str:
     versions = "".join(f"<li>{page.escaped_text(name)}: {page.escaped_text(version)}</li>"
                        for name, version in software_versions())
     return f"{times}<h3>Software</h3><ul>{versions}</ul>"
-
-
-def toolbox_version() -> str:
-    """The Toolbox's version, as `version.txt` writes it, such as "EDA Helper 0.1.0"."""
-    return Path(__file__).with_name("version.txt").read_text(encoding="utf-8").strip()
 
 
 def software_versions() -> list[tuple[str, str]]:

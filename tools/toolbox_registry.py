@@ -72,6 +72,54 @@ FILES: tuple[str, ...] = (
     "report_periods.py", "report_effects.py",           # 46, 47
     # 48 the Workflow notebooks, written from code by `new_run`; no .ipynb ships (gap G1).
     "notebooks.py",
+    # 0.2's rows, each with the 0.2 build ticket that writes it
+    # (`.scratch/eda-helper-v0.2-build/`). 0.2 build ticket 01 wrote every row and a stub of
+    # each file, `text.py` and `paths.py` in full: no later ticket adds one.
+    "text.py", "paths.py",                              # 01 numbers in text, paths
+    "rules.py",                                         # 04 the shared rule data's reader
+    "rules.json",                                       # 04, 11, 12, 26, 29, 33 its data
+    "costs.py",                                         # 12, 32 stated costs
+    "run_summary.py",                                   # 14, 18 the Run summary
+    "data_quality.py",                                  # 21 data quality rules
+    "leakage.py",                                       # 25 the leakage audit
+    "comparing.py",                                     # 27 comparing runs
+    "missing_data.py",                                  # 28, 35 missing data and fills
+    "steps_describe.py",                                # 11, 31 the describe steps
+    "graph_menu.py",                                    # 33, 36 the Graph menu
+    "report_describe.py",                               # 34 the describe Report
+    "model_cards.py",                                   # 38 Model cards
+    "notes.py",                                         # 39 Analyst notes
+    "predictions.py",                                   # 03, 42, 44 a run's models
+)
+
+# The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
+# modules of its own layer or a lower one, never a higher one (`upward_imports`), and no
+# module imports itself through others (`import_cycles`). Every Python file of `FILES` is in
+# exactly one layer. Read from research 02's role table; `guide` is L1, as it finds its page
+# through `paths`.
+LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("L0 foundation", ("records", "refusals", "wording", "text", "cleaning_template")),
+    ("L1 storage and reading", (
+        "paths", "read", "cache", "clean_dataset", "run_file", "lineage", "artifacts",
+        "checkpoints", "column_types", "cleaning", "guide", "rules", "costs", "notes")),
+    ("L2 statistics", (
+        "intervals", "effect_sizes", "associations", "collinearity", "units", "graph",
+        "graph_data", "streamed_fits", "suite_distributions", "suite_control_charts",
+        "suite_transforms", "suite_tests", "suite_models", "split", "segments",
+        "period_search", "period_tests", "effects_models", "leads", "run_summary",
+        "missing_data", "data_quality", "leakage", "model_cards")),
+    ("L3 pages and graphs", (
+        "page", "charts_distributions", "charts_findings", "report", "graph_menu",
+        "comparing")),
+    ("L4 steps", (
+        "run_plan", "steps_prepare", "steps_explore", "steps_periods", "steps_effects",
+        "steps_describe")),
+    ("L5 Workflow Reports", (
+        "report_prepare", "report_explore", "report_periods", "report_effects",
+        "report_describe")),
+    ("L6 running and the Study", (
+        "workflows", "run", "notebooks", "study", "dashboard", "example", "predictions",
+        "__init__")),
 )
 
 # The libraries every Toolbox file may import besides the standard library and its own folder,
@@ -146,6 +194,89 @@ def _is_a_handler_for_a_missing_library(handler: ast.ExceptHandler) -> bool:
         caught = [handler.type]
     return any(isinstance(name, ast.Name) and name.id in CATCHES_A_MISSING_LIBRARY
                for name in caught)
+
+
+def upward_imports(folder: Path) -> list[str]:
+    """Each import in the Toolbox's `folder` of a module of a higher layer than the importing
+    one's (`LAYERS`), as "<file> (<its layer>) imports <module> (<that layer>)". An import
+    inside a function is read too. A module in no layer is left to the test that every
+    Python file has one."""
+    layer_names = {module: name for name, modules in LAYERS for module in modules}
+    layer_numbers = {module: number for number, (_, modules) in enumerate(LAYERS)
+                     for module in modules}
+    found = []
+    for module, imported in sorted(_sibling_imports(folder).items()):
+        for other in sorted(imported):
+            if module not in layer_numbers or other not in layer_numbers:
+                continue
+            if layer_numbers[other] > layer_numbers[module]:
+                found.append(f"{module}.py ({layer_names[module]}) imports {other} "
+                             f"({layer_names[other]})")
+    return found
+
+
+def import_cycles(folder: Path) -> list[str]:
+    """Each cycle of imports in the Toolbox's `folder`, one for each group of modules that
+    import one another round, as "a -> b -> c -> a": from the group's first module by name,
+    by the shortest way back to it."""
+    imports = _sibling_imports(folder)
+    reachable = {module: _reachable_from(imports, module) for module in imports}
+    found = []
+    in_a_cycle_found: set[str] = set()
+    for module in sorted(imports):
+        if module in reachable[module] and module not in in_a_cycle_found:
+            in_a_cycle_found |= {other for other in reachable[module]
+                                 if module in reachable[other]}
+            found.append(" -> ".join([module, *_shortest_way(imports, module, module)]))
+    return found
+
+
+def _reachable_from(imports: dict[str, set[str]], start: str) -> set[str]:
+    """Every module reached from `start` by a chain of one or more imports; `start` itself
+    only where a chain leads back to it."""
+    reached: set[str] = set()
+    to_follow = list(imports[start])
+    while to_follow:
+        module = to_follow.pop()
+        if module not in reached:
+            reached.add(module)
+            to_follow += imports[module]
+    return reached
+
+
+def _shortest_way(imports: dict[str, set[str]], start: str, end: str) -> list[str]:
+    """The modules on the shortest chain of imports from `start` to `end`, `start` left out
+    and `end` last; empty where there is none. Ties go to the module first by name."""
+    ways = [[other] for other in sorted(imports[start])]
+    reached = set()
+    while ways:
+        longer_ways = []
+        for way in ways:
+            if way[-1] == end:
+                return way
+            if way[-1] not in reached:
+                reached.add(way[-1])
+                longer_ways += [[*way, other] for other in sorted(imports[way[-1]])]
+        ways = longer_ways
+    return []
+
+
+def _sibling_imports(folder: Path) -> dict[str, set[str]]:
+    """Each Python module of the Toolbox's `folder`, by name, with the modules of the same
+    folder it imports relatively (`from . import x`, `from .x import y`), at the top of the
+    file or inside a function."""
+    modules = {path.stem for path in folder.glob("*.py")}
+    imports = {}
+    for path in folder.glob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module is None:
+                imported |= {alias.name for alias in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.level == 1:
+                imported.add(node.module.split(".")[0])
+        imports[path.stem] = imported & modules
+    return imports
 
 
 def files_unregistered(folder: Path) -> list[str]:

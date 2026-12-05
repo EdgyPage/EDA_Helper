@@ -1,6 +1,8 @@
 """The Study, `eda_helper/study.py` (build ticket 32): the folder for one business problem,
 made by `new_study` and opened by `open_study`; its runs, started by `new_run` and opened again
-by `open_run`; the next version name of anything it keeps; and its overview page.
+by `open_run`; a run's step fingerprints (`run.step_fingerprints_of`); and its overview page
+(`run.write_overview`). The next version name of anything it keeps is `paths`', tested in
+`test_paths.py`.
 
 Each test makes a Study in `tmp_path`, with synthetic Run files and stand-in Study items (a
 folder holding a copy of the Run file that made it), never real data.
@@ -20,8 +22,8 @@ import offline_policy
 from eda_helper import checkpoints, page, run_file
 from eda_helper.records import StepResult
 from eda_helper.refusals import Refused
-from eda_helper.run import Run
-from eda_helper.study import Study, next_version_name, step_fingerprints_of
+from eda_helper.run import Run, step_fingerprints_of
+from eda_helper.study import Study
 
 TOOLBOX = Path(eh.__file__).parent
 
@@ -99,22 +101,6 @@ def test_opening_a_study_brings_its_dashboard_up_to_the_toolbox_s(tmp_path: Path
     eh.open_study(tmp_path)
     assert ((tmp_path / "dashboard.html").read_bytes()
             == (TOOLBOX / "dashboard.html").read_bytes())
-
-
-def test_the_first_version_is_1(tmp_path: Path) -> None:
-    assert next_version_name(tmp_path, "clean-orders") == "clean-orders-1"
-
-
-def test_the_next_version_follows_the_highest_folder_or_file(tmp_path: Path) -> None:
-    for name in ("clean-orders-1", "clean-orders-3", "clean-orders-eu-7",
-                 "clean-orders-9.partial", "clean-orders"):
-        (tmp_path / name).mkdir()
-    for name in ("causal-graph-1.json", "causal-graph-2.json", "causal-graph-11.json"):
-        (tmp_path / name).write_text("{}", encoding="utf-8")
-    assert next_version_name(tmp_path, "clean-orders") == "clean-orders-4"
-    assert next_version_name(tmp_path, "clean-orders-eu") == "clean-orders-eu-8"
-    assert next_version_name(tmp_path, "causal-graph") == "causal-graph-12"
-    assert next_version_name(tmp_path, "periods-weekly") == "periods-weekly-1"
 
 
 def test_a_new_run_gets_its_folder_and_a_starting_run_file(tmp_path: Path) -> None:

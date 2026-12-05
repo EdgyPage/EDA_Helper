@@ -9,10 +9,11 @@ The page, `guide.html` beside this file, is built on dev from one Markdown file 
 from __future__ import annotations
 
 import re
-from pathlib import Path
+
+from .paths import GUIDE_PAGE, TOOLBOX_FOLDER
 
 # The guide's page, shipped in the Toolbox's folder.
-PAGE = Path(__file__).with_name("guide.html")
+PAGE = TOOLBOX_FOLDER / GUIDE_PAGE
 # What starts every entry's anchor on the page, and in a Report: `#guide-welch-t`.
 ANCHOR_PREFIX = "guide-"
 

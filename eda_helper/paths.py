@@ -1,0 +1,55 @@
+"""Where the Toolbox's own files are, and the fixed names of what a Study holds.
+
+This is the one place the Toolbox's folder is found and each fixed file or folder name is
+written; every other module names them from here. `toolbox_version` reads the Toolbox's
+version, and `next_version_name` is the one function that names the next version of anything
+a Study keeps. The Study's layout is drawn in `study.py`.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+# The Toolbox's folder, the one this file is in, and the files in it that a module reads.
+TOOLBOX_FOLDER = Path(__file__).parent
+VERSION_FILE = "version.txt"
+GUIDE_PAGE = "guide.html"
+CLEANING_TEMPLATE = "cleaning_template.py"
+# The Dashboard, in the Toolbox's folder and copied into each Study's.
+DASHBOARD = "dashboard.html"
+
+# A Study's own folders and pages.
+RAW_FOLDER = "raw"
+CLEANING_FOLDER = "cleaning"
+OVERVIEW = "overview.html"
+# What starts a run's folder's name: `run-<workflow>-<name>-<version>`.
+RUN_PREFIX = "run"
+
+# In a run's folder: its Run file, its Lineage and its Data packet. A Clean dataset's or
+# Derived set's folder holds a Lineage and a copy of the Run file that made it too.
+RUN_FILE = "run.json"
+LINEAGE_FILE = "lineage.json"
+PACKET_FOLDER = "packet"
+
+
+def toolbox_version() -> str:
+    """The Toolbox's version, as `version.txt` writes it, such as "EDA Helper 0.1.0"."""
+    return (TOOLBOX_FOLDER / VERSION_FILE).read_text(encoding="utf-8").strip()
+
+
+def next_version_name(study_folder: Path, stem: str) -> str:
+    """The name of the next version of `stem` in the Study, such as "clean-orders-3" after
+    "clean-orders-2", or "clean-orders-1" for the first. Nothing a Study keeps is changed once
+    written: a change writes the next version.
+
+    A version is a folder or a file in the Study named `<stem>-<n>`, or `<stem>-<n>.json`
+    for a file such as a Causal graph; the next is one past the highest, so a version
+    removed by hand is never named again."""
+    version = re.compile(re.escape(stem) + r"-([1-9][0-9]*)(\.json)?")
+    highest = 0
+    for path in study_folder.iterdir():
+        found = version.fullmatch(path.name)
+        if found is not None:
+            highest = max(highest, int(found.group(1)))
+    return f"{stem}-{highest + 1}"
