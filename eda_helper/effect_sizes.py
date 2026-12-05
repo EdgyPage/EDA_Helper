@@ -459,9 +459,10 @@ def _moods_median_cramers_v_of(groups: list[np.ndarray]) -> float:
 
 def _yes_count_of(values: np.ndarray) -> int:
     """How many of a yes/no Target's `values` are yes, refused unless each is True or False,
-    or 1 or 0, and there are at least 2."""
+    or 1 or 0, and there are at least 2. True and False are counted where they lie, with no
+    copy of the rows."""
     _check_groups([values])
-    if not np.isin(values, [0, 1]).all():
+    if values.dtype != bool and not ((values == 0) | (values == 1)).all():
         refuse("A yes/no Target's values must each be yes or no (True or False, or 1 or 0), "
                "and these hold others. Check the Target's type.")
-    return int(np.sum(values == 1))
+    return int(np.count_nonzero(values))

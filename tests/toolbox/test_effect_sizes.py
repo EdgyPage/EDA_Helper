@@ -5,6 +5,7 @@ entry in the Statistics guide names."""
 from __future__ import annotations
 
 import dataclasses
+import tracemalloc
 from collections.abc import Callable
 
 import numpy as np
@@ -275,6 +276,20 @@ def _odds_ratio_job_at(rows: int) -> Callable[[], object]:
 @pytest.mark.slow
 def test_the_odds_ratio_s_time_scales_with_its_rows() -> None:
     scaling.check_time_scales(_odds_ratio_job_at, scaling.ROWS)
+
+
+def test_counting_true_false_groups_copies_none_of_their_rows() -> None:
+    # Two True/False groups of 250,000 rows each are counted where they lie: under a byte
+    # for each row, where a widened copy of each group would take eight.
+    rows = 500_000
+    job = _odds_ratio_job_at(rows)
+    tracemalloc.start()
+    try:
+        job()
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < rows, peak
 
 
 def test_a_yes_no_group_that_isn_t_yes_or_no_is_refused() -> None:
