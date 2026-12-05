@@ -114,6 +114,7 @@ from .suite_models import (
     CLASS_TYPES,
     MODELS,
     NUMBER_TYPES,
+    QUANTILE_ROWS,
     TARGET_TYPES,
     ModelFits,
     ModelRows,
@@ -123,6 +124,7 @@ from .suite_models import (
     elastic_net_inference_of,
     fitted_models_of,
     model_checks_of,
+    model_name_of,
     model_proposals_of,
     model_rows_of,
     pooling_lineage_of,
@@ -1230,13 +1232,15 @@ def _added_models_of(run_file: dict[str, object], target: str) -> list[str]:
 
 
 def _rows_and_fits_of(study_folder: Path, profile: dict[str, object],
-                      sets: dict[str, list[str]], added: list[str],
-                      level: float) -> tuple[ModelRows, ModelFits]:
+                      sets: dict[str, list[str]], added: list[str], level: float,
+                      quantile_coefficients: dict[str, pd.DataFrame] | None = None,
+                      ) -> tuple[ModelRows, ModelFits]:
     """The rows the Target's models read, every part's, with the rows the Split left out
     (`split_left_out`, where the Clean dataset has it) taken out and counted apart, each
     row's stratum weight (`split_stratum_weight`, where it has it) weighting every overall
-    score, and the models fitted on them: the same each time, given the same lists. Every
-    interval on the rows is at confidence `level`."""
+    score, and the models fitted on them: the same each time, given the same lists. Where
+    `quantile_coefficients` is given, each quantile model is rebuilt from its table there, not
+    fitted again. Every interval on the rows is at confidence `level`."""
     target = profile["target"]
     names = [target, *_every_predictor_in(sets), PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN]
     if profile["unit_key"] is not None:
@@ -1251,7 +1255,7 @@ def _rows_and_fits_of(study_folder: Path, profile: dict[str, object],
     rows = model_rows_of(columns, target, profile["target_type"], sets,
                          unit_key=profile["unit_key"], seed=SEED, level=level,
                          left_out=left_out_column, weights=weight_column)
-    return rows, fitted_models_of(rows, added)
+    return rows, fitted_models_of(rows, added, quantile_coefficients)
 
 
 def _weight_column_of(rows: ModelRows) -> str | None:
@@ -1472,11 +1476,32 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
 def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> tuple[ModelRows,
                                                                            ModelFits]:
     """The Target's models fitted again as step 6 fitted them, from its lists and models
-    added, at the run's confidence level."""
+    added, at the run's confidence level; each quantile model, the slowest to fit, is
+    rebuilt from the coefficients step 6 fitted, which gives exactly the same predictions,
+    since a prediction reads only the coefficients."""
     setup = artifact_of(inputs.earlier["models"],
                         artifact_id_of(MODELS_PROFILE, profile["target"])).data
     return _rows_and_fits_of(inputs.study_folder, profile, setup["predictor_sets"],
-                             setup["added"], intervals.confidence_of(inputs.run_file))
+                             setup["added"], intervals.confidence_of(inputs.run_file),
+                             _quantile_coefficients_of(inputs.earlier["models"],
+                                                       profile["target"],
+                                                       setup["predictor_sets"]))
+
+
+def _quantile_coefficients_of(models_result: StepResult, target: str,
+                              sets: dict[str, list[str]]) -> dict[str, pd.DataFrame]:
+    """Each quantile model's coefficients table that step 6 made for `target`, by model
+    name, on each list of Predictors `sets`; a model whose fit failed made none."""
+    tables = {}
+    for set_name in sets:
+        for row in QUANTILE_ROWS:
+            name = model_name_of(row, set_name)
+            found = artifact_of(models_result,
+                                artifact_id_of("table:coefficients", target, name),
+                                missing_ok=True)
+            if found is not None:
+                tables[name] = found.data
+    return tables
 
 
 def _part_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRows,

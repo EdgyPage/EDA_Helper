@@ -60,7 +60,10 @@ The other three tiers, each a row of the same shape:
   uncapped random forest, hierarchical clustering on rows and deep learning.
 
 `fitted_models_of(rows, added)` fits the always-run rows and each row `added` names: the
-models `suite` names and those whose Proposals were accepted.
+models `suite` names and those whose Proposals were accepted. Explore's Segments and
+Confirmation steps, which only predict, call it again on the same rows, with a third
+argument, `quantile_coefficients`: each quantile regression, the slowest fit, is then rebuilt
+from the coefficients table explore's models step made, so it is fitted only once.
 """
 
 from __future__ import annotations
@@ -159,6 +162,10 @@ ERROR_PERCENTILE_COLUMNS = ("model", "rows", "p5", "p25", "p50", "p75", "p95")
 ERROR_BIN_COLUMNS = ("model", "bin start", "bin end", "rows", "bins")
 COEFFICIENT_COLUMNS = ("class", "term", "coefficient", "standard_error", "p_value",
                        "interval_low", "interval_high")
+# The quantile regression rows: each fitted once, by explore's models step (step 6), and
+# rebuilt from its coefficients table by the Segments and Confirmation steps, which only
+# predict from it.
+QUANTILE_ROWS = ("quantile_median", "quantile_p90")
 # The library warnings a fit reports to the person; others (a library's notice that an
 # argument will change) are passed on as warnings to the developer.
 DEVELOPER_WARNINGS = (DeprecationWarning, FutureWarning)
@@ -275,7 +282,8 @@ class FittedModel:
     `coefficients` is an explanatory model's table (one row per class and term, with its
     standard error, p-value and interval at the rows' confidence level); `tree` is the shallow
     tree's table of nodes, and `split_pairs` the pairs of columns it splits on one below the
-    other. `estimator` is what its row's predict function reads."""
+    other. `estimator` is what its row's predict function reads: for a quantile regression,
+    the array of its coefficients, the `coefficient` column of `coefficients`."""
 
     name: str
     row: str
@@ -284,7 +292,7 @@ class FittedModel:
     sample: Sample | None
     rows_used: int
     estimator: (StreamedFit | np.ndarray | MultinomialResults | OrderedResults
-                | QuantRegResults | BaseEstimator | _ShallowTree | _LogOls | _HuberFit)
+                | BaseEstimator | _ShallowTree | _LogOls | _HuberFit)
     coefficients: pd.DataFrame | None = None
     tree: pd.DataFrame | None = None
     split_pairs: list[tuple[str, str]] = field(default_factory=list)
@@ -592,19 +600,33 @@ def _first_five_listed(names: list[str], joining: str = "and") -> str:
 # --- Fitting ----------------------------------------------------------------------------------
 
 
-def fitted_models_of(rows: ModelRows, added: list[str] | None = None) -> ModelFits:
+def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
+                     quantile_coefficients: dict[str, pd.DataFrame] | None = None) -> ModelFits:
     """Every always-run model the Target's type takes, and each model `added` names (those the
     Run file's `suite` names and those whose Proposals a Decision accepted), fitted on each
     list of Predictors in turn. A fit that is refused gives no model and a warning; a fit its
     library warns about is kept with a warning. Each warning proposes what to do instead. A
     model added that doesn't read this Target's type is left out with a warning; an out model,
-    or a name the table lacks, is refused."""
+    or a name the table lacks, is refused.
+
+    `quantile_coefficients`, where given, holds each quantile regression's coefficients table
+    from an earlier call on the same rows, by model name, such as "quantile_median (full)":
+    each quantile model is then rebuilt from its table rather than fitted again, which gives
+    exactly the same predictions, since a prediction reads only the coefficients; one with no
+    table (its earlier fit failed, and that call gave
+    its warning) is left out with no warning."""
     if added is None:
         added = []
     fits = []
     fit_warnings = []
     for set_name in rows.predictor_sets:
         for row in rows_for(rows.target_type, added):
+            if quantile_coefficients is not None and row.name in QUANTILE_ROWS:
+                table = quantile_coefficients.get(model_name_of(row.name, set_name))
+                # No table: the earlier fit failed, and its call gave the warning.
+                if table is not None:
+                    fits.append(_quantile_model_of(row.name, rows, set_name, table))
+                continue
             fit, warnings_of_fit = _fit_with_warnings(row, rows, set_name)
             if fit is not None:
                 fits.append(fit)
@@ -699,7 +721,7 @@ def _coefficients_table_of(fit: StreamedFit) -> pd.DataFrame:
 
 
 def _sampled_model(row: str, rows: ModelRows, set_name: str,
-                   estimator: (MultinomialResults | OrderedResults | QuantRegResults
+                   estimator: (MultinomialResults | OrderedResults | np.ndarray
                                | BaseEstimator | _HuberFit),
                    coefficients: pd.DataFrame | None = None) -> FittedModel:
     """A model fitted on the stated sample of Training rows."""
@@ -848,17 +870,24 @@ def _quantile_model(row: str, quantile: float, rows: ModelRows, set_name: str) -
     results = QuantReg(rows.values[positions], _design_of(rows, predictors, positions)).fit(
         q=quantile)
     coefficients = _statsmodels_table(results, _terms_of(rows, predictors), rows.level)
-    # The fit drops its own copy of the sample's rows (statsmodels' remove_data), once the
-    # coefficients table above has read what it needs: a prediction reads only the
-    # coefficients, and each quantile model kept would otherwise hold its sample's rows of
-    # every Predictor.
-    results.remove_data()
-    return _sampled_model(row, rows, set_name, results, coefficients)
+    # The model keeps only its coefficients table; the fit's results, which hold the sample's
+    # rows of every Predictor, are let go, since a prediction reads only the coefficients.
+    return _quantile_model_of(row, rows, set_name, coefficients)
+
+
+def _quantile_model_of(row: str, rows: ModelRows, set_name: str,
+                       coefficients: pd.DataFrame) -> FittedModel:
+    """A quantile regression as the coefficients table its fit made, one row per term in the
+    design's order (`_terms_of`). `_quantile_model` builds it so after fitting; the Segments
+    and Confirmation steps rebuild it so from the models step's table, with no fit. The table
+    keeps every digit, in memory and in a Checkpoint, so the predictions are the same."""
+    return _sampled_model(row, rows, set_name, coefficients["coefficient"].to_numpy(),
+                          coefficients)
 
 
 def predict_quantile(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> np.ndarray:
-    """A quantile regression's predicted median or 90th percentile."""
-    return _design_of(rows, fit.predictors, positions) @ fit.estimator.params
+    """A quantile regression's predicted median or 90th percentile, from its coefficients."""
+    return _design_of(rows, fit.predictors, positions) @ fit.estimator
 
 
 def _statsmodels_table(results: OrderedResults | QuantRegResults, terms: list[str],
@@ -1594,7 +1623,7 @@ def _measured_rows_of(fit: FittedModel, rows: ModelRows,
     if rows.target_type in NUMBER_TYPES:
         statistics = number_statistics_of(
             actual, predicted, baseline, units, weights=weights,
-            quantile_row=fit.row in ("quantile_median", "quantile_p90"))
+            quantile_row=fit.row in QUANTILE_ROWS)
         measures = estimates_with_unit_intervals_of(statistics, units, seed, rows.level)
         return [{"class": ""} | _measure_columns_of(measures)]
     codes = actual.astype(np.int64)
