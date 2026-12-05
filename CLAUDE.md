@@ -123,8 +123,8 @@ A `task` ticket that changes code is done when:
 - **Drift reviewer:** `.claude/hooks/drift-reviewer.md`, run as one subagent on Sonnet (model
   `sonnet`) over all the commits a push sends, as the push gate's message says.
 - **Copilot proxy:** `.claude/agents/copilot-proxy.md`, on Haiku, stands in for Microsoft
-  Copilot when the Copilot files are measured. The evaluation that spawns it is still in the
-  map's fog.
+  Copilot when the Copilot files are measured. The evaluation that spawns it is
+  `tools/copilot_eval.py`, described in `docs/copilot-eval.md`; the export runs its check.
 
 Each names its model by alias (`sonnet`, `opus`, `haiku`), which always means the newest of that
 class. The skills come from `mattpocock/skills`. Tests are written with the `tdd` skill, and the
