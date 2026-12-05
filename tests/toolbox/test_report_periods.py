@@ -209,6 +209,17 @@ def test_each_predictor_s_bands_are_shown_with_the_period_of_each_week(
     assert "Period 4 (2025-07-28" in shown_text(target)
 
 
+def test_a_group_s_bands_are_cited_from_their_data_packet_file_not_laid_out_on_the_page(
+        planted: Written) -> None:
+    # Ticket 64: a bands table for each group of the Grouping column, a column for each
+    # Predictor's percentile and each level's share, took a 40-column Report past 5 MB.
+    target = planted.section("target-staffing")
+    assert target.count("Each Predictor&#x27;s bands, ") == 1
+    group_bands = "table:bands-clean-shifts-1-shift_date-staffing-site-north"
+    assert f'data-artifact="{group_bands}"' in target
+    assert "Each Predictor's bands at site = north" in shown_text(target)
+
+
 def test_a_two_year_recurring_period_is_seen_in_both_years_and_never_primary(
         planted: Written) -> None:
     recurring = [claim for claim in claims_in(planted.text)

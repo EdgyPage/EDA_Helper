@@ -396,9 +396,19 @@ def _effects_html(links: report.ReportLinks, artifact_id: str, label: str) -> st
 
 def _bands_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactData) -> str:
     """Each Predictor's quantile bands, week by week, with the Period each week falls in,
-    collapsed."""
+    collapsed, for the search on every row; a search in a Segment cites its bands' Data packet
+    file instead, as the paragraph says, since each table has a column for every Predictor's
+    percentile and every level's share."""
     bands = links.artifacts[f"table:bands-{search.key}"]
     table = _time_table_of(links, search)
+    if search.segment is not None:
+        return (f"<p>Each Predictor's bands at {page.escaped_text(search.segment)}, "
+                f"{table.grain} by {table.grain} over "
+                f"{count_of(len(bands.data), table.grain)}, are in their Data packet file "
+                "rather than on this page, as a table for every Segment would make the page "
+                "too large to open. The file has no Period column: each Period's first "
+                f"{table.grain} is in the table of every count tried, above. "
+                f"Evidence: {report.citation_chips([bands.id], links)}</p>")
     data = bands.data.copy()
     labels = list(test.data["periods"])
     if not labels:

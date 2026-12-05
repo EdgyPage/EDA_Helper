@@ -859,6 +859,23 @@ def test_a_million_row_number_target_fits_with_memory_flat_as_rows_grow(rows: in
     assert peak < 40_000_000 + 25 * rows
 
 
+@pytest.mark.parametrize("row", ["quantile_median", "quantile_p90"])
+def test_a_quantile_model_keeps_none_of_the_rows_it_was_fitted_on(row: str) -> None:
+    # Ticket 64: each quantile model kept its design, and with four of them at a million rows
+    # by 40 columns explore's models step passed 1 GB.
+    model = suite_models.model_rows_of(planted_columns("numeric", rows=100_000), "target",
+                                       "numeric", SETS, seed=3)
+    # The design: the constant, x1, x2 and site's two levels past the first, as float64.
+    design_bytes = model.sample.size * 5 * 8
+    tracemalloc.start()
+    fit = suite_models.model_row(row).fit(model, "full")
+    held = tracemalloc.get_traced_memory()[0]
+    tracemalloc.stop()
+    assert held < design_bytes / 10, (held, design_bytes)
+    predicted = suite_models.predictions_of(fit, model, np.arange(5))
+    assert np.isfinite(predicted).all()
+
+
 # --- What a user reads ------------------------------------------------------------------------
 
 

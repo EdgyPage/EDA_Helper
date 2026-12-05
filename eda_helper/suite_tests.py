@@ -178,9 +178,11 @@ class Pair:
     `groups` hold the measured column's values in each level of the other, in the levels'
     order, named by `levels`; `measured_is_target` says whether the measured column is the
     Target (a measure against a yes/no or category Target is measured across its levels).
-    `units` is the Unit key on the same rows, where one is named. `paired` holds the measure in
-    each of two levels, Unit by Unit in one order, where every Unit has one row in each;
-    otherwise it is empty. `notes` say what was left out and how the rows sit by Unit."""
+    `units` is each of the pair's rows' Unit, where a Unit key is named, as a number that
+    tells one Unit from another (the key's category code, or a number key's value). `paired`
+    holds the measure in each of two levels, Unit by Unit in one order, where every Unit has
+    one row in each; otherwise it is empty. `notes` say what was left out and how the rows sit
+    by Unit. `n` is how many rows the pair holds."""
 
     target: pd.Series
     predictor: pd.Series
@@ -192,10 +194,11 @@ class Pair:
     measured_is_target: bool = True
     groups: list[np.ndarray] = field(default_factory=list)
     levels: list[str] = field(default_factory=list)
-    units: pd.Series | None = None
+    units: np.ndarray | None = None
     paired: list[np.ndarray] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     untestable: str | None = None
+    n: int
 
 
 @dataclass(kw_only=True)
@@ -281,14 +284,16 @@ def pair_of(columns: dict[str, pd.Series], target: str, predictor: str,
     out, and the pair's notes say so. A date is refused, as `associations.kind_of` does."""
     kinds = (kind_of(columns[target]), kind_of(columns[predictor]))
     present = columns[target].notna().to_numpy() & columns[predictor].notna().to_numpy()
+    units = None
     if unit_key is not None:
         present &= columns[unit_key].notna().to_numpy()
+        units = _unit_key_numbers_of(columns[unit_key])
     pair = Pair(target=_rows_of(columns[target], present),
                 predictor=_rows_of(columns[predictor], present), target_kind=kinds[0],
                 predictor_kind=kinds[1], shape=GRID[kinds][0], target_values=np.empty(0),
-                predictor_values=np.empty(0))
-    if unit_key is not None:
-        pair.units = _rows_of(columns[unit_key], present)
+                predictor_values=np.empty(0), n=int(present.sum()))
+    if units is not None:
+        pair.units = units[present]
     if GRID[kinds][0] in (TWO_MEASURES, ORDERED_PAIR, TABLE):
         _set_values(pair)
         pair.untestable = _why_untestable(pair)
@@ -298,7 +303,19 @@ def pair_of(columns: dict[str, pd.Series], target: str, predictor: str,
         _set_units(pair)
     if pair.untestable is not None:
         pair.shape = UNTESTABLE
+    pair.n = len(pair.target)
     return pair
+
+
+def _unit_key_numbers_of(column: pd.Series) -> np.ndarray:
+    """The Unit key as one number per Unit, taken as pandas holds it, so no Pair makes its
+    own copy of the key's text: a category key's codes, or a number key's values as they are
+    (a Clean dataset reads every key that isn't a measure in as a category). The numbers
+    only tell Units apart: they aren't counted from 0 as `intervals.unit_codes_of`'s are,
+    which would sort and copy the key for every Pair."""
+    if isinstance(column.dtype, pd.CategoricalDtype):
+        return column.array.codes
+    return column.to_numpy()
 
 
 def _rows_of(column: pd.Series, present: np.ndarray) -> pd.Series:
@@ -344,7 +361,7 @@ def _set_groups(pair: Pair, shapes: tuple[str, str]) -> None:
         pair.target = _rows_of(pair.target, kept)
         pair.predictor = _rows_of(pair.predictor, kept)
         if pair.units is not None:
-            pair.units = _rows_of(pair.units, kept)
+            pair.units = pair.units[kept]
         grouping = _rows_of(grouping, kept)
         pair.notes.append(f"Left out: {', '.join(left_out)} of {grouping.name}, with fewer "
                           f"than {FEWEST_ROWS_A_LEVEL} rows each.")
@@ -398,7 +415,7 @@ def _set_units(pair: Pair) -> None:
     many rows a Unit has where Units repeat, which tests of independent rows don't allow. A
     pair whose every Unit has the same value in both levels can't be tested."""
     if pair.shape == MEASURE_IN_TWO_GROUPS and pair.measured_is_target:
-        frame = pd.DataFrame({"unit": _numbers_of(pair.units),
+        frame = pd.DataFrame({"unit": pair.units,
                               "level": pair.predictor_values, "value": pair.target_values})
         rows_a_unit = frame.groupby(["unit", "level"]).size()
         if (rows_a_unit == 1).all() and len(rows_a_unit) == 2 * frame["unit"].nunique():
@@ -410,7 +427,7 @@ def _set_units(pair: Pair) -> None:
                 pair.untestable = ("Every Unit's value moves by the same amount between the "
                                    "two levels, so there is no spread to test against.")
             return
-    most = int(pair.units.value_counts().max())
+    most = int(np.unique(pair.units, return_counts=True)[1].max())
     if most > 1:
         pair.notes.append(f"Units appear more than once (up to {most:,} rows each), so rows "
                           "of one Unit may move together, and these p-values may be too small "
@@ -1129,8 +1146,8 @@ def grid_of(columns: dict[str, pd.Series], predictors_of: dict[str, list[str]], 
     names = file_names_of(list(columns))
     result = StepResult()
     for target, predictors in predictors_of.items():
-        pairs = [pair_of(columns, target, predictor, unit_key) for predictor in predictors]
-        tested = [(pair, outcomes_of(pair, seed)) for pair in pairs]
+        tested = [_tested_pair_of(columns, target, predictor, unit_key, seed)
+                  for predictor in predictors]
         ranking = _ranking_of(tested)
         result.artifacts.append(ArtifactData(
             id=f"table:tests-ranked-{names[target]}", kind="table",
@@ -1149,6 +1166,27 @@ def grid_of(columns: dict[str, pd.Series], predictors_of: dict[str, list[str]], 
                                                         adjusted[str(pair.predictor.name)])
             result.claims.append(_claim_of(pair, outcomes, ids, units_of.get(target, "")))
     return result
+
+
+def _tested_pair_of(columns: dict[str, pd.Series], target: str, predictor: str,
+                    unit_key: str | None, seed: int) -> tuple[Pair, list[Outcome]]:
+    """One Target and Predictor's Pair (`pair_of`) and its tests' outcomes (`outcomes_of`),
+    the Pair's rows let go once its tests have run, so a Target's Pairs never hold their rows
+    all at once: the Pair keeps only what its Artifacts, ledger entries and claim read. Every
+    field of `Pair` that holds rows is emptied here, and a field added to it that holds rows
+    is emptied here too."""
+    pair = pair_of(columns, target, predictor, unit_key)
+    outcomes = outcomes_of(pair, seed)
+    without_rows = dataclasses.replace(
+        pair, target=_no_rows_of(pair.target), predictor=_no_rows_of(pair.predictor),
+        target_values=np.empty(0), predictor_values=np.empty(0), groups=[], units=None,
+        paired=[])
+    return without_rows, outcomes
+
+
+def _no_rows_of(column: pd.Series) -> pd.Series:
+    """`column`'s name and type with none of its rows, holding nothing of the rows it had."""
+    return pd.Series([], dtype=column.dtype, name=column.name)
 
 
 def _artifact_id(names: dict[str, str], pair: Pair, test: str) -> str:
@@ -1194,7 +1232,7 @@ def _ranking_row(pair: Pair, outcomes: list[Outcome]) -> list[object]:
     main, beside = _main_and_beside(outcomes)
     if main is None:
         return [str(pair.predictor.name), "not tested", "", math.nan, math.nan, math.nan, "",
-                math.nan, math.nan, math.nan, math.nan, math.nan, len(pair.target), "",
+                math.nan, math.nan, math.nan, math.nan, math.nan, pair.n, "",
                 math.nan, None, "", pair.untestable]
     in_units = _effect_parts(main.in_units)
     standardized = _effect_parts(main.standardized)
@@ -1242,7 +1280,7 @@ def _artifacts_of(pair: Pair, outcomes: list[Outcome], ids: list[str]) -> list[A
     if pair.untestable is not None:
         return [ArtifactData(id=ids[0], kind="test result",
                              title=f"{pair.target.name} by {pair.predictor.name}: not tested",
-                             caption=pair.untestable, n=len(pair.target),
+                             caption=pair.untestable, n=pair.n,
                              data={"target": str(pair.target.name),
                                    "predictor": str(pair.predictor.name),
                                    "not tested": pair.untestable})]
@@ -1314,7 +1352,7 @@ def _ledger_entries_of(pair: Pair, outcomes: list[Outcome], ids: list[str],
     if pair.untestable is not None:
         return [LedgerEntry(method="not tested", family="exploratory", shown=True,
                             target=str(pair.target.name), columns=[str(pair.predictor.name)],
-                            n=len(pair.target), artifact_id=ids[0], note=pair.untestable)]
+                            n=pair.n, artifact_id=ids[0], note=pair.untestable)]
     main, _ = _main_and_beside(outcomes)
     entries = []
     for outcome, artifact_id in zip(outcomes, ids, strict=True):
@@ -1389,7 +1427,7 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str], target_units:
     heading = f"{pair.target.name} by {pair.predictor.name}"
     main, beside = _main_and_beside(outcomes)
     if main is None:
-        return Claim(text=f"{heading}: not tested. {pair.untestable}", n=len(pair.target),
+        return Claim(text=f"{heading}: not tested. {pair.untestable}", n=pair.n,
                      primary=False, citations=ids, target=str(pair.target.name),
                      greyed_reason=pair.untestable)
     points = pair.target_kind == "yes/no"

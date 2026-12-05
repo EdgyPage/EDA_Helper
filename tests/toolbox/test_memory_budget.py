@@ -2,9 +2,16 @@
 orders, keeps to the work computer's memory, about 1 GB in use and 2 GB at its peak.
 
 The Study is the example's (`eh.example_study`) with `SCALE` times its orders, about 1,000,000
-rows over the same two years and six sites, beside the same staffing files. Each Workflow runs
-as `test_end_to_end.py` runs it on the example, through its real steps and Report: prepare (the
-orders, then the staffing), then explore, periods and effects on its Clean datasets.
+rows over the same two years and six sites, beside the same staffing files, its orders widened
+from the example's 14 columns to 40 (`wider_raw_orders`, ticket 64: 13 more numbers, 7
+categories, 3 dates and 3 yes/no columns, seeded, every value a string). Each Workflow runs as
+`test_end_to_end.py` runs it on the example, through its real steps and Report: prepare (the
+orders, then the staffing), then explore, periods and effects on its Clean datasets, each
+offered the new columns that keep CI's time in bounds (`WIDE_NUMBERS`, `WIDE_NODE_COLUMNS`):
+20 Predictors for order_value and 17 for late, which held every Pair of a Target at once would
+take past 1 GB. The categories of many levels and the yes/no Predictors of a yes/no Target,
+whose tests take minutes each at these rows, are in the Study for prepare but offered to no
+test.
 
 Each run is made in a fresh Python of its own (`in_a_fresh_python`, 0.2 ticket 19's Q23), so
 nothing the test's Python holds counts, and two things are held:
@@ -34,26 +41,65 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pytest
 
 import eda_helper as eh
 import test_end_to_end as end_to_end
 from eda_helper import cache, example, workflows
-from eda_helper.graph import write_causal_graph
+from eda_helper.graph import CausalGraph, write_causal_graph
 
 # How many times the example's orders the Study holds: about a million rows.
 SCALE = 20
+# The seed of the 26 columns the Study's orders gain beyond the example's 14.
+WIDE_SEED = 808
+WIDE_LEVELS = {
+    "region": ["north-east", "north-west", "south-east", "south-west"],
+    "customer_segment": ["consumer", "small-business", "corporate", "public", "education"],
+    "payment_method": ["card", "invoice", "cash", "voucher", "transfer"],
+    "courier": [f"courier-{letter}" for letter in "ABCDEFGH"],
+    "packaging": ["box", "envelope", "pallet"],
+    "warehouse_zone": [chr(code) for code in range(ord("A"), ord("Z") + 1)],
+    "product_category": [f"category-{number:02d}" for number in range(1, 41)],
+}
+# The new number columns, which every Workflow is offered as Predictors.
+WIDE_NUMBERS = ["weight_kg", "package_volume_l", "discount_pct", "customer_age",
+                "customer_tenure_days", "basket_lines", "handling_minutes", "temperature_c",
+                "rating", "returns_last_year", "loyalty_points", "tax_rate", "cost_of_goods"]
+# The new columns the effects Causal graph's orders Node gains, measured before an order.
+WIDE_NODE_COLUMNS = ["weight_kg", "discount_pct", "customer_age", "customer_tenure_days",
+                     "loyalty_points", "region", "customer_segment", "payment_method",
+                     "courier", "packaging"]
 MILLION = 1_000_000
 # The work computer's memory in use, in MiB: about 1 GB (v1-17 Q80).
 IN_USE_MIB = 1024
 # The most memory a whole run may hold at its peak, in MiB: about 2 GB (v1-17 Q80).
 PEAK_MIB = 2048
+
+
+def explore_the_wide_orders(content: dict[str, object]) -> None:
+    """explore's Run file of the example, each Target offered the new number columns too."""
+    end_to_end.explore_the_orders(content)
+    for target in content["objective"]["targets"]:
+        target["predictors"] = [*target["predictors"], *WIDE_NUMBERS]
+
+
+def search_the_wide_orders(content: dict[str, object]) -> None:
+    """periods' Run file of the example, its Target offered the new number columns too."""
+    end_to_end.search_the_orders(content)
+    target = content["objective"]["targets"][0]
+    target["predictors"] = [*target["predictors"], *WIDE_NUMBERS]
+
+
+# The example's own writer of its orders as Raw data, which `wider_raw_orders` widens.
+EXAMPLE_RAW_ORDERS = example._raw_orders
 # Each run, in order: its Workflow, its name, and how its Run file is written.
 RUNS = {
     "prepare-orders": ("prepare", "orders", end_to_end.name_the_orders),
     "prepare-staffing": ("prepare", "staffing", end_to_end.name_the_staffing),
-    "explore": ("explore", "orders", end_to_end.explore_the_orders),
-    "periods": ("periods", "busy-weeks", end_to_end.search_the_orders),
+    "explore": ("explore", "orders", explore_the_wide_orders),
+    "periods": ("periods", "busy-weeks", search_the_wide_orders),
     "effects": ("effects", "staffing", end_to_end.estimate_staffing),
 }
 # The most seconds one run's fresh Python may take: explore took about 7 minutes at -n 2.
@@ -111,6 +157,90 @@ def whole_peak_mib() -> float | None:
     return None
 
 
+def _numbers_as_text(values: np.ndarray, decimals: int) -> np.ndarray:
+    """Numbers as an export writes them, rounded to `decimals` places."""
+    if decimals == 0:
+        return np.round(values).astype(np.int64).astype(str).astype(object)
+    return np.round(values, decimals).astype(str).astype(object)
+
+
+def _with_missing(values: np.ndarray, rng: np.random.Generator, share: float,
+                  marker: str) -> np.ndarray:
+    """`values` with about `share` of them missing, written as `marker`."""
+    values = values.copy()
+    values[rng.random(len(values)) < share] = marker
+    return values
+
+
+def _days_as_text(days: pd.Series) -> np.ndarray:
+    """Dates written year first."""
+    return days.dt.strftime("%Y-%m-%d").to_numpy(dtype=object)
+
+
+def wide_columns(orders: pd.DataFrame, rng: np.random.Generator) -> dict[str, np.ndarray]:
+    """The 26 columns the Study's orders gain, every value a string: 13 numbers (some skewed,
+    some with gaps), 7 categories, 3 dates and 3 yes/no columns, a few following the
+    Targets."""
+    n = len(orders)
+    late = orders["late"].to_numpy()
+    items = orders["items"].to_numpy()
+    weight = rng.lognormal(np.log(2.0) + 0.3 * np.log(items), 0.7)
+    columns = {
+        "weight_kg": _numbers_as_text(weight, 2),
+        "package_volume_l": _numbers_as_text(weight * rng.lognormal(1.2, 0.3, n), 1),
+        "discount_pct": _with_missing(_numbers_as_text(rng.uniform(0, 30, n), 1), rng, 0.05,
+                                      "NULL"),
+        "customer_age": _with_missing(
+            _numbers_as_text(np.clip(rng.normal(44, 14, n), 18, 95), 0), rng, 0.02, ""),
+        "customer_tenure_days": _numbers_as_text(rng.exponential(600, n), 0),
+        "basket_lines": _numbers_as_text(rng.poisson(items * 1.5) + 1, 0),
+        "handling_minutes": _numbers_as_text(rng.gamma(2.0, 6.0, n) + 8 * late, 1),
+        "temperature_c": _with_missing(_numbers_as_text(rng.normal(14, 8, n), 1), rng, 0.01,
+                                       "N/A"),
+        "rating": _with_missing(_numbers_as_text(rng.integers(1, 6, n), 0), rng, 0.2, ""),
+        "returns_last_year": _numbers_as_text(rng.poisson(0.3, n) * (rng.random(n) < 0.4), 0),
+        "loyalty_points": _numbers_as_text((rng.pareto(1.5, n) + 1) * 50, 0),
+        "tax_rate": _numbers_as_text(rng.choice([0.05, 0.07, 0.1, 0.2], n), 2),
+        "cost_of_goods": _with_missing(
+            _numbers_as_text(orders["order_value"].to_numpy() * rng.uniform(0.4, 0.8, n), 2),
+            rng, 0.03, "NULL"),
+    }
+    for name, levels in WIDE_LEVELS.items():
+        weights = 1 / np.arange(1, len(levels) + 1)
+        columns[name] = rng.choice(levels, n, p=weights / weights.sum()).astype(object)
+    days = orders["order_date"]
+    columns["ship_date"] = _days_as_text(
+        days + pd.to_timedelta(rng.integers(0, 6, n) + 2 * late, unit="D"))
+    columns["promised_date"] = _days_as_text(
+        days + pd.to_timedelta(rng.integers(2, 8, n), unit="D"))
+    columns["customer_since"] = _with_missing(_days_as_text(
+        pd.Timestamp("2015-01-01") + pd.to_timedelta(pd.Series(rng.integers(0, 3650, n)),
+                                                     unit="D")), rng, 0.01, "")
+    columns["gift_wrap"] = np.where(rng.random(n) < 0.1, "yes", "no").astype(object)
+    columns["express"] = np.where(rng.random(n) < 0.2 + 0.1 * late, "yes", "no").astype(object)
+    columns["first_order"] = np.where(rng.random(n) < 0.15, "true", "false").astype(object)
+    return columns
+
+
+def wider_raw_orders(orders: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
+    """The example's orders as Raw data (`example._raw_orders`, drawing from `rng` as it
+    does), widened by `wide_columns` from a seed of their own: 40 columns."""
+    raw = EXAMPLE_RAW_ORDERS(orders, rng)
+    wide = wide_columns(orders, np.random.default_rng(WIDE_SEED))
+    return pd.concat([raw, pd.DataFrame(wide, index=raw.index, dtype=object)], axis=1)
+
+
+def wide_staffing_graph() -> CausalGraph:
+    """The README's Causal graph (`test_end_to_end.staffing_graph`), its orders Node holding
+    `WIDE_NODE_COLUMNS` too."""
+    graph = end_to_end.staffing_graph()
+    staffing, orders = graph.nodes
+    dataset = orders.datasets[0]
+    wide = dataclasses.replace(dataset, columns=[*dataset.columns, *WIDE_NODE_COLUMNS])
+    return dataclasses.replace(graph, nodes=[staffing, dataclasses.replace(orders,
+                                                                          datasets=[wide])])
+
+
 def run_in_this_python(folder: str, name: str) -> dict[str, object]:
     """Make the run `name` of RUNS in the Study at `folder`, as test_end_to_end.py makes it;
     return its folder and this Python's whole peak in MiB. The fresh Python calls it."""
@@ -119,7 +249,7 @@ def run_in_this_python(folder: str, name: str) -> dict[str, object]:
     studies = []
     end_to_end.printed_by(lambda: studies.append(eh.open_study(study_folder)))
     if workflow == "effects":
-        write_causal_graph(end_to_end.staffing_graph(), study_folder)
+        write_causal_graph(wide_staffing_graph(), study_folder)
     run = end_to_end.new_run(studies[0], workflow, slug)
     end_to_end.edit_run_file(run, write_the_run_file)
     with end_to_end.fewer_resamples():
@@ -138,12 +268,13 @@ def in_a_fresh_python(folder: Path, name: str) -> FreshRun:
 
 
 def million_runs(folder: Path) -> dict[str, FreshRun]:
-    """Make the million-row Study in `folder`, then each of RUNS in it, in order, each in a
-    fresh Python."""
+    """Make the million-row, 40-column Study in `folder`, then each of RUNS in it, in order,
+    each in a fresh Python."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(example, "QUIET_DAY_ORDERS",
                       {site: SCALE * orders for site, orders in
                        example.QUIET_DAY_ORDERS.items()})
+        patch.setattr(example, "_raw_orders", wider_raw_orders)
         eh.example_study(folder)
     return {name: in_a_fresh_python(folder, name) for name in RUNS}
 
@@ -153,9 +284,13 @@ def million(tmp_path_factory: pytest.TempPathFactory) -> dict[str, FreshRun]:
     return million_runs(tmp_path_factory.mktemp("memory-budget") / "million")
 
 
-def test_the_study_holds_a_million_orders(million: dict[str, FreshRun]) -> None:
+def test_the_study_holds_a_million_orders_of_forty_columns(
+        million: dict[str, FreshRun]) -> None:
     clean = million["prepare-orders"].folder.parent / "clean-orders-1"
-    assert cache.read_column_index(clean)["rows"] >= MILLION
+    index = cache.read_column_index(clean)
+    assert index["rows"] >= MILLION
+    names = {entry["name"] for entry in index["columns"]}
+    assert {*WIDE_NUMBERS, *WIDE_LEVELS, "ship_date", "first_order"} <= names
 
 
 @pytest.mark.parametrize("name", list(RUNS))
@@ -183,3 +318,10 @@ def test_each_report_lists_every_step_s_run_time_and_memory_peak(
     with step_times.open(encoding="utf-8", newline="") as file:
         assert {row["step"] for row in csv.DictReader(file)} == set(steps)
     assert end_to_end.STEP_TIMES_FILE in done.text
+
+
+@pytest.mark.parametrize("name", list(RUNS))
+def test_each_report_stays_under_five_megabytes(million: dict[str, FreshRun],
+                                                name: str) -> None:
+    # Ticket 64: periods' Report weighed 6.88 MB at a million rows by 40 columns.
+    assert (million[name].folder / "report.html").stat().st_size < end_to_end.MOST_BYTES

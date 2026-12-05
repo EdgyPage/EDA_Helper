@@ -847,8 +847,13 @@ def _quantile_model(row: str, quantile: float, rows: ModelRows, set_name: str) -
     positions = _sample_positions_of(rows)
     results = QuantReg(rows.values[positions], _design_of(rows, predictors, positions)).fit(
         q=quantile)
-    return _sampled_model(row, rows, set_name, results,
-                          _statsmodels_table(results, _terms_of(rows, predictors)))
+    coefficients = _statsmodels_table(results, _terms_of(rows, predictors))
+    # The fit drops its own copy of the sample's rows (statsmodels' remove_data), once the
+    # coefficients table above has read what it needs: a prediction reads only the
+    # coefficients, and each quantile model kept would otherwise hold its sample's rows of
+    # every Predictor.
+    results.remove_data()
+    return _sampled_model(row, rows, set_name, results, coefficients)
 
 
 def predict_quantile(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> np.ndarray:

@@ -9,6 +9,7 @@ import inspect
 import itertools
 import json
 import math
+import tracemalloc
 from pathlib import Path
 
 import numpy as np
@@ -842,3 +843,49 @@ def test_no_claim_note_or_assumption_holds_banned_wording(
     for text in texts:
         assert banned_phrases_in(text, is_effects=False, inside_conditional=False) == [], text
         assert "in median" not in text
+
+
+# --- Memory: a Target's Pairs one at a time ---------------------------------------------------
+
+# Rows enough that a Pair's own rows outweigh what a test holds while it runs.
+MANY_ROWS = 100_000
+MANY_PREDICTORS = 8
+
+
+def _many_rows_columns() -> dict[str, pd.Series]:
+    """A number Target, MANY_PREDICTORS number Predictors and a Unit key of a text level per
+    row, on MANY_ROWS rows, as `open_clean_dataset` gives them."""
+    rng = np.random.default_rng(64)
+    columns = {"value": _number(rng.normal(size=MANY_ROWS), "value"),
+               "unit_id": _category([f"U{number:07d}" for number in range(MANY_ROWS)],
+                                    "unit_id")}
+    for number in range(MANY_PREDICTORS):
+        columns[f"p{number}"] = _number(rng.normal(size=MANY_ROWS), f"p{number}")
+    return columns
+
+
+def _grid_peak_mib(columns: dict[str, pd.Series], predictors: list[str]) -> float:
+    """The most memory, in MiB, `grid_of` allocates over `predictors` of the Target "value",
+    rows paired by the Unit key, at RESAMPLES resamples for speed."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(intervals, "RESAMPLES", 20)
+        patch.setattr(associations, "RESAMPLES", 20)
+        tracemalloc.start()
+        try:
+            suite_tests.grid_of(columns, {"value": predictors}, seed=7, unit_key="unit_id")
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+    return peak / 2**20
+
+
+def test_a_target_s_pairs_are_held_one_at_a_time_so_more_predictors_take_no_more_memory(
+) -> None:
+    # Ticket 64: at a million rows by 40 columns, every Pair held at once, each with its own
+    # copy of the Unit key, took explore past 2 GB.
+    columns = _many_rows_columns()
+    one = _grid_peak_mib(columns, ["p0"])
+    every = _grid_peak_mib(columns, [f"p{number}" for number in range(MANY_PREDICTORS)])
+    # Before the fix each Pair held at once added about a quarter of `one` (eight took 56 MiB
+    # against 20 for one); what the Pairs' results keep adds about a quarter across all eight.
+    assert every < 1.5 * one, (one, every)
