@@ -12,6 +12,7 @@ region R causes Ship and T. The research's prose leaves out A -> T, but its tabl
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -412,7 +413,7 @@ def test_check_causal_graph_refuses_a_measured_Node_with_no_columns() -> None:
 
 def test_check_causal_graph_refuses_an_unmeasured_Node_with_columns() -> None:
     market = node("Market conditions")
-    market.can_be_measured = False
+    market = dataclasses.replace(market, can_be_measured=False)
     drawn = CausalGraph(version="causal-graph-1", nodes=[market, node("Delivery")],
                         edges=[("Market conditions", "Delivery")])
     with pytest.raises(Refused, match="Market conditions"):
@@ -422,7 +423,7 @@ def test_check_causal_graph_refuses_an_unmeasured_Node_with_columns() -> None:
 @pytest.mark.parametrize("field", ["exposures", "recorded_before_exposure"])
 def test_check_causal_graph_refuses_a_column_the_Node_does_not_hold(field: str) -> None:
     picking = node("Picking", columns=["pick_hours"])
-    setattr(picking, field, ["days_late"])
+    picking = dataclasses.replace(picking, **{field: ["days_late"]})
     drawn = CausalGraph(version="causal-graph-1", nodes=[picking, node("Delivery")],
                         edges=[("Picking", "Delivery")])
     with pytest.raises(Refused, match="days_late"):
@@ -447,7 +448,7 @@ def a_drawn_graph() -> CausalGraph:
     delivery = node("Delivery", columns=["days_late"])
     delivery.datasets.append(AttachedDataset(dataset="clean-returns-2", columns=["returned"],
                                              unit_key="order_id"))
-    delivery.notes = "The Target is days_late."
+    delivery = dataclasses.replace(delivery, notes="The Target is days_late.")
     return CausalGraph(version="causal-graph-2",
                        nodes=[staffing, market, picking, delivery],
                        edges=[("Staffing", "Picking"), ("Market conditions", "Delivery"),

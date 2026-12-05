@@ -80,7 +80,7 @@ SEARCHES_ID = "plan:period-searches"
 SEARCHES_STEP = "dated_clean_dataset"
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class PeriodSearch:
     """One search for Periods, as the periods Workflow's second step lists it and its later
     steps and Report read it: `key` names its Artifacts; it searches `clean_dataset` (with
@@ -137,7 +137,7 @@ class TimeTable:
     levels: dict[str, list[str]]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class TimelinePeriods:
     """The exact search's best Periods for each number of them, and how many it proposes.
     `starts[k]` holds the first week (its position in the time table) of each of the k

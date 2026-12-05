@@ -81,7 +81,7 @@ AGAIN = sentence_of("graph", "again")
 CALENDAR_MEASURES = ("trend", "time of year", "weekday")
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class AttachedDataset:
     """A Clean dataset attached to a Node: its version name, such as "clean-orders-3", the
     columns of it that measure the Node, and its Unit key column, None where it has none."""
@@ -91,7 +91,7 @@ class AttachedDataset:
     unit_key: str | None = None
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Node:
     """One business quantity in a Causal graph. A Node that can't be measured has no dataset.
     `exposures` are the columns whose effect on the Target is estimated, one at a time;
@@ -105,7 +105,7 @@ class Node:
     notes: str = ""
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class CausalGraph:
     """A Causal graph: its version name, its Nodes in time order (the last holding the
     Target), and its edges, each a (cause, effect) pair of Node names."""
@@ -116,7 +116,7 @@ class CausalGraph:
     notes: str = ""
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class AdjustmentSet:
     """What an exposure's effect model holds fixed, read from the graph.
 
@@ -142,7 +142,7 @@ class AdjustmentSet:
     notes: list[str] = field(default_factory=list)
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class ImpliedIndependence:
     """One independence a graph implies: two Nodes with no edge between them carry no
     information about each other once `given_nodes`, both Nodes' parents, are known.

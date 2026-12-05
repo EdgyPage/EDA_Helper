@@ -4,6 +4,7 @@ Citation chip and its preview, and its two escapes. The tests read pages the mod
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from html.parser import HTMLParser
@@ -313,7 +314,7 @@ def test_a_figure_s_caption_carries_its_id_n_method_and_data_packet_files() -> N
 
 def test_a_figure_needs_its_graph() -> None:
     artifact = graph_artifact("graph:distance", "Histogram")
-    artifact.svg = None
+    artifact = dataclasses.replace(artifact, svg=None)
     with pytest.raises(ValueError):
         page.figure(artifact, "bins", ["packet/graph-distance.csv"], "<table></table>")
 

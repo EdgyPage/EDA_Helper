@@ -8,6 +8,7 @@ log_price and revenue are made from them, and log_revenue from revenue.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from pathlib import Path
@@ -269,7 +270,7 @@ def a_cleaning_script() -> CleaningScriptRecord:
 
 def test_the_lineage_reads_back_as_it_was_written(tmp_path: Path) -> None:
     found = the_example_lineage()
-    found[0].accepted_in_bulk = True
+    found[0] = dataclasses.replace(found[0], accepted_in_bulk=True)
     written = lineage.write_lineage(tmp_path, found, [a_cleaning_script()])
     assert written == tmp_path / "lineage.json"
     assert lineage.read_lineage(tmp_path) == (found, [a_cleaning_script()])

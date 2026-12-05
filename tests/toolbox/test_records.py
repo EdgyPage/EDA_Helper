@@ -54,12 +54,6 @@ FIELDS = {
     "SourceLine": ["run", "datasets", "columns", "rows_drawn", "rows_left_out", "made_by",
                    "artifact_id"],
 }
-# The records a step or a test still changes after building them (a `+=` on a StepResult's
-# list, a claim made primary, an Artifact's id set again, a Cleaning script's rows counted up
-# chunk by chunk), in files other tickets of 0.2's stage 2 own: frozen once each is built
-# once. Every other record is frozen.
-NOT_YET_FROZEN = {"Proposal", "LineageEntry", "CleaningScriptRecord", "ArtifactData",
-                  "LedgerEntry", "Claim", "StepInputs", "StepResult"}
 
 
 def test_records_holds_exactly_these_records_with_these_fields_in_order() -> None:
@@ -97,7 +91,7 @@ def test_a_record_is_built_by_keyword_only() -> None:
 def test_a_record_is_frozen_so_nothing_changes_it_once_it_is_made() -> None:
     for name in FIELDS:
         frozen = getattr(records, name).__dataclass_params__.frozen
-        assert frozen == (name not in NOT_YET_FROZEN), name
+        assert frozen, name
 
 
 def test_a_run_summary_row_holds_one_piece_s_times_memory_size_and_work() -> None:

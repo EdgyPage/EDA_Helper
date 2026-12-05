@@ -16,6 +16,7 @@ harness again."""
 from __future__ import annotations
 
 import csv
+import dataclasses
 import io
 import json
 import re
@@ -284,7 +285,7 @@ def test_a_graph_the_page_saves_reads_back_through_graph_py(tmp_path: Path) -> N
 def test_graph_py_writes_the_same_file_the_page_saves(tmp_path: Path) -> None:
     (tmp_path / "causal-graph-4.json").write_text(PAGE_GRAPH_TEXT, encoding="utf-8")
     read = graph.read_causal_graph(tmp_path, "causal-graph-4")
-    read.version = "causal-graph-5"
+    read = dataclasses.replace(read, version="causal-graph-5")
     graph.write_causal_graph(read, tmp_path)
     assert (tmp_path / "causal-graph-5.json").read_text(encoding="utf-8") == PAGE_GRAPH_TEXT
 

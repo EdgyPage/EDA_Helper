@@ -19,9 +19,6 @@ from eda_helper.refusals import Refused
 # A Monday, and the first day of ISO year 2024.
 FIRST_MONDAY = "2024-01-01"
 
-# Two records stay loose for now: steps_periods sets a search's column_stem, and a
-# charts test sets fragile Periods, after each is built.
-STILL_CHANGED_AFTER_BUILT = {"PeriodSearch", "TimelinePeriods"}
 
 
 def _daily_rows(period_weeks: list[int], levels: list[float], seed: int, *,
@@ -398,4 +395,4 @@ def test_every_record_here_is_frozen_and_built_by_name() -> None:
              if not record.__dataclass_params__.frozen
              or not all(field.kw_only for field in dataclasses.fields(record))]
     assert records
-    assert sorted(loose) == sorted(STILL_CHANGED_AFTER_BUILT)
+    assert loose == []

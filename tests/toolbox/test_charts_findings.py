@@ -9,6 +9,7 @@ the banned list holds. Every test makes its own synthetic data."""
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
 import xml.etree.ElementTree as ElementTree
@@ -746,7 +747,7 @@ def test_the_timeline_strip_draws_each_period_where_its_weeks_fall(
 
 def test_a_boundary_the_cross_check_puts_elsewhere_is_marked() -> None:
     table, periods = periods_found()
-    periods.fragile = [12]
+    periods = dataclasses.replace(periods, fragile=[12])
     chart = charts.period_timeline_chart(table, periods, "graph:periods-fragile")
     fragile = marks(drawn(chart), "line", "fragile")
     assert len(fragile) == 1
@@ -947,8 +948,10 @@ def test_findings_for_a_node_the_graph_lacks_are_a_value_error() -> None:
 
 def test_the_graph_keeps_the_page_rules_and_escapes_its_names() -> None:
     graph = causal_graph()
-    graph.nodes[2].name = HOSTILE
-    graph.edges = [(HOSTILE, "Dispatch"), ("Dispatch", "Delivery")]
+    nodes = list(graph.nodes)
+    nodes[2] = dataclasses.replace(nodes[2], name=HOSTILE)
+    graph = dataclasses.replace(
+        graph, nodes=nodes, edges=[(HOSTILE, "Dispatch"), ("Dispatch", "Delivery")])
     chart = charts.causal_graph_chart(graph, {HOSTILE: [HOSTILE]}, "graph:hostile-graph")
     assert page.CAUSAL_GRAPH_CSS in chart.css
     check_the_page_rules(chart, is_effects=True)

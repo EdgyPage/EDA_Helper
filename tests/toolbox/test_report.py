@@ -698,7 +698,7 @@ def test_the_constants_shared_with_the_runner_match_it() -> None:
 def test_a_run_with_no_claim_says_so_once_without_the_badges_paragraph(
         run_folder: Path) -> None:
     inputs = _inputs(run_folder)
-    inputs.earlier["models"].claims = []
+    inputs.earlier["models"] = dataclasses.replace(inputs.earlier["models"], claims=[])
     links = report.links_of(inputs, PREDICTORS)
     text = report.report_page(title="prepare", inputs=inputs, links=links, sections=[],
                               lineage=_lineage(), method_entries=METHOD_ENTRIES,

@@ -7,6 +7,7 @@ Each test writes synthetic Artifacts made here into a Data packet folder in `tmp
 from __future__ import annotations
 
 import csv
+import dataclasses
 import json
 from pathlib import Path
 
@@ -67,7 +68,8 @@ def test_a_table_is_a_csv_file_under_its_id(tmp_path: Path) -> None:
 
 def test_a_table_keeps_an_index_that_names_its_rows(tmp_path: Path) -> None:
     table = a_table()
-    table.data = table.data.set_index(pd.Index(["p5", "median", "p95"], name="quantile name"))
+    index = pd.Index(["p5", "median", "p95"], name="quantile name")
+    table = dataclasses.replace(table, data=table.data.set_index(index))
     written = artifacts.write_artifact(table, tmp_path)
     assert rows_of(written)[:2] == [["quantile name", "quantile", "revenue"],
                                     ["p5", "0.05", "12.5"]]
@@ -89,14 +91,14 @@ def test_a_test_result_is_a_json_file_under_its_id(tmp_path: Path) -> None:
 def test_a_test_result_s_json_is_written_the_toolbox_s_one_way(tmp_path: Path) -> None:
     # Indented one space, each character as it is: the way every JSON file is written.
     result = a_test_result()
-    result.data = {"groups": ["café", "north"], "p_value": 0.5}
+    result = dataclasses.replace(result, data={"groups": ["café", "north"], "p_value": 0.5})
     text = artifacts.write_artifact(result, tmp_path).read_text(encoding="utf-8")
     assert text == '{\n "groups": [\n  "café",\n  "north"\n ],\n "p_value": 0.5\n}'
 
 
 def test_a_test_result_that_isn_t_json_is_a_bug(tmp_path: Path) -> None:
     result = a_test_result()
-    result.data = {"p_value": float("nan")}
+    result = dataclasses.replace(result, data={"p_value": float("nan")})
     with pytest.raises(ValueError):
         artifacts.write_artifact(result, tmp_path)
 
@@ -142,7 +144,7 @@ def test_a_standalone_svg_loads_nothing_from_outside_itself(tmp_path: Path) -> N
 
 def test_a_graph_that_doesn_t_start_with_its_svg_tag_is_a_bug(tmp_path: Path) -> None:
     graph = a_graph()
-    graph.svg = "<div>" + GRAPH_SVG + "</div>"
+    graph = dataclasses.replace(graph, svg="<div>" + GRAPH_SVG + "</div>")
     with pytest.raises(ValueError, match="<svg"):
         artifacts.write_artifact(graph, tmp_path)
 
@@ -181,7 +183,7 @@ def test_a_re_run_that_changes_an_artifact_s_kind_leaves_only_its_new_file(
         tmp_path: Path) -> None:
     artifacts.write_artifact(a_graph(), tmp_path)
     table = a_table()
-    table.id = "graph:distance"
+    table = dataclasses.replace(table, id="graph:distance")
     artifacts.write_artifact(table, tmp_path)
     assert sorted(path.name for path in (tmp_path / "graph").iterdir()) == ["distance.csv"]
     assert artifacts.packet_files_of("graph:distance", tmp_path) == [
@@ -194,16 +196,16 @@ def test_a_re_run_that_changes_an_artifact_s_kind_leaves_only_its_new_file(
 ])
 def test_an_id_that_can_t_be_a_file_name_is_a_bug(tmp_path: Path, artifact_id: str) -> None:
     graph = a_graph()
-    graph.id = artifact_id
+    graph = dataclasses.replace(graph, id=artifact_id)
     with pytest.raises(ValueError, match="id"):
         artifacts.write_artifact(graph, tmp_path)
 
 
 def test_two_ids_that_differ_after_a_dot_write_two_files(tmp_path: Path) -> None:
     first = a_table()
-    first.id = "table:revenue.by-site"
+    first = dataclasses.replace(first, id="table:revenue.by-site")
     second = a_table()
-    second.id = "table:revenue.by-week"
+    second = dataclasses.replace(second, id="table:revenue.by-week")
     artifacts.write_artifact(first, tmp_path)
     artifacts.write_artifact(second, tmp_path)
     assert sorted(path.name for path in (tmp_path / "table").iterdir()) == [
@@ -228,7 +230,7 @@ def test_a_json_number_is_none_where_it_is_missing_or_endless(
 def test_two_ids_that_differ_only_in_letter_case_are_refused(tmp_path: Path) -> None:
     artifacts.write_artifact(a_graph(), tmp_path)
     twin = a_graph()
-    twin.id = "graph:Distance"
+    twin = dataclasses.replace(twin, id="graph:Distance")
     with pytest.raises(Refused, match="graph:Distance"):
         artifacts.write_artifact(twin, tmp_path)
 
@@ -280,7 +282,7 @@ def test_a_page_links_an_artifact_s_files_by_the_packet_s_naming_rule() -> None:
     assert artifacts.packet_path_of(a_test_result(), "packet") == [
         "packet/test/welch-revenue-site.json"]
     nameless = a_table()
-    nameless.id = "Not An Id"
+    nameless = dataclasses.replace(nameless, id="Not An Id")
     with pytest.raises(ValueError, match="can't name a file"):
         artifacts.packet_path_of(nameless, "packet")
 

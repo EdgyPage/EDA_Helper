@@ -33,7 +33,7 @@ from .text import number_text
 GRAPH_REQUEST = "Graph request"
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Proposal:
     """A change the Toolbox suggests, with the evidence for it, written in the Run file's
     `proposals` list.
@@ -94,7 +94,7 @@ class ChangeRecord:
     proposal_id: str
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class LineageEntry:
     """One step in a Predictor's Lineage, back to its Raw data columns: a cast, a
     cleaning, a transform, a combination, a pruning, or leaving it as it was.
@@ -115,7 +115,7 @@ class LineageEntry:
     accepted_in_bulk: bool = False
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class CleaningScriptRecord:
     """What the Lineage records of one Cleaning script run on one Raw data source:
     its file name, such as `orders-1.py`, and the hash of its text, `script_hash`; the rows
@@ -131,7 +131,7 @@ class CleaningScriptRecord:
     columns_changed: list[str] = field(default_factory=list)
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class ArtifactData:
     """One Artifact as data, before the runner writes it into the Data packet.
 
@@ -163,7 +163,7 @@ class Sample:
     seed: int
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class LedgerEntry:
     """One test the run made, or one data Decision, for the Report's Test ledger, whether the
     Report shows its result or not.
@@ -189,7 +189,7 @@ class LedgerEntry:
     note: str = ""
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class Claim:
     """One claim a Report makes, with everything it must carry.
 
@@ -266,7 +266,7 @@ class DerivedSetToWrite:
     columns: list[str]
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class StepInputs:
     """What a step reads: the columns it reads, by name; its Run file sections,
     by section name; the results of the steps before it, by step name; and the Study's folder,
@@ -279,7 +279,7 @@ class StepInputs:
     study_folder: Path | None = None
 
 
-@dataclass(kw_only=True)
+@dataclass(frozen=True, kw_only=True)
 class StepResult:
     """What a step returns, for the runner to write: its Proposals, its Artifacts
     as data, a change record for each column it adds or changes, its Lineage entries, its Test

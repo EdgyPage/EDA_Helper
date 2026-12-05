@@ -53,32 +53,34 @@ def cleaning_script_records(sources: list[Path], cleaning_folder: Path,
     Cleaning script may not, is refused with its name, and nothing is returned.
     """
     scripts = _scripts_by_source(sources, cleaning_folder, script_names)
-    records = {source: CleaningScriptRecord(file_name=script_file.name,
-                                            script_hash=script_hash_of(script_file),
-                                            raw_source=source, rows_in=0, rows_out=0)
-               for source, (script_file, _) in scripts.items()}
+    rows_in = dict.fromkeys(scripts, 0)
+    rows_out = dict.fromkeys(scripts, 0)
     columns_in = {source: [] for source in scripts}
     columns_out = {source: [] for source in scripts}
     changed = {source: set() for source in scripts}
     for source, chunk, cleaned in _chunks_with_cleaned(sources, scripts):
         if source not in scripts:
             continue
-        records[source].rows_in += len(chunk)
-        records[source].rows_out += len(cleaned)
+        rows_in[source] += len(chunk)
+        rows_out[source] += len(cleaned)
         # Every chunk of a source comes with the same columns, and every cleaned chunk too
         # (`_chunks_with_cleaned` refuses one that doesn't), so the last chunk's are all of
         # them.
         columns_in[source] = list(chunk.columns)
         columns_out[source] = list(cleaned.columns)
         changed[source].update(_changed_columns(chunk, cleaned))
-    for source, record in records.items():
-        record.columns_added = [column for column in columns_out[source]
-                                if column not in columns_in[source]]
-        record.columns_removed = [column for column in columns_in[source]
-                                  if column not in columns_out[source]]
-        record.columns_changed = [column for column in columns_in[source]
-                                  if column in changed[source]]
-    return list(records.values())
+    found = []
+    for source, (script_file, _) in scripts.items():
+        found.append(CleaningScriptRecord(
+            file_name=script_file.name, script_hash=script_hash_of(script_file),
+            raw_source=source, rows_in=rows_in[source], rows_out=rows_out[source],
+            columns_added=[column for column in columns_out[source]
+                           if column not in columns_in[source]],
+            columns_removed=[column for column in columns_in[source]
+                             if column not in columns_out[source]],
+            columns_changed=[column for column in columns_in[source]
+                             if column in changed[source]]))
+    return found
 
 
 def cleaned_raw_chunks(sources: list[Path], cleaning_folder: Path,
