@@ -96,7 +96,7 @@ _Avoid_: split folder (that word belongs to the Split)
 **Chunk**:
 Some of the rows of one Raw data source, read at a time; a Cleaning script cleans one chunk at
 a time and never sees the whole source.
-_Avoid_: batch (that word is for Batch folders), block
+_Avoid_: fragment
 
 **Split**:
 The three parts a Clean dataset is divided into before any Analysis: the **Training part**
@@ -107,12 +107,12 @@ _Avoid_: test set, holdout, train/test (a "test" is a statistical test)
 **Stratum**:
 One group the Split keeps in proportion across its three parts, such as a site in a month.
 Each row carries its stratum's weight, so scores over all rows count each stratum fairly.
-_Avoid_: bucket, cell, bin
+_Avoid_: bucket
 
 **Buffer**:
 The rows the Split leaves out beside a held-out block of time, so no model is judged on days
 next to the ones it learned from.
-_Avoid_: gap, margin
+_Avoid_: padding, cushion
 
 **Derived set**:
 A versioned set of columns one run made from a Clean dataset, row for row, such as a Period
@@ -143,8 +143,9 @@ _Avoid_: choice, override, setting
 ### Time and cause
 
 **Period**:
-A span of time whose Predictors are distributed differently from the spans beside it, as a
-seasonal business with changing staffing would show.
+A span of time whose Predictors are distributed differently from the spans beside it, such as
+the weeks after a staffing change. A Period need not follow a season or recur, and data may
+have none.
 _Avoid_: season, regime, window, segment
 
 **Period set**:

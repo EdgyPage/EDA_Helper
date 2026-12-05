@@ -725,7 +725,8 @@ steps 5 to 21 with your own names. Go to the self-check.
 Each starts as steps 14 to 16 do, with `study.new_run`, and its Workflow notebook's text says
 what to write in its Run file.
 
-- **periods** finds Periods, as a seasonal business with changing staffing would show them. It
+- **periods** finds Periods, spans of time that differ from the spans beside them, such as the
+  weeks after a staffing change; your data may have none. It
   reads a dated Clean dataset, named in `inputs.clean_datasets`, along the date column in
   `columns.period_columns`, such as `["order_date"]`. It tests each Period it finds against
   shuffled weeks or on a held-out year, and once you accept its Period column it writes a
