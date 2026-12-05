@@ -266,6 +266,8 @@ share a file.
 - **Stage 15**: 44 predicting on new data.
 - **Stage 16**: 46 Copilot file 10.
 - **Stage 17**: 50 explore's Segments by Period.
+- **Stage 17b**: 53 checking the winning model's lead.
+- **Stage 17c**: 51 numbers and minus signs (it shares files with nearly every ticket).
 - **Stage 18**: 47 the 0.2 release check.
 
 Ticket 48 was added last (round 9's Q8, after the rest were numbered), so its number is out of
@@ -319,6 +321,7 @@ flowchart LR
   14 & 20 & 22 & 24 & 41 & 43 --> 45
   45 & 46 --> 47
   44 & 46 & 48 --> 50 --> 47
+  33 & 42 & 50 --> 53 --> 51 --> 47
   v1b65 --> 49
 ```
 
@@ -376,6 +379,7 @@ flowchart LR
 - [48 The leaderboard for every model choice](issues/48-the-leaderboard.md)
 - [51 Numbers and minus signs as a person reads them](issues/51-numbers-and-minus-signs.md)
 - [52 Each step's sizes, so every stated cost is counted](issues/52-each-step-s-sizes.md)
+- [53 Checking the winning model's lead](issues/53-checking-the-winning-model-s-lead.md)
 
 ## Decisions so far
 
