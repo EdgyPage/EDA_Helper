@@ -1,7 +1,7 @@
 # Asking for a graph on screen
 
 Type: prototype
-Status: open
+Status: resolved
 Release: 0.2
 Blocked by: 15
 
@@ -56,3 +56,14 @@ made before `go()`, offers columns only.
     `suite.add` fits both.
   - `sample_rows` is set per model, but every model shares one stated sample.
   - Ticket 15 has no id rule for a graph drawn from a run table.
+
+- 2026-12-05, the user's reaction: "Prototype is looking good ... Otherwise, prototype looks
+  usable." Settled as built, with "don't refuse ever" applied: a duplicate request is a warning,
+  and the page keeps one; at 50 requests "Add" still adds, with a warning that the run shows the
+  first 50 and lists the rest (ticket 15's check warns, not stops, past 50). A graph drawn from a
+  run table takes the id `graph:<kind>-<table>-<y>-by-<x>`, the table's id in place of the
+  columns' source.
+
+## Answer
+
+Resolved 2026-12-05 by the prototype on branch `prototype/12-16-dashboard-panels` (never merged): the user found it usable ("Prototype is looking good"). The design is round 4's, with Q3 changed to "don't refuse ever", and the points the prototype raised settled as its Comments say.

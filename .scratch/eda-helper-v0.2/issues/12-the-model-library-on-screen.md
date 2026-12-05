@@ -1,7 +1,7 @@
 # The Model library on screen
 
 Type: prototype
-Status: open
+Status: resolved
 Release: 0.2
 Blocked by: 10, 11
 
@@ -73,3 +73,18 @@ apart. It has no script, so it reads in place on the work computer.
     `suite.add` fits both.
   - `sample_rows` is set per model, but every model shares one stated sample.
   - Ticket 15 has no id rule for a graph drawn from a run table.
+
+- 2026-12-05, the user's reaction: "Prototype is looking good ... Otherwise, prototype looks
+  usable." The points the prototype raised are settled as it built them, with "don't refuse
+  ever" applied: the page works out cost and memory from the shared cost functions' data; an
+  always-run model opens its settings by a Settings button; ticking under "only" a model `add`
+  names is a warning that it is listed twice, and the page writes it once; `sample_rows` is one
+  setting under `suite.settings`, shared by every sampled model; the model rows `gamma` and
+  `negative_binomial` take names that no distribution uses (`gamma_regression`,
+  `negative_binomial_regression`), so `suite.add` names one thing. `MODELS` has 25 rows, 27 with
+  ticket 11's two SVM rows. The user also asked: "Is there no svm model that is runnable?", and
+  added `linear_svr` and `approximate_kernel_svm` (ticket 11's Comments).
+
+## Answer
+
+Resolved 2026-12-05 by the prototype on branch `prototype/12-16-dashboard-panels` (never merged): the user found it usable ("Prototype is looking good"). The design is round 4's, with Q3 changed to "don't refuse ever", and the points the prototype raised settled as its Comments say.

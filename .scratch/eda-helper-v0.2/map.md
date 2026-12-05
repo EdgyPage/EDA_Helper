@@ -56,6 +56,8 @@ research ticket 06, which reads no code in flux. Code facts are read from v1 as 
 words. Read v1's map Notes, `CLAUDE.md`, `CONTEXT.md` and `docs/agents/standards.md` before any
 ticket.
 
+**What ships names no planning record** (the user, 2026-12-05): nothing on `main` says "work computer" or cites a ticket, question or build map; v1 build ticket 63 adds the test.
+
 **Libraries stay fixed.** The Toolbox imports numpy, pandas, scipy, statsmodels and
 scikit-learn, with pyarrow and matplotlib optional. Nothing in 0.2 adds one to `main`.
 Dev-only tools (pytest, ruff) stay off `main`.
@@ -112,6 +114,9 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - [Comparing runs](issues/44-comparing-runs.md): `compare_with` adds a descriptive "Compared with" section to the newer Report in 0.2; the paired difference waits for 0.3 (ticket 45).
 
 - [Exploring without a Target](issues/46-exploring-without-a-target.md): a `describe` Workflow from explore's functions: distributions, missingness, every pair's association ranked by effect size, collinear clusters, row groups and control charts; the top pairs checked on Confirmation; "Questions worth asking" to copy into explore.
+
+- [The Model library on screen](issues/12-the-model-library-on-screen.md): prototype found usable: a three-way switch for `suite.add`, `suite.only` and `"best"`, per-Target fit, settings and cost beside each row, warnings never refusals; two SVM rows added (`linear_svr`, `approximate_kernel_svm`), and the regression rows renamed apart from the distributions.
+- [Asking for a graph on screen](issues/16-asking-for-a-graph-on-screen.md): prototype found usable: columns or a run table, only fitting kinds offered with fixed sketches, duplicates and the 50 cap warned, run-table ids `graph:<kind>-<table>-<y>-by-<x>`.
 
 ## Not yet specified
 

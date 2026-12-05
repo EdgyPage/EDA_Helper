@@ -64,3 +64,14 @@ beside it.
   wrong type, which can't run at all, still stops the Run file check. Q10 changes: memory over
   600 MB and over 1 GB are both warnings naming the setting to lower, never a refusal; the run
   never lowers a setting quietly.
+
+- 2026-12-05, the user: "Add both." Two rows join the Model library, each run when named:
+  - **`linear_svr`**, a linear support vector regression for a number Target, on the stated
+    sample (the 200,000-row cap), each design column scaled; settings `C` 1.0 (0.01 to 100) and
+    `epsilon` 0 (0 to the Target's standard deviation). Cost O(n·p) per pass, as the linear SVM.
+  - **`approximate_kernel_svm`**, scikit-learn's `Nystroem` features (RBF kernel) fed to the
+    linear SVM for a Target of classes, or to `linear_svr` for a number; settings `components`
+    300 (100 to 1,000), `rows` 50,000 (10,000 to 200,000), `gamma` "scale". Cost O(n·m·p + m³)
+    for n rows and m components; memory n × m × 8 bytes (120 MB at the defaults), warned past
+    600 MB and 1 GB like every setting. The exact kernel SVM stays out, its reason unchanged.
+  Each gets a Statistics guide entry, and the kernel SVM's entry points to the approximate one.
