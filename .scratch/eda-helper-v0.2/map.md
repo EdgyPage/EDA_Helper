@@ -140,9 +140,12 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - [Text columns](issues/40-text-columns.md): (0.4) free text read only through features: counts on, a capped bag of words proposed, TF-IDF reduction when named, top terms by log-odds, small terms never shown.
 - [Location columns](issues/41-location-columns.md): (0.4) latitude and longitude types paired in `columns.locations`, haversine and nearest-site features, an offline hexbin, sparse hexagons blanked.
 - [The performance work list](issues/09-the-performance-work-list.md): explore under 30 minutes and every other Workflow under 10 at 1,000,000 rows by 40 columns; quantile fits reused, Games-Howell vectorized, exact odds ratio only for small tables, prepare's checks per level, an `.npz` Checkpoint, scaling tests along rows and counts on all four CI jobs; no fixed minimum for "its 95% interval leaves out 0" in 0.2 (round 7's Q9, with 36 in 0.4).
+- [Finding interactions](issues/26-finding-interactions.md): (0.3) FAST on a 200,000-row sample in at most 16 bins, weak heredity, tree pairs and 10 RuleFit rules joining, the top 10 made (25 overnight) as products, slopes by level, deviations or combined categories, each tested once on Validation under one Benjamini-Hochberg family and kept into the Run file's `combinations`; a Segment's table shows its misses with and without them.
+- [A claim's test and p-value](issues/47-a-claim-s-test-and-p-value.md): (0.3) `Claim` gains one field, `ledger_id`, naming its Test ledger row; every tested claim carries it, interval-only measures and effects' graph check none; the Report writes the p-value last, "p < 0.001" below that, the Holm and Benjamini-Hochberg guide entries are fixed now (v1 build 66) and regain the sentence at build; Source lines name the test, no p-value on a graph.
 
 ## Not yet specified
 
+- **The guided search (25)** is unblocked by round 8 (26 resolved); its round follows, then the 0.3 build map can be cut.
 - **The 0.4 build map's slicing**: once 35 to 41 and 48 resolve, 0.4's tickets are all decided
   and its build map can be cut.
 - **The 0.2 build map's slicing**: which build tickets, and which run in parallel. Graduates
