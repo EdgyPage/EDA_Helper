@@ -47,6 +47,11 @@ MOST_WORKERS = 4
 # at a million rows), plain `pytest` leaves them out, and `pytest --full` runs everything, as
 # CI and the check after each build stage do (CLAUDE.md, "Checks").
 SLOW_FILES = ("test_memory_budget.py", "test_end_to_end.py")
+# The million-row memory test runs only where a process's peak memory can be read: Linux, as on
+# CI. Elsewhere (Windows) its peak checks would skip, so even `--full` leaves the whole file out
+# rather than spend minutes on million-row runs it can't judge (the user, 2026-12-05).
+MEMORY_FILE = "test_memory_budget.py"
+PEAK_READABLE = os.path.isfile("/proc/self/status")
 # The fixtures that each walk a whole example Study through several Workflows: a test using
 # one is slow too (the README's tutorial walk, periods' three years of a recurring Period).
 SLOW_FIXTURES = ("walked", "three_years")
@@ -74,14 +79,22 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "slow: left out of a plain run; `pytest --full` runs it")
 
 
+def pytest_report_header(config: pytest.Config) -> str | None:
+    """Say so when the memory test is left out, since `-rs` reports only skips."""
+    if PEAK_READABLE:
+        return None
+    return f"{MEMORY_FILE} is left out: it runs where peak memory can be read (CI's Linux)"
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Without `--full`, leave out every slow test, reporting them as deselected."""
-    if config.getoption("--full"):
-        return
+    """Leave out every slow test without `--full`, and the memory test where peak memory can't
+    be read, reporting them as deselected."""
+    full = config.getoption("--full")
     kept = []
     slow = []
     for item in items:
-        if is_slow(item):
+        left_out_here = item.path.name == MEMORY_FILE and not PEAK_READABLE
+        if left_out_here or (is_slow(item) and not full):
             slow.append(item)
         else:
             kept.append(item)

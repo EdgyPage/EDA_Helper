@@ -17,10 +17,11 @@ SQL-Composer (`../SQL-Composer`), adapted to this one.
 `pytest` holds every principle a test can hold, so run `.venv/Scripts/python -m pytest`, which
 tests the Toolbox and the repo's own checks, before you commit. A plain run leaves out the slow
 tests (the million-row memory test, the end-to-end runs and the timed scaling bounds:
-`tests/conftest.py`'s `SLOW_FILES` and the `slow` mark); `pytest --full` runs everything. CI
-runs `--full` on every push, and once a build stage's tickets are merged, one `--full` run on
-dev checks them together (a build map may pair small stages under one run); a failure there is
-fixed first in the next stage. Dev runs in a virtual environment on Python 3.13, in `.venv`
+`tests/conftest.py`'s `SLOW_FILES` and the `slow` mark); `pytest --full` runs everything,
+except the memory test where a process's peak memory can't be read (Windows), which leaves
+it to CI's Linux runs. CI runs `--full` on every push, and once a build stage's tickets are
+merged, one `--full` run on dev checks them together (a build map may pair small stages under
+one run); a failure there is fixed first in the next stage. Dev runs in a virtual environment on Python 3.13, in `.venv`
 (git-ignored): make it with `py -3.13 -m venv .venv`, then
 `.venv/Scripts/python -m pip install -r requirements-dev.txt`, which pins what dev tests
 on. Run every Python command of the repo, its tools and tests, with `.venv/Scripts/python`,
