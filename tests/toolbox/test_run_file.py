@@ -419,8 +419,17 @@ def test_an_invalid_run_file_is_refused_with_every_reason_before_anything_is_wri
 def test_reading_a_run_file_that_isn_t_json_is_refused_with_where_it_breaks(
         tmp_path: Path) -> None:
     path = tmp_path / "run.json"
+    # A bare word where a value goes, which each Python's json reports at the same place.
+    path.write_text('{\n  "workflow": explore\n}\n', encoding="utf-8")
+    with pytest.raises(Refused, match="run.json isn't JSON: .* at line 2, column 15"):
+        run_file.read_run_file(path)
+
+
+def test_a_trailing_comma_is_refused_with_a_line_and_column(tmp_path: Path) -> None:
+    # The likeliest slip: Python 3.12 reports it at the next line, 3.13 at the comma.
+    path = tmp_path / "run.json"
     path.write_text('{\n  "workflow": "explore",\n}\n', encoding="utf-8")
-    with pytest.raises(Refused, match="run.json isn't JSON: .* at line 2, column 24"):
+    with pytest.raises(Refused, match=r"run.json isn't JSON: .* at line \d+, column \d+\. "):
         run_file.read_run_file(path)
 
 

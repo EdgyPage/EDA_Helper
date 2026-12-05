@@ -42,14 +42,18 @@ def offset_table(rows: int, seed: int) -> pd.DataFrame:
     return pd.DataFrame({"weight": weight, "length": length})
 
 
-def test_merged_statistics_match_numpy_where_a_naive_sum_of_squares_goes_negative(
+def test_merged_statistics_match_numpy_where_a_naive_sum_of_squares_cancels(
         tmp_path: Path) -> None:
     table = offset_table(rows=20_000, seed=1)
     weight = table["weight"].to_numpy()
     present = weight[~np.isnan(weight)]
     naive = (np.sum(present * present) - present.size * np.mean(present) ** 2) / (
         present.size - 1)
-    assert naive < 0, "the data must be a case the naive formula gets wrong"
+    # The naive formula's answer is rounding left over from cancelling sums near 2e22, in
+    # steps of about 214: zero, or negative or positive by the order numpy sums in (numpy 2.1
+    # gives -428, numpy 2.5 gives 214), never near the variance of about 1.
+    assert abs(naive - np.var(present, ddof=1)) > 0.5 * np.var(present, ddof=1), (
+        "the data must be a case the naive formula gets wrong")
 
     statistics = cache.write_column_cache(
         chunks_of(table, rows_per_chunk=1_000),

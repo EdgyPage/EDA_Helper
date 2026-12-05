@@ -158,7 +158,7 @@ def shifts_table(volume_of_day: dict[str, np.ndarray], seed: int, *, weeks: int 
     for site, levels in volume_of_day.items():
         here = site_of_row == site
         level[here] = levels[day_of_row[here]]
-    weekend = np.asarray(days.dayofweek >= 5)[day_of_row]
+    weekend = np.asarray(days.day_of_week >= 5)[day_of_row]
     volume = rng.normal(level + weekend_shift * weekend, 1.0)
     noise = np.where(site_of_row == lead_site, 5.0, 1.0)
     staffing = 10 + 2 * volume + rng.normal(0.0, noise)

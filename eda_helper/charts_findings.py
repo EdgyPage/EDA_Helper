@@ -1036,8 +1036,9 @@ def _month_axis(first_day: np.datetime64, total_days: int, frame: Frame) -> list
     bottom = frame.top + frame.height + 28
     parts = [line_mark("axis", frame.left, bottom, frame.left + frame.width, bottom)]
     first_month = first_day.astype("datetime64[M]")
-    last_month = (first_day + total_days - 1).astype("datetime64[M]")
-    months = np.arange(first_month + 1, last_month + 1)
+    last_month = (first_day + np.timedelta64(total_days - 1, "D")).astype("datetime64[M]")
+    one_month = np.timedelta64(1, "M")
+    months = np.arange(first_month + one_month, last_month + one_month)
     every = 1
     if len(months) > 12:
         every = 3

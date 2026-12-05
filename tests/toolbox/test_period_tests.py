@@ -29,7 +29,7 @@ def _daily_rows(level_of_day: np.ndarray, seed: int, *, weekend_shift: float = 0
     Target drawn from nothing the Periods hold."""
     rng = np.random.default_rng(seed)
     dates = pd.date_range(FIRST_MONDAY, periods=len(level_of_day), freq="D")
-    weekend = np.asarray(dates.dayofweek >= 5)
+    weekend = np.asarray(dates.day_of_week >= 5)
     level_of_row = np.repeat(level_of_day + weekend_shift * weekend, ROWS_PER_DAY)
     if share_of_south is None:
         share_of_south = np.full(len(level_of_day), 0.2)

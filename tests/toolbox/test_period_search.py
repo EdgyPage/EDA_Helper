@@ -30,7 +30,7 @@ def _daily_rows(period_weeks: list[int], levels: list[float], seed: int, *,
     days_in_period = [7 * weeks for weeks in period_weeks]
     level_of_day = np.repeat(levels, days_in_period)
     dates = pd.date_range(start, periods=len(level_of_day), freq="D")
-    weekend = np.asarray(dates.dayofweek >= 5)
+    weekend = np.asarray(dates.day_of_week >= 5)
     level_of_row = np.repeat(level_of_day + weekend_shift * weekend, rows_per_day)
     period_of_row = np.repeat(np.repeat(np.arange(len(levels)), days_in_period), rows_per_day)
     rows = len(level_of_row)
@@ -68,7 +68,7 @@ def test_weeks_start_on_monday_and_each_holds_its_rows(
     starts = pd.DatetimeIndex(planted_table.starts)
     assert planted_table.grain == "week"
     assert len(starts) == sum(PLANTED_WEEKS)
-    assert (starts.dayofweek == 0).all()
+    assert (starts.day_of_week == 0).all()
     assert starts[0] == pd.Timestamp(FIRST_MONDAY)
     assert (planted_table.rows == 7 * 30).all()
 

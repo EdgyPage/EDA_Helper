@@ -240,7 +240,7 @@ def test_orders_and_their_value_rise_and_fall_month_to_month(
 def test_the_day_of_the_week_matters_to_order_value_in_busy_months_only(
         typed_orders: pd.DataFrame) -> None:
     def saturday_over_monday(table: pd.DataFrame) -> float:
-        median = table.groupby(table["date"].dt.dayofweek)["order_value"].median()
+        median = table.groupby(table["date"].dt.day_of_week)["order_value"].median()
         return median[5] / median[0]
 
     assert saturday_over_monday(months_of(typed_orders, BUSY_MONTHS)) > 1.25
@@ -257,7 +257,7 @@ def test_late_is_a_yes_or_no_target_more_often_yes_in_busy_months(
 def test_the_day_of_the_week_matters_to_late_in_busy_months_only(
         typed_orders: pd.DataFrame) -> None:
     def saturday_less_monday(table: pd.DataFrame) -> float:
-        share_late = table.groupby(table["date"].dt.dayofweek)["late"].mean()
+        share_late = table.groupby(table["date"].dt.day_of_week)["late"].mean()
         return share_late[5] - share_late[0]
 
     assert saturday_less_monday(months_of(typed_orders, BUSY_MONTHS)) > 0.1
@@ -281,7 +281,7 @@ def residual_spread_by_site(table: pd.DataFrame) -> pd.Series:
     explaining = pd.get_dummies(
         table[["site", "channel", "priority"]].assign(
             month=table["date"].dt.month.astype(str),
-            weekday=table["date"].dt.dayofweek.astype(str)),
+            weekday=table["date"].dt.day_of_week.astype(str)),
         drop_first=True, dtype=float)
     explaining["log_items"] = np.log(table["items"])
     explaining["distance_km"] = table["distance_km"]
@@ -377,7 +377,7 @@ def late_overdispersion_by_site(table: pd.DataFrame) -> pd.Series:
     explaining = pd.get_dummies(
         table[["site", "channel", "priority"]].assign(
             month=table["date"].dt.month.astype(str),
-            weekday=table["date"].dt.dayofweek.astype(str)),
+            weekday=table["date"].dt.day_of_week.astype(str)),
         drop_first=True, dtype=float)
     explaining[["distance_km", "load"]] = table[["distance_km", "load"]]
     explaining["constant"] = 1.0

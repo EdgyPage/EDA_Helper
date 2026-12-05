@@ -48,7 +48,7 @@ def seasonal_daily_table(seed: int = 0, units: int = 200) -> pd.DataFrame:
     order_date = np.repeat(days, len(SITES))
     site = np.tile(SITES, len(days))
     busy = (np.array(MONTH_FACTORS)[order_date.month - 1]
-            * np.array(WEEKDAY_FACTORS)[order_date.dayofweek])
+            * np.array(WEEKDAY_FACTORS)[order_date.day_of_week])
     site_factor = np.array([SITE_FACTORS[name] for name in site])
     revenue = 80 * busy * site_factor * rng.lognormal(mean=0, sigma=0.6, size=len(site))
     staff = rng.poisson(8 * busy) + 1

@@ -124,7 +124,7 @@ def test_a_row_missing_any_value_is_left_out_and_counted() -> None:
     table["numeric"][::17] = np.nan
     table["x1"][3::29] = np.nan
     table["site"][5::31] = -1
-    table["day"][7::37] = np.datetime64("NaT")
+    table["day"][7::37] = np.datetime64("NaT", "D")
     fit = streamed_fits.ols_fit(table["numeric"], _predictors(table),
                                 levels={"site": SITE_LEVELS}, standard_errors="clustered",
                                 clusters=table["day"], chunk_rows=500)

@@ -45,7 +45,7 @@ def test_revenue_is_positive_and_skewed_and_late_is_yes_or_no() -> None:
 def test_revenue_is_seasonal_by_month_and_by_day_of_week() -> None:
     table = synthetic.seasonal_daily_table()
     by_month = table.groupby(table["order_date"].dt.month)["revenue"].median()
-    by_weekday = table.groupby(table["order_date"].dt.dayofweek)["revenue"].median()
+    by_weekday = table.groupby(table["order_date"].dt.day_of_week)["revenue"].median()
     assert by_month.max() / by_month.min() > 1.5
     assert by_weekday.max() / by_weekday.min() > 1.2
 

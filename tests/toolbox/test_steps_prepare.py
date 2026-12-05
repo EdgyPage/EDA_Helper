@@ -16,12 +16,14 @@ import dataclasses
 import io
 import json
 import shutil
+import tracemalloc
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 import eda_helper as eh
 from eda_helper import read, run_file, run_plan, steps_prepare, workflows, wording
@@ -602,6 +604,10 @@ def test_every_proposal_and_print_passes_the_banned_wording_check(finished: Fini
 
 # The steps that read whole typed columns, not chunks: a few of them each.
 COLUMN_READERS = ("transform_proposals", "split_proposal", "clean_dataset_export")
+# The step whose power transforms fit λ with SciPy (`stats.boxcox` with its interval, and
+# `stats.yeojohnson_normmax`), whose own working memory grows with the rows and with SciPy's
+# version: about 144 bytes a row at SciPy 1.14, 234 at SciPy 1.18.
+FITS_WITH_SCIPY = "transform_proposals"
 
 
 def test_memory_stays_flat_as_the_rows_grow(tmp_path: Path,
@@ -616,15 +622,37 @@ def test_memory_stays_flat_as_the_rows_grow(tmp_path: Path,
         record = json.loads((run._folder / "run-record.json").read_text(encoding="utf-8"))
         times = record["step_times"]
         peaks[rows] = {entry["step"]: entry["memory_peak_mib"] for entry in times}
+    rows_more = 32_000 - 8_000
+    # Measured as the runner measures a step: the most memory Python allocated (tracemalloc).
+    scipy_grows = scipy_fit_peak_mib(32_000) - scipy_fit_peak_mib(8_000)
     for step, small in peaks[8_000].items():
         large = peaks[32_000][step]
-        if step in COLUMN_READERS:
+        if step == FITS_WITH_SCIPY:
+            # Its own copies of the few columns it reads, beyond what SciPy's fits take: under
+            # 96 bytes (twelve numbers) for each row more.
+            assert (large - small - scipy_grows) * 2**20 / rows_more < 96, (
+                step, small, large, scipy_grows)
+        elif step in COLUMN_READERS:
             # A step that reads whole typed columns grows with them, by a few copies of
             # the few columns it reads: under 256 bytes for each row more.
-            assert (large - small) * 2**20 / 24_000 < 256, (step, small, large)
+            assert (large - small) * 2**20 / rows_more < 256, (step, small, large)
         else:
             # A step that reads chunk by chunk holds a chunk or two, whatever the rows.
             assert large <= 1.5 * small + 1.0, (step, small, large)
+
+
+def scipy_fit_peak_mib(rows: int) -> float:
+    """The most memory, in MiB, SciPy's power-transform fits take on `rows` positive numbers:
+    the larger of the Box–Cox λ with its interval and the Yeo–Johnson λ."""
+    values = np.random.default_rng(3).lognormal(0.0, 1.0, rows)
+    tracemalloc.start()
+    stats.boxcox(values, alpha=0.05)
+    _, box_cox_peak = tracemalloc.get_traced_memory()
+    tracemalloc.reset_peak()
+    stats.yeojohnson_normmax(values)
+    _, yeo_johnson_peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    return max(box_cox_peak, yeo_johnson_peak) / 2**20
 
 
 # --- Small synthetic Raw data -----------------------------------------------------------------

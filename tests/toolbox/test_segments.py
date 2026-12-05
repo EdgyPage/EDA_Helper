@@ -420,7 +420,7 @@ def test_the_scan_bins_a_number_column_and_crosses_pairs() -> None:
     rng = np.random.default_rng(8)
     rows = planted_rows()
     # A planted pair: large misses only where staff is high on Fridays, at any site.
-    is_large_miss = ((rows["staff"] >= 9) & (rows["weekday"] == "Fri")).to_numpy()
+    is_large_miss = ((rows["staff"] >= 9) & (rows["weekday"] == "Fri")).to_numpy(copy=True)
     is_large_miss |= rng.random(len(rows)) < 0.03
     found = segments.scan_segments_of(rows, ["site", "weekday", "staff"], is_large_miss,
                                       rows["unit"].to_numpy())

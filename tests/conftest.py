@@ -17,20 +17,24 @@ from __future__ import annotations
 import os
 import sys
 
-# The Toolbox first, before any test or library imports numpy, as a notebook imports it: its
-# import sets numpy's thread variables, and warns (an error in a test run) when numpy came
-# first. tests/toolbox/test_threads.py holds both in a fresh Python.
-import eda_helper  # noqa: F401 - imported for what its import does
 import pytest
 from xdist.workermanage import WorkerController
 
 import offline_trap
 
-# Every test, and every library a test calls, reaches nothing off this computer.
-offline_trap.install()
-# No .pyc, here or in a Python a test starts.
+# No .pyc, here or in a Python a test starts, set before the Toolbox's import below, which
+# would otherwise write its `__pycache__` into the folder the code audit reads.
 sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+
+# The Toolbox next, before any test or library imports numpy (pytest, pytest-xdist and the
+# trap don't), as a notebook imports it: its import sets numpy's thread variables, and warns
+# (an error in a test run) when numpy came first. tests/toolbox/test_threads.py holds both in
+# a fresh Python.
+import eda_helper  # noqa: E402, F401 - imported for what its import does
+
+# Every test, and every library a test calls, reaches nothing off this computer.
+offline_trap.install()
 # No git file-system monitor for a repo a test makes: where git's own config turns it on, each
 # test repo started a daemon that outlived it, thousands of them holding the machine's memory.
 os.environ["GIT_CONFIG_PARAMETERS"] = "'core.fsmonitor=false'"

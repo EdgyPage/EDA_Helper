@@ -139,7 +139,7 @@ def _site_days_table(days: pd.DatetimeIndex, rng: np.random.Generator) -> pd.Dat
     date = np.repeat(days, len(SITES))
     site = np.tile(SITES, len(days))
     month_factor = MONTH_FACTORS[date.month - 1]
-    busy = month_factor * _weekday_factors(month_factor, date.dayofweek.to_numpy())
+    busy = month_factor * _weekday_factors(month_factor, date.day_of_week.to_numpy())
     orders = rng.poisson(np.array([QUIET_DAY_ORDERS[name] for name in site]) * busy)
     staff_scheduled = (np.round(np.array([QUIET_DAY_STAFF[name] for name in site])
                                 * _staff_plan_factors(date))

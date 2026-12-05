@@ -351,7 +351,7 @@ def test_each_target_with_a_date_gets_a_weekly_control_chart(explored: Explored)
     assert {"rows_missing", "notes"} <= set(chart.columns)
     assert "left out" in charted.caption
     # Each week is named by the Monday it starts on.
-    assert (pd.to_datetime(chart["week"]).dt.dayofweek == 0).all()
+    assert (pd.to_datetime(chart["week"]).dt.day_of_week == 0).all()
     assert steps_explore.CHART_EACH_WEEK_AS == steps_explore.WEEK_MEANS
     assert "western_electric_2" in chart.columns
     assert "table:control-chart-order_value-distance_km" in artifact_ids(explored), (

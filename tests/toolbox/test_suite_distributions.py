@@ -119,6 +119,9 @@ def test_the_aic_is_twice_the_parameters_less_twice_the_log_likelihood() -> None
         2 * 1 - 2 * _row("exponential").function(values).log_likelihood)
 
 
+# scipy 1.17 and later warn that `anderson` will need a p-value `method`, which scipy 1.14,
+# the floor, doesn't take. The test reads only the statistic, which no method changes.
+@pytest.mark.filterwarnings("ignore:As of SciPy 1.17:FutureWarning")
 def test_the_anderson_darling_statistic_matches_scipy_for_the_exponential() -> None:
     # scipy's exponential test estimates the scale by the mean, as the fit does.
     values, _, _ = SAMPLES["exponential"]

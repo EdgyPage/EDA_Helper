@@ -110,7 +110,7 @@ def parts_frame(columns: Mapping[str, pd.Series], split: split_module.Split) -> 
 
 
 def monday_of(dates: pd.Series) -> pd.Series:
-    return dates.dt.normalize() - pd.to_timedelta(dates.dt.dayofweek, unit="D")
+    return dates.dt.normalize() - pd.to_timedelta(dates.dt.day_of_week, unit="D")
 
 
 # --- The shape auto picks ------------------------------------------------------------------
