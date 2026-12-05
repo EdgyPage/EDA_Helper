@@ -202,6 +202,35 @@ Everything a Workflow takes in is a list, even of one: Targets, Predictors, Node
 Segments. Code is written for the general case; one Target, one Node or one dataset is the
 list-of-one case of it, never a branch of its own.
 
+## Memory at size
+
+The Toolbox plans for 1 GB in use and 2 GB at peak, at 1,000,000 rows by 40 columns. Rows are
+not the only thing that grows: so do the counts a step loops over (Predictors, Targets, models,
+Segments, Periods), and a cost that multiplies by one of them stays hidden in a test that grows
+only the rows. Each of these is a finding:
+
+- **Many full-size items held at once.** A step that loops over pairs, models or Segments
+  builds, uses and lets go of each before the next, keeping only what is small (counts,
+  estimates, a table's rows). A list of every item's rows, built before any is used, is the
+  pattern to look for.
+- **A row-length array copied per item.** A column as long as the data is shared, never copied
+  into each pair or model; a text key is shared as its integer codes (a pandas Categorical's
+  `.codes`), never as strings. A key of about a million distinct strings is the worst case.
+- **A fitted model that keeps its data.** What is kept of a fit is what is read later, such as
+  its coefficients. A statsmodels results object holds its design and Target until
+  `results.remove_data()` is called, once the fit's own tables are read.
+- **A Report part drawn once per item with no bound.** A table or chart repeated for each
+  Segment, Predictor or Period grows the page with that count. The page keeps a bound part (the
+  every-row search's, the chosen models') and cites each item's full detail from its Data packet
+  file, with a sentence saying where it is; "Nothing hidden", under "Reports are honest", still
+  holds for what it lists.
+
+What a test can hold: `tests/toolbox/test_memory_budget.py` runs each Workflow on a Study 40
+columns wide and holds each step's peak under 1 GB, each run's under 2 GB and each Report under
+5 MB. A change that adds a loop over one of those counts adds a test that the step's peak stays
+nearly flat as the count grows, as `tests/toolbox/test_suite_tests.py` holds `grid_of` with 8
+Predictors against 1. A loop over a count with no such test is a finding.
+
 ## Lineage
 
 No step changes a Predictor without adding to its Lineage: the step, its reason, the Artifact
