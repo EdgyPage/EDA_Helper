@@ -23,6 +23,7 @@ from __future__ import annotations
 import gc
 import importlib.util
 import linecache
+import sys
 import traceback
 from collections.abc import Callable, Iterator
 from contextlib import closing
@@ -120,12 +121,15 @@ def clean_function_of(script_file: Path) -> Callable[[pd.DataFrame], pd.DataFram
     read, or defines no `clean`.
 
     The script is loaded as a module of its own, named for its file and never put in
-    `sys.modules`, so two scripts, or one script edited between runs, never meet.
+    `sys.modules`, so two scripts, or one script edited between runs, never meet. Python
+    writes no bytecode while it loads, so no `__pycache__` folder is left in `cleaning/`.
     """
     module_name = f"cleaning_script_{script_file.stem.replace('-', '_')}"
     spec = importlib.util.spec_from_file_location(module_name, script_file)
     module = importlib.util.module_from_spec(spec)
     linecache.checkcache(str(script_file))
+    bytecode_was_off = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
     try:
         spec.loader.exec_module(module)
     except SyntaxError as error:
@@ -140,6 +144,8 @@ def clean_function_of(script_file: Path) -> Callable[[pd.DataFrame], pd.DataFram
                f'("{line_text}") as it was read, before clean ran: {type(error).__name__}: '
                f"{error}. Fix that line in the Study's cleaning/ folder, then run run.go() "
                f"again.")
+    finally:
+        sys.dont_write_bytecode = bytecode_was_off
     clean = getattr(module, "clean", None)
     if not callable(clean):
         refuse(f"The Cleaning script {script_file.name} defines no function `clean`. Write "

@@ -5,7 +5,7 @@ Its own sections, between the shell's Summary and its Lineage:
 
 - **The Raw data**: each source as read, with its rows and columns, and each Cleaning script
   that ran on it (`profile:raw-data` and `table:cleaning-scripts`, each with `-<folder>` per
-  Split folder).
+  Batch folder).
 - **Each column**: one card per column, those needing a Decision first (an open Proposal, then
   a Proposal that asked for the person's reason): its proposed against its decided type, its
   missing values by marker, the values that didn't read as its type with their counts, its
@@ -127,13 +127,13 @@ def _result(inputs: StepInputs, step: str) -> StepResult:
 
 def _artifacts_of(inputs: StepInputs, step: str, artifact_id: str) -> list[ArtifactData]:
     """The Artifacts of `step` whose id is `artifact_id`, or starts with it and a "-" (one
-    for each Split folder)."""
+    for each Batch folder)."""
     return [artifact for artifact in _result(inputs, step).artifacts
             if artifact.id == artifact_id or artifact.id.startswith(f"{artifact_id}-")]
 
 
 def _sources_of(inputs: StepInputs) -> list[dict[str, object]]:
-    """Each Raw data source step 1 read, from every Split folder: its file name, its path in
+    """Each Raw data source step 1 read, from every Batch folder: its file name, its path in
     the Study, its rows and its columns."""
     sources = []
     for artifact in _artifacts_of(inputs, "raw_data_profile", RAW_PROFILE_ID):
@@ -239,7 +239,7 @@ def _opening_html(inputs: StepInputs, links: report.ReportLinks, columns: list[s
 
 
 def _raw_data_html(inputs: StepInputs, links: report.ReportLinks) -> str:
-    """Each Raw data source as read, by Split folder where there are some, and each Cleaning
+    """Each Raw data source as read, by Batch folder where there are some, and each Cleaning
     script run on it."""
     shown = []
     for artifact in _artifacts_of(inputs, "raw_data_profile", RAW_PROFILE_ID):
@@ -250,7 +250,7 @@ def _raw_data_html(inputs: StepInputs, links: report.ReportLinks) -> str:
              for source in read["sources"]])
         where = ""
         if read["batch"] is not None:
-            where = f" from the Split folder {page.escaped_text(str(read['batch']))}"
+            where = f" from the Batch folder {page.escaped_text(str(read['batch']))}"
         shown.append(f'<div class="numbers"><p>Each source was read{where} with every '
                      f'value as a string (<span class="n">n = {artifact.n:,}</span> rows). '
                      "Evidence: "
@@ -650,7 +650,7 @@ def _rows_dropped(inputs: StepInputs, links: report.ReportLinks
 def _data_names(inputs: StepInputs, links: report.ReportLinks) -> list[str]:
     """The names from the person's data and Run file the page shows beyond its columns, for
     the honesty checks: each level, missing marker, value that didn't read and example of a
-    column's profile, each source and Split folder, each stratum, the Clean dataset's name,
+    column's profile, each source and Batch folder, each stratum, the Clean dataset's name,
     and each Decision's reason, the person's own words. An empty one is left out, as it
     names nothing."""
     names = []

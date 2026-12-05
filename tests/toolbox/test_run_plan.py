@@ -145,7 +145,7 @@ def test_from_the_header_alone_the_plan_shows_its_shape_with_no_counts() -> None
         clean_datasets=[],
         kinds={"order_date": "date", "site": "category", "revenue": "number",
                "staff": "number"})
-    result = plan_of(None, explore)
+    result = plan_of(None, explore, "effects")
     [proposal] = result.proposals
     assert proposal.id == run_plan.PROPOSAL_ID
     assert proposal.step == "run_plan_proposal"
@@ -159,6 +159,22 @@ def test_from_the_header_alone_the_plan_shows_its_shape_with_no_counts() -> None
     assert table[counts].isna().all().all()
     assert table["makes"].str.len().gt(0).all()
     assert proposal.artifact_ids == [run_plan.PLAN_ARTIFACT_ID]
+
+
+@pytest.mark.parametrize("workflow", ["explore", "effects", "periods"])
+def test_only_explore_offers_no_period_sections(workflow: str) -> None:
+    # 0.2 ticket 19 Q5: explore's Segments read no Period column in v1, so its plan offers
+    # no section by a Period; effects and periods keep theirs.
+    explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=["site"],
+                               periods=["order_date"], clean_datasets=[],
+                               kinds={"order_date": "date"})
+    sections = list(section_table(plan_of(None, explore, workflow)).index)
+    if workflow == "explore":
+        assert sections == ["revenue", "revenue by site"]
+    else:
+        assert sections == ["revenue", "revenue by site", "revenue by order_date",
+                            "revenue by site within order_date"]
+    assert ("period" in run_plan.MAKES[workflow]) is (workflow != "explore")
 
 
 def test_each_target_gets_its_own_sections_in_order() -> None:
@@ -255,7 +271,7 @@ def test_a_period_set_counts_its_periods_and_each_group_within_them(tmp_path: Pa
     explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=["site"],
                                periods=["period"], clean_datasets=[CLEAN],
                                derived_sets=["periods-weekly-1"])
-    result = plan_of(tmp_path, explore)
+    result = plan_of(tmp_path, explore, "periods")
     assert result.proposals[0].refuse == []
     sections = section_table(result)
     assert sections.loc["revenue by period", "groups"] == 2

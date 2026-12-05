@@ -537,7 +537,8 @@ def plan_cases() -> list[tuple[str, dict[str, object]]]:
 
 
 # What the page's `shapeOnlyPlan` drew for each of `plan_cases` in Node.js 22: each section's
-# name and what it makes, then the plan's refusals and warnings.
+# name and what it makes, then the plan's refusals and warnings. An explore plan has no section
+# by a Period (0.2 ticket 19 Q5), though its Period columns are still checked.
 PAGE_PLANS = [
     {
         'sections':
@@ -553,16 +554,6 @@ PAGE_PLANS = [
                     'revenue by site',
                     ('models ranked in each group; the gaps between groups, drawn as dots '
                      'with intervals; Leads'),
-                ],
-                [
-                    'revenue by order_date',
-                    ('models ranked in each Period; the gaps between Periods, drawn as dots '
-                     'with intervals; Leads'),
-                ],
-                [
-                    'revenue by site within order_date',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
                 ],
             ],
         'refuse': [],
@@ -696,96 +687,6 @@ PAGE_PLANS = [
                     ('models ranked in each group; the gaps between groups, drawn as dots '
                      'with intervals; Leads'),
                 ],
-                [
-                    'revenue by site',
-                    ('models ranked in each Period; the gaps between Periods, drawn as dots '
-                     'with intervals; Leads'),
-                ],
-                [
-                    'revenue by when',
-                    ('models ranked in each Period; the gaps between Periods, drawn as dots '
-                     'with intervals; Leads'),
-                ],
-                [
-                    'revenue by order_date',
-                    ('models ranked in each Period; the gaps between Periods, drawn as dots '
-                     'with intervals; Leads'),
-                ],
-                [
-                    'revenue by revenue within site',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by revenue within when',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by revenue within order_date',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by staff within site',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by staff within when',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by staff within order_date',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by site_id within site',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by site_id within when',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by site_id within order_date',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by OrderID within site',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by OrderID within when',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by OrderID within order_date',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by paid within site',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by paid within when',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
-                [
-                    'revenue by paid within order_date',
-                    ('models ranked in each group within each Period; the gaps between '
-                     'them, drawn as dots with intervals; Leads'),
-                ],
             ],
         'refuse':
             [
@@ -910,7 +811,7 @@ PAGE_RUN_FILE_TEXT = (
     '  "inputs": {\n'
     '    "clean_datasets": [],\n'
     '    "raw_data_sources": [],\n'
-    '    "split_folders": [],\n'
+    '    "batch_folders": [],\n'
     '    "derived_sets": [],\n'
     '    "causal_graphs": [],\n'
     '    "notes": ""\n'

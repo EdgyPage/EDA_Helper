@@ -58,8 +58,9 @@ OVERVIEW_INTRODUCTION = (
     "Every run of this Study: the question its Objective asks, its Targets, what it reads, "
     "and the runs that read what it made. What a run reads is named by its version: Raw data "
     "in raw/, Cleaning scripts, Clean datasets, Derived sets (columns a run made for later "
-    "runs, such as a Period column) and Causal graphs. A Clean dataset keeps a copy of the "
-    "Run file that made it, so it is traced to its run; anything else is traced to no run. "
+    "runs, such as a Period column) and Causal graphs. A Clean dataset or Derived set keeps "
+    "a copy of the Run file that made it, so it is traced to its run; anything else is "
+    "traced to no run. "
     "The Toolbox writes this page again each time the Study is opened, a run is started or "
     "opened, or a run writes something for later runs, so edit nothing here.")
 
@@ -317,7 +318,8 @@ def write_overview(study_folder: Path) -> None:
     `new_run` and `open_run` write it, and so does the runner once a run writes a Study item.
 
     A Study item's maker is known by the copy of the Run file it keeps, `run.json`, as a
-    Clean dataset does: the run whose Run file, now or in its `history/`, is that text."""
+    Clean dataset or Derived set does: the run whose Run file, now or in its `history/`, is
+    that text."""
     runs = _runs_of(study_folder)
     run_files = {}
     unreadable = {}
@@ -404,7 +406,7 @@ def _reads_of(run_file: dict[str, object], makers: dict[str, list[str]]) -> list
     folders and Cleaning scripts, then each Study item with the run that made it."""
     inputs = run_file["inputs"]
     lines = [f"{RAW_FOLDER}/{source}" for source in inputs["raw_data_sources"]]
-    lines += inputs["split_folders"]
+    lines += inputs["batch_folders"]
     lines += [f"{CLEANING_FOLDER}/{script}" for script in run_file["cleaning_scripts"]]
     for item in _items_read(run_file):
         item_makers = makers.get(item, [])

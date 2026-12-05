@@ -455,6 +455,26 @@ def test_a_yes_no_target_s_claim_writes_its_share_gap_in_percentage_points() -> 
     assert outcome.in_units.estimate == pytest.approx(effect.estimate)
 
 
+def test_a_target_s_named_units_follow_its_effect_in_its_units() -> None:
+    # 0.2 ticket 19 Q16: the Run file may name a Target's units; the claim then writes them
+    # after the effect in those units, and carries them on its Effect line.
+    claim = suite_tests.grid_of(COLUMNS, {"revenue": ["weekend"]}, seed=7,
+                                units_of={"revenue": "dollars"}).claims[0]
+    outcome = _outcome(_outcomes_of("revenue", "weekend"), "welch_t")
+    assert f"{page.number_text(outcome.in_units.estimate)} dollars (95% CI" in claim.text
+    assert claim.units == "dollars"
+    standardized = page.number_text(outcome.standardized.estimate)
+    assert f"{standardized} dollars" not in claim.text
+    unnamed = suite_tests.grid_of(COLUMNS, {"revenue": ["weekend"]}, seed=7).claims[0]
+    assert "dollars" not in unnamed.text and unnamed.units == ""
+
+
+def test_a_yes_no_target_keeps_percentage_points_whatever_units_are_named() -> None:
+    claim = suite_tests.grid_of(COLUMNS, {"late": ["weekend"]}, seed=7,
+                                units_of={"late": "orders"}).claims[0]
+    assert claim.units == "percentage points"
+
+
 def test_a_claim_writes_numbers_as_the_page_does_with_a_true_minus() -> None:
     claim = suite_tests.grid_of(COLUMNS, {"revenue": ["weekend"]}, seed=7).claims[0]
     outcome = _outcome(_outcomes_of("revenue", "weekend"), "welch_t")

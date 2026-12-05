@@ -9,6 +9,8 @@ Grouping column with its rows and Units.
 
 **The sections** follow the Report's own contents: each Target, then that Target by each
 Grouping column, by each Period column, and by each Grouping column within each Period column.
+A Workflow plans only the kinds of section `MAKES` names for it: explore's Segments read no
+Period column in v1, so its plan has no section by a Period (0.2 ticket 19 Q5).
 Each row says what the section makes, and its counts: the rows and Units it reads, its groups,
 how many groups meet the floors, how many Predictor and Target pairs the test grid tests, and
 how many times each model is fitted (once on every row for a Target, and once for each group
@@ -81,7 +83,7 @@ CHECK_METHOD = "Run plan check"
 GOING_AHEAD = ("accept", "change")
 # The plan table's counts, empty in a plan from the Run file alone.
 COUNTS = ("rows", "units", "groups", "groups_meeting_floors", "test_grid_cells", "model_fits")
-# What each kind of section makes, by Workflow.
+# What each kind of section makes, by Workflow; a Workflow plans no other kind of section.
 MAKES = {
     "explore": {
         "target": ("each column's distribution; each Predictor tested against the Target; "
@@ -90,10 +92,6 @@ MAKES = {
                    "Leads; the best models scored once on the Confirmation part"),
         "grouping": ("models ranked in each group; the gaps between groups, drawn as dots "
                      "with intervals; Leads"),
-        "period": ("models ranked in each Period; the gaps between Periods, drawn as dots "
-                   "with intervals; Leads"),
-        "grouping and period": ("models ranked in each group within each Period; the gaps "
-                                "between them, drawn as dots with intervals; Leads"),
     },
     "effects": {
         "target": ("each Causal graph checked against the data; a graph searched from the "
@@ -263,9 +261,10 @@ def _roles_of(run_file: dict[str, object]) -> _Roles:
                   derived_sets=list(inputs["derived_sets"]), kinds=kinds)
 
 
-def _sections_of(roles: _Roles) -> list[_Section]:
-    """Every section of the Report, in its order: each Target, then by each Grouping column,
-    each Period column, and each Grouping column within each Period column."""
+def _sections_of(roles: _Roles, workflow: str) -> list[_Section]:
+    """Every section of the Report of a run of `workflow`, in its order: each Target, then by
+    each Grouping column, each Period column, and each Grouping column within each Period
+    column; only the kinds of section MAKES names for the Workflow."""
     sections = []
     for target in roles.predictors:
         sections.append(_Section(target=target))
@@ -277,7 +276,7 @@ def _sections_of(roles: _Roles) -> list[_Section]:
             for period in roles.period_columns:
                 sections.append(_Section(target=target, grouping_column=grouping,
                                          period_column=period))
-    return sections
+    return [section for section in sections if _section_kind(section) in MAKES[workflow]]
 
 
 def _section_name(section: _Section) -> str:
@@ -325,7 +324,7 @@ def _plan_from_the_run_file(roles: _Roles, workflow: str) -> StepResult:
     """The plan before any Clean dataset is named: its sections without counts, and the
     checks the Run file alone can make."""
     rows = []
-    for section in _sections_of(roles):
+    for section in _sections_of(roles, workflow):
         row = _section_row(section, workflow, None)
         for count in COUNTS:
             row[count] = None
@@ -452,7 +451,7 @@ def add_result(result: StepResult, other: StepResult) -> None:
 def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str) -> StepResult:
     """The plan once Clean datasets are named: each section counted in each dataset that holds
     its columns, each Grouping column's groups, and every check."""
-    sections = _sections_of(roles)
+    sections = _sections_of(roles, workflow)
     rows = []
     for dataset in datasets:
         for section in sections:

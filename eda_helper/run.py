@@ -11,7 +11,7 @@ writes what it returns; no step writes anything itself (v1-16 Q102).
   back from the Checkpoint.
 - **Runs a step in pieces** (v1-16 Q106): a step that reads the Objective is called once for
   each Target, with the Objective narrowed to that Target and its declared hypotheses; a step
-  that reads the inputs is called once for each Split folder, as a batch. Each piece is
+  that reads the inputs is called once for each Batch folder, as a batch. Each piece is
   checkpointed as it finishes, so a run that stops inside a step carries on at the piece it
   stopped on. A Decision step (◆) is called once, on every Target, as the Run plan must be.
   Clean datasets, Raw data sources and Causal graphs reach a step as whole lists.
@@ -24,9 +24,11 @@ writes what it returns; no step writes anything itself (v1-16 Q102).
   writes nothing): a column cache (`cache.write_column_cache`), kept when one is already
   written under its name, which says what it is made from; a Clean dataset
   (`clean_dataset.write_clean_dataset`) or a Derived set (`write_derived_set`), each with the
-  run's Lineage so far. Then it **writes the step's Proposals** into the Run file, first
-  marking stale each Decision whose Proposal now proposes something else, and saves the
-  step's Checkpoint.
+  run's Lineage so far and a copy of its Run file, so the Study's overview traces it to its
+  run. Once a Clean dataset is written, the column caches it supersedes (those of the same
+  data read under other Decisions) are deleted. Then it **writes the step's Proposals** into
+  the Run file, first marking stale each Decision whose Proposal now proposes something
+  else, and saves the step's Checkpoint.
 - **Stops at a Decision step** until each of its Proposals has a Decision that isn't stale, and
   at a rejected Run plan (v1-31 Q131): no later step runs before. A Decision is held to its
   Proposal's checks (a Refuse is never accepted, a Warn needs a reason), and the Run plan's
@@ -54,6 +56,8 @@ import copy
 import dataclasses
 import datetime
 import json
+import re
+import shutil
 import time
 import tracemalloc
 import warnings
@@ -93,6 +97,7 @@ from .run_file import (
     read_run_file,
     write_run_file,
 )
+from .wording import count_of
 from .workflows import WORKFLOWS, Step, Workflow
 
 REPORT_FILE = "report.html"
@@ -151,7 +156,7 @@ class Run:
 
         A step already done with the same inputs is skipped, so a run that stopped, or that
         you come back to later, carries on where it left off. It prints each step, and each
-        Target (and each Split folder, where the Run file names some), as it goes. When it
+        Target (and each Batch folder, where the Run file names some), as it goes. When it
         stops at a Proposal, answer it with `decide` or `accept_all`, then call `go` again.
         """
         _go(self._folder)
@@ -189,9 +194,11 @@ class Run:
         """Accept, at once, every open Proposal that needs no reason, for a first pass.
 
         Each Decision is marked "accepted in bulk", and the Report says how many there were.
-        A Proposal that carries a warning still needs `decide` with your reason. One that
-        carries a refusal can't be accepted while it does: change what it names in the Run
-        file, and the next `go` proposes it again; or reject it with `decide`. The Run plan,
+        A Proposal that fails its own check is skipped and stays open for your Decision: one
+        that carries a warning, such as a Split that misses its balance rule, needs `decide`
+        with your reason. One that carries a refusal can't be accepted while it does: change
+        what it names in the Run file, and the next `go` proposes it again; or reject it with
+        `decide`. The Run plan,
         the list of what an explore, effects or periods run will make by Target and Grouping
         column, is refused this way when it gives a column a role it can't take, such as an
         identifier as a Grouping column.
@@ -350,7 +357,7 @@ def _measured_call(step: Step, inputs: StepInputs) -> tuple[StepResult, float, f
 def _pieces_of(step: Step, content: dict[str, object]
                ) -> list[tuple[tuple[str, ...], dict[str, object]]]:
     """Each piece `step` is called on, by its name, with the Run file narrowed to it: one per
-    Target when it reads the Objective, times one per Split folder when it reads the inputs.
+    Target when it reads the Objective, times one per Batch folder when it reads the inputs.
     A Decision step, or a list that is empty, makes one piece of everything."""
     pieces = [((), content)]
     if step.decision:
@@ -366,9 +373,9 @@ def _pieces_of(step: Step, content: dict[str, object]
     if "inputs" in step.reads:
         by_folder = []
         for piece, piece_content in pieces:
-            for folder in piece_content["inputs"]["split_folders"]:
+            for folder in piece_content["inputs"]["batch_folders"]:
                 narrowed = copy.deepcopy(piece_content)
-                narrowed["inputs"]["split_folders"] = [folder]
+                narrowed["inputs"]["batch_folders"] = [folder]
                 by_folder.append(((*piece, folder), narrowed))
         if by_folder:
             pieces = by_folder
@@ -476,10 +483,13 @@ def _open_proposals_text(label: str, open_proposals: list[Proposal]) -> str:
                   for sentence in proposal.warn]
         lines += [f"  Refused by the Toolbox, so it can't be accepted until you change what "
                   f"this names in the Run file: {sentence}" for sentence in proposal.refuse]
-    first = open_proposals[0].id
-    lines.append(f'Answer each with run.decide, such as run.decide("{first}", "accept"): the '
-                 'answer is "accept", "reject", or the value to use instead, and reason="..." '
-                 "says why. Or accept every one that needs no reason with run.accept_all(). "
+    first = open_proposals[0]
+    example = f'run.decide("{first.id}", "accept")'
+    if first.warn or first.refuse:
+        example = f'run.decide("{first.id}", <answer>, reason="...")'
+    lines.append(f"Answer each with run.decide, such as {example}: the answer is "
+                 '"accept", "reject", or the value to use instead, and reason="..." says '
+                 "why. Or accept every one that needs no reason with run.accept_all(). "
                  "You can answer them in the Dashboard too. Then call run.go() again.")
     return "\n".join(lines)
 
@@ -503,12 +513,15 @@ def _check_decision(proposal: Proposal, decision: Decision) -> None:
                "or the Workflow notebook, and run.go() proposes it again; or reject it.")
     if proposal.warn and decision.made_in_bulk:
         refuse(f"accept_all doesn't decide {proposal.id}, which warns: it needs your reason. "
-               f'Decide it with run.decide("{proposal.id}", "accept", reason="...").')
+               f'Decide it with run.decide("{proposal.id}", <answer>, reason="..."): the '
+               'answer is "accept", "reject", or the value to use instead, such as a change '
+               "its warning gives.")
     if proposal.warn and not decision.reason.strip():
         warnings_text = "\n".join(f"- {sentence}" for sentence in proposal.warn)
         refuse(f"{proposal.id} carries a warning:\n{warnings_text}\nSo its Decision needs a "
-               f'reason, in your own words: run.decide("{proposal.id}", "accept", '
-               'reason="why it is right anyway").')
+               f'reason, in your own words: run.decide("{proposal.id}", <answer>, '
+               'reason="..."): the answer is "accept", "reject", or the value to use '
+               "instead, such as a change the warning gives.")
 
 
 def _check_new_decisions(current: dict[str, object], proposed: dict[str, object]) -> None:
@@ -541,18 +554,23 @@ def _open_ids_text(content: dict[str, object]) -> str:
 
 
 def _accepted_in_bulk_text(accepted: list[Proposal], left: list[Proposal]) -> str:
-    """What `accept_all` prints: how many it accepted, and each Proposal it `left`, and why:
-    each that carries a warning, then each the Toolbox refuses."""
+    """What `accept_all` prints: how many it accepted, and each Proposal it `left` open
+    because it fails its own check, and why: each that carries a warning, then each the
+    Toolbox refuses."""
     warned = [proposal for proposal in left if not proposal.refuse]
     refused = [proposal for proposal in left if proposal.refuse]
     lines = [f"Proposals accepted in bulk: {len(accepted)}, each marked so in the Run file; "
              "the Report says how many."]
+    if left:
+        lines.append("Skipped, since each carries a warning or a refusal, and left open for "
+                     f"your Decision: {count_of(len(left), 'Proposal')}.")
     if warned:
         lines.append("Left for you, since each carries a warning and needs your reason:")
         for proposal in warned:
             lines += [f"- {proposal.id}: {sentence}" for sentence in proposal.warn]
         lines.append(f'Decide each with run.decide, such as run.decide("{warned[0].id}", '
-                     '"accept", reason="...").')
+                     '<answer>, reason="..."): the answer is "accept", "reject", or the value '
+                     "to use instead, such as a change its warning gives.")
     if refused:
         lines.append("Not accepted, since the Toolbox refuses each: change what it names in "
                      "the Run file, and run.go() proposes it again; or reject it with "
@@ -598,9 +616,10 @@ def _run_lineage_of(workflow: Workflow, results: dict[str, StepResult],
 def _write_study_items(run_folder: Path, workflow: Workflow, results: dict[str, StepResult],
                        content: dict[str, object], columns: dict[str, pd.Series]) -> None:
     """Write each Study item the last step in `results` made, in order, into the Study: a
-    column cache, a Clean dataset (with the run's Lineage so far and a copy of its Run file)
-    or a Derived set (with the run's Lineage so far). The columns a Clean dataset or Derived
-    set names as made by the step are taken from `columns`. Each is printed."""
+    column cache, a Clean dataset or a Derived set, each of the last two with the run's
+    Lineage so far and a copy of its Run file. A Clean dataset's superseded column caches
+    are then deleted. The columns a Clean dataset or Derived set names as made by the step
+    are taken from `columns`. Each is printed."""
     study_folder = run_folder.parent
     items = list(results.values())[-1].study_items
     for item in items:
@@ -617,10 +636,27 @@ def _write_study_items(run_folder: Path, workflow: Workflow, results: dict[str, 
                 part=item.part, lineage=lineage_json, profile=item.profile,
                 run_file=run_folder / study.RUN_FILE)
             print(f"  Wrote the Clean dataset {item.name}: {folder}")
+            _delete_superseded_caches(study_folder, item.cache_name)
         elif isinstance(item, DerivedSetToWrite):
             write_derived_set(folder, study_folder / item.clean_dataset,
                               _columns_named(item.columns, columns, item.name), lineage_json)
+            shutil.copyfile(run_folder / study.RUN_FILE, folder / study.RUN_FILE)
             print(f"  Wrote the Derived set {item.name}: {folder}")
+
+
+def _delete_superseded_caches(study_folder: Path, cache_name: str) -> None:
+    """Delete each column cache in the Study that `cache_name`, the one a Clean dataset was
+    just exported from, supersedes: one of the same data, its name the same but for the
+    hex digits at its end, which come from other Decisions (`typed-columns-orders-<hex>`).
+    Another dataset's caches are kept. Print each deleted."""
+    stem, suffix = cache_name.rsplit("-", 1)
+    superseded = re.compile(re.escape(stem) + f"-[0-9a-f]{{{len(suffix)}}}")
+    for path in sorted(study_folder.iterdir()):
+        if path.name != cache_name and path.is_dir() and superseded.fullmatch(path.name):
+            shutil.rmtree(path)
+            print(f"  Deleted {path.name}: the columns read before under other Decisions. "
+                  "A Clean dataset keeps its own copy of its columns, and a run that needs "
+                  "these reads them again.")
 
 
 def _write_column_cache_item(folder: Path, item: ColumnCacheToWrite) -> None:
@@ -662,7 +698,7 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
                      title="Each step's run time and memory peak",
                      caption="The seconds each step took in each piece it ran in, and the "
                              "most memory Python had allocated while it ran, in MiB, from its "
-                             "last run. A piece is named by its Target or Split folder, or is "
+                             "last run. A piece is named by its Target or Batch folder, or is "
                              "\"all\" where the step ran once on everything. Columns a step "
                              "read from their files aren't counted in the memory.",
                      n=len(step_times), data=step_times),

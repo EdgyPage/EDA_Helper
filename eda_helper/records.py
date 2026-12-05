@@ -183,11 +183,11 @@ class Claim:
     `n` is after every filter; `interval` is the estimate's 95% interval. The effect is given
     in business units first (`effect_in_units`, in `units` such as "dollars"), then
     standardized (`effect_standardized`, by `standardized_measure` such as "Hedges' g").
-    `primary` marks a claim that answers the Objective or a declared hypothesis; any other is
-    exploratory. `citations` are the ids of the Artifacts behind it; `guide_entries` are the
-    Statistics guide entries it links, such as `guide-welch-t`. `assumptions` maps each
-    assumption checked to whether it held. `greyed_reason` says why the claim is shown greyed,
-    where no test's assumptions hold.
+    `primary` marks a claim about a declared hypothesis, or the Confirmation part's check of
+    one; any other is exploratory. `citations` are the ids of the Artifacts behind it;
+    `guide_entries` are the Statistics guide entries it links, such as `guide-welch-t`.
+    `assumptions` maps each assumption checked to whether it held. `greyed_reason` says why
+    the claim is shown greyed, where no test's assumptions hold.
     """
 
     text: str

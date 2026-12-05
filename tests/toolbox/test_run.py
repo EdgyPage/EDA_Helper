@@ -216,12 +216,12 @@ def test_a_step_gets_its_run_file_sections_the_earlier_results_and_the_study_fol
     assert given[0].study_folder == tmp_path / "study"
 
 
-def test_each_split_folder_is_its_own_batch(
+def test_each_batch_folder_is_its_own_batch(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     batches: list[list[str]] = []
 
     def batch(inputs: StepInputs) -> StepResult:
-        batches.append(inputs.run_file["inputs"]["split_folders"])
+        batches.append(inputs.run_file["inputs"]["batch_folders"])
         return StepResult()
 
     put_in_place(monkeypatch, [
@@ -230,7 +230,7 @@ def test_each_split_folder_is_its_own_batch(
     ])
     run, run_folder = started_run(tmp_path)
     edit_run_file(run_folder, lambda content: content["inputs"].update(
-        split_folders=["batch-2024", "batch-2025"]))
+        batch_folders=["batch-2024", "batch-2025"]))
     run.go()
     assert batches == [["batch-2024"], ["batch-2025"]]
 
@@ -391,6 +391,38 @@ def test_a_warn_needs_a_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         run.decide("type:staff", "accept")
     run.decide("type:staff", "accept", reason="the failures are typing errors")
     assert read_content(run_folder)["decisions"]["type:staff"]["answer"] == "accept"
+
+
+# The answers a hint names for a warned Proposal, in place of "accept", which a warning such as
+# a day-or-month date's leads on to a refusal at the next go (0.2 ticket 19 Q2, ticket 57).
+ANSWER_HINT = ('<answer>, reason="..."): the answer is "accept", "reject", or the value to use '
+               "instead")
+
+
+def test_each_hint_for_a_warned_proposal_names_every_answer_not_only_accept(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    warned = proposal("type:billing_date", "types",
+                      warn=["billing_date reads as a day or a month, never both."])
+    two_step_decision_workflow(monkeypatch, Calls(), [warned])
+    run, run_folder = started_run(tmp_path)
+    capsys.readouterr()
+    run.go()
+    stopped = capsys.readouterr().out
+    run.accept_all()
+    printed = capsys.readouterr().out
+    with pytest.raises(Refused) as no_reason:
+        run.decide("type:billing_date", "accept")
+    edit_run_file(run_folder, lambda content: content["decisions"].update({
+        "type:billing_date": {"answer": "accept", "reason": "", "date": "2026-12-03",
+                              "new_value": None, "made_in_bulk": True, "stale": False}}))
+    with pytest.raises(Refused) as in_bulk:
+        run.go()
+    assert 'run.decide("type:billing_date", <answer>, reason="...")' in stopped
+    assert '"accept", reason=' not in stopped
+    for hint in (printed, str(no_reason.value), str(in_bulk.value)):
+        assert f'run.decide("type:billing_date", {ANSWER_HINT}' in hint
+        assert '"accept", reason=' not in hint
 
 
 def test_a_refuse_can_be_rejected_but_never_accepted_or_changed(

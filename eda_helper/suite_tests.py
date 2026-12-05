@@ -1112,7 +1112,8 @@ def _outcome_of(pair: Pair, test: str, statistic: float, df: tuple[float, ...],
 
 
 def grid_of(columns: dict[str, pd.Series], predictors_of: dict[str, list[str]], seed: int,
-            unit_key: str | None = None) -> StepResult:
+            unit_key: str | None = None, *,
+            units_of: dict[str, str] | None = None) -> StepResult:
     """Every test of every Target, the keys of `predictors_of`, against each of its
     Predictors, as a step's result: an Artifact for each test's outcome, a Test ledger entry
     for each test (and each pair of levels Games-Howell compares), one exploratory claim per
@@ -1120,7 +1121,11 @@ def grid_of(columns: dict[str, pd.Series], predictors_of: dict[str, list[str]], 
     effect in the Target's units, with Benjamini-Hochberg across them, each pair counted once
     (the rank test beside a test is its check, not a second finding). A Target with no effect
     in its units (a category or ordered Target) is ranked by its standardized effects, which
-    the table says. Seeded with `seed`; rows of one Unit are paired, or noted, by `unit_key`."""
+    the table says. Seeded with `seed`; rows of one Unit are paired, or noted, by `unit_key`.
+    `units_of` holds the units the Run file names for a Target, such as "dollars", which its
+    claims write after each effect in its units; a Target it doesn't name has none written."""
+    if units_of is None:
+        units_of = {}
     names = file_names_of(list(columns))
     result = StepResult()
     for target, predictors in predictors_of.items():
@@ -1142,7 +1147,7 @@ def grid_of(columns: dict[str, pd.Series], predictors_of: dict[str, list[str]], 
             result.artifacts += _artifacts_of(pair, outcomes, ids)
             result.ledger_entries += _ledger_entries_of(pair, outcomes, ids,
                                                         adjusted[str(pair.predictor.name)])
-            result.claims.append(_claim_of(pair, outcomes, ids))
+            result.claims.append(_claim_of(pair, outcomes, ids, units_of.get(target, "")))
     return result
 
 
@@ -1376,10 +1381,11 @@ def _effect_interval(effect: Effect | None) -> tuple[float, float] | None:
     return effect.interval
 
 
-def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str]) -> Claim:
+def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str], target_units: str) -> Claim:
     """The pair's exploratory claim: its effects and the test it rests on, the rank test
     beside it, whether they part, and what the pair's rows hold; greyed with its reason where
-    no test's assumptions hold, or where no test could run."""
+    no test's assumptions hold, or where no test could run. `target_units` are the units the
+    Run file names for the Target, such as "dollars", or empty where it names none."""
     heading = f"{pair.target.name} by {pair.predictor.name}"
     main, beside = _main_and_beside(outcomes)
     if main is None:
@@ -1387,7 +1393,8 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str]) -> Claim:
                      primary=False, citations=ids, target=str(pair.target.name),
                      greyed_reason=pair.untestable)
     points = pair.target_kind == "yes/no"
-    sentences = [f"{heading}: {_effects_sentence(main, points)}. {_test_sentence(main)}."]
+    sentences = [f"{heading}: {_effects_sentence(main, points, target_units)}. "
+                 f"{_test_sentence(main)}."]
     sentences += [f"{_test_sentence(outcome)}, run beside it as a check." for outcome in beside]
     for outcome in beside:
         if _is_disagreeing(main, [outcome]):
@@ -1399,6 +1406,8 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str]) -> Claim:
         sentences.append(main.note)
     sentences += pair.notes
     in_units, units = main.in_units, ""
+    if in_units is not None:
+        units = target_units
     if points and in_units is not None:
         in_units, units = _in_points(in_units), "percentage points"
     headline = in_units
@@ -1419,18 +1428,22 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str]) -> Claim:
         assumptions=_assumptions_of(tested), greyed_reason=_greyed_reason(main, beside))
 
 
-def _effects_sentence(outcome: Outcome, points: bool) -> str:
+def _effects_sentence(outcome: Outcome, points: bool, target_units: str) -> str:
     """An outcome's effects, in the Target's units first, as a Report writes them: the
     comparison of levels before the first effect it applies to, and the change across the
     Predictor's percentiles named with the Predictor. `points` says the Target is a yes/no,
     whose effect in its units is a share, written in percentage points as the Report's
-    ranked line writes it; the Outcome keeps the share itself."""
+    ranked line writes it; the Outcome keeps the share itself. Any other effect in the
+    Target's units is followed by `target_units`, the units the Run file names, where it
+    names some."""
     parts = []
     compared = outcome.compared
     for effect, standardized in ((outcome.in_units, False), (outcome.standardized, True)):
         if effect is None:
             continue
         unit = ""
+        if target_units != "" and not standardized:
+            unit = f" {target_units}"
         if points and not standardized:
             effect, unit = _in_points(effect), " percentage points"
         low, high = effect.interval

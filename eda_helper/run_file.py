@@ -12,12 +12,14 @@ newline, so the Dashboard computes the same hash from the same content.
 
 - `workflow`: "prepare", "explore", "effects" or "periods".
 - `objective`: the `question` in one sentence; the `targets`, each with the `predictors`
-  offered for it; the declared `hypotheses`, each a `claim` about one Target and the
-  Predictors it names, written before the run sees its results; and `notes`.
+  offered for it and, if you name them, its `units`, such as "dollars", which explore's
+  Report writes beside the Target's numbers (left out, it writes "in revenue's units"); the
+  declared `hypotheses`, each a `claim` about one Target and the Predictors it names, written
+  before the run sees its results; and `notes`.
 - `inputs`: what the run reads, each Study item by its exact version, such as
   "clean-orders-3", never "latest": `clean_datasets`, `raw_data_sources` (file names in
-  `raw/`), `split_folders` (subfolders of data, each read as one batch; not the Split's
-  three parts), `derived_sets` and `causal_graphs`.
+  `raw/`), `batch_folders` (the Batch folders, subfolders of `raw/`, each read as one
+  batch), `derived_sets` and `causal_graphs`.
 - `columns`: the `grouping_columns`; the `period_columns`; and `kinds`, the kind each
   column was tagged with in the Dashboard (category, number or date), a hint only, since
   prepare's Proposals make the final call. Column names and roles only: never a row of data.
@@ -103,7 +105,7 @@ SECTIONS = ("workflow", "objective", "inputs", "columns", "split", "suite", "com
 # The keys of each section that is an object, in their fixed order; `starting_run_file`
 # writes them in this order, and the check holds every Run file to them.
 OBJECTIVE_KEYS = ("question", "targets", "hypotheses", "notes")
-INPUT_KEYS = ("clean_datasets", "raw_data_sources", "split_folders", "derived_sets",
+INPUT_KEYS = ("clean_datasets", "raw_data_sources", "batch_folders", "derived_sets",
               "causal_graphs")
 INPUTS_KEYS = (*INPUT_KEYS, "notes")
 COLUMNS_KEYS = ("grouping_columns", "period_columns", "kinds", "notes")
@@ -119,7 +121,9 @@ SECTION_KEYS = {"objective": OBJECTIVE_KEYS, "inputs": INPUTS_KEYS, "columns": C
                 "split": SPLIT_KEYS, "suite": SUITE_KEYS, "effects": EFFECTS_KEYS,
                 "periods": PERIODS_KEYS}
 # The keys of each object inside a section, in their fixed order.
-TARGET_KEYS = ("target", "predictors", "notes")
+TARGET_KEYS = ("target", "predictors", "units", "notes")
+# The keys of a Target that may be left out: its units, where the person names none.
+OPTIONAL_TARGET_KEYS = ("units",)
 HYPOTHESIS_KEYS = ("target", "predictors", "claim", "notes")
 KIND_KEYS = ("column", "kind")
 COMBINATION_KEYS = ("name", "operation", "columns", "notes")
@@ -171,7 +175,7 @@ def starting_run_file(workflow: str) -> dict[str, object]:
     return {
         "workflow": workflow,
         "objective": {"question": "", "targets": [], "hypotheses": [], "notes": ""},
-        "inputs": {"clean_datasets": [], "raw_data_sources": [], "split_folders": [],
+        "inputs": {"clean_datasets": [], "raw_data_sources": [], "batch_folders": [],
                    "derived_sets": [], "causal_graphs": [], "notes": ""},
         "columns": {"grouping_columns": [], "period_columns": [], "kinds": [], "notes": ""},
         "split": {
@@ -370,8 +374,9 @@ def _run_file_text(run_file: dict[str, object]) -> str:
 
 
 def _keys_in_order(entry: dict[str, object], keys: tuple[str, ...]) -> dict[str, object]:
-    """A copy of `entry`, an object holding exactly `keys`, with its keys in that order."""
-    return {key: entry[key] for key in keys}
+    """A copy of `entry`, an object holding `keys` (an optional one may be left out), with its
+    keys in that order."""
+    return {key: entry[key] for key in keys if key in entry}
 
 
 def _json_text(value: object, indent: str = "") -> str:
@@ -496,12 +501,16 @@ def _objective_problems(objective: object) -> list[str]:
 
 def _target_problems(label: str, target: object) -> list[str]:
     """Why `target` isn't one Target with the Predictors offered for it."""
-    problems = _object_problems(label, target, TARGET_KEYS)
+    problems = _object_problems(label, target, TARGET_KEYS, optional=OPTIONAL_TARGET_KEYS)
     if problems:
         return problems
     if not _is_text(target["target"]):
         return [f"{label}: target needs the Target's column name, not "
                 f"{_json_of(target['target'])}."]
+    if "units" in target and not _is_text(target["units"]):
+        return [f"{label}.units: needs the Target's units in words, such as \"dollars\" or "
+                f"\"minutes\", not {_json_of(target['units'])}; leave units out where it has "
+                "none."]
     problems = _names_problems(f"{label}.predictors", target["predictors"], '["site", "staff"]')
     if not problems and not target["predictors"]:
         problems.append(f'{label}.predictors: offers no Predictor for "{target["target"]}"; '
@@ -893,13 +902,15 @@ def _decision_problems(label: str, decision: object) -> list[str]:
 
 # --- The check's helpers ------------------------------------------------------------------
 
-def _object_problems(label: str, value: object, keys: tuple[str, ...]) -> list[str]:
-    """Why `value` isn't an object holding exactly `keys`, with text in its `notes`."""
+def _object_problems(label: str, value: object, keys: tuple[str, ...], *,
+                     optional: tuple[str, ...] = ()) -> list[str]:
+    """Why `value` isn't an object holding exactly `keys`, with text in its `notes`; a key in
+    `optional` may be left out."""
     if not isinstance(value, dict):
         return [f"{label}: needs an object holding {_quoted_list(keys, 'and')}, not "
                 f"{_json_of(value)}."]
     problems = []
-    missing = [key for key in keys if key not in value]
+    missing = [key for key in keys if key not in value and key not in optional]
     if missing:
         problems.append(f"{label}: missing {_quoted_list(missing, 'and')}.")
     unknown = [key for key in value if key not in keys]

@@ -42,6 +42,8 @@ TARGETS = {
     "late": ["site", "channel", "priority", "items", "distance_km_log"],
     "priority": ["site", "channel", "items"],
 }
+# The units the Run file names for a Target (0.2 ticket 19 Q16); late and priority name none.
+UNITS = {"order_value": "dollars"}
 HYPOTHESIS = {"target": "order_value", "predictors": ["priority"],
               "claim": "Orders of higher priority are worth more.", "notes": ""}
 SUITE_ADD = ["western_electric_2", "two_way_anova:site:channel", "one_proportion:late:0.1",
@@ -162,9 +164,12 @@ def _opened_run(folder: Path, slug: str) -> Run:
 def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = "explore",
                     hypotheses: list[dict[str, object]] | None = None,
                     grouping: list[str] | None = None,
-                    suite_add: list[str] | None = None) -> Run:
+                    suite_add: list[str] | None = None,
+                    units: dict[str, str] | None = None) -> Run:
     """A new explore run of the Study in `folder`, reading its Clean dataset, with `targets`
-    and their Predictors."""
+    and their Predictors, and the `units` named for some of them."""
+    if units is None:
+        units = {}
     printed_by(lambda: _study(folder).new_run("explore", slug))
     (run_folder,) = folder.glob(f"run-explore-{slug}-*")
     (clean_folder,) = folder.glob("clean-*")
@@ -175,6 +180,9 @@ def new_explore_run(folder: Path, targets: dict[str, list[str]], *, slug: str = 
         content["objective"]["targets"] = [
             {"target": target, "predictors": predictors, "notes": ""}
             for target, predictors in targets.items()]
+        for entry in content["objective"]["targets"]:
+            if entry["target"] in units:
+                entry["units"] = units[entry["target"]]
         content["objective"]["hypotheses"] = hypotheses or []
         content["inputs"]["clean_datasets"] = [clean_folder.name]
         content["columns"]["grouping_columns"] = grouping or []
@@ -215,7 +223,7 @@ def packet_files(run_folder: Path) -> list[str]:
 def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
     folder = prepared_study(tmp_path_factory.mktemp("example") / "study")
     run = new_explore_run(folder, TARGETS, slug="first-look-explore", hypotheses=[HYPOTHESIS],
-                          grouping=["site"], suite_add=SUITE_ADD)
+                          grouping=["site"], suite_add=SUITE_ADD, units=UNITS)
     results: list[dict[str, StepResult]] = []
     printed = []
     packet_at_stops = []
@@ -389,6 +397,20 @@ def test_the_planted_lead_at_harbour_appears(explored: Explored) -> None:
     assert "for qualitative research, not a finding" in harbour["sentence"]
     assert "persistence_not_testable" in harbour["not_passed"]
     assert leads.GAP_CLOSED_WORDS in artifact(explored, "table:leads-order_value").caption
+
+
+def test_a_target_s_named_units_are_written_where_its_misses_and_effects_are(
+        explored: Explored) -> None:
+    found = artifact(explored, "table:leads-order_value").data
+    assert all(" dollars" in sentence for sentence in found["sentence"])
+    assert not any("order_value's units" in sentence for sentence in found["sentence"])
+    claims = [claim for claim in explored.results["predictors_against_targets"].claims
+              if claim.target == "order_value" and claim.effect_in_units is not None]
+    assert claims and all(claim.units == "dollars" for claim in claims)
+    assert all(" dollars (95% CI" in claim.text for claim in claims)
+    late = [claim for claim in explored.results["predictors_against_targets"].claims
+            if claim.target == "late"]
+    assert not any("dollars" in claim.text for claim in late)
 
 
 def test_the_confirmation_part_is_opened_once_per_target(explored: Explored) -> None:

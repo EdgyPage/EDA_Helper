@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import inspect
 import re
+import sys
 import tracemalloc
 import zipfile
 from collections.abc import Callable
@@ -222,6 +223,21 @@ def test_changing_a_script_changes_its_hash_and_the_step_runs_again(
     changed = {"cleaning_scripts": fingerprint(after.script_hash)}
     assert checkpoints.steps_to_run(run_folder, ["cleaning_scripts"], changed) == [
         "cleaning_scripts"]
+
+
+def test_loading_a_script_writes_no_bytecode_beside_it(tmp_path: Path,
+                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    # 0.2 ticket 19 Q21: no __pycache__ folder litters the Study's cleaning/ folder, even
+    # where Python writes bytecode (the test suite turns it off), and Python's own setting is
+    # left as it was.
+    monkeypatch.setattr(sys, "dont_write_bytecode", False)
+    script = tmp_path / "cleaning" / "orders-1.py"
+    script.parent.mkdir()
+    script.write_text("def clean(chunk):\n    return chunk\n", encoding="utf-8")
+    clean = cleaning.clean_function_of(script)
+    assert callable(clean)
+    assert sorted(path.name for path in script.parent.iterdir()) == ["orders-1.py"]
+    assert sys.dont_write_bytecode is False
 
 
 # --- A failing script is refused, and nothing it touched is kept --------------------------

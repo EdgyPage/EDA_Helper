@@ -43,8 +43,8 @@ Load this file alone, in a new chat.
   in its order, with your change in place. Leave every other section out of the reply.
 - **R2** Never write `workflow` or `proposals`, which the Toolbox writes, or `decisions`
   (file `04-answering-proposals.md`).
-- **R3** Each object holds exactly the keys the worked patterns show: a Target `{"target",
-  "predictors", "notes"}`, a hypothesis `{"target", "predictors", "claim", "notes"}`, a kind
+- **R3** Each object holds just the keys shown: a Target `{"target", "predictors", "notes"}`,
+  and `"units"` if named; a hypothesis `{"target", "predictors", "claim", "notes"}`; a kind
   `{"column", "kind"}` with `"category"`, `"number"` or `"date"`. `suite` holds `add`, `notes`.
 - **R4** Every input is a list, even of one: `["orders.zip"]`. Each `notes` is text, `""`
   for none.
@@ -101,7 +101,7 @@ A second Target is another entry in `targets`. No hypothesis: `"hypotheses": []`
 
 ```json
 {
-  "inputs": {"clean_datasets": [], "raw_data_sources": ["orders.zip"], "split_folders": [],
+  "inputs": {"clean_datasets": [], "raw_data_sources": ["orders.zip"], "batch_folders": [],
     "derived_sets": [], "causal_graphs": [], "notes": ""},
   "split": {"method": "auto", "shares": [0.6, 0.2, 0.2], "date_column": "order_date",
     "cycle": "year", "min_cycles_forward": 3, "block": "week", "buffer_days": null,
@@ -121,7 +121,7 @@ A second Target is another entry in `targets`. No hypothesis: `"hypotheses": []`
     "targets": [{"target": "units_sold", "predictors": ["region"], "notes": ""}],
     "hypotheses": [], "notes": ""},
   "inputs": {"clean_datasets": ["clean-sales-1"], "raw_data_sources": [],
-    "split_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+    "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
   "columns": {"grouping_columns": [], "period_columns": ["sale_date"], "kinds": [],
     "notes": ""},
   "periods": {"grain": "week", "notes": ""}

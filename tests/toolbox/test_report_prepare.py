@@ -38,6 +38,7 @@ ORDERS_COLUMNS = ["order_id", "order_date", "billing_date", "site", "channel", "
                   "order_value", "late", "currency"]
 BILLING_DATE_DECISION = {"type": "date", "format": "%d/%m/%Y"}
 BILLING_DATE_REASON = "Billing is on the first of each month, so the day comes first."
+SPLIT_REASON = "A few small suppliers fall below the floors; close enough for a first look."
 FUEL_PER_KM = {"name": "fuel_cost_per_km", "operation": "ratio",
                "columns": ["fuel_cost", "distance_km"], "notes": ""}
 # G9: the example Study's Report stays under this many bytes.
@@ -88,11 +89,16 @@ def edit_run_file(run_folder: Path, change: Callable[[dict[str, object]], None])
 
 
 def decide_billing_date(run: Run) -> None:
-    """The example's one Proposal that warns: billing_date reads both day first and month
-    first, so the person chooses."""
-    decisions = run_file.read_run_file(run._folder / "run.json")["decisions"]
+    """The example's Proposals that warn: billing_date reads both day first and month first,
+    so the person chooses; and the Split, whose strata by supplier miss the floors, which
+    the person accepts with a reason (0.2 ticket 19 Q3)."""
+    content = run_file.read_run_file(run._folder / "run.json")
+    decisions = content["decisions"]
     if "type:billing_date" not in decisions:
         run.decide("type:billing_date", BILLING_DATE_DECISION, reason=BILLING_DATE_REASON)
+    proposed = [proposal["id"] for proposal in content["proposals"]]
+    if "split" in proposed and "split" not in decisions:
+        run.decide("split", "accept", reason=SPLIT_REASON)
 
 
 def written_to_the_end(run: Run, decide: Callable[[Run], None] | None = None) -> Written:

@@ -49,6 +49,7 @@ ORDERS_COLUMNS = ["order_id", "order_date", "billing_date", "site", "channel", "
                   "order_value", "late", "currency"]
 BILLING_DATE_DECISION = {"type": "date", "format": "%d/%m/%Y"}
 BILLING_DATE_REASON = "Billing is on the first of each month, so the day comes first."
+SPLIT_REASON = "A few small suppliers fall below the floors; close enough for a first look."
 FUEL_PER_KM = {"name": "fuel_cost_per_km", "operation": "ratio",
                "columns": ["fuel_cost", "distance_km"], "notes": ""}
 # Each Decision step's stop line, in order.
@@ -113,10 +114,14 @@ def go_to_the_end(run: Run, decide: Callable[[Run], None] | None = None) -> list
 
 
 def decide_billing_date(run: Run) -> None:
-    """The example's one Proposal that warns: billing_date reads both day first and month
-    first, so the person chooses."""
-    if "type:billing_date" not in read_content(run._folder)["decisions"]:
+    """The example's Proposals that warn: billing_date reads both day first and month first,
+    so the person chooses; and the Split, whose strata by supplier miss the floors, which
+    the person accepts with a reason (0.2 ticket 19 Q3)."""
+    decisions = read_content(run._folder)["decisions"]
+    if "type:billing_date" not in decisions:
         run.decide("type:billing_date", BILLING_DATE_DECISION, reason=BILLING_DATE_REASON)
+    if "split" in proposal_ids(run._folder) and "split" not in decisions:
+        run.decide("split", "accept", reason=SPLIT_REASON)
 
 
 @dataclasses.dataclass
@@ -443,6 +448,34 @@ def test_a_rejected_split_is_refused_at_the_export(tmp_path: Path) -> None:
     assert not list((tmp_path / "study").glob("clean-*"))
 
 
+def test_a_split_that_misses_its_balance_rule_waits_for_a_decision_with_a_reason(
+        tmp_path: Path) -> None:
+    # 0.2 ticket 19 Q3: a Split that fails its own check carries a warning, so accept_all
+    # leaves it open, and its Decision needs the person's reason.
+    run = new_prepare_run(tmp_path, {"orders.csv": small_orders()})
+    # Each part of 2,190 rows can't hold 500 rows of a stratum that holds 500 in all.
+    edit_run_file(run._folder, lambda content: content["split"].update(
+        floors={"rows": 500, "units": 5}, rebalance={**content["split"]["rebalance"],
+                                                      "max_draws": 2}))
+    printed = ""
+    for _ in range(5):
+        printed = printed_by(run.go)
+        if "Step 6 of 7: Propose the Split" in printed:
+            break
+        printed_by(run.accept_all)
+    (split,) = [proposal for proposal in read_content(run._folder)["proposals"]
+                if proposal["id"] == "split"]
+    assert any("balance rule" in sentence for sentence in split["warn"])
+    took = printed_by(run.accept_all)
+    assert "split" not in read_content(run._folder)["decisions"]
+    assert "- split: " in took
+    assert "carries a warning or a refusal" in took
+    with pytest.raises(Refused, match="needs a reason"):
+        run.decide("split", "accept")
+    printed_by(lambda: run.decide("split", "accept", reason="Close enough for a first look."))
+    assert read_content(run._folder)["decisions"]["split"]["answer"] == "accept"
+
+
 def test_a_split_on_no_column_is_refused_at_the_split_step(tmp_path: Path) -> None:
     run = new_prepare_run(tmp_path, {"orders.csv": small_orders().drop(columns=["order_date"])})
 
@@ -481,7 +514,7 @@ def test_sources_with_different_columns_are_refused_before_any_type_is_proposed(
     assert proposal_ids(run._folder) == []
 
 
-# --- Cleaning scripts and Split folders ------------------------------------------------------
+# --- Cleaning scripts and Batch folders ------------------------------------------------------
 
 
 CLEANING_SCRIPT = '''"""Marks the site's region, and reads "N/A" in late as missing."""
@@ -517,7 +550,7 @@ def test_a_cleaning_script_runs_before_the_types_and_is_kept_in_the_lineage(
     assert lineage_of(lineage, "late")[0].step == "cleaning_scripts"
 
 
-def test_split_folders_are_read_as_batches_into_one_clean_dataset(tmp_path: Path) -> None:
+def test_batch_folders_are_read_as_batches_into_one_clean_dataset(tmp_path: Path) -> None:
     orders = small_orders()
     study = eh.new_study(tmp_path / "study")
     for folder, rows in (("2024", orders.iloc[:1000]), ("2025", orders.iloc[1000:])):
@@ -532,7 +565,7 @@ def test_split_folders_are_read_as_batches_into_one_clean_dataset(tmp_path: Path
     printed_by(start)
     edit_run_file(run._folder, lambda content: (
         content["inputs"].update(raw_data_sources=["orders.csv"],
-                                 split_folders=["2024", "2025"]),
+                                 batch_folders=["2024", "2025"]),
         content["split"].update(date_column="order_date")))
     with stub_report_in_place():
         printed = go_to_the_end(run)
@@ -588,6 +621,30 @@ def test_the_runner_writes_a_derived_set_a_step_hands_it(finished: Finished,
     assert len(derived["order_week"]) == 50_183
     lineage, _ = read_lineage(folder / "periods-weekly-1")
     assert lineage_of(lineage, "order_week")[-1].decision_id == "period_column:order_week"
+    # 0.2 ticket 19 Q17: it keeps a copy of the Run file that made it, as a Clean dataset
+    # does, so the Study's overview traces it to its run.
+    run_texts = [path.read_bytes() for path in [run._folder / "run.json",
+                                                *(run._folder / "history").glob("*.json")]]
+    assert (folder / "periods-weekly-1" / "run.json").read_bytes() in run_texts
+
+
+def test_an_export_deletes_the_typed_columns_it_supersedes(tmp_path: Path) -> None:
+    # 0.2 ticket 19 Q21: typed columns of the same data read before, under other Decisions,
+    # are deleted once the Clean dataset is exported; another dataset's are kept.
+    run = new_prepare_run(tmp_path, {"orders.csv": small_orders()})
+    study_folder = tmp_path / "study"
+    for stale in ("typed-columns-orders-0123456789ab", "typed-columns-staffing-0123456789ab",
+                  "typed-columns-orders-eu-0123456789ab"):
+        (study_folder / stale).mkdir()
+        (study_folder / stale / "columns.json").write_text("{}", encoding="utf-8")
+    with stub_report_in_place():
+        printed = go_to_the_end(run)
+    kept = sorted(path.name for path in study_folder.glob("typed-columns-*"))
+    assert "typed-columns-orders-0123456789ab" not in kept
+    assert "typed-columns-staffing-0123456789ab" in kept
+    assert "typed-columns-orders-eu-0123456789ab" in kept
+    assert len([name for name in kept if name.startswith("typed-columns-orders-")]) == 2
+    assert "Deleted typed-columns-orders-0123456789ab" in printed[-1]
 
 
 # --- Wording and memory -----------------------------------------------------------------------

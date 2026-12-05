@@ -58,7 +58,7 @@ SECTIONS = ["workflow", "objective", "inputs", "columns", "split", "suite", "com
 # Each section's keys, where it is an object; `notes` wherever a comment would go.
 SECTION_KEYS = {
     "objective": ["question", "targets", "hypotheses", "notes"],
-    "inputs": ["clean_datasets", "raw_data_sources", "split_folders", "derived_sets",
+    "inputs": ["clean_datasets", "raw_data_sources", "batch_folders", "derived_sets",
                "causal_graphs", "notes"],
     "columns": ["grouping_columns", "period_columns", "kinds", "notes"],
     "split": ["method", "shares", "date_column", "cycle", "min_cycles_forward", "block",
@@ -73,7 +73,7 @@ SECTION_KEYS = {
 # Every input a Run file takes, each a list even of one (v1-16 Q106).
 INPUTS = [("objective", "targets"), ("objective", "hypotheses"),
           ("inputs", "clean_datasets"), ("inputs", "raw_data_sources"),
-          ("inputs", "split_folders"), ("inputs", "derived_sets"), ("inputs", "causal_graphs"),
+          ("inputs", "batch_folders"), ("inputs", "derived_sets"), ("inputs", "causal_graphs"),
           ("columns", "grouping_columns"), ("columns", "period_columns"),
           ("columns", "kinds"), ("suite", "add")]
 LIST_SECTIONS = ["combinations", "cleaning_scripts", "proposals"]
@@ -140,6 +140,41 @@ def test_a_starting_run_file_for_no_workflow_is_refused() -> None:
 
 def test_a_filled_in_run_file_is_valid() -> None:
     assert run_file.problems_in_run_file(a_run_file()) == []
+
+
+# --- A Target's units (0.2 ticket 19 Q16) ---------------------------------------------------
+
+def test_a_target_may_name_its_units_or_leave_them_out() -> None:
+    written = a_run_file()
+    written["objective"]["targets"].append({"target": "margin", "predictors": ["site"],
+                                            "units": "dollars", "notes": ""})
+    assert run_file.problems_in_run_file(written) == []
+
+
+def test_a_target_s_units_are_written_after_its_predictors(tmp_path: Path) -> None:
+    written = a_run_file()
+    written["objective"]["targets"] = [{"notes": "", "units": "dollars", "target": "revenue",
+                                        "predictors": ["site", "staff", "orders"]}]
+    path = tmp_path / "run.json"
+    run_file.write_run_file(written, path)
+    targets = run_file.read_run_file(path)["objective"]["targets"]
+    assert [list(target) for target in targets] == [["target", "predictors", "units", "notes"]]
+    assert '"predictors": [\n' in path.read_text(encoding="utf-8")
+
+
+def test_a_target_left_without_units_is_written_without_the_key(tmp_path: Path) -> None:
+    path = tmp_path / "run.json"
+    run_file.write_run_file(a_run_file(), path)
+    assert "units" not in path.read_text(encoding="utf-8").split('"hypotheses"')[0]
+
+
+@pytest.mark.parametrize("units", ["", "  ", 7, None, ["dollars"]])
+def test_units_that_aren_t_words_are_refused(units: object) -> None:
+    written = a_run_file()
+    written["objective"]["targets"][0]["units"] = units
+    assert run_file.problems_in_run_file(written) == [
+        "objective.targets item 1.units: needs the Target's units in words, such as "
+        f'"dollars" or "minutes", not {json.dumps(units)}; leave units out where it has none.']
 
 
 # --- The check ----------------------------------------------------------------------------

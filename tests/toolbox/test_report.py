@@ -23,11 +23,12 @@ import pytest
 import offline_policy
 import report_checks
 from eda_helper import charts_distributions as charts
-from eda_helper import page, report, run, steps_prepare, wording
+from eda_helper import lineage, page, report, run, steps_prepare, suite_transforms, wording
 from eda_helper.artifacts import write_artifact
 from eda_helper.guide import entries_of
-from eda_helper.records import (ArtifactData, Claim, CleaningScriptRecord, LedgerEntry,
-                                LineageEntry, Proposal, Sample, StepInputs, StepResult)
+from eda_helper.records import (ArtifactData, Claim, CleaningScriptRecord, Decision,
+                                LedgerEntry, LineageEntry, Proposal, Sample, StepInputs,
+                                StepResult)
 from eda_helper.run_plan import CHECK_METHOD
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
@@ -121,13 +122,13 @@ def _decisions() -> dict[str, dict[str, object]]:
 
 
 def _lineage() -> list[LineageEntry]:
-    """distance_km cast, then log-transformed into log_distance_km; Average wait left as it
-    was; site never changed."""
+    """distance_km cast, then log-transformed into log_distance_km, its entry made at the export
+    as prepare's runner writes it; Average wait left as it was; site never changed."""
     return [
         LineageEntry(column="distance_km", step="type_proposals",
                      reason="cast from text to a number", raw_columns=["distance_km"],
                      artifact_id="table:minutes-by-site", decision_id="type:distance_km"),
-        LineageEntry(column="log_distance_km", step="transform_proposals",
+        LineageEntry(column="log_distance_km", step="clean_dataset_export",
                      reason="distance_km is skewed; its log is close to symmetric",
                      raw_columns=["distance_km"], artifact_id="graph:minutes",
                      decision_id="transform:distance_km"),
@@ -201,7 +202,7 @@ def _inputs(run_folder: Path) -> StepInputs:
                                    "notes": ""}],
                       "hypotheses": [], "notes": ""},
         "inputs": {"clean_datasets": ["clean-orders-3"], "raw_data_sources": [],
-                   "split_folders": [], "derived_sets": [], "causal_graphs": [],
+                   "batch_folders": [], "derived_sets": [], "causal_graphs": [],
                    "notes": ""},
         "decisions": _decisions(),
     }
@@ -482,8 +483,30 @@ def test_a_model_on_a_mix_says_which_predictors_are_transformed_and_why(
     assert mix.count('class="predictor"') == 3
 
 
-def test_a_transform_step_is_the_prepare_workflows_own() -> None:
-    assert report.TRANSFORM_STEP == steps_prepare.transform_proposals.__name__
+def test_a_column_prepare_transformed_is_listed_as_transformed(run_folder: Path) -> None:
+    # 0.2 ticket 19 Q1: the transformed column's Lineage entry, as prepare's runner writes it,
+    # comes from the export step, which made the column from the transform's Proposal.
+    proposal = Proposal(id="transform:distance_km", step="transform_proposals",
+                        columns=["distance_km"], change={"transform": "box_cox", "lambda": 0.0},
+                        evidence="distance_km is skewed.",
+                        artifact_ids=["table:power-transforms"])
+    columns = {"distance_km": pd.Series([1.0, 2.0, 8.0])}
+    made = suite_transforms.transform_row("box_cox").function(
+        columns, proposal, proposal.change, "table:power-transforms")
+    decision = Decision(proposal_id=proposal.id, answer="accept", reason="", date="2026-12-05")
+    entry = lineage.lineage_entry_of(made.change_record,
+                                     steps_prepare.clean_dataset_export.__name__, decision)
+    links = report.links_of(_inputs(run_folder), [entry.column])
+    listed = report.model_predictors_html([entry.column], [entry], links)
+    assert f"{report.predictor_link(entry.column)} (transformed)" in listed
+    assert "no transform was offered" not in listed
+
+
+def test_a_transform_proposal_is_named_as_the_report_reads_it() -> None:
+    skewed = pd.Series(np.random.default_rng(3).lognormal(0, 1, 500))
+    table = suite_transforms.power_transform_table({"distance_km": skewed}, ["distance_km"], 3)
+    proposals = suite_transforms.power_transform_proposals(table, "table:power-transforms")
+    assert proposals[0].id.startswith(report.TRANSFORM_PROPOSAL_PREFIX)
 
 
 def test_each_proposal_shows_inline_with_its_id_evidence_and_decision(report_text: str

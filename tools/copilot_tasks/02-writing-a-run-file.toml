@@ -46,7 +46,7 @@ start_workflow = "prepare"
 good_answer = """
 ```json
 {
-  "inputs": {"clean_datasets": [], "raw_data_sources": ["orders.zip"], "split_folders": [],
+  "inputs": {"clean_datasets": [], "raw_data_sources": ["orders.zip"], "batch_folders": [],
              "derived_sets": [], "causal_graphs": [], "notes": ""},
   "split": {"method": "auto", "shares": [0.6, 0.2, 0.2], "date_column": "order_date",
             "cycle": "year", "min_cycles_forward": 3, "block": "week", "buffer_days": null,
@@ -120,7 +120,7 @@ good_answer = """
     "hypotheses": [],
     "notes": ""
   },
-  "inputs": {"clean_datasets": ["clean-orders-2"], "raw_data_sources": [], "split_folders": [],
+  "inputs": {"clean_datasets": ["clean-orders-2"], "raw_data_sources": [], "batch_folders": [],
              "derived_sets": [], "causal_graphs": [], "notes": ""},
   "columns": {"grouping_columns": [], "period_columns": ["order_date"], "kinds": [],
               "notes": ""},
@@ -148,7 +148,7 @@ start_workflow = "explore"
 start_sections = """{"objective": {"question": "What goes with late and costly orders?",
   "targets": [{"target": "late", "predictors": ["site", "items"], "notes": ""}],
   "hypotheses": [], "notes": ""},
-  "inputs": {"clean_datasets": ["clean-orders-1"], "raw_data_sources": [], "split_folders": [],
+  "inputs": {"clean_datasets": ["clean-orders-1"], "raw_data_sources": [], "batch_folders": [],
   "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
 good_answer = """
 ```json
@@ -184,7 +184,7 @@ In my prepare run, add a new Predictor, value_per_item: order_value divided by i
 """
 start_workflow = "prepare"
 start_sections = """{"inputs": {"clean_datasets": [], "raw_data_sources": ["orders.zip"],
-  "split_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
 good_answer = """
 ```json
 {

@@ -106,6 +106,10 @@ OBJECTIVE_FIELD = field("objective", "Objective", "object", fields=[
           fields=[field("target", "Target", "text", "The Target's column name."),
                   field("predictors", "Predictors offered", "names",
                         "One column name per line."),
+                  field("units", "Measured in", "text_or_left_out",
+                        "The Target's units, such as dollars or minutes, which explore's "
+                        "Report writes beside its numbers. Leave it empty where it has none, "
+                        "such as a yes or no."),
                   notes_field()]),
     field("hypotheses", "Declared hypotheses", "rows",
           "Claims about a Target, written before the run sees its results. Only these can "
@@ -125,9 +129,8 @@ INPUTS_FIELD = field("inputs", "Inputs", "object", fields=[
           "Each by its exact version, such as clean-orders-3. One per line."),
     field("raw_data_sources", "Raw data sources", "names",
           "File names in the Study's raw/ folder, such as orders.zip. One per line."),
-    field("split_folders", "Split folders", "names",
-          "Subfolders of data, each read as one batch; not the Split's three parts. One per "
-          "line."),
+    field("batch_folders", "Batch folders", "names",
+          "Subfolders of the Study's raw/ folder, each read as one batch. One per line."),
     field("derived_sets", "Derived sets", "names",
           "Sets of columns an earlier run made, each by its exact version, such as "
           "periods-weekly-2. One per line."),
@@ -321,7 +324,8 @@ PANELS: list[dict[str, object]] = [
 KEY_ORDERS = {
     "sections": run_file.SECTIONS, "section_keys": run_file.SECTION_KEYS,
     "input": run_file.INPUT_KEYS, "target": run_file.TARGET_KEYS,
-    "hypothesis": run_file.HYPOTHESIS_KEYS, "kind": run_file.KIND_KEYS,
+    "optional_target": run_file.OPTIONAL_TARGET_KEYS, "hypothesis": run_file.HYPOTHESIS_KEYS,
+    "kind": run_file.KIND_KEYS,
     "combination": run_file.COMBINATION_KEYS, "floors": run_file.FLOORS_KEYS,
     "rebalance": run_file.REBALANCE_KEYS, "cluster_strata": run_file.CLUSTER_STRATA_KEYS,
     "parts": run_file.PARTS, "proposal": run_file.PROPOSAL_KEYS,
@@ -639,12 +643,12 @@ function jsonOf(value) {
   return JSON.stringify(value);
 }
 
-function objectProblems(label, value, keys) {
+function objectProblems(label, value, keys, optional = []) {
   if (!isObject(value)) {
     return [`${label}: needs an object holding ${listed(keys, 'and')}, not ${jsonOf(value)}.`];
   }
   const problems = [];
-  const missing = keys.filter(key => !hasKey(value, key));
+  const missing = keys.filter(key => !hasKey(value, key) && !optional.includes(key));
   if (missing.length > 0) {
     problems.push(`${label}: missing ${listed(missing, 'and')}.`);
   }
@@ -797,12 +801,16 @@ function objectiveProblems(objective) {
 }
 
 function targetProblems(label, target) {
-  let problems = objectProblems(label, target, ORDERS.target);
+  let problems = objectProblems(label, target, ORDERS.target, ORDERS.optional_target);
   if (problems.length > 0) {
     return problems;
   }
   if (!isText(target.target)) {
     return [`${label}: target needs the Target's column name, not ${jsonOf(target.target)}.`];
+  }
+  if (hasKey(target, 'units') && !isText(target.units)) {
+    return [`${label}.units: needs the Target's units in words, such as "dollars" or `
+      + `"minutes", not ${jsonOf(target.units)}; leave units out where it has none.`];
   }
   problems = namesProblems(`${label}.predictors`, target.predictors, '["site", "staff"]');
   if (problems.length === 0 && target.predictors.length === 0) {
@@ -1242,9 +1250,10 @@ function decisionProblems(label, decision) {
 EDIT_SCRIPT = r"""
 // --- The edit: the fixed order, the text, the hash, a Decision ------------------------
 
-// A copy of `entry` holding `keys`, in that order.
+// A copy of `entry` holding `keys` (an optional one may be left out), in that order.
 function keysInOrder(entry, keys) {
-  return Object.fromEntries(keys.map(key => [key, entry[key]]));
+  return Object.fromEntries(keys.filter(key => hasKey(entry, key)).map(
+    key => [key, entry[key]]));
 }
 
 // A valid `runFile` with its sections, and the keys of every object in them, in the fixed
@@ -1414,8 +1423,8 @@ const FIELD_ELEMENTS = {
   object: objectField, rows: rowsField, object_or_null: optionalObjectField,
   names_or_null: optionalNamesField, shares: sharesField, one_of: oneOfField,
   flag: flagField, names: namesField, notes: notesField, decisions: decisionsField,
-  text: textField, name_or_null: textField, whole: textField, whole_or_null: textField,
-  number: textField,
+  text: textField, text_or_left_out: optionalTextField, name_or_null: textField,
+  whole: textField, whole_or_null: textField, number: textField,
 };
 const NUMBER_TEXT = /^-?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$/;
 const ARTIFACT_ID = new RegExp('^(?:' + RULES.artifact_id + ')$');
@@ -1507,6 +1516,25 @@ function textField(holder, field, path) {
   const box = make('input', {type: 'text', value: shownText(holder[field.key])}, []);
   box.addEventListener('input', () => {
     holder[field.key] = typedValue(box.value, field.kind);
+    refreshProblems();
+  });
+  return labelled(field, box, path);
+}
+
+// A one-line box for a key that may be left out, such as a Target's units: an empty box
+// leaves the key out of the Run file.
+function optionalTextField(holder, field, path) {
+  let shown = '';
+  if (hasKey(holder, field.key)) {
+    shown = shownText(holder[field.key]);
+  }
+  const box = make('input', {type: 'text', value: shown}, []);
+  box.addEventListener('input', () => {
+    if (box.value.trim() === '') {
+      delete holder[field.key];
+    } else {
+      holder[field.key] = box.value;
+    }
     refreshProblems();
   });
   return labelled(field, box, path);
@@ -2563,9 +2591,10 @@ function planRolesOf(runFile) {
     periods: runFile.columns.period_columns, kinds: kinds};
 }
 
-// The sections of the Report, in its order: each Target, then by each Grouping column, each
-// Period column, and each Grouping column within each Period column.
-function planSectionsOf(roles) {
+// The sections of the Report of a run of `workflow`, in its order: each Target, then by each
+// Grouping column, each Period column, and each Grouping column within each Period column;
+// only the kinds of section run_plan.MAKES names for the Workflow.
+function planSectionsOf(roles, workflow) {
   const sections = [];
   for (const target of roles.targets) {
     sections.push({target: target, grouping: null, period: null});
@@ -2581,7 +2610,7 @@ function planSectionsOf(roles) {
       }
     }
   }
-  return sections;
+  return sections.filter(section => hasKey(PLAN.makes[workflow], sectionKindOf(section)));
 }
 
 // A section's name, as the Report's contents show it: "revenue", "revenue by site",
@@ -2625,7 +2654,7 @@ function isIdentifierName(column) {
 // file alone allows, each a sentence: {sections, refuse, warn}.
 function shapeOnlyPlan(runFile, workflow) {
   const roles = planRolesOf(runFile);
-  const sections = planSectionsOf(roles).map(
+  const sections = planSectionsOf(roles, workflow).map(
     section => [sectionNameOf(section), PLAN.makes[workflow][sectionKindOf(section)]]);
   const refuse = [];
   const warn = [];

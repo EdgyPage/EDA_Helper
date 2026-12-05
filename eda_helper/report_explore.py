@@ -752,12 +752,15 @@ def _is_number(value: object) -> bool:
 
 def _effects_figure(inputs: StepInputs, links: report.ReportLinks,
                     rankings: list[ArtifactData], profile: dict[str, object]) -> str:
-    """Each ranked Predictor's effect sizes with their intervals, in the Target's units and
-    standardized, drawn with ticket 24's effect sizes from each ranked test's Artifact; empty
-    where no test gave one. A measure comparing two levels names them beside its Predictor,
+    """Each ranked Predictor's effect sizes with their intervals, in the Target's units (as
+    the Run file names them, or "<Target>'s units" where it names none) and standardized,
+    drawn with ticket 24's effect sizes from each ranked test's Artifact; empty where no test
+    gave one. A measure comparing two levels names them beside its Predictor,
     so Predictors of one measure share an axis."""
     target = str(profile["target"])
     unit, scale = f"{target}'s units", 1.0
+    if profile["units"] != "":
+        unit = str(profile["units"])
     if profile["target_type"] in YES_NO_TYPES:
         unit, scale = "percentage points", 100.0
     labels = []

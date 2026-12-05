@@ -3,7 +3,7 @@ function from `StepInputs` to `StepResult` that writes nothing; the runner write
 returns, the Study items included.
 
 **What flows from step to step.** prepare reads its Raw data sources (files in the Study's
-`raw/`, or, with Split folders, in `raw/<folder>/`, each folder read as one batch) and stacks
+`raw/`, or, with Batch folders, in `raw/<folder>/`, each folder read as one batch) and stacks
 them into one Clean dataset, so every source must have the same columns.
 
 1. `raw_data_profile` profiles each source as read, and lists each one's file, rows and
@@ -119,13 +119,13 @@ NAME_DIGITS = 12
 def raw_data_profile(inputs: StepInputs) -> StepResult:
     """Read every Raw data source as strings and profile it, one chunk at a time: each
     source's file, rows and columns, and each column's profile (`column_profiles`). With
-    Split folders, the runner calls it once for each folder, which it reads as one batch."""
+    Batch folders, the runner calls it once for each folder, which it reads as one batch."""
     sources = inputs.run_file["inputs"]["raw_data_sources"]
     if len(sources) == 0:
         refuse("This prepare run names no Raw data source, so there is nothing to read. Put "
                "each file in the Study's raw/ folder, name it in the Run file's "
                'inputs.raw_data_sources, such as "orders.zip", and call run.go() again.')
-    batch = _batch_of(inputs.run_file["inputs"]["split_folders"])
+    batch = _batch_of(inputs.run_file["inputs"]["batch_folders"])
     paths = [_source_path(inputs.study_folder, batch, source) for source in sources]
     noted: dict[str, dict[str, object]] = {}
     profiles = column_profiles(_chunks_noted(raw_chunks(paths), noted))
@@ -141,7 +141,7 @@ def raw_data_profile(inputs: StepInputs) -> StepResult:
                "profile as read, before any Cleaning script: its values counted, the type "
                "they read as, its missing markers and up to five example values.")
     if batch is not None:
-        caption += f" Read from the Split folder {batch}, as one batch."
+        caption += f" Read from the Batch folder {batch}, as one batch."
     return StepResult(artifacts=[ArtifactData(
         id=_with_batch(RAW_PROFILE_ID, batch), kind="test result",
         title="The Raw data as read", caption=caption, n=rows, data=data)])
@@ -155,7 +155,7 @@ def cleaning_scripts(inputs: StepInputs) -> StepResult:
     scripts = inputs.run_file["cleaning_scripts"]
     if len(scripts) == 0:
         return StepResult()
-    batch = _batch_of(inputs.run_file["inputs"]["split_folders"])
+    batch = _batch_of(inputs.run_file["inputs"]["batch_folders"])
     sources = inputs.run_file["inputs"]["raw_data_sources"]
     paths = [_source_path(inputs.study_folder, batch, source) for source in sources]
     records = cleaning_script_records(paths, inputs.study_folder / study.CLEANING_FOLDER,
@@ -305,19 +305,15 @@ def split_proposal(inputs: StepInputs) -> StepResult:
     """Propose the Split (a Decision): the Training, Validation and Confirmation parts,
     drawn as the Run file's split section says, reading only the columns it names (the
     date, the Unit key and the strata), never a Target. A seed the Run file leaves empty is
-    picked from the typed columns' name, so the same data draws the same Split."""
+    picked from the typed columns' name, so the same data draws the same Split. A Split that
+    misses the Run file's balance rule (its floors and rebalance) warns, so its Decision
+    needs a reason and `accept_all` leaves it for the person."""
     folder, decided = _typed_columns_of(inputs)
     split, options, named = _split_of_typed_columns(inputs, folder)
     counts = split.part.value_counts()
-    warn = []
     dates = [name for name in _predictors_of(decided, inputs.run_file["decisions"])
              if decided[name]["type"] in DATE_TYPES]
-    if options["date_column"] is None and len(dates) > 0:
-        warn.append(f"The data has dates ({', '.join(dates)}), but the Run file's split names "
-                    "no date_column, so the Split leaves time out, and rows recorded close "
-                    "together may land in different parts. Name one in split.date_column, or "
-                    "accept with your reason why time doesn't matter here: "
-                    'run.decide("split", "accept", reason="...").')
+    warn = _split_warnings(split, options["date_column"], dates)
     columns = named
     if len(named) == 0:
         columns = [PART_COLUMN]
@@ -396,15 +392,15 @@ def clean_dataset_export(inputs: StepInputs) -> StepResult:
 # --- Where the data is ------------------------------------------------------------------------
 
 
-def _batch_of(split_folders: list[str]) -> str | None:
-    """The Split folder a step reads, as the runner narrows the Run file to one, or None
+def _batch_of(batch_folders: list[str]) -> str | None:
+    """The Batch folder a step reads, as the runner narrows the Run file to one, or None
     where the run names none."""
-    if len(split_folders) > 1:
-        raise ValueError("A step that reads Split folders is called once for each, so the "
-                         f"runner gives it one, not {len(split_folders)}.")
-    if len(split_folders) == 0:
+    if len(batch_folders) > 1:
+        raise ValueError("A step that reads Batch folders is called once for each, so the "
+                         f"runner gives it one, not {len(batch_folders)}.")
+    if len(batch_folders) == 0:
         return None
-    return split_folders[0]
+    return batch_folders[0]
 
 
 def _source_path(study_folder: Path, batch: str | None, source: str) -> Path:
@@ -416,7 +412,7 @@ def _source_path(study_folder: Path, batch: str | None, source: str) -> Path:
 
 
 def _with_batch(artifact_id: str, batch: str | None) -> str:
-    """`artifact_id`, with the Split folder `batch` at its end where there is one, so each
+    """`artifact_id`, with the Batch folder `batch` at its end where there is one, so each
     batch's Artifact has its own id."""
     if batch is None:
         return artifact_id
@@ -441,7 +437,7 @@ def _chunks_only(stream: Iterable[tuple[str, pd.DataFrame]]) -> Iterator[pd.Data
 
 
 def _batches_read(earlier: dict[str, StepResult]) -> list[dict[str, object]]:
-    """What step 1 read of each batch: its Split folder (None for none), its sources, each
+    """What step 1 read of each batch: its Batch folder (None for none), its sources, each
     with its path in the Study, rows and columns, and its profiles."""
     return [artifact.data for artifact in earlier["raw_data_profile"].artifacts]
 
@@ -874,6 +870,26 @@ def _split_options(inputs: StepInputs, typed_name: str) -> dict[str, object]:
     return options
 
 
+def _split_warnings(split: Split, date_column: object, dates: list[str]) -> list[str]:
+    """The Split Proposal's warnings: where the data has `dates` but the Split names no
+    `date_column`, and where the Split kept misses the Run file's balance rule."""
+    warn = []
+    if date_column is None and len(dates) > 0:
+        warn.append(f"The data has dates ({', '.join(dates)}), but the Run file's split names "
+                    "no date_column, so the Split leaves time out, and rows recorded close "
+                    "together may land in different parts. Name one in split.date_column, or "
+                    "accept with your reason why time doesn't matter here: "
+                    'run.decide("split", "accept", reason="...").')
+    if split.rule_met is False:
+        warn.append(f"None of the Split's {split.draws} draws (each a try at dividing the "
+                    "rows) met the balance rule of the Run file's split section (its floors "
+                    "and rebalance): the Split kept misses it because "
+                    f"{joined_as_list(split.rule_failures)}. Loosen the rule there and call "
+                    "run.go() again, or accept with your reason why it is close enough: "
+                    'run.decide("split", "accept", reason="...").')
+    return warn
+
+
 def _split_of_typed_columns(inputs: StepInputs, folder: Path
                             ) -> tuple[Split, dict[str, object], list[str]]:
     """The Split of the typed columns in `folder`, as the Run file and the Decisions say,
@@ -916,8 +932,7 @@ def _split_evidence(split: Split, counts: pd.Series, named: list[str], block: st
     if split.rule_met is False:
         evidence += (f" None of {split.draws} draws met the balance rule of the Run file's "
                      "split section (its floors and rebalance), so the draw nearest it was "
-                     f"kept. It misses the rule because {joined_as_list(split.rule_failures)}. "
-                     "Accept it, or loosen the rule and call run.go() again.")
+                     f"kept. It misses the rule because {joined_as_list(split.rule_failures)}.")
     return evidence
 
 

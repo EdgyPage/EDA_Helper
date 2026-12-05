@@ -42,7 +42,7 @@ good_answer = """
 ```json
 {
   "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
-             "split_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}
+             "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}
 }
 ```
 """
@@ -156,7 +156,7 @@ start_workflow = "explore"
 start_sections = """{"objective": {"question": "What goes with a returned order?",
   "targets": [{"target": "returned", "predictors": ["channel", "order_value"], "notes": ""}],
   "hypotheses": [], "notes": ""},
-  "inputs": {"clean_datasets": ["clean-orders-4"], "raw_data_sources": [], "split_folders": [],
+  "inputs": {"clean_datasets": ["clean-orders-4"], "raw_data_sources": [], "batch_folders": [],
   "derived_sets": [], "causal_graphs": [], "notes": ""},
   "suite": {"add": ["naive-bayes", "control_chart:order_value"], "notes": "for the review"}}"""
 good_answer = """

@@ -68,9 +68,10 @@ PACKET_FOLDER = "packet"
 RUN_RECORD = "run_record"
 STEP_TIMES_ID = "table:step-run-times"
 OPENINGS_ID = "table:confirmation-openings"
-# The prepare Workflow's transform step, whose Lineage entries say a Predictor was
-# transformed, or left as it was.
-TRANSFORM_STEP = "transform_proposals"
+# What the id of a Proposal of prepare's transform step starts with: a Lineage entry whose
+# Decision is on one says its column was transformed (an entry the export step made, of the
+# new column), or left as it was (the transform step's own, of the column offered one).
+TRANSFORM_PROPOSAL_PREFIX = "transform:"
 # A Report over this many bytes warns in its own header (gap G9).
 WARN_BYTES = 10 * 1024 * 1024
 MEBIBYTE = 1024 * 1024
@@ -85,7 +86,7 @@ ADJUSTMENTS = {"declared": ("holm", "Holm"),
 LIBRARIES = ("numpy", "pandas", "scipy", "statsmodels", "scikit-learn")
 # Each kind of input a Run file names, and how the Report names it.
 INPUT_WORDS = {"clean_datasets": "Clean datasets", "raw_data_sources": "Raw data",
-               "split_folders": "Split folders", "derived_sets": "Derived sets",
+               "batch_folders": "Batch folders", "derived_sets": "Derived sets",
                "causal_graphs": "Causal graphs"}
 # Each section the shell writes, by its anchor and heading.
 SUMMARY = ("summary", "Summary")
@@ -438,9 +439,9 @@ def _how_to_answer(proposal: Proposal) -> str:
         call = f'run.decide("{proposal.id}", "reject")'
         answers = 'The answer can also be the value to use instead of the one proposed.'
     elif proposal.warn:
-        call = f'run.decide("{proposal.id}", "accept", reason="...")'
-        answers = ('Its warning needs your reason. The answer can also be "reject", or the '
-                   "value to use instead.")
+        call = f'run.decide("{proposal.id}", <answer>, reason="...")'
+        answers = ('Its warning needs your reason. The answer is "accept", "reject", or the '
+                   "value to use instead, such as a change its warning gives.")
     else:
         call = f'run.decide("{proposal.id}", "accept")'
         answers = 'The answer can also be "reject", or the value to use instead.'
@@ -507,8 +508,8 @@ def how_computed(body: str) -> str:
 def model_predictors_html(predictors: list[str], lineage: list[LineageEntry],
                           links: ReportLinks) -> str:
     """A model's Predictors, each linking its Lineage, saying which were transformed and
-    which were left as they were, and why, from each Predictor's own Lineage entries at the
-    transform step; a model on a mix of the two says so first."""
+    which were left as they were, and why, from each Predictor's own Lineage entries on a
+    transform's Proposal; a model on a mix of the two says so first."""
     items = []
     kinds = set()
     for predictor in predictors:
@@ -528,7 +529,9 @@ def _transform_of(predictor: str, lineage: list[LineageEntry]) -> tuple[str, str
     """Whether `predictor` was "transformed", "left as it was" when a transform was offered,
     or never offered one, with the reason its Lineage gives."""
     for entry in reversed(lineage):
-        if entry.column == predictor and entry.step == TRANSFORM_STEP:
+        on_a_transform = (entry.decision_id is not None
+                          and entry.decision_id.startswith(TRANSFORM_PROPOSAL_PREFIX))
+        if entry.column == predictor and on_a_transform:
             if entry.left_as_it_was:
                 return "left as it was", entry.reason
             return "transformed", entry.reason
@@ -676,11 +679,12 @@ def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str) -> str:
         shown = f"<p><b>The Objective:</b> {page.escaped_text(question)}</p>"
     claims = claims_of(inputs)
     if claims:
-        shown += ('<p class="muted">A <span class="badge primary">Primary</span> claim answers '
-                  "the Objective, or a hypothesis declared in it before the run saw its "
-                  'results. An <span class="badge exploratory">Exploratory</span> claim is '
-                  "anything else the run found: something to confirm on the Confirmation part "
-                  "or in a later run's Objective. A greyed claim is one whose tests' "
+        shown += ('<p class="muted">A <span class="badge primary">Primary</span> claim is '
+                  "about a hypothesis declared in the Objective before the run saw its "
+                  "results, or is the Confirmation part's check of one. An "
+                  '<span class="badge exploratory">Exploratory</span> claim is anything else '
+                  "the run found: something to confirm on the Confirmation part or in a later "
+                  "run's Objective. A greyed claim is one whose tests' "
                   "assumptions don't hold here: it is kept, and says why beside it.</p>")
     return (shown + opening + _open_proposals_notice(inputs) + _reopened_notice(links)
             + claims_html(claims, links))
@@ -834,7 +838,7 @@ def _samples_html(inputs: StepInputs, links: ReportLinks) -> str:
 
 
 def _openings_html(links: ReportLinks) -> str:
-    """How many times the Confirmation part was opened for each Target or Split folder, with
+    """How many times the Confirmation part was opened for each Target or Batch folder, with
     a notice where it was opened more than the once it is meant for."""
     if OPENINGS_ID not in links.artifacts:
         return "<p>The runner's record of the Confirmation part wasn't given.</p>"

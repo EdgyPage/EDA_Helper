@@ -32,6 +32,7 @@ from test_steps_explore import (
     HYPOTHESIS,
     SUITE_ADD,
     TARGETS,
+    UNITS,
     decide_warned,
     fewer_resamples,
     go_to_the_end,
@@ -77,7 +78,7 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
 def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
     folder = prepared_study(tmp_path_factory.mktemp("example") / "study")
     run = new_explore_run(folder, TARGETS, slug="first-look-explore", hypotheses=[HYPOTHESIS],
-                          grouping=["site"], suite_add=SUITE_ADD)
+                          grouping=["site"], suite_add=SUITE_ADD, units=UNITS)
     kept: list[StepInputs] = []
     with inputs_kept(kept), fewer_resamples():
         go_to_the_end(run, decide_warned)
@@ -251,6 +252,19 @@ def test_each_target_s_predictors_link_their_lineage_with_prepare_s_transforms(
     assert "Made from distance_km" in log_lineage[:log_lineage.index("</details>")]
 
 
+def test_a_predictor_prepare_transformed_is_listed_as_transformed_with_its_reason(
+        example: Written) -> None:
+    # 0.2 ticket 19 Q1: distance_km_log, made by prepare's accepted transform, was listed as
+    # "used as it was read" because the Report read the wrong Lineage step.
+    models = part_of(example.text, "late", "models")
+    listed = re.search(re.escape(report.predictor_link("distance_km_log")) + r" \(([^)]*)\): "
+                       r"([^<]*)</li>", models)
+    assert listed is not None
+    assert listed.group(1) == "transformed"
+    assert "no transform was offered" not in listed.group(2)
+    assert "distance_km" in listed.group(2)
+
+
 # --- Distributions ----------------------------------------------------------------------------
 
 
@@ -305,6 +319,14 @@ def test_the_predictors_are_ranked_by_effect_size_each_opening_to_its_claim(
     assert "one_proportion" in late
     assert re.search(r"<summary>1\. site: [^<]* 13\.\d+ percentage points \(95% CI", late), (
         "a yes/no Target's share is written in percentage points")
+
+
+def test_a_target_s_named_units_are_written_in_its_report(example: Written) -> None:
+    # 0.2 ticket 19 Q16: the Run file names order_value's units, "dollars". (A model's
+    # back-transform, "back to order_value's units", names its scale, not its units.)
+    for key in ("ranked", "leads"):
+        written = shown(part_of(example.text, "order_value", key))
+        assert "dollars" in written and "in order_value's units" not in written
 
 
 def test_a_ranked_line_says_where_its_test_and_the_rank_test_disagree(

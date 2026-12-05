@@ -83,6 +83,7 @@ def test_the_page_orders_keys_as_the_run_file_does() -> None:
     assert orders == json.loads(json.dumps({
         "sections": run_file.SECTIONS, "section_keys": run_file.SECTION_KEYS,
         "input": run_file.INPUT_KEYS, "target": run_file.TARGET_KEYS,
+        "optional_target": run_file.OPTIONAL_TARGET_KEYS,
         "hypothesis": run_file.HYPOTHESIS_KEYS, "kind": run_file.KIND_KEYS,
         "combination": run_file.COMBINATION_KEYS, "floors": run_file.FLOORS_KEYS,
         "rebalance": run_file.REBALANCE_KEYS, "cluster_strata": run_file.CLUSTER_STRATA_KEYS,
@@ -150,6 +151,8 @@ def test_every_key_of_every_object_section_has_a_field_in_order() -> None:
         assert list(fields_by_key(panels[section])) == list(keys)
 
 
+# The keys of an object a Run file may leave out, by the field that holds the object.
+OPTIONAL_KEYS = {"targets": run_file.OPTIONAL_TARGET_KEYS}
 # Each field that holds objects, by its section and key, and the keys each object holds.
 NESTED_KEYS = [
     ("objective", "targets", "rows", run_file.TARGET_KEYS),
@@ -168,7 +171,9 @@ def test_a_field_holding_objects_edits_every_key_and_starts_new_ones_in_order(
     field = fields_by_key(panels_by_section()[section])[key]
     assert field["kind"] == kind
     assert list(fields_by_key(field)) == list(keys)
-    assert list(field["new"]) == list(keys)
+    # A key that may be left out, such as a Target's units, starts left out.
+    optional = OPTIONAL_KEYS.get(key, ())
+    assert list(field["new"]) == [name for name in keys if name not in optional]
 
 
 def test_combinations_and_cleaning_scripts_are_edited_whole() -> None:
@@ -257,8 +262,8 @@ def edited_run_file() -> dict[str, object]:
 # What the page's script printed in Node 22 for `opened_run_file` and its edit: the hash it
 # computed of the opened Run file, the hash of the Run file it saved, and the Decision its
 # `decisionOf` wrote for "change" to a date read as day first, on 2026-12-03.
-NODE_BASE_HASH = "1bb5e4a66745e6eeac09280068aa74e72a7ed42cc387a19f5f879915a8c11c33"
-NODE_PROPOSED_HASH = "a445e08f1e9703d237f2c6698adeb8f0520f050df695f9bb3a69a357620f5c4b"
+NODE_BASE_HASH = "e02004684940e964e1e7828f9823437ebdaeb0ee4d858ceef08cd964e162f41d"
+NODE_PROPOSED_HASH = "c64ee207649a92ab8b9f60b0066a47138c819ff148809ea87446643d7caf0f32"
 NODE_DECISION = {"answer": "change", "reason": "The site writes days first.",
                  "date": "2026-12-03", "new_value": {"type": "date", "format": "%d/%m/%Y"},
                  "made_in_bulk": False, "stale": False}
@@ -281,6 +286,34 @@ def test_an_edit_the_page_saves_applies_with_its_base_hash(tmp_path: Path) -> No
     assert run_file.read_edit(edit_path, run_path) == edited_run_file()
     assert list(run_file.changes_between(opened_run_file(), edited_run_file())) == [
         "objective", "columns", "split", "decisions"]
+
+
+# What the page's script printed in Node 22 for `edited_run_file` with its Target's units,
+# "dollars", named (its keys given out of order), and for units of 7 (0.2 ticket 19 Q16).
+NODE_UNITS_HASH = "6e58b524405f68eee72c80b319d29a41477ed132b9ccde0c0a76aeb0771a53d8"
+NODE_UNITS_PROBLEMS = [
+    "objective.targets item 1.units: needs the Target's units in words, such as \"dollars\" "
+    "or \"minutes\", not 7; leave units out where it has none."]
+
+
+def test_the_page_writes_a_target_s_units_as_the_toolbox_does() -> None:
+    with_units = edited_run_file()
+    with_units["objective"]["targets"] = [{"units": "dollars", "notes": "", "target": "revenue",
+                                           "predictors": ["site", "staff"]}]
+    assert run_file.hash_of(with_units) == NODE_UNITS_HASH
+
+
+def test_the_page_refuses_units_as_the_toolbox_does() -> None:
+    broken = edited_run_file()
+    broken["objective"]["targets"][0]["units"] = 7
+    assert run_file.problems_in_run_file(broken) == NODE_UNITS_PROBLEMS
+
+
+def test_a_target_s_units_are_left_out_when_the_box_is_empty() -> None:
+    targets = fields_by_key(fields_by_key(panels_by_section()["objective"])["targets"])
+    assert targets["units"]["kind"] == "text_or_left_out"
+    assert "optionalTextField" in page_script()
+    assert "delete holder[field.key]" in page_script()
 
 
 def test_the_decision_the_page_writes_is_a_valid_decision() -> None:

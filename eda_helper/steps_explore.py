@@ -257,10 +257,13 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
         columns = _analysis_columns(inputs.study_folder, profile, names)
         declared = _declared_predictors(inputs.run_file["objective"], target)
         rest = [name for name in predictors if name not in declared]
+        units_of = {target: profile["units"]}
         if rest:
-            add_result(result, grid_of(columns, {target: rest}, SEED, profile["unit_key"]))
+            add_result(result, grid_of(columns, {target: rest}, SEED, profile["unit_key"],
+                                       units_of=units_of))
         if declared:
-            tested = grid_of(columns, {target: declared}, SEED, profile["unit_key"])
+            tested = grid_of(columns, {target: declared}, SEED, profile["unit_key"],
+                             units_of=units_of)
             add_result(result, _as_declared(tested, inputs.run_file["objective"], target))
         result.artifacts.append(_associations_artifact(columns, target, predictors))
         add_result(result, _named_tests_of(inputs.run_file["suite"]["add"], profile,
@@ -336,11 +339,21 @@ def _predictors_named(objective: dict[str, object], target: str) -> list[str]:
            "file's objective.targets.")
 
 
+def _units_named(objective: dict[str, object], target: str) -> str:
+    """The units the Objective names for `target`, such as "dollars", or empty text where it
+    names none."""
+    for entry in objective["targets"]:
+        if entry["target"] == target and "units" in entry:
+            return str(entry["units"])
+    return ""
+
+
 def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
     """What explore reads for `target`: the first Clean dataset named that holds it and every
     Predictor offered, each column's type, its Unit key, date, transforms, top levels and raw
-    columns, its rows by part, and its years of history; refused where no dataset holds them
-    all, or where a column's type can't take its role."""
+    columns, its rows by part, its years of history, and the units the Objective names for it
+    ("" for none); refused where no dataset holds them all, or where a column's type can't
+    take its role."""
     predictors = _predictors_named(inputs.run_file["objective"], target)
     names = [target, *predictors]
     named = inputs.run_file["inputs"]
@@ -348,8 +361,10 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
         types, derived = _column_types_of(inputs.study_folder, dataset, named["derived_sets"])
         if all(name in types for name in names):
             _check_types(target, predictors, types)
-            return _profile_of_dataset(inputs.study_folder, dataset, derived, target,
-                                       predictors, types)
+            profile = _profile_of_dataset(inputs.study_folder, dataset, derived, target,
+                                          predictors, types)
+            profile["units"] = _units_named(inputs.run_file["objective"], target)
+            return profile
     refuse(f"No Clean dataset named in the Run file holds {target} and every Predictor offered "
            f"for it ({', '.join(predictors)}). Check their names against the Clean dataset's "
            "columns, or name the Clean dataset that holds them in inputs.clean_datasets.")
@@ -1368,7 +1383,7 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
                              view.predicted[best], validation.units, profile["predictors"],
                              years_of_history=profile["years_of_history"], later_tables=None,
                              seed=SEED)
-            result.artifacts.append(_leads_artifact(target, view, leads, "Validation"))
+            result.artifacts.append(_leads_artifact(profile, view, leads, "Validation"))
     return result
 
 
@@ -1494,14 +1509,18 @@ def _segment_artifacts(target: str, view: _View,
     return artifacts
 
 
-def _leads_artifact(target: str, view: _View, leads: list[Lead], part: str) -> ArtifactData:
-    """The Leads as a table, each with its sentence, for qualitative research."""
+def _leads_artifact(profile: dict[str, object], view: _View, leads: list[Lead],
+                    part: str) -> ArtifactData:
+    """The Leads of the Target `profile` describes as a table, each with its sentence, for
+    qualitative research."""
+    target = str(profile["target"])
+    units = str(profile["units"])
     rows = []
     for lead in leads:
         rows.append({"segment": lead.segment,
                      "sentence": lead_sentence_of(
-                         lead, _in_units(lead.error_here, target, view.yes_no),
-                         _in_units(lead.error_overall, target, view.yes_no)),
+                         lead, _in_units(lead.error_here, target, units, view.yes_no),
+                         _in_units(lead.error_overall, target, units, view.yes_no)),
                      "error_here": lead.error_here, "error_overall": lead.error_overall,
                      "gap_closed_by_columns": lead.gap_closed_by_columns,
                      "not_passed": "; ".join(lead.not_passed),
@@ -1523,14 +1542,17 @@ def _whose_of(target: str, label: str) -> str:
     return f"{target} = {label}"
 
 
-def _in_units(value: float, target: str, yes_no: bool) -> str:
-    """A miss written in the Target's units, which explore knows only by the Target's name,
-    such as "41.2 in order_value's units", or for a yes/no Target as a chance."""
+def _in_units(value: float, target: str, units: str, yes_no: bool) -> str:
+    """A miss written in the Target's `units`, as the Run file names them, such as "41.2
+    dollars"; where it names none, by the Target's name, "41.2 in order_value's units"; for a
+    yes/no Target, as a chance."""
     number = f"{value:.3g}"
     if abs(value) >= 1000:
         number = f"{value:,.0f}"
     if yes_no:
         return f"{number} in chance of a yes"
+    if units != "":
+        return f"{number} {units}"
     return f"{number} in {target}'s units"
 
 
@@ -1697,7 +1719,7 @@ def _persisting_leads(found: list[Segment], tables: dict[str, pd.DataFrame],
                      parts[0].units, profile["predictors"],
                      years_of_history=profile["years_of_history"], later_tables=later_tables,
                      seed=SEED)
-    return StepResult(artifacts=[_leads_artifact(profile["target"], view, leads,
+    return StepResult(artifacts=[_leads_artifact(profile, view, leads,
                                                  "Validation, and tested on the Confirmation")])
 
 
