@@ -817,8 +817,51 @@ def test_apply_edit_refuses_a_decision_that_accepts_a_refusing_proposal(
 def test_every_section_a_workflow_s_step_or_report_reads_is_a_run_file_section() -> None:
     for workflow in workflows.WORKFLOWS.values():
         for step in workflow.steps:
-            assert set(step.reads) <= set(run_file.SECTIONS), step.title
-        assert set(workflow.report_reads) <= set(run_file.SECTIONS), workflow.name
+            sections = {read.partition(".")[0] for read in step.reads}
+            assert sections <= set(run_file.SECTIONS), step.title
+        sections = {read.partition(".")[0] for read in workflow.report_reads}
+        assert sections <= set(run_file.SECTIONS), workflow.name
+
+
+def test_a_change_to_the_models_chosen_runs_explore_again_from_its_models_step(
+        tmp_path: Path) -> None:
+    eh.new_study(tmp_path)
+    before = run_module.step_fingerprints_of(tmp_path, run_file.starting_run_file("explore"))
+    chosen = run_file.starting_run_file("explore")
+    chosen["suite"]["only"] = ["ols"]
+    chosen["suite"]["leaderboard"] = 20
+    chosen["columns"]["fills"] = {"price": "median"}
+    after = run_module.step_fingerprints_of(tmp_path, chosen)
+    steps = list(before)
+    first_changed = steps.index("models")
+    for name in steps[:first_changed]:
+        assert after[name] == before[name], name
+    for name in steps[first_changed:]:
+        assert after[name] != before[name], name
+
+
+def test_a_describe_run_starts_with_no_target_and_stops_at_its_report(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    study = eh.new_study(tmp_path)
+    run = study.new_run("describe", "first-look")
+    run_folder = tmp_path / "run-describe-first-look-1"
+    notebook = (run_folder / "run-describe-first-look-1.ipynb").read_text(encoding="utf-8")
+    for step in workflows.WORKFLOWS["describe"].steps:
+        assert json.dumps(step.title)[1:-1] in notebook
+    with pytest.raises(Refused, match="describe Report"):
+        run.go()
+    printed = capsys.readouterr().out
+    steps = workflows.WORKFLOWS["describe"].steps
+    for number, step in enumerate(steps, start=1):
+        assert f"Step {number} of {len(steps)}: {step.title}" in printed
+
+
+def test_a_step_sees_only_the_keys_it_reads_of_a_section(tmp_path: Path) -> None:
+    content = run_file.starting_run_file("explore")
+    content["suite"]["only"] = ["ols"]
+    step = next(step for step in workflows.EXPLORE.steps
+                if step.function.__name__ == "distributions")
+    assert workflows.run_file_sections(step.reads, content)["suite"] == {"add": []}
 
 
 def test_the_runner_s_messages_pass_the_banned_wording_check() -> None:

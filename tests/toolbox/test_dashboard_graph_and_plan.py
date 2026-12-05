@@ -793,7 +793,8 @@ PAGE_SNIPPET = {
 # The Run file the page wrote, in Node.js 22, after reading SNIPPET into a new explore Run file
 # and ticking: revenue a Target; staff and site Predictors; site a Grouping column; order_date
 # a Period column; order_date tagged date and staff number. Then site's Predictor box
-# unticked, and ticked again.
+# unticked, and ticked again. Its 0.2 keys at their defaults, as the page's runFileText wrote
+# it again in Node.js 22 (0.2 build ticket 11).
 PAGE_RUN_FILE_TEXT = (
     '{\n'
     '  "workflow": "explore",\n'
@@ -810,6 +811,7 @@ PAGE_RUN_FILE_TEXT = (
     '      }\n'
     '    ],\n'
     '    "hypotheses": [],\n'
+    '    "confidence": 0.95,\n'
     '    "notes": ""\n'
     '  },\n'
     '  "inputs": {\n'
@@ -837,6 +839,7 @@ PAGE_RUN_FILE_TEXT = (
     '        "kind": "number"\n'
     '      }\n'
     '    ],\n'
+    '    "fills": {},\n'
     '    "notes": ""\n'
     '  },\n'
     '  "split": {\n'
@@ -874,6 +877,9 @@ PAGE_RUN_FILE_TEXT = (
     '  },\n'
     '  "suite": {\n'
     '    "add": [],\n'
+    '    "only": null,\n'
+    '    "settings": {},\n'
+    '    "leaderboard": 10,\n'
     '    "notes": ""\n'
     '  },\n'
     '  "combinations": [],\n'
@@ -889,6 +895,9 @@ PAGE_RUN_FILE_TEXT = (
     '    "notes": ""\n'
     '  },\n'
     '  "cleaning_scripts": [],\n'
+    '  "quality_rules": [],\n'
+    '  "graphs": [],\n'
+    '  "compare_with": null,\n'
     '  "proposals": [],\n'
     '  "decisions": {}\n'
     '}\n'

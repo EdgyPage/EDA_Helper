@@ -11,6 +11,9 @@
    "effects",
    "periods",
    "cleaning_scripts",
+   "quality_rules",
+   "graphs",
+   "compare_with",
    "proposals",
    "decisions"
   ],
@@ -19,6 +22,7 @@
     "question",
     "targets",
     "hypotheses",
+    "confidence",
     "notes"
    ],
    "inputs": [
@@ -33,6 +37,7 @@
     "grouping_columns",
     "period_columns",
     "kinds",
+    "fills",
     "notes"
    ],
    "split": [
@@ -58,6 +63,9 @@
    ],
    "suite": [
     "add",
+    "only",
+    "settings",
+    "leaderboard",
     "notes"
    ],
    "effects": [
@@ -93,6 +101,7 @@
     "target",
     "predictors",
     "claim",
+    "direction",
     "notes"
    ],
    "kind": [
@@ -123,6 +132,19 @@
     "training",
     "validation",
     "confirmation"
+   ],
+   "graph_request": [
+    "kind",
+    "y",
+    "x",
+    "group",
+    "parts",
+    "table"
+   ],
+   "quality_rule": [
+    "rule",
+    "if_failing",
+    "notes"
    ]
   },
   "allowed_values": {
@@ -130,7 +152,8 @@
     "prepare",
     "explore",
     "effects",
-    "periods"
+    "periods",
+    "describe"
    ],
    "split_methods": [
     "auto",
@@ -175,6 +198,52 @@
     "accept",
     "change",
     "reject"
+   ],
+   "directions": [
+    "two-sided",
+    "greater",
+    "less"
+   ],
+   "fills": [
+    "mean",
+    "median",
+    "mode",
+    "missing_level"
+   ],
+   "graph_parts": [
+    "training",
+    "validation"
+   ],
+   "if_failing": [
+    "leave_out",
+    "refuse"
+   ],
+   "models": [
+    "baseline",
+    "ols",
+    "logit",
+    "multinomial_logit",
+    "ordered_logit",
+    "poisson",
+    "gradient_boosting",
+    "shallow_tree",
+    "quantile_median",
+    "quantile_p90",
+    "gamma",
+    "log_ols",
+    "negative_binomial",
+    "robust_regression",
+    "elastic_net",
+    "random_forest",
+    "naive_bayes",
+    "lda",
+    "qda",
+    "knn",
+    "linear_svm",
+    "kernel_svm",
+    "uncapped_random_forest",
+    "hierarchical_clustering",
+    "deep_learning"
    ]
   },
   "largest_whole_number": 9007199254740991,
@@ -189,7 +258,59 @@
    "split.rebalance.max_draws": 1,
    "split.cluster_strata.k": 2,
    "effects.follow_up_days": 1,
-   "effects.keyless_lag_days": 0
+   "effects.keyless_lag_days": 0,
+   "suite.leaderboard": 1
+  },
+  "ranges": {
+   "objective.confidence": [
+    0.8,
+    0.999
+   ],
+   "suite.leaderboard": [
+    5,
+    50
+   ]
+  },
+  "most_graphs": 50,
+  "later_keys": {
+   "sections": {
+    "quality_rules": [],
+    "graphs": [],
+    "compare_with": null
+   },
+   "section_keys": {
+    "objective": {
+     "confidence": 0.95
+    },
+    "columns": {
+     "fills": {}
+    },
+    "suite": {
+     "only": null,
+     "settings": {},
+     "leaderboard": 10
+    }
+   },
+   "hypothesis": {
+    "direction": "two-sided"
+   }
+  },
+  "read_in": {
+   "columns.fills": [
+    "explore",
+    "effects",
+    "periods",
+    "describe"
+   ],
+   "quality_rules": [
+    "prepare"
+   ],
+   "graphs": [
+    "explore",
+    "effects",
+    "periods",
+    "describe"
+   ]
   },
   "version_names": {
    "clean_datasets": [
@@ -223,7 +344,11 @@
    "combinations": "[{\"name\": \"revenue_per_order\", \"operation\": \"ratio\", \"columns\": [\"revenue\", \"orders\"], \"notes\": \"\"}]",
    "combinations.columns": "[\"revenue\", \"orders\"]",
    "cleaning_scripts": "[\"orders-1.py\"]",
-   "proposals": "[]"
+   "proposals": "[]",
+   "suite.only": "[\"ols\", \"gradient_boosting\"]",
+   "graphs": "[{\"kind\": \"box\", \"y\": \"delivery_days\", \"x\": \"site\", \"group\": null, \"parts\": [\"training\", \"validation\"], \"table\": null}]",
+   "graphs.parts": "[\"training\", \"validation\"]",
+   "quality_rules": "[{\"rule\": \"end_date >= start_date\", \"if_failing\": \"leave_out\", \"notes\": \"\"}]"
   },
   "sentences": {
    "not_a_run_file": "The Run file needs to be a JSON object of sections, {{...}}, not {value}.",
@@ -283,7 +408,28 @@
    "whole_number_or_null": "{label}: needs a whole number, {least} or more, or null, not {value}.",
    "name_or_null": "{label}: needs a column name in quotes, or null, not {value}.",
    "key_not_text": "{label}: the key {key} isn't text.",
-   "json_value": "{label}: {value} isn't a value a Run file can hold: text, a number, true, false, null, or a list or object of them."
+   "json_value": "{label}: {value} isn't a value a Run file can hold: text, a number, true, false, null, or a list or object of them.",
+   "confidence": "objective.confidence: needs the confidence level as a number between 0 and 1, such as 0.95, not {value}.",
+   "confidence_outside": "objective.confidence: {value} is outside {low} to {high}, the levels the intervals here are made for (0.9, 0.95 and 0.99 are the usual ones). The run uses it as written, so check it is the level you meant.",
+   "fills": "columns.fills: needs an object of columns, each with its fill, such as {{\"price\": \"median\"}}, not {value}.",
+   "fill_column": "columns.fills: {value} isn't a column name; each key is the name of a column to fill.",
+   "only": "suite.only: needs null to fit every model the run fits by default, \"best\" for the best of each family of models in the latest finished run of this Workflow, or a list of model names, such as [\"ols\", \"gradient_boosting\"], not {value}.",
+   "not_a_model": "{label}: \"{name}\" isn't a model. The models are {models}.",
+   "only_names_none": "suite.only: names no model; name at least one, or set it to null to fit every model the run fits by default.",
+   "only_and_add": "suite.only and suite.add both name \"{name}\", and it is fitted once; name it in one of them.",
+   "settings": "suite.settings: needs an object of models, each an object of its settings, such as {{\"gradient_boosting\": {{\"iterations\": 300}}}}, not {value}.",
+   "model_settings": "{label}: needs an object of that model's settings, such as {{\"iterations\": 300}}, not {value}.",
+   "setting_value": "{label}: needs a number, text in quotes, or true or false, not {value}.",
+   "leaderboard_outside": "suite.leaderboard: {value} is outside {low} to {high}, where a leaderboard reads well: fewer rows can hide a family of models behind the winner, and more make a long table. The run uses it as written.",
+   "graph_kind": "{label}.kind: needs the name of a kind of graph from the Graph menu, such as \"box\", not {value}.",
+   "graph_table": "{label}.table: needs the id of a table in the run's Data packet, such as \"table:model-scores\", or null to draw from the Clean dataset's columns, not {value}.",
+   "no_part": "{label}.parts: names no part; draw \"training\", \"validation\" or both.",
+   "confirmation_part": "{label}.parts: the Confirmation part is opened only to confirm, so no graph draws it; draw \"training\", \"validation\" or both.",
+   "graph_twice": "graphs: items {first} and {second} ask for the same graph, and the run draws it once; remove one.",
+   "past_most_graphs": "graphs: {count} Graph requests, past the {most} a Report draws; the run draws the first {most} and lists the rest by name.",
+   "compare_with": "compare_with: needs the folder name of an earlier run in this Study, such as \"run-explore-orders-1\", or null to compare with none, not {value}.",
+   "quality_rule": "{label}.rule: needs the rule in quotes, comparing columns or numbers, such as \"end_date >= start_date\" or \"0 <= discount <= 1\".",
+   "only_in": "{label}: only {workflows} runs read it, so leave it {empty} in this {workflow} run's Run file."
   }
  },
  "graph": {

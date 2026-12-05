@@ -16,23 +16,30 @@ from types import ModuleType
 import pytest
 
 from eda_helper import (
+    report_describe,
     report_effects,
     report_explore,
     report_periods,
     report_prepare,
+    run_file,
+    steps_describe,
     steps_effects,
     steps_explore,
     steps_periods,
     steps_prepare,
     workflows,
 )
+from eda_helper.records import StepInputs, StepResult
+from eda_helper.refusals import Refused
 
 OVERVIEW = Path(__file__).resolve().parents[2] / "docs" / "workflows.md"
 
 STEPS_FILES = {"prepare": steps_prepare, "explore": steps_explore,
-               "effects": steps_effects, "periods": steps_periods}
+               "effects": steps_effects, "periods": steps_periods,
+               "describe": steps_describe}
 REPORTS = {"prepare": report_prepare.prepare_report, "explore": report_explore.explore_report,
-           "effects": report_effects.effects_report, "periods": report_periods.periods_report}
+           "effects": report_effects.effects_report, "periods": report_periods.periods_report,
+           "describe": report_describe.describe_report}
 # The Decision steps, ◆ in v1-23 Q44 and build ticket 09, with the Run plan (v1-31 Q130), and
 # explore's models, whose Proposals Segments and the Confirmation part wait on (0.2 ticket 19,
 # Q8).
@@ -41,6 +48,23 @@ DECISION_STEPS = {
     "explore": ["run_plan_proposal", "collinearity_and_pruning", "models"],
     "effects": ["run_plan_proposal"],
     "periods": ["run_plan_proposal", "period_column_proposal"],
+    "describe": [],
+}
+# describe's steps, in order, as its decision names them (0.2 build ticket 11, D46 Q1 and Q2).
+DESCRIBE_STEPS = ["distributions", "missingness", "associations", "collinearity",
+                  "row_groups", "weekly_charts", "confirmation"]
+# The Workflows whose Report shows Graph requests (D15, D16 Q5, gap G8); every Workflow's
+# Report can compare with an earlier run (D44 Q18).
+REPORTS_WITH_GRAPHS = ["explore", "effects", "periods", "describe"]
+# The steps that judge an interval or a test, each reading the run's confidence level (D49
+# Q10): the whole Objective, or its confidence alone.
+JUDGING_STEPS = {
+    "explore": ["distributions", "predictors_against_targets", "collinearity_and_pruning",
+                "models", "segments_and_leads", "confirmation"],
+    "effects": ["graph_checks", "graph_search", "adjustment_sets", "node_effects",
+                "robustness", "confirmation"],
+    "periods": ["weekly_distances", "found_periods", "held_out_tests"],
+    "describe": ["distributions", "associations", "confirmation"],
 }
 # The Workflows whose suite waits on a Run plan (v1-31 Q130, Q131).
 ANALYSIS = ["explore", "effects", "periods"]
@@ -56,10 +80,94 @@ def functions_in_file_order(module: ModuleType) -> list[Callable[..., object]]:
     return sorted(defined_here, key=lambda function: function.__code__.co_firstlineno)
 
 
-def test_there_are_the_four_workflows_each_under_its_own_name() -> None:
-    assert list(workflows.WORKFLOWS) == ["prepare", "explore", "effects", "periods"]
+def test_there_are_the_five_workflows_each_under_its_own_name() -> None:
+    assert list(workflows.WORKFLOWS) == ["prepare", "explore", "effects", "periods",
+                                         "describe"]
+    assert tuple(workflows.WORKFLOWS) == run_file.WORKFLOWS
     for name, workflow in workflows.WORKFLOWS.items():
         assert workflow.name == name
+
+
+def test_describe_s_steps_are_named_in_order_and_none_waits_for_a_decision() -> None:
+    steps = workflows.WORKFLOWS["describe"].steps
+    assert [step.function.__name__ for step in steps] == DESCRIBE_STEPS
+    assert not any(step.decision for step in steps)
+
+
+def test_no_describe_step_reads_a_target() -> None:
+    # A describe Run file needs no Target, so its steps read the Objective's confidence level
+    # at most, and never split by Target.
+    for step in workflows.WORKFLOWS["describe"].steps:
+        objective = [read for read in step.reads if read.partition(".")[0] == "objective"]
+        assert objective in ([], ["objective.confidence"]), step.title
+
+
+@pytest.mark.parametrize("name", DESCRIBE_STEPS)
+def test_each_describe_step_says_its_job_and_finds_nothing_yet(name: str) -> None:
+    step = getattr(steps_describe, name)
+    assert inspect.getdoc(step)
+    assert step(StepInputs()) == StepResult()
+
+
+def test_the_describe_report_refuses_until_it_is_written() -> None:
+    with pytest.raises(Refused, match="describe"):
+        report_describe.describe_report(StepInputs())
+
+
+def test_each_read_names_a_section_or_one_key_of_a_section() -> None:
+    for workflow in workflows.WORKFLOWS.values():
+        for reads in [*(step.reads for step in workflow.steps), workflow.report_reads]:
+            for read in reads:
+                section, _, key = read.partition(".")
+                assert section in run_file.SECTIONS, read
+                assert key == "" or key in run_file.SECTION_KEYS[section], read
+            whole = {read for read in reads if "." not in read}
+            assert not any(read.partition(".")[0] in whole for read in reads if "." in read)
+
+
+def test_a_step_sees_whole_sections_and_the_keys_it_names() -> None:
+    content = run_file.starting_run_file("explore")
+    content["suite"]["only"] = ["ols"]
+    read = workflows.run_file_sections(("objective.confidence", "suite.add", "suite.only",
+                                    "inputs"), content)
+    assert read == {"objective": {"confidence": 0.95},
+                    "suite": {"add": [], "only": ["ols"]}, "inputs": content["inputs"]}
+
+
+def test_explore_s_model_choices_are_read_from_its_models_step_on() -> None:
+    steps = {step.function.__name__: step for step in workflows.WORKFLOWS["explore"].steps}
+    for name in ("distributions", "predictors_against_targets"):
+        assert "suite" not in steps[name].reads
+        assert "suite.add" in steps[name].reads
+    assert "suite" in steps["models"].reads
+    assert "columns.fills" in steps["models"].reads
+    before = list(steps)[:list(steps).index("models")]
+    for name in before:
+        assert "columns.fills" not in steps[name].reads, name
+        assert "suite" not in steps[name].reads, name
+
+
+@pytest.mark.parametrize("name", list(workflows.WORKFLOWS))
+def test_graph_requests_and_compare_with_are_read_by_no_step_only_the_report(
+        name: str) -> None:
+    workflow = workflows.WORKFLOWS[name]
+    for step in workflow.steps:
+        assert not {"graphs", "compare_with"} & set(step.reads), step.title
+    assert ("graphs" in workflow.report_reads) == (name in REPORTS_WITH_GRAPHS)
+    assert "compare_with" in workflow.report_reads
+
+
+def test_prepare_s_report_reads_its_data_quality_rules() -> None:
+    assert "quality_rules" in workflows.WORKFLOWS["prepare"].report_reads
+    for name in REPORTS_WITH_GRAPHS:
+        assert "quality_rules" not in workflows.WORKFLOWS[name].report_reads
+
+
+@pytest.mark.parametrize("name", list(JUDGING_STEPS))
+def test_every_step_that_judges_reads_the_confidence_level(name: str) -> None:
+    for step in workflows.WORKFLOWS[name].steps:
+        if step.function.__name__ in JUDGING_STEPS[name]:
+            assert {"objective", "objective.confidence"} & set(step.reads), step.title
 
 
 def test_each_workflow_says_what_it_starts_from_and_its_end_goal() -> None:

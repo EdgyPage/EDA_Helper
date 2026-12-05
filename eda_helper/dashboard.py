@@ -114,12 +114,20 @@ OBJECTIVE_FIELD = field("objective", "Objective", "object", fields=[
           "Claims about a Target, written before the run sees its results. Only these can "
           "be primary findings.",
           add_label="Add a hypothesis", remove_label="Remove this hypothesis",
-          new={"target": "", "predictors": [], "claim": "", "notes": ""},
+          new={"target": "", "predictors": [], "claim": "", "direction": "two-sided",
+               "notes": ""},
           fields=[field("target", "Target", "text", "One of the Targets above."),
                   field("predictors", "Predictors it names", "names",
                         "Each one offered for that Target, one per line."),
                   field("claim", "Claim", "text", "The hypothesis, in one sentence."),
+                  field("direction", "Direction", "one_of",
+                        '"two-sided" tests for a difference either way; "greater" or "less" '
+                        "tests one way only, which you say before the run sees its results.",
+                        allowed="directions"),
                   notes_field()]),
+    field("confidence", "Confidence level", "number",
+          "The level of every interval and test the run reports, such as 0.95, the usual "
+          "one; 0.9 and 0.99 are the others in common use."),
     notes_field(),
 ])
 
@@ -152,6 +160,13 @@ COLUMNS_FIELD = field("columns", "Columns", "object", fields=[
           new={"column": "", "kind": "category"},
           fields=[field("column", "Column", "text", "The column's name."),
                   field("kind", "Kind", "one_of", allowed="kinds")]),
+    field("fills", "Fills for missing values", "pairs",
+          'How a model fills a column\'s missing values: "mean", "median" or "mode" of a '
+          'number, or "missing_level", missing as a level of its own in a category. A column '
+          "named nowhere here is filled as the model fills it by default.",
+          workflows=run_file.READ_IN["columns.fills"], allowed="fills",
+          add_label="Fill a column", remove_label="Remove this fill", new_value="median",
+          key_label="Column", value_label="Fill"),
     notes_field(),
 ])
 
@@ -235,6 +250,19 @@ SUITE_FIELD = field("suite", "The suite", "object", fields=[
     field("add", "Methods to add", "names",
           "By name, one per line. Naming a method only adds it to the defaults; nothing here "
           "leaves one out."),
+    field("only", "Models to fit", "models",
+          "Which models the models step fits. Fitting fewer makes a rerun quicker.",
+          choices=[["null", "Every model the run fits by default"],
+                   ["best", "The best of each family of models in the latest finished run of "
+                            "this Workflow"],
+                   ["names", "Only the models named here"]],
+          names_label="The models to fit", names_help="By name, one per line."),
+    field("settings", "Model settings", "json_object",
+          'Settings that change a model from its defaults, by model, written as JSON, such as '
+          '{"gradient_boosting": {"iterations": 300}}. Leave it as {} for every default.'),
+    field("leaderboard", "Rows of the leaderboard", "whole",
+          "How many models the leaderboard lists, best first: 10 unless you change it, and "
+          "5 to 50 read well."),
     notes_field(),
 ])
 
@@ -276,6 +304,48 @@ CLEANING_SCRIPTS_FIELD = field(
     "By their file names in the Study's cleaning/ folder: the Raw data source and the "
     "script's number, such as orders-1.py. One per Raw data source, one per line.")
 
+QUALITY_RULES_FIELD = field(
+    "quality_rules", "Data quality rules", "rows",
+    "Each rule every row of the data must meet, comparing columns or numbers, and what the "
+    "run does with a row that fails it.",
+    add_label="Add a rule", remove_label="Remove this rule",
+    new={"rule": "", "if_failing": "leave_out", "notes": ""},
+    fields=[field("rule", "Rule", "text",
+                  "Such as end_date >= start_date, or 0 <= discount <= 1."),
+            field("if_failing", "If a row fails it", "one_of",
+                  '"leave_out" leaves the row out of the Clean dataset, counted in the '
+                  'Report; "refuse" stops the run, naming the rows.',
+                  allowed="if_failing"),
+            notes_field()])
+
+GRAPHS_FIELD = field(
+    "graphs", "Graph requests", "rows",
+    "Each graph you ask the Report to draw, beside those it always draws, from the Clean "
+    "dataset's columns or from a table the run made.",
+    add_label="Ask for a graph", remove_label="Remove this graph",
+    new={"kind": "", "y": None, "x": None, "group": None, "parts": ["training", "validation"],
+         "table": None},
+    fields=[field("kind", "Kind of graph", "text",
+                  "Its name in the Graph menu, such as box or scatter."),
+            field("y", "Vertical axis (y)", "name_or_null",
+                  "A column's name. Leave it empty where the kind takes none."),
+            field("x", "Horizontal axis (x)", "name_or_null",
+                  "A column's name. Leave it empty where the kind takes none."),
+            field("group", "Grouped by", "name_or_null",
+                  "A category column whose groups are drawn apart. Leave it empty for none."),
+            field("parts", "Parts drawn", "choices",
+                  "Which parts of the Split the graph draws. The Confirmation part is opened "
+                  "only to confirm, so no graph draws it.",
+                  allowed="graph_parts"),
+            field("table", "From a run's table", "name_or_null",
+                  "The id of a table in the run's Data packet, such as table:model-scores. "
+                  "Leave it empty to draw from the Clean dataset's columns.")])
+
+COMPARE_WITH_FIELD = field(
+    "compare_with", "Compare with", "name_or_null",
+    "The folder name of an earlier run in this Study, such as run-explore-orders-1, for the "
+    "Report to show what changed since. Leave it empty to compare with none.")
+
 DECISIONS_FIELD = field("decisions", "Decisions", "decisions")
 
 # Each panel, in the Run file's section order: the section it edits, its heading, the
@@ -312,6 +382,17 @@ PANELS: list[dict[str, object]] = [
     {"section": "cleaning_scripts", "title": "Cleaning scripts",
      "intro": "The Cleaning scripts the run uses on its Raw data.",
      "field": CLEANING_SCRIPTS_FIELD},
+    {"section": "quality_rules", "title": "Data quality rules",
+     "intro": "Rules the data must meet, checked on every row before the Clean dataset is "
+              "written.",
+     "field": QUALITY_RULES_FIELD},
+    {"section": "graphs", "title": "Graph requests",
+     "intro": "Graphs of your own for the Report to draw. No step reads them, so a change here "
+              "writes the Report again and runs nothing else.",
+     "field": GRAPHS_FIELD},
+    {"section": "compare_with", "title": "Compare with an earlier run",
+     "intro": "An earlier run whose results the Report sets beside this run's.",
+     "field": COMPARE_WITH_FIELD},
     {"section": "decisions", "title": "Proposals and Decisions",
      "intro": "Each change the Toolbox proposes, with its evidence. Nothing changes until a "
               "Decision accepts it. Accept it as it is, change it by giving the value to use "
@@ -346,6 +427,7 @@ button:disabled{cursor:not-allowed;color:var(--text-muted)}
 input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{\
 outline:2px solid var(--focus);outline-offset:2px}
 .problems li{margin:4px 0;padding-left:6px;border-left:3px solid var(--flagged)}
+.warnings li{margin:4px 0;padding-left:6px;border-left:3px solid var(--open-edge)}
 .proposal{margin:12px 0;padding:8px 0 4px;border-top:1px solid var(--rule)}
 .proposal h3{margin:4px 0}
 .proposal code{white-space:pre-wrap}
@@ -436,6 +518,8 @@ pasted</label>
 <h2 id="save-heading">Save the edit</h2>
 <p id="problems-summary" role="status"></p>
 <ul id="problems" class="problems"></ul>
+<p id="warnings-summary" role="status"></p>
+<ul id="warnings" class="warnings"></ul>
 <button type="button" id="save-edit" disabled>Save run.edit.json</button>
 <p id="save-message" role="status"></p>
 <p class="help">Your browser saves run.edit.json where it saves downloads; if one is there \
@@ -524,6 +608,12 @@ const ORDERS = {sections: RUN_FILE.sections, section_keys: RUN_FILE.section_keys
 const ALLOWED_VALUES = RUN_FILE.allowed_values;
 const LEAST = RUN_FILE.least;
 const EXAMPLES = RUN_FILE.examples;
+const RANGES = RUN_FILE.ranges;
+const LATER_KEYS = RUN_FILE.later_keys;
+const READ_IN = RUN_FILE.read_in;
+// The parts of the Split no Graph request draws: the Confirmation part, opened only to confirm.
+const PARTS_NO_GRAPH_DRAWS = ORDERS.parts.filter(
+  part => !ALLOWED_VALUES.graph_parts.includes(part));
 const GRAPH_RULES = RULES.graph;
 const PLAN_RULES = RULES.run_plan;
 const GRAPH = DATA.graph;
@@ -748,11 +838,64 @@ function jsonValueProblems(label, value) {
   return [checkSentence('json_value', {label, value: jsonOf(value)})];
 }
 
+// A label such as "columns.fills" as its section and its key, or the key '' for a section.
+function labelParts(label) {
+  const dot = label.indexOf('.');
+  if (dot < 0) {
+    return [label, ''];
+  }
+  return [label.slice(0, dot), label.slice(dot + 1)];
+}
+
+// A copy of `runFile`, an object, holding each key a Run file gained later at its default
+// where it has none, as run_file.py fills them, so a Run file written before them reads as one
+// that names each at its default. A section or a hypothesis that isn't an object is left as it
+// is, for the check to say why.
+function withLaterKeys(runFile) {
+  const filled = structuredClone(runFile);
+  for (const [section, value] of Object.entries(LATER_KEYS.sections)) {
+    if (!hasKey(filled, section)) {
+      filled[section] = structuredClone(value);
+    }
+  }
+  for (const [section, defaults] of Object.entries(LATER_KEYS.section_keys)) {
+    if (!isObject(filled[section])) {
+      continue;
+    }
+    for (const [key, value] of Object.entries(defaults)) {
+      if (!hasKey(filled[section], key)) {
+        filled[section][key] = structuredClone(value);
+      }
+    }
+  }
+  const objective = filled.objective;
+  if (isObject(objective) && Array.isArray(objective.hypotheses)) {
+    for (const hypothesis of objective.hypotheses.filter(isObject)) {
+      for (const [key, value] of Object.entries(LATER_KEYS.hypothesis)) {
+        if (!hasKey(hypothesis, key)) {
+          hypothesis[key] = value;
+        }
+      }
+    }
+  }
+  return filled;
+}
+
+// The default of the later key `label` names, such as "graphs" or "columns.fills".
+function laterDefault(label) {
+  const [section, key] = labelParts(label);
+  if (key === '') {
+    return LATER_KEYS.sections[section];
+  }
+  return LATER_KEYS.section_keys[section][key];
+}
+
 // Every reason `runFile` isn't a valid Run file, as run_file.problems_in_run_file says each.
 function problemsInRunFile(runFile) {
   if (!isObject(runFile)) {
     return [checkSentence('not_a_run_file', {value: jsonOf(runFile)})];
   }
+  runFile = withLaterKeys(runFile);
   const problems = ORDERS.sections.filter(section => !hasKey(runFile, section)).map(
     section => checkSentence('section_missing', {section}));
   const sections = listed(ORDERS.sections, 'and');
@@ -762,12 +905,94 @@ function problemsInRunFile(runFile) {
     workflow: workflowProblems, objective: objectiveProblems, inputs: inputsProblems,
     columns: columnsProblems, split: splitProblems, suite: suiteProblems,
     combinations: combinationsProblems, effects: effectsProblems, periods: periodsProblems,
-    cleaning_scripts: cleaningScriptsProblems, proposals: proposalsProblems,
+    cleaning_scripts: cleaningScriptsProblems, quality_rules: qualityRulesProblems,
+    graphs: graphsProblems, compare_with: compareWithProblems, proposals: proposalsProblems,
     decisions: decisionsProblems,
   };
   for (const [section, problemsOfSection] of Object.entries(sectionProblems)) {
     if (hasKey(runFile, section)) {
       problems.push(...problemsOfSection(runFile[section]));
+      problems.push(...readInProblems(runFile, section));
+    }
+  }
+  return problems;
+}
+
+// Every warning about a valid `runFile`, as run_file.warnings_in_run_file says each: a value
+// the run uses as written, though outside the range it runs best in, a model both suite.only
+// and suite.add name, a graph asked for twice, more Graph requests than a Report draws. A Run
+// file with problems has none.
+function warningsInRunFile(runFile) {
+  if (problemsInRunFile(runFile).length > 0) {
+    return [];
+  }
+  const filled = withLaterKeys(runFile);
+  const warnings = outsideRangeWarnings('objective.confidence', filled.objective.confidence,
+    'confidence_outside');
+  const suite = filled.suite;
+  warnings.push(...outsideRangeWarnings('suite.leaderboard', suite.leaderboard,
+    'leaderboard_outside'));
+  if (Array.isArray(suite.only)) {
+    warnings.push(...suite.only.filter(name => suite.add.includes(name)).map(
+      name => checkSentence('only_and_add', {name})));
+  }
+  return [...warnings, ...graphsWarnings(filled.graphs)];
+}
+
+// The warning `name` when `value`, the option `label`, is outside its range.
+function outsideRangeWarnings(label, value, name) {
+  const [low, high] = RANGES[label];
+  if (low <= value && value <= high) {
+    return [];
+  }
+  return [checkSentence(name, {value: jsonOf(value), low: jsonOf(low), high: jsonOf(high)})];
+}
+
+// A warning for each Graph request that asks for the same graph as an earlier one (its parts
+// in any order), and one when there are more than a Report draws.
+function graphsWarnings(graphs) {
+  const warnings = [];
+  const firstAsked = new Map();
+  graphs.forEach((request, index) => {
+    const asked = JSON.stringify([request.kind, request.y, request.x, request.group,
+      [...request.parts].sort(), request.table]);
+    if (firstAsked.has(asked)) {
+      warnings.push(checkSentence('graph_twice', {first: firstAsked.get(asked),
+        second: index + 1}));
+    } else {
+      firstAsked.set(asked, index + 1);
+    }
+  });
+  if (graphs.length > RUN_FILE.most_graphs) {
+    warnings.push(checkSentence('past_most_graphs',
+      {count: graphs.length, most: RUN_FILE.most_graphs}));
+  }
+  return warnings;
+}
+
+// Why a key of `section` that only some Workflows read isn't at its default in a Run file of
+// another Workflow.
+function readInProblems(runFile, section) {
+  const workflow = runFile.workflow;
+  if (!ALLOWED_VALUES.workflows.includes(workflow)) {
+    return [];
+  }
+  const problems = [];
+  for (const [label, workflows] of Object.entries(READ_IN)) {
+    const [heldIn, key] = labelParts(label);
+    if (heldIn !== section || workflows.includes(workflow)) {
+      continue;
+    }
+    const fallback = laterDefault(label);
+    let value = runFile[section];
+    if (key !== '' && isObject(value)) {
+      value = value[key];
+    } else if (key !== '') {
+      value = fallback;
+    }
+    if (jsonOf(value) !== jsonOf(fallback)) {
+      problems.push(checkSentence('only_in', {label, workflow,
+        workflows: listed(workflows, 'and'), empty: jsonOf(fallback)}));
     }
   }
   return problems;
@@ -784,6 +1009,10 @@ function objectiveProblems(objective) {
   }
   if (typeof objective.question !== 'string') {
     problems.push(checkSentence('question', {value: jsonOf(objective.question)}));
+  }
+  const confidence = objective.confidence;
+  if (!(isNumber(confidence) && confidence > 0 && confidence < 1)) {
+    problems.push(checkSentence('confidence', {value: jsonOf(confidence)}));
   }
   problems.push(...itemsProblems('objective.targets', objective.targets,
     EXAMPLES['objective.targets']));
@@ -838,6 +1067,8 @@ function hypothesisProblems(label, hypothesis, offered) {
   if (!isText(hypothesis.claim)) {
     problems.push(checkSentence('claim', {label}));
   }
+  problems.push(...oneOfProblems(`${label}.direction`, hypothesis.direction,
+    ALLOWED_VALUES.directions));
   problems.push(...namesProblems(`${label}.predictors`, hypothesis.predictors,
     EXAMPLES['objective.hypotheses.predictors']));
   const target = hypothesis.target;
@@ -895,6 +1126,21 @@ function columnsProblems(columns) {
   });
   problems.push(...repeated(valuesUnder('column', columns.kinds)).map(
     name => checkSentence('tagged_twice', {name})));
+  return [...problems, ...fillsProblems(columns.fills)];
+}
+
+function fillsProblems(fills) {
+  if (!isObject(fills)) {
+    return [checkSentence('fills', {value: jsonOf(fills)})];
+  }
+  const problems = [];
+  for (const [column, fill] of Object.entries(fills)) {
+    if (isText(column)) {
+      problems.push(...oneOfProblems(`columns.fills."${column}"`, fill, ALLOWED_VALUES.fills));
+    } else {
+      problems.push(checkSentence('fill_column', {value: jsonOf(column)}));
+    }
+  }
   return problems;
 }
 
@@ -1052,7 +1298,51 @@ function suiteProblems(suite) {
   if (problems.length > 0) {
     return problems;
   }
-  return namesProblems('suite.add', suite.add, EXAMPLES['suite.add']);
+  return [...namesProblems('suite.add', suite.add, EXAMPLES['suite.add']),
+    ...onlyProblems(suite.only), ...settingsProblems(suite.settings),
+    ...wholeNumberProblems('suite.leaderboard', suite.leaderboard, LEAST['suite.leaderboard'])];
+}
+
+function onlyProblems(only) {
+  if (only === null || only === 'best') {
+    return [];
+  }
+  if (!Array.isArray(only)) {
+    return [checkSentence('only', {value: jsonOf(only)})];
+  }
+  const problems = namesProblems('suite.only', only, EXAMPLES['suite.only']);
+  if (problems.length > 0) {
+    return problems;
+  }
+  if (only.length === 0) {
+    return [checkSentence('only_names_none')];
+  }
+  const models = listed(ALLOWED_VALUES.models, 'and');
+  return only.filter(name => !ALLOWED_VALUES.models.includes(name)).map(
+    name => checkSentence('not_a_model', {label: 'suite.only', name, models}));
+}
+
+function settingsProblems(settings) {
+  if (!isObject(settings)) {
+    return [checkSentence('settings', {value: jsonOf(settings)})];
+  }
+  const problems = [];
+  for (const [model, values] of Object.entries(settings)) {
+    const label = `suite.settings.${model}`;
+    if (!isObject(values)) {
+      problems.push(checkSentence('model_settings', {label, value: jsonOf(values)}));
+      continue;
+    }
+    for (const [setting, value] of Object.entries(values)) {
+      const isSetting = typeof value === 'string' || typeof value === 'boolean'
+        || isNumber(value);
+      if (!isSetting) {
+        problems.push(checkSentence('setting_value',
+          {label: `${label}.${setting}`, value: jsonOf(value)}));
+      }
+    }
+  }
+  return problems;
 }
 
 function combinationsProblems(combinations) {
@@ -1140,6 +1430,77 @@ function cleaningScriptsProblems(cleaningScripts) {
   problems.push(...repeated(sources).map(
     source => checkSentence('two_scripts_for_source', {source})));
   return problems;
+}
+
+function qualityRulesProblems(qualityRules) {
+  const problems = itemsProblems('quality_rules', qualityRules, EXAMPLES.quality_rules);
+  if (problems.length > 0) {
+    return problems;
+  }
+  qualityRules.forEach((rule, index) => {
+    const label = `quality_rules item ${index + 1}`;
+    const found = objectProblems(label, rule, ORDERS.quality_rule);
+    if (found.length === 0) {
+      if (!isText(rule.rule)) {
+        found.push(checkSentence('quality_rule', {label}));
+      }
+      found.push(...oneOfProblems(`${label}.if_failing`, rule.if_failing,
+        ALLOWED_VALUES.if_failing));
+    }
+    problems.push(...found);
+  });
+  return problems;
+}
+
+function graphsProblems(graphs) {
+  const problems = itemsProblems('graphs', graphs, EXAMPLES.graphs);
+  if (problems.length > 0) {
+    return problems;
+  }
+  graphs.forEach((request, index) => {
+    problems.push(...graphRequestProblems(`graphs item ${index + 1}`, request));
+  });
+  return problems;
+}
+
+function graphRequestProblems(label, request) {
+  const problems = objectProblems(label, request, ORDERS.graph_request);
+  if (problems.length > 0) {
+    return problems;
+  }
+  if (!isText(request.kind)) {
+    problems.push(checkSentence('graph_kind', {label, value: jsonOf(request.kind)}));
+  }
+  for (const key of ['y', 'x', 'group']) {
+    problems.push(...nameOrNullProblems(`${label}.${key}`, request[key]));
+  }
+  const table = request.table;
+  if (!(table === null || (isText(table) && table.startsWith(DATA.patterns.table_prefix)))) {
+    problems.push(checkSentence('graph_table', {label, value: jsonOf(table)}));
+  }
+  return [...problems, ...graphPartsProblems(label, request.parts)];
+}
+
+function graphPartsProblems(label, parts) {
+  const problems = namesProblems(`${label}.parts`, parts, EXAMPLES['graphs.parts']);
+  if (problems.length > 0) {
+    return problems;
+  }
+  if (parts.length === 0) {
+    return [checkSentence('no_part', {label})];
+  }
+  if (parts.some(part => PARTS_NO_GRAPH_DRAWS.includes(part))) {
+    return [checkSentence('confirmation_part', {label})];
+  }
+  return parts.flatMap(
+    part => oneOfProblems(`${label}.parts`, part, ALLOWED_VALUES.graph_parts));
+}
+
+function compareWithProblems(compareWith) {
+  if (compareWith === null || isText(compareWith)) {
+    return [];
+  }
+  return [checkSentence('compare_with', {value: jsonOf(compareWith)})];
 }
 
 function proposalsProblems(proposals) {
@@ -1238,9 +1599,11 @@ function keysInOrder(entry, keys) {
 }
 
 // A valid `runFile` with its sections, and the keys of every object in them, in the fixed
-// order, as run_file.py orders them. A Proposal's change and a Decision's new value keep the
-// order they came in.
+// order, as run_file.py orders them, each key it gained later at its default where it has
+// none. A Proposal's change, a Decision's new value, and the columns of columns.fills and the
+// models of suite.settings keep the order they came in.
 function inFixedOrder(runFile) {
+  runFile = withLaterKeys(runFile);
   const ordered = Object.fromEntries(ORDERS.sections.map(section => {
     if (hasKey(ORDERS.section_keys, section)) {
       return [section, keysInOrder(runFile[section], ORDERS.section_keys[section])];
@@ -1254,6 +1617,9 @@ function inFixedOrder(runFile) {
   ordered.columns.kinds = ordered.columns.kinds.map(kind => keysInOrder(kind, ORDERS.kind));
   ordered.combinations = ordered.combinations.map(
     combination => keysInOrder(combination, ORDERS.combination));
+  ordered.quality_rules = ordered.quality_rules.map(
+    rule => keysInOrder(rule, ORDERS.quality_rule));
+  ordered.graphs = ordered.graphs.map(request => keysInOrder(request, ORDERS.graph_request));
   const splitObjects = {cluster_strata: ORDERS.cluster_strata, floors: ORDERS.floors,
     rebalance: ORDERS.rebalance, partition_map: ORDERS.parts};
   for (const [key, keys] of Object.entries(splitObjects)) {
@@ -1396,16 +1762,18 @@ PANELS_SCRIPT = r"""
 // --- The page: opening, the panels, the problems, saving -------------------------------
 
 // What is open: the Run file's name, the Run file as opened and as edited, the hash of the
-// opened one, and, by Proposal id, a new value that isn't JSON yet.
+// opened one, by Proposal id a new value that isn't JSON yet, and by the key a box edits what
+// it holds that the Run file can't yet (JSON not yet written whole, a column named twice).
 const current = {fileName: '', original: null, edited: null, baseHash: '',
-  newValueProblems: {}};
+  newValueProblems: {}, typingProblems: {}};
 // Each kind of field a panel names, and the function that draws it.
 const FIELD_ELEMENTS = {
   object: objectField, rows: rowsField, object_or_null: optionalObjectField,
   names_or_null: optionalNamesField, shares: sharesField, one_of: oneOfField,
   flag: flagField, names: namesField, notes: notesField, decisions: decisionsField,
   text: textField, text_or_left_out: optionalTextField, name_or_null: textField,
-  whole: textField, whole_or_null: textField, number: textField,
+  whole: textField, whole_or_null: textField, number: textField, pairs: pairsField,
+  models: modelsField, json_object: jsonObjectField, choices: choicesField,
 };
 const NUMBER_TEXT = /^-?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$/;
 const ARTIFACT_ID = new RegExp(`^(?:${DATA.patterns.artifact_id})$`);
@@ -1567,10 +1935,151 @@ function sharesField(holder, field, path) {
   return make('fieldset', {}, [legend, make('p', {className: 'help'}, [field.help]), ...boxes]);
 }
 
+// An object's fields, each but one that names the Workflows reading it and not this run's.
 function objectField(holder, field, path) {
   const inner = holder[field.key];
-  return make('div', {}, field.fields.map(
-    each => fieldElement(inner, each, `${path}.${each.key}`)));
+  const shown = field.fields.filter(
+    each => !hasKey(each, 'workflows') || each.workflows.includes(current.edited.workflow));
+  return make('div', {}, shown.map(each => fieldElement(inner, each, `${path}.${each.key}`)));
+}
+
+// An object of names each with one of the allowed values, such as the columns' fills: a row
+// for each, with a button that removes it, and a button that adds a new row. The object is
+// written again from the rows, in their order, on every edit.
+function pairsField(holder, field, path) {
+  const pairs = Object.entries(holder[field.key]);
+  const rows = make('div', {}, []);
+  const add = make('button', {type: 'button', textContent: field.add_label}, []);
+  const write = () => {
+    holder[field.key] = Object.fromEntries(pairs);
+    delete current.typingProblems[path];
+    const twice = repeated(pairs.map(pair => pair[0]));
+    if (twice.length > 0) {
+      current.typingProblems[path] = `${path}: "${twice[0]}" is named more than once, and `
+        + 'the Run file keeps only the last; name each once.';
+    }
+    refreshProblems();
+  };
+  const draw = () => {
+    rows.replaceChildren(...pairs.map((pair, index) => {
+      const name = make('input', {type: 'text', value: pair[0]}, []);
+      name.addEventListener('input', () => {
+        pair[0] = name.value;
+        write();
+      });
+      const options = ALLOWED_VALUES[field.allowed].map(
+        value => make('option', {value: value, textContent: value}, []));
+      const choice = make('select', {}, options);
+      choice.value = pair[1];
+      choice.addEventListener('change', () => {
+        pair[1] = choice.value;
+        write();
+      });
+      const remove = make('button', {type: 'button', textContent: field.remove_label}, []);
+      remove.addEventListener('click', () => {
+        pairs.splice(index, 1);
+        draw();
+        write();
+        add.focus();
+      });
+      return make('div', {className: 'row'}, [
+        labelled({label: field.key_label, help: ''}, name, path),
+        labelled({label: field.value_label, help: ''}, choice, path), remove]);
+    }));
+  };
+  add.addEventListener('click', () => {
+    pairs.push(['', field.new_value]);
+    draw();
+    write();
+  });
+  draw();
+  const legend = legendOf(field.label, path);
+  return make('fieldset', {}, [legend, make('p', {className: 'help'}, [field.help]), rows,
+    add]);
+}
+
+// The models the models step fits, as a choice of three: every model it fits by default
+// (null), "best", or the models named in a box of one name per line, shown under the third.
+function modelsField(holder, field, path) {
+  let namesBefore = [];
+  if (Array.isArray(holder[field.key])) {
+    namesBefore = holder[field.key];
+  }
+  const chosenNow = () => {
+    const value = holder[field.key];
+    if (value === null) {
+      return 'null';
+    }
+    if (value === 'best') {
+      return 'best';
+    }
+    return 'names';
+  };
+  const group = nextId();
+  const contents = make('div', {}, []);
+  const names = {key: field.key, label: field.names_label, help: field.names_help};
+  const draw = () => {
+    if (chosenNow() !== 'names') {
+      contents.replaceChildren();
+      return;
+    }
+    contents.replaceChildren(namesField(holder, names, path));
+  };
+  const choices = field.choices.map(([choice, words]) => {
+    const radio = make('input', {type: 'radio', name: group, value: choice,
+      checked: choice === chosenNow()}, []);
+    radio.addEventListener('change', () => {
+      if (Array.isArray(holder[field.key])) {
+        namesBefore = holder[field.key];
+      }
+      holder[field.key] = {null: null, best: 'best', names: namesBefore}[choice];
+      draw();
+      refreshProblems();
+    });
+    return make('label', {className: 'answer'}, [radio, ' ' + words]);
+  });
+  draw();
+  const legend = legendOf(field.label, path);
+  return make('fieldset', {}, [legend, make('p', {className: 'help'}, [field.help]),
+    ...choices, contents]);
+}
+
+// An object written as JSON in a box, such as the models' settings. Until the box holds JSON,
+// a problem says so, and the Run file keeps the last JSON it held.
+function jsonObjectField(holder, field, path) {
+  const box = make('textarea', {rows: 4, value: JSON.stringify(holder[field.key], null, 2)},
+    []);
+  box.addEventListener('input', () => {
+    delete current.typingProblems[path];
+    try {
+      holder[field.key] = JSON.parse(box.value);
+    } catch (error) {
+      current.typingProblems[path] = `${path}: isn't JSON yet (${error.message}). Write it `
+        + 'as JSON, or as {} for none.';
+    }
+    refreshProblems();
+  });
+  return labelled(field, box, path);
+}
+
+// A list of some of the allowed values, such as the parts a graph draws: a box ticked for
+// each, the list kept in the allowed values' order.
+function choicesField(holder, field, path) {
+  const allowed = ALLOWED_VALUES[field.allowed];
+  const boxes = allowed.map(value => {
+    const box = make('input', {type: 'checkbox', checked: holder[field.key].includes(value)},
+      []);
+    box.addEventListener('change', () => {
+      holder[field.key] = allowed.filter((each, index) => boxes[index].checked);
+      refreshProblems();
+    });
+    return box;
+  });
+  const labels = boxes.map(
+    (box, index) => make('label', {className: 'answer'}, [box, ' ' + allowed[index]]));
+  const legend = legendOf(field.label, path);
+  return make('fieldset', {}, [legend, make('p', {className: 'help'}, [field.help]),
+    ...labels]);
 }
 
 // An object that may be null, such as the Split's floors: a box ticked for the object, whose
@@ -1831,11 +2340,13 @@ function writeDecision(decisions, proposal, original, answer, valueText, reason)
     today()));
 }
 
-// The problems only the Dashboard checks: a new value that isn't JSON yet, and an answer a
+// The problems only the Dashboard checks: a new value or a box that isn't JSON yet, a column
+// whose fill is named twice, and an answer a
 // Proposal's own checks don't allow: one that refuses can't be accepted, and one that warns
 // needs a reason.
 function dashboardProblems(runFile) {
-  const problems = Object.values(current.newValueProblems);
+  const problems = [...Object.values(current.newValueProblems),
+    ...Object.values(current.typingProblems)];
   for (const proposal of runFile.proposals) {
     if (!hasKey(runFile.decisions, proposal.id)) {
       continue;
@@ -1897,6 +2408,7 @@ async function openRunFile(file) {
   current.edited = structuredClone(current.original);
   current.baseHash = hashOf(current.original);
   current.newValueProblems = {};
+  current.typingProblems = {};
   showOpened(openedMessage(file.name, current.original.workflow), []);
   drawPanels();
 }
@@ -1949,11 +2461,22 @@ function drawRunFilePanels() {
 }
 
 // Check the edited Run file again, list what to fix, and allow saving only when nothing is;
-// then draw the Run plan again from it.
+// list what is worth a look though it saves; then draw the Run plan again from it.
 function refreshProblems() {
   const problems = [...problemsInRunFile(current.edited), ...dashboardProblems(current.edited)];
   document.getElementById('problems').replaceChildren(
     ...problems.map(problem => make('li', {}, [problem])));
+  let warnings = [];
+  if (problems.length === 0) {
+    warnings = warningsInRunFile(current.edited);
+  }
+  document.getElementById('warnings').replaceChildren(
+    ...warnings.map(warning => make('li', {}, [warning])));
+  let warningsSummary = '';
+  if (warnings.length > 0) {
+    warningsSummary = 'Worth a look, though the edit saves as it is:';
+  }
+  document.getElementById('warnings-summary').textContent = warningsSummary;
   let summary = 'Fix each of these before saving the edit:';
   if (problems.length === 0) {
     summary = 'Nothing to fix: the edit is ready to save.';
@@ -3644,13 +4167,14 @@ if (document.getElementById('run-file-picker') !== null) {
 
 
 def sections_of_workflows() -> dict[str, list[str]]:
-    """The Run file sections each Workflow's steps and Report read, by Workflow, in the Run
-    file's order, less those the Dashboard never edits: the panels a run of it shows."""
+    """The Run file sections each Workflow's steps and Report read, whole or by one of their
+    keys, by Workflow, in the Run file's order, less those the Dashboard never edits: the
+    panels a run of it shows."""
     shown = {}
     for workflow in workflows.WORKFLOWS.values():
-        reads = set(workflow.report_reads)
+        reads = {read.partition(".")[0] for read in workflow.report_reads}
         for step in workflow.steps:
-            reads |= set(step.reads)
+            reads |= {read.partition(".")[0] for read in step.reads}
         shown[workflow.name] = [section for section in run_file.SECTIONS
                                 if section in reads and section not in NOT_EDITED]
     return shown
@@ -3659,12 +4183,14 @@ def sections_of_workflows() -> dict[str, list[str]]:
 def dashboard_data() -> dict[str, object]:
     """What the page embeds for its script, each part read from the Toolbox's own modules:
     the rule data of `rules.json` whole, the keys of a Proposal and of a Decision (from their
-    records), and the patterns of an Artifact's id and a run's folder."""
+    records), the patterns of an Artifact's id and a run's folder, and what a Graph
+    request's table begins with."""
     record_keys = {"proposal": run_file.PROPOSAL_KEYS, "decision": run_file.DECISION_KEYS}
     patterns = {
         # JavaScript names a group (?<name>...), where Python writes (?P<name>...).
         "artifact_id": artifacts.ARTIFACT_ID.pattern.replace("(?P<", "(?<"),
         "run_folder": RUN_FOLDER_PATTERN.pattern,
+        "table_prefix": run_file.TABLE_PREFIX,
     }
     return {"rules": rules.RULES, "record_keys": record_keys, "patterns": patterns,
             "panels": PANELS, "sections_of_workflows": sections_of_workflows(),
