@@ -30,3 +30,11 @@ step that bundles a run's inputs so the page needs no pickers, and if so:
   `dashboard.html` in place (for example a workspace that shows HTML files sandboxed, with
   scripts off), or if the person configures runs on another computer. A fact to ask the user
   first.
+
+## Comments
+
+- 2026-12-05, the user: "Assume The browser can't run scripts in place." So the work computer
+  can't run `dashboard.html` where it sits, and the packet is worth settling: the Dashboard
+  needs scripts for everything it does. Reports already read with scripts off (each Citation
+  chip falls back to a plain link, `eda_helper/page.py`), so only the Dashboard needs the
+  packet.
