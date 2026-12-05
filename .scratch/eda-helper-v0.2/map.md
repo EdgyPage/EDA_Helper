@@ -58,6 +58,11 @@ ticket.
 
 **What ships names no planning record** (the user, 2026-12-05): nothing on `main` says "work computer" or cites a ticket, question or build map; v1 build ticket 63 adds the test.
 
+**Graduated from the fog** (2026-12-05, rounds 5 and 6): [A claim's test and
+p-value](issues/47-a-claim-s-test-and-p-value.md) (0.3, built beside 32 and 34, read by 36) and
+[A category exposure's effect per level](issues/48-a-category-exposure-s-effect-per-level.md)
+(0.4, beside 37 and shared with effects).
+
 **Libraries stay fixed.** The Toolbox imports numpy, pandas, scipy, statsmodels and
 scikit-learn, with pyarrow and matplotlib optional. Nothing in 0.2 adds one to `main`.
 Dev-only tools (pytest, ruff) stay off `main`.
@@ -120,8 +125,26 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 
 - [Profiling at size](issues/08-profiling-at-size.md): at 1,000,000 rows by 40 columns every run finishes, but explore passes 2 GB (every Pair held at once, the Unit key copied per Pair) and periods' Report passes 5 MB, both v1 fixes; hot spots are quantile regression, Games-Howell's per-pair ppf, the exact odds-ratio interval and prepare's string row loops.
 
+- [The Copilot files for 0.2](issues/43-the-copilot-files-for-0.2.md): four new files (`08` to `11`) with pointers in the old, 00 rewritten for 0.2.0 with P8 to P11 and R10 to R13, 24 new tasks (83 in all), and 07 gaining a warnings step.
+- [Probabilistic graphical models](issues/21-probabilistic-graphical-models.md): (0.3) IAMB Markov blankets on the partial-correlation table compared with the drawn graph's, a Bayesian network row fitted node by node, one kind of "what if", and a `GraphicalLassoCV` model with undirected edges only.
+- [Outliers and drift](issues/31-outliers-and-drift.md): (0.3) isolation forest by default and the top 1% shown, never deleted; PSI for drift between parts and years; adversarial validation that reads no Target and opens nothing.
+- [Understanding a model](issues/32-understanding-a-model.md): (0.3) permutation importance for every model, a "model curve" kind with ICE lines, and learning curves at five Training sizes.
+- [Conformal prediction intervals](issues/33-conformal-prediction-intervals.md): (0.3) Validation-error intervals at 90% (CQR when skewed, prediction sets for classes, Mondrian by Grouping column), coverage checked on Confirmation.
+- [Decisions from costs](issues/34-decisions-from-costs.md): (0.3) `objective.costs` as a matrix, the yes/no threshold minimizing Validation cost with its interval, a cost-weighted rule for several classes, and a cost curve.
+- [Comparing runs: the paired difference](issues/45-comparing-runs-paired.md): (0.3) a paired difference on the same Validation rows and Unit resamples when both runs share the Clean version and Split, else 44's side-by-side and a sentence why not.
+- [Capability and Pareto](issues/35-capability-and-pareto.md): (0.4) `capability:<column>:<LSL>:<USL>` in `suite.add`, the share outside spec leading, Pp/Ppk and Cp/Cpk with week-resampled intervals, the percentile method for non-normal data, and a `pareto` Graph kind.
+- [Power and detectable effect](issues/36-power-and-detectable-effect.md): (0.4) the detectable difference is the claim's interval half-width times 1.43, an optional `smallest_difference` per Target with a TOST "alike" sentence, and small Segments marked; no fixed minimum for "its 95% interval leaves out 0" in 0.2 (round 7's Q9).
+- [Designed experiments](issues/37-designed-experiments.md): (0.4) a fifth Workflow, `experiment`, with no Split, reading A/B, factorial, fractional factorial and block designs, warn-only checks, and a causal clause only for a Factor.
+- [Forecasting](issues/38-forecasting.md): (0.4) a `forecast` Workflow with seasonal naive, ETS, ARIMA and STL-ETS, judged forward in time by rolling origin against seasonal naive, with empirical 80% and 95% intervals.
+- [Time-to-event](issues/39-time-to-event.md): (0.4) a `time_to_event` Target kind in explore, Kaplan-Meier with log-rank and a `cox` model scored by Harrell's C, with restricted mean time and the hazard ratio.
+- [Text columns](issues/40-text-columns.md): (0.4) free text read only through features: counts on, a capped bag of words proposed, TF-IDF reduction when named, top terms by log-odds, small terms never shown.
+- [Location columns](issues/41-location-columns.md): (0.4) latitude and longitude types paired in `columns.locations`, haversine and nearest-site features, an offline hexbin, sparse hexagons blanked.
+- [The performance work list](issues/09-the-performance-work-list.md): explore under 30 minutes and every other Workflow under 10 at 1,000,000 rows by 40 columns; quantile fits reused, Games-Howell vectorized, exact odds ratio only for small tables, prepare's checks per level, an `.npz` Checkpoint, scaling tests along rows and counts on all four CI jobs; no fixed minimum for "its 95% interval leaves out 0" in 0.2 (round 7's Q9, with 36 in 0.4).
+
 ## Not yet specified
 
+- **The 0.4 build map's slicing**: once 35 to 41 and 48 resolve, 0.4's tickets are all decided
+  and its build map can be cut.
 - **The 0.2 build map's slicing**: which build tickets, and which run in parallel. Graduates
   once the decision tickets resolve.
 - **Explore's Segments by Period** (from the whiteboard review, Q5; kept in 0.2 by the user,
@@ -131,9 +154,9 @@ large trusted site where it makes sense). Module shapes use `codebase-design`'s 
 - **Joining a dataset on several keys** (the fix wave's decisions, 2026-12-05): a dataset such
   as staffing, one row per site per day, joined to orders on day and site, where today effects
   joins only on a Unit key.
-- **A category exposure's effect per level** (Q13): one estimate per level in place of a refusal.
-- **A claim's test and p-value** (Q29): `Claim` records the test that ran and its p-value, as
-  the Holm and Benjamini-Hochberg entries say a claim shows; likely with the Source line work.
+- **Cox in effects with the drawn graph's adjustment set** (round 6, Q18): after 0.4.
+- **Making a design rather than analysing one** (round 6, Q10): after 0.4; the person designs in
+  their usual tool and the Toolbox analyses.
 
 ## Out of scope
 
