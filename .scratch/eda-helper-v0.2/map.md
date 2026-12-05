@@ -23,7 +23,10 @@ list from profiling at size, the Model library and how a Run file chooses from i
 menu and Graph requests with a Source line on every graph, Analyst notes, the Run summary,
 using a run's models afterwards, graphical models, augmentation, selection and dimensionality reduction kept where
 they make models better, a catalog of rote features per column type, interactions found by
-screening, and a guided, budgeted search through all of it.
+screening, a guided, budgeted search through all of it, and the rest of a data scientist's
+workflow: missing data, leakage, quality rules, outliers and drift, model understanding,
+conformal intervals, cost-based decisions, the Six Sigma views, power, designed experiments,
+forecasting, time-to-event, and text and location columns.
 When it is built and exported, the Toolbox is 0.2.0; the user raises the version.
 
 ## Notes
