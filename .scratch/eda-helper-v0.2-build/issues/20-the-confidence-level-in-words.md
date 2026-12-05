@@ -45,3 +45,9 @@ D49 Q12 (round 9).
 - The Definition of done; nothing that ships names a planning record.
 
 ## Comments
+
+- From the maintainer's question round (Q4, the user, 2026-12-05): a summary graph's "rows
+  drawn" and "left out" (`charts_distributions.py`'s Source line) say what they count, such as
+  "drawn from 48,210 orders; 312 left out (missing order_value)": the Unit's noun where the run
+  has one, else "rows", and the reason rows were left out. This ticket owns
+  `charts_distributions.py`, so it carries this change.

@@ -77,11 +77,12 @@ ticket and changed only by 23 and 47.
 **Done, for every ticket.** Tests first with the `tdd` skill, on synthetic data the test makes;
 then the Definition of done in `CLAUDE.md`: `.venv/Scripts/python -m pytest` passes, which
 leaves out the slow tests (the user, 2026-12-05: the fast run per ticket, `--full` on dev once a stage is merged
-and on CI; small stages paired under one run, so `--full` runs after stages 1 to 8, 10, 12,
-13, 15, 17 and 18: 9 with 10, 11 with 12, 14 with 15, 16 with 17), with `--full` too where the ticket changes memory, run time, Report
+and on CI, once after every stage, unpaired), with `--full` too where the ticket changes memory, run time, Report
 size or a whole Workflow's run (CI's jobs before any export), the `code-review` skill run with the ticket as its spec and its findings
 fixed or answered in the ticket, no open item in `.scratch/drift.md`, and the beginner
-reader's report linked from the ticket wherever something a user sees changed. Nothing that
+reader's report linked from the ticket wherever something a user sees changed. The reader's
+smaller wording stops the maintainer fixes as they come in; only a fix that would change what a
+sentence claims goes to the user (the user, 2026-12-05). Nothing that
 ships names a planning record: no D or build ticket, question id, gap, map or "work
 computer" in a docstring, message, Report sentence, guide entry or Copilot file
 (`tests/repo/test_no_planning_references.py`). A ticket that loops over a count (Predictors,
@@ -371,6 +372,7 @@ flowchart LR
 - [49 v1 build 65's wording follow-ups](issues/49-v1-build-65-s-wording-follow-ups.md)
 - [50 Explore's Segments by Period](issues/50-explore-s-segments-by-period.md)
 - [48 The leaderboard for every model choice](issues/48-the-leaderboard.md)
+- [51 Numbers and minus signs as a person reads them](issues/51-numbers-and-minus-signs.md)
 
 ## Decisions so far
 
