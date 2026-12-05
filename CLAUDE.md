@@ -18,10 +18,11 @@ SQL-Composer (`../SQL-Composer`), adapted to this one.
 tests the Toolbox and the repo's own checks, before you commit. A plain run leaves out the slow
 tests (the million-row memory test, the end-to-end runs and the timed scaling bounds:
 `tests/conftest.py`'s `SLOW_FILES` and the `slow` mark); `pytest --full` runs everything. CI
-runs `--full` on every push, and after each build stage's tickets are merged, one `--full` run
-on dev checks them together; a failure there is fixed first in the next stage. Dev runs in a virtual
-environment on Python 3.13, in `.venv` (git-ignored): make it with `py -3.13 -m venv .venv`,
-then `.venv/Scripts/python -m pip install -r requirements-dev.txt`, which pins what dev tests
+runs `--full` on every push, and once a build stage's tickets are merged, one `--full` run on
+dev checks them together (a build map may pair small stages under one run); a failure there is
+fixed first in the next stage. Dev runs in a virtual environment on Python 3.13, in `.venv`
+(git-ignored): make it with `py -3.13 -m venv .venv`, then
+`.venv/Scripts/python -m pip install -r requirements-dev.txt`, which pins what dev tests
 on. Run every Python command of the repo, its tools and tests, with `.venv/Scripts/python`,
 never a bare `python` (the hooks, which Claude Code runs, are the exception).
 `requirements.txt` is what a user installs: the same pins, which a test holds to
@@ -107,8 +108,8 @@ rest of the repo reaches only this computer.
 A `task` ticket that changes code is done when:
 
 1. `.venv/Scripts/python -m pytest` passes (the slow tests too, `--full`, when the ticket
-   changes memory, run time, Report size or a whole Workflow's run), the stage's `--full` run
-   passes once its tickets are merged, and CI's jobs pass before the commit is exported;
+   changes memory, run time, Report size or a whole Workflow's run), the `--full` run that checks
+   its stage passes once its tickets are merged, and CI's jobs pass before the commit is exported;
 2. the `code-review` skill has run with the ticket as its spec, and its findings are fixed or
    answered in the ticket;
 3. the ticket leaves no open item in `.scratch/drift.md`;
