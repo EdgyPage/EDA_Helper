@@ -285,9 +285,14 @@ class StepResult:
     """What a step returns, for the runner to write: its Proposals, its Artifacts
     as data, a change record for each column it adds or changes, its Lineage entries, its Test
     ledger entries, its claims, a record of each Cleaning script it ran, each sample it drew,
-    and the Study items it made (a column cache, a Clean dataset, a Derived set), which the
-    runner writes as the step finishes. A Checkpoint keeps every field but `study_items`:
-    each is in the Study once the step is done."""
+    the Study items it made (a column cache, a Clean dataset, a Derived set), which the
+    runner writes as the step finishes, and the sizes it met. A Checkpoint keeps every field
+    but two: `study_items`, which are in the Study once the step is done, and `sizes`, which
+    the Checkpoint's Run summary line already holds.
+
+    `sizes` are the step's own counts, by the size names of the stated costs
+    (`costs.sizes` in `rules.json`), such as `{"q": 40, "lda_fits": 3}`: what it ran, never a
+    cap's default, for the Run summary to count its stated work with."""
 
     proposals: list[Proposal] = field(default_factory=list)
     artifacts: list[ArtifactData] = field(default_factory=list)
@@ -299,6 +304,7 @@ class StepResult:
     samples: list[Sample] = field(default_factory=list)
     study_items: list[ColumnCacheToWrite | CleanDatasetToWrite | DerivedSetToWrite] = field(
         default_factory=list)
+    sizes: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)

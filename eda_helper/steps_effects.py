@@ -222,7 +222,7 @@ def graphs_and_units(inputs: StepInputs) -> StepResult:
     _check_datasets_named(graphs, list(named["clean_datasets"]))
     _check_target_held(graphs, target)
     if not _is_first_target(inputs, target):
-        return StepResult()
+        return StepResult(sizes={"u": 0})
     effects = dict(inputs.run_file["effects"])
     built = _units_of(inputs.study_folder, graphs, effects)
     copies = {graph.version: json.loads(causal_graph_text(graph)) for graph in graphs}
@@ -241,7 +241,7 @@ def graphs_and_units(inputs: StepInputs) -> StepResult:
                             title="The Causal graphs and datasets this run read",
                             caption=caption, n=len(built.table), data=record)
     return StepResult(artifacts=[artifact, *built.unit_table.step_result.artifacts],
-                      lineage_entries=built.lineage_entries)
+                      lineage_entries=built.lineage_entries, sizes={"u": len(built.table)})
 
 
 def graph_checks(inputs: StepInputs) -> StepResult:
@@ -280,7 +280,9 @@ def graph_checks(inputs: StepInputs) -> StepResult:
     artifacts.insert(0, ArtifactData(id=GRAPH_CHECKS_ID, kind="table",
                                      title="Each graph checked against the data",
                                      caption=caption, n=len(built.table), data=checks))
-    return StepResult(artifacts=artifacts, ledger_entries=ledger, proposals=proposals)
+    return StepResult(artifacts=artifacts, ledger_entries=ledger, proposals=proposals,
+                      sizes={"u": len(built.table), "basis": _basis_of(table),
+                             "independences": len(rows)})
 
 
 def graph_search(inputs: StepInputs) -> StepResult:
@@ -326,7 +328,10 @@ def graph_search(inputs: StepInputs) -> StepResult:
                           note=f"{count_of(found.tests, 'test')} on the Training part, "
                                f"{count_of(len(found.node_links), 'link')} found between "
                                "Nodes.")]
-    return StepResult(artifacts=artifacts, proposals=proposals, ledger_entries=ledger)
+    return StepResult(artifacts=artifacts, proposals=proposals, ledger_entries=ledger,
+                      sizes={"u": len(built.table),
+                             "basis": max(_basis_of(training), _basis_of(validation)),
+                             "search_tests": found.tests})
 
 
 def adjustment_sets(inputs: StepInputs) -> StepResult:
@@ -336,7 +341,7 @@ def adjustment_sets(inputs: StepInputs) -> StepResult:
     the first Target's piece returns it."""
     target = _target_of(inputs)
     if not _is_first_target(inputs, target):
-        return StepResult()
+        return StepResult(sizes={"nodes": 0})
     read = _read_of(inputs.earlier)
     graphs = _modelled_graphs_of(inputs.study_folder,
                                  _graphs_of(inputs.study_folder, read.versions))
@@ -356,7 +361,8 @@ def adjustment_sets(inputs: StepInputs) -> StepResult:
                "never held fixed.")
     return StepResult(artifacts=[ArtifactData(
         id=ADJUSTMENT_SETS_ID, kind="table", title="What each estimate holds fixed",
-        caption=caption, n=len(table), data=table)])
+        caption=caption, n=len(table), data=table)],
+        sizes={"nodes": max((len(graph.nodes) for graph in graphs), default=0)})
 
 
 def node_effects(inputs: StepInputs) -> StepResult:
@@ -400,7 +406,8 @@ def node_effects(inputs: StepInputs) -> StepResult:
         artifacts=artifacts,
         claims=[_claim_of(effect, _node_effects_id_of(effect.target), "") for effect in made],
         ledger_entries=[_effect_ledger_entry(effect, _node_effects_id_of(effect.target), "")
-                        for effect in made])
+                        for effect in made],
+        sizes=_effects_sizes_of(made, built))
 
 
 def robustness(inputs: StepInputs) -> StepResult:
@@ -425,7 +432,7 @@ def robustness(inputs: StepInputs) -> StepResult:
                "estimate and for its interval to reach no change. Larger is sturdier.")
     return StepResult(artifacts=[ArtifactData(
         id=ROBUSTNESS_ID, kind="table", title="How sturdy each estimate is",
-        caption=caption, n=len(table), data=table)])
+        caption=caption, n=len(table), data=table)], sizes={"effects_fits": len(table)})
 
 
 def confirmation(inputs: StepInputs) -> StepResult:
@@ -477,7 +484,23 @@ def confirmation(inputs: StepInputs) -> StepResult:
         claims=[_claim_of(effect, _confirmation_id_of(effect.target), sentence)
                 for effect, sentence in made],
         ledger_entries=[_effect_ledger_entry(effect, _confirmation_id_of(effect.target),
-                                             ", Confirmation part") for effect, _ in made])
+                                             ", Confirmation part") for effect, _ in made],
+        sizes=_effects_sizes_of([effect for effect, _ in made], built))
+
+
+def _effects_sizes_of(made: list[NodeEffect], built: _Units) -> dict[str, float]:
+    """The sizes of the effects models `made`, each on the Unit table `built`: the models
+    (`effects_fits`), the most terms of one (`a`: the exposure, its adjustment set and the
+    constant) and the Units (`u`)."""
+    terms = max((2 + len(effect.adjustment) for effect in made), default=0)
+    return {"effects_fits": len(made), "a": terms, "u": len(built.table)}
+
+
+def _basis_of(table: graph_data.CrossProductTable) -> int:
+    """The columns of the cross-product table `table`: its basis, the wider of its tables of
+    Units and of days."""
+    return max((products.products.shape[-1] for products in (table.units, table.days)
+                if products is not None), default=0)
 
 
 def _effects_on(effects: list[NodeEffect], target: str) -> list[NodeEffect]:

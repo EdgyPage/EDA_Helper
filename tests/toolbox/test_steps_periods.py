@@ -36,6 +36,8 @@ from eda_helper.records import StepInputs
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
 
+from test_run_summary import stated_work_not_counted
+
 STUB_REPORT = "<!DOCTYPE html><title>periods' stub Report</title>"
 CLEAN = "clean-shifts-1"
 # A Monday, the first day of ISO year 2024; 104 weeks run to 2025-12-28, two full ISO years.
@@ -345,6 +347,15 @@ def test_a_search_with_no_periods_is_one_period_and_proposes_no_column(
     assert "one Period" in summary["sentence"]
     assert summary["proposed"] == ""
     assert not (run._folder.parent / "periods-shifts-1").exists()
+
+
+# --- Each step's stated work ------------------------------------------------------------------
+
+
+def test_each_periods_step_leaves_no_size_of_its_stated_cost_not_known(
+        planted: Finished) -> None:
+    # Each search's weeks, series and years are the step's own counts.
+    assert stated_work_not_counted(planted.run._folder) == []
 
 
 # --- The accepted Period column is a Derived set ----------------------------------------------

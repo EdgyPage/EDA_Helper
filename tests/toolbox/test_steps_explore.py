@@ -17,6 +17,7 @@ import contextlib
 import dataclasses
 import io
 import json
+import re
 import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -34,6 +35,8 @@ from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
+
+from test_run_summary import recorded_lines, stated_work_not_counted
 
 # The bootstraps' resamples in this file: enough for an interval, few enough to run fast.
 RESAMPLES = 20
@@ -588,6 +591,24 @@ def test_the_worst_looking_segment_is_scored_again_or_said_why_not(
             and worst.iloc[0] in again.caption), target
     late = artifact(explored, "table:segments-confirmation-late").data
     assert len(late) >= 2, "late's found Segments, a measured range's too, are re-formed"
+
+
+# --- Each step's stated work ------------------------------------------------------------------
+
+
+def test_each_explore_step_leaves_no_size_of_its_stated_cost_not_known(
+        explored: Explored) -> None:
+    assert stated_work_not_counted(explored.run_folder) == []
+
+
+def test_the_models_step_counts_the_fits_it_ran_of_each_model(explored: Explored) -> None:
+    # naive_bayes is added to the suite, so the models step fits it at least once: its count
+    # is the step's own, never the default of 0 for a model a run doesn't fit.
+    lines = [line for line in recorded_lines(explored.run_folder) if line["step"] == "models"]
+    assert lines
+    fits = [re.search(r"naive_bayes_fits = ([\d,]+)", line["big_o"]) for line in lines]
+    assert all(found is not None for found in fits), [line["big_o"] for line in lines]
+    assert sum(int(found.group(1).replace(",", "")) for found in fits) >= 1
 
 
 # --- Resuming, refusals, wording and memory ---------------------------------------------------

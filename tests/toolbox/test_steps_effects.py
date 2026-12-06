@@ -46,6 +46,8 @@ from eda_helper.records import ArtifactData, Proposal, StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import step_fingerprints_of
 
+from test_run_summary import stated_work_not_counted
+
 STUB_REPORT = "<!DOCTYPE html><title>effects' stub Report</title>"
 SEED = 43
 FIRST_DAY = "2024-01-01"
@@ -764,6 +766,16 @@ def test_each_step_keeps_within_its_memory_budget(finished: Finished) -> None:
     record = json.loads((finished.run_folder / "run-record.json").read_text("utf-8"))
     for entry in record["step_times"]:
         assert entry["memory_peak_mib"] < MEMORY_BUDGET_MIB, entry
+
+
+# --- Each step's stated work ------------------------------------------------------------------
+
+
+def test_each_effects_step_leaves_no_size_of_its_stated_cost_not_known(
+        finished: Finished) -> None:
+    # The Units, the cross-product table's columns, the graphs' Nodes and independences, and
+    # the effects models fit are each the step's own counts.
+    assert stated_work_not_counted(finished.run_folder) == []
 
 
 # --- A searched graph ------------------------------------------------------------------------

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import json
 import math
 import platform
 from pathlib import Path
@@ -19,6 +20,7 @@ import pandas as pd
 import pytest
 
 from eda_helper import run_summary
+from eda_helper.costs import COSTS
 from eda_helper.records import RunSummaryRow
 
 from test_clean_dataset import write_example
@@ -149,6 +151,71 @@ def test_a_clean_dataset_not_written_yet_gives_no_rows(tmp_path: Path) -> None:
     sizes = run_summary.sizes_of(run_file, run_summary.dataset_sizes_of(run_file, tmp_path))
     assert "n" not in sizes and "c" not in sizes and "p_m" not in sizes
     assert sizes["targets"] == 0
+
+
+# --- The sizes a step met ---------------------------------------------------------------------
+
+
+def recorded_lines(run_folder: Path) -> list[dict[str, object]]:
+    """Each Run summary line of the run in `run_folder`, as the runner recorded it."""
+    record = json.loads((run_folder / "run-record.json").read_text(encoding="utf-8"))
+    return record["step_times"]
+
+
+def stated_work_not_counted(run_folder: Path) -> list[str]:
+    """Each line of the run in `run_folder` whose stated cost reads a size "not known" or
+    whose operations aren't counted, as "step / piece: big O"."""
+    return [f"{line['step']} / {line['piece']}: {line['big_o']}"
+            for line in recorded_lines(run_folder)
+            if "not known" in line["big_o"] or math.isnan(line["operations"])]
+
+
+def test_the_sizes_a_step_met_are_read_beside_the_runner_s_own(tmp_path: Path) -> None:
+    write_example(tmp_path)
+    targets = [{"target": "late", "predictors": ["price", "units", "site"], "notes": ""}]
+    run_file = run_file_reading("clean-orders-1", targets)
+    datasets = run_summary.dataset_sizes_of(run_file, tmp_path)
+    sizes = run_summary.sizes_of(run_file, datasets, step_sizes={"q": 5, "lda_fits": 3})
+    assert (sizes["q"], sizes["lda_fits"]) == (5, 3)
+    assert (sizes["n"], sizes["p"], sizes["g"]) == (4, 3, 1)
+
+
+def test_a_step_s_own_count_is_read_over_the_runner_s(tmp_path: Path) -> None:
+    # describe's Predictors are the columns it describes, which no Target names: the step's
+    # count stands, never the 0 the runner reads from an Objective with no Targets.
+    write_example(tmp_path)
+    run_file = run_file_reading("clean-orders-1", [])
+    datasets = run_summary.dataset_sizes_of(run_file, tmp_path)
+    sizes = run_summary.sizes_of(run_file, datasets, step_sizes={"p": 7, "p_m": 4})
+    assert (sizes["p"], sizes["p_m"]) == (7, 4)
+
+
+def test_a_step_that_gives_the_size_the_runner_can_t_read_has_its_work_counted(
+        tmp_path: Path) -> None:
+    write_example(tmp_path)
+    targets = [{"target": "late", "predictors": ["price", "units", "site"], "notes": ""}]
+    run_file = run_file_reading("clean-orders-1", targets)
+    datasets = run_summary.dataset_sizes_of(run_file, tmp_path)
+    row = row_at("collinearity_and_pruning",
+                 run_summary.sizes_of(run_file, datasets, step_sizes={"q": 5}))
+    assert "not known" not in row.big_o
+    assert "q = 5" in row.big_o
+    assert row.operations > 0
+
+
+def test_a_models_step_that_names_each_model_s_fits_has_its_work_counted(
+        tmp_path: Path) -> None:
+    # The step names every model's fits, 0 for each model it didn't fit, so no count of fits
+    # is left to a default.
+    write_example(tmp_path)
+    targets = [{"target": "late", "predictors": ["price", "units", "site"], "notes": ""}]
+    run_file = run_file_reading("clean-orders-1", targets)
+    datasets = run_summary.dataset_sizes_of(run_file, tmp_path)
+    fits = dict.fromkeys(COSTS["sizes"]["models_fit"]["sum_of"], 0)
+    met = fits | {"baseline_fits": 1, "logit_fits": 2, "q": 5, "K": 2}
+    row = row_at("models", run_summary.sizes_of(run_file, datasets, step_sizes=met))
+    assert "not known" not in row.big_o
+    assert row.operations > 0
 
 
 # --- The table, the Artifact and the software -------------------------------------------------

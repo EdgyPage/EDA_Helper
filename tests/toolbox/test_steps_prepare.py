@@ -52,6 +52,8 @@ from eda_helper.refusals import Refused
 from eda_helper.run import Run
 from eda_helper.workflows import Step, Workflow
 
+from test_run_summary import recorded_lines, stated_work_not_counted
+
 STUB_REPORT = "<!DOCTYPE html><title>prepare's stub Report</title>"
 # The example's Raw data columns, as orders.zip holds them.
 ORDERS_COLUMNS = ["order_id", "order_date", "billing_date", "site", "channel", "priority",
@@ -659,6 +661,27 @@ def test_an_export_deletes_the_typed_columns_it_supersedes(tmp_path: Path) -> No
     assert "typed-columns-orders-eu-0123456789ab" in kept
     assert len([name for name in kept if name.startswith("typed-columns-orders-")]) == 2
     assert "Deleted typed-columns-orders-0123456789ab" in printed[-1]
+
+
+# --- Each step's stated work ------------------------------------------------------------------
+
+
+def test_each_prepare_step_leaves_no_size_of_its_stated_cost_not_known(
+        finished: Finished) -> None:
+    assert stated_work_not_counted(finished.run_folder) == []
+
+
+def test_each_prepare_step_counts_the_rows_and_columns_it_read_never_0(
+        finished: Finished) -> None:
+    # prepare reads Raw data, which no Clean dataset the Run file names holds yet, so each step
+    # gives the rows and columns it read itself.
+    lines = recorded_lines(finished.run_folder)
+    assert lines
+    for line in lines:
+        assert line["rows"] > 0 and line["columns"] > 0, line["big_o"]
+        assert "p_m = 0" not in line["big_o"], line["big_o"]
+    profile = next(line for line in lines if line["step"] == "raw_data_profile")
+    assert profile["columns"] == len(ORDERS_COLUMNS)
 
 
 # --- Wording and memory -----------------------------------------------------------------------

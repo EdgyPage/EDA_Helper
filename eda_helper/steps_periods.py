@@ -61,6 +61,7 @@ from .refusals import refuse
 from .run_file import read_run_file
 from .run_plan import LEADS_MODEL_TYPES, PERIOD_SET_KIND, column_types_of
 from .run_plan import run_plan_result, unit_keys_of
+from .run_summary import MODEL_FITS, gathered_sizes, model_sizes_of, segment_sizes_of
 from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_control_charts import CHARTS, ControlChart, charts_for, i_mr_chart_of_means
 from .period_search import PeriodSearch, id_name_of_parts, searches_of
@@ -136,7 +137,8 @@ class _Misses:
     """What a Target's Leads read: its always-run models' predictions for the complete
     Validation rows, at `positions` among the Clean dataset's rows; each row's Target
     (`actual`) and Unit; whether it is a yes or no; and the models' names, the first the
-    baseline. `why_none` says why there are none, where there are none."""
+    baseline. `why_none` says why there are none, where there are none. `sizes` are the
+    sizes the models met (`run_summary.model_sizes_of`), empty where none was fitted."""
 
     positions: np.ndarray = field(default_factory=_no_rows)
     actual: np.ndarray = field(default_factory=_no_rows)
@@ -144,6 +146,7 @@ class _Misses:
     predicted: dict[str, np.ndarray] = field(default_factory=dict)
     yes_no: bool = False
     why_none: str = ""
+    sizes: dict[str, float] = field(default_factory=dict)
 
 
 # --- The steps --------------------------------------------------------------------------------
@@ -169,6 +172,7 @@ def dated_clean_dataset(inputs: StepInputs) -> StepResult:
     result = StepResult()
     searches = []
     read_rows = []
+    met: list[dict[str, float]] = [{**dict.fromkeys(MODEL_FITS, 0), "compared_fits": 0}]
     for name in run_file["inputs"]["clean_datasets"]:
         dataset = _opened_dataset(inputs.study_folder, name, run_file["inputs"]["derived_sets"])
         dates = _date_columns_of(dataset, run_file["columns"]["period_columns"])
@@ -179,11 +183,11 @@ def dated_clean_dataset(inputs: StepInputs) -> StepResult:
         for date in dates:
             result.artifacts.extend(_grid_artifact(dataset, date, column)
                                     for column in grouping)
-        _add_leads(result, dataset, targets, grouping, _years_of(dataset, dates),
-                   intervals.confidence_of(run_file))
+        met += _add_leads(result, dataset, targets, grouping, _years_of(dataset, dates),
+                          intervals.confidence_of(run_file))
     result.artifacts[:0] = [_searches_artifact(_with_unique_stems(searches)),
                             _dated_data_artifact(read_rows)]
-    return result
+    return replace(result, sizes=gathered_sizes(met))
 
 
 def weekly_distances(inputs: StepInputs) -> StepResult:
@@ -194,8 +198,11 @@ def weekly_distances(inputs: StepInputs) -> StepResult:
     grain = inputs.run_file["periods"]["grain"]
     artifacts = []
     charted = set()
-    for search in searches_of(inputs.earlier):
+    searches = searches_of(inputs.earlier)
+    met = []
+    for search in searches:
         table = _time_table_of(inputs.study_folder, search, grain)
+        met.append(_table_sizes_of(table))
         artifacts += [_distances_artifact(search, table), _bands_artifact(search, table)]
         along = (search.clean_dataset, search.date_column)
         if search.segment is None:
@@ -204,7 +211,8 @@ def weekly_distances(inputs: StepInputs) -> StepResult:
                     charted.add((*along, predictor))
                     artifacts += _control_chart_artifacts(inputs.study_folder, search,
                                                           predictor)
-    return StepResult(artifacts=artifacts)
+    return StepResult(artifacts=artifacts,
+                      sizes=gathered_sizes(met) | {"searches": len(searches)})
 
 
 def found_periods(inputs: StepInputs) -> StepResult:
@@ -215,18 +223,20 @@ def found_periods(inputs: StepInputs) -> StepResult:
     listed as not searched."""
     grain = inputs.run_file["periods"]["grain"]
     artifacts = []
+    met = []
     for search in searches_of(inputs.earlier):
         table = _time_table_of(inputs.study_folder, search, grain)
         if _too_short_sentence(table) != "":
             continue
         artifacts.append(_search_artifact(search, table, period_search.timeline_periods(table)))
         weekly = _weekly_table_of(inputs.study_folder, search, table)
-        artifacts.append(_recurring_artifact(search, weekly,
-                                             period_search.recurring_periods(weekly)))
+        recurring = period_search.recurring_periods(weekly)
+        artifacts.append(_recurring_artifact(search, weekly, recurring))
         if grain == "day":
             artifacts.append(_day_groups_artifact(search, table,
                                                   period_search.day_of_week_groups(table)))
-    return StepResult(artifacts=artifacts)
+        met.append({"W": len(table.starts), "years": len(recurring.years)})
+    return StepResult(artifacts=artifacts, sizes=gathered_sizes(met) | {"searches": len(met)})
 
 
 def held_out_tests(inputs: StepInputs) -> StepResult:
@@ -239,10 +249,12 @@ def held_out_tests(inputs: StepInputs) -> StepResult:
     grain = inputs.run_file["periods"]["grain"]
     level = intervals.confidence_of(inputs.run_file)
     result = StepResult()
+    met = []
     for search in searches_of(inputs.earlier):
         table = _time_table_of(inputs.study_folder, search, grain)
         if _too_short_sentence(table) != "":
             continue
+        met.append(_table_sizes_of(table))
         found = period_search.timeline_periods(table)
         _add_timeline_test(result, search, table, found, level)
         timeline_kept = artifact_of(result, _timeline_id(search)).data["kept"]
@@ -250,7 +262,7 @@ def held_out_tests(inputs: StepInputs) -> StepResult:
         _add_recurring_test(result, search, weekly, timeline_kept, level)
         if grain == "day":
             _add_day_groups_test(result, search, table, level)
-    return result
+    return replace(result, sizes=gathered_sizes(met) | {"searches": len(met)})
 
 
 def period_column_proposal(inputs: StepInputs) -> StepResult:
@@ -260,7 +272,7 @@ def period_column_proposal(inputs: StepInputs) -> StepResult:
     Target per Period (only now, after the Periods were found from the Predictors alone),
     and hand the runner one Derived set for each Clean dataset, row for row with it."""
     decisions = inputs.run_file["decisions"]
-    result = StepResult()
+    result = StepResult(sizes={"searches": len(searches_of(inputs.earlier))})
     summary_rows = []
     accepted: dict[str, list[str]] = {}
     for search in searches_of(inputs.earlier):
@@ -432,6 +444,14 @@ def _time_table_of(study_folder: Path, search: PeriodSearch,
                                     grain=grain)
 
 
+def _table_sizes_of(table: period_search.TimeTable) -> dict[str, float]:
+    """The sizes of a search's time table `table`: its time steps (`W`), what it compares
+    step by step (`series`: each measure, and each level of each category), and the
+    measures among its Predictors (`p_m`)."""
+    series = sum(len(table.levels.get(name, [name])) for name in table.predictors)
+    return {"W": len(table.starts), "series": series, "p_m": len(table.quantiles)}
+
+
 def _weekly_table_of(study_folder: Path, search: PeriodSearch,
                      table: period_search.TimeTable) -> period_search.TimeTable:
     """The search's weekly time table, which recurring Periods read: `table` itself at week
@@ -553,17 +573,21 @@ def _grid_artifact(dataset: _Dataset, date: str, column: str) -> ArtifactData:
 
 
 def _add_leads(result: StepResult, dataset: _Dataset, targets: list[dict[str, object]],
-               grouping: list[str], years: float, level: float) -> None:
+               grouping: list[str], years: float, level: float) -> list[dict[str, float]]:
     """Add to `result` each Target's Leads by each Grouping column: the groups where every
-    always-run model misses measurably more, on the Validation part, at confidence
-    `level`."""
+    always-run model misses measurably more, on the Validation part, at confidence `level`.
+    Gives the sizes each Target's models and each Grouping column's Segments met."""
+    met: list[dict[str, float]] = []
     if len(grouping) == 0:
-        return
+        return met
     for target in targets:
         misses = _misses_of(dataset, str(target["target"]), list(target["predictors"]),
                             level)
+        met.append(misses.sizes)
         for column in grouping:
-            _add_column_leads(result, dataset, target, column, misses, years, level)
+            met.append(_add_column_leads(result, dataset, target, column, misses, years,
+                                         level))
+    return met
 
 
 def _misses_of(dataset: _Dataset, target: str, predictors: list[str],
@@ -584,28 +608,33 @@ def _misses_of(dataset: _Dataset, target: str, predictors: list[str],
                                       seed=SEED, level=level, left_out=left_out)
     fits = suite_models.fitted_models_of(rows).fits
     positions = np.flatnonzero(rows.part == suite_models.VALIDATION)
+    sizes = model_sizes_of(rows, fits)
     if len(fits) < 2 or len(positions) == 0:
         return _Misses(why_none=f"Leads need at least two models of {target} scored on "
                                 f"complete Validation rows; this data gives "
                                 f"{count_of(len(fits), 'model')} and "
-                                f"{count_of(len(positions), 'such row')}.")
+                                f"{count_of(len(positions), 'such row')}.", sizes=sizes)
     units = positions
     if rows.units is not None:
         units = rows.units[positions]
     predicted = {fit.name: suite_models.predictions_of(fit, rows, positions) for fit in fits}
     return _Misses(positions=positions, actual=rows.values[positions], units=units,
-                   predicted=predicted, yes_no=target_type in YES_NO_TARGETS)
+                   predicted=predicted, yes_no=target_type in YES_NO_TARGETS, sizes=sizes)
 
 
 def _add_column_leads(result: StepResult, dataset: _Dataset, target: dict[str, object],
-                      column: str, misses: _Misses, years: float, level: float) -> None:
+                      column: str, misses: _Misses, years: float,
+                      level: float) -> dict[str, float]:
     """Add to `result` the Leads of one Target among the groups of one Grouping column: each
     model's misses in each group, the Leads table, a claim for each Lead and a Test ledger
-    entry for each group each model ranks, each interval and test at confidence `level`."""
+    entry for each group each model ranks, each interval and test at confidence `level`.
+    Gives the sizes its Segments met (`run_summary.segment_sizes_of`), none where there
+    are no misses to compare."""
     name = id_name_of_parts(dataset.name, str(target["target"]), column)
     leads_id = artifact_id_of("table:leads", name)
     found, sentence = [], misses.why_none
     rows_of: dict[str, int] = {}
+    sizes: dict[str, float] = {}
     if sentence == "":
         predictors = list(target["predictors"])
         validation = pd.DataFrame({
@@ -613,6 +642,7 @@ def _add_column_leads(result: StepResult, dataset: _Dataset, target: dict[str, o
             for name_here in dict.fromkeys([*predictors, column])})
         named = segments.naive_segments_of(validation, [column], None)
         rows_of = {segment.name: len(segment.rows) for segment in named}
+        sizes = segment_sizes_of(named, len(misses.predicted))
         tables = {model: segments.segment_table_of(named, misses.actual, predicted,
                                                    misses.units, None, yes_no=misses.yes_no,
                                                    seed=SEED, level=level)
@@ -635,6 +665,7 @@ def _add_column_leads(result: StepResult, dataset: _Dataset, target: dict[str, o
         result.claims.append(Claim(
             text=_lead_text(lead), n=rows_of[lead.segment], primary=False,
             citations=[leads_id], target=str(target["target"]), guide_entries=["leads"]))
+    return sizes
 
 
 def _no_lead_sentence(years: float) -> str:
