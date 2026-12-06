@@ -229,10 +229,14 @@ def _inputs(run_folder: Path, *, confidence: float = 0.95) -> StepInputs:
 
 
 def _report_text(run_folder: Path, *, title: str = "explore: delivery minutes",
-                 extra_body: str = "", opening: str = "", confidence: float = 0.95) -> str:
+                 extra_body: str = "", opening: str = "", confidence: float = 0.95,
+                 notes: dict[str, str] | None = None) -> str:
     """The example Report's HTML, built in the shell as a Workflow's Report function builds
-    it, for a run at the confidence level `confidence`."""
+    it, for a run at the confidence level `confidence`, handed the Analyst notes `notes`, by
+    id, where given."""
     inputs = _inputs(run_folder, confidence=confidence)
+    if notes is not None:
+        inputs.run_file[report.NOTES_SECTION] = notes
     links = report.links_of(inputs, PREDICTORS)
     claims = report.claims_of(inputs)
     minutes_chart, sites_chart = _charts()
@@ -1175,3 +1179,141 @@ def test_drawing_twice_the_requests_holds_one_graph_s_columns_at_a_time(tmp_path
         return job
 
     check_peak_flat(job_at, (6, 12))
+
+
+# --- Analyst notes ---------------------------------------------------------------------------
+
+# A note as a person writes one, with a number in it: their own words, never the Report's.
+NOTE = "The van at the south site was off the road for 14 days in March."
+CSS_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+
+
+def elements_of_class(text: str, css_class: str) -> list[report_checks.Element]:
+    """Each element of the page `text` whose class list holds `css_class`, in order."""
+    return [element for element in report_checks.elements_of(report_checks.tree_of(text))
+            if css_class in element.attributes.get("class", "").split()]
+
+
+def section_ids_of(text: str) -> list[str]:
+    """The id of each section the page's contents rail links, in order."""
+    rail = re.search(r'<nav class="contents".*?</nav>', text, re.DOTALL)
+    assert rail is not None
+    return re.findall(r'href="#([^"]+)"', rail.group())
+
+
+def css_rules_of(text: str) -> list[tuple[str, str]]:
+    """Each rule of the page's <style>, as (its selector, its declarations), spaces left out."""
+    style = re.search(r"<style>(.*?)</style>", text, re.DOTALL)
+    assert style is not None
+    return [(re.sub(r"\s+", "", selector), re.sub(r"\s+", "", body))
+            for selector, body in CSS_RULE.findall(style.group(1))]
+
+
+def test_a_note_shows_under_its_section_styled_and_labelled_as_the_person_s(
+        run_folder: Path) -> None:
+    text = _report_text(run_folder, notes={report.target_anchor_of("minutes"): NOTE})
+    section = _section_of(text, report.target_anchor_of("minutes"))
+    shown = elements_of_class(section, "analyst-note")
+    assert len(shown) == 1
+    assert NOTE in report_checks.text_of(shown[0])
+    labels = [element for element in report_checks.elements_of(shown[0])
+              if "note-label" in element.attributes.get("class", "").split()]
+    assert len(labels) == 1 and report_checks.text_of(labels[0]).strip() != ""
+    # Under its own section only.
+    assert len(elements_of_class(text, "analyst-note")) == 1
+    assert NOTE not in _section_of(text, report.SUMMARY[0])
+
+
+def test_a_note_is_escaped_and_never_cited_as_evidence(run_folder: Path) -> None:
+    text = _report_text(run_folder, notes={report.SUMMARY[0]: HOSTILE})
+    assert HOSTILE not in text
+    shown = elements_of_class(_section_of(text, report.SUMMARY[0]), "analyst-note")
+    assert len(shown) == 1
+    assert HOSTILE in report_checks.text_of(shown[0])
+    for element in report_checks.elements_of(shown[0]):
+        classes = element.attributes.get("class", "").split()
+        assert "cite" not in classes and "claim" not in classes
+        assert "data-artifact" not in element.attributes
+
+
+def test_a_note_is_never_a_claim_or_in_the_summary_s_claims(run_folder: Path) -> None:
+    text = _report_text(run_folder, notes={report.target_anchor_of("minutes"): NOTE})
+    for claim in elements_of_class(text, "claim"):
+        assert NOTE not in report_checks.text_of(claim)
+
+
+def test_every_check_passes_on_a_report_with_notes(tmp_path: Path, run_folder: Path) -> None:
+    text = _report_text(run_folder, notes={report.SUMMARY[0]: NOTE,
+                                           report.target_anchor_of("minutes"): NOTE})
+    assert NOTE in text
+    assert report_checks.problems_in_report(_written_report(tmp_path, text),
+                                            is_effects=False) == []
+
+
+def test_a_note_under_no_section_or_request_of_the_page_doesn_t_show(run_folder: Path) -> None:
+    text = _report_text(run_folder, notes={"target-revenue": NOTE,
+                                           "graph:histogram-revenue": NOTE})
+    assert NOTE not in text
+    assert elements_of_class(text, "analyst-note") == []
+
+
+def test_each_section_has_a_your_note_slot_naming_its_id(run_folder: Path) -> None:
+    text = _report_text(run_folder, notes={report.SUMMARY[0]: NOTE})
+    ids = section_ids_of(text)
+    assert report.SUMMARY[0] in ids and report.METHODS[0] in ids
+    sections = {element.attributes["id"]: element
+                for element in report_checks.elements_of(report_checks.tree_of(text))
+                if element.tag == "section" and "id" in element.attributes}
+    for section_id in ids:
+        if section_id == report.SUMMARY[0]:
+            continue
+        slots = [element for element in report_checks.elements_of(sections[section_id])
+                 if "note-slot" in element.attributes.get("class", "").split()]
+        assert slots, section_id
+        slot_text = report_checks.text_of(slots[0])
+        assert "Your note" in slot_text
+        assert section_id in slot_text
+
+
+def test_the_slots_show_only_when_the_report_is_opened_at_notes_without_scripts(
+        report_text: str) -> None:
+    assert len(re.findall(r'\sid="notes"', report_text)) == 1
+    rules = css_rules_of(report_text)
+    hidden = [selector for selector, body in rules
+              if ".note-slot" in selector.split(",") and "display:none" in body]
+    assert hidden, "plain report.html hides the slots"
+    shown = [selector for selector, body in rules
+             if "#notes:target" in selector and ".note-slot" in selector
+             and "display:" in body and "display:none" not in body]
+    assert shown, "report.html#notes shows the slots, by the CSS :target rule"
+    # No script shows them: the page's one script is the Citation chips' preview.
+    assert "note-slot" not in "".join(re.findall(r"<script>.*?</script>", report_text,
+                                                 re.DOTALL))
+
+
+def notes_graphs_page(run_folder: Path, graphs: list[dict[str, object]],
+                      notes: dict[str, str]) -> str:
+    """The shell's page for a run asking for `graphs`, handed the Analyst notes `notes`."""
+    write_orders_clean_dataset(run_folder.parent, 800)
+    inputs = graphs_inputs(run_folder, graphs)
+    inputs.run_file[report.NOTES_SECTION] = notes
+    return graphs_page_of(inputs).text
+
+
+def test_a_note_under_a_graph_request_s_id_shows_under_that_graph(run_folder: Path) -> None:
+    box = "graph:box-minutes-by-site"
+    histogram = "graph:histogram-distance_km"
+    text = notes_graphs_page(run_folder, [graph_request("box", "minutes", "site"),
+                                          graph_request("histogram", "distance_km")],
+                             {box: NOTE})
+    section = _section_of(text, GRAPHS_ANCHOR)
+    assert len(elements_of_class(section, "analyst-note")) == 1
+    note_at = section.index(page.escaped_text(NOTE))
+    assert section.index(f"<b>{box}</b>") < note_at < section.index(f"<b>{histogram}</b>")
+
+
+def test_a_note_under_an_id_no_longer_requested_doesn_t_show(run_folder: Path) -> None:
+    text = notes_graphs_page(run_folder, [graph_request("histogram", "distance_km")],
+                             {"graph:box-minutes-by-site": NOTE})
+    assert NOTE not in text
+    assert elements_of_class(text, "analyst-note") == []
