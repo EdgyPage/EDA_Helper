@@ -1,12 +1,14 @@
 """The always-run models, `eda_helper/suite_models.py`: each model held to a direct library fit
 of the same rows, on synthetic data of its Target type with known coefficients planted; the
-Validation scores; the Confirmation part read only when the chosen models are confirmed; and a
+Validation scores; the Confirmation part read only when the chosen models are confirmed; the
+fills the models read, worked out on the Training part only, each beside its indicator; and a
 million-row number Target fitted with memory flat as the rows grow."""
 
 from __future__ import annotations
 
 import ast
 import dataclasses
+import functools
 import math
 import os
 import time
@@ -41,7 +43,8 @@ from sklearn.tree import DecisionTreeRegressor
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 from statsmodels.regression.quantile_regression import QuantReg
 
-from eda_helper import costs, intervals, rules, run_file, segments, suite_models
+from eda_helper import (costs, intervals, missing_data, rules, run_file, segments,
+                        suite_models)
 from eda_helper.clean_dataset import PARTS
 from eda_helper.refusals import Refused
 from eda_helper.text import number_text
@@ -1195,6 +1198,155 @@ def test_a_quantile_model_kept_holds_memory_flat_as_the_predictors_double(row: s
         tracemalloc.stop()
         assert len(fit.coefficients) == predictors + 1
     assert held[8] <= scaling.FLAT_PEAK_GROWTH * held[4], held
+
+
+# --- Fills: missing values given a value for the models alone ---------------------------------
+
+
+def with_missing_x1(columns: dict[str, pd.Series]) -> tuple[dict[str, pd.Series], np.ndarray]:
+    """`columns` with x1 missing on every 10th row, and the Validation and Confirmation parts'
+    x1 moved 100 away from the Training part's, so a fill that read them would show it; and
+    the mask of the rows x1 misses."""
+    part = columns["part"].array.codes
+    x1 = columns["x1"].to_numpy().copy()
+    x1[part != TRAINING] += 100.0
+    missing = np.arange(len(x1)) % 10 == 0
+    x1[missing] = np.nan
+    return {**columns, "x1": pd.Series(x1, name="x1")}, missing
+
+
+def test_a_category_s_missing_values_are_its_own_level_by_default_and_no_row_drops() -> None:
+    columns = planted_columns("numeric")
+    site = columns["site"].array.codes.copy()
+    site[::10] = -1
+    columns["site"] = _categories(site, SITES, "site")
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7, level=0.95)
+    assert missing_data.MISSING_LEVEL in rows.levels["site"]
+    assert (rows.counts["incomplete"] == 0).all()
+    assert (rows.part >= 0).all()
+    assert rows.filled.tolist() == (site == -1).tolist(), "a missing level is a filled value"
+
+
+def test_a_named_fill_is_worked_out_on_training_rows_only_beside_its_indicator() -> None:
+    columns, missing = with_missing_x1(planted_columns("numeric"))
+    measured = columns["x1"].copy()
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7, level=0.95,
+                                      fills={"x1": "median"})
+    part = columns["part"].array.codes
+    training_median = np.nanmedian(columns["x1"].to_numpy()[part == TRAINING])
+    assert rows.predictors["x1"][missing] == pytest.approx(training_median)
+    assert not np.isnan(rows.predictors["x1"]).any()
+    assert rows.predictors["x1_was_missing"].astype(bool).tolist() == missing.tolist()
+    assert rows.predictor_sets["full"] == ["x1", "x1_was_missing", "x2", "site"]
+    assert (rows.counts["incomplete"] == 0).all()
+    assert rows.filled.tolist() == missing.tolist()
+    # The Clean dataset stays as measured.
+    pd.testing.assert_series_equal(columns["x1"], measured)
+    ols = suite_models.fit_ols(rows, "full")
+    assert "x1_was_missing" in set(ols.coefficients["term"])
+    assert ols.rows_used == rows.counts.set_index("part").at["training", "rows"]
+
+
+def test_only_the_lists_holding_a_filled_predictor_read_its_indicator() -> None:
+    columns, _ = with_missing_x1(planted_columns("numeric"))
+    sets = {"full": ["x1", "x2", "site"], "pruned": ["x2", "site"]}
+    rows = suite_models.model_rows_of(columns, "target", "numeric", sets, seed=7, level=0.95,
+                                      fills={"x1": "mean"})
+    assert "x1_was_missing" in rows.predictor_sets["full"]
+    assert rows.predictor_sets["pruned"] == ["x2", "site"]
+
+
+def test_a_fill_on_a_predictor_the_training_part_never_misses_adds_no_indicator() -> None:
+    # An indicator that is 0 on every Training row is a constant beside the model's own, which
+    # no fit could separate from it.
+    rows = suite_models.model_rows_of(planted_columns("numeric"), "target", "numeric", SETS,
+                                      seed=7, level=0.95, fills={"x2": "median"})
+    assert rows.predictor_sets["full"] == SETS["full"]
+    assert suite_models.fitted_models_of(rows).warnings == []
+
+
+def test_a_fill_of_a_column_no_list_reads_changes_nothing() -> None:
+    rows = suite_models.model_rows_of(planted_columns("numeric"), "target", "numeric", SETS,
+                                      seed=7, level=0.95, fills={"not_offered": "median"})
+    assert "not_offered_was_missing" not in rows.predictors
+    assert rows.predictor_sets == SETS
+    assert not rows.filled.any()
+
+
+def test_each_filled_predictor_gets_a_lineage_entry_counting_its_filled_rows() -> None:
+    columns, missing = with_missing_x1(planted_columns("numeric"))
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7, level=0.95,
+                                      fills={"x1": "median"})
+    entries = suite_models.fill_lineage_of(rows, "table:model-fills-target")
+    assert [entry.column for entry in entries] == ["x1"]
+    training = columns["part"].array.codes == TRAINING
+    fill = missing_data.fitted_fill(columns["x1"], "median", training)
+    filled_rows = int((missing & (rows.part >= 0)).sum())
+    assert missing_data.fill_lineage_sentence(fill, filled_rows) in entries[0].reason
+    assert entries[0].step == "models"
+    assert entries[0].artifact_id == "table:model-fills-target"
+    assert entries[0].raw_columns == ["x1"]
+
+
+def test_the_rows_sentence_says_what_was_filled_and_never_that_nothing_was() -> None:
+    columns, _ = with_missing_x1(planted_columns("numeric"))
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS, seed=7, level=0.95,
+                                      fills={"x1": "median"})
+    sentence = suite_models.complete_rows_sentence(rows)
+    assert "not filled" not in sentence and "weren't filled" not in sentence
+    assert "x1" in sentence and "filled" in sentence
+
+
+def columns_to_fill(rows: int, predictors: int) -> dict[str, pd.Series]:
+    """`many_predictor_columns` with each Predictor missing on a tenth of its rows, each on
+    rows of its own."""
+    columns = many_predictor_columns(rows, predictors)
+    for position in range(predictors):
+        name = f"x{position}"
+        values = columns[name].to_numpy().copy()
+        values[np.arange(rows) % 10 == position % 10] = np.nan
+        columns[name] = pd.Series(values, name=name)
+    return columns
+
+
+def filled_rows_job(rows: int, predictors: int) -> Callable[[], object]:
+    """Building the model rows of `columns_to_fill`, every Predictor filled with its median,
+    the columns made before it is timed."""
+    columns = columns_to_fill(rows, predictors)
+    names = [f"x{position}" for position in range(predictors)]
+    return functools.partial(suite_models.model_rows_of, columns, "target", "numeric",
+                             {"full": names}, seed=3, level=0.95,
+                             fills=dict.fromkeys(names, "median"))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_building_rows_with_fills_takes_at_most_2_5_times_as_long_doubling_the_rows() -> None:
+    scaling.check_time_scales(lambda rows: filled_rows_job(rows, 4), scaling.ROWS)
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_building_rows_with_fills_at_most_2_5_times_as_long_doubling_the_filled_predictors(
+) -> None:
+    scaling.check_time_scales(lambda count: filled_rows_job(scaling.ROWS[0], count), (4, 8))
+
+
+@pytest.mark.scaling
+def test_building_rows_with_fills_holds_its_working_memory_flat_as_filled_predictors_double(
+) -> None:
+    # The rows a model reads hold each filled Predictor and its indicator, which grow with
+    # their count; what the fills take beyond those, while they are made, holds one at a time.
+    working = {}
+    for count in (4, 8):
+        job = filled_rows_job(scaling.ROWS[0], count)
+        tracemalloc.start()
+        rows = job()
+        held, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        assert f"x{count - 1}_was_missing" in rows.predictors
+        working[count] = peak - held
+    assert working[8] <= scaling.FLAT_PEAK_GROWTH * working[4], working
 
 
 # --- The two SVM rows run when named ----------------------------------------------------------

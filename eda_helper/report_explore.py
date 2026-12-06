@@ -130,6 +130,9 @@ ODDS_INTERVAL_SENTENCE = (
     "no, else Woolf's log interval, which is close to the exact one there and quick at any "
     "size; each claim says which. ")
 COLLINEARITY_ENTRIES = ("vif", "gvif", "condition-indices", "vif-pruning")
+# The Statistics guide entry on the fills a model reads, which the fills link once the guide
+# page holds it.
+FILL_ENTRY = "filling-missing-values"
 MODEL_ENTRIES = ("baseline-model", "skill-against-baseline", "unit-resampled-interval",
                  "why-no-stepwise")
 # The entries of the measures beside the misses' spread: a number Target's, with its error
@@ -963,8 +966,8 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
                  profile: dict[str, object], views: list[_View]) -> str:
     """The models: the Predictors each list reads, the rows read, each model's misses on the
     Validation part against the baseline (drawn, full and pruned), the scores, each model's
-    confusion matrix or error distribution, the checks with their Proposals, the warnings,
-    and each fit's details."""
+    confusion matrix or error distribution, the levels pooled, the fills with their
+    Proposal, the checks with their Proposals, the warnings, and each fit's details."""
     target = str(profile["target"])
     scores = links.artifacts.get(artifact_id_of("table:model-scores", target))
     fitted = [] if scores is None else [str(row) for row in scores.data["row"].unique()]
@@ -991,6 +994,7 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     pooled = links.artifacts.get(artifact_id_of("table:pooled-levels", target))
     if pooled is not None:
         shown.append(_table_html(pooled))
+    shown += _fills_html(inputs, links, target)
     shown += _checks_html(inputs, links, profile)
     shown += _fit_details_html(inputs, target)
     return "\n".join(shown)
@@ -1365,6 +1369,27 @@ def _checks_html(inputs: StepInputs, links: report.ReportLinks,
     return shown
 
 
+def _fills_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> list[str]:
+    """The fills the models read, as a table, and the fill Proposal with its evidence and
+    Decision, then the table of the rows each Predictor costs, which it cites, where the step
+    made one; nothing where it did neither. Either links the Statistics guide's entry on
+    fills where the guide page holds it, since a link to an entry it lacks would open
+    nothing."""
+    shown = []
+    fills = links.artifacts.get(artifact_id_of("table:model-fills", target))
+    if fills is not None:
+        shown.append(_table_html(fills))
+    for proposal in inputs.earlier[MODELS].proposals:
+        if proposal.id == f"fill:{target}":
+            shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
+                                              links))
+            shown += [_collapsed_table(links.artifacts[cited])
+                      for cited in proposal.artifact_ids]
+    if shown and FILL_ENTRY in links.guide_titles:
+        shown.append(f"<p>{_guide_links((FILL_ENTRY,), links)}</p>")
+    return shown
+
+
 def _model_proposals_of(inputs: StepInputs, target: str) -> list[Proposal]:
     """The model Proposals of `target`, `model:<target>:<row>`."""
     return [proposal for proposal in inputs.earlier[MODELS].proposals
@@ -1595,8 +1620,8 @@ def _rows_dropped(links: report.ReportLinks, profiles: list[dict[str, object]]
             drops.append((f"models of {target}, {part['part']} part", int(part["rows"]),
                           int(part["complete"]),
                           f"a row missing {target}, a Predictor of a list or the Unit key, or "
-                          "left out by the Split, isn't read by the models; nothing is "
-                          "filled in"))
+                          "left out by the Split, isn't read by the models, unless a fill "
+                          "gave the Predictor a value for the models alone"))
     return drops
 
 

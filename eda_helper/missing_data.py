@@ -18,12 +18,24 @@ missing. prepare and explore call it, and describe shows the same profile.
 Little's test of whether values are missing completely at random isn't run: none of the
 libraries the Toolbox may use has it, and at a million rows it rejects every time, so it would
 say nothing a person could use. The Statistics guide's "Missingness and the Target" says so.
+
+The fills a model reads, which leave the Clean dataset as measured:
+
+- `fitted_fill`: a column's fill, worked out on the Training rows only: the mean, median or
+  mode for a number, beside its indicator (`indicator_name`, "price_was_missing"), or missing
+  as its own level (`MISSING_LEVEL`) for a category.
+- `fill_lineage_sentence` and `filled_n_text`: how a filled Predictor's Lineage and a model's
+  n say it: "n = 196,400 rows (8,210 with a filled value)", a filled value never counted as
+  observed.
+- `fill_costs_of` and `fill_proposal_of`: where complete rows would leave out more than 10%
+  of the Training part, the median fill, with its indicator, of each number Predictor that
+  costs rows, ranked by the rows each costs, as explore's Proposal `fill:<target>`.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
 
@@ -31,8 +43,11 @@ import numpy as np
 import pandas as pd
 
 from . import intervals
+from .records import Proposal
+from .refusals import refuse
 from .suite_transforms import numbers_of
 from .text import number_text
+from .wording import count_of, joined_as_list
 
 # The most patterns of columns missing together a table keeps.
 MOST_PATTERNS = 10
@@ -43,6 +58,16 @@ MEASURED_SHARE = 0.01
 MEAN_DIFFERENCE = "mean difference"
 RATE_DIFFERENCE = "difference in rate"
 BITS_A_BYTE = 8
+# The fill that reads a category's missing values as their own level, and that level's name.
+MISSING_LEVEL_FILL = "missing_level"
+MISSING_LEVEL = "(missing)"
+# The end of the name of the column marking a filled column's missing rows.
+INDICATOR_SUFFIX = "_was_missing"
+# Past this share of the Training rows left out for a missing value, explore proposes fills.
+MOST_DROPPED_SHARE = 0.10
+FILL_COST_COLUMNS = ["predictor", "rows"]
+# The step whose Proposal fills a Target's missing values, and whose models read the fills.
+FILL_STEP = "models"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -174,6 +199,152 @@ def missing_difference_sentence(difference: MissingDifference, units: str = "") 
         finding = f"{opening} have a mean {difference.target} {amount} {higher} {between}"
     return (f"{finding} than rows that hold a value. It describes the data, not why "
             f"{difference.predictor} is missing.")
+
+
+# --- Fills: a model's missing values given a value, worked out on the Training part only ------
+
+
+@dataclass(frozen=True, kw_only=True)
+class Fill:
+    """How a model fills one column's missing values: `how` is "mean", "median" or "mode" for
+    a number, worked out on the Training rows, `value` the number it gives; or
+    "missing_level" for a category, whose `value` is `MISSING_LEVEL`. `indicator` names the
+    column that marks the filled rows, 1 where the value was missing (`indicator_name`), or
+    None where no indicator is read beside the fill: a category's own level marks its rows
+    already."""
+
+    column: str
+    how: str
+    value: float | str
+    indicator: str | None
+
+
+def fitted_fill(series: pd.Series, how: str, training: np.ndarray) -> Fill:
+    """`series` filled as `how` says ("mean", "median", "mode" or "missing_level"), worked
+    out on its rows where `training` is true only, so no Validation or Confirmation value
+    moves it; `series` itself is left as measured. Refused where the fill doesn't suit the
+    column: a mean, median or mode named for a category, "missing_level" named for a number,
+    or a number with no value on a Training row."""
+    name = str(series.name)
+    is_category = isinstance(series.dtype, pd.CategoricalDtype)
+    if is_category != (how == MISSING_LEVEL_FILL):
+        if is_category:
+            refuse(f"The Run file fills {name!r} with its {how}, and {name!r} is a category, "
+                   "while a mean, median or mode fills only a number. A category's missing "
+                   f'values are read as their own level: write "{MISSING_LEVEL_FILL}" in '
+                   "columns.fills, or leave it out.")
+        refuse(f'The Run file fills {name!r} with "{MISSING_LEVEL_FILL}", and {name!r} is a '
+               'number, which has no levels. Fill it with its "mean", "median" or "mode" in '
+               "columns.fills.")
+    if is_category:
+        return Fill(column=name, how=how, value=MISSING_LEVEL, indicator=None)
+    values = numbers_of(series)[training]
+    values = values[~np.isnan(values)]
+    if len(values) == 0:
+        refuse(f"{name!r} has no value on any Training row, so no {how} can be worked out to "
+               "fill it. Leave it out of columns.fills, or out of the Predictors.")
+    return Fill(column=name, how=how, value=_fill_value_of(values, how),
+                indicator=indicator_name(name))
+
+
+def _fill_value_of(values: np.ndarray, how: str) -> float:
+    """The mean, median or mode of `values`, which hold no NaN: the mode is the most common
+    value, the smallest of those tied."""
+    if how == "mean":
+        return float(values.mean())
+    if how == "median":
+        return float(np.median(values))
+    distinct, counts = np.unique(values, return_counts=True)
+    return float(distinct[np.argmax(counts)])
+
+
+def indicator_name(column: str) -> str:
+    """The name of the column marking where `column` was missing: "price_was_missing"."""
+    return f"{column}{INDICATOR_SUFFIX}"
+
+
+def fill_lineage_sentence(fill: Fill, rows: int) -> str:
+    """A fill as a filled Predictor's Lineage says it, `rows` the rows it filled: "filled
+    with the Training median 12.4 where missing (34,100 rows); price_was_missing marks
+    them"."""
+    if fill.how == MISSING_LEVEL_FILL:
+        given = f'filled with its own level, "{fill.value}", where missing'
+    else:
+        given = f"filled with the Training {fill.how} {number_text(fill.value)} where missing"
+    sentence = f"{given} ({count_of(rows, 'row')})"
+    if fill.indicator is None:
+        return sentence
+    return f"{sentence}; {fill.indicator} marks them"
+
+
+def filled_n_text(n: int, filled: int) -> str:
+    """A model's n, saying how many of its rows hold a filled value, which is never counted
+    as observed: "n = 196,400 rows (8,210 with a filled value)"; with none filled,
+    "n = 196,400 rows"."""
+    text = f"n = {count_of(n, 'row')}"
+    if filled == 0:
+        return text
+    return f"{text} ({number_text(filled)} with a filled value)"
+
+
+def fill_costs_of(columns: Mapping[str, pd.Series], predictors: list[str],
+                  training: np.ndarray) -> pd.DataFrame:
+    """The rows each number Predictor of `predictors` costs the models, most first: the rows
+    where `training` is true (the Training rows a model would read if no Predictor were
+    missing) that miss it.
+    A category costs none, as its missing values are read as their own level; a Predictor
+    missing on no such row is left out. Each Predictor is read one at a time."""
+    costs = [(name, int((training & missing).sum()))
+             for name, missing in _number_missing_rows_of(columns, predictors)]
+    table = pd.DataFrame(costs, columns=FILL_COST_COLUMNS).astype({"rows": np.int64})
+    table = table[table["rows"] > 0].sort_values("rows", ascending=False, kind="stable")
+    return table.reset_index(drop=True)
+
+
+def fill_proposal_of(columns: Mapping[str, pd.Series], target: str, predictors: list[str],
+                     training: np.ndarray, artifact_id: str) -> Proposal | None:
+    """The Proposal `fill:<target>`, where reading only complete rows would leave out more
+    than `MOST_DROPPED_SHARE` of the Training rows `training` marks (those holding the Target
+    the models would read): the median fill, beside its indicator, of each number Predictor
+    of `predictors` missing on any of them, ranked by the rows each costs (`fill_costs_of`,
+    the table `artifact_id` cites). None where the complete rows keep enough."""
+    dropped = np.zeros(len(training), dtype=bool)
+    for _, missing in _number_missing_rows_of(columns, predictors):
+        dropped |= missing
+    dropped_rows = int((dropped & training).sum())
+    training_rows = int(training.sum())
+    if dropped_rows <= MOST_DROPPED_SHARE * training_rows:
+        return None
+    costs = fill_costs_of(columns, predictors, training)
+    names = [str(name) for name in costs["predictor"]]
+    each = joined_as_list([f"{name} {count_of(int(rows), 'row')}"
+                           for name, rows in zip(names, costs["rows"], strict=True)])
+    indicators = joined_as_list([indicator_name(name) for name in names])
+    evidence = (f"Reading only complete rows would leave out "
+                f"{count_of(dropped_rows, 'row')} of the "
+                f"{number_text(training_rows)} Training rows a model of {target} would read "
+                "if no Predictor were missing "
+                f"({number_text(100 * dropped_rows / training_rows)}%), more than "
+                f"{number_text(100 * MOST_DROPPED_SHARE)}%. Most first, the rows each "
+                f"Predictor is missing on (a row can miss more than one): {each}. Filling "
+                "each with its Training median, which a long tail doesn't pull as it pulls "
+                f"the mean, beside a column marking the filled rows ({indicators}), keeps "
+                "those rows for the models alone; the Clean dataset keeps its missing values. "
+                "To fill with the mean or the mode instead, answer with each column's fill, "
+                f'such as {{"{names[0]}": "mean"}}.')
+    return Proposal(id=f"fill:{target}", step=FILL_STEP, columns=names,
+                    change={"fills": dict.fromkeys(names, "median")}, evidence=evidence,
+                    artifact_ids=[artifact_id])
+
+
+def _number_missing_rows_of(columns: Mapping[str, pd.Series],
+                            predictors: list[str]) -> Iterator[tuple[str, np.ndarray]]:
+    """Each number Predictor of `predictors` with the rows missing it, one at a time, so
+    memory holds one Predictor's missing rows whatever their number; a category is skipped,
+    as its missing values are read as their own level."""
+    for name in predictors:
+        if not isinstance(columns[name].dtype, pd.CategoricalDtype):
+            yield name, np.isnan(numbers_of(columns[name]))
 
 
 @dataclass(frozen=True, kw_only=True)

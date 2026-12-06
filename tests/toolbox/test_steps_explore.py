@@ -8,7 +8,8 @@ category), made once for the file. explore's Report is ticket 45's, so each run 
 stub Report in its place, which keeps every step's result for the tests to read. The suite's
 bootstraps draw `RESAMPLES` resamples here rather than 2,000, so the file runs in minutes; the
 steps are the real ones. One test explores three years of small synthetic orders, where a
-Lead's persistence can be tested on the Confirmation part.
+Lead's persistence can be tested on the Confirmation part. The fills' tests run the models step
+again with more of the example's values made missing as the Clean dataset is opened.
 """
 
 from __future__ import annotations
@@ -35,7 +36,8 @@ from eda_helper import steps_explore, suite_models
 from eda_helper import wording, workflows
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.clean_dataset import open_clean_dataset
-from eda_helper.records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
+from eda_helper.records import (ArtifactData, Claim, LedgerEntry, Proposal, StepInputs,
+                                StepResult)
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
 
@@ -994,6 +996,116 @@ def test_changing_suite_only_reruns_from_the_models_step_on(explored: Explored,
         assert line.endswith("done before, kept from its Checkpoint."), line
     step_six = next(line for line in lines if line.startswith("Step 6 of 8: "))
     assert not step_six.endswith("kept from its Checkpoint."), "the models fit again"
+
+
+# --- Fills: a model's missing values given a value, on the Training part only ----------------
+
+
+# The share of each column's rows the fills' tests make missing, beyond those the example
+# already misses: enough that order_value's and late's complete rows would drop more than 10%
+# of the Training part, distance_km costing more rows than travel_minutes; with distance_km
+# filled, order_value's drop under 10% again.
+PLANTED_MISSING = {"distance_km": 0.15, "distance_km_log": 0.15, "travel_minutes": 0.04}
+ACCEPTED = {"answer": "accept", "reason": "Fill them rather than drop the rows.",
+            "date": "2026-12-06", "new_value": None, "made_in_bulk": False, "stale": False}
+
+
+@contextlib.contextmanager
+def planted_missing() -> Iterator[None]:
+    """The Clean dataset explore's steps open with PLANTED_MISSING's share of each column's
+    rows missing, the same rows each time it is opened, for as long as the block runs."""
+    opened = steps_explore.open_clean_dataset
+
+    def with_missing(folder: Path, names: list[str] | None = None) -> dict[str, pd.Series]:
+        columns = opened(folder, names)
+        for seed, (name, share) in enumerate(PLANTED_MISSING.items()):
+            if name in columns:
+                values = columns[name].to_numpy(dtype=np.float64, copy=True)
+                values[np.random.default_rng(seed).random(len(values)) < share] = np.nan
+                columns[name] = pd.Series(values, name=name)
+        return columns
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(steps_explore, "open_clean_dataset", with_missing)
+        yield
+
+
+def models_with_planted_missing(inputs: StepInputs) -> StepResult:
+    """The models step run on `inputs` with PLANTED_MISSING planted."""
+    with planted_missing(), fewer_resamples():
+        return steps_explore.models(inputs)
+
+
+def order_value_models_planted(explored: Explored,
+                               change: Callable[[dict[str, object]], None] | None = None
+                               ) -> StepResult:
+    """The models step of the example's explore run run again for order_value alone, with
+    PLANTED_MISSING planted and its Run file changed by `change`, where given."""
+    content = read_content(explored.run_folder)
+    content["objective"]["targets"] = [entry for entry in content["objective"]["targets"]
+                                       if entry["target"] == "order_value"]
+    if change is not None:
+        change(content)
+    return models_with_planted_missing(StepInputs(run_file=content, earlier=explored.results,
+                                                  study_folder=explored.study_folder))
+
+
+@pytest.fixture(scope="module")
+def planted_models(explored: Explored) -> StepResult:
+    return order_value_models_planted(explored)
+
+
+@pytest.fixture(scope="module")
+def filled_models(explored: Explored) -> StepResult:
+
+    def accept_the_fill(content: dict[str, object]) -> None:
+        content["decisions"]["fill:order_value"] = dict(ACCEPTED)
+
+    return order_value_models_planted(explored, accept_the_fill)
+
+
+def fill_proposals(result: StepResult) -> list[Proposal]:
+    """The fill Proposals of a models step's result."""
+    return [proposal for proposal in result.proposals if proposal.id.startswith("fill:")]
+
+
+def test_a_fill_is_proposed_past_10_percent_ranked_by_the_rows_each_column_costs(
+        explored: Explored, planted_models: StepResult) -> None:
+    assert fill_proposals(explored.results["models"]) == [], "the example drops under 10%"
+    (proposal,) = fill_proposals(planted_models)
+    assert proposal.id == "fill:order_value"
+    assert proposal.columns[:2] == ["distance_km", "travel_minutes"]
+    categories = {"site", "channel", "priority"}
+    assert set(proposal.columns) <= set(TARGETS["order_value"]) - categories
+    assert proposal.change == {"fills": dict.fromkeys(proposal.columns, "median")}
+    assert proposal.evidence.index("distance_km") < proposal.evidence.index("travel_minutes")
+    assert "distance_km_was_missing" in proposal.evidence
+    made = {item.id for item in planted_models.artifacts}
+    assert proposal.artifact_ids and set(proposal.artifact_ids) <= made
+
+
+def test_an_accepted_fill_fills_its_columns_beside_their_indicators_with_lineage(
+        filled_models: StepResult) -> None:
+    (entry,) = [entry for entry in filled_models.lineage_entries
+                if entry.column == "distance_km" and "filled" in entry.reason]
+    assert re.search(r"filled with the Training median [\d.,]+ where missing \([\d,]+ rows\); "
+                     r"distance_km_was_missing marks them", entry.reason), entry.reason
+    assert entry.step == "models"
+    coefficients = artifact_id_of("table:coefficients", "order_value")
+    terms = {str(term) for item in filled_models.artifacts
+             if item.id.startswith(coefficients) and "term" in item.data
+             for term in item.data["term"]}
+    assert {"distance_km_was_missing", "travel_minutes_was_missing"} <= terms
+
+
+def test_the_models_read_the_rows_a_fill_keeps(planted_models: StepResult,
+                                               filled_models: StepResult) -> None:
+    def training_rows_read(result: StepResult) -> int:
+        (rows,) = [item.data for item in result.artifacts
+                   if item.id == artifact_id_of("table:model-rows", "order_value")]
+        return int(rows.set_index("part").at["training", "complete"])
+
+    assert training_rows_read(filled_models) > training_rows_read(planted_models)
 
 
 # --- Each step's stated work ------------------------------------------------------------------

@@ -32,7 +32,12 @@ the Targets it is given, so a Decision step, given every Target, is the same cod
    `suite.only` narrows the models: a list keeps only the models it names (and those added),
    each for the Targets whose type it reads, and one that reads no Target of the run is left
    out with a warning; "best" fits the best of each family in the latest finished explore
-   run's leaderboards (`run_plan.best_of_latest_run`). The baseline is always fitted.
+   run's leaderboards (`run_plan.best_of_latest_run`). The baseline is always fitted. The
+   models read the fills the Run file's `columns.fills` names, and a category's missing
+   values as its own level; where the complete rows would still leave out more than 10% of
+   the Training part, `fill:<target>` proposes the median fill of the number Predictors that
+   cost the rows (`missing_data.fill_proposal_of`), which its accepted Decision adds when the
+   step runs again.
 7. `segments_and_leads`: the Segments on the large misses of the model chosen best overall,
    every model's Segment table, the best model per Segment, and the Leads where the
    Confirmation part can't test their persistence (under three years of history).
@@ -98,12 +103,19 @@ from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
 from .collinearity import condition_indices, pruning_proposals, vif_table
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .lineage import raw_columns_of, read_lineage
-from .missing_data import MissingDifference, missing_difference_sentence, missing_differences
+from .missing_data import (
+    MissingDifference,
+    fill_costs_of,
+    fill_proposal_of,
+    filled_n_text,
+    missing_difference_sentence,
+    missing_differences,
+)
 from .paths import RUN_FILE
 from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, Proposal, Sample
 from .records import StepInputs, StepResult
 from .refusals import refuse
-from .run_file import read_run_file, target_units_of
+from .run_file import FILLS, read_run_file, target_units_of
 from .run_plan import (
     BASELINE_ROW,
     BEST,
@@ -152,6 +164,9 @@ from .suite_models import (
     complete_rows_sentence,
     confirmation_scores_of,
     elastic_net_inference_of,
+    fill_lineage_of,
+    fill_training_rows_of,
+    fills_table_of,
     fitted_models_of,
     model_checks_of,
     model_name_of,
@@ -229,6 +244,8 @@ CONFIRMATION_ENTRIES = ["skill-against-baseline", "unit-resampled-interval"]
 # Statistics guide entry its ledger row links.
 MISSINGNESS = "missingness"
 MISSINGNESS_ENTRY = "missingness-and-the-target"
+# The table of the Training rows each Predictor costs, which a fill Proposal cites.
+FILL_COSTS = "table:fill-costs"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1242,9 +1259,15 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     added = _added_models_of(inputs.run_file, target)
     chosen = None if only is None else only[target]
     settings = inputs.run_file["suite"]["settings"]
-    rows, fits = _rows_and_fits_of(inputs.study_folder, profile, sets, added,
+    columns = _model_columns_of(inputs.study_folder, profile, sets)
+    fill_proposal = _fill_proposal_of(inputs.run_file, profile, sets, columns)
+    proposed_fill = None
+    if fill_proposal is not None:
+        proposed_fill = fill_proposal.proposal
+    fills, filled_by = _fills_of(inputs.run_file, proposed_fill)
+    rows, fits = _rows_and_fits_of(columns, profile, sets, added,
                                    intervals.confidence_of(inputs.run_file), only=chosen,
-                                   settings=settings)
+                                   settings=settings, fills=fills)
     scores = validation_scores_of(fits.fits, rows, SEED)
     result = StepResult(lineage_entries=entries, sizes=model_sizes_of(rows, fits.fits))
     result.artifacts.append(ArtifactData(
@@ -1253,13 +1276,13 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
         caption=("The lists of Predictors the models read, the models added beyond those "
                  "a default run fits, the models the Run file's suite.only chose (empty "
                  "where it chose every default), the earlier run it took the best from, if "
-                 "any, the column of weights their overall scores read, if any, and the "
-                 "Run file's suite.settings the fits read. The later steps read this to fit "
-                 "the same models again."),
+                 "any, the column of weights their overall scores read, if any, the "
+                 "Run file's suite.settings the fits read, and the fills of their missing "
+                 "values. The later steps read this to fit the same models again."),
         n=int((rows.part >= 0).sum()),
         data={"target": target, "predictor_sets": sets, "added": added, "only": chosen,
               "best_from": best_from, "weights": _weight_column_of(rows),
-              "settings": settings}))
+              "settings": settings, "fills": fills}))
     result.artifacts.append(ArtifactData(
         id=artifact_id_of("table:model-scores", target), kind="table",
         title=f"Each model of {target}, scored on the Validation part",
@@ -1267,13 +1290,129 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
             f"Each model scored on the Validation part's complete rows, with "
             f"{intervals.level_text(rows.level)} intervals resampling whole Units "
             f"({number_text(intervals.resamples_of(rows.level))} resamples, seed {SEED}).",
-            complete_rows_sentence(rows), "Rows the Split left out are left out.",
+            complete_rows_sentence(rows), _filled_n_sentence_of(rows, scores),
+            "Rows the Split left out are left out.",
             _weights_sentence_of(rows), _pruned_sentence_of(sets)] if sentence),
         n=len(scores.positions), data=scores.table))
     result.artifacts.extend(_score_details_of(rows, scores))
     result.artifacts.extend(_leaderboard_artifacts(leaderboard_slots_of(inputs.run_file), rows,
                                                    scores))
     add_result(result, _model_details_of(inputs.run_file, rows, fits, scores))
+    add_result(result, _fills_result(rows, fill_proposal, filled_by))
+    return result
+
+
+def _filled_n_sentence_of(rows: ModelRows, scores: ModelScores) -> str:
+    """The scores' captions' sentence on their n, where any row they read holds a filled
+    value: "The scores read n = 1,200 rows (80 with a filled value)."; empty where none
+    does."""
+    filled = int(rows.filled[scores.positions].sum())
+    if filled == 0:
+        return ""
+    return f"The scores read {filled_n_text(len(scores.positions), filled)}."
+
+
+def _model_columns_of(study_folder: Path, profile: dict[str, object],
+                      sets: dict[str, list[str]]) -> dict[str, pd.Series]:
+    """The columns the Target's models read from its Clean dataset: the Target, every
+    Predictor of the lists `sets`, the part, the Split's left-out marks and weights where it
+    has them, and the Unit key."""
+    names = [profile["target"], *_every_predictor_in(sets), PART_COLUMN, LEFT_OUT_COLUMN,
+             WEIGHT_COLUMN]
+    if profile["unit_key"] is not None:
+        names.append(profile["unit_key"])
+    return _opened_columns(study_folder, profile, names)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _FillProposal:
+    """A Target's fill Proposal and the table it cites, of the Training rows each
+    Predictor costs its models (`missing_data.fill_costs_of`)."""
+
+    proposal: Proposal
+    costs: ArtifactData
+
+
+def _fill_proposal_of(run_file: dict[str, object], profile: dict[str, object],
+                      sets: dict[str, list[str]],
+                      columns: dict[str, pd.Series]) -> _FillProposal | None:
+    """The Target's fill Proposal (`missing_data.fill_proposal_of`), over the Predictors the
+    Run file's `columns.fills` doesn't fill already, on the Training rows the models would
+    read but for a missing Predictor (`suite_models.fill_training_rows_of`); with the table
+    it cites. None where the complete rows keep enough."""
+    target = profile["target"]
+    named = run_file["columns"]["fills"]
+    training = fill_training_rows_of(columns, target, unit_key=profile["unit_key"],
+                                     left_out=_left_out_column_of(columns))
+    unfilled = [name for name in _every_predictor_in(sets) if name not in named]
+    costs_id = artifact_id_of(FILL_COSTS, target)
+    proposal = fill_proposal_of(columns, target, unfilled, training, costs_id)
+    if proposal is None:
+        return None
+    return _FillProposal(proposal=proposal, costs=_table_artifact(
+        costs_id, f"The Training rows each Predictor costs {target}'s models",
+        fill_costs_of(columns, unfilled, training),
+        "Each number Predictor's count of the Training rows missing it, which a model would "
+        "otherwise read, most first; a category costs none, as its missing values are read as "
+        "their own level."))
+
+
+def _left_out_column_of(columns: dict[str, pd.Series]) -> str | None:
+    """The Split's column of rows to leave out (`split_left_out`), where `columns` hold it,
+    or None."""
+    if LEFT_OUT_COLUMN in columns:
+        return LEFT_OUT_COLUMN
+    return None
+
+
+def _fills_of(run_file: dict[str, object],
+              proposal: Proposal | None) -> tuple[dict[str, str], dict[str, object] | None]:
+    """The fills the models read: the Run file's `columns.fills`, and those of the fill
+    Proposal its Decision accepted (its change) or changed (its new value, an object of
+    columns each with its fill); with the Decision that added any, or None."""
+    fills = dict(run_file["columns"]["fills"])
+    if proposal is None:
+        return fills, None
+    decision = run_file["decisions"].get(proposal.id)
+    if decision is None or decision["stale"] or decision["answer"] not in GOING_AHEAD:
+        return fills, None
+    added = proposal.change["fills"]
+    if decision["answer"] == "change":
+        added = decision["new_value"]
+        if isinstance(added, dict) and isinstance(added.get("fills"), dict):
+            added = added["fills"]
+        if not isinstance(added, dict) or not set(added.values()) <= set(FILLS):
+            refuse(f"The Decision on {proposal.id} fills {added!r}, and a fill Decision names "
+                   f"columns each with one of the fills: {', '.join(FILLS)}. Decide again "
+                   f'with run.decide("{proposal.id}", {{...}}), such as '
+                   f'{{"{proposal.columns[0]}": "median"}}.')
+    return fills | added, {"id": proposal.id, "fills": added, **decision}
+
+
+def _fills_result(rows: ModelRows, proposal: _FillProposal | None,
+                  filled_by: dict[str, object] | None) -> StepResult:
+    """The fills the models read, as a table and a Lineage entry for each filled
+    Predictor, the Decision that added it named; and the fill Proposal, citing the rows each
+    Predictor costs, where one is made."""
+    target = rows.target
+    result = StepResult()
+    if rows.fills:
+        fills_id = artifact_id_of("table:model-fills", target)
+        result.artifacts.append(_table_artifact(
+                fills_id, f"The fills {target}'s models read", fills_table_of(rows),
+                "Each Predictor's missing values filled for the models alone, worked out on "
+                "the Training part only: its fill, the value it gives, the column marking the "
+                "filled rows, and the rows it filled among those the models read in all three "
+                "parts, Training, Validation and Confirmation. The Clean dataset keeps its "
+                "missing values."))
+        for entry in fill_lineage_of(rows, fills_id):
+            if filled_by is not None and entry.column in filled_by["fills"]:
+                entry = replace(entry, decision_id=str(filled_by["id"]),
+                                accepted_in_bulk=bool(filled_by["made_in_bulk"]))
+            result.lineage_entries.append(entry)
+    if proposal is not None:
+        result.artifacts.append(proposal.costs)
+        result.proposals.append(proposal.proposal)
     return result
 
 
@@ -1282,7 +1421,8 @@ def _leaderboard_artifacts(size: int, rows: ModelRows,
     """Each view's leaderboard (`segments.leaderboard_of`): every model the Validation
     `scores` compare, best first, over the rows they read, with its family, its measures and
     their intervals, and which of them the Confirmation part checks, the top `size` slots
-    deciding how far down a family's best is checked."""
+    deciding how far down a family's best is checked; its caption says how many of those rows
+    hold a filled value, where any does."""
     yes_no = rows.target_type not in NUMBER_TYPES
     measures = []
     for name in ranking_measures_of(yes_no):
@@ -1293,6 +1433,7 @@ def _leaderboard_artifacts(size: int, rows: ModelRows,
     labels = [label for label in dict.fromkeys(classes) if label]
     if not labels:
         labels = [""]
+    filled_sentence = _filled_n_sentence_of(rows, scores)
     artifacts = []
     for label in labels:
         view = compared[classes[compared.index] == label]
@@ -1300,18 +1441,20 @@ def _leaderboard_artifacts(size: int, rows: ModelRows,
                                    "family": [model_row(row).family for row in view["row"]]})
         candidates[measures] = view[measures].to_numpy()
         board = leaderboard_of(candidates, size=size, yes_no=yes_no)
+        caption = (f"Every model compared on the Validation part, best first by "
+                   f"{ranking_rule_of(yes_no)}, each with its "
+                   f"{intervals.level_text(rows.level)} interval and its family. "
+                   "tied_with_winner marks a model whose interval overlaps the winner's; "
+                   "family_best, the best of each family; and "
+                   "checked_on_confirmation, the winner and the best of each other family in "
+                   f"the top {number_text(min(size, len(board)))}, which the Confirmation "
+                   "part scores.")
+        if filled_sentence:
+            caption = f"{caption} {filled_sentence}"
         artifacts.append(ArtifactData(
                 id=artifact_id_of("table:leaderboard", rows.target, label), kind="table",
                 title=f"The leaderboard of {_whose_of(rows.target, label)}: every compared "
-                "model, best first", n=len(scores.positions), data=board,
-                caption=f"Every model compared on the Validation part, best first by "
-                f"{ranking_rule_of(yes_no)}, each with its "
-                f"{intervals.level_text(rows.level)} interval and its family. "
-                "tied_with_winner marks a model whose interval overlaps the winner's; "
-                "family_best, the best of each family; and "
-                "checked_on_confirmation, the winner and the best of each other family in the "
-                f"top {number_text(min(size, len(board)))}, which the Confirmation part "
-                "scores."))
+                "model, best first", n=len(scores.positions), data=board, caption=caption))
     return artifacts
 
 
@@ -1458,12 +1601,13 @@ def _added_models_of(run_file: dict[str, object], target: str) -> list[str]:
     return list(dict.fromkeys(added))
 
 
-def _rows_and_fits_of(study_folder: Path, profile: dict[str, object],
+def _rows_and_fits_of(columns: dict[str, pd.Series], profile: dict[str, object],
                       sets: dict[str, list[str]], added: list[str], level: float,
                       quantile_coefficients: dict[str, pd.DataFrame] | None = None, *,
-                      only: list[str] | None = None,
-                      settings: dict[str, object]) -> tuple[ModelRows, ModelFits]:
-    """The rows the Target's models read, every part's, with the rows the Split left out
+                      only: list[str] | None = None, settings: dict[str, object],
+                      fills: dict[str, str]) -> tuple[ModelRows, ModelFits]:
+    """The rows the Target's models read from `columns` (`_model_columns_of`), every
+    part's, their missing values filled as `fills` says, with the rows the Split left out
     (`split_left_out`, where the Clean dataset has it) taken out and counted apart, each
     row's stratum weight (`split_stratum_weight`, where it has it) weighting every overall
     score, and the models fitted on them: the same each time, given the same lists. Where
@@ -1472,19 +1616,14 @@ def _rows_and_fits_of(study_folder: Path, profile: dict[str, object],
     models suite.only chose, only those, the models `added` and the baseline are kept. Each
     fit reads its settings from `settings`, the Run file's `suite.settings`."""
     target = profile["target"]
-    names = [target, *_every_predictor_in(sets), PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN]
-    if profile["unit_key"] is not None:
-        names.append(profile["unit_key"])
-    columns = _opened_columns(study_folder, profile, names)
-    left_out_column = None
-    if LEFT_OUT_COLUMN in columns:
-        left_out_column = LEFT_OUT_COLUMN
+    left_out_column = _left_out_column_of(columns)
     weight_column = None
     if WEIGHT_COLUMN in columns:
         weight_column = WEIGHT_COLUMN
     rows = model_rows_of(columns, target, profile["target_type"], sets,
                          unit_key=profile["unit_key"], seed=SEED, level=level,
-                         left_out=left_out_column, weights=weight_column, settings=settings)
+                         left_out=left_out_column, weights=weight_column, settings=settings,
+                         fills=fills)
     if only is None:
         return rows, fitted_models_of(rows, added, quantile_coefficients)
     fits = fitted_models_of(rows, list(dict.fromkeys([*added, *only])), quantile_coefficients)
@@ -1728,12 +1867,15 @@ def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> t
     since a prediction reads only the coefficients."""
     setup = artifact_of(inputs.earlier["models"],
                         artifact_id_of(MODELS_PROFILE, profile["target"])).data
-    return _rows_and_fits_of(inputs.study_folder, profile, setup["predictor_sets"],
+    return _rows_and_fits_of(_model_columns_of(inputs.study_folder, profile,
+                                               setup["predictor_sets"]),
+                             profile, setup["predictor_sets"],
                              setup["added"], intervals.confidence_of(inputs.run_file),
                              _quantile_coefficients_of(inputs.earlier["models"],
                                                        profile["target"],
                                                        setup["predictor_sets"]),
-                             only=setup["only"], settings=setup["settings"])
+                             only=setup["only"], settings=setup["settings"],
+                             fills=setup["fills"])
 
 
 def _models_fit_of(inputs: StepInputs, fits: ModelFits, target: str) -> int | None:
@@ -1988,7 +2130,8 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
                  "part, on one set of resamples, with the baseline for their skill and "
                  f"{intervals.level_text(rows.level)} intervals resampling whole Units (seed "
                  f"{SEED}).",
-                 complete_rows_sentence(rows), _weights_sentence_of(rows), OPENINGS_SENTENCE]
+                 complete_rows_sentence(rows), _filled_n_sentence_of(rows, scores),
+                 _weights_sentence_of(rows), OPENINGS_SENTENCE]
     if every_model:
         sentences.append("Every compared model is scored here, since three years of history "
                          "let the Confirmation part test whether each Lead's gap persisted.")
