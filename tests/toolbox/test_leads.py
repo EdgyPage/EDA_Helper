@@ -212,6 +212,23 @@ def test_a_lead_s_sentence_is_the_fixed_wording_and_passes_the_banned_check() ->
     assert banned_phrases_in(sentence, is_effects=False, inside_conditional=False) == []
 
 
+def test_a_narrowed_run_s_lead_is_still_found_and_worded_among_the_models_fit() -> None:
+    # A run the Run file's suite.only narrowed fits only the models it names: a Lead's "every
+    # model" is then every one of those, and its sentence says how many.
+    partial = two_years_of_leads()["site = harbour"]
+    full = leads_found(3.0, later_tables(harbour_wide=True))["site = harbour"]
+    for lead, opening in ((partial, "Partial Lead for"), (full, "Lead for")):
+        sentence = leads.lead_sentence_of(lead, "41 minutes", "17 minutes", models_fit=3)
+        assert sentence.startswith(f"{opening} qualitative research, not a finding: at "
+                                   "site = harbour"), sentence
+        assert "among the 3 models fit" in sentence
+        assert "(90th-percentile error 41 minutes here, against 17 minutes overall)" in sentence
+        assert sentence.endswith("Something here may not be measured.")
+        assert banned_phrases_in(sentence, is_effects=False, inside_conditional=False) == []
+        assert "models fit" not in leads.lead_sentence_of(lead, "41 minutes", "17 minutes"), (
+            "a run of every default model says nothing of a narrowing")
+
+
 def test_every_partial_lead_s_sentence_and_data_problem_passes_the_banned_check() -> None:
     for lead in two_years_of_leads().values():
         sentence = leads.lead_sentence_of(lead, "40 minutes", "17 minutes")

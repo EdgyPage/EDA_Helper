@@ -16,6 +16,8 @@ import copy
 import dataclasses
 import html
 import re
+import shutil
+import warnings
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -26,8 +28,8 @@ import pytest
 import report_checks
 from test_chart_contract import report_contract_problems_in
 import eda_helper as eh
-from eda_helper import (intervals, page, report, report_explore, segments, steps_explore,
-                        suite_tests, text, wording)
+from eda_helper import (intervals, page, report, report_explore, run_file, segments,
+                        steps_explore, suite_models, suite_tests, text, wording)
 from eda_helper import workflows
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import Decision, StepInputs
@@ -37,6 +39,7 @@ from test_steps_explore import (
     HYPOTHESES,
     HYPOTHESIS,
     MISSINGNESS_FOUND,
+    NARROWED,
     SUITE_ADD,
     TARGETS,
     UNITS,
@@ -45,6 +48,7 @@ from test_steps_explore import (
     edit_run_file,
     fewer_resamples,
     go_to_the_end,
+    narrowed_run_file,
     new_explore_run,
     prepared_study,
     printed_by,
@@ -764,3 +768,101 @@ def test_a_run_at_99_writes_its_level_and_never_95(example_at_99: Written) -> No
     # The Methods appendix's guide entries keep their worked examples' own "95%".
     assert "95%" not in report_checks.text_outside_methods_of(example_at_99.text)
     assert "99% CI" in plain and "99% interval" in plain
+
+
+# --- A run narrowed by the Run file's suite.only ----------------------------------------------
+
+
+def go_to_the_end_keeping_the_list(run: eh.run.Run) -> None:
+    """Call `go` until the run is done, rejecting each model Proposal (so the run fits only
+    the models its list names) and accepting the rest."""
+    for _ in range(8):
+        if "The run is done" in printed_by(run.go):
+            return
+        content = run_file.read_run_file(run._folder / "run.json")
+        for proposal in content["proposals"]:
+            if proposal["id"].startswith("model:") and proposal["id"] not in (
+                    content["decisions"]):
+                printed_by(lambda proposal_id=proposal["id"]: run.decide(
+                    proposal_id, "reject", reason="The run fits only the models it names."))
+        printed_by(run.accept_all)
+        printed_by(lambda: decide_warned(run))
+    raise AssertionError("The narrowed run never finished.")
+
+
+@pytest.fixture(scope="module")
+def narrowed(example: Written, tmp_path_factory: pytest.TempPathFactory) -> Written:
+    """The example's explore run, copied and run again narrowed to the models NARROWED
+    names."""
+    folder = tmp_path_factory.mktemp("narrowed") / "study"
+    shutil.copytree(example.report_file.parent.parent, folder)
+    opened = []
+    printed_by(lambda: opened.append(eh.open_study(folder).open_run("first-look-explore")))
+    run = opened[0]
+    edit_run_file(run._folder, lambda content: narrowed_run_file(content, NARROWED))
+    kept: list[StepInputs] = []
+    # The rerun reaches the Confirmation part again, which warns that it was opened twice.
+    with inputs_kept(kept), fewer_resamples(), warnings.catch_warnings():
+        warnings.filterwarnings("ignore", "The Confirmation part has now been opened",
+                                UserWarning)
+        go_to_the_end_keeping_the_list(run)
+    report_file = run._folder / "report.html"
+    return Written(report_file=report_file, text=report_file.read_text(encoding="utf-8"),
+                   inputs=kept[-1])
+
+
+def fitted_in(written: Written) -> list[str]:
+    """The models of NARROWED that read some Target of the run's, by their Run file names."""
+    types = {artifact_of(written.inputs, f"profile:explore-{target}").data["target_type"]
+             for target in TARGETS}
+    return [name for name in NARROWED
+            if types & set(suite_models.model_row(name).target_types)]
+
+
+def names_model(words: str, name: str) -> bool:
+    """Whether `words` name the model `name`, by its Run file name or its title."""
+    row = suite_models.model_row(name)
+    return re.search(rf"(?<![a-z_]){re.escape(name)}(?![a-z_])", words) is not None or (
+        row.title in words)
+
+
+def test_a_narrowed_report_passes_every_honesty_check(narrowed: Written) -> None:
+    assert report_checks.problems_in_report(narrowed.report_file, is_effects=False) == []
+
+
+def test_a_narrowed_report_opens_saying_how_many_models_it_fit_and_which(
+        narrowed: Written) -> None:
+    summary = shown(section_of(narrowed.text, "summary"))
+    match = re.search(r"This run fit (\d+) of (\d+) models: ([^.]*)", summary)
+    assert match is not None, summary[:600]
+    fitted = fitted_in(narrowed)
+    assert int(match.group(1)) == len(fitted), "Poisson regression fits no Target, so isn't"
+    assert int(match.group(2)) > len(fitted)
+    for name in fitted:
+        assert names_model(match.group(3), name), name
+    assert not names_model(match.group(3), "poisson")
+    assert wording.banned_phrases_in(match.group(0), is_effects=False,
+                                     inside_conditional=False) == []
+
+
+def test_every_comparison_in_a_narrowed_report_names_only_the_models_fitted(
+        narrowed: Written) -> None:
+    plain = shown(narrowed.text)
+    fitted = set(fitted_in(narrowed)) | {"baseline"}
+    for row in suite_models.MODELS:
+        if row.name not in fitted:
+            for set_name in ("full", "pruned"):
+                assert f"{row.name} ({set_name})" not in plain, row.name
+    for target in TARGETS:
+        models = shown(part_of(narrowed.text, target, "models"))
+        assert any(f"{name} (full)" in models for name in fitted - {"baseline"}), target
+
+
+def test_a_narrowed_run_s_leads_are_still_found_worded_among_the_models_fit(
+        narrowed: Written) -> None:
+    leads_part = part_of(narrowed.text, "order_value", "leads")
+    found = artifact_of(narrowed.inputs, "table:leads-order_value").data
+    assert len(found) >= 1, "the planted Lead at harbour, among the models fit"
+    for row in found.to_dict("records"):
+        assert re.search(r"among the \d+ models fit", row["sentence"]), row["sentence"]
+        assert html.escape(row["sentence"], quote=True) in leads_part

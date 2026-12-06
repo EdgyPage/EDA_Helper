@@ -19,6 +19,7 @@ import io
 import json
 import re
 import shutil
+import warnings
 from collections.abc import Callable, Iterator
 from functools import cache
 from pathlib import Path
@@ -844,6 +845,155 @@ def test_the_worst_looking_segment_is_scored_again_or_said_why_not(
             and worst.iloc[0] in again.caption), target
     late = artifact(explored, "table:segments-confirmation-late").data
     assert len(late) >= 2, "late's found Segments, a measured range's too, are re-formed"
+
+
+# --- suite.only: a run narrowed to a list, or to the best of an earlier run ------------------
+
+# A narrowed run's list: gradient boosting for every Target, OLS for the number Target, the
+# Logit for the yes/no one and the ordered Logit for the ordered category; Poisson regression
+# reads only a count Target, which this run has none of.
+NARROWED = ["gradient_boosting", "ols", "logit", "ordered_logit", "poisson"]
+# The model a narrowed run fits for every Target, as its skill is measured against it.
+BASELINE_ROW = "baseline"
+
+
+def narrowed_run_file(content: dict[str, object], only: list[str] | str) -> None:
+    """Narrow the Run file `content` to `only` (a list of models, or "best"), with no model
+    added beyond it: none named in suite.add, no model Proposal accepted."""
+    content["suite"]["only"] = only
+    models = {row.name for row in suite_models.MODELS}
+    content["suite"]["add"] = [name for name in content["suite"]["add"] if name not in models]
+    content["decisions"] = {proposal_id: decision
+                            for proposal_id, decision in content["decisions"].items()
+                            if not proposal_id.startswith("model:")}
+
+
+def narrowed_inputs(explored: Explored, only: list[str] | str,
+                    change: Callable[[dict[str, object]], None] | None = None) -> StepInputs:
+    """The models step's inputs in the example's explore run, its Run file narrowed to `only`
+    and changed by `change`, where given."""
+    content = read_content(explored.run_folder)
+    narrowed_run_file(content, only)
+    if change is not None:
+        change(content)
+    return StepInputs(run_file=content, earlier=explored.results,
+                      study_folder=explored.study_folder)
+
+
+def target_type_of(explored: Explored, target: str) -> str:
+    """The Target's type, as the run's profile of it says."""
+    return artifact(explored, artifact_id_of("profile:explore", target)).data["target_type"]
+
+
+def listed_for(explored: Explored, target: str, listed: list[str]) -> set[str]:
+    """The models of `listed` that read the Target's type."""
+    target_type = target_type_of(explored, target)
+    return {name for name in listed if target_type in suite_models.model_row(name).target_types}
+
+
+def fitted_rows_of(result: StepResult, target: str) -> set[str]:
+    """The models a models step's result scored for `target`, by their Run file names, all but
+    the baseline every model is measured against."""
+    (scores,) = [item.data for item in result.artifacts
+                 if item.id == artifact_id_of("table:model-scores", target)]
+    return set(scores["row"]) - {BASELINE_ROW}
+
+
+def ranked_rows_of(result: StepResult, target: str) -> set[str]:
+    """The models every leaderboard of `target` in a models step's result ranks, by their Run
+    file names, all but the baseline."""
+    (scores,) = [item.data for item in result.artifacts
+                 if item.id == artifact_id_of("table:model-scores", target)]
+    row_of = dict(zip(scores["model"], scores["row"], strict=False))
+    prefix = artifact_id_of("table:leaderboard", target)
+    boards = [item.data for item in result.artifacts
+              if item.id == prefix or item.id.startswith(f"{prefix}-")]
+    assert boards, target
+    return {row_of[model] for board in boards for model in board["model"]} - {BASELINE_ROW}
+
+
+def test_a_narrowed_run_fits_exactly_the_models_its_list_names(explored: Explored) -> None:
+    with fewer_resamples():
+        result = steps_explore.models(narrowed_inputs(explored, NARROWED))
+    for target in TARGETS:
+        expected = listed_for(explored, target, NARROWED)
+        assert fitted_rows_of(result, target) == expected, target
+        assert ranked_rows_of(result, target) == expected, (
+            f"{target}: the leaderboard ranks only the models fitted")
+
+
+def test_a_listed_model_that_fits_no_target_is_skipped_saying_why(explored: Explored) -> None:
+    with fewer_resamples():
+        result = steps_explore.models(narrowed_inputs(explored, NARROWED))
+    for target in TARGETS:
+        assert "poisson" not in fitted_rows_of(result, target)
+    warnings = [str(warning) for item in result.artifacts
+                if item.id.startswith("table:model-warnings")
+                for warning in item.data["warning"]]
+    said = [warning for warning in warnings if "Poisson regression" in warning]
+    assert said, warnings
+    assert all("integer" in warning for warning in said), "why: the type of Target it reads"
+    for warning in said:
+        assert wording.banned_phrases_in(warning, is_effects=False,
+                                         inside_conditional=False) == []
+
+
+def best_of_each_family(explored: Explored, target: str) -> set[str]:
+    """The best of each family in the top slots (its Run file's suite.leaderboard) of each
+    of the example run's leaderboards of `target`, by their Run file names, all but the
+    baseline."""
+    scores = artifact(explored, artifact_id_of("table:model-scores", target)).data
+    row_of = dict(zip(scores["model"], scores["row"], strict=False))
+    size = leaderboard_size(explored)
+    best = set()
+    for view_target, label in LEADERBOARD_VIEWS:
+        if view_target == target:
+            board = leaderboard(explored, target, label)
+            top = board[board["slot"] <= size]
+            best |= {row_of[model] for model in top.drop_duplicates("family")["model"]}
+    return best - {BASELINE_ROW}
+
+
+def test_a_best_run_fits_each_family_s_best_from_the_latest_finished_run_s_top_slots(
+        explored: Explored) -> None:
+    # The example's explore run is the Study's one finished explore run: "best" reads its
+    # leaderboards.
+    with fewer_resamples():
+        result = steps_explore.models(narrowed_inputs(explored, "best"))
+    for target in TARGETS:
+        expected = best_of_each_family(explored, target)
+        assert len(expected) >= 2, target
+        assert fitted_rows_of(result, target) == expected, target
+
+
+def test_a_best_run_against_an_earlier_run_of_other_targets_is_refused_naming_them(
+        explored: Explored) -> None:
+    def without_priority(content: dict[str, object]) -> None:
+        content["objective"]["targets"] = [entry for entry in content["objective"]["targets"]
+                                           if entry["target"] != "priority"]
+
+    inputs = narrowed_inputs(explored, "best", without_priority)
+    with fewer_resamples(), pytest.raises(Refused, match=r"\bpriority\b") as refused:
+        steps_explore.models(inputs)
+    assert explored.run_folder.name in str(refused.value), "the earlier run, by its folder"
+
+
+def test_changing_suite_only_reruns_from_the_models_step_on(explored: Explored,
+                                                           tmp_path: Path) -> None:
+    folder = tmp_path / "study"
+    shutil.copytree(explored.study_folder, folder)
+    run = _opened_run(folder, "first-look-explore")
+    edit_run_file(run._folder, lambda content: content["suite"].update(only=NARROWED))
+    # The rerun reaches the Confirmation part again, which warns that it was opened twice.
+    with stub_report_in_place([]), fewer_resamples(), warnings.catch_warnings():
+        warnings.filterwarnings("ignore", "The Confirmation part has now been opened",
+                                UserWarning)
+        lines = printed_by(run.go).splitlines()
+    for number in range(1, 6):
+        line = next(line for line in lines if line.startswith(f"Step {number} of 8: "))
+        assert line.endswith("done before, kept from its Checkpoint."), line
+    step_six = next(line for line in lines if line.startswith("Step 6 of 8: "))
+    assert not step_six.endswith("kept from its Checkpoint."), "the models fit again"
 
 
 # --- Each step's stated work ------------------------------------------------------------------

@@ -28,7 +28,11 @@ the Targets it is given, so a Decision step, given every Target, is the same cod
    leaderboard of every compared model with its family (`segments.leaderboard_of`), with the
    checks that propose more models (`model:<target>:<row>`), whose accepted Decisions add them
    when the step runs again. Segments and the Confirmation part wait on these Decisions, so
-   answering one never opens the Confirmation part a second time.
+   answering one never opens the Confirmation part a second time. The Run file's
+   `suite.only` narrows the models: a list keeps only the models it names (and those added),
+   each for the Targets whose type it reads, and one that reads no Target of the run is left
+   out with a warning; "best" fits the best of each family in the latest finished explore
+   run's leaderboards (`run_plan.best_of_latest_run`). The baseline is always fitted.
 7. `segments_and_leads`: the Segments on the large misses of the model chosen best overall,
    every model's Segment table, the best model per Segment, and the Leads where the
    Confirmation part can't test their persistence (under three years of history).
@@ -79,6 +83,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -105,8 +110,11 @@ from .records import StepInputs, StepResult
 from .refusals import refuse
 from .run_file import read_run_file, target_units_of
 from .run_plan import (
+    BASELINE_ROW,
+    BEST,
     LEAVE_OUT_PREFIX,
     add_result,
+    best_of_latest_run,
     column_types_of,
     run_plan_result,
     unit_keys_of,
@@ -155,6 +163,7 @@ from .suite_models import (
     model_rows_of,
     pooling_lineage_of,
     predictions_of,
+    rows_for,
     validation_scores_of,
 )
 from .suite_tests import STANDARD_TESTS, TESTS, Outcome, grid_of, two_way_anova
@@ -167,7 +176,8 @@ STEP_TWO = "clean_dataset_and_objective"
 PRUNING_STEP = "collinearity_and_pruning"
 # A Target's profile, which step 2 writes and every later step reads.
 PROFILE = "profile:explore"
-# A Target's lists of Predictors and the models added, which step 6 writes for 7 and 8.
+# A Target's lists of Predictors, the models added and those suite.only chose, which step 6
+# writes for 7 and 8.
 MODELS_PROFILE = "profile:models"
 # A Target's Grouping columns, which step 7 writes for 8 (step 8 reads only the Objective).
 SEGMENTS_PROFILE = "profile:segments"
@@ -367,9 +377,11 @@ def collinearity_and_pruning(inputs: StepInputs) -> StepResult:
 
 
 def models(inputs: StepInputs) -> StepResult:
-    """The naive and pruned models, scored on the Validation part."""
+    """The full and pruned models, scored on the Validation part: every default, or only
+    those the Run file's `suite.only` chooses."""
     _check_suite_names(inputs.run_file["suite"]["add"])
-    return _for_each_target(inputs, _models_of)
+    only, best_from = _chosen_models_of(inputs)
+    return _for_each_target(inputs, partial(_models_of, only=only, best_from=best_from))
 
 
 def segments_and_leads(inputs: StepInputs) -> StepResult:
@@ -1257,27 +1269,56 @@ def _guide_entry_of(test: str) -> str:
 # --- Step 6: the models -----------------------------------------------------------------------
 
 
-def _models_of(inputs: StepInputs, target: str) -> StepResult:
+def _chosen_models_of(inputs: StepInputs) -> tuple[dict[str, list[str]] | None, str | None]:
+    """The models the Run file's `suite.only` chooses for each Target, by their Run file
+    names, and the earlier run "best" read them from: None and None where it is null, so every
+    default runs. A list gives each Target the models it names that read the Target's type,
+    and each that reads no Target of the run, which the fit leaves out with a warning."""
+    only = inputs.run_file["suite"]["only"]
+    if only is None:
+        return None, None
+    if only == BEST:
+        best = best_of_latest_run(inputs.run_file, inputs.study_folder)
+        return best.models, best.run
+    types = {target: _profile_of(inputs.earlier, target)["target_type"]
+             for target in _targets_of(inputs)}
+    chosen = {target: [] for target in types}
+    for name in only:
+        reads = set(model_row(name).target_types)
+        reads_no_target = not reads & set(types.values())
+        for target, target_type in types.items():
+            if target_type in reads or reads_no_target:
+                chosen[target].append(name)
+    return chosen, None
+
+
+def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | None,
+               best_from: str | None) -> StepResult:
     """One Target's models, on every Predictor offered and on those its pruning Decisions
-    keep, scored on the Validation part, with their checks and Proposals."""
+    keep, scored on the Validation part, with their checks and Proposals: every default, or,
+    where `only` gives the Target's list, only those (`best_from` naming the earlier run
+    "best" read them from)."""
     profile = _profile_of(inputs.earlier, target)
     pruning = [proposal for proposal in inputs.earlier[PRUNING_STEP].proposals
                if proposal.id.startswith(f"prune:{target}:")]
     sets, entries = _predictor_sets_of(inputs, profile, pruning)
     added = _added_models_of(inputs.run_file, target)
+    chosen = None if only is None else only[target]
     rows, fits = _rows_and_fits_of(inputs.study_folder, profile, sets, added,
-                                   intervals.confidence_of(inputs.run_file))
+                                   intervals.confidence_of(inputs.run_file), only=chosen)
     scores = validation_scores_of(fits.fits, rows, SEED)
     result = StepResult(lineage_entries=entries, sizes=model_sizes_of(rows, fits.fits))
     result.artifacts.append(ArtifactData(
         id=artifact_id_of(MODELS_PROFILE, target), kind="test result",
         title=f"The models of {target}: their Predictors and the models added",
         caption=("The lists of Predictors the models read, the models added beyond those "
-                 "always run, which the later steps fit again, and the column of weights "
-                 "their overall scores read, if any."),
+                 "a default run fits, the models the Run file's suite.only chose (empty "
+                 "where it chose every default), the earlier run it took the best from, if "
+                 "any, and the column of weights their overall scores read, if any. The "
+                 "later steps read this to fit the same models again."),
         n=int((rows.part >= 0).sum()),
-        data={"target": target, "predictor_sets": sets, "added": added,
-              "weights": _weight_column_of(rows)}))
+        data={"target": target, "predictor_sets": sets, "added": added, "only": chosen,
+              "best_from": best_from, "weights": _weight_column_of(rows)}))
     result.artifacts.append(ArtifactData(
         id=artifact_id_of("table:model-scores", target), kind="table",
         title=f"Each model of {target}, scored on the Validation part",
@@ -1478,14 +1519,15 @@ def _added_models_of(run_file: dict[str, object], target: str) -> list[str]:
 
 def _rows_and_fits_of(study_folder: Path, profile: dict[str, object],
                       sets: dict[str, list[str]], added: list[str], level: float,
-                      quantile_coefficients: dict[str, pd.DataFrame] | None = None,
-                      ) -> tuple[ModelRows, ModelFits]:
+                      quantile_coefficients: dict[str, pd.DataFrame] | None = None, *,
+                      only: list[str] | None = None) -> tuple[ModelRows, ModelFits]:
     """The rows the Target's models read, every part's, with the rows the Split left out
     (`split_left_out`, where the Clean dataset has it) taken out and counted apart, each
     row's stratum weight (`split_stratum_weight`, where it has it) weighting every overall
     score, and the models fitted on them: the same each time, given the same lists. Where
     `quantile_coefficients` is given, each quantile model is rebuilt from its table there, not
-    fitted again. Every interval on the rows is at confidence `level`."""
+    fitted again. Every interval on the rows is at confidence `level`. Where `only` lists the
+    models suite.only chose, only those, the models `added` and the baseline are kept."""
     target = profile["target"]
     names = [target, *_every_predictor_in(sets), PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN]
     if profile["unit_key"] is not None:
@@ -1500,7 +1542,21 @@ def _rows_and_fits_of(study_folder: Path, profile: dict[str, object],
     rows = model_rows_of(columns, target, profile["target_type"], sets,
                          unit_key=profile["unit_key"], seed=SEED, level=level,
                          left_out=left_out_column, weights=weight_column)
-    return rows, fitted_models_of(rows, added, quantile_coefficients)
+    if only is None:
+        return rows, fitted_models_of(rows, added, quantile_coefficients)
+    fits = fitted_models_of(rows, list(dict.fromkeys([*added, *only])), quantile_coefficients)
+    return rows, _kept_fits(fits, {BASELINE_ROW, *added, *only}, rows.target_type)
+
+
+def _kept_fits(fits: ModelFits, kept: set[str], target_type: str) -> ModelFits:
+    """`fits` with only the models of the rows `kept`, and only the warnings of those: an
+    always-run model outside them was fitted and is dropped with its warnings, each of which
+    opens with its title."""
+    dropped = tuple(f"{row.title} on the " for row in rows_for(target_type)
+                    if row.name not in kept)
+    return ModelFits(fits=[fit for fit in fits.fits if fit.row in kept],
+                     warnings=[warning for warning in fits.warnings
+                               if not warning.startswith(dropped)])
 
 
 def _weight_column_of(rows: ModelRows) -> str | None:
@@ -1716,7 +1772,8 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
                              view.predicted[best], validation.units, profile["predictors"],
                              years_of_history=profile["years_of_history"], later_tables=None,
                              seed=SEED, level=rows.level)
-            result.artifacts.append(_leads_artifact(profile, view, leads, "Validation"))
+            result.artifacts.append(_leads_artifact(profile, view, leads, "Validation",
+                                                    _models_fit_of(inputs, fits, target)))
     return replace(result, sizes=gathered_sizes(met))
 
 
@@ -1732,7 +1789,17 @@ def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> t
                              setup["added"], intervals.confidence_of(inputs.run_file),
                              _quantile_coefficients_of(inputs.earlier["models"],
                                                        profile["target"],
-                                                       setup["predictor_sets"]))
+                                                       setup["predictor_sets"]),
+                             only=setup["only"])
+
+
+def _models_fit_of(inputs: StepInputs, fits: ModelFits, target: str) -> int | None:
+    """How many models the run fit for `target`, all but the baseline, in a run the Run
+    file's suite.only narrowed; None in a run of every default."""
+    setup = artifact_of(inputs.earlier["models"], artifact_id_of(MODELS_PROFILE, target)).data
+    if setup["only"] is None:
+        return None
+    return len({fit.row for fit in fits.fits} - {BASELINE_ROW})
 
 
 def _quantile_coefficients_of(models_result: StepResult, target: str,
@@ -1865,9 +1932,10 @@ def _segment_artifacts(target: str, view: _View, tables: dict[str, pd.DataFrame]
 
 
 def _leads_artifact(profile: dict[str, object], view: _View, leads: list[Lead],
-                    part: str) -> ArtifactData:
+                    part: str, models_fit: int | None) -> ArtifactData:
     """The Leads of the Target `profile` describes as a table, each with its sentence, for
-    qualitative research."""
+    qualitative research; in a run suite.only narrowed, `models_fit` counts the models fit,
+    which each sentence says its "every model" is."""
     target = str(profile["target"])
     units = str(profile["units"])
     rows = []
@@ -1875,7 +1943,8 @@ def _leads_artifact(profile: dict[str, object], view: _View, leads: list[Lead],
         rows.append({"segment": lead.segment,
                      "sentence": lead_sentence_of(
                          lead, _in_units(lead.error_here, target, units, view.yes_no),
-                         _in_units(lead.error_overall, target, units, view.yes_no)),
+                         _in_units(lead.error_overall, target, units, view.yes_no),
+                         models_fit=models_fit),
                      "error_here": lead.error_here, "error_overall": lead.error_overall,
                      "gap_closed_by_columns": lead.gap_closed_by_columns,
                      "not_passed": "; ".join(lead.not_passed),
@@ -1947,7 +2016,8 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
         found, _ = _found_segments_of(parts[0], view, best, profile, grouping)
         segments_later = _segments_again(earlier, profile, parts, found,
                                          (view, later_views[view.label]),
-                                         best, grouping, rows.level)
+                                         best, grouping, rows.level,
+                                         _models_fit_of(inputs, fits, target))
         add_result(result, segments_later)
         met.append(segments_later.sizes)
     return replace(result, sizes=gathered_sizes(met))
@@ -2023,11 +2093,12 @@ def _confirmation_claim(target: str, row: dict[str, object], scores_id: str,
 def _segments_again(earlier: StepResult, profile: dict[str, object],
                     parts: tuple[_PartRows, _PartRows], found: list[Segment],
                     views: tuple[_View, _View], best: str, grouping: list[str],
-                    level: float) -> StepResult:
+                    level: float, models_fit: int | None) -> StepResult:
     """The found Segments (the tree's and the scan's, ranked) and the worst-looking one,
     re-formed on the Confirmation part and scored there with the best overall model; with
-    three years of history, the Leads, their persistence tested there. Each interval and
-    test is at confidence `level`."""
+    three years of history, the Leads, their persistence tested there, each sentence saying
+    `models_fit` where suite.only narrowed the run. Each interval and test is at confidence
+    `level`."""
     view, later = views
     target = profile["target"]
     tables = {name: artifact_of(earlier, artifact_id_of("table:segments", target, view.label,
@@ -2054,7 +2125,7 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
     if profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE:
         return result
     add_result(result, _persisting_leads(found, tables, parts, views, best, profile, grouping,
-                                         level))
+                                         level, models_fit))
     return result
 
 
@@ -2073,9 +2144,10 @@ def _not_reformed_sentence(picked: int, not_reformed: list[str]) -> str:
 def _persisting_leads(found: list[Segment], tables: dict[str, pd.DataFrame],
                       parts: tuple[_PartRows, _PartRows], views: tuple[_View, _View],
                       best: str, profile: dict[str, object], grouping: list[str],
-                      level: float) -> StepResult:
+                      level: float, models_fit: int | None) -> StepResult:
     """The Leads among the Segments that can be re-formed on the Confirmation part, the
-    latest year, where their persistence is tested at confidence `level`."""
+    latest year, where their persistence is tested at confidence `level`; `models_fit` as
+    `_leads_artifact` takes it."""
     view, later = views
     every_name = {segment.name for segment in found}
     reformable = _reformed_segments_of(found, every_name, parts, grouping)
@@ -2092,7 +2164,8 @@ def _persisting_leads(found: list[Segment], tables: dict[str, pd.DataFrame],
                      years_of_history=profile["years_of_history"], later_tables=later_tables,
                      seed=SEED, level=level)
     return StepResult(artifacts=[_leads_artifact(profile, view, leads,
-                                                 "Validation, and tested on the Confirmation")])
+                                                 "Validation, and tested on the Confirmation",
+                                                 models_fit)])
 
 
 def _reformed_segments_of(found: list[Segment], names: set[str],

@@ -154,15 +154,21 @@ def leads_of(segments_found: list[Segment], tables: dict[str, pd.DataFrame],
     return found
 
 
-def lead_sentence_of(lead: Lead, error_here: str, error_overall: str) -> str:
+def lead_sentence_of(lead: Lead, error_here: str, error_overall: str, *,
+                     models_fit: int | None = None) -> str:
     """The Lead's sentence, in its fixed wording: `wording.lead_sentence` for a Lead
     that passed every check, else `wording.partial_lead_sentence` naming each check it didn't.
     `error_here` and `error_overall` are `lead.error_here` and `lead.error_overall` written in
-    the Target's units, such as "41 minutes", which only the caller knows."""
+    the Target's units, such as "41 minutes", which only the caller knows. In a run the Run
+    file's `suite.only` narrowed, `models_fit` counts the models it fit, and the sentence says
+    its "every model" is every one of those: "among the 3 models fit"."""
+    segment = lead.segment
+    if models_fit is not None:
+        segment = f"{segment}, among the {wording.count_of(models_fit, 'model')} fit"
     if lead.not_passed:
-        return wording.partial_lead_sentence(lead.segment, error_here, error_overall,
+        return wording.partial_lead_sentence(segment, error_here, error_overall,
                                              lead.not_passed)
-    return wording.lead_sentence(lead.segment, error_here, error_overall)
+    return wording.lead_sentence(segment, error_here, error_overall)
 
 
 def _check_inputs(tables: dict[str, pd.DataFrame], validation: pd.DataFrame,

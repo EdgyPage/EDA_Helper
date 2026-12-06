@@ -48,6 +48,14 @@ proposes leaving out, as well as the Run plan's own Proposal, each column too go
 (with a warning, so its Decision needs a reason) and each identifier that predicts: one
 Proposal each, `leave_out:<Target>:<column>`.
 
+**`suite.only: "best"`.** An explore run whose Run file's `suite.only` is "best" fits, for
+each Target, the best of each family of models in the top `suite.leaderboard` slots (that
+run's own) of each of its leaderboards in the latest finished explore run in the Study
+(`best_of_latest_run`, which the models step reads too). The plan says which run and which
+models only when handed the whole Run file: a run hands step 1 no `suite`, so there the
+Report's opening names them. It refuses where the Study has no finished explore run, or
+where that run read other Targets, or other Predictors of a Target, naming each difference.
+
 **Shared by the steps.** `add_result` gathers the `StepResult`s of the steps that follow the
 plan, in every Workflow it starts; `artifacts.artifact_of` reads an earlier step's Artifact.
 
@@ -60,14 +68,16 @@ runner holds that gate.
 
 from __future__ import annotations
 
+import csv
 import dataclasses
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from .artifacts import CHECK_METHOD
+from .artifacts import CHECK_METHOD, artifact_id_of, packet_files_of
 from .cache import DATE_TYPES, MEASURE_TYPES, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, is_identifier
@@ -76,16 +86,18 @@ from .intervals import confidence_of
 from .leakage import (TOO_GOOD, Finding, after_outcome_findings, child_of_target_findings,
                       one_column_findings)
 from .lineage import raw_columns_of, read_lineage
-from .paths import RUN_FILE
+from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
 from .records import StepResult
-from .wording import count_of
+from .wording import count_of, joined_as_list
 from .refusals import refuse
 from .rules import RULES, sentence_of
 from .run_file import read_run_file
+from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
                           earlier_rates, estimate_text, gathered_sizes, sizes_of,
                           step_operations_of)
+from .suite_models import MODELS, OUT
 from .text import number_text
 from .units import REACHED_THE_END
 
@@ -130,6 +142,17 @@ MAKES: dict[str, dict[str, str]] = RUN_PLAN_RULES["makes"]
 # models.
 TEST_GRID_WORKFLOWS = ("explore",)
 MODEL_WORKFLOWS = ("explore", "effects")
+# The Workflows whose Run file's suite.only may be "best", and the word that asks for it.
+BEST_WORKFLOWS = ("explore",)
+BEST = "best"
+# The model every other model's skill is measured against, which every run fits, so "best"
+# never names it (the models step and the Report read it from here).
+BASELINE_ROW = "baseline"
+# A fitted model's name: its row's, then its list of Predictors' in brackets, "ols (full)".
+FITTED_MODEL_NAME = re.compile(r"^(?P<row>.*) \((?P<set>[^()]*)\)$")
+# The start of each leaderboard's Artifact id, `table:leaderboard-revenue`, or one for each
+# class, `table:leaderboard-priority-High`, its file in a Data packet's `table` folder.
+LEADERBOARD_PREFIX = "table:leaderboard"
 # The Target types a periods run fits the always-run models of, once, only to find Leads among a
 # Grouping column's groups: a number, or a yes or no.
 LEADS_MODEL_TYPES = (*MEASURE_TYPES, "boolean")
@@ -218,6 +241,14 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
         leakage_refusals = _leakage_refusals(inputs.run_file, inputs.study_folder, roles,
                                              datasets)
     result = _counted_plan(roles, datasets, workflow, estimate, leakage_refusals)
+    # The runner hands the plan only the Run file's sections it reads, never suite (a change
+    # to suite.only reruns from the models step, not from here): the plan names the earlier
+    # run's models where it is given the whole Run file.
+    if workflow in BEST_WORKFLOWS and inputs.run_file.get("suite", {}).get("only") == BEST:
+        best = best_of_latest_run(inputs.run_file, inputs.study_folder)
+        plan = result.proposals[0]
+        result.proposals[0] = dataclasses.replace(
+            plan, evidence=f"{plan.evidence} {_best_sentence(best)}")
     if workflow in LEAVE_OUT_WORKFLOWS:
         level = confidence_of(inputs.run_file)
         result.proposals.extend(_leave_out_proposals(roles, datasets, level))
@@ -1120,6 +1151,150 @@ def _leave_out_proposal(finding: Finding) -> Proposal:
                     evidence=(f"{finding.sentence} Accepting leaves {column} out of {target}'s "
                               "Predictors in this run."),
                     warn=warn)
+
+
+# suite.only "best": the models of the latest finished run
+
+
+@dataclass(frozen=True, kw_only=True)
+class BestOfEarlierRun:
+    """What `suite.only: "best"` fits: `models`, by Target, the best of each family in the top
+    slots of the Target's leaderboards in the earlier run `run` (its folder's name), each by
+    its Run file name, best first."""
+
+    run: str
+    models: dict[str, list[str]]
+
+
+def models_offered_for(target_types: set[str]) -> list[str]:
+    """The models the Toolbox has for Targets of `target_types`, by their Run file names, in
+    the models table's order: every one that reads any of those types but the out models and
+    the baseline, which every run fits."""
+    return [row.name for row in MODELS if row.tier != OUT and row.name != BASELINE_ROW
+            and target_types & set(row.target_types)]
+
+
+def best_of_latest_run(run_file: dict[str, object], study_folder: Path) -> BestOfEarlierRun:
+    """The models a run of the Run file `run_file` fits when its `suite.only` is "best": for
+    each Target, the best of each family (all but the baseline, which every run fits) in the
+    top `suite.leaderboard` slots, as that run set them, of each of the Target's leaderboards
+    in the latest finished explore run in the Study `study_folder`, as its Data packet holds
+    them. A run has finished once its Run summary is in its Data packet; the latest is the one
+    that began last, by the start of its first step, not the one that finished last. Refused
+    where the Study has no finished explore run, or where that run read other Targets, or
+    other Predictors of a Target, than `run_file` names, each difference named, or where its
+    Data packet holds no leaderboard of a Target."""
+    folder = _latest_finished_run(study_folder, "explore")
+    if folder is None:
+        refuse(f'suite.only is "{BEST}", the best of each family of models in the latest '
+               "finished explore run in the Study, and the Study has no finished explore run "
+               "yet. Run once with suite.only null, which fits every model the run fits by "
+               'default, or name the models in a list, such as ["ols", "gradient_boosting"].')
+    earlier = read_run_file(folder / RUN_FILE)
+    differences = _objective_differences(_roles_of(earlier).predictors,
+                                         _roles_of(run_file).predictors)
+    if differences:
+        refuse(f'suite.only is "{BEST}", the best of each family of models in the latest '
+               f"finished explore run in the Study, {folder.name}, and that run read other "
+               "Targets or Predictors than this Run file names: "
+               f"{'; '.join(differences)}. Make the Run file's objective.targets match that "
+               "run's, or set suite.only to a list of models, or to null for every model the "
+               "run fits by default.")
+    targets = list(_roles_of(run_file).predictors)
+    models = {}
+    for target in targets:
+        boards = _leaderboard_files_of(folder / PACKET_FOLDER, target, targets)
+        if not boards:
+            refuse(f'suite.only is "{BEST}", and the latest finished explore run in the '
+                   f"Study, {folder.name}, holds no leaderboard of {target} in its Data "
+                   "packet to take the best of each family from. Run once with suite.only "
+                   "null, or name the models in a list.")
+        best = []
+        for board in boards:
+            best += _family_bests_in(board)
+        models[target] = list(dict.fromkeys(best))
+    return BestOfEarlierRun(run=folder.name, models=models)
+
+
+def _latest_finished_run(study_folder: Path, workflow: str) -> Path | None:
+    """The folder of the latest finished run of `workflow` in the Study `study_folder`, as
+    `run_summary.earlier_rates` reads them, or None where none has finished."""
+    started = []
+    for folder in study_folder.glob(f"{RUN_PREFIX}-{workflow}-*"):
+        files = packet_files_of(RUN_SUMMARY_ID, folder / PACKET_FOLDER)
+        if not files:
+            continue
+        with files[0].open(encoding="utf-8", newline="") as handle:
+            starts = [line["start"] for line in csv.DictReader(handle)]
+        if starts:
+            started.append((min(starts), folder))
+    if not started:
+        return None
+    return max(started, key=lambda run: run[0])[1]
+
+
+def _objective_differences(earlier: dict[str, list[str]],
+                           now: dict[str, list[str]]) -> list[str]:
+    """How the Targets and Predictors `now` names differ from those the earlier run read,
+    `earlier`, each by Target, one phrase each; empty where they match."""
+    differences = []
+    only_earlier = [target for target in earlier if target not in now]
+    only_now = [target for target in now if target not in earlier]
+    if only_earlier:
+        differences.append(f"Targets only that run read: {joined_as_list(only_earlier)}")
+    if only_now:
+        differences.append(f"Targets only this run names: {joined_as_list(only_now)}")
+    for target in [target for target in now if target in earlier]:
+        dropped = [name for name in earlier[target] if name not in now[target]]
+        added = [name for name in now[target] if name not in earlier[target]]
+        if dropped:
+            differences.append(f"Predictors of {target} only that run read: "
+                               f"{joined_as_list(dropped)}")
+        if added:
+            differences.append(f"Predictors of {target} only this run names: "
+                               f"{joined_as_list(added)}")
+    return differences
+
+
+def _leaderboard_files_of(packet_folder: Path, target: str, targets: list[str]) -> list[Path]:
+    """The files of the Target's leaderboards in the Data packet at `packet_folder`: its one
+    leaderboard, or one for each of its classes, never another of `targets`' whose name starts
+    with its own."""
+    def stem_of(name: str) -> str:
+        return artifact_id_of(LEADERBOARD_PREFIX, name).partition(":")[2]
+
+    own = stem_of(target)
+    longer = [stem_of(other) for other in targets
+              if other != target and stem_of(other).startswith(f"{own}-")]
+    found = []
+    kind_folder = packet_folder / LEADERBOARD_PREFIX.partition(":")[0]
+    for path in sorted(kind_folder.glob(f"{own}*.csv")):
+        if path.stem != own and not path.stem.startswith(f"{own}-"):
+            continue
+        if any(path.stem == other or path.stem.startswith(f"{other}-") for other in longer):
+            continue
+        found.append(path)
+    return found
+
+
+def _family_bests_in(board_file: Path) -> list[str]:
+    """The best of each family in the top slots of the leaderboard written at `board_file`,
+    as its run set them, by their Run file names, best first, all but the baseline: the
+    models its `checked_on_confirmation` column marks (`segments.leaderboard_of`)."""
+    with board_file.open(encoding="utf-8", newline="") as handle:
+        marked = [FITTED_MODEL_NAME.match(line["model"])["row"]
+                  for line in csv.DictReader(handle)
+                  if line["checked_on_confirmation"] == "True"]
+    return [row for row in marked if row != BASELINE_ROW]
+
+
+def _best_sentence(best: BestOfEarlierRun) -> str:
+    """What a run whose suite.only is "best" fits, and from which run, in a sentence."""
+    each = [f"for {target}, {joined_as_list(names)}" for target, names in best.models.items()]
+    return (f'suite.only is "{BEST}", so the run fits the best of each family of models in '
+            f"the top slots of each leaderboard of the latest finished explore run in the "
+            f"Study, {best.run}, with the baseline every model is measured against: "
+            f"{'; '.join(each)}.")
 
 
 # Plain sentences
