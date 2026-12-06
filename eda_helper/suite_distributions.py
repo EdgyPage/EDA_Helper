@@ -23,15 +23,17 @@ fixed at zero, and beta between 0 and 1, so each has the two parameters its guid
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
 from scipy import optimize, special, stats
 
 from .cache import CODED_TYPES, DATE_TYPES, MEASURE_TYPES, exact_quantiles, stated_sample
 from .records import Sample
 from .refusals import refuse
+from .suite_transforms import numbers_of
 from .text import number_text
 
 # The most rows a column is fitted on; a longer column is sampled.
@@ -116,6 +118,60 @@ class DistributionFits:
     aic_ranks: dict[str, int]
     aic_differences: dict[str, float]
     not_fitted: dict[str, str]
+
+
+# The quantiles every measure is shown by: a skewed measure by its median and quantiles.
+QUANTILES = [0.0, 0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99, 1.0]
+QUANTILE_NAMES = ["minimum", "1st percentile", "5th percentile", "10th percentile",
+                  "lower quartile", "median", "upper quartile", "90th percentile",
+                  "95th percentile", "99th percentile", "maximum"]
+
+
+def quantiles_table_of(columns: Iterable[tuple[str, pd.Series]]) -> pd.DataFrame:
+    """Each measure's rows, missing values and exact `QUANTILES` (named `QUANTILE_NAMES`),
+    one row a measure, from `columns`' (name, column) pairs, which may come one at a time so
+    a step holds one column at once."""
+    rows = []
+    for name, column in columns:
+        values = numbers_of(column)
+        quantiles = dict(zip(QUANTILE_NAMES, exact_quantiles(values, QUANTILES), strict=True))
+        rows.append({"column": name, "rows": len(values),
+                     "missing": int(np.isnan(values).sum())} | quantiles)
+    return pd.DataFrame(rows, columns=["column", "rows", "missing", *QUANTILE_NAMES])
+
+
+def levels_table_of(columns: Iterable[tuple[str, pd.Series]]) -> pd.DataFrame:
+    """Each category's levels, with their rows and share of the rows holding a value, from
+    `columns`' (name, column) pairs, which may come one at a time."""
+    tables = []
+    for name, column in columns:
+        counts = column.value_counts(sort=False)
+        tables.append(pd.DataFrame({
+            "column": name, "level": counts.index.astype(str),
+            "rows": counts.to_numpy(dtype=np.int64),
+            "share": counts.to_numpy(dtype=float) / max(int(counts.sum()), 1)}))
+    if not tables:
+        return pd.DataFrame(columns=["column", "level", "rows", "share"])
+    return pd.concat(tables, ignore_index=True)
+
+
+def fits_table_of(fits: DistributionFits) -> pd.DataFrame:
+    """One measure's distribution fits as a table: each fit's parameters, AIC and its rank
+    and difference, Anderson-Darling misfit and Q-Q correlation, then each distribution not
+    fitted with why."""
+    rows = []
+    for fit in fits.fits:
+        rows.append({"distribution": fit.distribution,
+                     "parameters": "; ".join(f"{key} {number_text(value)}"
+                                             for key, value in fit.parameters.items()),
+                     "n": fit.n, "aic": fit.aic, "aic_rank": fits.aic_ranks[fit.distribution],
+                     "aic_difference": fits.aic_differences[fit.distribution],
+                     "anderson_darling": fit.anderson_darling,
+                     "anderson_darling_per_row": fit.anderson_darling_per_row,
+                     "qq_correlation": fit.qq_correlation, "not_fitted": ""})
+    for distribution, reason in fits.not_fitted.items():
+        rows.append({"distribution": distribution, "not_fitted": reason})
+    return pd.DataFrame(rows)
 
 
 def fits_of(values: np.ndarray, column_type: str, seed: int) -> DistributionFits:

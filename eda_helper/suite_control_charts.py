@@ -37,7 +37,9 @@ import numpy as np
 import pandas as pd
 from scipy import integrate, special
 
+from .period_search import mondays_of
 from .refusals import refuse
+from .suite_transforms import numbers_of
 from .text import number_text
 
 # How a point beyond its limits is worded, wherever a claim names one.
@@ -226,6 +228,39 @@ def i_mr_chart(values: np.ndarray, subgroups: np.ndarray, rules: list[str]) -> C
                        np.full(count, d2(2) * sigma),
                        np.full(count, LIMIT_SIGMAS * d3(2) * sigma), rules, floor_at_zero=True)
     return _chart_of("i_mr", grouped, [individuals, moving], _notes_of(grouped))
+
+
+def weekly_chart_of(values: pd.Series, dates: pd.Series,
+                    rules: list[str]) -> ControlChart | None:
+    """`values` charted week by week (weeks starting Monday) as each week's mean (for yes/no,
+    its share of yes), one point a week on an I-MR chart (`i_mr_chart_of_means`), whose limits
+    come from the spread between weeks: a week's own rows, hundreds of them, would give limits
+    so narrow that many weeks fall outside them. None with fewer than 2 weeks holding a
+    value."""
+    days = dates.to_numpy().astype("datetime64[D]")
+    dated = ~np.isnat(days)
+    numbers = numbers_of(values)[dated]
+    weeks = mondays_of(days[dated].astype(np.int64)).astype("datetime64[D]").astype(str)
+    if len(np.unique(weeks[~np.isnan(numbers)])) < 2:
+        return None
+    return i_mr_chart_of_means(numbers, weeks, rules)
+
+
+def chart_table_of(chart: ControlChart) -> pd.DataFrame:
+    """A control chart as a table: each subgroup's rows and points, each panel's centre line
+    and limits, and whether each run rule flags the subgroup; with, on every row, the rows
+    left out for having no value (`rows_missing`) and what a reader must know to read the
+    limits (`notes`), as the chart holds them."""
+    table = pd.DataFrame({"week": chart.subgroups, "rows": chart.sizes,
+                          "rows_missing": chart.rows_missing, "notes": " ".join(chart.notes)})
+    for panel in chart.panels:
+        table[panel.statistic] = panel.points
+        table[f"{panel.statistic} centre"] = panel.center
+        table[f"{panel.statistic} lower limit"] = panel.lower
+        table[f"{panel.statistic} upper limit"] = panel.upper
+    for rule, flagged in chart.panels[0].signals.items():
+        table[rule] = np.isin(np.arange(len(table)), flagged)
+    return table
 
 
 def i_mr_chart_of_means(values: np.ndarray, subgroups: np.ndarray,

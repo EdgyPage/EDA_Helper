@@ -89,7 +89,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import intervals, period_search
+from . import intervals
 from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .associations import association_matrix
 from .cache import exact_quantiles, read_column_index
@@ -132,12 +132,14 @@ from .segments import (
     winners_curse_sentence,
 )
 from .steps_prepare import LEFT_OUT_COLUMN, WEIGHT_COLUMN
-from .suite_control_charts import (
-    RUN_RULES,
-    ControlChart,
-    i_mr_chart_of_means,
+from .suite_control_charts import RUN_RULES, ControlChart, chart_table_of, weekly_chart_of
+from .suite_distributions import (
+    DistributionFits,
+    fits_of,
+    fits_table_of,
+    levels_table_of,
+    quantiles_table_of,
 )
-from .suite_distributions import DistributionFits, fits_of
 from .suite_models import (
     CLASS_TYPES,
     MODELS,
@@ -179,11 +181,6 @@ MODELS_PROFILE = "profile:models"
 SEGMENTS_PROFILE = "profile:segments"
 # The parts of the Split, as the Clean dataset's `part` column names them.
 TRAINING, VALIDATION, CONFIRMATION = "training", "validation", "confirmation"
-# The quantiles every measure is shown by: a skewed measure by its median and quantiles.
-QUANTILES = [0.0, 0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99, 1.0]
-QUANTILE_NAMES = ["minimum", "1st percentile", "5th percentile", "10th percentile",
-                  "lower quartile", "median", "upper quartile", "90th percentile",
-                  "95th percentile", "99th percentile", "maximum"]
 BOX_QUANTILES = [0.0, 0.25, 0.5, 0.75, 1.0]
 BOX_NAMES = ["minimum", "lower quartile", "median", "upper quartile", "maximum"]
 # The types each kind of column is read as.
@@ -816,54 +813,30 @@ def _partners_of(profile: dict[str, object]) -> list[str]:
 def _quantiles_artifact(target: str, columns: dict[str, pd.Series],
                         measures: list[str]) -> ArtifactData:
     """Each measure's quantiles, from every Training and Validation row."""
-    rows = []
-    for name in measures:
-        values = numbers_of(columns[name])
-        rows.append({"column": name, "rows": len(values),
-                     "missing": int(np.isnan(values).sum())}
-                    | dict(zip(QUANTILE_NAMES, exact_quantiles(values, QUANTILES),
-                               strict=True)))
     return ArtifactData(
         id=artifact_id_of("table:quantiles", target), kind="table",
         title=f"The quantiles of {target} and its measured Predictors",
         caption=("Each measure's median and quantiles, exact, from every Training and "
                  "Validation row: a skewed measure is read by these, not by its mean."),
-        n=len(next(iter(columns.values()))), data=pd.DataFrame(rows, columns=[
-            "column", "rows", "missing", *QUANTILE_NAMES]))
+        n=len(next(iter(columns.values()))),
+        data=quantiles_table_of((name, columns[name]) for name in measures))
 
 
 def _levels_artifact(target: str, columns: dict[str, pd.Series],
                      categories: list[str]) -> ArtifactData:
     """Each category's levels, with their rows and share."""
-    rows = []
-    for name in categories:
-        counts = columns[name].value_counts(sort=False)
-        for level, count in counts.items():
-            rows.append({"column": name, "level": str(level), "rows": int(count),
-                         "share": float(count / max(int(counts.sum()), 1))})
     return ArtifactData(
         id=artifact_id_of("table:levels", target), kind="table",
         title=f"The levels of {target}'s category columns",
         caption=("Each level's rows and share of the rows with a value, in the Training and "
                  "Validation parts. A Predictor read with only its top levels shows them so."),
-        n=len(next(iter(columns.values()))), data=pd.DataFrame(rows))
+        n=len(next(iter(columns.values()))),
+        data=levels_table_of((name, columns[name]) for name in categories))
 
 
 def _fits_artifact(target: str, name: str, fits: DistributionFits) -> ArtifactData:
     """One measure's distribution fits, each with its AIC and Anderson-Darling misfit, and
     why each distribution not fitted wasn't."""
-    rows = []
-    for fit in fits.fits:
-        rows.append({"distribution": fit.distribution,
-                     "parameters": "; ".join(f"{key} {number_text(value)}"
-                                             for key, value in fit.parameters.items()),
-                     "n": fit.n, "aic": fit.aic, "aic_rank": fits.aic_ranks[fit.distribution],
-                     "aic_difference": fits.aic_differences[fit.distribution],
-                     "anderson_darling": fit.anderson_darling,
-                     "anderson_darling_per_row": fit.anderson_darling_per_row,
-                     "qq_correlation": fit.qq_correlation, "not_fitted": ""})
-    for distribution, reason in fits.not_fitted.items():
-        rows.append({"distribution": distribution, "not_fitted": reason})
     return ArtifactData(
         id=artifact_id_of("table:fits", target, name), kind="table",
         title=f"Distributions fitted to {name}",
@@ -871,7 +844,7 @@ def _fits_artifact(target: str, name: str, fits: DistributionFits) -> ArtifactDa
                  f"{sample_size_text(fits.sample)}; its skew is {number_text(fits.skew)}. "
                  "The lower a fit's AIC, the better it fits among fits of its kind; a column "
                  "and its transform are fitted on the same rows."),
-        n=fits.sample.size, data=pd.DataFrame(rows))
+        n=fits.sample.size, data=fits_table_of(fits))
 
 
 def _box_artifacts(profile: dict[str, object],
@@ -934,46 +907,14 @@ def _chart_artifacts(added: list[str], profile: dict[str, object],
             refuse(f"A control chart charts a number or yes/no column, and {name} is a "
                    f"{profile['types'][name]} column. Take control_chart:{name} out of "
                    "suite.add.")
-        weekly = _weekly_chart_of(columns[name], columns[date], rules)
-        if weekly is not None:
-            artifacts.append(_chart_artifact(artifact_id, name, *weekly))
+        chart = weekly_chart_of(columns[name], columns[date], rules)
+        if chart is not None:
+            artifacts.append(_chart_artifact(artifact_id, name, chart))
     return artifacts
 
 
-def _weekly_chart_of(values: pd.Series, dates: pd.Series,
-                     rules: list[str]) -> tuple[ControlChart, np.ndarray] | None:
-    """`values` charted week by week (weeks starting Monday) as each week's mean (for yes/no,
-    its share of yes), one point a week on an I-MR chart, whose limits come from the spread
-    between weeks: a week's own rows, hundreds of them, would give limits so narrow that many
-    weeks fall outside them. Returned with the rows behind each week; None with fewer than 2
-    weeks."""
-    days = dates.to_numpy().astype("datetime64[D]")
-    dated = ~np.isnat(days)
-    numbers = numbers_of(values)[dated]
-    mondays = period_search.mondays_of(days[dated].astype(np.int64))
-    weeks = mondays.astype("datetime64[D]").astype(str)
-    present = ~np.isnan(numbers)
-    if len(np.unique(weeks[present])) < 2:
-        return None
-    chart = i_mr_chart_of_means(numbers, weeks, rules)
-    return chart, chart.sizes
-
-
-def _chart_artifact(artifact_id: str, name: str, chart: ControlChart,
-                    rows: np.ndarray) -> ArtifactData:
-    """A weekly control chart as a table: each week's rows and points, each panel's centre
-    line and limits, and whether each run rule flags the week; with, on every row, the rows
-    left out for having no value (`rows_missing`) and what a reader must know to read the
-    limits (`notes`), as the chart holds them."""
-    table = pd.DataFrame({"week": chart.subgroups, "rows": rows,
-                          "rows_missing": chart.rows_missing, "notes": " ".join(chart.notes)})
-    for panel in chart.panels:
-        table[panel.statistic] = panel.points
-        table[f"{panel.statistic} centre"] = panel.center
-        table[f"{panel.statistic} lower limit"] = panel.lower
-        table[f"{panel.statistic} upper limit"] = panel.upper
-    for rule, flagged in chart.panels[0].signals.items():
-        table[rule] = np.isin(np.arange(len(table)), flagged)
+def _chart_artifact(artifact_id: str, name: str, chart: ControlChart) -> ArtifactData:
+    """A weekly control chart as its table (`suite_control_charts.chart_table_of`)."""
     each_week = "the week's mean (for yes/no, its share of yes) as one point"
     return ArtifactData(
         id=artifact_id, kind="table", title=f"{name} week by week",
@@ -981,7 +922,7 @@ def _chart_artifact(artifact_id: str, name: str, chart: ControlChart,
                           "Training and Validation rows, with limits at 3 sigma.",
                           *chart.notes, left_out_sentence(chart.rows_missing,
                                                           "with no value")]),
-        n=chart.n, data=table)
+        n=chart.n, data=chart_table_of(chart))
 
 
 # --- Step 4: Predictors against Targets -------------------------------------------------------

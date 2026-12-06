@@ -124,6 +124,9 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Refusing weights a weighted measure can't read | `intervals.check_weights` (11, 27) |
 | A found Segment's note beside its p-value, by the part it is scored on | `segments.found_note_of` (28, 36) |
 | Each week's mean of many rows on an I-MR chart | `suite_control_charts.i_mr_chart_of_means` (19, 41, 42) |
+| A column charted week by week, each week's mean as one point on an I-MR chart | `suite_control_charts.weekly_chart_of` (0.2's 31; moved from the steps) |
+| A control chart as a table: its points, centre lines, limits and run rules | `suite_control_charts.chart_table_of` (0.2's 31) |
+| Each measure's exact quantiles, each category's levels, a measure's distribution fits, as tables | `suite_distributions.quantiles_table_of`, `levels_table_of`, `fits_table_of` (0.2's 31) |
 | A graph a Report draws, as a figure whose files the runner writes into the Data packet | `report.add_figure` (38) |
 | A control chart's rows left out and notes, read back from its table | `report.chart_notes_of` (45, 46) |
 | Whether a column's dtype holds numbers (not True and False) | `suite_transforms.is_number_dtype` (13, 20, 28) |
