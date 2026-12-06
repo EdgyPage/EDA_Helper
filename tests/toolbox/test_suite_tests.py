@@ -1128,3 +1128,182 @@ def test_a_target_s_ranking_table_takes_its_id_from_artifact_id_of() -> None:
     tested = suite_tests.grid_of(columns, {"order value": ["staff"]}, seed=5, level=0.95)
     ids = [artifact.id for artifact in tested.artifacts if artifact.kind == "table"]
     assert ids == [artifact_id_of("table:tests-ranked", "order value")]
+
+
+# --- One-sided tests of a declared hypothesis -------------------------------------------------
+
+# Each test with a one-sided form, the pair it runs on here, and how SciPy or statsmodels names
+# each direction. "greater" says the Predictor moves the Target up: the first level the
+# comparison names ("weekend yes less no") is the higher, or the slope is above 0.
+ONE_SIDED_FORMS = [("welch_t", "revenue", "weekend"), ("mann_whitney", "revenue", "weekend"),
+                   ("two_proportions", "late", "weekend"), ("correlation", "revenue", "staff"),
+                   ("spearman", "revenue", "staff")]
+OPEN_END = {"greater": (0, math.inf), "less": (1, -math.inf)}
+
+
+def _one_sided_p_value(test: str, target: str, predictor: str, direction: str) -> float:
+    """The library's one-sided p-value of `test` on the pair, its `alternative=` set to
+    `direction`."""
+    if test in ("correlation", "spearman"):
+        x, y = COLUMNS[predictor].to_numpy(), COLUMNS[target].to_numpy()
+        function = stats.pearsonr if test == "correlation" else stats.spearmanr
+        return float(function(x, y, alternative=direction).pvalue)
+    no, yes = _groups(target, predictor)
+    if test == "welch_t":
+        return float(stats.ttest_ind(yes, no, equal_var=False, alternative=direction).pvalue)
+    if test == "mann_whitney":
+        return float(stats.mannwhitneyu(yes, no, alternative=direction).pvalue)
+    named = {"greater": "larger", "less": "smaller"}[direction]
+    return float(sm.stats.proportions_ztest([yes.sum(), no.sum()], [len(yes), len(no)],
+                                            alternative=named)[1])
+
+
+def _one_sided_outcomes_of(target: str, predictor: str, direction: str,
+                           columns: dict[str, pd.Series] = COLUMNS,
+                           unit_key: str | None = None) -> list[suite_tests.Outcome]:
+    """Every test the grid runs on one Target and Predictor, seeded, for a hypothesis declared
+    in `direction`."""
+    pair = suite_tests.pair_of(columns, target, predictor, unit_key=unit_key)
+    return suite_tests.outcomes_of(pair, seed=7, level=0.95, direction=direction)
+
+
+@pytest.mark.parametrize("direction", ["greater", "less"])
+@pytest.mark.parametrize(("test", "target", "predictor"), ONE_SIDED_FORMS)
+def test_each_one_sided_form_is_the_library_s_alternative(test: str, target: str,
+                                                         predictor: str,
+                                                         direction: str) -> None:
+    outcome = _outcome(_one_sided_outcomes_of(target, predictor, direction), test)
+    assert outcome.p_value == pytest.approx(_one_sided_p_value(test, target, predictor,
+                                                               direction))
+
+
+@pytest.mark.parametrize("direction", ["greater", "less"])
+@pytest.mark.parametrize(("test", "target", "predictor"),
+                         [form for form in ONE_SIDED_FORMS if form[0] != "spearman"])
+def test_a_one_sided_effect_s_interval_is_open_on_the_side_not_declared(
+        test: str, target: str, predictor: str, direction: str) -> None:
+    # A one-sided bound at 95% is the same end of the two-sided interval at 90%: one tail of
+    # 5% either way, at the same seed.
+    one_sided = _outcome(_one_sided_outcomes_of(target, predictor, direction), test).in_units
+    pair = suite_tests.pair_of(COLUMNS, target, predictor)
+    two_sided = _outcome(suite_tests.outcomes_of(pair, seed=7, level=0.90), test).in_units
+    kept, open_end = OPEN_END[direction]
+    expected = [two_sided.interval[kept], open_end]
+    if direction == "less":
+        expected.reverse()
+    assert one_sided.estimate == pytest.approx(two_sided.estimate)
+    assert one_sided.interval == pytest.approx(tuple(expected))
+
+
+@pytest.mark.parametrize("direction", ["greater", "less"])
+def test_welch_s_one_sided_bound_is_scipy_s(direction: str) -> None:
+    no, yes = _groups("revenue", "weekend")
+    outcome = _outcome(_one_sided_outcomes_of("revenue", "weekend", direction), "welch_t")
+    interval = stats.ttest_ind(yes, no, equal_var=False,
+                               alternative=direction).confidence_interval(0.95)
+    assert outcome.in_units.interval == pytest.approx((interval.low, interval.high))
+
+
+@pytest.mark.parametrize("direction", ["greater", "less"])
+def test_the_paired_t_test_s_one_sided_form_is_scipy_s(direction: str) -> None:
+    columns = _paired_columns()
+    wide = pd.DataFrame(columns).pivot(index="unit_id", columns="when", values="minutes")
+    outcome = _outcome(_one_sided_outcomes_of("minutes", "when", direction, columns,
+                                              unit_key="unit_id"), "paired_t")
+    paired = stats.ttest_rel(wide["after"], wide["before"], alternative=direction)
+    interval = paired.confidence_interval(0.95)
+    assert outcome.p_value == pytest.approx(paired.pvalue)
+    assert outcome.in_units.interval == pytest.approx((interval.low, interval.high))
+
+
+def test_two_sided_is_the_default_and_changes_nothing() -> None:
+    pair = suite_tests.pair_of(COLUMNS, "revenue", "weekend")
+    assert (suite_tests.outcomes_of(pair, seed=7, level=0.95, direction="two-sided")
+            == suite_tests.outcomes_of(pair, seed=7, level=0.95))
+
+
+@pytest.mark.parametrize(("target", "predictor"), [("revenue", "site"), ("late", "site"),
+                                                   ("rating", "site"), ("channel", "weekend")])
+def test_a_test_with_no_one_sided_form_runs_two_sided(target: str, predictor: str) -> None:
+    pair = suite_tests.pair_of(COLUMNS, target, predictor)
+    declared = suite_tests.outcomes_of(pair, seed=7, level=0.95, direction="greater")
+    plain = suite_tests.outcomes_of(pair, seed=7, level=0.95)
+    assert ([(outcome.test, outcome.p_value, outcome.in_units, outcome.standardized)
+             for outcome in declared]
+            == [(outcome.test, outcome.p_value, outcome.in_units, outcome.standardized)
+                for outcome in plain])
+
+
+def _declared_grid(direction: str, columns: dict[str, pd.Series] = COLUMNS,
+                   predictor: str = "weekend") -> StepResult:
+    """The grid of revenue against one Predictor, in dollars, the hypothesis on it declared in
+    `direction`."""
+    return suite_tests.grid_of(columns, {"revenue": [predictor]}, seed=7, level=0.95,
+                               units_of={"revenue": "dollars"},
+                               directions_of={"revenue": {predictor: direction}})
+
+
+def test_a_declared_greater_writes_its_lower_bound_and_one_sided_p_value() -> None:
+    no, yes = _groups("revenue", "weekend")
+    welch = stats.ttest_ind(yes, no, equal_var=False, alternative="greater")
+    bound = welch.confidence_interval(0.95).low
+    tested = _declared_grid("greater")
+    (claim,) = tested.claims
+    assert bound > 0
+    assert f"at least {number_text(bound)} dollars higher" in claim.text
+    assert "(95% lower bound, one-sided as declared; n = 300)" in claim.text
+    assert f"p = {number_text(welch.pvalue)}" in claim.text
+    assert claim.interval == pytest.approx((bound, math.inf))
+    (entry,) = [entry for entry in tested.ledger_entries if entry.method == "welch_t"]
+    assert entry.p_value == pytest.approx(welch.pvalue)
+    assert entry.interval == pytest.approx((bound, math.inf))
+    # Holm's adjustment across the declared hypotheses reads the ranking's one-sided p-value.
+    (ranking,) = [artifact.data for artifact in tested.artifacts if artifact.kind == "table"]
+    assert ranking["p-value"].to_list() == pytest.approx([welch.pvalue])
+
+
+def test_a_declared_less_writes_its_upper_bound() -> None:
+    flipped = {**COLUMNS, "weekend": _yes_no(~WEEKEND_VALUES, "weekend")}
+    no, yes = _groups("revenue", "weekend", flipped)
+    welch = stats.ttest_ind(yes, no, equal_var=False, alternative="less")
+    bound = welch.confidence_interval(0.95).high
+    (claim,) = _declared_grid("less", flipped).claims
+    assert bound < 0
+    assert f"at least {number_text(-bound)} dollars lower" in claim.text
+    assert "(95% upper bound, one-sided as declared; n = 300)" in claim.text
+    assert f"p = {number_text(welch.pvalue)}" in claim.text
+    assert claim.interval == pytest.approx((-math.inf, bound))
+
+
+def test_an_estimate_the_other_way_from_the_declared_one_is_said_plainly() -> None:
+    no, yes = _groups("revenue", "weekend")
+    estimate = yes.mean() - no.mean()
+    (claim,) = _declared_grid("less").claims
+    assert estimate > 0
+    assert (f"went the other way from the one declared: {number_text(estimate)} dollars "
+            "higher") in claim.text
+
+
+def test_a_declared_direction_on_a_test_with_no_one_sided_form_warns_it_is_two_sided() -> None:
+    declared = _declared_grid("greater", predictor="site")
+    plain = suite_tests.grid_of(COLUMNS, {"revenue": ["site"]}, seed=7, level=0.95,
+                                units_of={"revenue": "dollars"})
+    (claim,) = declared.claims
+    assert "tested two-sided" in claim.text
+    assert ([entry.p_value for entry in declared.ledger_entries]
+            == [entry.p_value for entry in plain.ledger_entries])
+
+
+def test_a_one_sided_test_s_ledger_entry_names_its_direction() -> None:
+    entries = [entry for entry in _declared_grid("greater").ledger_entries
+               if entry.method in ("welch_t", "mann_whitney")]
+    assert len(entries) == 2
+    for entry in entries:
+        assert "one-sided" in entry.note and "greater" in entry.note, entry.note
+
+
+def test_the_one_and_two_sided_tests_entry_says_only_a_declared_hypothesis_is_one_sided(
+        ) -> None:
+    text = (ROOT / "docs/guide/one-and-two-sided-tests.md").read_text(encoding="utf-8")
+    for words in ("one-sided", "two-sided", "declared hypothes", "direction"):
+        assert words in text, words

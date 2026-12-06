@@ -825,12 +825,14 @@ def user_of(study_folder: Path) -> str:
 def identifying_texts_in(text: str, study_folder: Path) -> list[str]:
     """Each thing `text` holds that says which computer ran a run: its host, its user, the
     Study's path on it, its operating system or processor, or its time zone (UTC, which every
-    time is written in, names no computer)."""
+    time is written in, names no computer). A release that is only a number, such as "11" on
+    Windows 11, names nothing among the Run summary's numbers, so it is left out."""
     zones = [zone for zone in time.tzname if zone not in ("UTC", "GMT")]
     named = [platform.node(), user_of(study_folder), str(study_folder),
              study_folder.as_posix(), platform.system(), platform.release(),
              platform.processor(), *zones]
-    return [name for name in named if name.strip() and name in text]
+    return [name for name in named
+            if name.strip() and not name.replace(".", "").isdigit() and name in text]
 
 
 def test_the_run_summary_and_each_checkpoint_name_no_host_user_path_system_or_time_zone(

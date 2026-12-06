@@ -12,7 +12,9 @@ sections from these parts and hands them to `report_page`, which writes the whol
   Confirmation part), its n, its effect in business units then standardized, each assumption
   checked and whether it held, its Citation chips and its Statistics guide links
   (`claim_html`). A claim where no test's assumptions hold is shown greyed with its reason,
-  never dropped. Open Proposals are counted.
+  never dropped. Open Proposals are counted. A one-sided interval, a declared hypothesis's,
+  is written as its one bound and the direction its open end shows (`one_sided_text`), never
+  with an endless end.
 - **The Workflow's own sections**, in its order: one per topic, and one per Target with an
   index (`target_sections`). Each claim is repeated in the section whose evidence it rests
   on; each Proposal shows inline, read-only, with its evidence, id and Decision, an open one
@@ -21,6 +23,10 @@ sections from these parts and hands them to `report_page`, which writes the whol
   a mix of transformed and untransformed Predictors says which is which and why
   (`model_predictors_html`); a calendar effect the data can't explain is named plainly
   (`calendar_effect_sentence`).
+- **Compared with <run>**, where the Run file's `compare_with` names an earlier finished run
+  of the same Workflow: what differs in the two Run files, each shared Target's model scores
+  side by side and each step's seconds, read from the two runs' folders
+  (`comparing.compared_with_html`, which refuses any other `compare_with`).
 - **Each Predictor's Lineage**, collapsed, which every Predictor link opens.
 - **What the run read, dropped and decided**, always shown: the inputs, rows dropped at each
   step and why, every Decision (and how many were accepted in bulk), every sample with its
@@ -28,10 +34,10 @@ sections from these parts and hands them to `report_page`, which writes the whol
 - **Run summary**: each piece of each step, as the runner measured it (its sitting, its start
   and end in UTC, its seconds, memory peak, rows by columns, stated cost and count of work),
   every line in a collapsed table, and the Toolbox's, Python's and each library's version.
-- **The appendices**: the Test ledger, every test the run made, shown or not, with each Run
-  plan warning's reason; and the Methods appendix, collapsed, the Statistics guide's entry
-  for every method and idea the page links, copied from the guide so it matches the version
-  that ran.
+- **The appendices**: the Test ledger, every test the run made, shown or not, a one-sided
+  test's row naming its direction, with each Run plan warning's reason; and the Methods
+  appendix, collapsed, the Statistics guide's entry for every method and idea the page links,
+  copied from the guide so it matches the version that ran.
 
 Every text from the person's data or Run file is escaped (`page.escaped_text`). The page lists
 its data names and Predictors in a JSON block, `report-names`, for the honesty checks a test
@@ -48,9 +54,10 @@ from dataclasses import dataclass, field, replace
 import pandas as pd
 
 from . import page
-from .text import number_text
 from .artifacts import CHECK_METHOD, packet_path_of
 from .charts_distributions import Chart, DrawnFor
+from .comparing import compared_with_html
+from .effect_sizes import TWO_SIDED, bound_text, direction_of
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .intervals import confidence_of
 from .lineage import decision_in, lineage_of
@@ -60,6 +67,7 @@ from .records import StepInputs, StepResult
 from .run_file import LATER_KEYS, target_units_of
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import operations_text, sizes_named, software_versions
+from .text import number_text
 from .wording import count_of, level_words, sample_size_text
 
 # What the runner names, which run.py imports from here: its own record among the results,
@@ -94,6 +102,8 @@ RUN_FOLDER_SECTION = "run_folder"
 # Each section the shell writes, by its anchor and heading.
 SUMMARY = ("summary", "Summary")
 LINEAGE = ("lineage", "Each Predictor's Lineage")
+# The anchor of the section comparing this run with the earlier run its Run file names.
+COMPARED_WITH = "compared-with"
 WHAT_IT_READ = ("what-it-read", "What the run read, dropped and decided")
 # The Run summary's section keeps its anchor from before it was named so: links and tests
 # that read the section by it still find it.
@@ -394,13 +404,23 @@ def _claim_numbers(claim: Claim, level: float) -> str:
         estimate_part = len(parts) - 1
     if claim.interval is not None and estimate_part is not None:
         low, high = claim.interval
-        parts[estimate_part] += (f" ({level_words(level, 'CI')} {number_text(low)} to "
-                                 f"{number_text(high)})")
+        interval = f"{level_words(level, 'CI')} {number_text(low)} to {number_text(high)}"
+        if direction_of(claim.interval) != TWO_SIDED:
+            interval = one_sided_text(claim.interval, level)
+        parts[estimate_part] += f" ({interval})"
     shown = page.escaped_text("; ".join(parts))
     n_text = f'<span class="n">n = {number_text(claim.n)}</span>'
     if not shown:
         return f"{n_text}."
     return f"Effect: {shown}; {n_text}."
+
+
+def one_sided_text(interval: tuple[float, float], level: float) -> str:
+    """A one-sided interval at confidence `level`, one end endless as a declared direction
+    leaves it, as its one bound and the direction its open end shows: "95% lower bound 0.9,
+    one-sided: greater" for an endless upper end, "95% upper bound 2.7, one-sided: less" for
+    an endless lower one."""
+    return f"{bound_text(interval, level)}, one-sided: {direction_of(interval)}"
 
 
 def _assumptions_html(assumptions: dict[str, bool]) -> str:
@@ -653,6 +673,7 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     WARN_BYTES warns in its header. The graphs the sections drew (`links.drawn`) are returned
     beside the page, for the runner to write into the Data packet."""
     body_sections = [(*SUMMARY, _summary_html(inputs, links, opening)), *sections,
+                     *_compared_with_sections(inputs),
                      (LINEAGE[0], f"Each {lineage_of_what}'s Lineage",
                       _lineage_html(links, lineage, lineage_of_what)),
                      (*WHAT_IT_READ, _what_it_read_html(inputs, links, rows_dropped)),
@@ -684,6 +705,17 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     text = page.page(title, f"{_header_html(title, inputs, warning)}{main}", css_pieces,
                      [page.CITATION_SCRIPT])
     return ReportPage(text=text, charts=charts)
+
+
+def _compared_with_sections(inputs: StepInputs) -> list[tuple[str, str, str]]:
+    """The "Compared with <run>" section, where the Run file's `compare_with` names an earlier
+    run, refused unless it is a finished run of the same Workflow in the Study; none where it
+    names none."""
+    earlier = inputs.run_file.get("compare_with")
+    if earlier is None or inputs.study_folder is None:
+        return []
+    body = compared_with_html(inputs.study_folder, run_name_of(inputs), str(earlier))
+    return [(COMPARED_WITH, f"Compared with {earlier}", body)]
 
 
 def _header_html(title: str, inputs: StepInputs, warning: str) -> str:
@@ -1036,7 +1068,10 @@ def _ledger_row(entry: LedgerEntry, links: ReportLinks, method_entries: dict[str
         estimate = number_text(entry.estimate)
     if entry.interval is not None:
         low, high = entry.interval
-        estimate += f" ({number_text(low)} to {number_text(high)})"
+        interval = f"{number_text(low)} to {number_text(high)}"
+        if direction_of(entry.interval) != TWO_SIDED:
+            interval = one_sided_text(entry.interval, links.level)
+        estimate += f" ({interval})"
     target = ""
     if entry.target is not None:
         target = page.escaped_text(entry.target)

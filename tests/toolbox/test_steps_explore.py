@@ -51,6 +51,15 @@ TARGETS = {
 UNITS = {"order_value": "dollars"}
 HYPOTHESIS = {"target": "order_value", "predictors": ["priority"],
               "claim": "Orders of higher priority are worth more.", "notes": ""}
+# A declared hypothesis per direction: one the data bear out one-sided, one whose estimate goes
+# the other way, and one on a test with no one-sided form, which is tested two-sided.
+GREATER = {"target": "order_value", "predictors": ["items"], "direction": "greater",
+           "claim": "Orders of more items are worth more.", "notes": ""}
+OTHER_WAY = {"target": "late", "predictors": ["distance_km_log"], "direction": "less",
+             "claim": "Orders that travel farther are late less often.", "notes": ""}
+TWO_SIDED_ONLY = {"target": "late", "predictors": ["priority"], "direction": "less",
+                  "claim": "Orders of higher priority are late less often.", "notes": ""}
+HYPOTHESES = [HYPOTHESIS, GREATER, OTHER_WAY, TWO_SIDED_ONLY]
 SUITE_ADD = ["western_electric_2", "two_way_anova:site:channel", "one_proportion:late:0.1",
              "control_chart:distance_km", "naive_bayes"]
 # Each stop of the explore run, in order: the Run plan, then the pruning Proposals.
@@ -227,7 +236,7 @@ def packet_files(run_folder: Path) -> list[str]:
 @pytest.fixture(scope="module")
 def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
     folder = prepared_study(tmp_path_factory.mktemp("example") / "study")
-    run = new_explore_run(folder, TARGETS, slug="first-look-explore", hypotheses=[HYPOTHESIS],
+    run = new_explore_run(folder, TARGETS, slug="first-look-explore", hypotheses=HYPOTHESES,
                           grouping=["site"], suite_add=SUITE_ADD, units=UNITS)
     results: list[dict[str, StepResult]] = []
     printed = []
@@ -325,13 +334,70 @@ def test_a_declared_hypothesis_is_primary_with_holm_and_the_rest_exploratory(
     result = explored.results["predictors_against_targets"]
     declared = [entry for entry in result.ledger_entries if entry.family == "declared"]
     assert declared
-    assert {entry.columns[0] for entry in declared} == {"priority"}
-    assert all(entry.target == "order_value" for entry in declared)
+    assert {(entry.target, entry.columns[0]) for entry in declared} == {
+        (hypothesis["target"], hypothesis["predictors"][0]) for hypothesis in HYPOTHESES}
     assert [entry for entry in declared if entry.adjusted_p_value is not None]
     primary = [claim for claim in result.claims if claim.primary]
-    assert len(primary) == 1
-    assert HYPOTHESIS["claim"] in primary[0].text
-    assert "table:tests-ranked-order_value-declared" in artifact_ids(explored)
+    assert len(primary) == len(HYPOTHESES)
+    for hypothesis in HYPOTHESES:
+        assert [claim for claim in primary if hypothesis["claim"] in claim.text], hypothesis
+    for target in ("order_value", "late"):
+        assert f"table:tests-ranked-{target}-declared" in artifact_ids(explored)
+
+
+def _declared_claim(explored: Explored, hypothesis: dict[str, object]) -> Claim:
+    """The primary claim that answers `hypothesis`."""
+    (claim,) = [claim for claim in explored.results["predictors_against_targets"].claims
+                if f'Declared before the run as: "{hypothesis['claim']}"' in claim.text]
+    assert claim.primary
+    return claim
+
+
+def test_a_declared_direction_the_data_bear_out_is_claimed_one_sided(
+        explored: Explored) -> None:
+    text = _declared_claim(explored, GREATER).text
+    assert "at least" in text and "higher" in text, text
+    assert "(95% lower bound, one-sided as declared; n = " in text, text
+
+
+def test_an_estimate_the_other_way_from_the_declared_one_is_said_so(explored: Explored) -> None:
+    text = _declared_claim(explored, OTHER_WAY).text
+    assert "went the other way from the one declared" in text, text
+
+
+def test_a_declared_direction_with_no_one_sided_form_warns_it_is_tested_two_sided(
+        explored: Explored) -> None:
+    assert "tested two-sided" in _declared_claim(explored, TWO_SIDED_ONLY).text
+
+
+def test_a_two_sided_hypothesis_and_every_exploratory_test_stay_two_sided(
+        explored: Explored) -> None:
+    result = explored.results["predictors_against_targets"]
+    assert "one-sided" not in _declared_claim(explored, HYPOTHESIS).text
+    for claim in result.claims:
+        if not claim.primary:
+            assert "one-sided" not in claim.text, claim.text
+    for entry in result.ledger_entries:
+        if entry.family == "exploratory":
+            assert "one-sided" not in entry.note, entry
+            assert entry.interval is None or all(np.isfinite(entry.interval)), entry
+
+
+def test_a_one_sided_p_value_takes_holm_s_adjustment_with_the_other_declared_tests(
+        explored: Explored) -> None:
+    result = explored.results["predictors_against_targets"]
+    ranking = artifact(explored, "table:tests-ranked-order_value-declared").data
+    tested = ranking["p-value"].notna()
+    assert ranking.loc[tested, "adjusted p-value"].to_list() == pytest.approx(
+        intervals.holm_adjusted(ranking.loc[tested, "p-value"].to_list()))
+    (items_p,) = ranking.loc[ranking["predictor"] == "items", "p-value"]
+    one_sided = [entry for entry in result.ledger_entries
+                 if entry.family == "declared" and entry.columns == ["items"]
+                 and "one-sided" in entry.note]
+    assert one_sided
+    assert items_p in [entry.p_value for entry in one_sided]
+    for entry in one_sided:
+        assert "greater" in entry.note, entry
 
 
 def test_the_named_tests_run_where_the_run_file_names_them(explored: Explored) -> None:
@@ -429,7 +495,9 @@ def test_a_target_s_named_units_are_written_where_its_misses_and_effects_are(
     claims = [claim for claim in explored.results["predictors_against_targets"].claims
               if claim.target == "order_value" and claim.effect_in_units is not None]
     assert claims and all(claim.units == "dollars" for claim in claims)
-    assert all(" dollars (95% CI" in claim.text for claim in claims)
+    # A two-sided claim gives its interval; a one-sided one, its bound.
+    assert all(re.search(r" dollars (higher |lower )?\(95% (CI|lower bound|upper bound)",
+                         claim.text) for claim in claims)
     late = [claim for claim in explored.results["predictors_against_targets"].claims
             if claim.target == "late"]
     assert not any("dollars" in claim.text for claim in late)

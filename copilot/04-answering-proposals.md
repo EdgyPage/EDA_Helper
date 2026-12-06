@@ -30,7 +30,7 @@ the person's Decisions. Load this file alone, in a new chat.
 
 ## What the run prints when it stops
 
-`run.go()` prints `Step 3 of 7: <step>: the run waits here for your Decision on these
+`run.go()` prints `Step 3 of 8: <step>: the run waits here for your Decision on these
 Proposals (2):`, then a line for each: `- <id>, on <columns>: proposes <change>. <evidence>`.
 Under a Proposal, a line may start:
 

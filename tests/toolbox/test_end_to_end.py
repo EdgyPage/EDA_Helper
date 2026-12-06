@@ -410,10 +410,25 @@ def stopped_at(workflow: str, step_name: str, target: str) -> Iterator[None]:
         yield
 
 
+# The Run plan's time estimate, its sentence and its table, which read the Study's earlier
+# finished runs: a run made after another of its Workflow estimates a time where the first
+# could only give each step's share of the work.
+ESTIMATE_SENTENCE = re.compile(
+    r"(The Study holds no finished run of this Workflow yet|The Run plan can"
+    r"|(?:This run|The [\d,]+ of this run&#x27;s [\d,]+ steps? it can count) should take)"
+    r".*?(?:of the work\.|to its slowest\.)(?: Left out: .*?reaches them\.)?", re.DOTALL)
+ESTIMATE_TABLE = re.compile(
+    r'<div class="artifact-table numbers"><p><b>table:run-plan-estimate</b>.*?</div></div>',
+    re.DOTALL)
+
+
 def comparable_text_of(done: Ran) -> str:
     """The Report's text with what differs from run to run taken out: the run's own name and
-    folder, and its run-times section, whose times differ every run."""
+    folder, its Run summary, whose times differ every run, and the Run plan's time estimate,
+    which differs with the runs the Study held before it."""
     text = done.text.replace(done.folder.name, "<run>")
+    text = ESTIMATE_SENTENCE.sub("<estimate>", text)
+    text = ESTIMATE_TABLE.sub("<estimate table>", text)
     return re.sub(r'<section id="run-times-and-versions">.*?</section>', "", text,
                   flags=re.DOTALL)
 

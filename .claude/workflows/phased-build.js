@@ -77,18 +77,34 @@ Mysterious Name, Duplicated Code, Feature Envy, Data Clumps, Primitive Obsession
 Switches, Shotgun Surgery, Divergent Change, Speculative Generality, Message Chains, Middle Man,
 Refused Bequest.`
 
-const suiteCommand = (t, full) =>
-  `"${python}" -m pytest -n ${workers}${full ? ' --full' : ''} -q -p no:cacheprovider -rfE`
+// The test files near the ticket's change: each test file it changed or added, the test file
+// of each Toolbox module it changed or added, and tests/repo (the repo's own fast checks).
+const nearbyTests = (t) =>
+  `{ git diff --name-only ${tip}; git ls-files --others --exclude-standard; } | sort -u > "${scratch}/t${t.n}/changed.txt"; ` +
+  `{ grep -E '^tests/.*/test_[^/]*\\.py$' "${scratch}/t${t.n}/changed.txt"; ` +
+  `grep -E '^eda_helper/[^/]*\\.py$' "${scratch}/t${t.n}/changed.txt" | sed -E 's#^eda_helper/(.*)\\.py$#tests/toolbox/test_\\1.py#'; } ` +
+  `| sort -u | while read -r f; do [ -f "$f" ] && echo "$f"; done > "${scratch}/t${t.n}/nearby.txt"`
 
-async function runSuite(t, full, label) {
+// Three scopes, each run at most once per green: 'nearby' (the files near the change, before
+// review), 'whole' (the plain suite, once at the end), 'slow' (--full over the nearby files, at
+// the end, for a ticket that changes memory, run time, Report size or a whole Workflow's run).
+// The whole --full suite runs once on dev after merges, not per ticket.
+const suiteCommand = (t, scope) => {
+  const pytest = `"${python}" -m pytest -n ${workers} -q -p no:cacheprovider -rfE`
+  if (scope === 'whole') return pytest
+  const files = `$(cat "${scratch}/t${t.n}/nearby.txt")`
+  return `${nearbyTests(t)} && ${pytest}${scope === 'slow' ? ' --full' : ''} ${files}${scope === 'nearby' ? ' tests/repo' : ''}`
+}
+
+async function runSuite(t, scope) {
   return agent(`${RULES(t)}
 
-This phase only runs the test suite and reports; change nothing. Run, with a 40-minute timeout:
-\`cd "${t.worktree}" && mkdir -p "${scratch}/t${t.n}" && ${suiteCommand(t, full)} > "${scratch}/t${t.n}/suite.txt" 2>&1; echo "exit $?" >> "${scratch}/t${t.n}/suite.txt"\`
+This phase only runs tests and reports; change nothing. Run, with a 40-minute timeout:
+\`cd "${t.worktree}" && mkdir -p "${scratch}/t${t.n}" && ${suiteCommand(t, scope)} > "${scratch}/t${t.n}/suite.txt" 2>&1; echo "exit $?" >> "${scratch}/t${t.n}/suite.txt"\`
 The last line holds pytest's exit code: 0 is a pass, whatever else the output shows or lacks.
 On a fail, list the FAILED and ERROR lines (\`grep -E "^(FAILED|ERROR)"\`) and read each one's
 assertion. Report every failing test.`,
-    { label: `${label} ${t.n}`, phase: 'Suite', schema: SUITE, effort: 'low', agentType: 'builder' })
+    { label: `${scope} ${t.n}`, phase: 'Suite', schema: SUITE, effort: 'low', agentType: 'builder' })
 }
 
 // Per ticket, what the old one-agent build hid: how many fix rounds the suite took, and how
@@ -102,9 +118,9 @@ const words = (text) => (text ?? '').split(/\s+/).filter(Boolean).length
 const MAX_FIX_ROUNDS = 3
 const blocked = {}
 
-async function suiteUntilGreen(t, full) {
+async function suiteUntilGreen(t, scope) {
   for (;;) {
-    const result = await runSuite(t, full, full ? 'full' : 'suite')
+    const result = await runSuite(t, scope)
     if (!result || result.passed || blocked[t.n] || statsOf(t).fixRounds >= MAX_FIX_ROUNDS) return result
     statsOf(t).fixRounds += 1
     const round = statsOf(t).fixRounds
@@ -151,7 +167,7 @@ you need). Rerun only the test files your change touches until they pass. Add on
 ticket's Comments on what you built and any choice the ticket left open.`,
     { label: `implement ${t.n}`, phase: 'Implement', schema: NOTE, agentType: 'builder' }),
 
-  async (_, t) => ({ fast: await suiteUntilGreen(t, false) }),
+  async (_, t) => ({ nearby: await suiteUntilGreen(t, 'nearby') }),
 
   async (suites, t) => {
     const diff = `\`git -C "${t.worktree}" diff ${tip}\` (the ticket's whole change; new files show via git add -N)`
@@ -204,13 +220,15 @@ ${report ?? '(no report)'}`, { label: `wording ${t.n}`, phase: 'Reader', schema:
   },
 
   async (prior, t) => {
-    // One last run: --full where the ticket asks for it, else the plain suite.
-    const last = blocked[t.n] ? null : await suiteUntilGreen(t, Boolean(t.full))
-    const fast = last ?? { passed: false, summary: 'blocked: see the fix notes in the ticket' }
-    const full = t.full ? fast : null
+    // The plain suite once, then, where the ticket asks for it, the slow tests near the change.
+    const blockedResult = { passed: false, summary: 'blocked: see the fix notes in the ticket' }
+    const fast = (blocked[t.n] ? null : await suiteUntilGreen(t, 'whole')) ?? blockedResult
+    const full = !t.full ? null
+      : !fast.passed ? fast
+      : (blocked[t.n] ? null : await suiteUntilGreen(t, 'slow')) ?? blockedResult
     return agent(`${RULES(t)}
 
-PHASE: FINISH. The suite ${fast?.passed ? 'passed' : 'did NOT pass: ' + (fast?.summary ?? '')}${t.full ? `; --full ${full?.passed ? 'passed' : 'did NOT pass'}` : ''}.
+PHASE: FINISH. The suite ${fast?.passed ? 'passed' : 'did NOT pass: ' + (fast?.summary ?? '')}${t.full ? `; the slow tests near the change ${full?.passed ? 'passed' : 'did NOT pass'}` : ''}.
 ${fast?.passed && (!t.full || full?.passed) ? `Set the ticket's \`Status: resolved\`. Check the ticket's
 Comments answer every review finding. Then commit everything (\`git add -A && git commit\`, never
 --no-verify; the repo's configured no-reply email), with a message in the repo's style

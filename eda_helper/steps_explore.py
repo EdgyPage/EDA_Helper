@@ -62,6 +62,8 @@ each name checked against the suite's tables:
 **Multiplicity.** The grid's claims are exploratory, with Benjamini–Hochberg across a
 Target's Predictors. A Predictor a declared hypothesis names is tested apart: its claim is
 primary, and its tests take Holm's adjustment across the Target's declared hypotheses. A
+hypothesis declared "greater" or "less" runs one-sided each of its tests with a one-sided form
+(`suite_tests.grid_of`'s `directions_of`); every exploratory test stays two-sided. A
 chosen model's score on the Confirmation part is an exploratory claim marked "Checked on
 Confirmation", never primary: the run chose the model itself, on the Validation part, where
 only a hypothesis the Objective declared before the run can be primary.
@@ -292,8 +294,10 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
             add_result(result, grid_of(columns, {target: rest}, SEED, profile["unit_key"],
                                        level=level, units_of=units_of))
         if declared:
+            directions = _declared_directions(inputs.run_file["objective"], target)
             tested = grid_of(columns, {target: declared}, SEED, profile["unit_key"],
-                             level=level, units_of=units_of)
+                             level=level, units_of=units_of,
+                             directions_of={target: directions})
             add_result(result, _as_declared(tested, inputs.run_file["objective"], target))
         result.artifacts.append(_associations_artifact(columns, target, predictors, level))
         add_result(result, _named_tests_of(inputs.run_file["suite"]["add"], profile,
@@ -551,7 +555,9 @@ def _top_levels_entries(profile: dict[str, object]) -> list[LineageEntry]:
 
 def _check_hypotheses(objective: dict[str, object], target: str,
                       predictors: list[str]) -> None:
-    """Refuse a declared hypothesis on `target` naming a Predictor it isn't offered."""
+    """Refuse a declared hypothesis on `target` naming a Predictor it isn't offered, and two
+    declared hypotheses naming one Predictor in different directions."""
+    directions: dict[str, set[str]] = {}
     for hypothesis in objective["hypotheses"]:
         if hypothesis["target"] != target:
             continue
@@ -560,6 +566,13 @@ def _check_hypotheses(objective: dict[str, object], target: str,
             refuse(f"The declared hypothesis \"{hypothesis['claim']}\" names Predictors "
                    f"{target} isn't offered: {', '.join(absent)}. Offer them for {target}, "
                    "or take them out of the hypothesis.")
+        for name in hypothesis["predictors"]:
+            directions.setdefault(name, set()).add(hypothesis["direction"])
+    for name, named in directions.items():
+        if len(named) > 1:
+            refuse(f"The declared hypotheses on {target} name {name} in different directions: "
+                   f"{', '.join(sorted(named))}. Give {name} one direction in every "
+                   "hypothesis that names it.")
 
 
 def _profile_of(earlier: dict[str, StepResult], target: str) -> dict[str, object]:
@@ -932,6 +945,18 @@ def _declared_predictors(objective: dict[str, object], target: str) -> list[str]
         if hypothesis["target"] == target:
             named += hypothesis["predictors"]
     return list(dict.fromkeys(named))
+
+
+def _declared_directions(objective: dict[str, object], target: str) -> dict[str, str]:
+    """Each Predictor of `target` a declared hypothesis names, with the direction its
+    hypothesis declares ("two-sided", "greater" or "less"), which `_check_hypotheses` holds
+    to one a Predictor."""
+    directions = {}
+    for hypothesis in objective["hypotheses"]:
+        if hypothesis["target"] == target:
+            for name in hypothesis["predictors"]:
+                directions.setdefault(name, hypothesis["direction"])
+    return directions
 
 
 def _as_declared(tested: StepResult, objective: dict[str, object], target: str) -> StepResult:
