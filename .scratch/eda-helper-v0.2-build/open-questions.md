@@ -212,3 +212,38 @@ settled in its ticket's Comments. A reader's report is at `reports/<ticket>-begi
   go in ticket 43's Comments.
 - Proxy round: file 09 scores 6 of 6 with the file and 3 of 6 without; file 11 scores 6 of 6
   either way, so its tasks need a harder one before its score means anything (maintainer's).
+
+## 38 Model cards
+
+- Why robust regression, elastic net and the ordered and multinomial Logits get importances in
+  place of a formula: the guide names them but gives no reason (stop 2).
+- The settings line's wording, such as "50,000 rows (default 50,000)" (stop 9).
+- Should the baseline's predicted value go in its card's JSON (stop 10)?
+- The permutation importance entry says "Source checked: no" (stop 18).
+- CONTEXT.md's Model card entry says a model "can be rebuilt and used on new data", more than a
+  card gives (stop 19); and "so it can be checked and rebuilt" on baseline and importance-only
+  cards claims more than they hold.
+- Maintainer follow-ups, not decisions: make `steps_prepare._kept_change` public (after 42,
+  which owns steps_explore.py); `wording.sample_size_text`'s signature, so a card needs no empty
+  Sample; tree rules and permutation importance may move out of suite_models.py.
+
+## 40 Asking for a graph on screen
+
+- The `no_kind_fits` wording ("this request") and the kinds' purposes in rules.json (1, 10);
+  the Effects dot plot's purpose reads causally.
+- The first column and the first fitting kind are picked by default (9). Keep?
+- The id's shape (11); why only two kinds draw from run tables (12).
+- The panel's warnings stay until the next Add or Remove (16). Keep?
+
+## 41 Copilot file 08
+
+- Say whether naming a proposed model in suite.add or suite.only fits it without a Decision
+  (it does) (stop 2)?
+- R9 says each filled Predictor gets an indicator, but a "missing_level" fill gets none (the
+  same question as 35's); why write "missing_level" when an unfilled category keeps missing as
+  a level anyway (stop 12)?
+- Patterns rows for R10's fill refusal and "has no value on any Training row" (stop 13)?
+- Which models sample_rows samples; each model's purpose and family; a shape for objective
+  edits; what a columns.fills change reruns (stops 5, 9, 16, 17)? Say "best" can be a tie?
+  The file has about 200 characters of room under 9,000, so each needs a trim elsewhere.
+- Ticket 45 adds file 08 to file 00's Index and R1.
