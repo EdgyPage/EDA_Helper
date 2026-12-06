@@ -55,3 +55,14 @@ The two failures the suite phase found were outside this ticket and are fixed on
 Still to do before this ticket closes: the 1,000,000-row measurement of each Workflow and the
 four CI jobs' times.
 - Maintainer, CI's times: at 892f25b the floor jobs took 25 minutes and the newest libraries' jobs passed 30 and were stopped (at d5591b6 those failed on pandas 3 in 22 and 29 minutes, fixed in 55ad3f0). As Q7 settles, the scaling tests (41, marked `scaling`) now run on one job, Python 3.13 at the floor; the other three run `--full -m "not scaling"`. The SVM scaling tests, about four minutes of fits on two capped samples of one size, now double within their caps (fc67e79). Their times after the next push go here.
+- Maintainer, CI's times at 36422e5 (the first run with `--durations=20`): Python 3.12 at the
+  floor 21 minutes (pytest 20.6), 3.13 at the floor 26.5, 3.12 newest 25.4; 3.13 newest reached
+  98% at 15 minutes and was stopped at 30. The memory test's `million` fixture is the long pole
+  on every job: 922 s at 3.12 floor, 1,062 s at 3.13 floor, 1,090 s at 3.12 newest, so 15 to 18
+  minutes of one worker while the other workers finish the rest by about minute 16. The next
+  slowest are 190 s fixtures (explore's example runs). Both floor jobs also failed
+  `test_the_approximate_kernel_svm_matches_scikit_learn_on_its_own_sample[numeric]` and
+  `[categorical]` on Linux alone (relative difference 0.1% and 2% against rtol 1e-7): liblinear
+  stops at a slightly different point when the arithmetic differs by its last bits. The
+  tolerance is set to the solver's in the test, after 35 (which owns `test_suite_models.py`)
+  merges. Whether the memory test, as the scaling tests, moves to one job is for the user.
