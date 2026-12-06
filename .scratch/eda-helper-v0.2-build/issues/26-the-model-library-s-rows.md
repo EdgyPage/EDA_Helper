@@ -64,3 +64,4 @@ D12 Q1, Q4 and Comments; D11 Q8 (the vetted settings, as data); D01 Q5, Q17; R2.
 | A model's row of the Model library, from the shared rule data | `suite_models.MODELS` / `suite_models.model_row` (26) |
 | A model's vetted settings, with default and range | `suite_models.SETTINGS` (`ModelSetting`) (26) |
 | The Model library's table on the Statistics guide page | `build_guide.model_library_html` (26) |
+- Maintainer: `docs/main-readme.md` names `model:order_value:gamma_regression` and `["gamma_regression"]` (steps 19, 21), so the slow README walk reads the renamed model. The CHANGES.md note waits for the 0.2 release check, which writes 0.2's change notes.
