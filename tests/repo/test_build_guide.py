@@ -24,7 +24,6 @@ import toolbox_registry
 from eda_helper import costs, page, suite_control_charts, suite_distributions, suite_models
 from eda_helper import suite_tests, suite_transforms
 from eda_helper.guide import anchor_of
-from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -303,8 +302,8 @@ def test_each_row_shows_what_it_is_for_its_types_tier_family_cost_settings_and_e
         assert page.escaped_text(costs.big_o_of(row.name)) in html, row.name
         for setting in row.settings:
             assert setting.name in html, (row.name, setting.name)
-            for value in (setting.default, setting.low, setting.high):
-                assert number_text(value) in html, (row.name, setting.name)
+            for text in (setting.default_text, setting.range_text):
+                assert page.escaped_text(text) in html, (row.name, setting.name)
         assert f'href="#{anchor_of(row.guide_entry)}"' in html, row.name
 
 

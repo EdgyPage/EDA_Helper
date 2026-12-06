@@ -11,6 +11,7 @@ import math
 import os
 import time
 import tracemalloc
+import warnings
 from collections.abc import Callable
 from dataclasses import replace
 from functools import cache
@@ -23,10 +24,16 @@ import pytest
 import scaling
 import statsmodels.api as sm
 from scipy import special
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.exceptions import ConvergenceWarning
+from sklearn.kernel_approximation import Nystroem
 from sklearn.metrics import (accuracy_score, balanced_accuracy_score, confusion_matrix,
                              log_loss, mean_absolute_error, mean_squared_error,
                              precision_recall_fscore_support, r2_score, roc_auc_score)
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import LinearSVC, LinearSVR
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 from statsmodels.regression.quantile_regression import QuantReg
 
@@ -171,13 +178,15 @@ def test_an_unknown_row_or_target_type_is_refused() -> None:
 
 # --- The Model library's rows -----------------------------------------------------------------
 
-# The Model library's 25 rows, in the table's order: the Gamma and negative binomial models are
-# named for what they are, regressions, so no name in `suite.add` is a distribution's too.
+# The Model library's 27 rows, in the table's order: the Gamma and negative binomial models are
+# named for what they are, regressions, so no name in `suite.add` is a distribution's too, and
+# the linear SVR and the approximate kernel SVM run when named beside the linear SVM.
 LIBRARY = ("baseline", "ols", "logit", "multinomial_logit", "ordered_logit", "poisson",
            "gradient_boosting", "shallow_tree", "quantile_median", "quantile_p90",
            "gamma_regression", "log_ols", "negative_binomial_regression", "robust_regression",
            "elastic_net", "random_forest", "naive_bayes", "lda", "qda", "knn", "linear_svm",
-           "kernel_svm", "uncapped_random_forest", "hierarchical_clustering", "deep_learning")
+           "linear_svr", "approximate_kernel_svm", "kernel_svm", "uncapped_random_forest",
+           "hierarchical_clustering", "deep_learning")
 # Each row's family, which the leaderboard reads to show each family's best. The out rows
 # hierarchical clustering and deep learning belong to no family a running row is in.
 FAMILIES = {
@@ -193,11 +202,14 @@ FAMILIES = {
     "gradient_boosting": "boosted trees",
     "random_forest": "forests", "uncapped_random_forest": "forests",
     "knn": "neighbours",
-    "linear_svm": "support vector machines", "kernel_svm": "support vector machines",
+    "linear_svm": "support vector machines", "linear_svr": "support vector machines",
+    "approximate_kernel_svm": "support vector machines",
+    "kernel_svm": "support vector machines",
     "lda": "discriminant and Bayes", "qda": "discriminant and Bayes",
     "naive_bayes": "discriminant and Bayes",
 }
-# The vetted settings, each (default, least, most); a row not named here has none.
+# The vetted settings with a fixed range, each (default, least, most); a row named neither here
+# nor in OPEN_SETTINGS has none.
 SETTINGS = {
     "gradient_boosting": {"iterations": (100, 20, 1000), "leaves": (31, 8, 127),
                           "learning_rate": (0.1, 0.01, 0.3), "min_leaf_rows": (20, 5, 1000)},
@@ -207,10 +219,17 @@ SETTINGS = {
     "knn": {"neighbours": (25, 5, 200), "rows": (20_000, 5000, 100_000)},
     "elastic_net": {"l1_ratio": (0.5, 0.05, 1), "rows": (50_000, 10_000, 200_000)},
     "linear_svm": {"C": (1.0, 0.01, 100)},
+    "linear_svr": {"C": (1.0, 0.01, 100)},
+    "approximate_kernel_svm": {"components": (300, 100, 1000),
+                               "rows": (50_000, 10_000, 200_000)},
 }
+# The vetted settings whose range the data sets, each by its default: the linear SVR's epsilon
+# runs from 0 to the Target's standard deviation, and the approximate kernel SVM's gamma is
+# worked out from the spread of the columns its kernel reads ("scale").
+OPEN_SETTINGS = {"linear_svr": {"epsilon": 0}, "approximate_kernel_svm": {"gamma": "scale"}}
 
 
-def test_the_library_holds_its_25_models_with_the_two_regressions_renamed() -> None:
+def test_the_library_holds_its_27_models_with_the_two_regressions_renamed() -> None:
     assert tuple(row.name for row in suite_models.MODELS) == LIBRARY
 
 
@@ -248,9 +267,14 @@ def test_each_row_names_its_family() -> None:
 
 def test_each_row_holds_its_vetted_settings_with_default_and_range() -> None:
     for row in suite_models.MODELS:
-        held = {setting.name: (setting.default, setting.low, setting.high)
-                for setting in row.settings}
-        assert held == SETTINGS.get(row.name, {}), row.name
+        ranged, unranged = SETTINGS.get(row.name, {}), OPEN_SETTINGS.get(row.name, {})
+        held = {setting.name: setting for setting in row.settings}
+        assert set(held) == set(ranged) | set(unranged), row.name
+        for name, expected in ranged.items():
+            setting = held[name]
+            assert (setting.default, setting.low, setting.high) == expected, (row.name, name)
+        for name, default in unranged.items():
+            assert held[name].default == default, (row.name, name)
 
 
 def test_each_row_says_what_it_is_for_in_one_line() -> None:
@@ -292,7 +316,10 @@ def test_each_row_s_data_is_the_shared_rule_data_s() -> None:
         assert data["guide_entry"] == row.guide_entry
         assert data.get("out_reason") == row.out_reason
         assert data.get("settings", {}) == {
-            setting.name: {"default": setting.default, "range": [setting.low, setting.high]}
+            setting.name: ({"default": setting.default, "range": [setting.low, setting.high]}
+                           if setting.range_from_data is None else
+                           {"default": setting.default,
+                            "range_from_data": setting.range_from_data})
             for setting in row.settings}
 
 
@@ -1159,6 +1186,188 @@ def test_a_quantile_model_kept_holds_memory_flat_as_the_predictors_double(row: s
         tracemalloc.stop()
         assert len(fit.coefficients) == predictors + 1
     assert held[8] <= scaling.FLAT_PEAK_GROWTH * held[4], held
+
+
+# --- The two SVM rows run when named ----------------------------------------------------------
+
+# The approximate kernel SVM's kernel columns and the most Training rows it reads, by default.
+KERNEL_COMPONENTS = 300
+KERNEL_ROWS = 50_000
+# A run 1,000,000 rows by 40 columns, as test_costs.py gives it: one number Target, 39
+# Predictors, 40 design terms, and the default shares of 0.6, 0.2 and 0.2.
+AT_A_MILLION_ROWS = {"n": 1_000_000, "n_tv": 800_000, "n_tr": 600_000, "n_v": 200_000,
+                     "n_c": 200_000, "p": 39, "q": 40, "K": 1}
+
+
+@pytest.mark.parametrize(("row", "target_types", "entry"), [
+    ("linear_svr", ("numeric", "integer"), "linear-svr"),
+    ("approximate_kernel_svm", ("numeric", "integer", "boolean", "categorical", "ordinal"),
+     "approximate-kernel-svm")])
+def test_each_svm_row_runs_only_when_named_for_its_target_types_with_its_guide_entry(
+        row: str, target_types: tuple[str, ...], entry: str) -> None:
+    held = suite_models.model_row(row)
+
+    assert held.tier == suite_models.RUN_WHEN_NAMED
+    assert held.target_types == target_types
+    assert held.guide_entry == entry
+    assert row not in [always.name for always in suite_models.rows_for("numeric")]
+    assert suite_models.rows_for("numeric", [row])[-1].name == row
+
+
+def test_the_kernel_svm_stays_out_and_its_guide_entry_points_to_the_approximate_one() -> None:
+    held = suite_models.model_row("kernel_svm")
+
+    assert held.tier == suite_models.OUT
+    assert "compares every row with every other" in held.out_reason
+    assert "approximate_kernel_svm" in (GUIDE / "kernel-svm.md").read_text(encoding="utf-8")
+
+
+def quiet_fit(row: str, rows: suite_models.ModelRows) -> suite_models.FittedModel:
+    """`row` fitted on the full Predictors, a solver stopping at its most iterations let pass:
+    the suite tells the person of it, and here the direct fit it is held to stops alike."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        return suite_models.model_row(row).fit(rows, "full")
+
+
+def quietly_fitted(estimator: Pipeline, design: np.ndarray, target: np.ndarray) -> Pipeline:
+    """A direct scikit-learn fit, a solver stopping at its most iterations let pass."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        return estimator.fit(design, target)
+
+
+def direct_linear_svr(seed: int) -> Pipeline:
+    """The linear SVR as scikit-learn fits it: each design column scaled to the same spread,
+    then C 1 and epsilon 0."""
+    return make_pipeline(StandardScaler(), LinearSVR(C=1.0, epsilon=0.0, random_state=seed))
+
+
+def direct_linear_svm(seed: int) -> Pipeline:
+    """The linear SVM as scikit-learn fits it: each column scaled to the same spread, its
+    chances calibrated by Platt's sigmoid on the suite's folds."""
+    return make_pipeline(StandardScaler(), CalibratedClassifierCV(
+        LinearSVC(random_state=seed), cv=suite_models.SVM_FOLDS))
+
+
+def direct_kernel_svm(design: np.ndarray, seed: int, number: bool) -> Pipeline:
+    """The approximate kernel SVM as scikit-learn fits it: each design column scaled, then
+    KERNEL_COMPONENTS Nystroem columns of the RBF kernel, its gamma "scale" (1 over the
+    columns times the scaled design's variance, as scikit-learn's SVC works it out), fed to
+    the linear SVR for a number Target or to the linear SVM for classes."""
+    scaled = StandardScaler().fit_transform(design)
+    gamma = 1.0 / (scaled.shape[1] * scaled.var())
+    then = direct_linear_svr(seed) if number else direct_linear_svm(seed)
+    return make_pipeline(StandardScaler(), Nystroem(kernel="rbf", gamma=gamma,
+                                                    n_components=KERNEL_COMPONENTS,
+                                                    random_state=seed), then)
+
+
+def test_the_linear_svr_matches_scikit_learn_on_its_stated_sample() -> None:
+    rows = model_rows("numeric")
+    columns = planted_columns("numeric")
+    fit = quiet_fit("linear_svr", rows)
+    positions = np.flatnonzero(rows.part == TRAINING)[rows.sample.rows]
+    validation = np.flatnonzero(rows.part == VALIDATION)
+    direct = quietly_fitted(direct_linear_svr(rows.seed),
+                            design_of(columns, positions, constant=False),
+                            rows.values[positions])
+
+    assert (fit.sample.size, fit.rows_used) == (rows.sample.size, rows.sample.size)
+    np.testing.assert_allclose(suite_models.predictions_of(fit, rows, validation),
+                               direct.predict(design_of(columns, validation, constant=False)))
+
+
+@pytest.mark.parametrize("target_type", ["numeric", "boolean", "categorical"])
+def test_the_approximate_kernel_svm_matches_scikit_learn_on_its_own_sample(
+        target_type: str) -> None:
+    rows = model_rows(target_type)
+    columns = planted_columns(target_type)
+    fit = quiet_fit("approximate_kernel_svm", rows)
+    training = np.flatnonzero(rows.part == TRAINING)
+    positions = training[fit.sample.rows]
+    design = design_of(columns, positions, constant=False)
+    number = target_type in suite_models.NUMBER_TYPES
+    target = rows.values[positions] if number else rows.values[positions].astype(int)
+    direct = quietly_fitted(direct_kernel_svm(design, rows.seed, number), design, target)
+    validation = np.flatnonzero(rows.part == VALIDATION)
+    later = design_of(columns, validation, constant=False)
+    expected = direct.predict(later) if number else direct.predict_proba(later)
+    if target_type == "boolean":
+        expected = expected[:, 1]
+
+    assert (fit.sample.size, fit.sample.seed) == (min(KERNEL_ROWS, len(training)), rows.seed)
+    np.testing.assert_allclose(suite_models.predictions_of(fit, rows, validation), expected)
+
+
+@pytest.mark.parametrize("classes", [1, 2])
+def test_the_approximate_kernel_svm_states_three_plus_k_copies_of_its_kernel_columns(
+        classes: int) -> None:
+    # The kernel columns, 50,000 rows by 300 components of 8 bytes each (120 MB at the
+    # defaults); liblinear's copy of them at 16 bytes a cell; and a working copy per class.
+    stated = costs.method_cost_of("approximate_kernel_svm", AT_A_MILLION_ROWS | {"K": classes})
+
+    assert stated.memory_bytes == (3 + classes) * KERNEL_ROWS * KERNEL_COMPONENTS * 8
+
+
+def run_sizes_of(rows: suite_models.ModelRows) -> dict[str, float]:
+    """The sizes a stated cost reads, of the planted columns' rows: three Predictors making
+    five design terms."""
+    parts = [int(np.sum(rows.part == part)) for part in (TRAINING, VALIDATION, CONFIRMATION)]
+    return {"n": sum(parts), "n_tv": parts[0] + parts[1], "n_tr": parts[0], "n_v": parts[1],
+            "n_c": parts[2], "p": 3, "q": 5, "K": max(1, len(rows.classes))}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("target_type", ["numeric", "boolean"])
+def test_the_approximate_kernel_svm_fits_within_its_stated_memory(target_type: str) -> None:
+    rows = suite_models.model_rows_of(planted_columns(target_type, rows=20_000), "target",
+                                      target_type, SETS, unit_key="unit", seed=7, level=0.95)
+    stated = costs.method_cost_of("approximate_kernel_svm", run_sizes_of(rows)).memory_bytes
+    tracemalloc.start()
+    quiet_fit("approximate_kernel_svm", rows)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+
+    assert peak <= stated, (peak, stated)
+
+
+def boolean_predictor_rows(rows: int, predictors: int) -> suite_models.ModelRows:
+    """`many_predictor_columns` with its Target read as yes when above its middle, every
+    Predictor in one list."""
+    columns = many_predictor_columns(rows, predictors)
+    yes = columns["target"].to_numpy() > 3.0
+    columns["target"] = _categories(yes.astype(int), [False, True], "target")
+    names = [f"x{position}" for position in range(predictors)]
+    return suite_models.model_rows_of(columns, "target", "boolean", {"full": names}, seed=3,
+                                      level=0.95)
+
+
+def svm_fit_at(row: str, rows: int, predictors: int) -> Callable[[], object]:
+    """One fit of `row` on `rows` rows of `predictors` Predictors: the linear SVR of a number
+    Target, the approximate kernel SVM of a yes/no one. Its rows are made before it is timed."""
+    if row == "linear_svr":
+        model = many_predictor_rows(rows, predictors)
+    else:
+        model = boolean_predictor_rows(rows, predictors)
+
+    def job() -> None:
+        quiet_fit(row, model)
+
+    return job
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("row", ["linear_svr", "approximate_kernel_svm"])
+def test_each_svm_fit_at_most_2_5_times_as_long_doubling_the_rows(row: str) -> None:
+    scaling.check_time_scales(lambda rows: svm_fit_at(row, rows, 4), scaling.ROWS)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("row", ["linear_svr", "approximate_kernel_svm"])
+def test_each_svm_fit_at_most_2_5_times_as_long_doubling_the_predictors(row: str) -> None:
+    scaling.check_time_scales(lambda predictors: svm_fit_at(row, scaling.ROWS[0], predictors),
+                              (4, 8))
 
 
 # --- What a user reads ------------------------------------------------------------------------

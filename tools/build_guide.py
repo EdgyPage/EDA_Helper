@@ -319,13 +319,12 @@ def model_row_html(row: ModelRow) -> str:
     escaped_text = toolbox_page_module().escaped_text
     from eda_helper.costs import big_o_of
     from eda_helper.guide import anchor_of
-    from eda_helper.text import number_text
 
     settings = "none"
     if row.settings:
         settings = "; ".join(
-            f"<code>{escaped_text(setting.name)}</code> = {number_text(setting.default)} "
-            f"({number_text(setting.low)} to {number_text(setting.high)})"
+            f"<code>{escaped_text(setting.name)}</code> = {escaped_text(setting.default_text)} "
+            f"({escaped_text(setting.range_text)})"
             for setting in row.settings)
     target_types = "no Target"
     if row.target_types:
