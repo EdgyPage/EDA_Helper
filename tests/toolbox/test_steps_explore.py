@@ -32,6 +32,7 @@ from eda_helper import intervals, leads, report, run_file, segments
 from eda_helper import steps_explore, suite_models
 from eda_helper import wording, workflows
 from eda_helper.artifacts import artifact_id_of
+from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.records import ArtifactData, Claim, LedgerEntry, StepInputs, StepResult
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
@@ -62,6 +63,9 @@ TWO_SIDED_ONLY = {"target": "late", "predictors": ["priority"], "direction": "le
 HYPOTHESES = [HYPOTHESIS, GREATER, OTHER_WAY, TWO_SIDED_ONLY]
 SUITE_ADD = ["western_electric_2", "two_way_anova:site:channel", "one_proportion:late:0.1",
              "control_chart:distance_km", "naive_bayes"]
+# The Targets and Predictors with 1% of their rows missing or more, whose missingness is
+# measured against the Target.
+MISSINGNESS_FOUND = {("order_value", "distance_km"), ("late", "distance_km_log")}
 # Each stop of the explore run, in order: the Run plan, then the pruning Proposals.
 STOPS = ["Step 1 of 8: Propose the Run plan", "Step 5 of 8: Measure how much the Predictors",
          "Step 6 of 8: Fit the models"]
@@ -327,6 +331,88 @@ def test_every_target_and_predictor_pair_is_in_the_test_ledger(explored: Explore
         for predictor in predictors:
             assert any(entry.target == target and entry.columns == [predictor]
                        for entry in ledger), (target, predictor)
+
+
+def missingness_entries(explored: Explored) -> dict[tuple[str, str], LedgerEntry]:
+    """The Test ledger's entry for each Target's difference where a Predictor is missing, by
+    Target and Predictor."""
+    ledger = explored.results["predictors_against_targets"].ledger_entries
+    found = {}
+    for entry in ledger:
+        if entry.artifact_id is not None and entry.columns and entry.artifact_id == (
+                artifact_id_of("test:missingness", entry.target, entry.columns[0])):
+            found[(entry.target, entry.columns[0])] = entry
+    return found
+
+
+def analysis_rows(explored: Explored, names: list[str]) -> pd.DataFrame:
+    """The columns `names` of the Clean dataset on the Training and Validation parts' rows."""
+    (clean_folder,) = explored.study_folder.glob("clean-*")
+    columns = open_clean_dataset(clean_folder)
+    kept = np.isin(columns["part"].astype(str).to_numpy(), ["training", "validation"])
+    return pd.DataFrame({name: columns[name][kept].reset_index(drop=True) for name in names})
+
+
+def test_each_predictor_missing_on_1_percent_of_rows_or_more_gets_the_target_s_difference(
+        explored: Explored) -> None:
+    """The example plants missing values at random: distance_km (and the log made from it)
+    misses 2% of its rows, every other Predictor under 1%."""
+    assert set(missingness_entries(explored)) == MISSINGNESS_FOUND
+
+
+def test_a_number_target_s_finding_is_its_mean_difference_with_an_interval(
+        explored: Explored) -> None:
+    entry = missingness_entries(explored)[("order_value", "distance_km")]
+    rows = analysis_rows(explored, ["order_value", "distance_km"])
+    rows = rows[rows["order_value"].notna()]
+    missing = rows["distance_km"].isna()
+    values = rows["order_value"]
+    assert entry.estimate == pytest.approx(values[missing].mean() - values[~missing].mean(),
+                                           rel=1e-9)
+    assert entry.n == len(rows)
+    assert entry.interval is not None and entry.interval[0] < entry.interval[1]
+
+
+def test_a_yes_no_target_s_finding_is_its_difference_in_rate_in_points(
+        explored: Explored) -> None:
+    entry = missingness_entries(explored)[("late", "distance_km_log")]
+    rows = analysis_rows(explored, ["late", "distance_km_log"])
+    rows = rows[rows["late"].notna()]
+    late = rows["late"].astype(bool)
+    missing = rows["distance_km_log"].isna()
+    assert entry.estimate == pytest.approx(
+        100 * (late[missing].mean() - late[~missing].mean()), rel=1e-9)
+    assert entry.n == len(rows)
+    assert entry.interval is not None and entry.interval[0] < entry.interval[1]
+
+
+def test_each_finding_counts_in_its_target_s_exploratory_family(explored: Explored) -> None:
+    """Benjamini-Hochberg over the grid's tests of the Target and its missingness findings
+    together: each finding raises the count every adjusted p-value is adjusted over."""
+    ledger = explored.results["predictors_against_targets"].ledger_entries
+    found = missingness_entries(explored)
+    assert set(found) == MISSINGNESS_FOUND
+    for target, _ in found:
+        family = [entry for entry in ledger if entry.target == target
+                  and entry.family == "exploratory" and entry.adjusted_p_value is not None]
+        assert [key for key, entry in found.items() if key[0] == target and entry in family]
+        adjusted = intervals.benjamini_hochberg_adjusted([entry.p_value for entry in family])
+        assert [entry.adjusted_p_value for entry in family] == pytest.approx(adjusted), target
+
+
+def test_each_finding_is_an_exploratory_claim_citing_its_artifact(explored: Explored) -> None:
+    result = explored.results["predictors_against_targets"]
+    made = {item.id for item in result.artifacts}
+    found = missingness_entries(explored)
+    assert set(found) == MISSINGNESS_FOUND
+    for (target, predictor), entry in found.items():
+        assert entry.artifact_id in made
+        (claim,) = [claim for claim in result.claims if entry.artifact_id in claim.citations]
+        assert not claim.primary
+        assert claim.target == target
+        assert claim.text.startswith(f"Rows missing {predictor} ")
+        assert (claim.estimate, claim.interval) == (entry.estimate, entry.interval)
+        assert claim.n == entry.n
 
 
 def test_a_declared_hypothesis_is_primary_with_holm_and_the_rest_exploratory(

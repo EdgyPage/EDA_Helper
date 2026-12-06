@@ -35,6 +35,7 @@ from eda_helper.run_plan import warning_ledger_entries
 from test_steps_explore import (
     HYPOTHESES,
     HYPOTHESIS,
+    MISSINGNESS_FOUND,
     SUITE_ADD,
     TARGETS,
     UNITS,
@@ -383,6 +384,25 @@ def test_a_yes_no_target_s_ranking_says_how_an_odds_ratio_s_interval_is_chosen(
     assert sentence in shown(part_of(example.text, "late", "ranked"))
     assert 'href="#guide-odds-ratio"' in part_of(example.text, "late", "ranked")
     assert sentence not in shown(part_of(example.text, "order_value", "ranked"))
+
+
+def test_each_target_shows_its_difference_where_a_predictor_is_missing_and_the_ledger_lists_it(
+        example: Written) -> None:
+    ledger = shown(section_of(example.text, "test-ledger"))
+    claims = [claim for result in example.inputs.earlier.values() for claim in result.claims]
+    for target, predictor in MISSINGNESS_FOUND:
+        artifact_id = artifact_id_of("test:missingness", target, predictor)
+        (claim,) = [claim for claim in claims if artifact_id in claim.citations]
+        written = shown(section_of(example.text, report.target_anchor_of(target)))
+        assert f"Rows missing {predictor} " in written, (target, predictor)
+        estimate = text.number_text(abs(claim.estimate))
+        low, high = (text.number_text(abs(bound)) for bound in claim.interval)
+        assert estimate in written, (target, predictor)
+        assert low in written and high in written, (target, predictor)
+        assert text.number_text(claim.estimate) in ledger, (target, predictor)
+    late = shown(section_of(example.text, report.target_anchor_of("late")))
+    assert re.search(r"Rows missing distance_km_log are late [\d.,]+ points (more|less) often",
+                     late)
 
 
 def test_a_target_s_named_units_are_written_in_its_report(example: Written) -> None:

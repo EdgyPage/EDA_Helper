@@ -17,8 +17,9 @@ the Targets it is given, so a Decision step, given every Target, is the same cod
 3. `distributions`: each Predictor's whole distribution, the Target's too: quantiles, the
    distribution fits before and after its transform, box plots per level, and a weekly control
    chart for each Target with a date and each Predictor the suite names.
-4. `predictors_against_targets`: the test grid, the association matrix, and the tests the
-   suite names.
+4. `predictors_against_targets`: the test grid, the association matrix, the tests the
+   suite names, and, for a number or yes/no Target, its difference where each Predictor is
+   missing on 1% of its rows or more (`missing_data.missing_differences`).
 5. `collinearity_and_pruning` (a Decision): each Target's VIFs and condition indices, and its
    pruning Proposals, `prune:<target>:<members>`.
 6. `models` (a Decision): the models on every Predictor offered ("full") and on those the
@@ -60,8 +61,9 @@ each name checked against the suite's tables:
   each number Target offered both Predictors.
 
 **Multiplicity.** The grid's claims are exploratory, with Benjamini–Hochberg across a
-Target's Predictors. A Predictor a declared hypothesis names is tested apart: its claim is
-primary, and its tests take Holm's adjustment across the Target's declared hypotheses. A
+Target's Predictors and its differences where a Predictor is missing, together. A Predictor a
+declared hypothesis names is tested apart: its claim is primary, and its tests take Holm's
+adjustment across the Target's declared hypotheses. A
 hypothesis declared "greater" or "less" runs one-sided each of its tests with a one-sided form
 (`suite_tests.grid_of`'s `directions_of`); every exploratory test stays two-sided. A
 chosen model's score on the Confirmation part is an exploratory claim marked "Checked on
@@ -88,6 +90,12 @@ from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
 from .collinearity import condition_indices, pruning_proposals, vif_table
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .lineage import raw_columns_of, read_lineage
+from .missing_data import (
+    MissingDifference,
+    missing_difference_sentence,
+    missing_differences,
+    numbers_of,
+)
 from .paths import RUN_FILE
 from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, Proposal, Sample
 from .records import StepInputs, StepResult
@@ -206,6 +214,10 @@ OPENINGS_SENTENCE = ("The Confirmation part is meant to be opened once, after ev
                      "Report says how many there were.")
 # The Statistics guide entries of a Confirmation score's claim.
 CONFIRMATION_ENTRIES = ["skill-against-baseline", "unit-resampled-interval"]
+# The Test ledger's method for a Target's difference where a Predictor is missing, and the
+# Statistics guide entry its ledger row links: the interval it is read from.
+MISSINGNESS = "missingness"
+MISSINGNESS_ENTRY = "unit-resampled-interval"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -279,8 +291,10 @@ def distributions(inputs: StepInputs) -> StepResult:
 
 
 def predictors_against_targets(inputs: StepInputs) -> StepResult:
-    """Each Predictor against each Target: the test grid and the association matrix, each
-    interval and test at the run's confidence level."""
+    """Each Predictor against each Target: the test grid, the association matrix, and the
+    Target's difference where each Predictor is missing, each interval and test at the run's
+    confidence level. The grid's exploratory tests and the missingness findings of a Target
+    are one family, adjusted together."""
     _check_suite_names(inputs.run_file["suite"]["add"])
     level = intervals.confidence_of(inputs.run_file)
     result = StepResult()
@@ -296,9 +310,12 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
         declared = _declared_predictors(inputs.run_file["objective"], target)
         rest = [name for name in predictors if name not in declared]
         units_of = {target: profile["units"]}
+        exploratory = StepResult()
         if rest:
-            add_result(result, grid_of(columns, {target: rest}, SEED, profile["unit_key"],
-                                       level=level, units_of=units_of))
+            exploratory = grid_of(columns, {target: rest}, SEED, profile["unit_key"],
+                                  level=level, units_of=units_of)
+        add_result(exploratory, _missingness_of(columns, profile, level))
+        add_result(result, _adjusted_as_one_family(exploratory, target))
         if declared:
             directions = _declared_directions(inputs.run_file["objective"], target)
             tested = grid_of(columns, {target: declared}, SEED, profile["unit_key"],
@@ -681,19 +698,10 @@ def _summary_of(series: pd.Series, column_type: str) -> dict[str, object]:
     share of the rows with a value (any other type)."""
     summary = {"rows": len(series), "missing": int(series.isna().sum())}
     if column_type in MEASURE_TYPES:
-        quantiles = exact_quantiles(_numbers_of(series), BOX_QUANTILES)
+        quantiles = exact_quantiles(numbers_of(series), BOX_QUANTILES)
         return summary | dict(zip(BOX_NAMES, quantiles, strict=True))
     shares = series.value_counts(normalize=True, sort=False)
     return summary | {f"share {level}": float(share) for level, share in shares.items()}
-
-
-def _numbers_of(series: pd.Series) -> np.ndarray:
-    """A measure's values as floats, a missing value NaN; a yes/no column's as 0 and 1."""
-    if isinstance(series.dtype, pd.CategoricalDtype):
-        codes = np.asarray(series.array.codes).astype(np.float64)
-        codes[codes < 0] = np.nan
-        return codes
-    return series.to_numpy(dtype=np.float64, na_value=np.nan)
 
 
 # --- Small shared pieces ----------------------------------------------------------------------
@@ -775,7 +783,7 @@ def _distributions_of(inputs: StepInputs, target: str) -> StepResult:
     if categories:
         result.artifacts.append(_levels_artifact(target, columns, categories))
     for name in measures:
-        fits = fits_of(_numbers_of(columns[name]), profile["types"][name], SEED)
+        fits = fits_of(numbers_of(columns[name]), profile["types"][name], SEED)
         result.artifacts.append(_fits_artifact(target, name, fits))
         result.samples.append(fits.sample)
     result.artifacts.extend(_box_artifacts(profile, columns))
@@ -794,7 +802,7 @@ def _quantiles_artifact(target: str, columns: dict[str, pd.Series],
     """Each measure's quantiles, from every Training and Validation row."""
     rows = []
     for name in measures:
-        values = _numbers_of(columns[name])
+        values = numbers_of(columns[name])
         rows.append({"column": name, "rows": len(values),
                      "missing": int(np.isnan(values).sum())}
                     | dict(zip(QUANTILE_NAMES, exact_quantiles(values, QUANTILES),
@@ -877,7 +885,7 @@ def _box_artifacts(profile: dict[str, object],
 
 def _box_table(measure: pd.Series, groups: pd.Series) -> pd.DataFrame:
     """`measure`'s rows and five numbers at each level of the category `groups`."""
-    values = _numbers_of(measure)
+    values = numbers_of(measure)
     codes = np.asarray(groups.array.codes)
     rows = []
     for code, level in enumerate(groups.dtype.categories):
@@ -925,7 +933,7 @@ def _weekly_chart_of(values: pd.Series, dates: pd.Series,
     weeks."""
     days = dates.to_numpy().astype("datetime64[D]")
     dated = ~np.isnat(days)
-    numbers = _numbers_of(values)[dated]
+    numbers = numbers_of(values)[dated]
     mondays = period_search.mondays_of(days[dated].astype(np.int64))
     weeks = mondays.astype("datetime64[D]").astype(str)
     present = ~np.isnan(numbers)
@@ -1014,6 +1022,104 @@ def _as_declared(tested: StepResult, objective: dict[str, object], target: str) 
                 text += f" Declared before the run as: \"{hypothesis['claim']}\""
         claims.append(replace(claim, primary=True, text=text))
     return replace(tested, artifacts=artifacts, ledger_entries=entries, claims=claims)
+
+
+def _missingness_of(columns: dict[str, pd.Series], profile: dict[str, object],
+                    level: float) -> StepResult:
+    """For a number or yes/no Target, its difference where each Predictor is missing on 1%
+    of its rows or more (`missing_data.missing_differences`, resampling the Unit key, or rows
+    where there is none, at confidence `level`): each an Artifact, a Test ledger entry and an
+    exploratory claim. Each entry carries its p-value as its adjusted one until
+    `_adjusted_as_one_family` adjusts it with the grid's."""
+    target = str(profile["target"])
+    if profile["target_type"] not in (*MEASURE_TYPES, *YES_NO_TYPES):
+        return StepResult()
+    yes_no = profile["target_type"] in YES_NO_TYPES
+    row_units = np.arange(len(columns[target]))
+    if profile["unit_key"] is not None:
+        key = columns[profile["unit_key"]]
+        row_units = key.to_numpy()
+        if isinstance(key.dtype, pd.CategoricalDtype):
+            row_units = np.asarray(key.array.codes)
+    differences = missing_differences(columns, target, profile["predictors"], row_units,
+                                      yes_no=yes_no, seed=SEED, level=level)
+    result = StepResult()
+    for difference in differences:
+        add_result(result, _missingness_result(difference, str(profile["units"]), level))
+    return result
+
+
+def _missingness_result(difference: MissingDifference, target_units: str,
+                        level: float) -> StepResult:
+    """One missingness finding as an Artifact, a Test ledger entry and an exploratory claim,
+    whose sentence writes the Target's `target_units` after a mean difference, points after a
+    difference in rate."""
+    artifact_id = artifact_id_of("test:missingness", difference.target, difference.predictor)
+    rows = difference.rows_missing + difference.rows_present
+    interval = _interval_of(*difference.interval)
+    p_value = json_number_of(difference.p_value)
+    sentence = missing_difference_sentence(difference, units=target_units)
+    text = (f"{sentence} Of the {count_of(rows, 'row')} holding {difference.target}, "
+            f"{number_text(difference.rows_missing)} miss {difference.predictor}; the "
+            f"interval resamples whole Units.")
+    note = ("Counted with the grid's tests of the Target in the Benjamini-Hochberg "
+            "adjustment. The p-value is read from the interval's resamples.")
+    return StepResult(
+        artifacts=[ArtifactData(
+            id=artifact_id, kind="test result",
+            title=f"{difference.target} where {difference.predictor} is missing",
+            caption=(f"{difference.target}'s {difference.measure} between the rows missing "
+                     f"{difference.predictor} and the rows holding it, with its "
+                     f"{intervals.level_text(level)} interval resampling whole Units (seed "
+                     f"{SEED}). {note}"),
+            n=rows,
+            data={"target": difference.target, "predictor": difference.predictor,
+                  "measure": difference.measure,
+                  "estimate": json_number_of(difference.estimate),
+                  "interval": [json_number_of(bound) for bound in difference.interval],
+                  "p-value": p_value, "rows missing": difference.rows_missing,
+                  "rows present": difference.rows_present})],
+        ledger_entries=[LedgerEntry(
+            method=MISSINGNESS, family="exploratory", shown=True, target=difference.target,
+            columns=[difference.predictor], n=rows,
+            estimate=json_number_of(difference.estimate), interval=interval,
+            p_value=p_value, adjusted_p_value=p_value, artifact_id=artifact_id, note=note)],
+        claims=[Claim(text=text, n=rows, primary=False, citations=[artifact_id],
+                      target=difference.target, estimate=json_number_of(difference.estimate),
+                      interval=interval,
+                      guide_entries=[MISSINGNESS_ENTRY, "benjamini-hochberg"])])
+
+
+def _adjusted_as_one_family(tested: StepResult, target: str) -> StepResult:
+    """`tested`, the grid's exploratory tests of `target` and its missingness findings, with
+    Benjamini-Hochberg's adjustment made across them together: every ledger entry that
+    carries an adjusted p-value (each pair's main test, each finding) adjusted again with the
+    rest, and the ranking table's adjusted p-values set to its Predictors' entries'."""
+    entries = list(tested.ledger_entries)
+    members = [index for index, entry in enumerate(entries)
+               if entry.adjusted_p_value is not None]
+    adjusted = intervals.benjamini_hochberg_adjusted([entries[index].p_value
+                                                      for index in members])
+    for index, adjusted_p_value in zip(members, adjusted, strict=True):
+        entries[index] = replace(entries[index], adjusted_p_value=adjusted_p_value)
+    findings = [entry for entry in entries if entry.method == MISSINGNESS]
+    if not findings:
+        return tested
+    by_predictor = {entry.columns[0]: entry.adjusted_p_value for entry in entries
+                    if entry.method != MISSINGNESS and entry.adjusted_p_value is not None}
+    ranked_id = artifact_id_of("table:tests-ranked", target)
+    artifacts = []
+    for artifact in tested.artifacts:
+        if artifact.id == ranked_id:
+            ranking = artifact.data.copy()
+            ranking["adjusted p-value"] = [by_predictor.get(str(predictor), math.nan)
+                                           for predictor in ranking["predictor"]]
+            artifact = replace(artifact, data=ranking, caption=(
+                f"{artifact.caption} The adjustment also counts "
+                f"{count_of(len(findings), 'difference')} in {target} where a Predictor is "
+                "missing."))
+        artifacts.append(artifact)
+    return replace(tested, artifacts=artifacts, ledger_entries=entries)
 
 
 def _with_holm(ranking: pd.DataFrame) -> pd.DataFrame:
