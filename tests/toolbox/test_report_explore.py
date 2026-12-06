@@ -465,7 +465,7 @@ def test_no_model_is_ranked_by_a_mean_alone(example: Written) -> None:
 def test_the_model_checks_show_their_reasons_and_decided_proposals_inline(
         example: Written) -> None:
     models = part_of(example.text, "order_value", "models")
-    assert 'id="proposal-model_3a_order_5f_value_3a_gamma"' in models
+    assert 'id="proposal-model_3a_order_5f_value_3a_gamma_5f_regression"' in models
     # The models step waits for its Decisions (0.2 ticket 19, Q8), so no model Proposal is
     # left open: the run's accept_all at that stop accepted each one.
     assert "Open: waiting for its Decision" not in models

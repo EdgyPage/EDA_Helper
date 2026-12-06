@@ -2,7 +2,7 @@
 
 Level: Black Belt
 Kind: Method
-Runs as: `suite_models: gamma`, `suite_models.skew_checks_of`
+Runs as: `suite_models: gamma_regression`, `suite_models.skew_checks_of`
 Source checked: yes
 
 ## What it is

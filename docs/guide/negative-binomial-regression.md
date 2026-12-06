@@ -2,7 +2,7 @@
 
 Level: Black Belt
 Kind: Method
-Runs as: `suite_models: negative_binomial`
+Runs as: `suite_models: negative_binomial_regression`
 Source checked: yes
 
 ## What it is

@@ -30,7 +30,7 @@ from sklearn.metrics import (accuracy_score, balanced_accuracy_score, confusion_
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 from statsmodels.regression.quantile_regression import QuantReg
 
-from eda_helper import intervals, segments, suite_models
+from eda_helper import costs, intervals, rules, segments, suite_models
 from eda_helper.clean_dataset import PARTS
 from eda_helper.refusals import Refused
 from eda_helper.text import number_text
@@ -167,6 +167,133 @@ def test_an_unknown_row_or_target_type_is_refused() -> None:
         suite_models.model_row("no_such_model")
     with pytest.raises(Refused, match="date"):
         suite_models.rows_for("date")
+
+
+# --- The Model library's rows -----------------------------------------------------------------
+
+# The Model library's 25 rows, in the table's order: the Gamma and negative binomial models are
+# named for what they are, regressions, so no name in `suite.add` is a distribution's too.
+LIBRARY = ("baseline", "ols", "logit", "multinomial_logit", "ordered_logit", "poisson",
+           "gradient_boosting", "shallow_tree", "quantile_median", "quantile_p90",
+           "gamma_regression", "log_ols", "negative_binomial_regression", "robust_regression",
+           "elastic_net", "random_forest", "naive_bayes", "lda", "qda", "knn", "linear_svm",
+           "kernel_svm", "uncapped_random_forest", "hierarchical_clustering", "deep_learning")
+# Each row's family, which the leaderboard reads to show each family's best. The out rows
+# hierarchical clustering and deep learning belong to no family a running row is in.
+FAMILIES = {
+    "baseline": "baseline",
+    "ols": "linear", "log_ols": "linear", "robust_regression": "linear",
+    "elastic_net": "linear",
+    "logit": "generalized linear", "multinomial_logit": "generalized linear",
+    "ordered_logit": "generalized linear", "poisson": "generalized linear",
+    "gamma_regression": "generalized linear",
+    "negative_binomial_regression": "generalized linear",
+    "quantile_median": "quantile regression", "quantile_p90": "quantile regression",
+    "shallow_tree": "single tree",
+    "gradient_boosting": "boosted trees",
+    "random_forest": "forests", "uncapped_random_forest": "forests",
+    "knn": "neighbours",
+    "linear_svm": "support vector machines", "kernel_svm": "support vector machines",
+    "lda": "discriminant and Bayes", "qda": "discriminant and Bayes",
+    "naive_bayes": "discriminant and Bayes",
+}
+# The vetted settings, each (default, least, most); a row not named here has none.
+SETTINGS = {
+    "gradient_boosting": {"iterations": (100, 20, 1000), "leaves": (31, 8, 127),
+                          "learning_rate": (0.1, 0.01, 0.3), "min_leaf_rows": (20, 5, 1000)},
+    "random_forest": {"trees": (100, 10, 500), "leaves": (1000, 100, 5000),
+                      "rows_per_tree": (20_000, 5000, 100_000)},
+    "shallow_tree": {"depth": (3, 2, 5)},
+    "knn": {"neighbours": (25, 5, 200), "rows": (20_000, 5000, 100_000)},
+    "elastic_net": {"l1_ratio": (0.5, 0.05, 1), "rows": (50_000, 10_000, 200_000)},
+    "linear_svm": {"C": (1.0, 0.01, 100)},
+}
+
+
+def test_the_library_holds_its_25_models_with_the_two_regressions_renamed() -> None:
+    assert tuple(row.name for row in suite_models.MODELS) == LIBRARY
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    ("gamma", "gamma_regression"), ("negative_binomial", "negative_binomial_regression")])
+def test_a_renamed_row_answers_to_its_new_name_and_not_its_old_one(old: str, new: str) -> None:
+    assert suite_models.model_row(new).tier == suite_models.PROPOSED
+    with pytest.raises(Refused, match="no model"):
+        suite_models.model_row(old)
+
+
+def test_the_model_checks_and_their_proposals_name_the_renamed_rows() -> None:
+    numeric = suite_models.model_checks_of(model_rows("numeric"), fits("numeric"),
+                                           numeric_scores())
+    integer_scores = suite_models.validation_scores_of(fits("integer").fits,
+                                                       model_rows("integer"), seed=11)
+    integer = suite_models.model_checks_of(model_rows("integer"), fits("integer"),
+                                           integer_scores)
+    checks = pd.concat([numeric, integer], ignore_index=True).assign(proposed=True)
+
+    ids = [proposal.id for proposal in suite_models.model_proposals_of(checks, "table:checks")]
+
+    assert "model:target:gamma_regression" in ids
+    assert "model:target:negative_binomial_regression" in ids
+    assert set(checks["model"]) <= set(LIBRARY)
+
+
+def test_each_row_names_its_family() -> None:
+    for row in suite_models.MODELS:
+        if row.name in FAMILIES:
+            assert row.family == FAMILIES[row.name], row.name
+        else:
+            assert row.family and row.family not in FAMILIES.values(), row.name
+
+
+def test_each_row_holds_its_vetted_settings_with_default_and_range() -> None:
+    for row in suite_models.MODELS:
+        held = {setting.name: (setting.default, setting.low, setting.high)
+                for setting in row.settings}
+        assert held == SETTINGS.get(row.name, {}), row.name
+
+
+def test_each_row_says_what_it_is_for_in_one_line() -> None:
+    for row in suite_models.MODELS:
+        assert row.purpose.strip() and "\n" not in row.purpose, row.name
+        assert len(row.purpose) <= 120, row.name
+
+
+def test_each_row_has_a_stated_cost_under_its_own_name() -> None:
+    for row in suite_models.MODELS:
+        stated = costs.big_o_of(row.name)
+        if row.tier == suite_models.OUT:
+            assert stated == "none: never run", row.name
+        else:
+            assert stated.startswith("O("), row.name
+
+
+def test_only_an_out_row_states_why_it_is_out_and_its_refusal_says_so() -> None:
+    for row in suite_models.MODELS:
+        if row.tier != suite_models.OUT:
+            assert row.out_reason is None, row.name
+            continue
+        assert row.out_reason, row.name
+        with pytest.raises(Refused) as refused:
+            suite_models.rows_for("numeric", [row.name])
+        assert row.out_reason in str(refused.value)
+
+
+def test_each_row_s_data_is_the_shared_rule_data_s() -> None:
+    held = rules.RULES["models"]["rows"]
+
+    assert [data["name"] for data in held] == list(LIBRARY)
+    for data, row in zip(held, suite_models.MODELS, strict=True):
+        assert data["title"] == row.title
+        assert data["purpose"] == row.purpose
+        assert tuple(data["target_types"]) == row.target_types
+        assert data["tier"] == row.tier
+        assert data["family"] == row.family
+        assert data["guide_entry"] == row.guide_entry
+        assert data.get("out_reason") == row.out_reason
+        assert data.get("settings", {}) == {
+            setting.name: {"default": setting.default, "range": [setting.low, setting.high]}
+            for setting in row.settings}
 
 
 # --- Each model against a direct library fit --------------------------------------------------
@@ -1040,6 +1167,8 @@ def test_a_quantile_model_kept_holds_memory_flat_as_the_predictors_double(row: s
 def every_sentence_a_user_reads() -> list[str]:
     """Every warning, Lineage reason and refusal this file writes."""
     sentences = [row.alternative for row in suite_models.MODELS]
+    sentences += [row.purpose for row in suite_models.MODELS]
+    sentences += [row.out_reason for row in suite_models.MODELS if row.out_reason]
     columns = planted_columns("boolean")
     yes = columns["target"].array.codes
     columns["x2"] = pd.Series(np.where(yes == 1, 1.0, -1.0), name="x2")

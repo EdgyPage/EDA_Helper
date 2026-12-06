@@ -1,6 +1,8 @@
-"""The models table: one row per model the suite can fit, each with its two functions, the
-Target types it applies to and its tier: the always-run rows, and the proposed, named and out
-rows in the same shape.
+"""The models table, the Model library: one row per model the suite can fit, each with its two
+functions, what it is for, the Target types it applies to, its tier, its family and its vetted
+settings: the always-run rows, and the proposed, named and out rows in the same shape. Each
+row's data is the shared rule data's (`rules.json`'s models section), which the Statistics
+guide's Model library page lists too; `MODELS` joins each row to its functions.
 
 The always-run rows, fitted for every Target:
 
@@ -106,6 +108,7 @@ from .intervals import (estimates_with_unit_intervals_of, level_text, normal_rea
                         significance_level_of, unit_codes_of, weighted_quantiles_of)
 from .records import LineageEntry, Proposal, Sample
 from .refusals import Refused, refuse
+from .rules import RULES
 from .segments import error_statistics_of
 from .streamed_fits import StreamedFit, glm_fit, ols_fit, sample_for_fit
 from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
@@ -121,6 +124,34 @@ PROPOSED = "proposed"
 RUN_WHEN_NAMED = "run when named"
 OUT = "out"
 TIERS = (ALWAYS_RUN, PROPOSED, RUN_WHEN_NAMED, OUT)
+# The Model library's rows as the shared rule data holds them (`rules.json`'s models section):
+# each row's name, title, what it is for, Target types, tier, family, vetted settings, the
+# reason an out row is out and its guide entry. MODELS joins each to its code (MODEL_CODE).
+MODEL_DATA: list[dict[str, object]] = RULES["models"]["rows"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ModelSetting:
+    """One vetted setting of a model: its `name`, as the Run file's `suite.settings` names it,
+    its `default`, and the least (`low`) and most (`high`) it may be set to."""
+
+    name: str
+    default: int | float
+    low: int | float
+    high: int | float
+
+
+def _settings_of(data: dict[str, object]) -> dict[str, ModelSetting]:
+    """The vetted settings of one row of the shared rule data, by name: each setting's default
+    and range, read into a ModelSetting."""
+    return {name: ModelSetting(name=name, default=held["default"], low=held["range"][0],
+                               high=held["range"][1])
+            for name, held in data.get("settings", {}).items()}
+
+
+# Each row's vetted settings, by the row's name, then by the setting's.
+SETTINGS: dict[str, dict[str, ModelSetting]] = {
+    data["name"]: _settings_of(data) for data in MODEL_DATA}
 # The step a Lineage entry of pooled levels names.
 STEP = "models"
 # The Target types the models read (`column_types`' type names): numbers, whole-number counts,
@@ -140,7 +171,7 @@ POOLED_LEVEL = "Other"
 MOST_CLASSES = 6
 # The shallow tree: how deep it grows, and the fewest rows a leaf holds, at least
 # TREE_LEAF_ROWS and TREE_LEAF_SHARE of the rows it is fitted on.
-TREE_DEPTH = 3
+TREE_DEPTH = SETTINGS["shallow_tree"]["depth"].default
 TREE_LEAF_ROWS = 100
 TREE_LEAF_SHARE = 0.01
 # The most iterations a sampled statsmodels fit takes before the library warns it unsettled.
@@ -194,20 +225,20 @@ MANY_TERMS = 20
 # Unit's rows kept in one fold; and the Training rows of that sample, since scoring a hundred
 # penalties on each fold holds a hundred predictions of each row left out (112 MB at 200,000
 # rows of four terms).
-ELASTIC_NET_L1_SHARE = 0.5
+ELASTIC_NET_L1_SHARE = SETTINGS["elastic_net"]["l1_ratio"].default
 ELASTIC_NET_FOLDS = 5
-ELASTIC_NET_ROWS = 50_000
+ELASTIC_NET_ROWS = SETTINGS["elastic_net"]["rows"].default
 # The size-capped random forest (an uncapped one passes 2 GB at a million rows): its
 # trees, the most leaves a tree grows, and the rows each tree is grown on, drawn with
 # replacement from the stated sample, so its size is the same whatever the rows.
-FOREST_TREES = 100
-FOREST_LEAVES = 1000
-FOREST_ROWS_PER_TREE = 20_000
+FOREST_TREES = SETTINGS["random_forest"]["trees"].default
+FOREST_LEAVES = SETTINGS["random_forest"]["leaves"].default
+FOREST_ROWS_PER_TREE = SETTINGS["random_forest"]["rows_per_tree"].default
 # kNN: the neighbours it reads, and the stated sample of Training rows it keeps, which every
 # prediction searches; and the megabytes scikit-learn may use at once for distances, where
 # its own default is 1,024.
-KNN_NEIGHBOURS = 25
-KNN_ROWS = 20_000
+KNN_NEIGHBOURS = SETTINGS["knn"]["neighbours"].default
+KNN_ROWS = SETTINGS["knn"]["rows"].default
 KNN_WORKING_MEGABYTES = 64
 # Robust regression stops when the sum of Huber's ρ changes by no more than this, as
 # statsmodels' RLM does by default.
@@ -219,19 +250,6 @@ SVM_FOLDS = 3
 # a Target's type can take, with the measure its check read and why it was or wasn't proposed.
 CHECK_COLUMNS = ("target", "model", "check", "measure", "estimate", "interval_low",
                  "interval_high", "threshold", "rows", "proposed", "reason")
-# Why each out row is out, which its refusal says; its guide entry says more.
-OUT_REASONS = {
-    "kernel_svm": ("it compares every row with every other, so its work grows with the "
-                   "rows times the rows, and a million rows need far more memory than the "
-                   "1 GB (2 GB at peak) the Toolbox is built to stay within, on any "
-                   "computer"),
-    "uncapped_random_forest": ("its trees grow until each leaf holds a few rows, so its size "
-                               "grows with the rows, past 2 GB at a million rows"),
-    "hierarchical_clustering": ("it holds the distance between every two rows, about 4 TB "
-                                "at a million rows"),
-    "deep_learning": ("it needs software beyond the five the Toolbox may use, and settings "
-                      "tuned by hand, and gives no coefficients to read"),
-}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -332,21 +350,40 @@ class ModelScores:
 @dataclass(frozen=True, kw_only=True)
 class ModelRow:
     """One row of the models table: the model's `name`, as the Run file and a Report name it;
-    `title`, the words a sentence uses; its `fit` function, which takes the rows and the name
-    of a list of Predictors and returns the fitted model; its `predict` function, which takes
-    the fitted model, the rows and the row positions to predict, and returns a value or a
-    chance of yes for each row, or each class's chance as a row of columns; the
-    `target_types` it applies to; its `tier`, one of TIERS; its Statistics guide entry's file
-    name in docs/guide/, without `.md`; and `alternative`, what its warning proposes instead
-    when it fails or its library warns, or, for an out row, what to run instead."""
+    `title`, the words a sentence uses; `purpose`, what it is for, in one line; its `fit`
+    function, which takes the rows and the name of a list of Predictors and returns the
+    fitted model; its `predict` function, which takes the fitted model, the rows and the row
+    positions to predict, and returns a value or a chance of yes for each row, or each class's
+    chance as a row of columns; the `target_types` it applies to; its `tier`, one of TIERS;
+    its `family`, the kind of model it is, which several rows may share; its vetted
+    `settings`; `out_reason`, why an out row is out (None for any other row), which its
+    refusal says; its Statistics guide entry's file name in docs/guide/, without `.md`; and
+    `alternative`, what its warning proposes instead when it fails or its library warns, or,
+    for an out row, what to run instead. Its stated cost is its entry, under its name, in the
+    rule data's costs section (`costs.big_o_of`)."""
 
     name: str
     title: str
+    purpose: str
     fit: Callable[[ModelRows, str], FittedModel]
     predict: Callable[[FittedModel, ModelRows, np.ndarray], np.ndarray]
     target_types: tuple[str, ...]
     tier: str
+    family: str
+    settings: tuple[ModelSetting, ...]
+    out_reason: str | None
     guide_entry: str
+    alternative: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class ModelCode:
+    """The part of a models table's row written in Python, not in the shared rule data: its
+    `fit` and `predict` functions and its `alternative`, as ModelRow holds them (the
+    multinomial Logit's names MOST_CLASSES, so the alternatives stay here)."""
+
+    fit: Callable[[ModelRows, str], FittedModel]
+    predict: Callable[[FittedModel, ModelRows, np.ndarray], np.ndarray]
     alternative: str
 
 
@@ -1135,19 +1172,19 @@ def _chunks_of(positions: np.ndarray) -> list[np.ndarray]:
 # --- The proposed models ----------------------------------------------------------------------
 
 
-def fit_gamma(rows: ModelRows, set_name: str) -> FittedModel:
+def fit_gamma_regression(rows: ModelRows, set_name: str) -> FittedModel:
     """The Gamma model of a number Target above zero, with the log link, streamed through every
     complete Training row, with HC0 standard errors: its spread grows with its mean, and each
     coefficient, exponentiated, multiplies the Target's mean."""
-    return _glm_model("gamma", "Gamma", rows, set_name)
+    return _glm_model("gamma_regression", "Gamma", rows, set_name)
 
 
-def fit_negative_binomial(rows: ModelRows, set_name: str) -> FittedModel:
+def fit_negative_binomial_regression(rows: ModelRows, set_name: str) -> FittedModel:
     """The negative binomial model of a count Target, with the log link, streamed through every
     complete Training row, with HC0 standard errors: Poisson regression with its spread let
     grow wider, by α, estimated with the coefficients (its standard errors treat α as known,
     as statsmodels' do)."""
-    return _glm_model("negative_binomial", "negative binomial", rows, set_name)
+    return _glm_model("negative_binomial_regression", "negative binomial", rows, set_name)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1483,7 +1520,7 @@ def predict_out_row(fit: FittedModel, rows: ModelRows, positions: np.ndarray) ->
 def _refuse_out_row(name: str) -> NoReturn:
     """Refuse to run the out row `name`, saying why it is out and what to run instead."""
     row = model_row(name)
-    refuse(f"{row.title} is out of the suite and can't be run: {OUT_REASONS[name]} (its "
+    refuse(f"{row.title} is out of the suite and can't be run: {row.out_reason} (its "
            f"Statistics guide entry says more). Run instead: {row.alternative}")
 
 
@@ -1935,8 +1972,8 @@ def skew_checks_of(rows: ModelRows) -> list[dict[str, object]]:
     leaves the Target as it is and 0 is its log: a sign the misses grow with the Target's level.
     An interval lying wholly within `NEAR_ONE`, 0.9 to 1.1, proposes nothing even so: the
     growth it shows is slight. Neither is proposed for a Target with a zero or a negative in
-    the Training part. One row each, gamma then log_ols."""
-    names = ("gamma", "log_ols")
+    the Training part. One row each, gamma_regression then log_ols."""
+    names = ("gamma_regression", "log_ols")
     check = "misses growing with the Target"
     measure = "residual Box–Cox λ"
     if _has_values_at_or_below_zero(rows):
@@ -1974,7 +2011,7 @@ def _skew_reason(rows: ModelRows, name: str, power: PowerLambda, sampled: int,
     if not proposed:
         return (f"{found}. The interval doesn't lie below 1, so there is no clear sign the "
                 f"misses grow with {rows.target}'s level, and nothing is proposed.")
-    if name == "gamma":
+    if name == "gamma_regression":
         model = ("The Gamma model, whose spread grows with its mean and whose coefficients "
                  "multiply the mean, is proposed beside OLS")
     else:
@@ -2004,12 +2041,12 @@ def overdispersion_check_of(rows: ModelRows, fits: ModelFits) -> dict[str, objec
     if model_name_of("poisson", set_name) not in by_name:
         reason = (f"Poisson regression on the {set_name} Predictors wasn't fitted (its "
                   "warning says why), so the counts' spread couldn't be checked against it.")
-        return _unchecked_row(rows, "negative_binomial", check=check, measure=measure,
-                              reason=reason)
+        return _unchecked_row(rows, "negative_binomial_regression", check=check,
+                              measure=measure, reason=reason)
     spread = overdispersion_of(rows, by_name[model_name_of("poisson", set_name)])
     is_above_zero = spread.interval_low > 0
     proposed = is_above_zero and spread.pearson_ratio >= WIDER_SPREAD
-    return _checks_table_row(rows, "negative_binomial", check=check, measure=measure,
+    return _checks_table_row(rows, "negative_binomial_regression", check=check, measure=measure,
                              estimate=spread.alpha,
                              interval=(spread.interval_low, spread.interval_high),
                              threshold=0.0, checked_rows=spread.rows_used, proposed=proposed,
@@ -2250,144 +2287,158 @@ def rows_for(target_type: str, added: list[str] | None = None) -> list[ModelRow]
             and (row.tier == ALWAYS_RUN or row.name in added)]
 
 
-MODELS = (
-    ModelRow(name="baseline", title="The baseline", fit=fit_baseline,
-             predict=predict_baseline, target_types=TARGET_TYPES, tier=ALWAYS_RUN,
-             guide_entry="baseline-model",
-             alternative=("check that the Training part holds rows with the Target and "
-                          "every Predictor present.")),
-    ModelRow(name="ols", title="OLS", fit=fit_ols, predict=predict_ols,
-             target_types=("numeric",), tier=ALWAYS_RUN, guide_entry="ols-hc3",
-             alternative=("if a Predictor repeats others, read the pruned list's OLS, which "
-                          "leaves such Predictors out; if one row fixes a coefficient, merge "
-                          "that row's level into another; gradient boosting and the shallow "
-                          "tree still predict the Target meanwhile.")),
-    ModelRow(name="logit", title="Logit", fit=fit_logit, predict=predict_logit,
-             target_types=("boolean",), tier=ALWAYS_RUN, guide_entry="logit",
-             alternative=("merge the level, or leave out the Predictor, that sorts yes from no "
-                          "on its own; gradient boosting and the shallow tree still give each "
-                          "row's chance of yes meanwhile.")),
-    ModelRow(name="multinomial_logit", title="The multinomial Logit",
-             fit=fit_multinomial_logit, predict=predict_multinomial_logit,
-             target_types=("categorical",), tier=ALWAYS_RUN, guide_entry="multinomial-logit",
-             alternative=(f"if the Target has more than {number_text(MOST_CLASSES)} classes, "
-                          f"merge them into at most {number_text(MOST_CLASSES)}; if a class "
-                          "had no row in the sample, merge it into a neighbouring class; "
-                          "gradient boosting and the shallow tree still give each class's "
-                          "chance meanwhile.")),
-    ModelRow(name="ordered_logit", title="The ordered Logit", fit=fit_ordered_logit,
-             predict=predict_ordered_logit, target_types=("ordinal",), tier=ALWAYS_RUN,
-             guide_entry="ordered-logit",
-             alternative=("merge neighbouring levels of the Target that hold few rows; "
-                          "gradient boosting and the shallow tree still give each level's "
-                          "chance meanwhile.")),
-    ModelRow(name="poisson", title="Poisson regression", fit=fit_poisson,
-             predict=predict_log_link, target_types=("integer",), tier=ALWAYS_RUN,
-             guide_entry="poisson-regression",
-             alternative=("if the Target holds negative or fractional values, set its type "
-                          "to numeric so OLS is fitted instead; gradient boosting and the "
-                          "shallow tree still predict it meanwhile.")),
-    ModelRow(name="gradient_boosting", title="Gradient boosting", fit=fit_gradient_boosting,
-             predict=predict_gradient_boosting, target_types=TARGET_TYPES, tier=ALWAYS_RUN,
-             guide_entry="gradient-boosting",
-             alternative="read the explanatory model and the shallow tree, which still run."),
-    ModelRow(name="shallow_tree", title="The shallow tree", fit=fit_shallow_tree,
-             predict=predict_shallow_tree, target_types=TARGET_TYPES, tier=ALWAYS_RUN,
-             guide_entry="shallow-tree",
-             alternative=("read the explanatory model and gradient boosting, which still run; "
-                          "the tree's combination candidates are missing from this run.")),
-    ModelRow(name="quantile_median", title="Quantile regression at the median",
-             fit=fit_quantile_median, predict=predict_quantile, target_types=NUMBER_TYPES,
-             tier=ALWAYS_RUN, guide_entry="quantile-regression",
-             alternative=("read OLS and gradient boosting, which still predict the Target's "
-                          "middle.")),
-    ModelRow(name="quantile_p90", title="Quantile regression at the 90th percentile",
-             fit=fit_quantile_p90, predict=predict_quantile, target_types=NUMBER_TYPES,
-             tier=ALWAYS_RUN, guide_entry="quantile-regression",
-             alternative=("read the 90th-percentile error of the other models' misses, which "
-                          "the Validation scores still give.")),
-    # Proposed: fitted once a Decision accepts the Proposal `model_proposals_of` makes.
-    ModelRow(name="gamma", title="The Gamma model", fit=fit_gamma, predict=predict_log_link,
-             target_types=("numeric",), tier=PROPOSED, guide_entry="gamma-regression",
-             alternative=("for a Target with zeros or negatives, read OLS and quantile "
-                          "regression, which always run and read them; refused for another "
-                          "reason, log-OLS reads the same shape through the Target's log.")),
-    ModelRow(name="log_ols", title="Log-OLS (OLS on the Target's log)", fit=fit_log_ols,
-             predict=predict_log_ols, target_types=("numeric",), tier=PROPOSED,
-             guide_entry="log-ols",
-             alternative=("for a Target with zeros or negatives, read OLS and quantile "
-                          "regression, which always run and read them; refused for another "
-                          "reason, the Gamma model reads the same shape without a log.")),
-    ModelRow(name="negative_binomial", title="The negative binomial model",
-             fit=fit_negative_binomial, predict=predict_log_link, target_types=("integer",),
-             tier=PROPOSED, guide_entry="negative-binomial-regression",
-             alternative=("read Poisson regression, which always runs: its coefficients and "
-                          "their HC0 intervals still hold for counts that spread more than "
-                          "Poisson's; gradient boosting still predicts the counts.")),
-    ModelRow(name="robust_regression", title="Robust regression", fit=fit_robust_regression,
-             predict=predict_robust_regression, target_types=("numeric",), tier=PROPOSED,
-             guide_entry="robust-regression",
-             alternative=("read quantile regression at the median, which always runs and also "
-                          "gives rows with large misses little pull.")),
-    ModelRow(name="elastic_net", title="Elastic net", fit=fit_elastic_net,
-             predict=predict_on_design, target_types=("numeric",), tier=PROPOSED,
-             guide_entry="elastic-net",
-             alternative=("read the pruned list's OLS, which leaves out Predictors that repeat "
-                          "others; gradient boosting still reads every Predictor.")),
-    ModelRow(name="random_forest", title="The size-capped random forest",
-             fit=fit_random_forest, predict=predict_random_forest, target_types=TARGET_TYPES,
-             tier=PROPOSED, guide_entry="random-forest",
-             alternative="read gradient boosting, which always runs and fits the same shapes."),
-    # Run when named: only when the Run file's `suite` names them.
-    ModelRow(name="naive_bayes", title="Naive Bayes", fit=fit_naive_bayes,
-             predict=predict_on_design, target_types=CHANCE_TYPES, tier=RUN_WHEN_NAMED,
-             guide_entry="naive-bayes",
-             alternative=("read the explanatory model and gradient boosting, which always run "
-                          "and give each class's chance.")),
-    ModelRow(name="lda", title="LDA (linear discriminant analysis)", fit=fit_lda,
-             predict=predict_on_design, target_types=CHANCE_TYPES, tier=RUN_WHEN_NAMED,
-             guide_entry="linear-discriminant-analysis",
-             alternative=("if a class had no row in the sample, merge it with a class like "
-                          "it; the explanatory model and gradient boosting, which always run, "
-                          "still give each class's chance.")),
-    ModelRow(name="qda", title="QDA (quadratic discriminant analysis)", fit=fit_qda,
-             predict=predict_on_design, target_types=CHANCE_TYPES, tier=RUN_WHEN_NAMED,
-             guide_entry="quadratic-discriminant-analysis",
-             alternative=("if a class had no row in the sample, or too few to measure its own "
-                          "spread, merge it with a class like it, or name LDA in the suite, "
-                          "which shares one spread across the classes.")),
-    ModelRow(name="knn", title="kNN (k nearest neighbours)", fit=fit_knn, predict=predict_knn,
-             target_types=TARGET_TYPES, tier=RUN_WHEN_NAMED,
-             guide_entry="k-nearest-neighbours",
-             alternative=("read gradient boosting, which always runs and also reads shapes no "
-                          "straight line fits.")),
-    ModelRow(name="linear_svm", title="The linear SVM (support vector machine)",
-             fit=fit_linear_svm, predict=predict_on_design, target_types=CHANCE_TYPES,
-             tier=RUN_WHEN_NAMED, guide_entry="linear-svm",
-             alternative=("if a class had no row in the sample, merge it with a class like "
-                          "it; the Logit, which always runs, draws the same kind of straight "
-                          "boundary with chances of its own.")),
-    # Out: never run; each refuses, saying why (OUT_REASONS) and what to run instead.
-    ModelRow(name="kernel_svm", title="A kernel SVM", fit=fit_kernel_svm,
-             predict=predict_out_row, target_types=TARGET_TYPES, tier=OUT,
-             guide_entry="kernel-svm",
-             alternative=("gradient boosting, which always runs and reads bent shapes in "
-                          "memory that grows with the rows, not with their square; or the "
-                          "linear SVM, which runs when named.")),
-    ModelRow(name="uncapped_random_forest", title="An uncapped random forest",
-             fit=fit_uncapped_random_forest, predict=predict_out_row,
-             target_types=TARGET_TYPES, tier=OUT, guide_entry="uncapped-random-forest",
-             alternative=("the size-capped random forest, by its name in the Run file's suite, "
-                          "or gradient boosting, which always runs.")),
-    ModelRow(name="hierarchical_clustering", title="Hierarchical clustering on rows",
-             fit=fit_hierarchical_clustering, predict=predict_out_row, target_types=(),
-             tier=OUT, guide_entry="hierarchical-clustering-on-rows",
-             alternative=("the Segments step, which finds groups of rows from where the models "
-                          "miss, and the periods Workflow, which groups weeks, not rows.")),
-    ModelRow(name="deep_learning", title="Deep learning", fit=fit_deep_learning,
-             predict=predict_out_row, target_types=TARGET_TYPES, tier=OUT,
-             guide_entry="deep-learning",
-             alternative=("gradient boosting, which always runs and reads bent shapes and "
-                          "Predictors working together on tables of numbers and "
-                          "categories.")),
-)
+# Each row's code, by its name: its fit and predict functions and what its warning proposes
+# instead; the rest of each row is the shared rule data's (MODEL_DATA).
+MODEL_CODE: dict[str, ModelCode] = {
+    "baseline": ModelCode(
+        fit=fit_baseline, predict=predict_baseline,
+        alternative=(
+            "check that the Training part holds rows with the Target and "
+            "every Predictor present.")),
+    "ols": ModelCode(
+        fit=fit_ols, predict=predict_ols,
+        alternative=(
+            "if a Predictor repeats others, read the pruned list's OLS, which "
+            "leaves such Predictors out; if one row fixes a coefficient, merge "
+            "that row's level into another; gradient boosting and the shallow "
+            "tree still predict the Target meanwhile.")),
+    "logit": ModelCode(
+        fit=fit_logit, predict=predict_logit,
+        alternative=(
+            "merge the level, or leave out the Predictor, that sorts yes from no "
+            "on its own; gradient boosting and the shallow tree still give each "
+            "row's chance of yes meanwhile.")),
+    "multinomial_logit": ModelCode(
+        fit=fit_multinomial_logit, predict=predict_multinomial_logit,
+        alternative=(
+            f"if the Target has more than {number_text(MOST_CLASSES)} classes, "
+            f"merge them into at most {number_text(MOST_CLASSES)}; if a class "
+            "had no row in the sample, merge it into a neighbouring class; "
+            "gradient boosting and the shallow tree still give each class's "
+            "chance meanwhile.")),
+    "ordered_logit": ModelCode(
+        fit=fit_ordered_logit, predict=predict_ordered_logit,
+        alternative=(
+            "merge neighbouring levels of the Target that hold few rows; "
+            "gradient boosting and the shallow tree still give each level's "
+            "chance meanwhile.")),
+    "poisson": ModelCode(
+        fit=fit_poisson, predict=predict_log_link,
+        alternative=(
+            "if the Target holds negative or fractional values, set its type "
+            "to numeric so OLS is fitted instead; gradient boosting and the "
+            "shallow tree still predict it meanwhile.")),
+    "gradient_boosting": ModelCode(
+        fit=fit_gradient_boosting, predict=predict_gradient_boosting,
+        alternative="read the explanatory model and the shallow tree, which still run."),
+    "shallow_tree": ModelCode(
+        fit=fit_shallow_tree, predict=predict_shallow_tree,
+        alternative=(
+            "read the explanatory model and gradient boosting, which still run; "
+            "the tree's combination candidates are missing from this run.")),
+    "quantile_median": ModelCode(
+        fit=fit_quantile_median, predict=predict_quantile,
+        alternative=(
+            "read OLS and gradient boosting, which still predict the Target's "
+            "middle.")),
+    "quantile_p90": ModelCode(
+        fit=fit_quantile_p90, predict=predict_quantile,
+        alternative=(
+            "read the 90th-percentile error of the other models' misses, which "
+            "the Validation scores still give.")),
+    "gamma_regression": ModelCode(
+        fit=fit_gamma_regression, predict=predict_log_link,
+        alternative=(
+            "for a Target with zeros or negatives, read OLS and quantile "
+            "regression, which always run and read them; refused for another "
+            "reason, log-OLS reads the same shape through the Target's log.")),
+    "log_ols": ModelCode(
+        fit=fit_log_ols, predict=predict_log_ols,
+        alternative=(
+            "for a Target with zeros or negatives, read OLS and quantile "
+            "regression, which always run and read them; refused for another "
+            "reason, the Gamma model reads the same shape without a log.")),
+    "negative_binomial_regression": ModelCode(
+        fit=fit_negative_binomial_regression, predict=predict_log_link,
+        alternative=(
+            "read Poisson regression, which always runs: its coefficients and "
+            "their HC0 intervals still hold for counts that spread more than "
+            "Poisson's; gradient boosting still predicts the counts.")),
+    "robust_regression": ModelCode(
+        fit=fit_robust_regression, predict=predict_robust_regression,
+        alternative=(
+            "read quantile regression at the median, which always runs and also "
+            "gives rows with large misses little pull.")),
+    "elastic_net": ModelCode(
+        fit=fit_elastic_net, predict=predict_on_design,
+        alternative=(
+            "read the pruned list's OLS, which leaves out Predictors that repeat "
+            "others; gradient boosting still reads every Predictor.")),
+    "random_forest": ModelCode(
+        fit=fit_random_forest, predict=predict_random_forest,
+        alternative="read gradient boosting, which always runs and fits the same shapes."),
+    "naive_bayes": ModelCode(
+        fit=fit_naive_bayes, predict=predict_on_design,
+        alternative=(
+            "read the explanatory model and gradient boosting, which always run "
+            "and give each class's chance.")),
+    "lda": ModelCode(
+        fit=fit_lda, predict=predict_on_design,
+        alternative=(
+            "if a class had no row in the sample, merge it with a class like "
+            "it; the explanatory model and gradient boosting, which always run, "
+            "still give each class's chance.")),
+    "qda": ModelCode(
+        fit=fit_qda, predict=predict_on_design,
+        alternative=(
+            "if a class had no row in the sample, or too few to measure its own "
+            "spread, merge it with a class like it, or name LDA in the suite, "
+            "which shares one spread across the classes.")),
+    "knn": ModelCode(
+        fit=fit_knn, predict=predict_knn,
+        alternative=(
+            "read gradient boosting, which always runs and also reads shapes no "
+            "straight line fits.")),
+    "linear_svm": ModelCode(
+        fit=fit_linear_svm, predict=predict_on_design,
+        alternative=(
+            "if a class had no row in the sample, merge it with a class like "
+            "it; the Logit, which always runs, draws the same kind of straight "
+            "boundary with chances of its own.")),
+    "kernel_svm": ModelCode(
+        fit=fit_kernel_svm, predict=predict_out_row,
+        alternative=(
+            "gradient boosting, which always runs and reads bent shapes in "
+            "memory that grows with the rows, not with their square; or the "
+            "linear SVM, which runs when named.")),
+    "uncapped_random_forest": ModelCode(
+        fit=fit_uncapped_random_forest, predict=predict_out_row,
+        alternative=(
+            "the size-capped random forest, by its name in the Run file's suite, "
+            "or gradient boosting, which always runs.")),
+    "hierarchical_clustering": ModelCode(
+        fit=fit_hierarchical_clustering, predict=predict_out_row,
+        alternative=(
+            "the Segments step, which finds groups of rows from where the models "
+            "miss, and the periods Workflow, which groups weeks, not rows.")),
+    "deep_learning": ModelCode(
+        fit=fit_deep_learning, predict=predict_out_row,
+        alternative=(
+            "gradient boosting, which always runs and reads bent shapes and "
+            "Predictors working together on tables of numbers and "
+            "categories.")),
+}
+
+
+def _row_of(data: dict[str, object]) -> ModelRow:
+    """The models table's row of one row of the shared rule data, joined to its functions."""
+    code = MODEL_CODE[data["name"]]
+    return ModelRow(name=data["name"], title=data["title"], purpose=data["purpose"],
+                    fit=code.fit, predict=code.predict,
+                    target_types=tuple(data["target_types"]), tier=data["tier"],
+                    family=data["family"], settings=tuple(SETTINGS[data["name"]].values()),
+                    out_reason=data.get("out_reason"), guide_entry=data["guide_entry"],
+                    alternative=code.alternative)
+
+
+MODELS = tuple(_row_of(data) for data in MODEL_DATA)

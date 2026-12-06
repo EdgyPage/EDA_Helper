@@ -32,8 +32,8 @@ CLASSES = ["parcel", "pallet", "letter"]
 TRAINING, VALIDATION = 0, 1
 ROWS = 2000
 SETS = {"full": ["x1", "x2", "site"]}
-PROPOSED = ["gamma", "log_ols", "negative_binomial", "robust_regression", "elastic_net",
-            "random_forest"]
+PROPOSED = ["gamma_regression", "log_ols", "negative_binomial_regression", "robust_regression",
+            "elastic_net", "random_forest"]
 NAMED = ["naive_bayes", "lda", "qda", "knn", "linear_svm"]
 # The Box–Cox λ of a Target whose λ interval lies below 1 but within 0.9 to 1.1 (0.2 ticket
 # 19, Q14).
@@ -226,14 +226,14 @@ def test_a_name_the_table_lacks_is_refused() -> None:
 
 
 @pytest.mark.parametrize(("kind", "row", "is_proposed"), [
-    ("skewed", "gamma", True),
+    ("skewed", "gamma_regression", True),
     ("skewed", "log_ols", True),
-    ("even", "gamma", False),
+    ("even", "gamma_regression", False),
     ("even", "log_ols", False),
-    ("zeros", "gamma", False),
+    ("zeros", "gamma_regression", False),
     ("zeros", "log_ols", False),
-    ("overdispersed", "negative_binomial", True),
-    ("poisson", "negative_binomial", False),
+    ("overdispersed", "negative_binomial_regression", True),
+    ("poisson", "negative_binomial_regression", False),
     ("outliers", "robust_regression", True),
     ("even", "robust_regression", False),
     ("bend", "random_forest", True),
@@ -251,9 +251,9 @@ def test_a_target_that_needs_no_other_model_gets_no_proposal(kind: str) -> None:
 
 
 def test_every_check_a_target_type_takes_has_a_row_with_its_reason() -> None:
-    assert list(checks("even")["model"]) == ["gamma", "log_ols", "robust_regression",
+    assert list(checks("even")["model"]) == ["gamma_regression", "log_ols", "robust_regression",
                                              "elastic_net", "random_forest"]
-    assert list(checks("poisson")["model"]) == ["negative_binomial", "random_forest"]
+    assert list(checks("poisson")["model"]) == ["negative_binomial_regression", "random_forest"]
     assert list(checks("yes_no")["model"]) == ["random_forest"]
     for kind in ("even", "poisson", "yes_no", "skewed"):
         table = checks(kind)
@@ -264,7 +264,7 @@ def test_every_check_a_target_type_takes_has_a_row_with_its_reason() -> None:
 def test_a_target_with_zeros_says_why_neither_log_model_is_proposed() -> None:
     table = checks("zeros").set_index("model")
 
-    assert "zeros or negatives" in table.at["gamma", "reason"]
+    assert "zeros or negatives" in table.at["gamma_regression", "reason"]
     assert "zeros or negatives" in table.at["log_ols", "reason"]
 
 
@@ -278,7 +278,7 @@ def test_a_lambda_interval_below_1_but_within_0_9_to_1_1_proposes_no_log_model()
                                       seed=7, level=0.95)
     table = pd.DataFrame(suite_models.skew_checks_of(rows)).set_index("model")
 
-    for name in ("gamma", "log_ols"):
+    for name in ("gamma_regression", "log_ols"):
         assert 0.9 <= table.at[name, "interval_low"] < table.at[name, "interval_high"] < 1.0
         assert not table.at[name, "proposed"]
         assert "wholly within 0.9 to 1.1" in table.at[name, "reason"]
@@ -287,17 +287,17 @@ def test_a_lambda_interval_below_1_but_within_0_9_to_1_1_proposes_no_log_model()
 def test_an_even_target_s_reason_never_calls_its_lambda_near_one_below_1() -> None:
     # The near-1 reason is for an interval below 1 only; one around 1 shows no growth at all.
     table = checks("even").set_index("model")
-    assert table.at["gamma", "interval_high"] >= 1.0
-    assert "doesn't lie below 1" in table.at["gamma", "reason"]
-    assert "0.9 to 1.1" not in table.at["gamma", "reason"]
+    assert table.at["gamma_regression", "interval_high"] >= 1.0
+    assert "doesn't lie below 1" in table.at["gamma_regression", "reason"]
+    assert "0.9 to 1.1" not in table.at["gamma_regression", "reason"]
 
 
 def test_the_skew_check_reads_box_cox_from_the_residuals_and_states_lambda() -> None:
     table = checks("skewed").set_index("model")
 
-    assert table.at["gamma", "measure"] == "residual Box–Cox λ"
-    assert table.at["gamma", "interval_high"] < 1.0
-    assert -0.3 < table.at["gamma", "estimate"] < 0.3
+    assert table.at["gamma_regression", "measure"] == "residual Box–Cox λ"
+    assert table.at["gamma_regression", "interval_high"] < 1.0
+    assert -0.3 < table.at["gamma_regression", "estimate"] < 0.3
     assert "λ" in table.at["log_ols", "reason"]
 
 
@@ -339,7 +339,7 @@ def test_each_proposal_is_a_proposal_with_its_evidence_and_the_table_it_cites() 
 
     assert [proposal.id for proposal in proposals] == [
         f"model:target:{row}" for row in table.loc[table["proposed"], "model"]]
-    assert [proposal.id for proposal in proposals][:2] == ["model:target:gamma",
+    assert [proposal.id for proposal in proposals][:2] == ["model:target:gamma_regression",
                                                            "model:target:log_ols"]
     for proposal in proposals:
         assert proposal.step == "models"
@@ -353,10 +353,10 @@ def test_each_proposal_is_a_proposal_with_its_evidence_and_the_table_it_cites() 
 def test_a_proposal_fits_nothing_until_its_model_is_added() -> None:
     rows = model_rows("skewed")
     before = suite_models.fitted_models_of(rows)
-    after = suite_models.fitted_models_of(rows, ["gamma", "log_ols"])
+    after = suite_models.fitted_models_of(rows, ["gamma_regression", "log_ols"])
 
-    assert "gamma" not in [fit.row for fit in before.fits]
-    assert [fit.row for fit in after.fits][-2:] == ["gamma", "log_ols"]
+    assert "gamma_regression" not in [fit.row for fit in before.fits]
+    assert [fit.row for fit in after.fits][-2:] == ["gamma_regression", "log_ols"]
 
 
 # --- Each proposed model against a direct library fit -----------------------------------------
@@ -368,7 +368,7 @@ def test_gamma_matches_statsmodels_with_the_log_link_on_every_training_row() -> 
     family = sm.families.Gamma(link=sm.families.links.Log())
     direct = sm.GLM(columns["target"].to_numpy()[rows], design_of(columns, rows),
                     family=family).fit(cov_type="HC0")
-    fit = fitted("skewed", "gamma")
+    fit = fitted("skewed", "gamma_regression")
 
     np.testing.assert_allclose(fit.coefficients["coefficient"], direct.params, rtol=1e-6)
     np.testing.assert_allclose(fit.coefficients["standard_error"], direct.bse, rtol=1e-5)
@@ -395,10 +395,10 @@ def test_log_ols_is_ols_on_the_log_and_predicts_smeared_means() -> None:
 
 
 def test_a_log_model_of_a_target_with_zeros_is_refused_with_its_alternative() -> None:
-    result = suite_models.fitted_models_of(model_rows("zeros"), ["log_ols", "gamma"])
+    result = suite_models.fitted_models_of(model_rows("zeros"), ["log_ols", "gamma_regression"])
 
     assert "log_ols" not in [fit.row for fit in result.fits]
-    assert "gamma" not in [fit.row for fit in result.fits]
+    assert "gamma_regression" not in [fit.row for fit in result.fits]
     refusals = [warning for warning in result.warnings if "Proposed instead" in warning]
     assert len(refusals) == 2
     assert any(warning.startswith("The Gamma model") for warning in refusals)
@@ -406,7 +406,7 @@ def test_a_log_model_of_a_target_with_zeros_is_refused_with_its_alternative() ->
 
 
 def test_the_negative_binomial_finds_the_planted_spread_on_every_training_row() -> None:
-    fit = fitted("overdispersed", "negative_binomial")
+    fit = fitted("overdispersed", "negative_binomial_regression")
 
     assert 0.7 < fit.estimator.alpha < 1.3
     assert fit.sample is None
@@ -565,17 +565,17 @@ def test_the_proposed_tier_and_its_checks_fit_a_million_rows_within_the_budget()
     checked = [*suite_models.skew_checks_of(numbers), suite_models.outlier_check_of(numbers),
                suite_models.many_predictors_check_of(numbers)]
     fits = [suite_models.model_row(name).fit(numbers, "full")
-            for name in ("gamma", "log_ols", "robust_regression", "elastic_net",
+            for name in ("gamma_regression", "log_ols", "robust_regression", "elastic_net",
                          "random_forest")]
     whole = suite_models.model_rows_of(counts, "target", "integer", SETS, seed=3, level=0.95)
     poisson = suite_models.fit_poisson(whole, "full")
     spread = suite_models.overdispersion_of(whole, poisson)
-    fits.append(suite_models.fit_negative_binomial(whole, "full"))
+    fits.append(suite_models.fit_negative_binomial_regression(whole, "full"))
     peak = tracemalloc.get_traced_memory()[1]
     tracemalloc.stop()
 
-    assert [check["model"] for check in checked] == ["gamma", "log_ols", "robust_regression",
-                                                     "elastic_net"]
+    assert [check["model"] for check in checked] == ["gamma_regression", "log_ols",
+                                                     "robust_regression", "elastic_net"]
     assert len(fits) == 6 and spread.alpha > 0.5
     # Measured at 61 MB: two Targets' masks and codes, log-OLS's residuals, and the fits and
     # checks on the 200,000-row sample, well inside the 1 GB the work computer works in.

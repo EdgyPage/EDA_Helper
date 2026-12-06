@@ -1,9 +1,10 @@
-"""The Statistics guide's build, `tools/build_guide.py`, its coverage, and the export's two
-refusals of a guide.
+"""The Statistics guide's build, `tools/build_guide.py`, its coverage, its Model library page,
+and the export's two refusals of a guide.
 
 The builder's tests read synthetic entries written to a temporary folder; the coverage tests
 read the repo's own entries in `docs/guide/` against the suite's tables and the Toolbox's
-functions, and show each check failing on a planted entry or row.
+functions, and the committed page's Model library against `suite_models.MODELS`, and
+show each check failing on a planted entry or row.
 """
 
 from __future__ import annotations
@@ -20,12 +21,17 @@ import build_guide
 import export_main
 import offline_policy
 import toolbox_registry
-from eda_helper import page, suite_control_charts, suite_distributions, suite_models
+from eda_helper import costs, page, suite_control_charts, suite_distributions, suite_models
 from eda_helper import suite_tests, suite_transforms
+from eda_helper.guide import anchor_of
+from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
 
 ROOT = Path(__file__).resolve().parents[2]
 HOSTILE = "</section><script>alert('x')</script> & \"quoted\" <!--"
+# The Model library's rows, each linking to the synthetic sources' Method entry, so a page
+# built from synthetic entries links only to anchors on it.
+LIBRARY = tuple(dataclasses.replace(row, guide_entry="welch-t") for row in suite_models.MODELS)
 
 
 def entry_text(title: str = "Welch's t-test", *, level: str = "Black Belt",
@@ -177,11 +183,13 @@ def sources(tmp_path: Path) -> Path:
     })
 
 
-def test_the_page_has_an_entry_at_each_anchor_ideas_first(sources: Path) -> None:
-    shown = build_guide.guide_page(sources)
+def test_the_page_has_the_model_library_at_the_top_then_an_entry_at_each_anchor_ideas_first(
+        sources: Path) -> None:
+    shown = build_guide.guide_page(sources, models=LIBRARY)
 
     anchors = re.findall(r'<section id="([^"]+)">', shown)
-    assert anchors == ["about-this-guide", "guide-the-split", "guide-welch-t"]
+    assert anchors == ["about-this-guide", build_guide.MODEL_LIBRARY_ANCHOR, "guide-the-split",
+                       "guide-welch-t"]
 
 
 def test_the_page_passes_the_page_module_s_checks_and_reaches_nothing(sources: Path) -> None:
@@ -202,7 +210,7 @@ def test_a_hostile_string_in_an_entry_is_shown_as_text(tmp_path: Path) -> None:
 
 
 def test_every_link_on_the_page_resolves_to_an_anchor_on_it(sources: Path) -> None:
-    shown = build_guide.guide_page(sources)
+    shown = build_guide.guide_page(sources, models=LIBRARY)
 
     links = re.findall(r'href="#([^"]+)"', shown)
     ids = set(re.findall(r'id="([^"]+)"', shown))
@@ -238,6 +246,118 @@ def test_the_build_writes_the_page(sources: Path) -> None:
 
     written = (sources / build_guide.PAGE).read_text(encoding="utf-8")
     assert written == build_guide.guide_page(sources)
+
+
+# --- The Model library page -------------------------------------------------------------------
+
+
+def model_rows_in(page_text: str) -> list[str]:
+    """The name of each model the guide's Model library table lists, in its order."""
+    return re.findall(r'<tr data-model="([^"]+)"', page_text)
+
+
+def model_row_html(page_text: str, name: str) -> str:
+    """The Model library table's row of the model `name`, as HTML."""
+    found = re.search(rf'<tr data-model="{re.escape(name)}"[^>]*>(.*?)</tr>', page_text,
+                      re.DOTALL)
+    assert found is not None, name
+    return found.group(1)
+
+
+def model_library_section(page_text: str) -> str:
+    """The guide's Model library section, as HTML."""
+    found = re.search(rf'<section id="{build_guide.MODEL_LIBRARY_ANCHOR}">(.*?)</section>',
+                      page_text, re.DOTALL)
+    assert found is not None
+    return found.group(1)
+
+
+def library_problems(page_text: str, models: tuple[suite_models.ModelRow, ...]) -> list[str]:
+    """Where the guide's Model library page and the Model library part: a row of `models`
+    the page doesn't list, and a model the page lists that `models` lacks."""
+    listed = model_rows_in(page_text)
+    names = [row.name for row in models]
+    return ([f"{name} is in MODELS but not on the guide's Model library page."
+             for name in names if name not in listed]
+            + [f"{name} is on the guide's Model library page but not in MODELS."
+               for name in listed if name not in names])
+
+
+def test_the_model_library_page_lists_every_row_in_the_table_s_order(sources: Path) -> None:
+    shown = build_guide.guide_page(sources, models=LIBRARY)
+
+    assert model_rows_in(shown) == [row.name for row in LIBRARY]
+    assert "<h2>Model library</h2>" in shown
+
+
+def test_each_row_shows_what_it_is_for_its_types_tier_family_cost_settings_and_entry(
+        sources: Path) -> None:
+    shown = build_guide.guide_page(sources, models=LIBRARY)
+
+    for row in LIBRARY:
+        html = model_row_html(shown, row.name)
+        assert page.escaped_text(row.purpose) in html, row.name
+        assert all(target_type in html for target_type in row.target_types), row.name
+        assert page.escaped_text(row.tier) in html, row.name
+        assert page.escaped_text(row.family) in html, row.name
+        assert page.escaped_text(costs.big_o_of(row.name)) in html, row.name
+        for setting in row.settings:
+            assert setting.name in html, (row.name, setting.name)
+            for value in (setting.default, setting.low, setting.high):
+                assert number_text(value) in html, (row.name, setting.name)
+        assert f'href="#{anchor_of(row.guide_entry)}"' in html, row.name
+
+
+def test_the_out_rows_are_listed_with_their_reasons(sources: Path) -> None:
+    section = model_library_section(build_guide.guide_page(sources, models=LIBRARY))
+
+    out = [row for row in LIBRARY if row.tier == suite_models.OUT]
+    assert out
+    for row in out:
+        assert page.escaped_text(row.out_reason) in section, row.name
+
+
+def test_the_model_library_page_has_no_script(sources: Path) -> None:
+    shown = build_guide.guide_page(sources, models=LIBRARY)
+
+    assert "<script" not in model_library_section(shown)
+    assert page.problems_in_page(shown) == []
+    assert offline_policy.external_references(shown) == []
+
+
+def test_a_hostile_string_in_a_model_row_is_shown_as_text(sources: Path) -> None:
+    hostile = (dataclasses.replace(LIBRARY[0], purpose=HOSTILE), *LIBRARY[1:])
+
+    shown = build_guide.guide_page(sources, models=hostile)
+
+    assert "<script>" not in shown
+    assert page.problems_in_page(shown) == []
+
+
+def test_the_page_is_built_from_the_models_table_unless_given_others(sources: Path) -> None:
+    shown = build_guide.guide_page(sources)
+
+    assert model_rows_in(shown) == [row.name for row in suite_models.MODELS]
+
+
+@pytest.mark.parametrize("path", ["eda_helper/suite_models.py", "eda_helper/rules.json"])
+def test_the_models_table_s_files_are_among_the_page_s_sources(path: str) -> None:
+    assert path in build_guide.BUILT_BY
+
+
+def test_the_guide_s_model_library_page_lists_every_row_of_models() -> None:
+    shown = (ROOT / build_guide.PAGE).read_text(encoding="utf-8")
+
+    assert library_problems(shown, suite_models.MODELS) == []
+    assert model_rows_in(shown) == [row.name for row in suite_models.MODELS]
+
+
+def test_a_planted_row_missing_from_the_guide_s_page_is_found() -> None:
+    shown = (ROOT / build_guide.PAGE).read_text(encoding="utf-8")
+    planted = dataclasses.replace(suite_models.model_row("ols"), name="planted_model")
+
+    assert library_problems(shown, (*suite_models.MODELS, planted)) == [
+        "planted_model is in MODELS but not on the guide's Model library page."]
 
 
 # --- The page's fingerprint of its sources ----------------------------------------------------
@@ -563,7 +683,8 @@ def test_a_guide_older_than_its_sources_is_refused(sources: Path, main_tree: Pat
 def test_the_build_of_main_s_tree_refuses_an_unchecked_guide(
         sources: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(toolbox_registry, "FILES", ("__init__.py", "version.txt", "guide.html",
-                                                    "guide.py", "page.py"))
+                                                    "guide.py", "page.py", "suite_models.py",
+                                                    "rules.json"))
     files = {"eda_helper/__init__.py": '"""A synthetic Toolbox."""\n',
              "eda_helper/version.txt": "EDA Helper 0.1.0\n",
              "eda_helper/guide.html": build_guide.guide_page(sources),
