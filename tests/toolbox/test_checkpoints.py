@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import scaling
 from eda_helper import checkpoints
 from eda_helper.records import (
     ArtifactData,
@@ -370,14 +371,16 @@ def test_a_step_saved_whole_keeps_no_pieces_and_a_new_piece_starts_it_afresh(
     assert checkpoints.saved_result(tmp_path, "models", fingerprint) is None
 
 
-def test_saving_leaves_only_the_step_s_checkpoint_file(tmp_path: Path) -> None:
-    checkpoints.write_checkpoint(tmp_path, "models", "fingerprint-1", a_result("models"))
+def test_saving_leaves_only_the_step_s_checkpoint_files(tmp_path: Path) -> None:
+    # Its JSON, and its arrays in a NumPy .npz file beside it: nothing half-written.
+    checkpoints.write_checkpoint(tmp_path, "models", "fingerprint-1", a_result_of_rows(10))
     checkpoints.write_piece_checkpoint(tmp_path, "segments_and_leads", "fingerprint-2",
-                                      ("revenue",), a_result("revenue"), line=a_line())
+                                      ("revenue",), a_result_of_rows(10), line=a_line())
 
     saved = sorted(path.name for path in (tmp_path / "checkpoints").iterdir())
 
-    assert saved == ["models.json", "segments_and_leads.json"]
+    assert saved == ["models.json", "models.npz", "segments_and_leads.json",
+                     "segments_and_leads.npz"]
 
 
 def test_a_checkpoint_that_can_t_be_read_is_refused_saying_what_to_do(tmp_path: Path) -> None:
@@ -482,3 +485,188 @@ def test_a_step_saved_whole_keeps_every_piece_s_line(tmp_path: Path) -> None:
     saved = json.loads((tmp_path / "checkpoints" / "models.json").read_text(encoding="utf-8"))
 
     assert saved["run_summary"] == [dataclasses.asdict(line) for line in lines]
+
+
+# --- The arrays in a .npz file beside the JSON ------------------------------------------------
+
+
+def a_result_of_rows(rows: int) -> StepResult:
+    """A result whose arrays grow with `rows`, as explore's `distributions` step's do: a table
+    of decimals, whole numbers and a category, and a sample of that many row numbers."""
+    rng = np.random.default_rng(19)
+    table = pd.DataFrame({
+        "revenue": rng.normal(100.0, 15.0, rows),
+        "quantity": rng.integers(0, 50, rows),
+        "site": pd.Categorical(rng.choice(["north", "east", "south"], rows)),
+    })
+    artifact = ArtifactData(id="table:revenue-draws", kind="table", title="Revenue",
+                            caption="Every draw of revenue.", n=rows, data=table)
+    sample = Sample(rows=np.arange(rows, dtype="int64"), population=rows, size=rows,
+                    method="seeded random rows", seed=7)
+    return StepResult(artifacts=[artifact], samples=[sample],
+                      claims=[Claim(text="Revenue varies.", n=rows, primary=False,
+                                    citations=["table:revenue-draws"])])
+
+
+def test_a_checkpoint_s_json_keeps_only_the_small_fields(tmp_path: Path) -> None:
+    # A thousand times the rows leaves the JSON the same size: its arrays are in the .npz.
+    sizes = {}
+    for rows in (100, 100_000):
+        folder = tmp_path / str(rows)
+        checkpoints.write_checkpoint(folder, "distributions", "fingerprint-1",
+                                     a_result_of_rows(rows))
+        checkpoints.write_piece_checkpoint(folder, "models", "fingerprint-2", ("revenue",),
+                                           a_result_of_rows(rows), line=a_line())
+        sizes[rows] = {step: (folder / "checkpoints" / f"{step}.json").stat().st_size
+                       for step in ("distributions", "models")}
+
+    for step in ("distributions", "models"):
+        assert sizes[100_000][step] <= sizes[100][step] + 100
+
+
+def test_a_result_and_its_pieces_load_back_exactly_from_their_npz(tmp_path: Path) -> None:
+    whole, revenue, cost = a_result_of_rows(1_000), a_result_of_rows(500), a_result_of_rows(7)
+    checkpoints.write_checkpoint(tmp_path, "distributions", "fingerprint-1", whole)
+    checkpoints.write_piece_checkpoint(tmp_path, "models", "fingerprint-2", ("revenue",),
+                                       revenue, line=a_line("revenue"))
+    checkpoints.write_piece_checkpoint(tmp_path, "models", "fingerprint-2", ("cost",), cost,
+                                       line=a_line("cost"))
+
+    assert_same_value(checkpoints.saved_result(tmp_path, "distributions", "fingerprint-1"),
+                      whole)
+    pieces = checkpoints.piece_results(tmp_path, "models", "fingerprint-2")
+    assert list(pieces) == [("revenue",), ("cost",)]
+    assert_same_value(pieces[("revenue",)], revenue)
+    assert_same_value(pieces[("cost",)], cost)
+
+
+def test_a_piece_saved_again_replaces_its_arrays_and_keeps_the_others(tmp_path: Path) -> None:
+    revenue, cost, redone = a_result_of_rows(500), a_result_of_rows(7), a_result_of_rows(30)
+    for piece, result in ((("revenue",), revenue), (("cost",), cost), (("revenue",), redone)):
+        checkpoints.write_piece_checkpoint(tmp_path, "models", "fingerprint-2", piece, result,
+                                           line=a_line(piece[0]))
+    checkpoints.write_piece_checkpoint(tmp_path, "alone", "fingerprint-3", ("cost",), cost,
+                                       line=a_line("cost"))
+
+    pieces = checkpoints.piece_results(tmp_path, "models", "fingerprint-2")
+    assert list(pieces) == [("cost",), ("revenue",)]
+    assert_same_value(pieces[("cost",)], cost)
+    assert_same_value(pieces[("revenue",)], redone)
+    folder = tmp_path / "checkpoints"
+    with (np.load(folder / "models.npz", allow_pickle=False) as both,
+          np.load(folder / "alone.npz", allow_pickle=False) as alone):
+        assert len(both.files) == 2 * len(alone.files)
+
+
+def change_every_array(npz: Path) -> None:
+    """Rewrite a Checkpoint's .npz with each of its arrays changed, as a file that was
+    replaced or damaged after its step finished."""
+    with np.load(npz, allow_pickle=False) as saved:
+        arrays = {name: saved[name] for name in saved.files}
+    changed = {}
+    for name, values in arrays.items():
+        if values.dtype.kind == "b":
+            changed[name] = ~values
+        elif values.dtype.kind in "iuf":
+            changed[name] = values + 1
+        else:
+            changed[name] = values[::-1].copy()
+    np.savez(npz, **changed)
+
+
+def test_a_changed_array_makes_its_step_run_again(tmp_path: Path) -> None:
+    # The fingerprint covers the arrays too: a Checkpoint whose .npz no longer holds what its
+    # step saved is not that step's result.
+    checkpoints.write_checkpoint(tmp_path, "distributions", "fingerprint-1",
+                                 a_result_of_rows(1_000))
+    change_every_array(tmp_path / "checkpoints" / "distributions.npz")
+
+    assert checkpoints.steps_to_run(tmp_path, ["distributions"],
+                                    {"distributions": "fingerprint-1"}) == ["distributions"]
+    assert checkpoints.saved_result(tmp_path, "distributions", "fingerprint-1") is None
+
+
+def test_a_changed_array_makes_a_long_step_do_its_pieces_again(tmp_path: Path) -> None:
+    checkpoints.write_piece_checkpoint(tmp_path, "models", "fingerprint-2", ("revenue",),
+                                       a_result_of_rows(1_000), line=a_line())
+    change_every_array(tmp_path / "checkpoints" / "models.npz")
+
+    assert checkpoints.piece_results(tmp_path, "models", "fingerprint-2") == {}
+    assert checkpoints.piece_lines(tmp_path, "models", "fingerprint-2") == {}
+
+
+def a_checkpoint_from_before_npz() -> dict[str, object]:
+    """A step's Checkpoint as the Toolbox wrote it before its arrays moved to a .npz: one
+    JSON file, its table's values and its sample's rows written inline."""
+    empty = {"proposals": [], "artifacts": [], "change_records": [], "lineage_entries": [],
+             "ledger_entries": [], "claims": [], "cleaning_scripts": [], "samples": []}
+    table = {"index": {"name": None, "range": [0, 2, 1]},
+             "labels": {"name": None, "labels": {"dtype": "object", "values": ["revenue"]},
+                        "frequency": None},
+             "columns": [{"dtype": "float64", "values": [1.5, 2.5]}]}
+    artifact = {"id": "table:revenue", "kind": "table", "title": "Revenue",
+                "caption": "Revenue.", "n": 2, "data": {"table": table}, "svg": None}
+    sample = {"rows": {"dtype": "int64", "shape": [2], "values": [0, 1]}, "population": 2,
+              "size": 2, "method": "seeded random rows", "seed": 7}
+    return {**empty, "artifacts": [artifact], "samples": [sample]}
+
+
+def test_a_checkpoint_from_before_npz_is_stale_and_its_step_runs_again(tmp_path: Path) -> None:
+    # The Comments record the choice: an older Checkpoint is not read back, nor refused; its
+    # step runs again as if its inputs had changed.
+    folder = tmp_path / "checkpoints"
+    folder.mkdir()
+    old_whole = {"step": "distributions", "fingerprint": "fingerprint-1", "finished": True,
+                 "result": a_checkpoint_from_before_npz(), "pieces": [], "run_summary": []}
+    old_pieces = {"step": "models", "fingerprint": "fingerprint-2", "finished": False,
+                  "result": None,
+                  "pieces": [{"piece": ["revenue"], "result": a_checkpoint_from_before_npz(),
+                              "run_summary": dataclasses.asdict(a_line())}]}
+    for step_file in (old_whole, old_pieces):
+        (folder / f"{step_file['step']}.json").write_text(
+            json.dumps(step_file, ensure_ascii=False, indent=1), encoding="utf-8")
+    fingerprints = {"distributions": "fingerprint-1", "models": "fingerprint-2"}
+
+    assert checkpoints.steps_to_run(tmp_path, ["distributions", "models"],
+                                    fingerprints) == ["distributions", "models"]
+    assert checkpoints.saved_result(tmp_path, "distributions", "fingerprint-1") is None
+    assert checkpoints.piece_results(tmp_path, "models", "fingerprint-2") == {}
+    assert checkpoints.piece_lines(tmp_path, "models", "fingerprint-2") == {}
+
+
+def a_finished_run_of_rows(rows: int, run_folder: Path) -> dict[str, str]:
+    """Save `distributions` whole and one piece of `models`, each with arrays of `rows` rows,
+    in `run_folder`, and give each step's fingerprint."""
+    fingerprints = {"distributions": "fingerprint-1", "models": "fingerprint-2"}
+    checkpoints.write_checkpoint(run_folder, "distributions", fingerprints["distributions"],
+                                 a_result_of_rows(rows))
+    checkpoints.write_piece_checkpoint(run_folder, "models", fingerprints["models"],
+                                       ("revenue",), a_result_of_rows(rows), line=a_line())
+    return fingerprints
+
+
+def test_loading_a_checkpoint_without_its_arrays_keeps_the_peak_flat(tmp_path: Path) -> None:
+    # Which steps run next, how far the run got, and each piece's Run summary line read only
+    # the JSON: none of them reads the arrays, so doubling them leaves the peak where it was.
+    def loading_job_at(rows: int):
+        run_folder = tmp_path / str(rows)
+        fingerprints = a_finished_run_of_rows(rows, run_folder)
+        steps = ["distributions", "models"]
+
+        def load() -> None:
+            checkpoints.steps_to_run(run_folder, steps, fingerprints)
+            checkpoints.progress_text(run_folder, steps, fingerprints)
+            checkpoints.piece_lines(run_folder, "models", fingerprints["models"])
+        return load
+
+    scaling.check_peak_flat(loading_job_at, (100_000, 200_000))
+
+
+@pytest.mark.slow
+def test_saving_a_checkpoint_scales_with_its_rows(tmp_path: Path) -> None:
+    def saving_job_at(rows: int):
+        result = a_result_of_rows(rows)
+        return lambda: checkpoints.write_checkpoint(tmp_path, "distributions",
+                                                    "fingerprint-1", result)
+
+    scaling.check_time_scales(saving_job_at, scaling.ROWS)
