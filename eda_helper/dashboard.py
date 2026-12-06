@@ -35,7 +35,13 @@ What the page does, in plain JavaScript with nothing to install and nothing fetc
   measured. It opens saved `causal-graph-<n>.json` files with a file picker, refusing what
   `graph.read_causal_graph` refuses, and saves the graph by download as the next version
   after the latest one opened, never over one, its text as `graph.causal_graph_text` writes
-  it.
+  it;
+- **a run's take-away Dashboard**, `dashboard-<run>.html` in its folder, which `run.py` writes
+  (`run.write_take_away`): this page with the run's inputs embedded as JSON, which it opens as
+  if each was picked, for a computer whose browser runs scripts though the Study isn't there.
+  It saves a graph into `run.edit.json` instead of by download, for `run.apply_edit` to write
+  as the Study's next version. Its hash of the Run file keeps each key in its place: a
+  whole-number key, which JavaScript's objects move first, is marked while it is read.
 
 The rule data both sides read, `rules.json` (the Run file's key orders, the values each option
 may take, its limits, examples and sentences; a Causal graph's keys and sentences; the Run
@@ -54,7 +60,7 @@ from . import artifacts, clean_dataset, column_types, page, rules, run_file, run
 from . import steps_effects, workflows
 from .paths import DASHBOARD, PACKET_FOLDER, TOOLBOX_FOLDER
 from .records import StepInputs
-from .run import RUN_FOLDER_PATTERN
+from .run import RUN_FOLDER_PATTERN, TAKE_AWAY_INPUTS_ID
 
 TITLE = "The Dashboard"
 PAGE_PATH = TOOLBOX_FOLDER / DASHBOARD
@@ -464,6 +470,7 @@ for this page in your browser.</p></noscript>
 the Run file that the run's Workflow uses, and keeps the rest as it was.</p>
 <div class="field"><label class="field-label" for="run-file-picker">The Run file</label>
 <input type="file" id="run-file-picker" accept=".json,application/json"></div>
+<p id="take-away-message" role="status"></p>
 <p id="open-message" role="status"></p>
 <ul id="open-problems" class="problems"></ul>
 <div class="field"><label class="field-label" for="run-folder">The run's folder</label>
@@ -1638,10 +1645,33 @@ function runFileText(runFile) {
   return JSON.stringify(inFixedOrder(runFile), null, 2) + '\n';
 }
 
-// The hash of a valid `runFile`, as run_file.hash_of computes it: the SHA-256 of its text
-// as UTF-8, in hex.
+// A key JavaScript's objects move first, whatever order it came in, is a whole number, such
+// as a column named "2024" in columns.fills; Python keeps every key in its place. So the Run
+// file the page hashes is read with each such key marked by KEPT_PLACE, which keeps it in its
+// place, and the mark is taken out of the text hashed.
+const KEPT_PLACE = '\uE000';
+// A JSON string, and the colon after it where it is a key.
+const JSON_STRING = /"((?:[^"\\]|\\.)*)"(\s*:)?/g;
+
+// The JSON `text` read with each whole-number key marked, so every key keeps its place.
+function parsedKeepingKeyOrder(text) {
+  return JSON.parse(text.replace(JSON_STRING, (whole, inside, colon) => {
+    if (colon !== undefined && /^[0-9]+$/.test(inside)) {
+      return `"${KEPT_PLACE}${inside}"${colon}`;
+    }
+    return whole;
+  }));
+}
+
+// JSON `text` written from values `parsedKeepingKeyOrder` read, its marks taken out.
+function withoutKeptPlaceMarks(text) {
+  return text.split(`"${KEPT_PLACE}`).join('"');
+}
+
+// The hash of a valid `runFile`, read by `parsedKeepingKeyOrder`, as run_file.hash_of
+// computes it: the SHA-256 of its text as UTF-8, in hex.
 function hashOf(runFile) {
-  return sha256Hex(new TextEncoder().encode(runFileText(runFile)));
+  return sha256Hex(new TextEncoder().encode(withoutKeptPlaceMarks(runFileText(runFile))));
 }
 
 // SHA-256 (FIPS 180-4), written out here because a browser offers its own only to some
@@ -1716,9 +1746,13 @@ function sha256Hex(bytes) {
 }
 
 // The text of run.edit.json: the hash of the Run file the Dashboard opened, and the whole
-// proposed Run file, `runFile`, in the fixed order.
-function editText(baseHash, runFile) {
+// proposed Run file, `runFile`, in the fixed order; and the Causal graphs `graphs` drawn in a
+// run's take-away Dashboard, where there are any, each its file's values.
+function editText(baseHash, runFile, graphs) {
   const edit = {base_hash: baseHash, run_file: inFixedOrder(runFile)};
+  if (graphs.length > 0) {
+    edit.causal_graphs = graphs.map(graphValuesOf);
+  }
   return JSON.stringify(edit, null, 2) + '\n';
 }
 
@@ -2380,36 +2414,36 @@ function closeRunFile() {
   document.getElementById('plan-panel').hidden = true;
 }
 
-// Open the Run file `file` the person picked, if it is one whose edit could be applied.
-async function openRunFile(file) {
+// Open the Run file the file `fileName` holds as `text`, if it is one whose edit could be
+// applied: one the person picked, or the one a run's take-away Dashboard embeds.
+function openRunFile(fileName, text) {
   closeRunFile();
-  const text = await file.text();
   let parsed = null;
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    showOpened(`${file.name} isn't JSON (${error.message}), so it isn't a Run file. Choose the `
+    showOpened(`${fileName} isn't JSON (${error.message}), so it isn't a Run file. Choose the `
       + 'run\'s run.json.', []);
     return;
   }
   if (isObject(parsed) && hasKey(parsed, 'base_hash') && hasKey(parsed, 'run_file')) {
-    showOpened(`${file.name} is an edit the Dashboard saved, not a Run file. Choose the run's `
+    showOpened(`${fileName} is an edit the Dashboard saved, not a Run file. Choose the run's `
       + 'run.json.', []);
     return;
   }
   const problems = problemsInRunFile(parsed);
   if (problems.length > 0) {
-    showOpened(`${file.name} isn't a valid Run file, so no edit of it could be applied. Fix `
+    showOpened(`${fileName} isn't a valid Run file, so no edit of it could be applied. Fix `
       + 'each of these in the file, then open it again:', problems);
     return;
   }
-  current.fileName = file.name;
+  current.fileName = fileName;
   current.original = inFixedOrder(parsed);
   current.edited = structuredClone(current.original);
-  current.baseHash = hashOf(current.original);
+  current.baseHash = hashOf(parsedKeepingKeyOrder(text));
   current.newValueProblems = {};
   current.typingProblems = {};
-  showOpened(openedMessage(file.name, current.original.workflow), []);
+  showOpened(openedMessage(fileName, current.original.workflow), []);
   drawPanels();
 }
 
@@ -2494,6 +2528,14 @@ function refreshProblems() {
 // Point each Artifact link at its file in the named run's Data packet, or at nothing until a
 // run's folder is named.
 function updateArtifactLinks() {
+  if (isTakeAway()) {
+    for (const link of document.querySelectorAll('a.artifact')) {
+      link.href = `${DATA.packet_folder}/${link.dataset.packetPath}`;
+    }
+    document.getElementById('run-folder-message').textContent = 'Each Artifact opens from '
+      + `${DATA.packet_folder}/ beside this page, when you carry the run's folder with it.`;
+    return;
+  }
   const folder = document.getElementById('run-folder').value.trim();
   const isRunFolder = RUN_FOLDER.test(folder) && !/[\\/]/.test(folder);
   for (const link of document.querySelectorAll('a.artifact')) {
@@ -2526,15 +2568,21 @@ function downloadText(fileName, text) {
 }
 
 function saveEdit() {
-  downloadText('run.edit.json', editText(current.baseHash, current.edited));
-  document.getElementById('save-message').textContent = `Saved run.edit.json, an edit of `
-    + `${current.fileName}.`;
+  downloadText('run.edit.json', editText(current.baseHash, current.edited,
+    drawing.keptForEdit));
+  let message = `Saved run.edit.json, an edit of ${current.fileName}.`;
+  if (drawing.keptForEdit.length > 0) {
+    message += ' It holds the Causal graphs you kept for it too, which run.apply_edit '
+      + 'writes into the Study.';
+  }
+  document.getElementById('save-message').textContent = message;
 }
 
 function startRunFileEditing() {
   document.getElementById('run-file-picker').addEventListener('change', event => {
     if (event.target.files.length > 0) {
-      openRunFile(event.target.files[0]);
+      const file = event.target.files[0];
+      file.text().then(text => openRunFile(file.name, text));
     }
   });
   document.getElementById('run-folder').addEventListener('input', updateArtifactLinks);
@@ -2830,6 +2878,11 @@ function graphFromFile(text, version) {
 // The text of `graph`'s file, as graph.causal_graph_text writes it: its keys in graph.py's
 // order, JSON indented by two spaces, and a newline.
 function graphText(graph) {
+  return JSON.stringify(graphValuesOf(graph), null, 2) + '\n';
+}
+
+// The values of `graph`'s file, its keys in graph.py's order.
+function graphValuesOf(graph) {
   const nodes = graph.nodes.map(node => {
     const ordered = keysInOrder(node, GRAPH_RULES.keys.node);
     ordered.datasets = node.datasets.map(
@@ -2838,7 +2891,7 @@ function graphText(graph) {
   });
   const values = {nodes: nodes, edges: graph.edges.map(edge => keysInOrder(edge,
     GRAPH_RULES.keys.edge)), notes: graph.notes};
-  return JSON.stringify(keysInOrder(values, GRAPH_RULES.keys.graph), null, 2) + '\n';
+  return keysInOrder(values, GRAPH_RULES.keys.graph);
 }
 
 // The version name of the graph saved as number `number`, such as causal-graph-2.
@@ -2886,9 +2939,13 @@ function cleanDatasetColumnsOf(text) {
     return {columns: [], problem: "isn't a Clean dataset's columns.json, the list of its "
       + 'columns the Toolbox writes in its folder.'};
   }
-  const columns = index.columns.filter(entry => entry.name !== CLEAN_DATASET.part_column).map(
+  return {columns: columnsShown(index.columns), problem: ''};
+}
+
+// Each column of `entries`, {name, type}, in their order, the Split's part column left out.
+function columnsShown(entries) {
+  return entries.filter(entry => entry.name !== CLEAN_DATASET.part_column).map(
     entry => ({name: entry.name, type: entry.type}));
-  return {columns: columns, problem: ''};
 }
 
 // Read the columns.json `file` as the columns of the Clean dataset named in its box.
@@ -3369,7 +3426,7 @@ function drawPlanMade() {
   const picker = make('input', {type: 'file', accept: '.csv,text/csv'}, []);
   picker.addEventListener('change', async () => {
     if (picker.files.length > 0) {
-      await readMadePlanTable(picker.files[0]);
+      readMadePlanTable(picker.files[0].name, await picker.files[0].text());
     }
   });
   const parts = [make('p', {}, [proposal.evidence]),
@@ -3385,16 +3442,16 @@ function drawPlanMade() {
   holder.replaceChildren(...parts);
 }
 
-// Read `file` as the table of the Run plan the run made.
-async function readMadePlanTable(file) {
-  const rows = csvRows((await file.text()).replace(/^\uFEFF/, ''));
+// Read the file `fileName`, whose text is `text`, as the table of the Run plan the run made.
+function readMadePlanTable(fileName, text) {
+  const rows = csvRows(text.replace(/^\uFEFF/, ''));
   if (rows.length === 0 || rows[0].join(',') !== PLAN.table_columns.join(',')) {
-    madePlanTable.fileName = `${file.name} isn't the Run plan's table: its header isn't `
+    madePlanTable.fileName = `${fileName} isn't the Run plan's table: its header isn't `
       + `${PLAN.table_columns.join(', ')}. Choose packet/table/run-plan.csv in the run's `
       + 'folder.';
     madePlanTable.rows = [];
   } else {
-    madePlanTable.fileName = `Read ${file.name}.`;
+    madePlanTable.fileName = `Read ${fileName}.`;
     madePlanTable.rows = rows.slice(1);
   }
   drawPlanMade();
@@ -3436,7 +3493,7 @@ GRAPH_PANEL_SCRIPT = r"""
 // after; the chosen Node, whose side panel shows; and an edge being dragged: the Node it
 // starts at, where the pointer went down, and whether it has moved since.
 const drawing = {graph: {nodes: [], edges: [], notes: ''}, latestOpened: 0, chosen: null,
-  dragFrom: null, dragStart: null, dragMoved: false};
+  dragFrom: null, dragStart: null, dragMoved: false, keptForEdit: []};
 // The drawing's sizes, in its own units: each Node's box, the gap between two, the margin,
 // the drawing's least width and its height, and how far an edge between Nodes further apart
 // arcs, for each Node it passes. The boxes' width, gap and margin, and the longest name a box
@@ -4056,15 +4113,21 @@ function nodeNotesField(node) {
 
 // --- Opening and saving ------------------------------------------------------------------
 
-// Open the graph files `files` the person chose: the latest version among them is drawn, and
-// a save comes after it. A file graph.py would refuse is listed with its reason.
-async function openGraphs(files) {
+// Open the graph files `files` the person chose.
+async function openGraphFiles(files) {
   const opened = [];
   for (const file of files) {
     const version = file.name.replace(/\.json$/, '');
     opened.push({fileName: file.name, number: versionNumberOf(version),
       read: graphFromFile(await file.text(), version)});
   }
+  openGraphs(opened);
+}
+
+// Open the graph files `opened`, each {fileName, number, read}, its number that of its version
+// and `read` what graphFromFile reads: the latest version among them is drawn, and a save
+// comes after it. A file graph.py would refuse is listed with its reason.
+function openGraphs(opened) {
   const refused = opened.filter(each => each.read.refusal !== '');
   document.getElementById('graph-open-problems').replaceChildren(...refused.map(
     each => make('li', {}, [`${each.fileName}: ${each.read.refusal}`])));
@@ -4102,23 +4165,34 @@ function saveGraph() {
     graphVersionOf(version.number)) !== '') {
     return;
   }
-  const fileName = graphFileName(version.number);
-  downloadText(fileName, graphText(drawing.graph));
+  const message = document.getElementById('graph-save-message');
+  if (isTakeAway()) {
+    // Away from the Study, the graph goes back in the edit, which writes it as the Study's
+    // next version.
+    drawing.keptForEdit.push(structuredClone(drawing.graph));
+    message.textContent = 'Kept this graph for run.edit.json, with any you kept before: '
+      + 'save the edit (under Save the edit, below), and run.apply_edit writes each into the '
+      + 'Study as its next version and says which: to use one in an effects run, name the '
+      + 'version it gives under Inputs, in Causal graphs.';
+  } else {
+    const fileName = graphFileName(version.number);
+    downloadText(fileName, graphText(drawing.graph));
+    message.textContent = `Saved ${fileName} where your `
+      + 'browser saves downloads. Move it into the Study\'s folder, beside dashboard.html, '
+      + 'keeping its name: if your browser added a number to it, such as (1), remove it. '
+      + `To use it in an effects run, name ${graphVersionOf(version.number)} `
+      + `under Inputs, in Causal graphs. Changes from here are saved as `
+      + `${graphFileName(version.number + 1)}.`;
+  }
   drawing.latestOpened = version.number;
   document.getElementById('graph-version').value = String(version.number + 1);
-  document.getElementById('graph-save-message').textContent = `Saved ${fileName} where your `
-    + 'browser saves downloads. Move it into the Study\'s folder, beside dashboard.html, '
-    + 'keeping its name: if your browser added a number to it, such as (1), remove it. '
-    + `To use it in an effects run, name ${graphVersionOf(version.number)} `
-    + `under Inputs, in Causal graphs. Changes from here are saved as `
-    + `${graphFileName(version.number + 1)}.`;
   refreshGraph();
 }
 
 function startGraphPanel() {
   document.getElementById('graph-picker').addEventListener('change', async event => {
     if (event.target.files.length > 0) {
-      await openGraphs([...event.target.files]);
+      await openGraphFiles([...event.target.files]);
       event.target.value = '';
     }
   });
@@ -4160,8 +4234,48 @@ function startDashboard() {
   startGraphPanel();
 }
 
+// --- The take-away: a run's own Dashboard, its inputs inside --------------------------------
+
+// Whether this page is a run's take-away Dashboard, which embeds the run's inputs.
+function isTakeAway() {
+  return document.getElementById(DATA.take_away_inputs_id) !== null;
+}
+
+// Open what a run's take-away Dashboard embeds as if each was picked: each Clean dataset's
+// columns, the Study's Causal graphs, the Run file, and the Run plan's table. The pickers stay
+// for anything else.
+function openTakeAway() {
+  const text = document.getElementById(DATA.take_away_inputs_id).textContent;
+  const inputs = JSON.parse(text);
+  for (const dataset of inputs.clean_datasets) {
+    cleanDatasets.set(dataset.name, columnsShown(dataset.columns));
+  }
+  drawCleanDatasetList();
+  if (inputs.causal_graphs.length > 0) {
+    openGraphs(inputs.causal_graphs.map(each => ({fileName: `${each.version}.json`,
+      number: versionNumberOf(each.version),
+      read: graphFromFile(JSON.stringify(each.values), each.version)})));
+  }
+  // The Run file's text as the run wrote it, each key in its place, which its hash needs.
+  const runFileText = withoutKeptPlaceMarks(JSON.stringify(
+    parsedKeepingKeyOrder(text).run_file, null, 2));
+  openRunFile('run.json', runFileText);
+  if (inputs.run_plan_table !== null && current.edited !== null
+      && !document.getElementById('plan-panel').hidden) {
+    readMadePlanTable('the run\'s Run plan table', inputs.run_plan_table);
+  }
+  document.getElementById('take-away-message').textContent = 'This is the run\'s own '
+    + 'Dashboard, written by the run with its Run file, the Study\'s Clean datasets\' '
+    + 'columns and Causal graphs, and its Run plan\'s counts inside, as they were when the run '
+    + 'last wrote it. It holds no row of the data. Save your edit here, carry run.edit.json '
+    + 'back to the Study\'s computer, and apply it with run.apply_edit.';
+}
+
 if (document.getElementById('run-file-picker') !== null) {
   startDashboard();
+  if (isTakeAway()) {
+    openTakeAway();
+  }
 }
 """
 
@@ -4196,7 +4310,7 @@ def dashboard_data() -> dict[str, object]:
             "panels": PANELS, "sections_of_workflows": sections_of_workflows(),
             "artifact_suffixes": ARTIFACT_SUFFIXES, "packet_folder": PACKET_FOLDER,
             "graph": graph_data(), "clean_dataset": clean_dataset_data(),
-            "run_plan": run_plan_data()}
+            "run_plan": run_plan_data(), "take_away_inputs_id": TAKE_AWAY_INPUTS_ID}
 
 
 def graph_data() -> dict[str, object]:

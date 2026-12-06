@@ -99,8 +99,10 @@ says what a valid Run file runs with but should be checked: a value outside the 
 best in, a model named twice, a graph asked for twice, too many Graph requests.
 
 **The edit.** `run.edit.json` holds `base_hash`, the hash of the Run file the Dashboard
-opened, and `run_file`, the whole proposed Run file. `read_edit` refuses one whose base no
-longer matches, and `changes_between` says what it changes, section by section.
+opened, and `run_file`, the whole proposed Run file, and may hold `causal_graphs`, the Causal
+graphs drawn in a run's take-away Dashboard, each the values of its file. `read_edit` refuses
+one whose base no longer matches, naming the run, `causal_graphs_of_edit` reads its graphs,
+and `changes_between` says what it changes, section by section.
 `write_run_file` never overwrites a Run file: the old one is kept in the run's `history/`
 folder, which holds the Run file's earlier versions (a Predictor's steps are its Lineage,
 kept elsewhere).
@@ -336,18 +338,19 @@ def read_edit(edit_path: Path, run_path: Path) -> dict[str, object]:
     Run file at `run_path`, in the fixed order.
 
     Refused if the Run file has changed since the Dashboard opened it (the edit's base hash
-    no longer matches), so no change is lost; if the proposed Run file isn't valid, with every
-    reason; or if it changes the run's Workflow or the Proposals, which the Toolbox writes.
+    no longer matches), so no change is lost, naming the run its folder holds; if the proposed
+    Run file isn't valid, with every reason; or if it changes the run's Workflow or the
+    Proposals, which the Toolbox writes.
     """
-    edit = _json_read(edit_path)
-    if not (isinstance(edit, dict) and set(edit) == {"base_hash", "run_file"}):
-        refuse(f"{edit_path.name} isn't an edit the Dashboard saved: an edit holds exactly "
-               f'"base_hash" and "run_file". Save the edit from the Dashboard again.')
+    edit = _edit_of(edit_path)
     current = read_run_file(run_path)
     if edit["base_hash"] != hash_of(current):
+        run_name = run_path.parent.name
         refuse(f"{run_path.name} has changed since the Dashboard opened it, so applying "
-               f"{edit_path.name} could undo that change. Open {run_path.name} in the "
-               f"Dashboard again, and redo the edit.")
+               f"{edit_path.name} to {run_name} could undo that change. Make the edit "
+               f"again from {run_name}'s {run_path.name} as it is now: open it in the "
+               "Dashboard, or open the run's own Dashboard in its folder, which the run "
+               "writes again each time the Toolbox changes its Run file.")
     proposed = edit["run_file"]
     check_run_file(proposed, f"The Run file in {edit_path.name}")
     if proposed["workflow"] != current["workflow"]:
@@ -358,6 +361,29 @@ def read_edit(edit_path: Path, run_path: Path) -> dict[str, object]:
         refuse(f"{edit_path.name} changes proposals, which only the Toolbox writes. Answer a "
                f"Proposal in decisions instead.")
     return _in_fixed_order(proposed)
+
+
+def causal_graphs_of_edit(edit_path: Path) -> list[dict[str, object]]:
+    """The Causal graphs the edit at `edit_path` holds, in the order drawn, each the values of
+    its file with no version, which the Study gives it; none where the edit holds none. Their
+    shape is graph.py's to check."""
+    return _edit_of(edit_path).get("causal_graphs", [])
+
+
+def _edit_of(edit_path: Path) -> dict[str, object]:
+    """The edit at `edit_path`: refused unless it holds `base_hash` and `run_file`, and
+    perhaps `causal_graphs`, a list of objects, and nothing else."""
+    edit = _json_read(edit_path)
+    if not (isinstance(edit, dict) and {"base_hash", "run_file"} <= set(edit)
+            <= {"base_hash", "run_file", "causal_graphs"}):
+        refuse(f"{edit_path.name} isn't an edit the Dashboard saved: an edit holds exactly "
+               f'"base_hash" and "run_file", and may hold "causal_graphs". Save the edit '
+               "from the Dashboard again.")
+    graphs = edit.get("causal_graphs", [])
+    if not (isinstance(graphs, list) and all(isinstance(each, dict) for each in graphs)):
+        refuse(f'{edit_path.name} holds "causal_graphs" that isn\'t a list of Causal graphs. '
+               "Save the edit from the Dashboard again.")
+    return edit
 
 
 def changes_between(old: dict[str, object], new: dict[str, object]) -> dict[str, list[str]]:

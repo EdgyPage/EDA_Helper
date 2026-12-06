@@ -9,14 +9,22 @@ same page; the values Node printed are held here, as `test_run_file.py` holds wh
 
 from __future__ import annotations
 
+import csv
+import dataclasses
+import functools
+import io
 import json
 import re
+import zipfile
 from pathlib import Path
 
 import pytest
 
+import eda_helper as eh
 import offline_policy
-from eda_helper import artifacts, dashboard, page, rules, run_file, wording, workflows
+from test_report_prepare import decide_billing_date, edit_run_file, printed_by
+from eda_helper import artifacts, dashboard, graph, page, rules, run_file, wording
+from eda_helper import workflows
 
 BUILT = dashboard.dashboard_page()
 DATA_SCRIPT = re.compile(r'<script type="application/json" id="dashboard-data">(.*?)</script>',
@@ -590,3 +598,266 @@ def test_the_fills_show_only_in_a_run_of_a_workflow_that_reads_them() -> None:
     fills = fields_by_key(panels_by_section()["columns"])["fills"]
     assert fills["workflows"] == run_file.READ_IN["columns.fills"]
     assert "prepare" not in fills["workflows"]
+
+
+# --- The take-away Dashboard ------------------------------------------------------------------
+# A run's own Dashboard, `dashboard-<run>.html` in its folder, with its inputs inside as JSON,
+# carried to a computer whose browser runs scripts; written by `new_run`, `apply_edit` and `go`
+# (tested in test_study.py and test_run.py). Here, what it carries and never carries, read
+# from runs of the example Study.
+
+RUN_INPUTS = re.compile(r'<script type="application/json" id="run-inputs">(.*?)</script>',
+                        re.DOTALL)
+# A word of a page or a Run file, as the Raw value check reads it: anything between spaces,
+# quotes, the marks of markup and of JSON. A Raw value written into the page is one such word.
+WORD = re.compile(r"[^\s\"'<>{}\[\]();=`]+")
+# A Raw value that is only a number, which a count or a share of the page may be by chance.
+NUMBER = re.compile(r"[+-]?[0-9][0-9.,]*")
+# How a JSON string in a script writes a character it escapes.
+ESCAPED = re.compile(r"\\u([0-9a-fA-F]{4})")
+
+
+def take_away_of(run_folder: Path) -> tuple[str, dict[str, object]]:
+    """The run's take-away Dashboard, the one `dashboard-*.html` in its folder: its text and
+    the run's inputs it embeds."""
+    pages = sorted(run_folder.glob("dashboard-*.html"))
+    assert len(pages) == 1, f"{run_folder.name} holds {[path.name for path in pages]}"
+    # Named for the run, such as dashboard-run-explore-look-1.html.
+    assert run_folder.name.partition("-")[2] in pages[0].name, pages[0].name
+    text = pages[0].read_text(encoding="utf-8")
+    found = RUN_INPUTS.search(text)
+    assert found is not None, f"{pages[0].name} embeds no run inputs"
+    return text, json.loads(found.group(1))
+
+
+def words_of(text: str) -> set[str]:
+    """Each word of `text`, its JSON escapes read back first."""
+    text = ESCAPED.sub(lambda code: chr(int(code.group(1), 16)), text).replace("\\/", "/")
+    return set(WORD.findall(text))
+
+
+def raw_values_of(raw_folder: Path) -> set[str]:
+    """Every distinct value of the Raw data in `raw_folder` (CSV files and zips of them) that
+    is more than a bare number, as the Raw data writes it."""
+    texts = []
+    for path in sorted(raw_folder.iterdir()):
+        if path.suffix == ".zip":
+            with zipfile.ZipFile(path) as archive:
+                texts += [archive.read(member).decode("utf-8")
+                          for member in archive.namelist()]
+        elif path.suffix == ".csv":
+            texts.append(path.read_text(encoding="utf-8"))
+    values = set()
+    for text in texts:
+        for row in csv_rows_of(text)[1:]:
+            values |= set(row)
+    return {value for value in values
+            if value.strip() and WORD.fullmatch(value) and not NUMBER.fullmatch(value)}
+
+
+def csv_rows_of(text: str) -> list[list[str]]:
+    """The rows of the CSV `text`, its header first, each cell as the file writes it."""
+    return list(csv.reader(io.StringIO(text)))
+
+
+def raw_values_in(take_away: str, run_file_text: str, raw_values: set[str]) -> list[str]:
+    """The Raw values the take-away Dashboard holds that neither its Run file nor the
+    Toolbox's own Dashboard holds: a value the page carries that it may not."""
+    words = words_of(take_away) - words_of(BUILT) - words_of(run_file_text)
+    return sorted(raw_values & words)
+
+
+@dataclasses.dataclass
+class TakeAways:
+    """The example Study's runs, and each take-away Dashboard as it was written."""
+
+    study_folder: Path
+    raw_values: set[str]
+    # The prepare run's, by when it was written: "new_run", "stopped" and "finished".
+    prepare: dict[str, tuple[str, str]]
+    prepare_folder: Path
+    # The explore run's, stopped at its Run plan, with a Causal graph in the Study.
+    explore: tuple[str, str]
+    explore_folder: Path
+
+
+def page_and_run_file(run_folder: Path) -> tuple[str, str]:
+    """The run's take-away Dashboard's text and its Run file's text, as they are now."""
+    return (take_away_of(run_folder)[0],
+            (run_folder / "run.json").read_text(encoding="utf-8"))
+
+
+def items_graph(clean: str) -> graph.CausalGraph:
+    """A Causal graph of the example's Clean dataset `clean`: the items in an order, then its
+    value."""
+    items = graph.Node(name="Items in the order", datasets=[graph.AttachedDataset(
+        dataset=clean, columns=["items"], unit_key="order_id")])
+    orders = graph.Node(name="Order value", datasets=[graph.AttachedDataset(
+        dataset=clean, columns=["order_value"], unit_key="order_id")])
+    return graph.CausalGraph(version="causal-graph-1", nodes=[items, orders],
+                             edges=[("Items in the order", "Order value")],
+                             notes="Drawn for the take-away test.")
+
+
+@pytest.fixture(scope="module")
+def take_aways(tmp_path_factory: pytest.TempPathFactory) -> TakeAways:
+    folder = tmp_path_factory.mktemp("take-away") / "study"
+    study = eh.example_study(folder)
+    started = []
+    printed_by(lambda: started.append(study.new_run("prepare", "first-look")))
+    run = started[0]
+    prepare_folder = run._folder
+    prepare = {"new_run": page_and_run_file(prepare_folder)}
+
+    def name_the_data(content: dict[str, object]) -> None:
+        content["inputs"]["raw_data_sources"] = ["orders.zip"]
+        content["split"]["date_column"] = "order_date"
+
+    edit_run_file(prepare_folder, name_the_data)
+    printed_by(run.go)
+    prepare["stopped"] = page_and_run_file(prepare_folder)
+    for _ in range(8):
+        printed_by(run.accept_all)
+        printed_by(functools.partial(decide_billing_date, run))
+        if "The run is done" in printed_by(run.go):
+            break
+    else:
+        raise AssertionError("The prepare run never finished.")
+    prepare["finished"] = page_and_run_file(prepare_folder)
+
+    (clean_folder,) = folder.glob("clean-*")
+    graph.write_causal_graph(items_graph(clean_folder.name), folder)
+    printed_by(lambda: started.append(study.new_run("explore", "first-look")))
+    explore_folder = started[-1]._folder
+
+    def write_objective(content: dict[str, object]) -> None:
+        content["objective"]["question"] = "What goes with an order's value?"
+        content["objective"]["targets"] = [{"target": "order_value", "notes": "",
+                                            "predictors": ["items", "distance_km"]}]
+        content["columns"]["grouping_columns"] = ["site"]
+        content["inputs"]["clean_datasets"] = [clean_folder.name]
+
+    edit_run_file(explore_folder, write_objective)
+    printed_by(started[-1].go)
+    return TakeAways(study_folder=folder, raw_values=raw_values_of(folder / "raw"),
+                     prepare=prepare, prepare_folder=prepare_folder,
+                     explore=page_and_run_file(explore_folder), explore_folder=explore_folder)
+
+
+def test_the_raw_value_check_finds_a_raw_value_put_in_a_take_away(
+        take_aways: TakeAways) -> None:
+    take_away, run_file_text = take_aways.prepare["finished"]
+    allowed = words_of(BUILT) | words_of(run_file_text)
+    planted = sorted(value for value in take_aways.raw_values if value not in allowed)[0]
+    held = take_away.replace("</body>", f"<p>{planted}</p></body>")
+    assert raw_values_in(held, run_file_text, take_aways.raw_values) == [planted]
+
+
+@pytest.mark.parametrize("when", ["new_run", "stopped", "finished"])
+def test_a_take_away_of_the_example_study_holds_no_raw_value_its_run_file_doesn_t(
+        take_aways: TakeAways, when: str) -> None:
+    take_away, run_file_text = take_aways.prepare[when]
+    assert raw_values_in(take_away, run_file_text, take_aways.raw_values) == []
+
+
+def test_an_explore_take_away_with_its_run_plan_holds_no_raw_value_its_run_file_doesn_t(
+        take_aways: TakeAways) -> None:
+    take_away, run_file_text = take_aways.explore
+    assert raw_values_in(take_away, run_file_text, take_aways.raw_values) == []
+
+
+@pytest.mark.parametrize("when", ["new_run", "stopped", "finished"])
+def test_a_take_away_embeds_its_run_file_as_it_is_when_written(take_aways: TakeAways,
+                                                               when: str) -> None:
+    take_away, run_file_text = take_aways.prepare[when]
+    inputs = json.loads(RUN_INPUTS.search(take_away).group(1))
+    assert inputs["run_file"] == json.loads(run_file_text)
+
+
+def test_a_take_away_is_the_dashboard_keeping_the_page_rules_and_loading_nothing_from_outside(
+        take_aways: TakeAways) -> None:
+    for take_away, _ in [*take_aways.prepare.values(), take_aways.explore]:
+        assert page.problems_in_page(take_away) == []
+        assert offline_policy.external_references(take_away) == []
+        assert CODE_SCRIPT.search(take_away).group(1) == page_script()
+        assert 'id="run-file-picker"' in take_away
+        assert "<noscript>" in take_away
+
+
+def test_the_toolbox_s_own_dashboard_embeds_no_run() -> None:
+    assert RUN_INPUTS.search(BUILT) is None
+
+
+def test_a_take_away_carries_each_clean_dataset_s_columns_and_their_confirmed_types(
+        take_aways: TakeAways) -> None:
+    take_away, _ = take_aways.explore
+    inputs_text = RUN_INPUTS.search(take_away).group(1)
+    (clean_folder,) = take_aways.study_folder.glob("clean-*")
+    index = json.loads((clean_folder / "columns.json").read_text(encoding="utf-8"))
+    assert json.dumps(clean_folder.name) in inputs_text
+    for entry in index["columns"]:
+        assert json.dumps(entry["name"]) in inputs_text, entry["name"]
+        assert json.dumps(entry["type"]) in inputs_text, entry["type"]
+
+
+def test_a_take_away_carries_the_study_s_causal_graphs(take_aways: TakeAways) -> None:
+    take_away, _ = take_aways.explore
+    inputs_text = RUN_INPUTS.search(take_away).group(1)
+    for text in ("causal-graph-1", "Items in the order", "Order value",
+                 "Drawn for the take-away test."):
+        assert json.dumps(text) in inputs_text, text
+
+
+# A piece of a cell or a string, as the Run plan's check reads one: letters, digits and the
+# marks inside a name or a number.
+PIECE = re.compile(r"[A-Za-z0-9_.:-]+")
+
+
+def pieces_of(value: object) -> set[str]:
+    """Each piece of every key, string and number in the JSON value `value`, a whole number
+    written as one however it is held (50000, 50000.0 or "50000")."""
+    if isinstance(value, dict):
+        return set().union(*[pieces_of(key) | pieces_of(item) for key, item in value.items()])
+    if isinstance(value, list):
+        return set().union(set(), *[pieces_of(item) for item in value])
+    if isinstance(value, bool) or value is None:
+        return set()
+    return {piece_as_number(piece) for piece in PIECE.findall(str(value))}
+
+
+def piece_as_number(piece: str) -> str:
+    """`piece`, or the whole number it writes, written without a decimal point."""
+    try:
+        number = float(piece)
+    except ValueError:
+        return piece
+    return str(int(number)) if number.is_integer() else piece
+
+
+def test_a_take_away_carries_the_run_plan_s_counts(take_aways: TakeAways) -> None:
+    take_away, _ = take_aways.explore
+    inputs = json.loads(RUN_INPUTS.search(take_away).group(1))
+    (plan_file,) = (take_aways.explore_folder / "packet").rglob("run-plan.csv")
+    header, *rows = csv_rows_of(plan_file.read_text(encoding="utf-8"))
+    carried = pieces_of(inputs)
+    for row in rows:
+        for column, cell in zip(header, row, strict=True):
+            assert pieces_of(cell) <= carried, (column, cell)
+
+
+# A Run file whose columns.fills names a column by digits alone, which JavaScript's objects
+# move first; the hash the page's script must print for it in Node 22, as the Toolbox does (the
+# script of 2026-12-05, before the take-away, printed
+# 5a26f2325b5b5f3d910e0b3242e3a5b7d211b80fd015dbc44176193b7cbe856d, the keys reordered).
+NODE_DIGITS_KEY_HASH = "12fab648e7eb3cd0369718efd3333e17ed6f33a4871361186d508ff9522a362c"
+
+
+def with_a_digits_key() -> dict[str, object]:
+    """A new explore run's Run file, filling a column named "2024" after one named "staff"."""
+    filled = run_file.starting_run_file("explore")
+    filled["columns"]["fills"] = {"staff": "median", "2024": "mean"}
+    return filled
+
+
+def test_the_page_hashes_a_run_file_with_a_digits_key_as_the_toolbox_does() -> None:
+    assert run_file.hash_of(with_a_digits_key()) == NODE_DIGITS_KEY_HASH

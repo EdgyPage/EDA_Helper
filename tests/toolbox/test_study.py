@@ -19,6 +19,7 @@ import pytest
 
 import eda_helper as eh
 import offline_policy
+from test_dashboard import take_away_of
 from eda_helper import checkpoints, page, run_file
 from eda_helper.records import StepResult
 from eda_helper.refusals import Refused
@@ -108,10 +109,24 @@ def test_a_new_run_gets_its_folder_and_a_starting_run_file(tmp_path: Path) -> No
     run = study.new_run("explore", "first-look")
     assert isinstance(run, Run)
     run_folder = tmp_path / "run-explore-first-look-1"
+    # Its take-away Dashboard is tested below.
     assert sorted(path.name for path in run_folder.iterdir()) == [
-        "run-explore-first-look-1.ipynb", "run.json"]
+        "dashboard-run-explore-first-look-1.html", "run-explore-first-look-1.ipynb", "run.json"]
     assert run_file.read_run_file(run_folder / "run.json") == run_file.starting_run_file(
         "explore")
+
+
+def test_a_new_run_writes_its_take_away_dashboard_holding_its_starting_run_file(
+        tmp_path: Path) -> None:
+    study = eh.new_study(tmp_path)
+    study.new_run("explore", "first-look")
+    study.new_run("explore", "first-look")
+    for version in (1, 2):
+        run_folder = tmp_path / f"run-explore-first-look-{version}"
+        take_away, inputs = take_away_of(run_folder)
+        assert inputs["run_file"] == run_file.starting_run_file("explore")
+        assert page.problems_in_page(take_away) == []
+        assert offline_policy.external_references(take_away) == []
 
 
 def test_a_second_run_of_one_name_is_the_next_version_and_the_first_is_kept(

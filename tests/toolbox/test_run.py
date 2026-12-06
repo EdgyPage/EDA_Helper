@@ -22,9 +22,10 @@ from pathlib import Path
 import pandas as pd
 import pytest
 from scaling import check_peak_flat
+from test_dashboard import take_away_of
 
 import eda_helper as eh
-from eda_helper import run_file, workflows, wording
+from eda_helper import graph, run_file, workflows, wording
 from eda_helper.report import ReportPage
 from eda_helper.records import (
     ArtifactData,
@@ -983,6 +984,159 @@ def test_apply_edit_refuses_a_decision_that_accepts_a_refusing_proposal(
     with pytest.raises(Refused, match="unit_id is an identifier."):
         run.apply_edit(edit_path)
     assert read_content(run_folder)["decisions"] == {}
+
+
+# --- The take-away Dashboard ------------------------------------------------------------------
+# The run's own Dashboard with its inputs inside, `dashboard-<run>.html` in its folder, written
+# each time go stops at a Decision or finishes, and by apply_edit, so it matches the Run file;
+# what it carries is tested in test_dashboard.py.
+
+
+def take_away_run_file(run_folder: Path) -> dict[str, object]:
+    """The Run file the run's take-away Dashboard embeds."""
+    return take_away_of(run_folder)[1]["run_file"]
+
+
+def test_go_writes_the_take_away_dashboard_when_it_stops_at_a_decision_and_when_it_finishes(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    two_step_decision_workflow(monkeypatch, Calls(), [proposal("type:staff", "types")])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    stopped = take_away_run_file(run_folder)
+    assert stopped == read_content(run_folder)
+    assert [entry["id"] for entry in stopped["proposals"]] == ["type:staff"]
+    run.decide("type:staff", "accept")
+    run.go()
+    assert (run_folder / "report.html").is_file()
+    finished = take_away_run_file(run_folder)
+    assert finished == read_content(run_folder)
+    assert list(finished["decisions"]) == ["type:staff"]
+
+
+def test_decide_and_accept_all_write_the_take_away_dashboard_again(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    two_step_decision_workflow(monkeypatch, Calls(), [proposal("type:staff", "types"),
+                                                      proposal("type:site", "types")])
+    run, run_folder = started_run(tmp_path)
+    run.go()
+    run.decide("type:staff", "accept")
+    assert take_away_run_file(run_folder) == read_content(run_folder)
+    assert list(take_away_run_file(run_folder)["decisions"]) == ["type:staff"]
+    run.accept_all()
+    assert take_away_run_file(run_folder) == read_content(run_folder)
+    assert sorted(take_away_run_file(run_folder)["decisions"]) == ["type:site", "type:staff"]
+
+
+def test_apply_edit_writes_the_take_away_dashboard_again(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, [Step(function=stub_step("look", Calls()), title="Look",
+                                    reads=())])
+    run, run_folder = started_run(tmp_path)
+    run.apply_edit(saved_edit(run_folder, lambda content: content["split"].update(seed=7)))
+    assert take_away_run_file(run_folder) == read_content(run_folder)
+    assert take_away_run_file(run_folder)["split"]["seed"] == 7
+
+
+def graph_values(cause: str = "Staffing", effect: str = "Orders",
+                 notes: str = "Staff on shift, then orders.") -> dict[str, object]:
+    """A Causal graph as the Dashboard puts one in an edit: the values of its file, with no
+    version, which the Study gives it."""
+    def node(name: str, column: str) -> dict[str, object]:
+        return {"name": name, "can_be_measured": True,
+                "datasets": [{"dataset": "clean-orders-1", "columns": [column],
+                              "unit_key": None}],
+                "exposures": [], "recorded_before_exposure": [], "notes": ""}
+
+    return {"nodes": [node(cause, "staff"), node(effect, "revenue")],
+            "edges": [{"cause": cause, "effect": effect}], "notes": notes}
+
+
+def edit_with_graphs(run_folder: Path, graphs: list[dict[str, object]],
+                     change: Callable[[dict[str, object]], None] = lambda content: None,
+                     base: dict[str, object] | None = None) -> Path:
+    """An edit the Dashboard would save, as `saved_edit`, holding the Causal graphs `graphs`
+    too."""
+    edit_path = saved_edit(run_folder, change, base)
+    edit = json.loads(edit_path.read_text(encoding="utf-8"))
+    edit["causal_graphs"] = graphs
+    edit_path.write_text(json.dumps(edit, indent=2), encoding="utf-8")
+    return edit_path
+
+
+def test_apply_edit_writes_each_causal_graph_as_the_study_s_next_version(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    put_in_place(monkeypatch, [Step(function=stub_step("look", Calls()), title="Look",
+                                    reads=())])
+    run, run_folder = started_run(tmp_path)
+    study_folder = run_folder.parent
+    (study_folder / "causal-graph-1.json").write_text(
+        json.dumps(graph_values(notes="The first drawing."), indent=2) + "\n",
+        encoding="utf-8")
+    kept = (study_folder / "causal-graph-1.json").read_bytes()
+    edited = graph_values(notes="Drawn again, on another computer.")
+    added = graph_values("Weather", "Orders", notes="A second graph.")
+    edit_path = edit_with_graphs(run_folder, [edited, added],
+                                 lambda content: content["split"].update(seed=7))
+    capsys.readouterr()
+    run.apply_edit(edit_path)
+    printed = capsys.readouterr().out
+    assert (study_folder / "causal-graph-1.json").read_bytes() == kept
+    for version, values in [("causal-graph-2", edited), ("causal-graph-3", added)]:
+        written = graph.read_causal_graph(study_folder, version)
+        assert (study_folder / f"{version}.json").read_text(encoding="utf-8") == (
+            graph.causal_graph_text(written))
+        assert json.loads(graph.causal_graph_text(written)) == values
+        assert version in printed
+    assert read_content(run_folder)["split"]["seed"] == 7
+    assert "seed: was null, now 7" in printed
+
+
+def test_apply_edit_writes_a_causal_graph_when_the_run_file_doesn_t_change(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    put_in_place(monkeypatch, [Step(function=stub_step("look", Calls()), title="Look",
+                                    reads=())])
+    run, run_folder = started_run(tmp_path)
+    before = (run_folder / "run.json").read_bytes()
+    capsys.readouterr()
+    run.apply_edit(edit_with_graphs(run_folder, [graph_values()]))
+    assert json.loads((run_folder.parent / "causal-graph-1.json").read_text(
+        encoding="utf-8")) == graph_values()
+    assert (run_folder / "run.json").read_bytes() == before
+    assert "causal-graph-1" in capsys.readouterr().out
+
+
+def test_apply_edit_refuses_a_causal_graph_the_graph_check_refuses_and_writes_nothing(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, [Step(function=stub_step("look", Calls()), title="Look",
+                                    reads=())])
+    run, run_folder = started_run(tmp_path)
+    looped = graph_values()
+    looped["nodes"].insert(0, {**looped["nodes"][0], "name": "Weather"})
+    looped["edges"] = [{"cause": "Weather", "effect": "Staffing"},
+                       {"cause": "Staffing", "effect": "Weather"},
+                       {"cause": "Staffing", "effect": "Orders"}]
+    edit_path = edit_with_graphs(run_folder, [graph_values(), looped],
+                                 lambda content: content["split"].update(seed=7))
+    with pytest.raises(Refused, match="Weather"):
+        run.apply_edit(edit_path)
+    assert read_content(run_folder)["split"]["seed"] is None
+    assert list(run_folder.parent.glob("causal-graph-*.json")) == []
+
+
+def test_apply_edit_refuses_an_edit_from_a_changed_run_file_naming_the_run(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_in_place(monkeypatch, [Step(function=stub_step("look", Calls()), title="Look",
+                                    reads=())])
+    run, run_folder = started_run(tmp_path)
+    base = read_content(run_folder)
+    edit_run_file(run_folder, lambda content: content["objective"].update(notes="by hand"))
+    edit_path = saved_edit(run_folder, lambda content: content["split"].update(seed=7),
+                           base=base)
+    with pytest.raises(Refused, match="run-explore-look-1"):
+        run.apply_edit(edit_path)
+    assert read_content(run_folder)["objective"]["notes"] == "by hand"
 
 
 # --- The Workflows the runner reads, and the words it writes ----------------------------------
