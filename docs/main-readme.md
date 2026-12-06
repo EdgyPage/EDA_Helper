@@ -16,7 +16,7 @@ Three kinds of step meet on this page. This page's own steps are headed Step 1 t
 Each run's notebook has steps of its own, which this page calls "the notebook's step 3", and
 "the notebook's step 3 cell" is the code cell under its step 3. And a run prints the steps of
 its **Workflow**, the ordered list of steps it follows to one end goal, as it works through
-them, such as `Step 3 of 7`.
+them, such as `Step 3 of 8`.
 
 ## What this download holds
 
@@ -283,8 +283,8 @@ Action: run the notebook's step 3 cell.
 run.go()
 ```
 
-You get: each of the Workflow's steps as it starts, from `Step 1 of 7`, then
-`Step 3 of 7: Propose each column's type`, then `the run waits here for your Decision` and 15
+You get: each of the Workflow's steps as it starts, from `Step 1 of 8`, then
+`Step 3 of 8: Propose each column's type`, then `the run waits here for your Decision` and 15
 Proposals. Each shows its id, such as `type:order_date`, the change it proposes, and its
 evidence: how many values read as that type, and which didn't. The notebook's list of the
 Workflow's steps marks with ◆ each step that waits like this, until every Proposal it makes
@@ -366,7 +366,7 @@ cell, as below, before you run the step 3 cell once more.
 run.go()
 ```
 
-At the third stop, `Step 6 of 7`, the step 4 cell leaves the Split for you. Among the 14
+At the third stop, `Step 7 of 8`, the step 4 cell leaves the Split for you. Among the 14
 Proposals step 9 accepted, `grouping:supplier` marked `supplier` as a column to group by, and
 the Split balances its parts by such a column: the Run file's `split.floors`, 100 rows unless
 you change it, asks for at least that many rows of each supplier in every part. Here
@@ -391,13 +391,13 @@ You get: three more stops. A step done before isn't run again: it is read back f
 **Checkpoint**, what a step saves of its work so that a run carries on after the last step it
 finished. The stops are:
 
-- `Step 4 of 7`: which values mean missing, a "was missing" column beside each column with
+- `Step 4 of 8`: which values mean missing, a "was missing" column beside each column with
   gaps, `currency` to drop since it never changes, and `order_id` as the **Unit key**. A
   **Unit** is one thing the data follows, here an order; its Unit key is the identifier that
   names the same Unit in every dataset that tracks it. The step 4 cell accepts them.
-- `Step 5 of 7`: transforms, each a new column beside its raw one, such as `distance_km_log`,
+- `Step 6 of 8`: transforms, each a new column beside its raw one, such as `distance_km_log`,
   the log of a skewed column, and `order_date_day_of_week`. The step 4 cell accepts them.
-- `Step 6 of 7`: the Split, which states how many rows each part holds. The step 4 cell prints
+- `Step 7 of 8`: the Split, which states how many rows each part holds. The step 4 cell prints
   `Proposals accepted in bulk: 0` and
   `Skipped, since each carries a warning or a refusal, and left open for your Decision: 1 Proposal.`,
   then `split` under `Left for you`, with its warning. The step 5 cell prints

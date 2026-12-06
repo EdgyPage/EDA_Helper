@@ -74,12 +74,12 @@ PATH_LINES = [ast.dump(statement) for statement in
 QUOTED_PRINTS = [
     "Started the run run-prepare-orders-1",
     "Opened the run run-prepare-orders-1.",
-    "Step 3 of 7: Propose each column's type",
+    "Step 3 of 8: Propose each column's type",
     RUN_WAITS,
     "Proposals accepted in bulk: 14",
     LEFT_FOR_YOU,
     "Decided type:billing_date: change.",
-    "Step 6 of 7",
+    "Step 7 of 8",
     "Skipped, since each carries a warning or a refusal, and left open for your Decision: "
     "1 Proposal.",
     "Decided split: accept.",
