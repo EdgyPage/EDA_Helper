@@ -22,7 +22,7 @@ any item is open.
 - [x] D10 | 943b7d6 | glossary | "leaderboard" (every compared model ranked per Target, with its family, the models tied with the winner, each family's best, `suite.leaderboard` slots, `table:leaderboard-<target>`) and "family" (the kind of model a model is) are new domain words in `segments.py`, `steps_explore.py`, the Report and `docs/guide/leaderboard.md`, with no entry in `CONTEXT.md` (no "leaderboard" or "family" there). Add a **Leaderboard** entry (and say what a family is). - closed by 5028399
 - [x] D11 | f57e79d | glossary | `CONTEXT.md` line 46, the **Checked on Confirmation** entry, defines it as "a chosen model's score on the Confirmation part"; describe's `confirmation` step now marks each strongest pair's measure on the Confirmation part "Checked on Confirmation" (a pair, no model chosen), and 943b7d6 marks each other family's best model, not only a chosen one. Widen the entry to a finding measured once on the Confirmation part, a model's or a pair's. - closed by 5028399
 - [x] D12 | f57e79d | copilot | `copilot/05-reading-a-report.md` lines 17-18 define "Checked on Confirmation" as "a chosen model's score on the Confirmation part"; it is now also describe's strongest pairs and explore's best model of each family. Widen it; `docs/main-readme.md` lines 679-681 and 690 ("the chosen models scored once") say the same of the badge and the explore "The Confirmation part" section and need the same widening. - closed by 5028399
-- [ ] D13 | 3cb0d0a | statistics-guide | `docs/guide/leads.md` line 18 says "Every Lead is worded the same way" with one fixed sentence, and line 35 says a Lead needs "every model" to share the gap; in a run whose `suite.only` narrowed the models, `leads.lead_sentence_of` now words the Segment "..., among the N models fit", so the wording differs and "every model" means every model fit. Say so after the example sentence.
+- [x] D13 | 3cb0d0a | statistics-guide | `docs/guide/leads.md` line 18 says "Every Lead is worded the same way" with one fixed sentence, and line 35 says a Lead needs "every model" to share the gap; in a run whose `suite.only` narrowed the models, `leads.lead_sentence_of` now words the Segment "..., among the N models fit", so the wording differs and "every model" means every model fit. Say so after the example sentence. - closed by 1d9c0ef
 
 ## Reviewed commits
 
@@ -259,3 +259,4 @@ any item is open.
 - e702d4b: clean (merge of ticket 39; its tree adds nothing beyond 3bde6c5)
 - dfa897e: clean (only regenerates eda_helper/guide.html)
 - ccf43b2: clean
+- 1d9c0ef: clean (the D13 fix and the guide page rebuilt from it)
