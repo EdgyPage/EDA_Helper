@@ -384,6 +384,45 @@ def test_the_id_rule_s_data_gives_each_request_its_id(request_: dict[str, object
     assert id_by_the_rule(request_) == artifact_id
 
 
+# --- A Run file's request read as a Graph request ---------------------------------------------
+
+
+@pytest.mark.parametrize("request_", [
+    a_request(),
+    a_request(group="channel", parts=["training"]),
+    a_request(kind="histogram", x=None, parts=["validation"]),
+    a_request(kind="calibration", y="actual_share", x="predicted_share",
+              table="table:calibration-late-ols"),
+    a_request(y="order value (£)", x="site name"),
+])
+def test_a_request_is_read_with_the_id_the_rule_s_data_gives_it(
+        request_: dict[str, object]) -> None:
+    read = graph_menu.request_of(request_)
+    assert read == GraphRequest(kind=str(request_["kind"]), y=request_["y"], x=request_["x"],
+                                group=request_["group"], parts=list(request_["parts"]),
+                                table=request_["table"], artifact_id=id_by_the_rule(request_))
+
+
+def test_a_request_s_id_is_made_from_what_it_asks_never_its_place_in_the_list() -> None:
+    box = a_request()
+    histogram = a_request(kind="histogram", x=None)
+    first = [graph_menu.request_of(item).artifact_id for item in [box, histogram]]
+    moved = [graph_menu.request_of(item).artifact_id for item in [histogram, box]]
+    assert first == moved[::-1]
+
+
+def test_a_request_s_parts_in_either_order_give_one_id() -> None:
+    assert (graph_menu.request_of(a_request(parts=["validation", "training"])).artifact_id
+            == graph_menu.request_of(a_request()).artifact_id
+            == "graph:box-delivery_days-by-site")
+
+
+@pytest.mark.parametrize("parts", [["confirmation"], ["training", "confirmation"]])
+def test_a_request_naming_the_confirmation_part_is_refused(parts: list[str]) -> None:
+    with pytest.raises(Refused, match="Confirmation part"):
+        graph_menu.request_of(a_request(parts=parts))
+
+
 # --- At size ----------------------------------------------------------------------------------
 
 

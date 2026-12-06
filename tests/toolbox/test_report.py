@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import html
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -22,15 +23,17 @@ import pytest
 
 import offline_policy
 import report_checks
+from scaling import check_peak_flat
 from eda_helper import charts_distributions as charts
-from eda_helper import (lineage, page, paths, report, run, run_summary, steps_prepare,
-                        suite_transforms, wording)
-from eda_helper.artifacts import CHECK_METHOD, write_artifact
+from eda_helper import (cache, clean_dataset, lineage, page, paths, report, run,
+                        run_summary, steps_prepare, suite_transforms, wording)
+from eda_helper.artifacts import CHECK_METHOD, packet_path_of, write_artifact
 from eda_helper.guide import entries_of
 from eda_helper.records import (ArtifactData, Claim, CleaningScriptRecord, Decision,
                                 LedgerEntry, LineageEntry, Proposal, RunSummaryRow, Sample,
                                 StepInputs, StepResult)
 from eda_helper.refusals import Refused
+from test_graph_menu import calibration_table
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
 # A column whose name holds a banned word: the user's data, never the Report's own wording.
@@ -899,3 +902,275 @@ def test_a_run_file_comparing_with_none_adds_no_compared_with_section(run_folder
 def test_a_run_file_comparing_with_a_run_the_study_lacks_is_refused(run_folder: Path) -> None:
     with pytest.raises(Refused, match="run-explore-orders-1"):
         _page_comparing_with(run_folder, "run-explore-orders-1")
+
+
+# --- Graphs you asked for --------------------------------------------------------------------
+
+GRAPHS_ANCHOR = "graphs-you-asked-for"
+# The Clean dataset the example run read, written into its Study for the requests to read.
+CLEAN = "clean-orders-3"
+# Each row's part of the Split, in a repeating pattern: half Training, a quarter each of
+# Validation and Confirmation.
+PART_PATTERN = ["training", "training", "validation", "confirmation"]
+
+
+def write_orders_clean_dataset(study: Path, rows: int, *, measures: int = 0,
+                               name: str = CLEAN) -> Path:
+    """`rows` synthetic orders as a Clean dataset `name` in `study`: `row_id`, kept from a
+    column cache; the measures `minutes` and `distance_km`, none missing; the categories `site`
+    (3 levels) and `channel` (2); `measures` more measures `m00`, `m01`, ...; and the Split's
+    part, in the repeating PART_PATTERN."""
+    study.mkdir(parents=True, exist_ok=True)
+    cache.write_column_cache([pd.DataFrame({"row_id": np.arange(rows).astype(str)})],
+                             {"row_id": {"type": "numeric"}}, study / "cache-orders")
+    generator = np.random.default_rng(11)
+    columns = {
+        "minutes": pd.Series(generator.lognormal(3.0, 0.4, size=rows)),
+        "distance_km": pd.Series(generator.gamma(4.0, 2.0, size=rows)),
+        "site": pd.Series(pd.Categorical.from_codes(generator.integers(0, 3, size=rows),
+                                                    ["north", "south", "east"])),
+        "channel": pd.Series(pd.Categorical.from_codes(generator.integers(0, 2, size=rows),
+                                                       ["web", "phone"])),
+    }
+    for number in range(measures):
+        columns[f"m{number:02d}"] = pd.Series(generator.normal(50.0, 8.0, size=rows))
+    part = pd.Series([PART_PATTERN[row % len(PART_PATTERN)] for row in range(rows)])
+    run_file = study / "prepare-run.json"
+    run_file.write_text('{"objective": "synthetic orders"}', encoding="utf-8")
+    clean_dataset.write_clean_dataset(study / name, cache_folder=study / "cache-orders",
+                                      cached_columns=["row_id"], new_columns=columns,
+                                      part=part, lineage={}, profile={"rows": rows},
+                                      run_file=run_file)
+    return study / name
+
+
+def graph_request(kind: str, y: str | None, x: str | None = None, *,
+                  parts: list[str] | None = None, group: str | None = None,
+                  table: str | None = None) -> dict[str, object]:
+    """A Run file's `graphs` item."""
+    return {"kind": kind, "y": y, "x": x, "group": group,
+            "parts": parts or ["training", "validation"], "table": table}
+
+
+def histograms(count: int) -> list[dict[str, object]]:
+    """A histogram request of each of the measures m00 to m<count - 1>."""
+    return [graph_request("histogram", f"m{number:02d}") for number in range(count)]
+
+
+def histogram_ids(count: int) -> list[str]:
+    """The Artifact ids of `histograms(count)`."""
+    return [f"graph:histogram-m{number:02d}" for number in range(count)]
+
+
+def graphs_inputs(run_folder: Path, graphs: list[dict[str, object]], *,
+                  derived_sets: list[str] | None = None,
+                  earlier: dict[str, StepResult] | None = None) -> StepInputs:
+    """The example run's inputs, as a Report that reads `graphs` is handed them: its Run file
+    with the Graph requests `graphs`, its folder's name and any `derived_sets` it read, and
+    `earlier` results beside the example's."""
+    inputs = _inputs(run_folder)
+    inputs.run_file["graphs"] = graphs
+    inputs.run_file[report.RUN_FOLDER_SECTION] = run_folder.name
+    inputs.run_file["inputs"]["derived_sets"] = list(derived_sets or [])
+    inputs.earlier.update(earlier or {})
+    return inputs
+
+
+def graphs_page_of(inputs: StepInputs) -> report.ReportPage:
+    """The shell's page for `inputs`, with one section of the Workflow's own holding its two
+    fixed graphs, and no Predictor of its own to link a Lineage."""
+    links = report.links_of(inputs, [])
+    minutes_chart, sites_chart = _charts()
+    fixed = report.add_figure(minutes_chart, links) + report.add_figure(sites_chart, links)
+    return report.report_page(title="explore: delivery minutes", inputs=inputs, links=links,
+                              sections=[("fixed", "Fixed graphs", fixed)],
+                              lineage=_lineage(), method_entries=METHOD_ENTRIES,
+                              rows_dropped=[], data_names=[], css=charts.CSS)
+
+
+def graphs_page(run_folder: Path, graphs: list[dict[str, object]], *, rows: int = 800,
+                measures: int = 0, **given: object) -> report.ReportPage:
+    """The shell's page for a run whose Run file asks for `graphs`, over a synthetic Clean
+    dataset of `rows` orders in its Study."""
+    if not (run_folder.parent / CLEAN).is_dir():
+        write_orders_clean_dataset(run_folder.parent, rows, measures=measures)
+    return graphs_page_of(graphs_inputs(run_folder, graphs, **given))
+
+
+def charts_by_id(written: report.ReportPage) -> dict[str, charts.Chart]:
+    return {chart.artifact.id: chart for chart in written.charts}
+
+
+def test_each_request_is_drawn_in_its_own_section_with_its_source_line(
+        run_folder: Path) -> None:
+    written = graphs_page(run_folder, [graph_request("box", "minutes", "site"),
+                                       graph_request("histogram", "distance_km")])
+    section = _section_of(written.text, GRAPHS_ANCHOR)
+    assert "<h2>Graphs you asked for</h2>" in section
+    drawn = charts_by_id(written)
+    for artifact_id in ("graph:box-minutes-by-site", "graph:histogram-distance_km"):
+        chart = drawn[artifact_id]
+        assert chart.artifact.svg in section
+        assert page.escaped_text(chart.source_line) in section
+        assert "drawn for your Graph request" in chart.source_line
+        assert artifact_id in chart.source_line
+
+
+def test_the_requests_are_drawn_in_the_order_written(run_folder: Path) -> None:
+    ids = ["graph:histogram-distance_km", "graph:box-minutes-by-site"]
+    section = _section_of(graphs_page(run_folder, [
+        graph_request("histogram", "distance_km"),
+        graph_request("box", "minutes", "site")]).text, GRAPHS_ANCHOR)
+    assert section.index(f"<b>{ids[0]}</b>") < section.index(f"<b>{ids[1]}</b>")
+
+
+@pytest.mark.parametrize(("parts", "artifact_id", "rows_drawn"), [
+    (["training", "validation"], "graph:histogram-minutes", 600),
+    (["training"], "graph:histogram-minutes-training", 400),
+    (["validation"], "graph:histogram-minutes-validation", 200),
+])
+def test_a_request_draws_only_the_parts_it_names_never_the_confirmation_part(
+        run_folder: Path, parts: list[str], artifact_id: str, rows_drawn: int) -> None:
+    written = graphs_page(run_folder, [graph_request("histogram", "minutes", parts=parts)],
+                          rows=800)
+    assert f"drawn from {rows_drawn} rows" in charts_by_id(written)[artifact_id].source_line
+
+
+def test_a_request_reads_only_the_columns_it_names(run_folder: Path,
+                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    write_orders_clean_dataset(run_folder.parent, 800, measures=3)
+    opened: list[str] = []
+    real_cached_column = clean_dataset.cached_column
+
+    def counting(folder: Path, column: str) -> np.ndarray:
+        opened.append(column)
+        return real_cached_column(folder, column)
+
+    monkeypatch.setattr(clean_dataset, "cached_column", counting)
+    graphs_page(run_folder, [graph_request("box", "minutes", "site"),
+                             graph_request("histogram", "m01", parts=["training"])])
+    assert set(opened) <= {"minutes", "site", "m01", clean_dataset.PART_COLUMN}
+    assert {"minutes", "site", "m01"} <= set(opened)
+
+
+def test_a_request_draws_a_derived_set_s_column_beside_the_clean_dataset_s(
+        run_folder: Path) -> None:
+    clean_folder = write_orders_clean_dataset(run_folder.parent, 800)
+    period = pd.Series(pd.Categorical.from_codes(np.arange(800) % 2, ["quiet", "busy"]))
+    clean_dataset.write_derived_set(run_folder.parent / "periods-weekly-1", clean_folder,
+                                    {"period": period}, lineage={"period": []})
+    written = graphs_page(run_folder, [graph_request("box", "minutes", "period")],
+                          derived_sets=["periods-weekly-1"])
+    chart = charts_by_id(written)["graph:box-minutes-by-period"]
+    assert chart.artifact.svg in _section_of(written.text, GRAPHS_ANCHOR)
+
+
+def test_a_request_draws_from_a_data_packet_table_the_run_wrote(run_folder: Path) -> None:
+    table = ArtifactData(id="table:calibration-late-ols", kind="table",
+                         title="Calibration of ols for late", caption="Binned chances.",
+                         n=3_000, data=calibration_table())
+    written = graphs_page(run_folder, [graph_request(
+        "calibration", "actual_share", "predicted_share", table="table:calibration-late-ols")],
+        earlier={"models_scored": StepResult(artifacts=[table])})
+    artifact_id = "graph:calibration-calibration-late-ols-actual_share-by-predicted_share"
+    assert charts_by_id(written)[artifact_id].artifact.svg in _section_of(written.text,
+                                                                         GRAPHS_ANCHOR)
+
+
+def test_a_request_whose_kind_doesn_t_fit_its_columns_is_refused_naming_the_kinds_that_do(
+        run_folder: Path) -> None:
+    with pytest.raises(Refused, match="box"):
+        graphs_page(run_folder, [graph_request("histogram", "minutes", "site")])
+
+
+def test_a_duplicate_request_is_drawn_once(run_folder: Path) -> None:
+    written = graphs_page(run_folder, [
+        graph_request("box", "minutes", "site"),
+        graph_request("box", "minutes", "site", parts=["validation", "training"])])
+    section = _section_of(written.text, GRAPHS_ANCHOR)
+    assert [chart.artifact.id for chart in written.charts].count(
+        "graph:box-minutes-by-site") == 1
+    assert section.count("<b>graph:box-minutes-by-site</b>") == 1
+
+
+def test_past_50_requests_the_first_50_are_drawn_and_the_rest_listed(run_folder: Path
+                                                                      ) -> None:
+    written = graphs_page(run_folder, histograms(52), rows=200, measures=52)
+    section = _section_of(written.text, GRAPHS_ANCHOR)
+    drawn = charts_by_id(written)
+    for number in range(50):
+        assert drawn[f"graph:histogram-m{number:02d}"].artifact.svg in section
+    for number in (50, 51):
+        artifact_id = f"graph:histogram-m{number:02d}"
+        assert artifact_id not in drawn
+        assert artifact_id in section
+
+
+def test_the_fallback_keeps_the_page_under_5_mib() -> None:
+    assert report.REQUESTS_PAGE_BYTES == 5 * report.MEBIBYTE
+
+
+def test_past_the_size_limit_each_later_request_shows_as_a_link_to_its_svg(
+        run_folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_orders_clean_dataset(run_folder.parent, 2_000, measures=20)
+    requested = histogram_ids(20)
+    without = len(graphs_page_of(graphs_inputs(run_folder, [])).text.encode("utf-8"))
+    every = len(graphs_page_of(graphs_inputs(run_folder, histograms(20))).text.encode("utf-8"))
+    limit = (without + every) // 2
+    monkeypatch.setattr(report, "REQUESTS_PAGE_BYTES", limit)
+    written = graphs_page_of(graphs_inputs(run_folder, histograms(20)))
+
+    assert len(written.text.encode("utf-8")) <= limit
+    section = _section_of(written.text, GRAPHS_ANCHOR)
+    drawn = charts_by_id(written)
+    # Every requested graph is drawn into the Data packet, shown or linked.
+    assert set(requested) <= set(drawn)
+    shown = [artifact_id for artifact_id in requested
+             if drawn[artifact_id].artifact.svg in section]
+    assert 0 < len(shown) < 20
+    assert shown == requested[:len(shown)]
+    linked = len(requested) - len(shown)
+    assert (f"{linked} of 20 graphs are shown as links, to keep this page under"
+            in html.unescape(section))
+    for artifact_id in requested[len(shown):]:
+        chart = drawn[artifact_id]
+        svg_file = packet_path_of(chart.artifact, paths.PACKET_FOLDER)[0]
+        assert f'href="{page.packet_link(svg_file)}"' in section
+        assert page.escaped_text(chart.artifact.title) in section
+        assert page.escaped_text(chart.source_line) in section
+    # The fixed graphs are always drawn.
+    for chart in _charts():
+        assert chart.artifact.svg in written.text
+
+
+def test_a_report_that_reads_no_requests_has_no_section_for_them(report_text: str) -> None:
+    assert f'id="{GRAPHS_ANCHOR}"' not in report_text
+
+
+def test_every_check_passes_on_a_report_with_requested_graphs(tmp_path: Path,
+                                                             run_folder: Path) -> None:
+    written = graphs_page(run_folder, [graph_request("box", "minutes", "site"),
+                                       graph_request("histogram", "distance_km")])
+    assert "graph:box-minutes-by-site" in _section_of(written.text, GRAPHS_ANCHOR)
+    for chart in written.charts:
+        write_artifact(chart.artifact, run_folder / paths.PACKET_FOLDER, graph_css=chart.css)
+    assert report_checks.problems_in_report(_written_report(tmp_path, written.text),
+                                            is_effects=False) == []
+
+
+def test_drawing_twice_the_requests_holds_one_graph_s_columns_at_a_time(tmp_path: Path
+                                                                        ) -> None:
+    run_folder = tmp_path / "study" / "explore-1"
+    run_folder.mkdir(parents=True)
+    write_orders_clean_dataset(run_folder.parent, 200_000, measures=12)
+
+    def job_at(count: int) -> Callable[[], object]:
+        inputs = graphs_inputs(run_folder, histograms(count))
+
+        def job() -> None:
+            written = graphs_page_of(inputs)
+            assert set(histogram_ids(count)) <= set(charts_by_id(written))
+
+        return job
+
+    check_peak_flat(job_at, (6, 12))

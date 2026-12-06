@@ -23,6 +23,15 @@ sections from these parts and hands them to `report_page`, which writes the whol
   a mix of transformed and untransformed Predictors says which is which and why
   (`model_predictors_html`); a calendar effect the data can't explain is named plainly
   (`calendar_effect_sentence`).
+- **Graphs you asked for**, where the Run file's `graphs` asks for any: each Graph request's
+  graph, in the order written, drawn from the columns it names of the first Clean dataset
+  the Run file names and the Derived sets the run read, on the Training or Validation rows
+  it names (never the Confirmation part's), or from the run table it names, each a figure
+  whose Source line names the request (`graph_menu`). A request asking for the same graph as
+  an earlier one is drawn once; past the first `run_file.MOST_GRAPHS` the rest are listed by
+  id, not drawn. The Workflow's own graphs are always shown; the requested ones are shown
+  until the page would pass `REQUESTS_PAGE_BYTES`, and each after that is its title, Source
+  line and a link to its SVG in the Data packet, which holds every requested graph.
 - **Compared with <run>**, where the Run file's `compare_with` names an earlier finished run
   of the same Workflow: what differs in the two Run files, each shared Target's model scores
   side by side and each step's seconds, read from the two runs' folders
@@ -55,20 +64,25 @@ import pandas as pd
 
 from . import page
 from .artifacts import CHECK_METHOD, packet_path_of
+from .cache import read_column_index
 from .charts_distributions import Chart, DrawnFor
+from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .comparing import compared_with_html
 from .effect_sizes import TWO_SIDED, bound_text, direction_of
+from .graph_menu import REQUEST_ID_TABLE_PREFIX, columns_of, graph_chart, request_of
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .intervals import confidence_of
 from .lineage import decision_in, lineage_of
 from .paths import PACKET_FOLDER
-from .records import ArtifactData, Claim, Decision, LedgerEntry, LineageEntry, Proposal
-from .records import StepInputs, StepResult
-from .run_file import LATER_KEYS, target_units_of
+from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest, LedgerEntry
+from .records import LineageEntry, Proposal, StepInputs, StepResult
+from .refusals import refuse
+from .run_file import LATER_KEYS, MOST_GRAPHS, target_units_of
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
+from .rules import sentence_of
 from .run_summary import operations_text, sizes_named, software_versions
 from .text import number_text
-from .wording import count_of, level_words, sample_size_text
+from .wording import count_of, joined_as_list, level_words, sample_size_text
 
 # What the runner names, which run.py imports from here: its own record among the results,
 # and that record's Artifact of each opening of the Confirmation part; its other Artifact is
@@ -83,6 +97,12 @@ TRANSFORM_PROPOSAL_PREFIX = "transform:"
 # A Report over this many bytes warns in its own header.
 WARN_BYTES = 10 * 1024 * 1024
 MEBIBYTE = 1024 * 1024
+# The most bytes a page reaches with its requested graphs shown: past it, each later one shows
+# as its title, Source line and a link to its SVG in the Data packet.
+REQUESTS_PAGE_BYTES = 5 * MEBIBYTE
+# The seed of whatever a requested graph samples, such as a hexbin's dots, so a Report built
+# again draws the same.
+REQUEST_SEED = 0
 # The id of the JSON block listing the page's data names and Predictors.
 NAMES_ID = "report-names"
 # The Test ledger's methods that record a data Decision, not a test: no guide entry.
@@ -102,6 +122,11 @@ RUN_FOLDER_SECTION = "run_folder"
 # Each section the shell writes, by its anchor and heading.
 SUMMARY = ("summary", "Summary")
 LINEAGE = ("lineage", "Each Predictor's Lineage")
+# The section of the graphs the Run file's Graph requests ask for, by its anchor and heading.
+REQUESTED = ("graphs-you-asked-for", "Graphs you asked for")
+# What stands in the requested graphs' section until the rest of the page is measured, so the
+# section shows as many graphs as fit under REQUESTS_PAGE_BYTES.
+REQUESTED_PLACEHOLDER = "<!--graphs you asked for-->"
 # The anchor of the section comparing this run with the earlier run its Run file names.
 COMPARED_WITH = "compared-with"
 WHAT_IT_READ = ("what-it-read", "What the run read, dropped and decided")
@@ -672,8 +697,13 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     dataset column" in prepare's Report, whose `part` is no Predictor. A page over
     WARN_BYTES warns in its header. The graphs the sections drew (`links.drawn`) are returned
     beside the page, for the runner to write into the Data packet."""
+    requested = _requested_graphs(inputs, links)
+    requested_sections = []
+    if requested is not None:
+        requested_sections = [(*REQUESTED, REQUESTED_PLACEHOLDER)]
+        data_names = [*data_names, *requested.names]
     body_sections = [(*SUMMARY, _summary_html(inputs, links, opening)), *sections,
-                     *_compared_with_sections(inputs),
+                     *requested_sections, *_compared_with_sections(inputs),
                      (LINEAGE[0], f"Each {lineage_of_what}'s Lineage",
                       _lineage_html(links, lineage, lineage_of_what)),
                      (*WHAT_IT_READ, _what_it_read_html(inputs, links, rows_dropped)),
@@ -693,6 +723,11 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     css_pieces = list(dict.fromkeys([*css, page.CAUSAL_GRAPH_CSS, REPORT_CSS]))
     text = page.page(title, f"{_header_html(title, inputs, '')}{main}", css_pieces,
                      [page.CITATION_SCRIPT])
+    if requested is not None:
+        placeholder_bytes = len(REQUESTED_PLACEHOLDER.encode("utf-8"))
+        body = _requested_html(requested, len(text.encode("utf-8")) - placeholder_bytes)
+        main = main.replace(REQUESTED_PLACEHOLDER, body)
+        text = text.replace(REQUESTED_PLACEHOLDER, body)
     charts = list(links.drawn.values())
     size = len(text.encode("utf-8"))
     if size <= WARN_BYTES:
@@ -705,6 +740,157 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     text = page.page(title, f"{_header_html(title, inputs, warning)}{main}", css_pieces,
                      [page.CITATION_SCRIPT])
     return ReportPage(text=text, charts=charts)
+
+
+@dataclass(frozen=True, kw_only=True)
+class RequestedGraphs:
+    """The graphs the Run file's Graph requests ask for, as the page may show them: each
+    request drawn, in the order written, a duplicate left out, as its figure, `figures`, and
+    as the link that stands for it past the size limit, `link_items`; the requests past the
+    first MOST_GRAPHS, `past_most`, listed and not drawn; and the names from the person's data
+    they show, `names`, for the honesty checks."""
+
+    figures: list[str]
+    link_items: list[str]
+    past_most: list[GraphRequest]
+    names: list[str]
+
+
+def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs | None:
+    """Each graph the Run file's `graphs` asks for, drawn into `links.drawn` one at a time, so
+    only one graph's columns are held at once; None where it asks for none."""
+    requests: dict[str, GraphRequest] = {}
+    for number, item in enumerate(inputs.run_file.get("graphs", []), start=1):
+        request = request_of(item, label=f"graphs item {number}")
+        requests.setdefault(request.artifact_id, request)
+    if not requests:
+        return None
+    drawn_for = DrawnFor(run=links.run, datasets=links.datasets, made_by=GRAPH_REQUEST,
+                         units=links.units, level=links.level)
+    ordered = list(requests.values())
+    figures = []
+    link_items = []
+    names = []
+    for request in ordered[:MOST_GRAPHS]:
+        if request.table:
+            chart = graph_chart(request, _run_table_of(request, links), drawn_for=drawn_for,
+                                seed=REQUEST_SEED)
+            names.append(request.table)
+        else:
+            chart = graph_chart(request, _request_columns(request, inputs),
+                                drawn_for=drawn_for, seed=REQUEST_SEED)
+        names += columns_of(request)
+        figures.append(add_figure(chart, links))
+        link_items.append(_graph_link_html(chart))
+    return RequestedGraphs(figures=figures, link_items=link_items,
+                           past_most=ordered[MOST_GRAPHS:], names=names)
+
+
+def _run_table_of(request: GraphRequest, links: ReportLinks) -> pd.DataFrame:
+    """The Data packet table `request` draws from, refused where no step of the run made it."""
+    table = links.artifacts.get(str(request.table))
+    if table is None or not isinstance(table.data, pd.DataFrame):
+        tables = [artifact_id for artifact_id, artifact in links.artifacts.items()
+                  if artifact_id.startswith(REQUEST_ID_TABLE_PREFIX)
+                  and isinstance(artifact.data, pd.DataFrame)]
+        tables_text = "none"
+        if tables:
+            tables_text = joined_as_list(tables)
+        refuse(f"The Graph request {request.artifact_id} draws from {request.table}, but this "
+               f"run wrote no such table. Its tables are: {tables_text}.")
+    return table.data
+
+
+def _request_columns(request: GraphRequest, inputs: StepInputs) -> dict[str, pd.Series]:
+    """The columns `request` names, read from the first Clean dataset the Run file names and
+    its Derived sets, at the versions the run read, on only the rows of the parts it names.
+    Only those columns and the Split's part are opened; a column none of them holds is
+    refused, naming the columns they do."""
+    named_inputs = inputs.run_file.get("inputs", {})
+    dataset_names = [*named_inputs.get("clean_datasets", [])[:1],
+                     *named_inputs.get("derived_sets", [])]
+    if inputs.study_folder is None or not named_inputs.get("clean_datasets"):
+        refuse(f"The Graph request {request.artifact_id} draws columns of a Clean dataset, but "
+               "the Run file's inputs name none.")
+    folders = [inputs.study_folder / str(name) for name in dataset_names]
+    named = columns_of(request)
+    opened_columns: dict[str, pd.Series] = {}
+    for folder in folders:
+        wanted = [column for column in named if column not in opened_columns]
+        opened_columns.update(open_clean_dataset(folder, wanted))
+    missing = [column for column in named if column not in opened_columns]
+    if missing:
+        held_names = []
+        for folder in folders:
+            held_names += [str(entry["name"]) for entry in read_column_index(folder)["columns"]]
+        read_from = f"of {joined_as_list([str(name) for name in dataset_names])}"
+        refuse(sentence_of("graph_menu", "no_column", column=missing[0], read_from=read_from,
+                           columns=", ".join(held_names)))
+    part = open_clean_dataset(folders[0], [PART_COLUMN])[PART_COLUMN]
+    keep = part.isin(request.parts).to_numpy()
+    return {column: series[keep].reset_index(drop=True)
+            for column, series in opened_columns.items()}
+
+
+def _graph_link_html(chart: Chart) -> str:
+    """A requested graph as it shows past the size limit: its id, title and Source line, and a
+    link to its SVG in the Data packet."""
+    svg_file = packet_path_of(chart.artifact, PACKET_FOLDER)[0]
+    return (f'<p class="graph-link"><b>{page.escaped_text(chart.artifact.id)}</b> '
+            f"{page.escaped_text(chart.artifact.title)}. Open the graph: "
+            f'<a href="{page.packet_link(svg_file)}">'
+            f"{page.escaped_text(svg_file.rsplit('/', 1)[-1])}</a>"
+            f'<span class="figure-source">{page.escaped_text(chart.source_line)}</span></p>')
+
+
+def _requested_html(requested: RequestedGraphs, rest_bytes: int) -> str:
+    """The requested graphs' section body, on a page whose other parts are `rest_bytes`: its
+    graphs shown in order while the page stays under REQUESTS_PAGE_BYTES, each after that as
+    its link, with a line after the opening sentence saying how many are links; then the
+    requests past the most drawn, listed."""
+    opening = ("<p>The graphs this run's Graph requests ask for, in the order they are written "
+               "in the Run file. Each says under it what it was drawn from.</p>")
+    past = ""
+    if requested.past_most:
+        listed = "".join(f"<li><b>{page.escaped_text(request.artifact_id)}</b></li>"
+                         for request in requested.past_most)
+        past = (f"<p>A Report draws only the first {MOST_GRAPHS} Graph requests. Not drawn: "
+                f"the {count_of(len(requested.past_most), 'request')} after them, listed "
+                f"here.</p><ul>{listed}</ul>")
+    fixed_bytes = rest_bytes + len(opening.encode("utf-8")) + len(past.encode("utf-8"))
+    shown = _figures_shown(requested, fixed_bytes)
+    total = len(requested.figures)
+    return (opening + _links_notice(total - shown, total) + "".join(requested.figures[:shown])
+            + "".join(requested.link_items[shown:]) + past)
+
+
+def _figures_shown(requested: RequestedGraphs, fixed_bytes: int) -> int:
+    """How many of `requested`'s figures, the first in order, a page of `fixed_bytes` besides
+    them shows while it stays under REQUESTS_PAGE_BYTES, each after them a link and the notice
+    before the figures saying how many are."""
+    figure_bytes = [len(figure.encode("utf-8")) for figure in requested.figures]
+    link_bytes = [len(link.encode("utf-8")) for link in requested.link_items]
+    total = len(figure_bytes)
+    shown = 0
+    while shown < total:
+        notice_bytes = len(_links_notice(total - shown - 1, total).encode("utf-8"))
+        page_bytes = (fixed_bytes + notice_bytes + sum(figure_bytes[:shown + 1])
+                      + sum(link_bytes[shown + 1:]))
+        if page_bytes > REQUESTS_PAGE_BYTES:
+            break
+        shown += 1
+    return shown
+
+
+def _links_notice(linked: int, total: int) -> str:
+    """The line after the requested graphs' section's opening sentence when `linked` of its
+    `total` graphs show as links; none when none does."""
+    if linked == 0:
+        return ""
+    mebibytes = number_text(round(REQUESTS_PAGE_BYTES / MEBIBYTE, 1))
+    return (f'<p class="notice">{linked} of {total} graphs are shown as links, to keep this '
+            f"page under {mebibytes} MiB. Each is drawn in full in its file in the Data packet "
+            f"folder, {PACKET_FOLDER}/.</p>")
 
 
 def _compared_with_sections(inputs: StepInputs) -> list[tuple[str, str, str]]:

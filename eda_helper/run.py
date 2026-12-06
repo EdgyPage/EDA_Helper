@@ -222,6 +222,8 @@ class Run:
         you come back to later, carries on where it left off. It prints each step, and each
         Target (and each Batch folder, where the Run file names some), as it goes. When it
         stops at a Proposal, answer it with `decide` or `accept_all`, then call `go` again.
+        With every step done before, as after adding a Graph request to a finished run, it
+        runs no step and writes the Report again, saying "Report rebuilt; no step ran."
         """
         _go(self._folder)
 
@@ -332,6 +334,7 @@ def _go(run_folder: Path) -> None:
     columns: dict[str, pd.Series] = {}
     results: dict[str, StepResult] = {}
     stopped = False
+    ran_a_step = False
     for number, step in enumerate(workflow.steps, start=1):
         name = step.function.__name__
         label = f"Step {number} of {len(workflow.steps)}: {step.title}"
@@ -346,6 +349,7 @@ def _go(run_folder: Path) -> None:
                       "those in memory only.")
             results[name] = _run_step(run_folder, workflow, step, fingerprints[name],
                                       content, columns, results, sitting)
+            ran_a_step = True
             content = read_run_file(run_path)
             fingerprints = step_fingerprints_of(run_folder.parent, content)
         if step.decision and _is_waiting_at(label, results[name], content):
@@ -354,7 +358,7 @@ def _go(run_folder: Path) -> None:
     _write_run_lineage(run_folder, workflow, results, content)
     report_path = run_folder / REPORT_FILE
     if not stopped:
-        _write_report(run_folder, workflow, content, results, columns)
+        _write_report(run_folder, workflow, content, results, columns, rebuilt=not ran_a_step)
     elif report_path.is_file():
         print(f"The Report at {report_path} is from an earlier run.go() that ran to the end; "
               "it is written again when this run does.")
@@ -798,12 +802,14 @@ def _columns_named(names: list[str], columns: dict[str, pd.Series],
 
 
 def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, object],
-                  results: dict[str, StepResult], columns: dict[str, pd.Series]) -> None:
+                  results: dict[str, StepResult], columns: dict[str, pd.Series], *,
+                  rebuilt: bool) -> None:
     """Write the run's one Report, `report.html`, from the Workflow's Report function, given
     the sections it reads, every step's result, and the runner's own record under RUN_RECORD:
     its Artifacts (the Run summary, each opening of the Confirmation part) and a Test ledger
     entry for each warning of a decided Run plan, with its reason. Each graph the Report
-    function drew is written into the Data packet beside it."""
+    function drew is written into the Data packet beside it. Where `rebuilt`, no step ran, and
+    it says so before naming the Report."""
     record = _read_record(run_folder / RECORD_FILE)
     lines = [_line_of(entry) for entry in record["step_times"]]
     titles = {entry["step"]: entry["title"] for entry in record["step_times"]}
@@ -829,6 +835,8 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
         write_artifact(chart.artifact, run_folder / PACKET_FOLDER, graph_css=chart.css)
     report_path = run_folder / REPORT_FILE
     report_path.write_text(written.text, encoding="utf-8", newline="\n")
+    if rebuilt:
+        print("Report rebuilt; no step ran.")
     print(f"The run is done. Its Report is {report_path}: open it in a browser.")
 
 
