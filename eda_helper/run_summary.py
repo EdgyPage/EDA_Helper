@@ -22,11 +22,19 @@ operating system or time zone.
 
 Each Checkpoint keeps its pieces' lines; `run_summary_artifact` gathers every line into the
 `table:run-summary` Artifact, which the Report shows with the software that ran
-(`software_versions`).
+(`software_versions`), and beside the time its steps took, the Run plan's estimate
+(`estimate_text`).
+
+**The time per operation.** Once a run finishes, its Run summary stays in its Data packet.
+`earlier_rates` reads those of a Workflow's last finished runs in the Study, each step's
+seconds per operation in each, from which the Run plan estimates the next run's time.
+`step_operations_of` is the count of operations of each step of a Workflow at given sizes,
+which the Run plan reads before the run as the runner does after each step.
 """
 
 from __future__ import annotations
 
+import csv
 import dataclasses
 import datetime
 import importlib.metadata
@@ -39,15 +47,17 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .artifacts import packet_files_of
 from .cache import MEASURE_TYPES, is_column_folder, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
-from .costs import COSTS, big_o_of, step_cost_of
-from .paths import toolbox_version
+from .costs import COSTS, StatedCost, big_o_of, step_cost_of
+from .paths import PACKET_FOLDER, RUN_PREFIX, toolbox_version
 from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
 from .segments import Segment
 from .suite_models import FittedModel, ModelRows
 from .text import number_text
+from .wording import count_of
 
 ARTIFACT_ID = "table:run-summary"
 # A time as a line holds it: UTC, to the second.
@@ -64,6 +74,13 @@ MILLION = 1e6
 BILLION = 1e9
 # The sizes the stated costs name for each model's fits, such as "ols_fits".
 MODEL_FITS = tuple(COSTS["sizes"]["models_fit"]["sum_of"])
+# The most times the slowest seconds per operation of the earlier runs may be of the fastest
+# for the Run plan to estimate a run's time from them.
+MOST_RATE_SPREAD = 3
+CANT_ESTIMATE = "can't estimate yet"
+# The Run plan's estimate's seconds: at the middle, the lowest and the highest earlier rate.
+ESTIMATE_SECONDS = ("seconds", "low_seconds", "high_seconds")
+SECONDS_IN_A_MINUTE = 60
 # The sizes a step counts over every Target, which add up over its Targets
 # (`gathered_sizes`); every other size is one Target's, such as `q`, the most of them.
 SUMMED_SIZES = ("number_pairs", "two_group_pairs", "many_group_pairs", "table_pairs",
@@ -100,8 +117,7 @@ def _stated_work_of(workflow: str, step: str, sizes: dict[str, float]) -> tuple[
     calls = COSTS["steps"].get(workflow, {}).get(step)
     if calls is None:
         return NO_STATED_COST, math.nan
-    # A size not known is NaN, so every term that reads it, and the count, is NaN too.
-    cost = step_cost_of(workflow, step, _not_known_sizes(sizes) | sizes)
+    cost = _step_cost_at(workflow, step, sizes)
     big_o = " + ".join(_call_text(call) for call in calls)
     # The sizes the big O names: a size only the memory reads isn't shown beside it.
     named = {name: value for name, value in cost.sizes.items() if _names(big_o, name)}
@@ -111,6 +127,21 @@ def _stated_work_of(workflow: str, step: str, sizes: dict[str, float]) -> tuple[
     if not_known:
         known.append(f"not known: {', '.join(not_known)}")
     return ", ".join([big_o, *known]), cost.operations
+
+
+def _step_cost_at(workflow: str, step: str, sizes: dict[str, float]) -> StatedCost:
+    """The stated cost of the Workflow's `step` at `sizes`: a size the step reads that `sizes`
+    doesn't hold is not known, which leaves its count NaN."""
+    # A size not known is NaN, so every term that reads it, and the count, is NaN too.
+    return step_cost_of(workflow, step, _not_known_sizes(sizes) | sizes)
+
+
+def step_operations_of(workflow: str, sizes: dict[str, float]) -> dict[str, float]:
+    """The count of operations of each step of `workflow` the stated costs hold, in the
+    Workflow's step order, at `sizes` (`sizes_of`): NaN for a step whose cost reads a size not
+    known."""
+    return {step: _step_cost_at(workflow, step, sizes).operations
+            for step in COSTS["steps"].get(workflow, {})}
 
 
 def _names(text: str, size: str) -> bool:
@@ -280,9 +311,12 @@ def _measures_in(names: list[str], column_types: dict[str, str]) -> int:
     return len([name for name in names if column_types.get(name) in MEASURE_TYPES])
 
 
-def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str]) -> ArtifactData:
+def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
+                         estimate: pd.DataFrame | None = None) -> ArtifactData:
     """The `table:run-summary` Artifact: every line in `rows`, in order, each with its step's
-    title from `titles`, by the step's name."""
+    title from `titles`, by the step's name. Its caption says how long the steps took in all,
+    beside the Run plan's estimate, `estimate`, its table (`run_plan.ESTIMATE_ARTIFACT_ID`),
+    for a Workflow with a Run plan."""
     lines = [{"title": titles.get(row.step, row.step), **dataclasses.asdict(row)}
              for row in rows]
     table = pd.DataFrame(lines, columns=COLUMNS)
@@ -302,8 +336,98 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str]) -> A
                 "filled in and each size the Toolbox couldn't read named as not known. The "
                 "operations are what that formula comes to: a rough count, not measured, and "
                 "not counted where a size is not known. Nothing here names the computer that "
-                "ran it.",
+                f"ran it. {_measured_sentence(rows, estimate)}",
         n=len(table), data=table)
+
+
+def _measured_sentence(rows: list[RunSummaryRow], estimate: pd.DataFrame | None) -> str:
+    """How long the pieces in `rows` took in all, beside the Run plan's `estimate`, where
+    there is one; where the estimate leaves out a step it couldn't count, beside how long the
+    steps it counted took, so the two are of the same steps."""
+    took = f"The steps took {_time_text(sum(row.seconds for row in rows))} in all"
+    if estimate is None:
+        return f"{took}."
+    estimated = estimate_text(estimate)
+    if estimated is None:
+        return (f"{took}; the Run plan had no earlier finished run of this Workflow that "
+                "counted its steps' operations to estimate the time from.")
+    if estimated == CANT_ESTIMATE:
+        return (f"{took}; the Run plan said it {CANT_ESTIMATE}, as at each step's slowest "
+                "seconds per operation in the earlier runs, the run would take more than "
+                f"{number_text(MOST_RATE_SPREAD)} times as long as at each step's fastest.")
+    counted = estimate.dropna(subset=["operations"])
+    if len(counted) == len(estimate):
+        return f"{took}; the Run plan estimated {estimated}."
+    counted_seconds = sum(row.seconds for row in rows if row.step in set(counted["step"]))
+    return (f"{took}; the Run plan estimated {estimated} for the steps it could count, which "
+            f"took {_time_text(counted_seconds)}.")
+
+
+def estimate_text(estimate: pd.DataFrame) -> str | None:
+    """The time the Run plan's estimate table `estimate` (`run_plan.ESTIMATE_ARTIFACT_ID`)
+    gives the run, as a person reads it: "about 25 minutes (15 to 40)", from its seconds at
+    the middle, the lowest and the highest earlier time per operation, summed over its steps;
+    "can't estimate yet" where the highest is more than `MOST_RATE_SPREAD` times the lowest;
+    None where it has no seconds, as no earlier finished run counted its steps' operations.
+    The one writer of the estimate's time."""
+    totals = estimate[list(ESTIMATE_SECONDS)].sum(min_count=1)
+    if totals.isna().any():
+        return None
+    middle, low, high = totals.tolist()
+    if high > MOST_RATE_SPREAD * low:
+        return CANT_ESTIMATE
+    unit = _unit_of(middle)
+    return (f"about {_time_text(middle, unit)} ({number_text(round(low / unit))} to "
+            f"{number_text(round(high / unit))})")
+
+
+def _time_text(seconds: float, unit: int | None = None) -> str:
+    """`seconds` in whole minutes, or in seconds below a minute, unless `unit` (1 or 60)
+    says which: "21 minutes", "40 seconds"."""
+    if unit is None:
+        unit = _unit_of(seconds)
+    noun = "minute" if unit == SECONDS_IN_A_MINUTE else "second"
+    return count_of(round(seconds / unit), noun)
+
+
+def _unit_of(seconds: float) -> int:
+    """The unit, in seconds, a time of `seconds` reads in: minutes (60), or seconds (1) below
+    a minute."""
+    return SECONDS_IN_A_MINUTE if seconds >= SECONDS_IN_A_MINUTE else 1
+
+
+def earlier_rates(study_folder: Path, workflow: str, runs: int) -> list[dict[str, float]]:
+    """The seconds per operation of each step in each of the last `runs` finished runs of
+    `workflow` in the Study `study_folder`, the latest at the end. A run has finished once its
+    Run summary is in its Data packet, which the runner writes with its Report; the latest is
+    the one whose first piece started last. A step has no rate in a run where any of its
+    lines counts no operations."""
+    finished = []
+    for folder in study_folder.glob(f"{RUN_PREFIX}-{workflow}-*"):
+        files = packet_files_of(ARTIFACT_ID, folder / PACKET_FOLDER)
+        if not files:
+            continue
+        with files[0].open(encoding="utf-8", newline="") as handle:
+            lines = list(csv.DictReader(handle))
+        if lines:
+            finished.append((min(line["start"] for line in lines), lines))
+    finished.sort(key=lambda run: run[0])
+    return [_rates_of(lines) for _, lines in finished[-runs:]]
+
+
+def _rates_of(lines: list[dict[str, str]]) -> dict[str, float]:
+    """Each step's seconds per operation over its lines `lines`, as a written Run summary
+    holds them, its seconds and operations summed over its pieces; none for a step with a
+    line that counts no operations (its `operations` empty)."""
+    seconds: dict[str, float] = {}
+    operations: dict[str, float] = {}
+    for line in lines:
+        step = line["step"]
+        seconds[step] = seconds.get(step, 0) + float(line["seconds"])
+        counted = float(line["operations"]) if line["operations"] else math.nan
+        operations[step] = operations.get(step, 0) + counted
+    return {step: seconds[step] / operations[step] for step in seconds
+            if operations[step] > 0}
 
 
 def software_versions() -> list[tuple[str, str]]:

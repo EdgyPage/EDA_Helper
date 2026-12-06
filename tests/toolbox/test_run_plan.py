@@ -8,15 +8,20 @@ cache, with its Lineage and the Run file that made it, so the plan reads what pr
 from __future__ import annotations
 
 import dataclasses
+import datetime
+import math
+import re
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import cache, clean_dataset, run_file, run_plan, wording
+from eda_helper import artifacts, cache, clean_dataset, run_file, run_plan, run_summary, wording
+from eda_helper.costs import COSTS
+from eda_helper.paths import PACKET_FOLDER, RUN_FILE
 from eda_helper.records import (ArtifactData, Claim, Decision, LineageEntry, Proposal,
-                                StepInputs, StepResult)
+                                RunSummaryRow, StepInputs, StepResult)
 from eda_helper.refusals import Refused
 
 CLEAN = "clean-orders-1"
@@ -250,7 +255,8 @@ def test_the_groups_table_gives_each_group_its_rows_and_units(tmp_path: Path) ->
                                periods=[], clean_datasets=[CLEAN])
     result = plan_of(tmp_path, explore)
     assert result.proposals[0].artifact_ids == [run_plan.PLAN_ARTIFACT_ID,
-                                                run_plan.GROUPS_ARTIFACT_ID]
+                                                run_plan.GROUPS_ARTIFACT_ID,
+                                                run_plan.ESTIMATE_ARTIFACT_ID]
     artifact = next(artifact for artifact in result.artifacts
                     if artifact.id == run_plan.GROUPS_ARTIFACT_ID)
     groups = artifact.data.set_index("group")
@@ -583,3 +589,166 @@ def test_a_folder_s_column_types_are_read_from_its_index(tmp_path: Path) -> None
     types = run_plan.column_types_of(cache.read_column_index(folder))
     assert {name: types[name] for name in TYPES} == {
         name: entry["type"] for name, entry in TYPES.items()}
+
+
+# --- The time estimate ------------------------------------------------------------------------
+
+# The plan's estimate table: one row for each step it counts the operations of.
+ESTIMATE_COLUMNS = {"step", "operations", "share", "seconds", "low_seconds", "high_seconds"}
+SHARE = re.compile(r"([a-z_]+): (\d+)% of the work")
+RANGE = re.compile(r"about (\d+) minutes \((\d+) to (\d+)\)")
+
+
+def estimate_plan(study: Path) -> StepResult:
+    """The Run plan of an explore run over the Clean dataset in `study`, by site."""
+    explore = explore_run_file(targets={"revenue": ["staff", "site"]}, grouping=["site"],
+                               periods=[], clean_datasets=[CLEAN])
+    return plan_of(study, explore)
+
+
+def estimate_table(result: StepResult) -> pd.DataFrame:
+    """The plan's estimate table, indexed by step."""
+    artifact = next(artifact for artifact in result.artifacts
+                    if artifact.id == run_plan.ESTIMATE_ARTIFACT_ID)
+    return artifact.data.set_index("step")
+
+
+def planned_operations(study: Path) -> dict[str, float]:
+    """The operations the plan counts for each explore step, before any run, with 1 million
+    for each step it doesn't count, so a planted run gives every step a line."""
+    counted = estimate_table(estimate_plan(study))["operations"].to_dict()
+    return {step: counted[step] if step in counted and math.isfinite(counted[step]) else 1e6
+            for step in COSTS["steps"]["explore"]}
+
+
+def counted_total(study: Path) -> float:
+    """The operations the plan counts over every step it counts."""
+    return float(np.nansum(estimate_table(estimate_plan(study))["operations"]))
+
+
+def plant_finished_run(study: Path, version: int, seconds_per_operation: float,
+                       operations: dict[str, float], *, workflow: str = "explore",
+                       not_counted: tuple[str, ...] = ()) -> None:
+    """A finished run of `workflow` in `study`, as the runner leaves one: its Report and its
+    Run summary, each step one piece at `seconds_per_operation`. A step in `not_counted` has
+    its seconds but no count of operations. A higher `version` finished later."""
+    folder = study / f"run-{workflow}-orders-{version}"
+    start = datetime.datetime(2026, 11, version, 9, tzinfo=datetime.UTC)
+    lines = []
+    for step, count in operations.items():
+        seconds = count * seconds_per_operation
+        end = start + datetime.timedelta(seconds=seconds)
+        lines.append(RunSummaryRow(
+            step=step, piece="all", sitting=1, start=run_summary.utc_text(start),
+            end=run_summary.utc_text(end), seconds=seconds, memory_peak_mib=1.0, rows=1000,
+            columns=5, big_o="O(n)", operations=math.nan if step in not_counted else count))
+        start = end
+    artifacts.write_artifact(run_summary.run_summary_artifact(lines, {}),
+                             folder / PACKET_FOLDER)
+    run_file.write_run_file(run_file.starting_run_file(workflow), folder / RUN_FILE)
+    (folder / "report.html").write_text("<html></html>", encoding="utf-8")
+
+
+def plant_runs(study: Path, total_seconds: list[float], **options: object) -> None:
+    """One finished explore run for each of `total_seconds`, in order, each taking that many
+    seconds over the operations the plan counts, every step at the same rate."""
+    operations = planned_operations(study)
+    total = counted_total(study)
+    for version, seconds in enumerate(total_seconds, start=1):
+        plant_finished_run(study, version, seconds / total, operations, **options)
+
+
+def test_with_no_finished_run_the_plan_shows_each_step_s_share_of_the_work(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    result = estimate_plan(tmp_path)
+    table = estimate_table(result)
+    assert ESTIMATE_COLUMNS <= {"step", *table.columns}
+    assert set(table.index) <= set(COSTS["steps"]["explore"])
+    counted = table[np.isfinite(table["operations"])]
+    assert len(counted) > 0
+    assert counted["share"].sum() == pytest.approx(1)
+    assert counted["share"].tolist() == pytest.approx(
+        (counted["operations"] / counted["operations"].sum()).tolist())
+    # No earlier run, so no seconds to scale the operations by.
+    assert table[["seconds", "low_seconds", "high_seconds"]].isna().all().all()
+    evidence = result.proposals[0].evidence
+    shares = SHARE.findall(evidence)
+    assert shares, evidence
+    for step, percent in shares:
+        assert int(percent) == round(100 * table.loc[step, "share"]), evidence
+    assert "minute" not in evidence
+
+
+def test_a_finished_run_of_another_workflow_gives_no_estimate(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    operations = planned_operations(tmp_path)
+    for version in (1, 2, 3):
+        plant_finished_run(tmp_path, version, 1e-6, operations, workflow="effects")
+    evidence = estimate_plan(tmp_path).proposals[0].evidence
+    assert SHARE.search(evidence), evidence
+    assert "minute" not in evidence
+
+
+def test_after_three_runs_the_plan_shows_a_range_from_the_lowest_and_highest_rates(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plant_runs(tmp_path, [900, 1500, 2400])
+    # A run not finished yet has no Run summary, and is no part of the estimate.
+    unfinished = tmp_path / "run-explore-orders-9"
+    unfinished.mkdir()
+    run_file.write_run_file(run_file.starting_run_file("explore"), unfinished / RUN_FILE)
+    result = estimate_plan(tmp_path)
+    evidence = result.proposals[0].evidence
+    assert RANGE.search(evidence) is not None, evidence
+    assert RANGE.search(evidence).groups() == ("25", "15", "40")
+    table = estimate_table(result)
+    counted = table[np.isfinite(table["operations"])]
+    total = counted["operations"].sum()
+    # Each step: its operations at the median, the lowest and the highest seconds per
+    # operation of the three runs.
+    for column, seconds in [("seconds", 1500), ("low_seconds", 900), ("high_seconds", 2400)]:
+        assert counted[column].tolist() == pytest.approx(
+            (counted["operations"] * seconds / total).tolist()), column
+
+
+def test_the_estimate_reads_only_the_last_three_finished_runs(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    # The first run was 100 times slower than the rest: only the last three are read.
+    plant_runs(tmp_path, [150_000, 900, 1500, 2400])
+    evidence = estimate_plan(tmp_path).proposals[0].evidence
+    assert RANGE.search(evidence) is not None, evidence
+    assert RANGE.search(evidence).groups() == ("25", "15", "40")
+
+
+def test_rates_more_than_three_times_apart_can_t_be_estimated_yet(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    # The highest rate is 4 times the lowest.
+    plant_runs(tmp_path, [600, 1500, 2400])
+    evidence = estimate_plan(tmp_path).proposals[0].evidence
+    assert "can't estimate yet" in evidence
+    assert SHARE.search(evidence), evidence
+    assert "minute" not in evidence
+
+
+def test_the_third_run_s_plan_reads_the_two_runs_before_it(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plant_runs(tmp_path, [900, 2100])
+    evidence = estimate_plan(tmp_path).proposals[0].evidence
+    assert RANGE.search(evidence) is not None, evidence
+    assert RANGE.search(evidence).groups() == ("25", "15", "35")
+
+
+def test_a_step_with_no_earlier_rate_takes_the_median_over_the_workflow_s_steps(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    counted = estimate_table(estimate_plan(tmp_path))["operations"].dropna()
+    largest = str(counted.idxmax())
+    plant_runs(tmp_path, [900, 1500, 2400], not_counted=(largest,))
+    result = estimate_plan(tmp_path)
+    evidence = result.proposals[0].evidence
+    assert "about 25 minutes" in evidence, evidence
+    table = estimate_table(result)
+    total = float(np.nansum(table["operations"]))
+    assert table.loc[largest, "seconds"] == pytest.approx(
+        table.loc[largest, "operations"] * 1500 / total)

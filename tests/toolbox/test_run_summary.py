@@ -19,11 +19,12 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from eda_helper import run_summary
+from eda_helper import run_plan, run_summary, wording
 from eda_helper.costs import COSTS
 from eda_helper.records import RunSummaryRow
 
 from test_clean_dataset import write_example
+from test_run_plan import TYPES, estimate_plan, orders_table, plant_runs, write_clean_dataset
 
 STARTED = datetime.datetime(2026, 12, 5, 14, 3, 22, 654_000, tzinfo=datetime.UTC)
 
@@ -249,3 +250,66 @@ def test_a_line_s_times_name_no_time_zone_but_utc(field: str) -> None:
     row = row_at("clean_dataset_and_objective", {"n": 1, "c": 1})
     assert getattr(row, field).endswith("Z")
     assert "+" not in getattr(row, field)
+
+
+# --- The estimate beside the measured time --------------------------------------------------
+
+
+def lines_taking(seconds: list[float]) -> list[RunSummaryRow]:
+    """One line for each of `seconds`, each a piece of the models step that took that long,
+    each starting as the one before it ends."""
+    lines = []
+    start = STARTED
+    for number, each in enumerate(seconds):
+        lines.append(run_summary.run_summary_row_of(
+            workflow="explore", step="models", piece=f"target_{number}", sitting=1,
+            start=start, seconds=each, memory_peak_mib=12.25, sizes={}))
+        start += datetime.timedelta(seconds=each)
+    return lines
+
+
+def plan_estimate(seconds: float, low: float, high: float) -> pd.DataFrame:
+    """A Run plan's estimate table of two steps, whose seconds add up to `seconds`, `low`
+    and `high`: the first step a quarter of the work, the second the rest."""
+    return pd.DataFrame({
+        "step": ["distributions", "models"], "operations": [1e9, 3e9], "share": [0.25, 0.75],
+        "seconds": [seconds / 4, seconds * 3 / 4], "low_seconds": [low / 4, low * 3 / 4],
+        "high_seconds": [high / 4, high * 3 / 4]})
+
+
+def test_the_run_summary_shows_the_plan_s_estimate_beside_the_measured_time() -> None:
+    # The pieces took 21 minutes; the plan said about 25 (15 to 40).
+    artifact = run_summary.run_summary_artifact(
+        lines_taking([600, 660]), {}, estimate=plan_estimate(1500, 900, 2400))
+    assert "about 25 minutes (15 to 40)" in artifact.caption
+    assert "21 minutes" in artifact.caption
+
+
+def test_a_plan_that_couldn_t_estimate_yet_is_shown_so_beside_the_measured_time() -> None:
+    artifact = run_summary.run_summary_artifact(
+        lines_taking([600, 660]), {}, estimate=plan_estimate(1500, 600, 2400))
+    assert "can't estimate yet" in artifact.caption
+    assert "about" not in artifact.caption
+    assert "21 minutes" in artifact.caption
+
+
+def test_a_plan_with_no_earlier_run_gives_no_minutes_to_set_beside_the_time() -> None:
+    artifact = run_summary.run_summary_artifact(
+        lines_taking([600, 660]), {},
+        estimate=plan_estimate(math.nan, math.nan, math.nan))
+    assert "about" not in artifact.caption
+    assert "21 minutes" in artifact.caption
+
+
+def test_the_third_run_s_summary_shows_its_plan_s_estimate(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plant_runs(tmp_path, [900, 2100])
+    plan = estimate_plan(tmp_path)
+    estimate = next(artifact for artifact in plan.artifacts
+                    if artifact.id == run_plan.ESTIMATE_ARTIFACT_ID)
+    artifact = run_summary.run_summary_artifact(lines_taking([600, 660]), {},
+                                                estimate=estimate.data)
+    assert "about 25 minutes (15 to 35)" in artifact.caption
+    assert "21 minutes" in artifact.caption
+    assert wording.banned_phrases_in(artifact.caption, is_effects=False,
+                                     inside_conditional=False) == []
