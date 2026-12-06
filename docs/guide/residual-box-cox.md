@@ -29,11 +29,11 @@ memory it needs beyond the Target and the design themselves stays small.
 
 ## Its effect size, and how to read it
 
-λ's best value with its 95% interval, rounded as Box–Cox rounds: "λ 0.03 (95% interval -0.02 to
-0.08): the log". On the log scale a model's coefficients read as percentage changes in the
-Target: a coefficient of 0.05 means rows one unit higher on the Predictor have a Target about 5%
-higher. That reading holds for small coefficients; in general the change is exp(coefficient) - 1,
-so 0.5 means about 65% higher, not 50%.
+λ's best value with its interval at the run's confidence level, rounded as Box–Cox rounds: "λ 0.03
+(95% interval -0.02 to 0.08): the log". On the log scale a model's coefficients read as percentage
+changes in the Target: a coefficient of 0.05 means rows one unit higher on the Predictor have a
+Target about 5% higher. That reading holds for small coefficients; in general the change is
+exp(coefficient) - 1, so 0.5 means about 65% higher, not 50%.
 
 ## What it can't tell you
 
@@ -43,13 +43,13 @@ that (see that entry).
 
 ## Going further
 
-Box and Cox's profile log-likelihood is, up to a constant,
-`-(n / 2) log(RSS(λ) / n) + (λ - 1) Σ log(value)`, where
-RSS(λ) is the residual sum of squares of the transformed Target on the model's columns. The
-Toolbox works it out on a grid of λ from -5 to 5, refines the best, and takes every λ within
-1.92 (half the 95% point of chi-squared on 1 degree of freedom) of it as the interval. A test
-checks it finds the log for a Target whose log is a straight line in its Predictors, and the
-square root for one whose square root is.
+Box and Cox's profile log-likelihood is, up to a constant, `-(n / 2) log(RSS(λ) / n) + (λ - 1) Σ
+log(value)`, where RSS(λ) is the residual sum of squares of the transformed Target on the model's
+columns. The Toolbox works it out on a grid of λ from -5 to 5, refines the best, and takes as the
+interval every λ whose log-likelihood comes within a set gap of the best: half the chi-squared point
+on 1 degree of freedom at the run's confidence level (1.92 at 95%). A test checks it finds the log
+for a Target whose log is a straight line in its Predictors, and the square root for one whose
+square root is.
 
 ## Sources
 

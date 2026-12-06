@@ -28,24 +28,23 @@ it. explore shows both columns and uses what the Decision kept.
 ## What it assumes, and how the Toolbox checks
 
 Every value is above zero: a column with a zero or a negative gets Yeo–Johnson instead (see that
-entry), never log(1 + value). The bell curve is only the yardstick λ is measured against, a
-plain way to say "the tail drawn in": a Predictor needs no particular shape for a straight-line model, so
-the transform isn't proposed to make the column "normal": a long tail lets a few extreme values
-pull hard on a fit (they have high leverage), and a curved relationship may straighten once the
-tail is drawn in. λ is worked out on a seeded sample of at most 200,000 of the column's values,
-which the Proposal states with its seed.
+entry), never log(1 + value). The bell curve is only the yardstick λ is measured against, a plain
+way to say "the tail drawn in": a Predictor needs no particular shape for a straight-line model, so
+the transform isn't proposed to make the column "normal": a long tail lets a few extreme values pull
+hard on a fit (they have high leverage), and a curved relationship may straighten once the tail is
+drawn in. λ is worked out on a seeded sample of at most 200,000 of the column's values, which the
+Proposal states with its seed.
 
 ## Its effect size, and how to read it
 
-The Proposal gives λ's best value with its 95% interval, the λ proposed, and the skew and Q–Q
-correlation before and after: "revenue is skewed: its skew is 2.31 ... Box–Cox's best λ is 0.04
-(95% interval -0.01 to 0.09), so the log, a standard value inside that interval, is proposed: the
-transform brings the
-skew to 0.05 and the Q–Q correlation to 0.998". With many rows the interval is narrow and may
-hold no standard value; the nearest is then proposed, the Proposal says so, and your Decision
-may use the best λ itself. On the log scale, a model's coefficient reads per percent: a
-coefficient of 20 on `revenue_log` means rows whose revenue is 1% higher have a Target about 0.2
-higher (20 × 0.01), whatever the revenue's size.
+The Proposal gives λ's best value with its interval at the run's confidence level, the λ proposed,
+and the skew and Q–Q correlation before and after: "revenue is skewed: its skew is 2.31 ...
+Box–Cox's best λ is 0.04 (95% interval -0.01 to 0.09), so the log, a standard value inside that
+interval, is proposed: the transform brings the skew to 0.05 and the Q–Q correlation to 0.998". With
+many rows the interval is narrow and may hold no standard value; the nearest is then proposed, the
+Proposal says so, and your Decision may use the best λ itself. On the log scale, a model's
+coefficient reads per percent: a coefficient of 20 on `revenue_log` means rows whose revenue is 1%
+higher have a Target about 0.2 higher (20 × 0.01), whatever the revenue's size.
 
 ## What it can't tell you
 
@@ -55,13 +54,13 @@ column's order round, so its coefficient's sign flips.
 
 ## Going further
 
-For λ not 0 the transform is `(value^λ - 1) / λ`, and for λ 0 it is `log(value)`; the Toolbox
-writes the plain log, square root and reciprocal for the standard values, and the formula for
-any other. λ is chosen by maximum likelihood: the λ under which the transformed values are most
-likely to have come from one bell curve. Its 95% interval holds every λ whose log-likelihood is
-within 1.92 (half the 95% point of chi-squared on 1 degree of freedom) of the best. NIST's
-handbook advises using a common transform, such as the log or the square root, when it is
-near the best λ, giving up a little of the fit for a simpler model, which is what the Toolbox
+For λ not 0 the transform is `(value^λ - 1) / λ`, and for λ 0 it is `log(value)`; the Toolbox writes
+the plain log, square root and reciprocal for the standard values, and the formula for any other. λ
+is chosen by maximum likelihood: the λ under which the transformed values are most likely to have
+come from one bell curve. Its interval holds every λ whose log-likelihood comes within a set gap of
+the best: half the chi-squared point on 1 degree of freedom at the run's confidence level (1.92 at
+95%). NIST's handbook advises using a common transform, such as the log or the square root, when it
+is near the best λ, giving up a little of the fit for a simpler model, which is what the Toolbox
 does.
 
 ## Sources

@@ -37,7 +37,7 @@ AVERAGE_WAIT = "Average wait"
 PREDICTORS = ["distance_km", "log_distance_km", AVERAGE_WAIT, "site"]
 # What each graph here is drawn for, which its Source line names.
 DRAWN_FOR = charts.DrawnFor(run="run-prepare-orders-1", datasets=["orders"],
-                            made_by="profile", units={})
+                            made_by="profile", units={}, level=0.95)
 METHOD_ENTRIES = {"Welch's t-test": "mean-difference", "Spearman's rho": "spearman-rho"}
 
 
@@ -189,9 +189,9 @@ def _run_record() -> StepResult:
                      n=2, data=openings)])
 
 
-def _inputs(run_folder: Path) -> StepInputs:
+def _inputs(run_folder: Path, *, confidence: float = 0.95) -> StepInputs:
     """The inputs a Report function is given, its Artifacts written into the run folder's Data
-    packet as the runner writes them."""
+    packet as the runner writes them, for a run at the confidence level `confidence`."""
     chart_list = _charts()
     graphs = [chart.artifact for chart in chart_list]
     record = _run_record()
@@ -215,7 +215,7 @@ def _inputs(run_folder: Path) -> StepInputs:
         "objective": {"question": "Which sites take longer to deliver?",
                       "targets": [{"target": "minutes", "predictors": PREDICTORS,
                                    "notes": ""}],
-                      "hypotheses": [], "notes": ""},
+                      "hypotheses": [], "confidence": confidence, "notes": ""},
         "inputs": {"clean_datasets": ["clean-orders-3"], "raw_data_sources": [],
                    "batch_folders": [], "derived_sets": [], "causal_graphs": [],
                    "notes": ""},
@@ -225,10 +225,10 @@ def _inputs(run_folder: Path) -> StepInputs:
 
 
 def _report_text(run_folder: Path, *, title: str = "explore: delivery minutes",
-                 extra_body: str = "", opening: str = "") -> str:
+                 extra_body: str = "", opening: str = "", confidence: float = 0.95) -> str:
     """The example Report's HTML, built in the shell as a Workflow's Report function builds
-    it."""
-    inputs = _inputs(run_folder)
+    it, for a run at the confidence level `confidence`."""
+    inputs = _inputs(run_folder, confidence=confidence)
     links = report.links_of(inputs, PREDICTORS)
     claims = report.claims_of(inputs)
     minutes_chart, sites_chart = _charts()
@@ -810,3 +810,29 @@ def test_the_lineage_section_is_headed_by_what_it_lists(run_folder: Path) -> Non
     assert "Predictor" not in lineage
     shown_before = _section_of(_report_text(run_folder), "lineage")
     assert "<h2>Each Predictor&#x27;s Lineage</h2>" in shown_before
+
+
+# --- The run's confidence level -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("confidence", "sentence"), [
+    (0.95, "Every interval here is a 95% interval; a claim is judged at 5%."),
+    (0.99, "Every interval here is a 99% interval; a claim is judged at 1%."),
+])
+def test_the_summary_states_the_run_s_level_once(run_folder: Path, confidence: float,
+                                                 sentence: str) -> None:
+    text = _report_text(run_folder, confidence=confidence)
+    plain = html.unescape(re.sub(r"<[^>]+>", "", text))
+    assert plain.count(sentence) == 1
+    summary = html.unescape(re.sub(r"<[^>]+>", "", _section_of(text, "summary")))
+    assert sentence in summary
+
+
+def test_a_report_at_99_writes_no_95_anywhere(run_folder: Path) -> None:
+    # Its Methods appendix copies Statistics guide entries, whose worked examples keep their
+    # own "95%"; every sentence of the Report's own is read.
+    text = _report_text(run_folder, confidence=0.99)
+    plain = " ".join(report_checks.text_outside_methods_of(text).split())
+    assert "95%" not in plain
+    assert "99% CI 0.9 to 2.7" in plain
+    assert "Estimate (99% CI)" in plain

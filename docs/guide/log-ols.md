@@ -17,13 +17,13 @@ median than the mean.
 ## When the Toolbox runs or proposes it
 
 explore proposes it, with the Gamma model, for a decimal-number Target whose values are all above
-zero, when Box–Cox on OLS's residuals (see "Box–Cox from a model's residuals") puts λ's 95%
-interval wholly below 1, a sign the misses grow with the Target's level, unless the interval
-lies wholly within 0.9 to 1.1 (the Gamma model's entry says why). It is a Proposal citing the
-model checks' table, never a silent switch: once a Decision accepts it, it is fitted on the full
-and pruned lists of Predictors beside OLS, and the Validation part scores both in the Target's
-units. It reads every complete row of the Training part, a chunk of rows at a time, with HC3
-standard errors, as OLS does.
+zero, when Box–Cox on OLS's residuals (see "Box–Cox from a model's residuals") puts λ's interval, at
+the run's confidence level, wholly below 1, a sign the misses grow with the Target's level, unless
+the interval lies wholly within 0.9 to 1.1 (the Gamma model's entry says why). It is a Proposal
+citing the model checks' table, never a silent switch: once a Decision accepts it, it is fitted on
+the full and pruned lists of Predictors beside OLS, and the Validation part scores both in the
+Target's units. It reads every complete row of the Training part, a chunk of rows at a time, with
+HC3 standard errors, as OLS does.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -37,10 +37,10 @@ standard errors, as OLS does.
 
 ## Its effect size, and how to read it
 
-Each coefficient with its 95% interval, on the log scale. A coefficient of 0.05 means rows one
-unit higher on the Predictor have a Target about 5% higher; in general the change is
-exp(coefficient) − 1, so 0.5 means about 65% higher, not 50%: "each extra staff member goes with
-3.1% more revenue a day (95% interval 2.2% to 4.0%), the other Predictors held fixed".
+Each coefficient with its interval at the run's confidence level, on the log scale. A coefficient of
+0.05 means rows one unit higher on the Predictor have a Target about 5% higher; in general the
+change is exp(coefficient) − 1, so 0.5 means about 65% higher, not 50%: "each extra staff member
+goes with 3.1% more revenue a day (95% interval 2.2% to 4.0%), the other Predictors held fixed".
 
 ## What it can't tell you
 

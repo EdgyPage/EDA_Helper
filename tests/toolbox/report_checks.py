@@ -19,6 +19,8 @@ it found:
   guide link opens an entry in the Report's Methods appendix;
 - `predictors_without_lineage_links_in`: every Predictor the Report uses links its Lineage.
 
+`text_outside_methods_of` reads a page's own sentences, the Methods appendix left out.
+
 What a Report's HTML must hold for the checks to read it, as `eda_helper/report.py` writes it:
 
 - a Citation chip is `<a class="cite" href="packet/...">`; one with no Artifact is
@@ -242,6 +244,15 @@ def banned_wording_in(text: str, *, is_effects: bool) -> list[str]:
             shown = _without_quoted_mentions(shown, is_effects)
         found += banned_phrases_in(shown, is_effects=is_effects, inside_conditional=False)
     return found
+
+
+def text_outside_methods_of(text: str) -> str:
+    """The text the page `text` shows outside its Methods appendix, block by block, joined by
+    spaces: the Report's own sentences, without the Statistics guide entries it copies, whose
+    worked examples are written at their own level, such as "95% interval"."""
+    root = tree_of(text)
+    return " ".join(_own_text_of(block) for block, in_appendix
+                    in _blocks_of(root, in_appendix=False) if not in_appendix)
 
 
 def _names_of(root: Element) -> dict[str, list[str]]:

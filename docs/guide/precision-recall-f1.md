@@ -24,14 +24,14 @@ each class, on that class's row of the scores.
 
 ## What it assumes, and how the Toolbox checks
 
-That the most likely class is the call that matters (a chance of 0.5 or more is yes). Each has
-a 95% interval resampling whole Units, from the same resamples as the model's other measures,
-and each row is weighted by the Split's stratum weight (`split_stratum_weight`). Where no row
-is called the class, precision has nothing to count and is left empty (NaN), as is F1 when
-neither share can be counted; the baseline, which calls every row the commonest class, often
-leaves the rarer classes' precision empty. The interval is left empty the same way when some
-resample calls no row the class, though the estimate is given: a class called rarely can have
-a precision with no interval.
+That the most likely class is the call that matters (a chance of 0.5 or more is yes). Each has an
+interval at the run's confidence level, made by resampling whole Units, from the same resamples as
+the model's other measures, and each row is weighted by the Split's stratum weight
+(`split_stratum_weight`). Where no row is called the class, precision has nothing to count and is
+left empty (NaN), as is F1 when neither share can be counted; the baseline, which calls every row
+the commonest class, often leaves the rarer classes' precision empty. The interval is left empty the
+same way when some resample calls no row the class, though the estimate is given: a class called
+rarely can have a precision with no interval.
 
 ## Its effect size, and how to read it
 

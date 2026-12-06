@@ -32,8 +32,9 @@ chunk of rows at a time.
 
 ## Its effect size, and how to read it
 
-Each coefficient, with its 95% interval, is on the log scale: exp(coefficient) is its rate
-ratio: "weekend days go with 1.4 times the complaints of weekdays (95% interval 1.3 to 1.5)".
+Each coefficient, with its interval at the run's confidence level, is on the log scale:
+exp(coefficient) is its rate ratio: "weekend days go with 1.4 times the complaints of weekdays (95%
+interval 1.3 to 1.5)".
 
 ## What it can't tell you
 

@@ -51,7 +51,7 @@ from .page import caption_id_of, escaped_text
 from .records import ArtifactData, Sample, SourceLine, source_line_text
 from .suite_distributions import QQ_PROBABILITIES, Fit
 from .text import MINUS, number_text
-from .wording import count_of
+from .wording import count_of, level_words
 
 # Every graph is drawn this wide, in px: the page shows it at most this wide, so its text
 # shows at the size its CSS gives.
@@ -155,12 +155,17 @@ class DrawnFor:
     its version (`clean-orders-3`), or a prepare run's Raw data; `made_by` the step that drew
     it, by name, such as `distributions`, or `records.GRAPH_REQUEST` for a graph a person asked
     for; `units` each Target's units, by its column, where the Objective names them, for an
-    axis that draws the Target."""
+    axis that draws the Target; `level` the run's confidence level, which every interval it
+    draws is made at and its caption and tooltips name; `rows_noun` what its Source line counts
+    the rows it drew as, plural: "rows", or a Unit's noun, such as "orders", where each row is
+    one Unit."""
 
     run: str
     datasets: list[str]
     made_by: str
     units: dict[str, str]
+    level: float
+    rows_noun: str = "rows"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -206,12 +211,15 @@ def in_units_of(title: str, column: str, drawn_for: DrawnFor) -> str:
 
 
 def source_line_of(drawn_for: DrawnFor, columns: list[str], rows_drawn: int,
-                   rows_left_out: int, artifact_id: str) -> str:
+                   rows_left_out: int, artifact_id: str, *, left_out_because: str = "") -> str:
     """The Source line of the graph `artifact_id`, drawn for `drawn_for` from `columns`, with
-    the rows it drew and those it left out, as `records.source_line_text` writes it."""
+    the rows it drew and those it left out, as `records.source_line_text` writes it. Rows are
+    left out for a missing value of `columns` unless `left_out_because` says otherwise."""
+    because = left_out_because or f"missing {' or '.join(columns)}"
     return source_line_text(SourceLine(run=drawn_for.run, datasets=drawn_for.datasets,
                                        columns=columns, rows_drawn=rows_drawn,
-                                       rows_left_out=rows_left_out,
+                                       rows_noun=drawn_for.rows_noun,
+                                       rows_left_out=rows_left_out, left_out_because=because,
                                        made_by=drawn_for.made_by, artifact_id=artifact_id))
 
 
@@ -974,7 +982,8 @@ def qq_chart(fit: Fit, sample: Sample, column: str, artifact_id: str, *,
     distribution = fit.distribution.replace("_", " ")
     title = f"Quantile of {column} by quantile of the fitted {distribution}"
     source = source_line_of(drawn_for, [column], fit.n, sample.population - fit.n,
-                            artifact_id)
+                            artifact_id,
+                            left_out_because=f"outside the fit's sample, or missing {column}")
     x_title = f"quantile of the fitted {distribution}"
     y_title = f"quantile of {axis_title_of(column, drawn_for)}"
     data = pd.DataFrame({"probability": QQ_PROBABILITIES[:len(fit.qq_fitted)],
@@ -1039,7 +1048,8 @@ def association_heatmap_chart(matrix: pd.DataFrame, artifact_id: str, *,
     most, fewest = 0, 0
     if len(matrix):
         most, fewest = int(matrix["n"].max()), int(matrix["n"].min())
-    source = source_line_of(drawn_for, names, most, most - fewest, artifact_id)
+    source = source_line_of(drawn_for, names, most, most - fewest, artifact_id,
+                            left_out_because="missing from some pairs")
     data = matrix.copy()
     if len(names) < 2:
         return _no_values_chart("association-heatmap", artifact_id, title, data,
@@ -1061,16 +1071,18 @@ def association_heatmap_chart(matrix: pd.DataFrame, artifact_id: str, *,
               f"{number_text(int(matrix['n'].min()))} to {number_text(int(matrix['n'].max()))}")
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=most, data=data,
-                            svg=_heatmap_svg(names, shown, artifact_id, title, source))
+                            svg=_heatmap_svg(names, shown, artifact_id, title, source,
+                                             drawn_for.level))
     return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
                  css=[FRAME_CSS, HEATMAP_CSS], x_title="column", y_title="column",
                  series=["association"], legend=[], source_line=source)
 
 
 def _heatmap_svg(names: list[str], shown: dict[tuple[str, str], dict[str, object]],
-                 artifact_id: str, title: str, source: str) -> str:
+                 artifact_id: str, title: str, source: str, level: float) -> str:
     """The heatmap's SVG: the names down the left and slanted across the top, each axis
-    titled "column", a cell for each pair, and the key under the grid."""
+    titled "column", a cell for each pair, its tooltip naming its interval at the run's
+    confidence `level`, and the key under the grid."""
     cell_width, cell_height = 64, 40
     label = label_width(names)
     left = SIDE_TITLE_ROOM + label + 14
@@ -1099,16 +1111,18 @@ def _heatmap_svg(names: list[str], shown: dict[tuple[str, str], dict[str, object
                              f'y="{px(down + 1)}" width="{cell_width - 2}" '
                              f'height="{cell_height - 2}"/>')
                 continue
-            parts += _heatmap_cell(shown.get((first, second)), first, second, across, down)
+            parts += _heatmap_cell(shown.get((first, second)), first, second, across, down,
+                                   level)
     parts += _heatmap_key(left, grid_bottom + 42, key_lines)
     parts.append("</svg>")
     return "".join(parts)
 
 
 def _heatmap_cell(row: dict[str, object] | None, first: str, second: str, left: float,
-                  top: float) -> list[str]:
+                  top: float, level: float) -> list[str]:
     """One cell of the heatmap at (`left`, `top`): its shade, by the size of its measure,
-    with its tooltip, and its measure and value as text."""
+    with its tooltip, which gives its interval at confidence `level`, and its measure and
+    value as text."""
     if row is None:
         row = {"first": first, "second": second, "measure": "no measure", "estimate": math.nan,
                "low": math.nan, "high": math.nan, "n": 0, "note": "this pair wasn't measured"}
@@ -1125,7 +1139,7 @@ def _heatmap_cell(row: dict[str, object] | None, first: str, second: str, left: 
         shade = scale_class_of(step)
         value = _measure_value_text(estimate, measure in SIGNED_MEASURES)
         # The tooltip gives the estimate as precisely as its interval, so it reads inside it.
-        tooltip = (f"{name} = {number_text(estimate)}, 95% interval "
+        tooltip = (f"{name} = {number_text(estimate)}, {level_words(level, 'interval')} "
                    f"{number_text(float(row['low']))} to "
                    f"{number_text(float(row['high']))}, "
                    f"n = {number_text(int(row['n']))}")

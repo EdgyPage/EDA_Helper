@@ -26,10 +26,10 @@ MAE and RMSE are given too because many readers and tools compare models by them
 
 ## What it assumes, and how the Toolbox checks
 
-Nothing about the misses' shape: both are plain means. Each has a 95% interval resampling
-whole Units, from the same resamples as the model's other measures, and each row is weighted
-by the Split's stratum weight (`split_stratum_weight`), so both estimate the mix of strata in
-all the data.
+Nothing about the misses' shape: both are plain means. Each has an interval at the run's confidence
+level resampling whole Units, from the same resamples as the model's other measures, and each row is
+weighted by the Split's stratum weight (`split_stratum_weight`), so both estimate the mix of strata
+in all the data.
 
 ## Its effect size, and how to read it
 

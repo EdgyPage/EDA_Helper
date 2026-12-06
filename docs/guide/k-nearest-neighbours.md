@@ -32,7 +32,8 @@ states that sample's size, how many rows it was drawn from, and its seed.
 ## Its effect size, and how to read it
 
 No coefficients. Read its Validation scores beside the other models': median and 90th-percentile
-miss, or AUC and calibration, and skill against the baseline, each with its 95% interval.
+miss, or AUC and calibration, and skill against the baseline, each with its interval at the run's
+confidence level.
 
 ## What it can't tell you
 

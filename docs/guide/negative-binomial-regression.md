@@ -16,11 +16,11 @@ exponentiated, is how many times the expected count goes up with one more unit o
 ## When the Toolbox runs or proposes it
 
 explore proposes it for a whole-number Target when the overdispersion check (see that entry) finds
-the counts spread wider than Poisson's: α's 95% interval above 0 and the variance at least 1.2
-times what Poisson's allows. It is a Proposal citing the model checks' table; once a Decision
-accepts it, it is fitted on the full and pruned lists of Predictors beside Poisson regression,
-never in its place, and the Validation part scores both. It reads every complete row of the
-Training part, a chunk of rows at a time.
+the counts spread wider than Poisson's: α's interval, at the run's confidence level, above 0 and the
+variance at least 1.2 times what Poisson's allows. It is a Proposal citing the model checks' table;
+once a Decision accepts it, it is fitted on the full and pruned lists of Predictors beside Poisson
+regression, never in its place, and the Validation part scores both. It reads every complete row of
+the Training part, a chunk of rows at a time.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -33,10 +33,10 @@ Training part, a chunk of rows at a time.
 
 ## Its effect size, and how to read it
 
-Each coefficient's rate ratio, exp(coefficient), with its 95% interval: "weekend days go with 1.4
-times the complaints of weekdays (95% interval 1.2 to 1.6)". α itself says how much wider the
-spread is: at a mean of 4 complaints and α 0.5, the variance is 4 + 0.5 × 16 = 12, three times
-Poisson's 4.
+Each coefficient's rate ratio, exp(coefficient), with its interval at the run's confidence level:
+"weekend days go with 1.4 times the complaints of weekdays (95% interval 1.2 to 1.6)". α itself says
+how much wider the spread is: at a mean of 4 complaints and α 0.5, the variance is 4 + 0.5 × 16 =
+12, three times Poisson's 4.
 
 ## What it can't tell you
 

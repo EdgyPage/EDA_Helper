@@ -31,7 +31,7 @@ HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!
 SVG_PARTS = ("rect", "circle", "path", "line", "text", "title", "desc", "g", "svg", "polyline")
 # What each graph here is drawn for, which its Source line names.
 DRAWN_FOR = DrawnFor(run="run-explore-orders-2", datasets=["clean-orders-3"], made_by="effects",
-                     units={})
+                     units={}, level=0.95)
 
 
 # --- Reading what was drawn ---------------------------------------------------------------
@@ -158,9 +158,10 @@ def check_no_bars(chart: charts.Chart) -> None:
 # --- Segment gaps as dots with intervals ----------------------------------------------------
 
 
-def segment_table(seed: int = 1) -> pd.DataFrame:
+def segment_table(seed: int = 1, level: float = 0.95) -> pd.DataFrame:
     """`segments.segment_table_of`'s table for five sites of 120 Validation rows from 8 Units
-    each, where harbour's misses are four times wider, and a tiny site under the floors."""
+    each, where harbour's misses are four times wider, and a tiny site under the floors, its
+    intervals at the confidence level `level`."""
     generator = np.random.default_rng(seed)
     sites = np.repeat(["north", "south", "east", "west", "harbour", "tiny"],
                       [120, 120, 120, 120, 120, 30])
@@ -171,7 +172,7 @@ def segment_table(seed: int = 1) -> pd.DataFrame:
     predicted = actual + generator.normal(0.0, spread)
     found = segments.naive_segments_of(pd.DataFrame({"site": sites}), ["site"], None)
     return segments.segment_table_of(found, actual, predicted, units, None, yes_no=False,
-                                     seed=seed, level=0.95)
+                                     seed=seed, level=level)
 
 
 @pytest.fixture(scope="module")
@@ -293,10 +294,10 @@ def test_segment_gaps_keep_the_page_rules_and_escape_their_names(table: pd.DataF
 # --- Each model's error spread --------------------------------------------------------------
 
 
-def model_tables(seed: int = 2) -> dict[str, pd.DataFrame]:
+def model_tables(seed: int = 2, level: float = 0.95) -> dict[str, pd.DataFrame]:
     """Three models' overall rows (`segments.segment_table_of` with no Segment) on 400
     Validation rows from 40 Units: a baseline that predicts the median, and two models that
-    miss by less."""
+    miss by less, their intervals at the confidence level `level`."""
     generator = np.random.default_rng(seed)
     actual = generator.lognormal(3.0, 0.4, size=400)
     units = np.repeat(np.arange(40), 10)
@@ -304,7 +305,7 @@ def model_tables(seed: int = 2) -> dict[str, pd.DataFrame]:
                    "OLS, full": actual + generator.normal(0.0, 4.0, size=400),
                    "gradient boosting": actual + generator.normal(0.0, 2.0, size=400)}
     return {name: segments.segment_table_of([], actual, predicted, units, None, yes_no=False,
-                                            seed=seed, level=0.95)
+                                            seed=seed, level=level)
             for name, predicted in predictions.items()}
 
 
@@ -464,19 +465,20 @@ def test_effects_keep_the_page_rules_and_escape_their_names() -> None:
 # --- Effect sizes ---------------------------------------------------------------------------
 
 
-def predictor_effects() -> tuple[list[str], list[Effect]]:
+def predictor_effects(level: float = 0.95) -> tuple[list[str], list[Effect]]:
     """Each Predictor's effect size on a Target: three differences in means, in the Target's
-    units, and an odds ratio, which has no units."""
+    units, and an odds ratio, which has no units, their intervals at the confidence level
+    `level`."""
     generator = np.random.default_rng(4)
     base = generator.normal(30.0, 5.0, size=200)
     names, effects = [], []
     for name, shift in (("weekend", 1.0), ("rain", 6.0), ("new_driver", -3.0)):
         names.append(name)
         effects.append(mean_difference(base + shift + generator.normal(0, 5, 200),
-                                       base, seed=4, level=0.95))
+                                       base, seed=4, level=level))
     names.append("promotion")
     effects.append(odds_ratio(generator.uniform(size=300) < 0.4,
-                              generator.uniform(size=300) < 0.2, level=0.95))
+                              generator.uniform(size=300) < 0.2, level=level))
     return names, effects
 
 
@@ -1007,3 +1009,48 @@ def test_the_graph_keeps_the_page_rules_and_escapes_its_names() -> None:
     assert page.CAUSAL_GRAPH_CSS in chart.css
     check_the_page_rules(chart, is_effects=True)
     check_escaped(chart)
+
+
+# --- The run's confidence level ---------------------------------------------------------------
+
+def at_99() -> DrawnFor:
+    """What each graph here is drawn for, in a run at the 99% level."""
+    return dataclasses.replace(DRAWN_FOR, level=0.99)
+
+
+def charts_at_99() -> list[charts.Chart]:
+    """Each graph that draws intervals, from data made at the 99% level and drawn for a run at
+    it."""
+    names, effects = predictor_effects(level=0.99)
+    actual, chances = yes_no_rows(rows=500, seed=6)
+    return [
+        charts.segment_gaps_chart(segment_table(level=0.99), ["p90_error", "median_error"],
+                                  "minutes", "graph:segment-gaps", drawn_for=at_99()),
+        charts.model_errors_chart(model_tables(level=0.99), "baseline", "minutes",
+                                  "graph:model-errors", drawn_for=at_99()),
+        charts.effects_chart(effects_table(), "minutes", "minutes", "graph:effects",
+                             drawn_for=at_99()),
+        charts.effect_sizes_chart(names, effects, "minutes", "graph:effect-sizes",
+                                  drawn_for=at_99()),
+        charts.calibration_chart(actual, chances, "late", "graph:calibration",
+                                 drawn_for=at_99()),
+    ]
+
+
+def test_each_graph_with_intervals_names_the_run_s_level_and_no_other() -> None:
+    for chart in charts_at_99():
+        written = " ".join([chart.artifact.caption, chart.artifact.svg or "", chart.method,
+                            chart.data_table])
+        assert "99% interval" in chart.artifact.caption, chart.artifact.id
+        assert "95%" not in written, chart.artifact.id
+
+
+def test_each_bin_s_wilson_interval_is_at_the_run_s_level() -> None:
+    from statsmodels.stats.proportion import proportion_confint
+    actual, chances = yes_no_rows(rows=500, seed=6)
+    chart = charts.calibration_chart(actual, chances, "late", "graph:calibration",
+                                     drawn_for=at_99())
+    for row in chart.artifact.data.itertuples(index=False):
+        yes = round(row[5] * row[3])
+        low, high = proportion_confint(yes, row[3], alpha=0.01, method="wilson")
+        assert (row[6], row[7]) == pytest.approx((low, high))

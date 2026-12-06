@@ -12,9 +12,9 @@ through the ones it leaves out. Where no link joins two Nodes, the graph says th
 unrelated once the Nodes drawn as pointing into each are known. If the data shows them still
 related, the drawing is missing something: a link, or a Node nobody drew.
 
-The check lists every such claim (one for each pair of Nodes with no link between them, given
-the Nodes drawn as pointing into either: Shipley's basis set) and measures each with the partial correlation
-with binned adjustment. A graph none of whose claims reaches its threshold is "not
+The check lists every such claim (one for each pair of Nodes with no link between them, given the
+Nodes drawn as pointing into either: Shipley's basis set) and measures each with the partial
+correlation with binned adjustment. A graph none of whose claims reaches its threshold is "not
 contradicted by the data". That is the most the data can say: it is never "confirmed".
 
 ## When the Toolbox runs or proposes it
@@ -43,12 +43,12 @@ and needs no Decision; its results sit beside each graph's effects in the Report
 
 ## Its effect size, and how to read it
 
-Each claim is shown as its strength with its 95% interval, its noise floor and its threshold
-(0.02, or twice the noise floor where that is higher). For example: "Pack and Deliver stay
-related given Pick, Ship: strength 0.081 (95% interval 0.071 to 0.091), on 40,000 Units of the
-Validation part, at or above the threshold 0.02, which the drawn graph says they shouldn't."
-And for the whole graph: "The data contradicts 1 of the 7 independences the drawn graph
-implies", or "The drawn graph is not contradicted by the data."
+Each claim is shown as its strength with its interval at the run's confidence level, its noise floor
+and its threshold (0.02, or twice the noise floor where that is higher). For example: "Pack and
+Deliver stay related given Pick, Ship: strength 0.081 (95% interval 0.071 to 0.091), on 40,000 Units
+of the Validation part, at or above the threshold 0.02, which the drawn graph says they shouldn't."
+And for the whole graph: "The data contradicts 1 of the 7 independences the drawn graph implies", or
+"The drawn graph is not contradicted by the data."
 
 No p-value is given, and none is combined across the claims. Shipley combines them as Fisher's
 C, C = -2 times the sum of the logs of the claims' p-values, compared with a chi-square of twice
@@ -69,15 +69,14 @@ on.
 
 ## Going further
 
-Shipley's test rests on d-separation, the rule that reads a graph's claims: two Nodes with no
-link between them are d-separated by the Nodes drawn as pointing into either, so if the graph
-is right, they are independent given those Nodes. Shipley's basis set is the list of such claims, one per
-unjoined pair; in his test the claims' p-values are independent of each other, which is what
-lets Fisher's C combine them. The Toolbox keeps the list and replaces the combination by one
-strength per claim against its threshold, which still means something at this many rows. It
-reads the claims at Node level: each claim tests every column of one Node against every column
-of the other, given every column of those Nodes (the largest canonical correlation, in the
-partial correlation's entry).
+Shipley's test rests on d-separation, the rule that reads a graph's claims: two Nodes with no link
+between them are d-separated by the Nodes drawn as pointing into either, so if the graph is right,
+they are independent given those Nodes. Shipley's basis set is the list of such claims, one per
+unjoined pair; in his test the claims' p-values are independent of each other, which is what lets
+Fisher's C combine them. The Toolbox keeps the list and replaces the combination by one strength per
+claim against its threshold, which still means something at this many rows. It reads the claims at
+Node level: each claim tests every column of one Node against every column of the other, given every
+column of those Nodes (the largest canonical correlation, in the partial correlation's entry).
 
 ## Sources
 

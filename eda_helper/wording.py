@@ -4,7 +4,7 @@
 text, whatever its case:
 
 - "significant", in any form ("statistically significant", "significantly", "significance"):
-  give the estimate with its 95% CI instead;
+  give the estimate with its CI instead;
 - "proves", in any form, and "proof";
 - "accept the null";
 - "no effect" and "no difference", with or without one word between ("no real
@@ -31,6 +31,9 @@ passing graph "not contradicted". Each passes the banned check. A slot that hold
 value takes it as text, already written in its units by the caller ("4.2 days", "$12.40"),
 since only the caller knows the units and the precision; a count is a number, written with
 thousands separators here.
+
+**The confidence level.** `level_words` writes the run's confidence level in a sentence ("99%
+interval", "99% CI", "judged at 1%"): the one function every Report and graph uses for it.
 
 **Counts.** `count_of` writes a count with its noun, plural unless the count is one ("1
 Proposal", "3 Proposals"): the one function every message and Report uses for it.
@@ -113,14 +116,34 @@ def _phrases_in_order(sentence: str, patterns: list[str]) -> list[str]:
     return [match.group() for match in sorted(found, key=lambda match: match.start())]
 
 
+# The forms `level_words` writes a confidence level in, each a format of the level's
+# percentage, and whether it writes the level or 1 minus it (the bar a claim is judged at).
+LEVEL_FORMS = {"interval": ("{}% interval", False), "CI": ("{}% CI", False),
+               "judged": ("judged at {}%", True)}
+
+# The decimal places a level is rounded to before it is written, so 0.95 reads 95, not
+# 94.99999999999999.
+LEVEL_PLACES = 12
+
+
+def level_words(level: float, form: str) -> str:
+    """The run's confidence `level` as a sentence writes it, in `form`: "interval" ("95%
+    interval", "99.9% interval"), "CI" ("99% CI") or "judged", 1 minus it ("judged at 1%").
+    The one function that writes a level in words."""
+    words, judged = LEVEL_FORMS[form]
+    share = 1 - level if judged else level
+    return words.format(number_text(round(share * 100, LEVEL_PLACES)))
+
+
 def not_detected_sentence(looked_for: str, estimate: str, interval: tuple[str, str],
-                          n: int) -> str:
+                          n: int, *, level: float = 0.95) -> str:
     """The sentence for a difference or a relationship a test did not detect, in place of "no
     difference" or "no effect": what was looked for (such as "a difference in delivery days
-    between north and south"), the estimate and its 95% CI, written in their units, and the
-    rows it was measured on."""
+    between north and south"), the estimate and its CI at the run's confidence `level`,
+    written in their units, and the rows it was measured on."""
     low, high = interval
-    return (f"Not detected: {looked_for}. The estimate is {estimate} (95% CI {low} to {high}, "
+    return (f"Not detected: {looked_for}. The estimate is {estimate} "
+            f"({level_words(level, 'CI')} {low} to {high}, "
             f"n = {number_text(n)}), and the data are consistent with any value in that "
             "interval.")
 
@@ -220,13 +243,14 @@ def unusual_point_sentence(point: str, value: str, chart: str,
 
 def unsupported_edge_sentence(earlier: str, later: str, strength: str,
                               interval: tuple[str, str], given: list[str],
-                              threshold: str) -> str:
+                              threshold: str, *, level: float = 0.95) -> str:
     """The sentence for a drawn edge, from the Node `earlier` to `later`, that the data don't
-    support: its strength (a binned partial correlation) with its 95% interval given the Nodes
+    support: its strength (a binned partial correlation) with its interval at the run's
+    confidence `level` given the Nodes
     in `given`, below the threshold, the smallest strength the search keeps as a link. Its
     interval may leave out zero: a link that weak is real but too weak to keep."""
     low, high = interval
-    measure = f"{strength} (95% interval {low} to {high})"
+    measure = f"{strength} ({level_words(level, 'interval')} {low} to {high})"
     if given:
         measure += f" given {joined_as_list(given)}"
     return (f"Not supported by the data: the drawn edge from {earlier} to {later}. Its "
@@ -271,15 +295,16 @@ def not_contradicted_sentence(graph: str, checks: int) -> str:
 
 
 def found_edge_sentence(earlier: str, later: str, strength: str,
-                        interval: tuple[str, str]) -> str:
+                        interval: tuple[str, str], *, level: float = 0.95) -> str:
     """The sentence for an edge the graph search found, from the Node `earlier` to `later`,
     with its strength (a partial correlation, as the graph check names it) at its weakest over
-    the sets of other Nodes held fixed, and its 95% CI: the earlier Node
+    the sets of other Nodes held fixed, and its CI at the run's confidence `level`: the
+    earlier Node
     may affect the later one, or something unmeasured affects both."""
     low, high = interval
     return (f"Found in the data: {earlier} may affect {later}, or something unmeasured affects "
-            f"both (strength {strength}, 95% CI {low} to {high}, the weakest it "
-            f"fell to over every set of other Nodes held fixed).")
+            f"both (strength {strength}, {level_words(level, 'CI')} {low} to {high}, the "
+            "weakest it fell to over every set of other Nodes held fixed).")
 
 
 def count_of(count: int, noun: str) -> str:

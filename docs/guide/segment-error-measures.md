@@ -34,14 +34,13 @@ given the higher chance (0.5 is a coin toss, 1 is every pair in order); **calibr
 share of yes less the mean chance the model gave, so above 0 the model gives too low a chance
 here; and the share of large misses, as above.
 
-Each comes with a 95% interval that resamples whole Units (see the guide's entry on the
-interval that resamples whole Units), since rows of one Unit, such as one customer's orders,
-move together. In the models' overall scores, over every row of a part, each measure is
-weighted by the Split's stratum weights (`split_stratum_weight`), so it estimates the mix of
-strata in all the data even where the Split drew a small stratum into the part beyond its share
-of all the data; in the Segment
-table every row counts once, so each Segment is read against an overall row counted the same
-way.
+Each comes with an interval at the run's confidence level that resamples whole Units (see the
+guide's entry on the interval that resamples whole Units), since rows of one Unit, such as one
+customer's orders, move together. In the models' overall scores, over every row of a part, each
+measure is weighted by the Split's stratum weights (`split_stratum_weight`), so it estimates the mix
+of strata in all the data even where the Split drew a small stratum into the part beyond its share
+of all the data; in the Segment table every row counts once, so each Segment is read against an
+overall row counted the same way.
 
 ## When the Toolbox runs or proposes it
 

@@ -32,7 +32,7 @@ from eda_helper.units import REACHED_THE_END
 # The planted effects: delivery days per pick hour, and for a rushed pick.
 # What the effects graph here is drawn for, which its Source line names.
 DRAWN_FOR = DrawnFor(run="run-effects-orders-1", datasets=["clean-orders-3"], made_by="effects",
-                     units={})
+                     units={}, level=0.95)
 PICK_SLOPE = 0.5
 RUSHED_SHIFT = 0.8
 # The planted Logit of being on time: constant, per pick hour, per unit of distance from 10.

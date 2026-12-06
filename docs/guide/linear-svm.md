@@ -32,8 +32,9 @@ Target of several classes gets one boundary per class against the rest.
 ## Its effect size, and how to read it
 
 No coefficients with intervals. Read its Validation scores beside the Logit's and gradient
-boosting's: AUC, calibration and skill against the baseline, each with its 95% interval. Its
-chances are calibrated afterwards, so read its calibration curve before its chances.
+boosting's: AUC, calibration and skill against the baseline, each with its interval at the run's
+confidence level. Its chances are calibrated afterwards, so read its calibration curve before its
+chances.
 
 ## What it can't tell you
 

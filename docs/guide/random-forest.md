@@ -36,8 +36,8 @@ rows, and scored on the Validation part beside the others.
 ## Its effect size, and how to read it
 
 No coefficients. It is read by its Validation scores beside the other models: its median and
-90th-percentile miss, or its AUC and calibration, and its skill against the baseline, each with
-its 95% interval.
+90th-percentile miss, or its AUC and calibration, and its skill against the baseline, each with its
+interval at the run's confidence level.
 
 ## What it can't tell you
 

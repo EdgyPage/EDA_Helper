@@ -18,7 +18,7 @@ left in each; a value of 2% means very little would do.
 
 effects gives it with every estimate on a numeric Target, from the OLS total-effect model's
 t-statistic for the exposure and its residual degrees of freedom. The Data packet's effects
-table also holds a second one, for the 95% interval to reach zero.
+table also holds a second one, for the interval at the run's confidence level to reach zero.
 
 ## What it assumes, and how the Toolbox checks
 

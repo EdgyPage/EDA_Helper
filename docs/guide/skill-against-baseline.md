@@ -24,10 +24,10 @@ against the rest.
 
 ## What it assumes, and how the Toolbox checks
 
-That the Validation part is like the data the model will meet. Its 95% interval resamples whole
-Units, since rows of one Unit move together; with one Unit the estimate is given alone. Each
-row's misses are weighted by the Split's stratum weight (`split_stratum_weight`), in the
-estimate and in every resample, so the skill estimates the mix of strata in all the data even
+That the Validation part is like the data the model will meet. Its interval, at the run's confidence
+level, resamples whole Units, since rows of one Unit move together; with one Unit the estimate is
+given alone. Each row's misses are weighted by the Split's stratum weight (`split_stratum_weight`),
+in the estimate and in every resample, so the skill estimates the mix of strata in all the data even
 where the Split drew a small stratum into the part beyond its share of all the data.
 
 ## Its effect size, and how to read it

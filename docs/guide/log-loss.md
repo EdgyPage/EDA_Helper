@@ -23,11 +23,11 @@ measure over every class, so for a Target of several classes each class's row re
 
 ## What it assumes, and how the Toolbox checks
 
-That the chances are meant to be read as chances. Each chance is held a hair from 0 and 1 (by
-a float's machine precision, as scikit-learn does), so a chance of exactly 0 for what happened
-gives a large loss, not an endless one. It has a 95% interval resampling whole Units, from the
-same resamples as the model's other measures, and each row is weighted by the Split's stratum
-weight (`split_stratum_weight`).
+That the chances are meant to be read as chances. Each chance is held a hair from 0 and 1 (by a
+float's machine precision, as scikit-learn does), so a chance of exactly 0 for what happened gives a
+large loss, not an endless one. It has an interval at the run's confidence level, made by resampling
+whole Units, from the same resamples as the model's other measures, and each row is weighted by the
+Split's stratum weight (`split_stratum_weight`).
 
 ## Its effect size, and how to read it
 

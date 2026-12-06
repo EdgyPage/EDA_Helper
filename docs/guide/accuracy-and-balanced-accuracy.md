@@ -26,11 +26,11 @@ class, so for a Target of several classes each class's row of the scores repeats
 
 ## What it assumes, and how the Toolbox checks
 
-That the most likely class is the call that matters (a chance of 0.5 or more is yes). Each has
-a 95% interval resampling whole Units, every measure of a model read from the same resamples.
-Each row is weighted by the Split's stratum weight (`split_stratum_weight`), so both estimate
-the mix of strata in all the data. A class with no row in a resample is left out of that
-resample's balanced accuracy.
+That the most likely class is the call that matters (a chance of 0.5 or more is yes). Each has an
+interval at the run's confidence level, made by resampling whole Units, every measure of a model
+read from the same resamples. Each row is weighted by the Split's stratum weight
+(`split_stratum_weight`), so both estimate the mix of strata in all the data. A class with no row in
+a resample is left out of that resample's balanced accuracy.
 
 ## Its effect size, and how to read it
 

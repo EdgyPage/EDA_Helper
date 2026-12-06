@@ -8,11 +8,11 @@ Source checked: yes
 ## What it is
 
 A check of whether a count Target spreads more widely than Poisson regression assumes. A Poisson
-count's variance equals its mean; business counts often vary more. The check gives two numbers
-after Poisson regression is fitted: how many times as widely the counts spread as Poisson's (the
-Pearson ratio, near 1 for Poisson counts), and α (alpha), how much of the mean's square the
-variance adds, with its 95% interval. statsmodels gives no α with an interval from a Poisson
-fit, so the Toolbox writes the check.
+count's variance equals its mean; business counts often vary more. The check gives two numbers after
+Poisson regression is fitted: how many times as widely the counts spread as Poisson's (the Pearson
+ratio, near 1 for Poisson counts), and α (alpha), how much of the mean's square the variance adds,
+with its interval at the run's confidence level. statsmodels gives no α with an interval from a
+Poisson fit, so the Toolbox writes the check.
 
 ## When the Toolbox runs or proposes it
 

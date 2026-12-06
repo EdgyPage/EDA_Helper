@@ -8,9 +8,10 @@ Source checked: yes
 ## What it is
 
 The follow-up to Welch's ANOVA: where that test asks whether the levels' means are all alike,
-Games-Howell compares every pair of levels: the difference in their means, with a p-value and a 95% interval that
-each allow for how many pairs were compared. It is Tukey's follow-up for groups whose spreads
-may differ, the follow-up to Welch's ANOVA as Tukey's is to the classic one.
+Games-Howell compares every pair of levels: the difference in their means, with a p-value and an
+interval at the run's confidence level that each allow for how many pairs were compared. It is
+Tukey's follow-up for groups whose spreads may differ, the follow-up to Welch's ANOVA as Tukey's is
+to the classic one.
 
 ## When the Toolbox runs or proposes it
 

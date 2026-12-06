@@ -348,3 +348,37 @@ def test_the_strings_a_module_writes_pass_the_banned_check(module: str) -> None:
     reading, since graph.py, graph_data.py, units.py and workflows.py serve effects."""
     for line, text in _message_strings(module):
         assert _found(text, is_effects=True) == [], f"{module}.py:{line}: {text}"
+
+
+# --- The confidence level ---------------------------------------------------------------------
+
+# The run's level as a sentence writes it: an interval's name, a CI's, and the bar a claim is
+# judged at, 1 minus the level.
+LEVEL_WORDS = [
+    (0.95, "interval", "95% interval"), (0.99, "interval", "99% interval"),
+    (0.90, "interval", "90% interval"), (0.999, "interval", "99.9% interval"),
+    (0.95, "CI", "95% CI"), (0.99, "CI", "99% CI"),
+    (0.95, "judged", "judged at 5%"), (0.99, "judged", "judged at 1%"),
+    (0.90, "judged", "judged at 10%"), (0.999, "judged", "judged at 0.1%"),
+]
+
+
+@pytest.mark.parametrize(("level", "form", "expected"), LEVEL_WORDS)
+def test_the_level_is_written_from_the_run_s_level(level: float, form: str,
+                                                   expected: str) -> None:
+    assert wording.level_words(level, form) == expected
+
+
+def test_a_sentence_with_an_interval_writes_the_run_s_level() -> None:
+    sentences = [
+        wording.not_detected_sentence("a difference in delay", "0.4 days", ("-0.2", "1.0"), 100,
+                                      level=0.99),
+        wording.unsupported_edge_sentence("a", "b", "0.01", ("0.0", "0.02"), ["c"], "0.02",
+                                          level=0.99),
+        wording.found_edge_sentence("a", "b", "0.05", ("0.04", "0.06"), level=0.99),
+    ]
+    assert "(99% CI -0.2 to 1.0, n = 100)" in sentences[0]
+    assert "0.01 (99% interval 0.0 to 0.02) given c" in sentences[1]
+    assert "strength 0.05, 99% CI 0.04 to 0.06" in sentences[2]
+    for sentence in sentences:
+        assert "95%" not in sentence, sentence

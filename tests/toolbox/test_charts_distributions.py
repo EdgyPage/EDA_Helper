@@ -29,7 +29,7 @@ HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!
 SVG_PARTS = ("rect", "circle", "path", "line", "text", "title", "desc", "g", "svg", "polyline")
 # What each graph here is drawn for, which its Source line names.
 DRAWN_FOR = charts.DrawnFor(run="run-explore-orders-2", datasets=["clean-orders-3"],
-                            made_by="distributions", units={})
+                            made_by="distributions", units={}, level=0.95)
 
 
 # --- Reading what was drawn ---------------------------------------------------------------
@@ -745,3 +745,35 @@ def test_the_graphs_write_numbers_and_minus_signs_as_the_page_does() -> None:
     assert charts.number_text is number_text
     assert charts.MINUS is MINUS
     assert not hasattr(charts, "_tick_text")
+
+
+# --- What a Source line counts ----------------------------------------------------------------
+
+
+def values_with_missing() -> np.ndarray:
+    """48,210 order values and 312 missing ones."""
+    values = np.random.default_rng(20).lognormal(3.0, 0.5, size=48_522)
+    values[::3][:312] = np.nan
+    return values
+
+
+@pytest.mark.parametrize("noun", ["orders", "rows"])
+def test_a_source_line_says_what_it_drew_and_why_rows_were_left_out(noun: str) -> None:
+    drawn_for = dataclasses.replace(DRAWN_FOR, rows_noun=noun)
+    chart = charts.histogram_chart(values_with_missing(), "order_value",
+                                   "graph:order_value-histogram", drawn_for=drawn_for)
+    assert (f"drawn from 48,210 {noun}; 312 left out (missing order_value)"
+            in chart.source_line)
+
+
+# --- The run's confidence level ---------------------------------------------------------------
+
+
+def test_a_heatmap_s_intervals_name_the_run_s_level_and_no_other() -> None:
+    matrix = association_matrix(association_columns(seed=29), seed=7, level=0.99)
+    at_99 = dataclasses.replace(DRAWN_FOR, level=0.99)
+    chart = charts.association_heatmap_chart(matrix, "graph:associations", drawn_for=at_99)
+    written = " ".join([chart.artifact.caption, chart.artifact.svg or "", chart.method,
+                        chart.data_table])
+    assert "99% interval" in written
+    assert "95%" not in written

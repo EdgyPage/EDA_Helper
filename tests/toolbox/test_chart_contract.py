@@ -39,7 +39,7 @@ from test_charts_findings import (
 )
 
 DRAWN_FOR = charts.DrawnFor(run="run-explore-orders-2", datasets=["clean-orders-3"],
-                            made_by="distributions", units={"minutes": "minutes"})
+                            made_by="distributions", units={"minutes": "minutes"}, level=0.95)
 # A graph with no vertical axis: the Causal graph is a diagram, its Nodes laid out across in
 # time order and nothing measured up its side, so it has an axis title across only.
 DIAGRAMS = ("causal-graph",)
@@ -235,13 +235,14 @@ def test_every_fixed_graph_s_source_line_names_where_it_came_from(name: str) -> 
 def test_the_causal_graph_s_source_line_names_the_graph_with_the_data() -> None:
     chart = FIXED_GRAPHS["effects: the Causal graph"]()
     assert "data: clean-orders-3, causal-graph-2; " in chart.source_line
-    assert "rows drawn: 0, left out: 0" in chart.source_line
+    assert "drawn from 0 rows; none left out" in chart.source_line
 
 
 def test_a_histogram_s_source_line_counts_the_rows_drawn_and_left_out() -> None:
     expected = source_line_text(SourceLine(
         run="run-explore-orders-2", datasets=["clean-orders-3"], columns=["minutes"],
-        rows_drawn=1_960, rows_left_out=40, made_by="distributions",
+        rows_drawn=1_960, rows_noun="rows", rows_left_out=40,
+        left_out_because="missing minutes", made_by="distributions",
         artifact_id="graph:histogram-minutes"))
     assert _histogram().source_line == expected
 
@@ -304,7 +305,7 @@ def test_a_planted_chart_with_two_series_and_no_legend_fails_the_check() -> None
 def links() -> report.ReportLinks:
     return report.ReportLinks(artifacts={}, predictors=[], step_titles={}, guide_titles={},
                               run="run-explore-orders-2", datasets=["clean-orders-3"],
-                              units={}, made_by={})
+                              units={}, made_by={}, level=0.95)
 
 
 def test_add_figure_refuses_a_chart_with_no_source_line() -> None:
