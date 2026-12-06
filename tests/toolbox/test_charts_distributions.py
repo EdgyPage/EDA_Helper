@@ -777,3 +777,54 @@ def test_a_heatmap_s_intervals_name_the_run_s_level_and_no_other() -> None:
                         chart.data_table])
     assert "99% interval" in written
     assert "95%" not in written
+
+
+# --- A heatmap of two categories --------------------------------------------------------------
+
+
+def two_categories(seed: int = 4) -> tuple[pd.Series, pd.Series]:
+    """`site` and `channel` of 600 orders, as the Clean dataset opens two categories, each
+    pair of levels with a known count of rows, and 6 rows missing their channel."""
+    sites = ["north", "south", "harbour"]
+    channels = ["web", "phone"]
+    counts = [[200, 100], [150, 50], [60, 34]]
+    site_codes = np.repeat([0, 0, 1, 1, 2, 2], [count for row in counts for count in row])
+    channel_codes = np.tile([0, 1], 3).repeat([count for row in counts for count in row])
+    channel_codes[-6:] = -1
+    order = np.random.default_rng(seed).permutation(site_codes.size)
+    return (pd.Series(pd.Categorical.from_codes(site_codes[order], sites), name="site"),
+            pd.Series(pd.Categorical.from_codes(channel_codes[order], channels),
+                      name="channel"))
+
+
+def test_a_two_category_heatmap_counts_the_rows_at_each_pair_of_levels() -> None:
+    site, channel = two_categories()
+
+    chart = charts.two_category_heatmap_chart(site, channel, "graph:heatmap-site-by-channel",
+                                              drawn_for=DRAWN_FOR)
+
+    data = chart.artifact.data
+    counted = {(row["site"], row["channel"]): row["rows"] for row in data.to_dict("records")}
+    assert counted[("north", "web")] == 200 and counted[("south", "phone")] == 50
+    assert counted[("harbour", "phone")] == 28
+    assert int(data["rows"].sum()) == 588
+
+
+def test_a_two_category_heatmap_keeps_the_page_rules_and_says_the_rows_left_out() -> None:
+    site, channel = two_categories()
+
+    chart = charts.two_category_heatmap_chart(site, channel, "graph:heatmap-site-by-channel",
+                                              drawn_for=DRAWN_FOR)
+
+    check_the_page_rules(chart)
+    assert " by " in chart.artifact.title
+    assert "drawn from 588 rows; 6 left out (missing site or channel)" in chart.source_line
+    assert (chart.y_title, chart.x_title) == ("site", "channel")
+
+
+def test_a_two_category_heatmap_shows_its_levels_escaped() -> None:
+    site, channel = two_categories()
+    hostile = pd.Series(site.cat.rename_categories({"north": HOSTILE}), name="site")
+
+    check_escaped(charts.two_category_heatmap_chart(hostile, channel, "graph:heatmap-site",
+                                                    drawn_for=DRAWN_FOR))

@@ -17,13 +17,15 @@ source's address without it, as plain text a reader types on another computer.
 
 The page is built by the Toolbox's page module, `eda_helper/page.py`: an introduction, then
 the Model library, a table of every row of the models table (`suite_models.MODELS`, whose
-data is `eda_helper/rules.json`'s) and the out rows with their reasons, then the Ideas, then
-the Methods, each sorted by name. It records the fingerprint of everything it was built from
-(`sources_fingerprint_of`): the export (`tools/export_main.py`) refuses a page whose
-fingerprint is not its sources' now, and a page holding an entry whose sources were not
-checked. Only the build tickets a build map's Notes name rebuild the page; every other ticket
-adds its Markdown entry alone. Since `page.py`, `suite_models.py` and `rules.json` are among
-the sources, a change to one leaves the page to rebuild too.
+data is `eda_helper/rules.json`'s) and the out rows with their reasons, then the Graph menu, a
+table of every kind of graph a Graph request may ask for (`graph_menu.MENU`, whose data is
+`rules.json`'s too), then the Ideas, then the Methods, each sorted by name. It records the
+fingerprint of everything it was built from (`sources_fingerprint_of`): the export
+(`tools/export_main.py`) refuses a page whose fingerprint is not its sources' now, and a page
+holding an entry whose sources were not checked. Only the build tickets a build map's Notes
+name rebuild the page; every other ticket adds its Markdown entry alone. Since `page.py`,
+`suite_models.py`, `graph_menu.py` and `rules.json` are among the sources, a change to one
+leaves the page to rebuild too.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from eda_helper.graph_menu import MenuKind
     from eda_helper.suite_models import ModelRow
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,7 +47,7 @@ GUIDE_FOLDER = "docs/guide"
 PAGE = "eda_helper/guide.html"
 # The files the page is built by, besides its entries: a change to one changes the page.
 BUILT_BY = ("eda_helper/page.py", "eda_helper/guide.py", "tools/build_guide.py",
-            "eda_helper/suite_models.py", "eda_helper/rules.json")
+            "eda_helper/suite_models.py", "eda_helper/graph_menu.py", "eda_helper/rules.json")
 LEVELS = ("Green Belt", "Black Belt", "Beyond")
 KINDS = ("Method", "Idea")
 # The four lines under an entry's title, in order.
@@ -98,6 +101,22 @@ its stated cost is in big O, in the sizes a Run plan states; each vetted setting
 default, then the least and most it may be set to. The model's name links to its entry.</p>"""
 MODEL_LIBRARY_HEADINGS = ("Model", "What it is for", "Target types", "Tier", "Family",
                           "Stated cost", "Settings")
+GRAPH_MENU_ANCHOR = "graph-menu"
+# The Graph menu's introduction, a template its group rule fills: `most` levels at most, and
+# past that the `shown` levels with the most rows.
+GRAPH_MENU = """\
+<p>Every kind of graph you can ask a run's Report for in the Run file's <code>graphs</code>
+list, one row each: the name a Graph request gives as its <code>kind</code>, with its title,
+what it shows and what it draws. A kind drawn from columns takes a <code>y</code> column and
+maybe an <code>x</code> column, each a number, category or date column; a kind drawn from a run
+table draws the Data packet table its <code>table</code> names, whose id starts as shown and
+goes on with the Target's name, then for a model's table the model's, such as
+<code>table:calibration-late-ols</code> or <code>table:node-effects-late</code>. A
+request whose columns don't fit its kind is refused, naming the kinds that do fit. A kind that
+takes a group draws one series for each level of the category column its <code>group</code>
+names, up to {most} levels; past {most} levels, it draws the top {shown} levels by rows and
+the rest together as "Other".</p>"""
+GRAPH_MENU_HEADINGS = ("Kind", "What it shows", "What it draws", "Takes a group")
 GUIDE_CSS = """\
 article h3{margin:18px 0 6px}"""
 
@@ -271,11 +290,13 @@ def toolbox_page_module() -> ModuleType:
     return page
 
 
-def guide_page(root: Path, models: tuple[ModelRow, ...] | None = None) -> str:
+def guide_page(root: Path, models: tuple[ModelRow, ...] | None = None,
+               menu: tuple[MenuKind, ...] | None = None) -> str:
     """The guide's page, built from the entries in `root`'s docs/guide/: an introduction,
     then the Model library of `models` (the models table, `suite_models.MODELS`, unless
-    given others), then each Idea, then each Method, by name, every one at its anchor, with
-    the fingerprint of what it was built from."""
+    given others), then the Graph menu of `menu` (`graph_menu.MENU`, unless given others),
+    then each Idea, then each Method, by name, every one at its anchor, with the fingerprint
+    of what it was built from."""
     page = toolbox_page_module()
     from eda_helper.guide import anchor_of
 
@@ -283,11 +304,16 @@ def guide_page(root: Path, models: tuple[ModelRow, ...] | None = None) -> str:
         from eda_helper import suite_models
 
         models = suite_models.MODELS
+    if menu is None:
+        from eda_helper import graph_menu
+
+        menu = graph_menu.MENU
     entries = entries_in(root / GUIDE_FOLDER)
     ordered = ([entry for entry in entries if entry.kind == "Idea"]
                + [entry for entry in entries if entry.kind == "Method"])
     sections = [(ABOUT_ANCHOR, "About this guide", ABOUT),
-                (MODEL_LIBRARY_ANCHOR, "Model library", model_library_html(models))]
+                (MODEL_LIBRARY_ANCHOR, "Model library", model_library_html(models)),
+                (GRAPH_MENU_ANCHOR, "Graph menu", graph_menu_html(menu))]
     sections += [(anchor_of(entry.name), entry.title, entry_html(entry, anchor_of(entry.name)))
                  for entry in ordered]
     body = (f"<!-- guide sources: {sources_fingerprint_of(root)} -->\n"
@@ -335,6 +361,40 @@ def model_row_html(row: ModelRow) -> str:
              escaped_text(row.tier), escaped_text(row.family),
              escaped_text(big_o_of(row.name)), settings]
     return (f'<tr data-model="{escaped_text(row.name)}">'
+            + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>")
+
+
+def graph_menu_html(menu: tuple[MenuKind, ...]) -> str:
+    """The Graph menu's body on the page: its introduction, with the group rule, then one
+    table row for each kind of `menu`, in its order."""
+    escaped_text = toolbox_page_module().escaped_text
+    from eda_helper.graph_menu import MOST_GROUP_LEVELS
+
+    head = "".join(f"<th>{escaped_text(name)}</th>" for name in GRAPH_MENU_HEADINGS)
+    rows = "\n".join(menu_kind_html(kind) for kind in menu)
+    introduction = GRAPH_MENU.format(most=MOST_GROUP_LEVELS, shown=MOST_GROUP_LEVELS - 1)
+    return (f"{introduction}\n<table><thead><tr>{head}</tr></thead><tbody>\n{rows}\n"
+            "</tbody></table>")
+
+
+def menu_kind_html(kind: MenuKind) -> str:
+    """One kind's row of the Graph menu's table: its name and title, what it shows, what it
+    draws (its columns' types, or the run table it draws from) and, last, whether it takes a
+    group, "yes" or "no"."""
+    escaped_text = toolbox_page_module().escaped_text
+    if kind.table is not None:
+        draws = f"the run table <code>{escaped_text(kind.table)}-…</code>"
+    elif kind.x is None:
+        draws = f"<code>y</code>: a {escaped_text(kind.y)} column"
+    else:
+        draws = (f"<code>y</code>: a {escaped_text(kind.y)} column; <code>x</code>: a "
+                 f"{escaped_text(kind.x)} column")
+    group = "no"
+    if kind.group:
+        group = "yes"
+    cells = [f"<code>{escaped_text(kind.name)}</code> ({escaped_text(kind.title)})",
+             escaped_text(kind.purpose), draws, group]
+    return (f'<tr data-kind="{escaped_text(kind.name)}">'
             + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>")
 
 

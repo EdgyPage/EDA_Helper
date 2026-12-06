@@ -4,7 +4,8 @@ Source line, under the graph and in its SVG's `<desc>` (`charts_distributions.Ch
 `report.add_figure`).
 
 The tests build every fixed graph the four Workflows' Reports draw, each from the chart
-function its Report calls, on synthetic data, and check each SVG with `contract_problems_of`;
+function its Report calls, and every kind of the Graph menu, each as `graph_menu` draws it for
+a Graph request, on synthetic data, and check each SVG with `contract_problems_of`;
 `report_contract_problems_in` reads a whole Report the same way, and each Workflow's Report
 test runs it on its example run. A planted chart with no Source line, no axis title, or two
 series and no legend fails the check, and `report.add_figure` refuses the first and last.
@@ -37,6 +38,7 @@ from test_charts_findings import (
     predictor_effects,
     segment_table,
 )
+from test_graph_menu import KINDS, chart_of_kind
 
 DRAWN_FOR = charts.DrawnFor(run="run-explore-orders-2", datasets=["clean-orders-3"],
                             made_by="distributions", units={"minutes": "minutes"}, level=0.95)
@@ -230,6 +232,41 @@ def test_every_fixed_graph_s_source_line_names_where_it_came_from(name: str) -> 
     for part in ("Source: run-explore-orders-2; data: clean-orders-3", "; columns: ",
                  "drawn by the distributions step", f"Artifact {chart.artifact.id}."):
         assert part in chart.source_line, part
+
+
+# --- Every kind of the Graph menu ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", KINDS)
+def test_every_kind_of_the_graph_menu_keeps_the_chart_contract(name: str) -> None:
+    assert contract_problems_of(chart_of_kind(name)) == []
+
+
+def test_every_kind_the_graph_menu_holds_is_held_to_the_chart_contract() -> None:
+    from eda_helper import graph_menu
+
+    assert sorted(kind.name for kind in graph_menu.MENU) == sorted(KINDS)
+
+
+@pytest.mark.parametrize("name", KINDS)
+def test_every_kind_of_the_graph_menu_s_title_is_y_by_x(name: str) -> None:
+    title = chart_of_kind(name).artifact.title
+    assert " by " in title, title
+
+
+@pytest.mark.parametrize("name", KINDS)
+def test_every_kind_of_the_graph_menu_s_source_line_names_the_graph_request(name: str) -> None:
+    chart = chart_of_kind(name)
+    for part in ("Source: run-explore-orders-2; data: clean-orders-3", "; columns: ",
+                 "drawn for your Graph request", f"Artifact {chart.artifact.id}."):
+        assert part in chart.source_line, part
+
+
+def test_a_grouped_kind_of_the_graph_menu_keeps_the_chart_contract_with_its_legend() -> None:
+    chart = chart_of_kind("weekly_line", group="site")
+
+    assert len(chart.series) >= 2
+    assert contract_problems_of(chart) == []
 
 
 def test_the_causal_graph_s_source_line_names_the_graph_with_the_data() -> None:

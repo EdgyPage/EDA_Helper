@@ -1054,3 +1054,67 @@ def test_each_bin_s_wilson_interval_is_at_the_run_s_level() -> None:
         yes = round(row[5] * row[3])
         low, high = proportion_confint(yes, row[3], alpha=0.01, method="wilson")
         assert (row[6], row[7]) == pytest.approx((low, high))
+
+
+# --- A weekly line ----------------------------------------------------------------------------
+
+
+def weekly_orders(weeks: int = 10) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """`weeks` weeks of orders from Monday 6 January 2025, 20 a day, as the Clean dataset opens
+    them: `order_date`, `minutes` (each week's orders taking the week's number plus 0.5 on
+    average, every 70th order missing its minutes) and `site` (north or south)."""
+    days = np.datetime64("2025-01-06") + np.repeat(np.arange(weeks * 7), 20)
+    week = (days - np.datetime64("2025-01-06")).astype(int) // 7
+    minutes = week + np.tile([0.0, 1.0], days.size // 2)
+    minutes[::70] = np.nan
+    site = pd.Categorical.from_codes(np.tile([0, 1], days.size // 2), ["north", "south"])
+    return (pd.Series(days.astype("datetime64[ns]"), name="order_date"),
+            pd.Series(minutes, name="minutes"), pd.Series(site, name="site"))
+
+
+def test_a_weekly_line_draws_each_week_s_mean_from_monday_to_sunday() -> None:
+    dates, minutes, _ = weekly_orders()
+
+    chart = charts.weekly_line_chart(dates, minutes, "graph:weekly_line-minutes-by-order_date",
+                                     drawn_for=DRAWN_FOR)
+
+    data = chart.artifact.data
+    assert len(data) == 10
+    assert data["mean"].to_numpy() == pytest.approx(np.arange(10) + 0.5, abs=0.02)
+    assert chart.series == ["minutes"] and chart.legend == []
+
+
+def test_a_weekly_line_keeps_the_page_rules_and_says_the_rows_left_out() -> None:
+    dates, minutes, _ = weekly_orders()
+
+    chart = charts.weekly_line_chart(dates, minutes, "graph:weekly_line-minutes-by-order_date",
+                                     drawn_for=DRAWN_FOR)
+
+    check_the_page_rules(chart)
+    assert " by " in chart.artifact.title
+    assert "drawn from 1,380 rows; 20 left out (missing minutes or order_date)" in (
+        chart.source_line)
+    assert chart.x_title and chart.y_title
+
+
+def test_a_weekly_line_by_a_group_draws_one_line_for_each_level_with_a_legend() -> None:
+    dates, minutes, site = weekly_orders()
+
+    chart = charts.weekly_line_chart(dates, minutes,
+                                     "graph:weekly_line-minutes-by-order_date-by-site",
+                                     drawn_for=DRAWN_FOR, group=site)
+
+    assert chart.series == ["north", "south"] and len(chart.legend) == 2
+    data = chart.artifact.data
+    assert len(data) == 20
+    north = data[data["site"] == "north"]["mean"].to_numpy()
+    assert north == pytest.approx(np.arange(10), abs=0.02)
+    check_the_page_rules(chart)
+
+
+def test_a_weekly_line_shows_its_group_s_levels_escaped() -> None:
+    dates, minutes, site = weekly_orders()
+    hostile = pd.Series(site.cat.rename_categories({"north": HOSTILE}), name="site")
+
+    check_escaped(charts.weekly_line_chart(dates, minutes, "graph:weekly_line-minutes",
+                                           drawn_for=DRAWN_FOR, group=hostile))

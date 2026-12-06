@@ -7,11 +7,14 @@ as the graphs of distributions are (`charts_distributions`):
   (`effects_chart`, in business units) and the effect sizes of each Predictor
   (`effect_sizes_chart`). Each dot is an estimate and its line an interval at the run's
   confidence level.
-- **Calibration curves** for a yes/no Target's models (`calibration_chart`).
+- **Calibration curves** for a yes/no Target's models (`calibration_chart`), or from a
+  calibration curve a run wrote to its Data packet (`calibration_curve_chart`).
 - **Control charts** with their limits and the points beyond them (`control_chart`):
   unusual against the process's own spread, never a defect.
 - **The Periods' timeline strip** and **the week-by-week distance heatmap**
   (`period_timeline_chart`, `distance_heatmap_chart`).
+- **A weekly line**: a measure's mean in each week from Monday, one line for each level of a
+  group (`weekly_line_chart`).
 - **The Causal graph** in the Dashboard's layout, Nodes left to right in time order, each
   carrying its findings (`causal_graph_chart`), with the page module's graph CSS.
 
@@ -69,6 +72,7 @@ from .charts_distributions import (
     legend_marks,
     line_mark,
     nice_range,
+    no_values_chart,
     row_label,
     side_title,
     source_line_of,
@@ -85,7 +89,7 @@ from .effect_sizes import Effect
 from .graph import AttachedDataset, CausalGraph, Node
 from . import page
 from .page import CAUSAL_GRAPH_CSS, escaped_text
-from .period_search import TimelinePeriods, TimeTable
+from .period_search import MISSING_DAY, TimelinePeriods, TimeTable, days_of, mondays_of
 from .records import ArtifactData
 from .segments import FLOOR_ROWS, FLOOR_UNITS
 from .text import number_text
@@ -205,6 +209,15 @@ PERIOD_TIMELINE_CSS = "\n".join(
        ".period-timeline .period:hover{opacity:.8}",
        ".period-timeline .fragile{stroke:var(--flagged);stroke-width:2;"
        "stroke-dasharray:3 2}"])
+# A weekly line: each series' line and points in its own category colour, every second
+# line dashed, so a line is told from its neighbour without colour too, and named in the
+# legend and in each point's tooltip.
+WEEKLY_LINE_CSS = "\n".join(
+    [f".weekly-line .line-{shade}{{fill:none;stroke:var(--series-{shade});stroke-width:1.5}}"
+     f"\n.weekly-line .point-{shade}{{fill:var(--series-{shade})}}"
+     for shade in range(1, PERIOD_SHADES + 1)]
+    + [".weekly-line .dashed{stroke-dasharray:5 3}",
+       ".weekly-line .point:hover{stroke:var(--text);stroke-width:1.5}"])
 # The distance heatmap: the boundaries of the Periods proposed, solid, and of the runner-up,
 # dashed.
 DISTANCE_HEATMAP_CSS = """\
@@ -218,7 +231,7 @@ CAUSAL_GRAPH_SIZE_CSS = "svg.chart.causal-graph{width:auto;max-width:100%}"
 # Every piece, each once, in the order a page takes them. A page that takes this list needs
 # no second copy of the page module's CAUSAL_GRAPH_CSS.
 CSS = [FRAME_CSS, DOTS_CSS, CALIBRATION_CSS, CONTROL_CHART_CSS, PERIOD_TIMELINE_CSS,
-       DISTANCE_HEATMAP_CSS, CAUSAL_GRAPH_CSS, CAUSAL_GRAPH_SIZE_CSS]
+       WEEKLY_LINE_CSS, DISTANCE_HEATMAP_CSS, CAUSAL_GRAPH_CSS, CAUSAL_GRAPH_SIZE_CSS]
 
 
 
@@ -774,14 +787,60 @@ def _calibration_rows(model: str, actual: np.ndarray, chance: np.ndarray, level:
         inside = bin_of_row == position
         size = int(inside.sum())
         yes = int(actual[inside].sum())
-        interval = stats.binomtest(yes, size).proportion_ci(confidence_level=level,
-                                                             method="wilson")
+        low, high = _wilson_interval(yes, size, level)
         rows.append({"model": model, "chance from": float(edges[position]),
                      "chance to": float(edges[min(position + 1, len(edges) - 1)]),
                      "rows": size, "mean chance": float(chance[inside].mean()),
-                     "share of yes": yes / size, "low": float(interval.low),
-                     "high": float(interval.high)})
+                     "share of yes": yes / size, "low": low, "high": high})
     return rows
+
+
+def _wilson_interval(yes: int, rows: int, level: float) -> tuple[float, float]:
+    """The Wilson score interval, at confidence `level`, of the share of yes among `rows` rows
+    of which `yes` were yes."""
+    interval = stats.binomtest(yes, rows).proportion_ci(confidence_level=level,
+                                                         method="wilson")
+    return float(interval.low), float(interval.high)
+
+
+def calibration_curve_chart(curve: pd.DataFrame, name: str, artifact_id: str, *,
+                            drawn_for: DrawnFor) -> Chart:
+    """A calibration curve a run wrote to its Data packet (`suite_models.calibration_curve_of`'s
+    table, with each bin's `rows`, `chance_low`, `chance_high`, `predicted_share` and
+    `actual_share`), drawn as `calibration_chart` draws a model's panel, headed `name`, the
+    table's name: each bin a dot at its mean chance across and its share of yes up, with the
+    share's Wilson interval at the run's confidence level, read from the bin's rows and its
+    share of yes, and the dashed diagonal where the two would match."""
+    yes = np.rint(curve["actual_share"].to_numpy() * curve["rows"].to_numpy()).astype(int)
+    intervals = [_wilson_interval(int(bin_yes), int(rows), drawn_for.level)
+                 for bin_yes, rows in zip(yes, curve["rows"].to_numpy(), strict=True)]
+    data = pd.DataFrame({"model": name, "chance from": curve["chance_low"].to_numpy(),
+                         "chance to": curve["chance_high"].to_numpy(),
+                         "rows": curve["rows"].to_numpy(),
+                         "mean chance": curve["predicted_share"].to_numpy(),
+                         "share of yes": curve["actual_share"].to_numpy(),
+                         "low": [low for low, _ in intervals],
+                         "high": [high for _, high in intervals]})
+    rows = int(data["rows"].sum())
+    title = "Share of yes by chance of a yes"
+    source = source_line_of(drawn_for, ["actual_share", "predicted_share"], rows, 0,
+                            artifact_id)
+    caption = ("The rows the curve was read from are cut into bins of equal rows by the "
+               "model's chance of a yes. Each dot is a bin's mean chance, across, against its "
+               f"share of yes, up, and its line that share's "
+               f"{level_words(drawn_for.level, 'interval')}. Dots on the dashed diagonal "
+               "mean the chances match how often yes happens; dots below it, that the "
+               "chances run too high there, and above it, too low.")
+    method = (f"{number_text(len(data))} bins of equal rows, read from {name}; Wilson score "
+              "intervals from each bin's rows and share of yes, which treat the rows as "
+              "independent")
+    artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
+                            n=rows, data=data,
+                            svg=_calibration_svg(data, [name], artifact_id, title, source,
+                                                 drawn_for.level))
+    return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
+                 css=[FRAME_CSS, CALIBRATION_CSS], x_title="chance of a yes",
+                 y_title="share of yes", series=[name], legend=[], source_line=source)
 
 
 def _calibration_svg(data: pd.DataFrame, models: list[str], artifact_id: str,
@@ -1046,7 +1105,7 @@ def period_timeline_chart(table: TimeTable, periods: TimelinePeriods,
     for position, row in enumerate(rows):
         parts += _period_block(row, table.grain, position, firsts, day_of_step, total_days,
                                frame)
-    parts += _month_axis(table.starts[0], total_days, frame)
+    parts += _month_axis(table.starts[0], total_days, frame, below=28)
     parts.append(text_mark(frame.left + frame.width / 2, frame.top + frame.height + 76,
                            x_title, "axis-title", anchor="middle"))
     parts.append("</svg>")
@@ -1122,10 +1181,12 @@ def _period_block(row: dict[str, object], grain: str, position: int, firsts: lis
     return parts
 
 
-def _month_axis(first_day: np.datetime64, total_days: int, frame: Frame) -> list[str]:
-    """The timeline's axis: a tick and label at the first day of each month, or of every
-    third or sixth month for a longer timeline."""
-    bottom = frame.top + frame.height + 28
+def _month_axis(first_day: np.datetime64, total_days: int, frame: Frame, *, below: float
+                ) -> list[str]:
+    """A time axis `below` px under `frame`, whose x counts the days from `first_day`: a tick
+    and label at the first day of each month, or of every third or sixth month for a longer
+    time."""
+    bottom = frame.top + frame.height + below
     parts = [line_mark("axis", frame.left, bottom, frame.left + frame.width, bottom)]
     first_month = first_day.astype("datetime64[M]")
     last_month = (first_day + np.timedelta64(total_days - 1, "D")).astype("datetime64[M]")
@@ -1154,6 +1215,148 @@ def _dropped_sentence(table: TimeTable) -> str:
     names = ", ".join(str(start) for start in table.dropped)
     return (f"Left out, cut by the data's first or last date: the {table.grain}s starting "
             f"{names}.")
+
+
+# --- A weekly line --------------------------------------------------------------------------
+
+
+def weekly_line_chart(dates: pd.Series, values: pd.Series, artifact_id: str, *,
+                      drawn_for: DrawnFor, group: pd.Series | None = None) -> Chart:
+    """The mean of the measure `values` in each week of the dates `dates`, weeks running from
+    Monday to Sunday, as a line through each week's point, on a time axis where equal spans
+    of days take equal widths; a week with no rows breaks the line. With `group`, a category
+    as a pandas Categorical of at most 8 levels holding rows, one for each of the
+    `PERIOD_SHADES` line shades the Periods' graphs also use (a caller groups the rest first),
+    one line for each level that holds rows, in its levels' order, with a legend.
+    Each Series is named for its column; a row missing any of them is left out."""
+    days = days_of(dates, str(dates.name))
+    measured = values.to_numpy(dtype=np.float64, na_value=np.nan)
+    columns = [str(values.name), str(dates.name)]
+    codes = np.zeros(len(values), dtype=np.int64)
+    names = [str(values.name)]
+    title = f"Mean {values.name} by week of {dates.name}"
+    if group is not None:
+        codes = group.cat.codes.to_numpy().astype(np.int64)
+        columns.append(str(group.name))
+        names = [str(level) for level in group.cat.categories]
+        title = f"{title}, by {group.name}"
+    present = (days != MISSING_DAY) & ~np.isnan(measured) & (codes >= 0)
+    rows = int(present.sum())
+    source = source_line_of(drawn_for, columns, rows, len(values) - rows, artifact_id)
+    x_title = f"week of {dates.name}, from Monday"
+    y_title = in_units_of(f"mean {values.name}", str(values.name), drawn_for)
+    left_out = left_out_sentence(len(values) - rows, f"lacking {' or '.join(columns)}")
+    if rows == 0:
+        data = pd.DataFrame(columns=[*columns[2:], "week", "rows", "mean"])
+        return no_values_chart("weekly-line", artifact_id, title, data, left_out,
+                               [FRAME_CSS, WEEKLY_LINE_CSS], x_title=x_title, y_title=y_title,
+                               source=source, series=names[:1])
+    counts, means, mondays = _weekly_means(days[present], measured[present], codes[present],
+                                           len(names))
+    drawn = np.flatnonzero(counts.sum(axis=1) > 0)
+    if len(drawn) > PERIOD_SHADES:
+        raise ValueError(f"A weekly line draws at most {PERIOD_SHADES} lines, one for each "
+                         "level of its group: group the rest first.")
+    names = [names[level] for level in drawn]
+    counts, means = counts[drawn], means[drawn]
+    line, week = np.nonzero(counts)
+    data = pd.DataFrame({"week": mondays[week].astype(str), "rows": counts[line, week],
+                         "mean": means[line, week]})
+    if group is not None:
+        data.insert(0, str(group.name), np.array(names, dtype=object)[line])
+    caption = (f"Each point is the mean {values.name} of a week's rows, weeks running from "
+               "Monday to Sunday, and its line joins neighbouring weeks; a week with no rows "
+               f"breaks the line.{_lines_sentence(group, names)}")
+    method = (f"{count_of(len(mondays), 'week')} from Monday {mondays[0]}; each point the mean "
+              "of its week's rows")
+    artifact = ArtifactData(id=artifact_id, kind="graph", title=title,
+                            caption=f"{caption} {left_out}", n=rows, data=data,
+                            svg=_weekly_line_svg(means, counts, names, mondays[0], artifact_id,
+                                                 title=title, source=source, x_title=x_title,
+                                                 y_title=y_title))
+    return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
+                 css=[FRAME_CSS, WEEKLY_LINE_CSS], x_title=x_title, y_title=y_title,
+                 series=names, legend=names if group is not None else [], source_line=source)
+
+
+def _lines_sentence(group: pd.Series | None, names: list[str]) -> str:
+    """What a weekly line's caption says of the lines of `group`, whose drawn levels are
+    `names`: one line for each, and where the last is "Other", which levels it holds."""
+    if group is None:
+        return ""
+    if names[-1].startswith("Other ("):
+        return (f" The {len(names) - 1} levels of {group.name} with the most rows each have "
+                f"their own line, and the rest are counted together as {names[-1]}.")
+    return f" Each level of {group.name} has its own line."
+
+
+def _weekly_means(days: np.ndarray, values: np.ndarray, codes: np.ndarray, line_count: int
+                  ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each line's rows and mean in each week from the first week of `days` to the last, weeks
+    running from Monday, from each row's day number, value and line's code: the rows and the
+    means (NaN for a week with none) as arrays of a row for each line and a column for each
+    week, and each week's Monday as a date."""
+    mondays = mondays_of(days)
+    first_monday = int(mondays.min())
+    weeks = (mondays - first_monday) // 7
+    week_count = int(weeks.max()) + 1
+    keys = codes * week_count + weeks
+    size = line_count * week_count
+    counts = np.bincount(keys, minlength=size).reshape(line_count, week_count)
+    sums = np.bincount(keys, weights=values, minlength=size).reshape(counts.shape)
+    means = np.full(counts.shape, np.nan)
+    np.divide(sums, counts, out=means, where=counts > 0)
+    every_monday = (first_monday + 7 * np.arange(week_count)).astype("datetime64[D]")
+    return counts, means, every_monday
+
+
+def _weekly_line_svg(means: np.ndarray, counts: np.ndarray, names: list[str],
+                     first_monday: np.datetime64, artifact_id: str, *, title: str,
+                     source: str, x_title: str, y_title: str) -> str:
+    """A weekly line's SVG, headed `title` and its Source line `source`: each line of `means`
+    (a row of weekly means for each of `names`) through its weeks' points, each point at the
+    middle of its week with its tooltip, a month axis under the plot titled `x_title`, the
+    y axis titled `y_title`, and a legend to its right where there are two lines or more."""
+    legend_width = 0.0
+    if len(names) > 1:
+        legend_width = 30 + label_width(names) + 16
+    total_days = means.shape[1] * 7
+    low, high, ticks = nice_range(float(np.nanmin(means)), float(np.nanmax(means)))
+    frame = Frame(left=64, top=16, width=WIDTH - 80 - legend_width, height=240, x_low=0.0,
+                  x_high=float(total_days), y_low=low, y_high=high)
+    height = frame.top + frame.height + 64
+    parts = [svg_start("weekly-line", WIDTH, height, artifact_id, title, source)]
+    parts += y_axis(frame, ticks, y_title)
+    entries = []
+    for line, name in enumerate(names):
+        shade = line % PERIOD_SHADES + 1
+        dashed = ""
+        if line % 2:
+            dashed = " dashed"
+        across = x_of(frame, np.arange(means.shape[1]) * 7 + 3.5)
+        down = y_of(frame, np.nan_to_num(means[line]))
+        for run in _runs_with_values(means[line]):
+            points = " ".join(f"{px(across[week])},{px(down[week])}" for week in run)
+            parts.append(f'<polyline class="line line-{shade}{dashed}" points="{points}">'
+                         f"<title>{escaped_text(name)}</title></polyline>")
+        for week in np.flatnonzero(counts[line]):
+            monday = first_monday + np.timedelta64(7 * int(week), "D")
+            words = (f"{name}, week of {monday}: mean {number_text(float(means[line, week]))}, "
+                     f"{count_of(int(counts[line, week]), 'row')}")
+            parts.append(f'<circle class="point point-{shade}" cx="{px(across[week])}" '
+                         f'cy="{px(down[week])}" r="2.5"><title>{escaped_text(words)}</title>'
+                         "</circle>")
+        entries.append((f'<line class="line line-{shade}{dashed}" x1="0" y1="0" x2="24" '
+                        'y2="0"/>', cut_text(name)))
+    parts += _month_axis(first_monday, total_days, frame, below=0)
+    parts.append(f'<text class="axis-title" x="{px(frame.left + frame.width / 2)}" '
+                 f'y="{px(frame.top + frame.height + 50)}" text-anchor="middle">'
+                 f"{escaped_text(cut_text(x_title, int(frame.width / CHARACTER_WIDTH)))}"
+                 "</text>")
+    if len(names) > 1:
+        parts.append(legend_marks(frame.left + frame.width + 16, frame.top + 8, entries))
+    parts.append("</svg>")
+    return "".join(parts)
 
 
 # --- The week-by-week distance heatmap ----------------------------------------------------
