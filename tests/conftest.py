@@ -76,8 +76,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Register the `slow` mark."""
+    """Register the `slow` and `scaling` marks."""
     config.addinivalue_line("markers", "slow: left out of a plain run; `pytest --full` runs it")
+    config.addinivalue_line(
+        "markers", "scaling: times or traces a job's growth as its size doubles; CI runs these "
+        "on one of its four jobs (.github/workflows/dev.yml)")
 
 
 def pytest_report_header(config: pytest.Config) -> str | None:

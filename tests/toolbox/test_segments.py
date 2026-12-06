@@ -627,6 +627,7 @@ def test_a_yes_no_target_s_best_model_has_the_highest_auc() -> None:
     assert sharp["periods"].isna().all()
 
 
+@pytest.mark.scaling
 @pytest.mark.parametrize("rows_per_site", [2_000, 20_000])
 def test_finding_segments_holds_memory_flat_as_rows_grow(rows_per_site: int) -> None:
     rows = planted_rows(rows_per_site=rows_per_site)

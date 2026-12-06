@@ -443,6 +443,7 @@ def fastest_read_seconds(csv: Path) -> float:
     return fastest
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_reading_twice_the_rows_takes_at_most_two_and_a_half_times_as_long(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

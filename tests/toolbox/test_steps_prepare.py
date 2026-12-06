@@ -732,6 +732,7 @@ COLUMN_READERS = ("data_quality", "transform_proposals", "split_proposal",
 FITS_WITH_SCIPY = "transform_proposals"
 
 
+@pytest.mark.scaling
 def test_memory_stays_flat_as_the_rows_grow(tmp_path: Path,
                                             monkeypatch: pytest.MonkeyPatch) -> None:
     # Chunks of 2,000 rows, so both sizes are read in many chunks, as a large file is.

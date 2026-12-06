@@ -456,6 +456,7 @@ def _games_howell_job_at(rows: int, levels: int) -> Callable[[], object]:
     return job
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_games_howell_s_time_scales_with_its_rows() -> None:
     def job_at(rows: int) -> Callable[[], object]:
@@ -464,6 +465,7 @@ def test_games_howell_s_time_scales_with_its_rows() -> None:
     scaling.check_time_scales(job_at, scaling.ROWS)
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_games_howell_s_time_scales_with_its_levels() -> None:
     # Doubling the levels makes about four times the pairs, each pair's p-value a quick call

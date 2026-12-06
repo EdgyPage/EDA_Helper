@@ -645,6 +645,7 @@ def a_finished_run_of_rows(rows: int, run_folder: Path) -> dict[str, str]:
     return fingerprints
 
 
+@pytest.mark.scaling
 def test_loading_a_checkpoint_without_its_arrays_keeps_the_peak_flat(tmp_path: Path) -> None:
     # Which steps run next, how far the run got, and each piece's Run summary line read only
     # the JSON: none of them reads the arrays, so doubling them leaves the peak where it was.
@@ -662,6 +663,7 @@ def test_loading_a_checkpoint_without_its_arrays_keeps_the_peak_flat(tmp_path: P
     scaling.check_peak_flat(loading_job_at, (100_000, 200_000))
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_saving_a_checkpoint_scales_with_its_rows(tmp_path: Path) -> None:
     def saving_job_at(rows: int):

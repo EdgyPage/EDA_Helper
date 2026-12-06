@@ -492,6 +492,7 @@ def _unit_interval_job_at(units: np.ndarray, values: np.ndarray,
     return job_at
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_a_unit_resampled_interval_s_time_scales_with_its_resamples(
         monkeypatch: pytest.MonkeyPatch) -> None:
@@ -502,6 +503,7 @@ def test_a_unit_resampled_interval_s_time_scales_with_its_resamples(
                               (5_000, 10_000))
 
 
+@pytest.mark.scaling
 def test_a_unit_resampled_interval_s_memory_stays_flat_as_its_resamples_grow(
         monkeypatch: pytest.MonkeyPatch) -> None:
     # Resamples are drawn and measured in batches, so more of them hold no more memory.

@@ -235,12 +235,14 @@ def checking_job_at(rules_at: Callable[[int], list[data_quality.QualityRule]],
     return job_at
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_checking_rules_takes_at_most_two_and_a_half_times_as_long_at_twice_the_rows() -> None:
     scaling.check_time_scales(
         checking_job_at(lambda rows: many_rules(10), rule_columns), scaling.ROWS)
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_checking_rules_takes_at_most_two_and_a_half_times_as_long_at_twice_the_rules(
 ) -> None:
@@ -248,12 +250,14 @@ def test_checking_rules_takes_at_most_two_and_a_half_times_as_long_at_twice_the_
     scaling.check_time_scales(checking_job_at(many_rules, lambda count: columns), (10, 20))
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_checking_rules_holds_its_memory_flat_as_the_rules_double() -> None:
     columns = rule_columns(scaling.ROWS[0])
     scaling.check_peak_flat(checking_job_at(many_rules, lambda count: columns), (10, 20))
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_finding_duplicates_takes_at_most_two_and_a_half_times_as_long_at_twice_the_rows(
 ) -> None:
