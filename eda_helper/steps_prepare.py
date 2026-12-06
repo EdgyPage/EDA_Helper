@@ -54,7 +54,7 @@ from .cache import (
 from .checkpoints import fingerprint_of
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .cleaning import cleaned_raw_chunks, cleaning_script_records
-from .column_types import TYPE_WORDS, ColumnProfile, column_profiles
+from .column_types import TYPE_WORDS, UNIT_KEY_PREFIX, ColumnProfile, column_profiles
 from .intervals import confidence_of
 from .missing_data import MOST_PATTERNS, missing_patterns
 from .paths import CLEANING_FOLDER, RAW_FOLDER, next_version_name, toolbox_version
@@ -601,7 +601,8 @@ def _unit_keys_of(earlier: dict[str, StepResult],
     reader of them in a prepare run (`run_plan.unit_keys_of` reads them, and the Split's, in
     the Run file a Clean dataset copied)."""
     return [proposal.columns[0] for proposal in earlier["column_proposals"].proposals
-            if proposal.id.startswith("unit_key:") and _is_going_ahead(proposal.id, decisions)]
+            if proposal.id.startswith(UNIT_KEY_PREFIX)
+            and _is_going_ahead(proposal.id, decisions)]
 
 
 def _kept_rows_name(typed_name: str, run_file: dict[str, object],
@@ -989,7 +990,7 @@ def _was_missing_proposals(profile: ColumnProfile,
 def _is_role_kept(proposal: Proposal, decided_type: str) -> bool:
     """Whether a role Proposal still fits its column's decided type: a Unit key an
     identifier, a Grouping column and its top levels a categorical column."""
-    if proposal.id.startswith("unit_key:"):
+    if proposal.id.startswith(UNIT_KEY_PREFIX):
         return decided_type == "identifier"
     return decided_type == "categorical"
 
@@ -1022,7 +1023,7 @@ def _predictors_of(decided: dict[str, dict[str, object]],
     for name, column_type in decided.items():
         if _is_going_ahead(f"drop:{name}", decisions) or column_type["type"] == "identifier":
             continue
-        if _is_going_ahead(f"unit_key:{name}", decisions):
+        if _is_going_ahead(f"{UNIT_KEY_PREFIX}{name}", decisions):
             continue
         predictors.append(name)
     return predictors

@@ -52,6 +52,8 @@ MOST_LEVELS_HELD = 20_000
 SAMPLE_VALUES = 200_000
 # How many values that don't read as a type are listed, each with its count.
 FAILURE_EXAMPLES = 10
+# The start of the id of a Proposal of a column as the Unit key, `unit_key:<column>`.
+UNIT_KEY_PREFIX = "unit_key:"
 # How many example values the profile keeps, for the column cards and the Types form.
 EXAMPLE_COUNT = 5
 # How many of the most common levels the profile keeps, and models keep before "other".
@@ -332,7 +334,7 @@ def role_proposals(profiles: list[ColumnProfile]) -> list[Proposal]:
     for profile in profiles:
         column = profile.column
         if profile.is_identifier:
-            proposals.append(Proposal(id=f"unit_key:{column}", step="column_proposals",
+            proposals.append(Proposal(id=f"{UNIT_KEY_PREFIX}{column}", step="column_proposals",
                                       columns=[column], change={"unit_key": column},
                                       evidence=_unit_key_evidence(profile)))
         if profile.is_grouping_candidate:

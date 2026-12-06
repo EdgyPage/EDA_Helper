@@ -86,7 +86,7 @@ import pandas as pd
 from .artifacts import CHECK_METHOD, artifact_id_of, packet_files_of
 from .cache import DATE_TYPES, MEASURE_TYPES, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
-from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, is_identifier
+from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, UNIT_KEY_PREFIX, is_identifier
 from .graph import read_causal_graph
 from .intervals import confidence_of
 from .leakage import (TOO_GOOD, Finding, after_outcome_findings, child_of_target_findings,
@@ -565,8 +565,8 @@ def unit_keys_of(prepare_run_file: dict[str, object]) -> list[str]:
     Unit key. The one reader of a Clean dataset's Unit keys."""
     unit_keys = []
     for proposal_id, decision in prepare_run_file["decisions"].items():
-        if proposal_id.startswith("unit_key:") and decision["answer"] == "accept":
-            unit_keys.append(proposal_id.removeprefix("unit_key:"))
+        if proposal_id.startswith(UNIT_KEY_PREFIX) and decision["answer"] == "accept":
+            unit_keys.append(proposal_id.removeprefix(UNIT_KEY_PREFIX))
     split_unit_key = prepare_run_file["split"]["unit_key"]
     if split_unit_key is not None and split_unit_key not in unit_keys:
         unit_keys.append(split_unit_key)
