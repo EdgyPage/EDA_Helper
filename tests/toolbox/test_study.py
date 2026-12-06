@@ -170,7 +170,7 @@ def test_open_run_prints_how_far_a_new_run_got(tmp_path: Path,
     printed = capsys.readouterr().out
     assert printed.startswith(
         "Opened the run run-prepare-orders-1.\n"
-        "None of this run's 7 steps is done yet. Call run.go() to start at raw_data_profile.\n"
+        "None of this run's 8 steps is done yet. Call run.go() to start at raw_data_profile.\n"
         "  next   raw_data_profile\n"
         "  to do  cleaning_scripts\n")
 
@@ -191,7 +191,7 @@ def test_open_run_prints_the_steps_done_and_where_the_run_carries_on(
     capsys.readouterr()
     study.open_run("orders")
     lines = capsys.readouterr().out.splitlines()
-    assert lines[1] == ("1 of this run's 7 steps is done, each saved as a Checkpoint. Call "
+    assert lines[1] == ("1 of this run's 8 steps is done, each saved as a Checkpoint. Call "
                         "run.go() to carry on at cleaning_scripts.")
     assert lines[2:4] == ["  done   raw_data_profile", "  next   cleaning_scripts"]
 
@@ -208,7 +208,7 @@ def test_a_changed_input_makes_open_run_say_the_step_runs_again(
     capsys.readouterr()
     study.open_run("orders")
     lines = capsys.readouterr().out.splitlines()
-    assert lines[1].startswith("None of this run's 7 steps is done yet.")
+    assert lines[1].startswith("None of this run's 8 steps is done yet.")
     assert lines[2].startswith("  next   raw_data_profile: runs again from its start")
 
 
@@ -220,8 +220,8 @@ def test_a_step_s_fingerprint_changes_with_what_it_reads_and_the_steps_before_it
     starting["cleaning_scripts"] = ["orders-1.py"]
     before = step_fingerprints_of(tmp_path, starting)
     assert list(before) == ["raw_data_profile", "cleaning_scripts", "type_proposals",
-                            "column_proposals", "transform_proposals", "split_proposal",
-                            "clean_dataset_export"]
+                            "column_proposals", "data_quality", "transform_proposals",
+                            "split_proposal", "clean_dataset_export"]
     with_objective = run_file.starting_run_file("prepare")
     with_objective["cleaning_scripts"] = ["orders-1.py"]
     with_objective["objective"]["question"] = "Which orders are late?"

@@ -27,7 +27,7 @@ def test_the_example_study_is_a_study_that_opens_and_takes_a_run(
     capsys.readouterr()
     eh.open_study(folder).open_run("first-look")
     printed = capsys.readouterr().out
-    assert printed.startswith("Opened the run run-prepare-first-look-1.\nNone of this run's 7 "
+    assert printed.startswith("Opened the run run-prepare-first-look-1.\nNone of this run's 8 "
                               "steps is done yet.")
     assert "run-prepare-first-look-1" in (folder / "overview.html").read_text(encoding="utf-8")
 

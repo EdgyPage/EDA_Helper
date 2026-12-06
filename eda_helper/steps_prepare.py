@@ -16,8 +16,12 @@ them into one Clean dataset, so every source must have the same columns.
 4. `column_proposals` reads each column's type Decision and hands the runner the typed
    columns to write (a column cache, named for what it is made from); it proposes drops,
    "was missing" columns and each column's role.
-5. `transform_proposals` and 6. `split_proposal` read the typed columns, never a Target.
-7. `clean_dataset_export` makes every new column a Decision accepted, draws the Split again
+5. `data_quality` checks the Run file's data quality rules on the typed columns, and proposes
+   removing duplicate rows and the rows that repeat a Unit key. Where it leaves rows out, it
+   hands the runner the typed columns again without them (a column cache of its own), which
+   the steps after it read in place of step 4's.
+6. `transform_proposals` and 7. `split_proposal` read the typed columns, never a Target.
+8. `clean_dataset_export` makes every new column a Decision accepted, draws the Split again
    with the same seed, and hands the runner the Clean dataset to write.
 """
 
@@ -34,7 +38,7 @@ from dataclasses import asdict, dataclass, replace
 import numpy as np
 import pandas as pd
 
-from . import column_types
+from . import column_types, data_quality as quality
 from .artifacts import artifact_id_of
 from .cache import (
     DATE_TYPES,
@@ -77,13 +81,19 @@ from .suite_transforms import (
     transform_row,
 )
 from .text import number_text
-from .wording import joined_as_list
+from .wording import count_of, joined_as_list
 
 RAW_PROFILE_ID = "profile:raw-data"
 CLEANING_SCRIPTS_ID = "table:cleaning-scripts"
 TYPES_FORM_ID = "table:types-form"
 PROFILE_ID = "profile:columns"
 COLUMN_SUMMARY_ID = "table:column-summary"
+QUALITY_RULES_ID = "table:quality-rules"
+DATA_QUALITY_ID = "profile:data-quality"
+# The data quality step's Proposals: removing the exact duplicate rows, and the rows that
+# repeat a Unit key, `repeated_unit_key:<column>`.
+DUPLICATES_ID = "duplicate_rows"
+REPEATED_KEY_PREFIX = "repeated_unit_key:"
 POWER_TRANSFORMS_ID = "table:power-transforms"
 DATE_COLUMNS_ID = "table:date-columns"
 HISTOGRAMS_ID = "table:histograms"
@@ -102,8 +112,10 @@ WEIGHT_COLUMN = "split_stratum_weight"
 # A column with at least this share of its rows missing, once read, is offered a "was
 # missing" column beside it.
 WAS_MISSING_SHARE = 0.01
-# The start of the typed columns' folder name in the Study.
+# The start of the typed columns' folder name in the Study, and what follows it in the name
+# of the typed columns without the rows the data quality step left out.
 TYPED_COLUMNS = "typed-columns"
+KEPT_ROWS = "kept"
 # How a column whose type Proposal was rejected is kept: as written.
 TEXT_TYPE = "free text"
 # The types each kind a person tags a column with in the Dashboard may read as.
@@ -263,6 +275,59 @@ def column_proposals(inputs: StepInputs) -> StepResult:
         sizes={"n": _rows_of(profiles), "c": len(profiles)})
 
 
+def data_quality(inputs: StepInputs) -> StepResult:
+    """Check each data quality rule in the Run file's `quality_rules` on every row of the typed
+    columns (`data_quality.read_rule`), and propose (a Decision) removing the exact duplicate
+    rows, and in a second Proposal, which warns, the rows that repeat a Unit key. A rule
+    marked "refuse" that a row fails stops the run; a row failing one marked "leave_out" is
+    left out, with a count. A Unit key repeats only on rows that aren't duplicate rows. Where
+    rows are left out and each Proposal has its Decision, the runner writes the typed columns
+    again without them, which the later steps read (`profile:data-quality` names them)."""
+    profiles = _profiles_of(inputs.earlier)
+    decisions = inputs.run_file["decisions"]
+    decided = _decided_types(profiles, decisions)
+    typed_name = _typed_columns_name(inputs.earlier, decided)
+    folder = _column_folder(inputs, typed_name, "column_proposals")
+    entries = inputs.run_file["quality_rules"]
+    rules = [quality.read_rule(str(entry["rule"])) for entry in entries]
+    columns = open_clean_dataset(folder)
+    rows = read_column_index(folder)["rows"]
+    failures = quality.rule_failures(rules, columns)
+    _check_failing_rules(entries, failures.counts)
+    left_out = failures.rows
+    duplicates = quality.duplicate_rows(columns)
+    proposals = []
+    if duplicates.any():
+        proposals.append(_duplicates_proposal(int(duplicates.sum())))
+        if _is_going_ahead(DUPLICATES_ID, decisions):
+            left_out = left_out | duplicates
+    repeats_by_key = _repeated_unit_keys(columns, duplicates,
+                                         _unit_keys_of(inputs.earlier, decisions))
+    for column, repeats in repeats_by_key.items():
+        proposals.append(_repeated_key_proposal(column, int(repeats.sum())))
+        if _is_going_ahead(f"{REPEATED_KEY_PREFIX}{column}", decisions):
+            left_out = left_out | repeats
+    kept_name = typed_name
+    study_items = []
+    if left_out.any():
+        kept_name = _kept_rows_name(typed_name, inputs.run_file, proposals)
+        if all(decision_in(decisions, proposal.id) is not None for proposal in proposals):
+            chunks = _rows_kept(_chunks_only(_cleaned_stream(inputs.study_folder,
+                                                             inputs.earlier)), left_out)
+            study_items.append(ColumnCacheToWrite(name=kept_name, chunks=chunks,
+                                                  column_types=decided))
+    found = {"rows": rows, "duplicate_rows": int(duplicates.sum()),
+             "repeated_unit_keys": {column: int(repeats.sum())
+                                    for column, repeats in repeats_by_key.items()},
+             "rows_left_out": int(left_out.sum()), "rows_kept": rows - int(left_out.sum()),
+             "typed_columns": kept_name}
+    return StepResult(
+        proposals=proposals, study_items=study_items,
+        artifacts=_data_quality_artifacts(entries, rules, failures.counts, found),
+        sizes={"n": rows, "c": len(decided),
+               "rule_comparisons": sum(len(rule.comparisons) for rule in rules)})
+
+
 def transform_proposals(inputs: StepInputs) -> StepResult:
     """Propose transforms, Target-blind, each a new column beside its raw one (a Decision):
     a power transform of each skewed number column, the two Predictors of each date (its day
@@ -409,6 +474,140 @@ def clean_dataset_export(inputs: StepInputs) -> StepResult:
                             cached_columns=kept, new_columns=list(made), part=split.part,
                             profile=profile)],
         sizes={"n": len(split.part), "c": len(decided)})
+
+
+# --- Data quality ----------------------------------------------------------------------------
+
+
+def _check_failing_rules(entries: list[dict[str, object]], counts: list[int]) -> None:
+    """Refuse the run where a row fails a data quality rule marked "refuse", naming the rule
+    and its failing rows."""
+    for entry, count in zip(entries, counts, strict=True):
+        if entry["if_failing"] == "refuse" and count > 0:
+            refuse(f'The data quality rule "{entry["rule"]}" is marked "refuse" in '
+                   f"quality_rules, and it fails on {count_of(count, 'row')}, so the run "
+                   "stops here. Correct those rows with a Cleaning script, change the rule, "
+                   'or mark it "leave_out" to leave its failing rows out with a count, and '
+                   "call run.go() again.")
+
+
+def _repeated_unit_keys(columns: dict[str, pd.Series], duplicates: np.ndarray,
+                        unit_keys: list[str]) -> dict[str, np.ndarray]:
+    """Each of `unit_keys` that repeats, with whether each row repeats it: holds a key an
+    earlier row holds, the `duplicates` rows never counted."""
+    repeated = {}
+    for column in unit_keys:
+        repeats = np.zeros(len(duplicates), dtype=bool)
+        repeats[~duplicates] = quality.repeated_keys(columns[column][~duplicates])
+        if repeats.any():
+            repeated[column] = repeats
+    return repeated
+
+
+def _data_quality_artifacts(entries: list[dict[str, object]],
+                            rules: list[quality.QualityRule], counts: list[int],
+                            found: dict[str, object]) -> list[ArtifactData]:
+    """The data quality step's two Artifacts: each rule with its failing rows, and what
+    `found`: the rows checked, the duplicate rows, each Unit key's repeats, the rows left out
+    and kept, and the typed columns the later steps read."""
+    rows = int(found["rows"])
+    return [
+        ArtifactData(
+            id=QUALITY_RULES_ID, kind="table",
+            title="Each data quality rule, checked on every row",
+            caption="Each rule in the Run file's quality_rules: what it does with a failing "
+                    "row (leave_out or refuse), the columns it reads, its failing rows, and "
+                    "what was done with them. A row missing a value a comparison reads "
+                    "doesn't fail it.",
+            n=rows, data=_quality_rules_table(entries, rules, counts)),
+        ArtifactData(
+            id=DATA_QUALITY_ID, kind="test result",
+            title="The duplicate rows, repeated Unit keys and rows left out",
+            caption="The rows checked; the exact duplicate rows, each repeating an earlier row "
+                    "in every column; the rows that repeat each Unit key, not counting "
+                    "duplicate rows; the rows left out of the Clean dataset and the rows "
+                    "kept; and the folder in the Study holding the columns the later steps "
+                    "read, each read as its type, without the rows left out.",
+            n=rows, data=found)]
+
+
+def _quality_rules_table(entries: list[dict[str, object]], rules: list[quality.QualityRule],
+                         counts: list[int]) -> pd.DataFrame:
+    """One row per data quality rule: its text, what it does with a failing row, the columns
+    it reads, its failing rows, and what was done with them."""
+    table_rows = []
+    for entry, rule, count in zip(entries, rules, counts, strict=True):
+        done = "none failed"
+        if count > 0:
+            done = f"{count_of(count, 'row')} left out"
+        table_rows.append({"rule": rule.text, "if_failing": entry["if_failing"],
+                           "columns": "; ".join(rule.columns), "failing rows": count,
+                           "done": done})
+    return pd.DataFrame(table_rows,
+                        columns=["rule", "if_failing", "columns", "failing rows", "done"])
+
+
+def _duplicates_proposal(count: int) -> Proposal:
+    """The Proposal to leave the exact duplicate rows out of the Clean dataset."""
+    return Proposal(
+        id=DUPLICATES_ID, step="data_quality", columns=[],
+        change={"leave_out_rows": count},
+        evidence=f"{count_of(count, 'duplicate row')} found: each repeats an earlier row in "
+                 "every column, a missing value matching a missing one. Accepted, each is left "
+                 "out of the Clean dataset and the first row it copies is kept; rejected, "
+                 "every copy is kept.",
+        artifact_ids=[DATA_QUALITY_ID])
+
+
+def _repeated_key_proposal(column: str, count: int) -> Proposal:
+    """The Proposal to leave out the rows that repeat the Unit key `column`, which warns: one
+    row per Unit is what a Unit key says, and whether a repeat is a second line of one Unit or
+    a key written wrong is the person's to say."""
+    return Proposal(
+        id=f"{REPEATED_KEY_PREFIX}{column}", step="data_quality", columns=[column],
+        change={"leave_out_rows": count},
+        evidence=f"{column} repeats on {count_of(count, 'row')}: each holds a {column} an "
+                 "earlier row holds, though the two differ in another column (a duplicate "
+                 "row isn't counted here). Accepted, each such row is left out of the Clean "
+                 "dataset and each Unit's first row kept; rejected, every row is kept, and "
+                 f"{column} names some Units on more than one row.",
+        artifact_ids=[DATA_QUALITY_ID],
+        warn=[f"{column} was accepted as the Unit key, which names one row per Unit, yet "
+              f"the key repeats on {count_of(count, 'row')}. Leaving those rows out keeps "
+              "only each Unit's first row, so say why in your Decision."])
+
+
+def _unit_keys_of(earlier: dict[str, StepResult],
+                  decisions: dict[str, dict[str, object]]) -> list[str]:
+    """Each column accepted as a Unit key at step 4, each naming one row per Unit: the one
+    reader of them in a prepare run (`run_plan.unit_keys_of` reads them, and the Split's, in
+    the Run file a Clean dataset copied)."""
+    return [proposal.columns[0] for proposal in earlier["column_proposals"].proposals
+            if proposal.id.startswith("unit_key:") and _is_going_ahead(proposal.id, decisions)]
+
+
+def _kept_rows_name(typed_name: str, run_file: dict[str, object],
+                    proposals: list[Proposal]) -> str:
+    """The name of the typed columns `typed_name` without the rows the data quality step left
+    out, `<typed_name>-kept-<digits>`, the digits from the fingerprint of what chose them: the
+    rules, and which of the step's Proposals went ahead."""
+    chosen = {proposal.id: _is_going_ahead(proposal.id, run_file["decisions"])
+              for proposal in proposals}
+    fingerprint = fingerprint_of(KEPT_ROWS, [typed_name],
+                                 {"quality_rules": run_file["quality_rules"],
+                                  "decisions": chosen},
+                                 toolbox_version(), earlier_fingerprint="")
+    return f"{typed_name}-{KEPT_ROWS}-{fingerprint[:NAME_DIGITS]}"
+
+
+def _rows_kept(chunks: Iterable[pd.DataFrame], left_out: np.ndarray) -> Iterator[pd.DataFrame]:
+    """Each chunk of `chunks` without the rows `left_out` marks, counted from the first
+    chunk's first row."""
+    start = 0
+    for chunk in chunks:
+        end = start + len(chunk)
+        yield chunk[~left_out[start:end]]
+        start = end
 
 
 # --- Where the data is ------------------------------------------------------------------------
@@ -688,15 +887,25 @@ def _typed_columns_name(earlier: dict[str, StepResult],
 
 
 def _typed_columns_of(inputs: StepInputs) -> tuple[Path, dict[str, dict[str, object]]]:
-    """The typed columns' folder, which step 4 had the runner write, and each column's
-    decided type; refused when the folder is gone."""
+    """The typed columns' folder the steps after the data quality step read, which step 4 had
+    the runner write, or step 5 without the rows it left out; and each column's decided
+    type. Refused when the folder is gone."""
     decided = _decided_types(_profiles_of(inputs.earlier), inputs.run_file["decisions"])
-    folder = inputs.study_folder / _typed_columns_name(inputs.earlier, decided)
+    for artifact in inputs.earlier["data_quality"].artifacts:
+        if artifact.id == DATA_QUALITY_ID:
+            name = str(artifact.data["typed_columns"])
+    return _column_folder(inputs, name, "data_quality"), decided
+
+
+def _column_folder(inputs: StepInputs, name: str, step: str) -> Path:
+    """The typed columns' folder `name` in the Study, which `step` had the runner write;
+    refused when it is gone."""
+    folder = inputs.study_folder / name
     if not is_column_folder(folder):
         refuse(f"The typed columns this run read, {folder.name}, are no longer in the Study. "
-               "Delete checkpoints/column_proposals.json in the run's folder, and call "
-               "run.go() again: it reads them again.")
-    return folder, decided
+               f"Delete checkpoints/{step}.json in the run's folder, and call run.go() "
+               "again: it reads them again.")
+    return folder
 
 
 def _picked_seed(typed_name: str) -> int:
@@ -886,10 +1095,7 @@ def _split_options(inputs: StepInputs, typed_name: str) -> dict[str, object]:
     if options["seed"] is None:
         options["seed"] = _picked_seed(typed_name)
     if options["unit_key"] is None:
-        keys = [proposal_id.removeprefix("unit_key:")
-                for proposal_id in inputs.run_file["decisions"]
-                if proposal_id.startswith("unit_key:")
-                and _is_going_ahead(proposal_id, inputs.run_file["decisions"])]
+        keys = _unit_keys_of(inputs.earlier, inputs.run_file["decisions"])
         if len(keys) > 1:
             refuse(f"More than one column was accepted as the Unit key ({', '.join(keys)}), "
                    "and the Split keeps each Unit's rows in one part, so it needs one. Name "

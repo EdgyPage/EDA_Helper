@@ -109,6 +109,10 @@ PREPARE = Workflow(
                    "column with gaps, columns to drop, and which columns are constant or "
                    "identifiers",
              reads=("decisions",), decision=True),
+        Step(function=steps_prepare.data_quality,
+             title="Check each data quality rule on every row, and propose removing duplicate "
+                   "rows and the rows that repeat a Unit key",
+             reads=("quality_rules", "decisions"), decision=True),
         Step(function=steps_prepare.transform_proposals,
              title="Propose transforms, each a new column beside its raw one, judged on "
                    "each column's own shape (its skew), never on a Target",
@@ -121,7 +125,7 @@ PREPARE = Workflow(
              reads=("columns", "split", "decisions")),
     ),
     report=report_prepare.prepare_report,
-    report_reads=("inputs", "quality_rules", "compare_with", "decisions"),
+    report_reads=("inputs", "compare_with", "decisions"),
 )
 
 EXPLORE = Workflow(

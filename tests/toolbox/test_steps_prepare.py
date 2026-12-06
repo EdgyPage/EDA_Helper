@@ -15,6 +15,7 @@ import csv
 import dataclasses
 import io
 import json
+import re
 import shutil
 import tracemalloc
 from collections.abc import Callable, Iterator
@@ -50,6 +51,7 @@ from eda_helper.records import (
 )
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
+from eda_helper.text import number_text
 from eda_helper.workflows import Step, Workflow
 
 from test_run_summary import recorded_lines, stated_work_not_counted
@@ -65,10 +67,10 @@ SPLIT_REASON = "A few small suppliers fall below the floors; close enough for a 
 FUEL_PER_KM = {"name": "fuel_cost_per_km", "operation": "ratio",
                "columns": ["fuel_cost", "distance_km"], "notes": ""}
 # Each Decision step's stop line, in order.
-STOPS = ["Step 3 of 7: Propose each column's type: the run waits here",
-         "Step 4 of 7: Propose which values mean missing",
-         "Step 5 of 7: Propose transforms",
-         "Step 6 of 7: Propose the Split"]
+STOPS = ["Step 3 of 8: Propose each column's type: the run waits here",
+         "Step 4 of 8: Propose which values mean missing",
+         "Step 6 of 8: Propose transforms",
+         "Step 7 of 8: Propose the Split"]
 
 
 def stub_report(inputs: StepInputs) -> ReportPage:
@@ -387,9 +389,9 @@ def test_changing_one_decision_redoes_only_the_steps_after_it(finished: Finished
         printed = printed_by(run.go)
     lines = printed.splitlines()
     for number in (1, 2, 3):
-        line = next(line for line in lines if line.startswith(f"Step {number} of 7: "))
+        line = next(line for line in lines if line.startswith(f"Step {number} of 8: "))
         assert line.endswith("done before, kept from its Checkpoint."), line
-    step_four = next(line for line in lines if line.startswith("Step 4 of 7: "))
+    step_four = next(line for line in lines if line.startswith("Step 4 of 8: "))
     assert not step_four.endswith("kept from its Checkpoint.")
     assert "Read every column as its decided type" in printed
     assert read_content(run_folder)["decisions"]["type:items"]["new_value"] == "numeric"
@@ -400,7 +402,7 @@ def test_a_run_with_nothing_changed_redoes_nothing_and_writes_no_new_version(
     run, _ = copied(finished, tmp_path)
     with stub_report_in_place():
         printed = printed_by(run.go)
-    assert printed.count("kept from its Checkpoint.") == 7
+    assert printed.count("kept from its Checkpoint.") == 8
     assert [path.name for path in (tmp_path / "study").glob("clean-*")] == ["clean-orders-1"]
 
 
@@ -476,7 +478,7 @@ def test_a_split_that_misses_its_balance_rule_waits_for_a_decision_with_a_reason
     printed = ""
     for _ in range(5):
         printed = printed_by(run.go)
-        if "Step 6 of 7: Propose the Split" in printed:
+        if "Step 7 of 8: Propose the Split" in printed:
             break
         printed_by(run.accept_all)
     (split,) = [proposal for proposal in read_content(run._folder)["proposals"]
@@ -697,7 +699,8 @@ def test_every_proposal_and_print_passes_the_banned_wording_check(finished: Fini
 
 
 # The steps that read whole typed columns, not chunks: a few of them each.
-COLUMN_READERS = ("transform_proposals", "split_proposal", "clean_dataset_export")
+COLUMN_READERS = ("data_quality", "transform_proposals", "split_proposal",
+                  "clean_dataset_export")
 # The step whose power transforms fit λ with SciPy (`stats.boxcox` with its interval, and
 # `stats.yeojohnson_normmax`), whose own working memory grows with the rows and with SciPy's
 # version: about 144 bytes a row at SciPy 1.14, 234 at SciPy 1.18.
@@ -843,3 +846,146 @@ def test_a_column_checked_on_a_sample_counts_its_missing_rows_among_the_rows_che
         {"column": "weight", "decided_type": "numeric", "rows": 6_000, "rows_checked": 2_223,
          "missing": 223, "missing_share": 0.1003, "distinct": 1_000, "constant": False,
          "identifier": False}]
+
+
+# --- Data quality rules and duplicates --------------------------------------------------------
+
+
+# Rows of small_orders() copied onto its end, each an exact duplicate of its row.
+COPIED_ROWS = [10, 11, 12]
+STAFF_RULE = {"rule": "staff <= 12", "if_failing": "leave_out", "notes": ""}
+NEVER_FAILS = {"rule": "0 <= staff", "if_failing": "refuse", "notes": ""}
+
+
+def staff_over_12(raw: pd.DataFrame) -> np.ndarray:
+    """Whether each row's staff is over 12; a row with no staff is never over."""
+    return (pd.to_numeric(raw["staff"], errors="coerce") > 12).to_numpy()
+
+
+def orders_with_copies() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """small_orders(), and the same with COPIED_ROWS copied onto its end: rows whose staff
+    is 12 or fewer, so no copy fails STAFF_RULE."""
+    raw = small_orders()
+    assert not staff_over_12(raw.iloc[COPIED_ROWS]).any()
+    return raw, pd.concat([raw, raw.iloc[COPIED_ROWS]], ignore_index=True)
+
+
+def quality_run(tmp_path: Path, raw: pd.DataFrame, rules: list[dict[str, object]]) -> Run:
+    """A prepare run of `raw`, split on order_date, with the data quality rules `rules`."""
+    run = new_prepare_run(tmp_path, {"orders.csv": raw})
+    edit_run_file(run._folder, lambda content: content.update(quality_rules=rules))
+    return run
+
+
+def proposals_of_step(run_folder: Path, step: str) -> dict[str, dict[str, object]]:
+    """The run's Proposals made by `step`, by id."""
+    return {proposal["id"]: proposal for proposal in read_content(run_folder)["proposals"]
+            if proposal["step"] == step}
+
+
+def test_the_data_quality_step_follows_the_columns_step_and_comes_before_the_transforms(
+        ) -> None:
+    steps = workflows.PREPARE.steps
+    assert [step.function.__name__ for step in steps] == [
+        "raw_data_profile", "cleaning_scripts", "type_proposals", "column_proposals",
+        "data_quality", "transform_proposals", "split_proposal", "clean_dataset_export"]
+    (step,) = [step for step in steps if step.function is steps_prepare.data_quality]
+    assert step.decision
+    assert "quality_rules" in step.reads and "decisions" in step.reads
+    # The step reads the rules, so a change to them reruns it and every step after it, the
+    # Report too; the Report needn't read them itself.
+    assert "quality_rules" not in workflows.PREPARE.report_reads
+
+
+def test_duplicates_are_proposed_for_removal_and_failing_rows_left_out_of_the_clean_dataset(
+        tmp_path: Path) -> None:
+    raw, with_copies = orders_with_copies()
+    run = quality_run(tmp_path, with_copies, [STAFF_RULE, NEVER_FAILS])
+    go_to_the_end(run)
+    proposals = proposals_of_step(run._folder, "data_quality")
+    assert list(proposals) == ["duplicate_rows"]
+    evidence = proposals["duplicate_rows"]["evidence"]
+    assert number_text(len(COPIED_ROWS)) in evidence and "duplicate" in evidence
+    # Each copy repeats its row's order_id too, but only as a duplicate row: no Unit key is
+    # repeated once the duplicates are counted.
+    columns = open_clean_dataset(clean_folder_of(tmp_path / "study"))
+    assert len(columns["part"]) == len(raw) - staff_over_12(raw).sum()
+    staff = columns["staff"].dropna()
+    assert len(staff) > 0 and (staff <= 12).all()
+    assert not columns["order_id"].duplicated().any()
+
+
+def test_a_rejected_duplicates_proposal_keeps_every_copy(tmp_path: Path) -> None:
+    raw, with_copies = orders_with_copies()
+    run = quality_run(tmp_path, with_copies, [])
+
+    def keep_the_copies(run: Run) -> None:
+        decision = read_content(run._folder)["decisions"].get("duplicate_rows")
+        if decision is not None and decision["answer"] != "reject":
+            run.decide("duplicate_rows", "reject", reason="Each copy is a real repeat order.")
+
+    go_to_the_end(run, keep_the_copies)
+    columns = open_clean_dataset(clean_folder_of(tmp_path / "study"))
+    assert len(columns["part"]) == len(with_copies)
+
+
+def test_a_repeated_unit_key_warns_and_waits_for_a_decision_with_a_reason(
+        tmp_path: Path) -> None:
+    raw = small_orders()
+    raw.loc[5, "order_id"] = raw.loc[4, "order_id"]
+    run = quality_run(tmp_path, raw, [])
+    with pytest.raises(AssertionError, match="never finished"):
+        go_to_the_end(run)
+    proposal = proposals_of_step(run._folder, "data_quality")["repeated_unit_key:order_id"]
+    assert proposal["warn"]
+    assert proposal["columns"] == ["order_id"]
+    assert "repeated_unit_key:order_id" not in read_content(run._folder)["decisions"]
+    printed_by(lambda: run.decide("repeated_unit_key:order_id", "accept",
+                                  reason="Two lines of one order; the key is close enough."))
+    assert "The run is done" in go_to_the_end(run)[-1]
+
+
+def test_a_rule_marked_refuse_stops_the_run_naming_the_rule_and_its_failing_rows(
+        tmp_path: Path) -> None:
+    raw = small_orders()
+    failing = int(staff_over_12(raw).sum())
+    assert failing > 0
+    run = quality_run(tmp_path, raw, [{**STAFF_RULE, "if_failing": "refuse"}])
+    with pytest.raises(Refused, match=re.escape('"staff <= 12"')) as refused:
+        go_to_the_end(run)
+    assert number_text(failing) in str(refused.value)
+    assert not list((tmp_path / "study").glob("clean-*"))
+
+
+def test_a_rule_outside_the_grammar_stops_the_run_naming_it(tmp_path: Path) -> None:
+    run = quality_run(tmp_path, small_orders(),
+                      [{"rule": "staff + 1 <= 12", "if_failing": "leave_out", "notes": ""}])
+    with pytest.raises(Refused, match=re.escape('"staff + 1 <= 12"')):
+        go_to_the_end(run)
+    assert not list((tmp_path / "study").glob("clean-*"))
+
+
+def test_a_rule_naming_a_column_the_data_lacks_stops_the_run_naming_both(
+        tmp_path: Path) -> None:
+    run = quality_run(tmp_path, small_orders(),
+                      [{"rule": "0 <= discount <= 1", "if_failing": "leave_out", "notes": ""}])
+    with pytest.raises(Refused) as refused:
+        go_to_the_end(run)
+    assert '"0 <= discount <= 1"' in str(refused.value)
+    assert "discount" in str(refused.value).replace('"0 <= discount <= 1"', "")
+    assert not list((tmp_path / "study").glob("clean-*"))
+
+
+def test_changing_a_rule_redoes_only_the_data_quality_step_and_those_after_it(
+        finished: Finished, tmp_path: Path) -> None:
+    run, run_folder = copied(finished, tmp_path)
+    edit_run_file(run_folder, lambda content: content.update(quality_rules=[
+        {"rule": "0 <= items", "if_failing": "leave_out", "notes": ""}]))
+    with stub_report_in_place():
+        printed = printed_by(run.go)
+    lines = printed.splitlines()
+    for number in (1, 2, 3, 4):
+        line = next(line for line in lines if line.startswith(f"Step {number} of 8: "))
+        assert line.endswith("done before, kept from its Checkpoint."), line
+    step_five = next(line for line in lines if line.startswith("Step 5 of 8: "))
+    assert not step_five.endswith("kept from its Checkpoint.")

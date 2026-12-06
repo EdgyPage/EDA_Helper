@@ -12,11 +12,13 @@ Split with no date.
 from __future__ import annotations
 
 import contextlib
+import csv
 import dataclasses
 import functools
 import html
 import io
 import re
+import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -251,9 +253,9 @@ def test_the_example_report_is_under_5_mb(example: Written) -> None:
 def test_its_sections_come_in_the_article_s_order(example: Written) -> None:
     contents = found(r'<nav class="contents".*?</nav>', example.text)
     anchors = re.findall(r'<a href="#([^"]+)">', contents)
-    assert anchors == ["summary", "raw-data", "columns", "types-form", "transforms", "split",
-                       "lineage", "what-it-read", "run-times-and-versions", "test-ledger",
-                       "methods"]
+    assert anchors == ["summary", "raw-data", "columns", "types-form", "data-quality",
+                       "transforms", "split", "lineage", "what-it-read",
+                       "run-times-and-versions", "test-ledger", "methods"]
 
 
 def test_the_summary_says_what_the_run_made(example: Written) -> None:
@@ -543,3 +545,89 @@ def test_a_number_s_card_writes_its_skew_as_every_number_a_person_reads(
     card = html.unescape(card_of(example.text, "distance_km"))
     assert f"Its skew is {number_text(measured['skew'])}, and the" in card
     assert f"Q–Q plot is {number_text(measured['qq_correlation'])}, where" in card
+
+
+# --- Data quality: the example with a planted duplicate and a planted failing rule ------------
+
+
+# The planted rules: one the planted row fails, and one no row fails.
+TRAVEL_RULE = {"rule": "travel_minutes > 0", "if_failing": "leave_out", "notes": ""}
+ITEMS_RULE = {"rule": "0 <= items <= 1000", "if_failing": "refuse", "notes": ""}
+
+
+def planted_rows(study_folder: Path) -> str:
+    """Two Raw data rows planted beside the example's, as a CSV file's text: an exact copy of
+    its first order, and a new order whose travel_minutes, -3, fails TRAVEL_RULE."""
+    with zipfile.ZipFile(study_folder / "raw" / "orders.zip") as orders:
+        first = sorted(orders.namelist())[0]
+        header, row = list(csv.reader(orders.read(first).decode("utf-8").splitlines()))[:2]
+    new = dict(zip(header, row, strict=True)) | {"order_id": "ORD-999999",
+                                                 "travel_minutes": "-3"}
+    written = io.StringIO()
+    writer = csv.writer(written, lineterminator="\n")
+    writer.writerows([header, row, [new[name] for name in header]])
+    return written.getvalue()
+
+
+@pytest.fixture(scope="module")
+def planted(tmp_path_factory: pytest.TempPathFactory) -> Written:
+    folder = tmp_path_factory.mktemp("planted") / "study"
+    study = eh.example_study(folder)
+    (folder / "raw" / "planted.csv").write_text(planted_rows(folder), encoding="utf-8")
+    run = None
+
+    def start() -> None:
+        nonlocal run
+        run = study.new_run("prepare", "planted")
+
+    printed_by(start)
+
+    def name_the_data(content: dict[str, object]) -> None:
+        content["inputs"]["raw_data_sources"] = ["orders.zip", "planted.csv"]
+        content["split"]["date_column"] = "order_date"
+        content["quality_rules"] = [TRAVEL_RULE, ITEMS_RULE]
+
+    edit_run_file(run._folder, name_the_data)
+    return written_to_the_end(run, decide_billing_date)
+
+
+def text_of(fragment: str) -> str:
+    """A fragment of a Report's HTML as its reader reads it: its tags taken out, its
+    entities read."""
+    return html.unescape(re.sub(r"<[^>]+>", " ", fragment))
+
+
+def test_the_planted_report_passes_every_honesty_check(planted: Written) -> None:
+    assert report_checks.problems_in_report(planted.report_file, is_effects=False) == []
+
+
+def test_the_data_quality_section_shows_each_rule_its_failing_rows_and_what_was_done(
+        planted: Written) -> None:
+    section = section_of(planted.text, "data-quality")
+    assert "Data quality" in section
+    # What each rule's row says after the rule itself: its failing rows, what was done.
+    travel = text_of(found(r"travel_minutes &gt; 0(.*?)(</tr>|</li>|</p>)", section, 1))
+    assert re.search(r"\b1\b", travel) and "left out" in travel
+    items = text_of(found(r"0 &lt;= items &lt;= 1000(.*?)(</tr>|</li>|</p>)", section, 1))
+    assert re.search(r"\b0\b", items)
+
+
+def test_the_data_quality_section_shows_the_duplicates_found_and_their_proposal(
+        planted: Written) -> None:
+    section = section_of(planted.text, "data-quality")
+    assert "<code>duplicate_rows</code>" in section
+    assert re.search(r"\b1\b[^.]*duplicate|duplicate[^.]*\b1\b", text_of(section))
+
+
+def test_rows_dropped_names_the_rows_the_data_quality_step_left_out(planted: Written) -> None:
+    section = section_of(planted.text, "what-it-read")
+    read = 50_183 + 2
+    assert number_text(read) in section
+    assert number_text(read - 2) in section
+
+
+def test_the_example_s_data_quality_section_is_there_with_no_rule_written(
+        example: Written) -> None:
+    section = section_of(example.text, "data-quality")
+    assert "Data quality" in section
+    assert "quality_rules" in section
