@@ -210,3 +210,5 @@ settled in its ticket's Comments. A reader's report is at `reports/<ticket>-begi
   too_few_values refusals, and say where to find a Data packet table's id?
 - The proxy round (each file's tasks with and without it) is run by the maintainer; its scores
   go in ticket 43's Comments.
+- Proxy round: file 09 scores 6 of 6 with the file and 3 of 6 without; file 11 scores 6 of 6
+  either way, so its tasks need a harder one before its score means anything (maintainer's).
