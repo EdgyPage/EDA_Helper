@@ -148,7 +148,7 @@ def test_ci_runs_each_python_the_work_computer_may_run_at_the_floor_and_the_newe
 
 
 # The tests every job runs: all of them on Python 3.13 at the floor, and on the other three
-# jobs all but those marked `scaling` (dev.yml says why).
+# jobs all but those marked `scaling` or `memory` (dev.yml says why).
 PYTEST_STEP = ("python -m pytest --full --durations=20 ${{ (matrix.python == '3.13' && "
                "matrix.libraries == 'requirements.txt') && ' ' || "
                "'-m \"not scaling and not memory\"' }}")
