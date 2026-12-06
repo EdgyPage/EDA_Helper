@@ -190,6 +190,13 @@ A value a fill put where one was missing. It is never counted as observed: a mod
 (the rows it was worked out on) says how many of them hold one ("n = 196,400 rows (8,210 with a filled value)").
 _Avoid_: imputed value, estimated value
 
+**Missingness**:
+Which rows a column's values are missing on, read as data in its own right: prepare shows the
+most common patterns of columns missing on the same rows, and explore measures whether the rows
+missing a Predictor differ in the Target from the rows that hold it, since a gap means the
+missing values aren't scattered at random and a fill or a dropped row changes what the run sees.
+_Avoid_: missing data mechanism
+
 **Proposal**:
 A change the Toolbox suggests, with the evidence for it: a cast, a dropped column, a
 transform, a pruned Predictor, a model.

@@ -150,7 +150,7 @@ kind = "run_file_edit"
 prompt = """
 I added naive Bayes to my explore run and it stopped with this. Fix my Run file.
 
-Refused: The Run file's suite.add names 'naive-bayes', which the suite doesn't hold. It takes a model (baseline, ols, logit, multinomial_logit, ordered_logit, poisson, gradient_boosting, shallow_tree, quantile_median, quantile_p90, gamma, log_ols, negative_binomial, robust_regression, elastic_net, random_forest, naive_bayes, lda, qda, knn, linear_svm, kernel_svm, uncapped_random_forest, hierarchical_clustering, deep_learning), a run rule (western_electric_1, western_electric_2, western_electric_3, western_electric_4), control_chart:<column>, one_proportion:<Target>:<share>, one_variance:<Target>:<standard deviation>, or two_way_anova:<first>:<second>, with :interaction after them to test it too. Correct the name in suite.add.
+Refused: The Run file's suite.add names 'naive-bayes', which the suite doesn't hold. It takes a model (baseline, ols, logit, multinomial_logit, ordered_logit, poisson, gradient_boosting, shallow_tree, quantile_median, quantile_p90, gamma_regression, log_ols, negative_binomial_regression, robust_regression, elastic_net, random_forest, naive_bayes, lda, qda, knn, linear_svm, linear_svr, approximate_kernel_svm, kernel_svm, uncapped_random_forest, hierarchical_clustering, deep_learning), a run rule (western_electric_1, western_electric_2, western_electric_3, western_electric_4), control_chart:<column>, one_proportion:<Target>:<share>, one_variance:<Target>:<standard deviation>, or two_way_anova:<first>:<second>, with :interaction after them to test it too. Correct the name in suite.add.
 """
 start_workflow = "explore"
 start_sections = """{"objective": {"question": "What goes with a returned order?",
