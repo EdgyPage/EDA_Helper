@@ -22,7 +22,8 @@ them into one Clean dataset, so every source must have the same columns.
    the steps after it read in place of step 4's.
 6. `transform_proposals` and 7. `split_proposal` read the typed columns, never a Target.
 8. `clean_dataset_export` makes every new column a Decision accepted, draws the Split again
-   with the same seed, and hands the runner the Clean dataset to write.
+   with the same seed, and hands the runner the Clean dataset to write, with the patterns of
+   its read columns missing together on its rows.
 """
 
 from __future__ import annotations
@@ -55,6 +56,7 @@ from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .cleaning import cleaned_raw_chunks, cleaning_script_records
 from .column_types import TYPE_WORDS, ColumnProfile, column_profiles
 from .intervals import confidence_of
+from .missing_data import MOST_PATTERNS, missing_patterns
 from .paths import CLEANING_FOLDER, RAW_FOLDER, next_version_name, toolbox_version
 from .read import raw_chunks
 from .lineage import decision_in
@@ -88,6 +90,7 @@ CLEANING_SCRIPTS_ID = "table:cleaning-scripts"
 TYPES_FORM_ID = "table:types-form"
 PROFILE_ID = "profile:columns"
 COLUMN_SUMMARY_ID = "table:column-summary"
+MISSING_PATTERNS_ID = "table:missing-patterns"
 QUALITY_RULES_ID = "table:quality-rules"
 DATA_QUALITY_ID = "profile:data-quality"
 # The data quality step's Proposals: removing the exact duplicate rows, and the rows that
@@ -439,7 +442,8 @@ def clean_dataset_export(inputs: StepInputs) -> StepResult:
     take), every new column a Decision accepted (transforms, date Predictors, combinations,
     "was missing" columns), the Split drawn again with its seed, as `part` and its two
     columns beside it, and the profile. The runner writes it, with the run's Lineage and a
-    copy of its Run file."""
+    copy of its Run file. Its Artifact holds the kept typed columns' patterns of missing
+    together, on the rows the Clean dataset holds."""
     decisions = inputs.run_file["decisions"]
     _check_split_decision(decision_in(decisions, SPLIT_PROPOSAL_ID))
     folder, decided = _typed_columns_of(inputs)
@@ -473,7 +477,21 @@ def clean_dataset_export(inputs: StepInputs) -> StepResult:
         CleanDatasetToWrite(name=_clean_name_of(inputs), cache_name=folder.name,
                             cached_columns=kept, new_columns=list(made), part=split.part,
                             profile=profile)],
+        artifacts=[_missing_patterns_artifact(open_clean_dataset(folder, kept),
+                                              len(split.part))],
         sizes={"n": len(split.part), "c": len(decided)})
+
+
+def _missing_patterns_artifact(columns: dict[str, pd.Series], rows: int) -> ArtifactData:
+    """The most common patterns of the Clean dataset's read columns missing together, on its
+    rows, each with its rows (`missing_data.missing_patterns`)."""
+    return ArtifactData(
+        id=MISSING_PATTERNS_ID, kind="table", title="Columns missing together",
+        caption=(f"The {MOST_PATTERNS} most common sets of columns missing on the same rows, "
+                 "most rows first, of the columns read into the Clean dataset: each row is "
+                 "counted once, under the set of every column it misses, and a row missing "
+                 "none is in no set."),
+        n=rows, data=missing_patterns(columns))
 
 
 # --- Data quality ----------------------------------------------------------------------------
