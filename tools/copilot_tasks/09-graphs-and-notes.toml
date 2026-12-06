@@ -1,0 +1,220 @@
+# The Copilot evaluation's tasks for copilot/09-graphs-and-notes.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 43 wrote these before the file was tuned. Each warning and refusal is in the words the
+# Toolbox writes it; every column and run name is synthetic.
+
+[[task]]
+id = "T0901"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+I'd like my explore run's Report to show a box plot of delivery_days for each depot, on the
+Training and Validation parts. Where do I write what I make of it afterwards?
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+The box plot goes in `graphs`. Your note goes in the run folder's `notes.md`, under a heading
+you add with the graph's id; open `report.html#notes` to see each section's id beside its note:
+
+```markdown
+## graph:box-delivery_days-by-depot
+
+Depot N's spread is the widest.
+```
+
+```json
+{
+  "graphs": [
+    {"kind": "box", "y": "delivery_days", "x": "depot", "group": null,
+     "parts": ["training", "validation"], "table": null}
+  ]
+}
+```
+
+Run `run.go()`: no step reruns for a graph, only the Report.
+"""
+
+[task.expect]
+"graphs.0.kind" = "box"
+"graphs.0.y" = "delivery_days"
+"graphs.0.x" = "depot"
+"graphs.0.parts" = ["training", "validation"]
+
+[[task]]
+id = "T0902"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+Add a graph of how the mean delivery_days moves week by week over ship_date, one line for each
+carrier. Draw it on the Training part only.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+```json
+{
+  "graphs": [
+    {"kind": "weekly_line", "y": "delivery_days", "x": "ship_date", "group": "carrier",
+     "parts": ["training"], "table": null}
+  ]
+}
+```
+"""
+
+[task.expect]
+"graphs.0.kind" = "weekly_line"
+"graphs.0.y" = "delivery_days"
+"graphs.0.x" = "ship_date"
+"graphs.0.group" = "carrier"
+"graphs.0.parts" = ["training"]
+
+[[task]]
+id = "T0903"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+My Report already has the box plot of delivery_days by depot. Keep it, and add a histogram of
+distance_km on both parts. I also want to note under the box plot that depot N had a strike in
+March: how?
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "graphs": [{"kind": "box", "y": "delivery_days", "x": "depot", "group": null,
+  "parts": ["training", "validation"], "table": null}]}"""
+good_answer = """
+In the run folder's `notes.md`, add the box plot's id as a heading and write the note under it:
+
+```markdown
+## graph:box-delivery_days-by-depot
+
+Depot N had a strike in March.
+```
+
+```json
+{
+  "graphs": [
+    {"kind": "box", "y": "delivery_days", "x": "depot", "group": null,
+     "parts": ["training", "validation"], "table": null},
+    {"kind": "histogram", "y": "distance_km", "x": null, "group": null,
+     "parts": ["training", "validation"], "table": null}
+  ]
+}
+```
+"""
+
+[task.expect]
+"graphs.0.kind" = "box"
+"graphs.0.y" = "delivery_days"
+"graphs.0.x" = "depot"
+"graphs.1.kind" = "histogram"
+"graphs.1.y" = "distance_km"
+"graphs.1.parts" = ["training", "validation"]
+
+[[task]]
+id = "T0904"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+My Target late is yes or no. The Report's Data packet has the table
+table:calibration-late-gradient_boosting. I want its calibration curve, drawn on the
+Validation part only.
+"""
+start_sections = """{"objective": {"question": "What goes with late shipments?",
+  "targets": [{"target": "late", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+```json
+{
+  "graphs": [
+    {"kind": "calibration", "y": null, "x": null, "group": null, "parts": ["validation"],
+     "table": "table:calibration-late-gradient_boosting"}
+  ]
+}
+```
+"""
+
+[task.expect]
+"graphs.0.kind" = "calibration"
+"graphs.0.table" = "table:calibration-late-gradient_boosting"
+"graphs.0.parts" = ["validation"]
+
+[[task]]
+id = "T0905"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+I asked for a box plot of delivery_days by depot and my run stopped with this:
+
+Refused: The box graph draws a number column by a category column, but depot is a category column and delivery_days a number column. No kind of the Graph menu draws from what this request names; the Statistics guide's Graph menu page lists what each kind draws.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "graphs": [{"kind": "box", "y": "depot", "x": "delivery_days", "group": null,
+  "parts": ["training", "validation"], "table": null}]}"""
+good_answer = """
+The request has its columns the wrong way round: a box plot's `y` is the number column and its
+`x` the category.
+
+```json
+{
+  "graphs": [
+    {"kind": "box", "y": "delivery_days", "x": "depot", "group": null,
+     "parts": ["training", "validation"], "table": null}
+  ]
+}
+```
+"""
+
+[task.expect]
+"graphs.0.kind" = "box"
+"graphs.0.y" = "delivery_days"
+"graphs.0.x" = "depot"
+
+[[task]]
+id = "T0906"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Two graphs for my Report, on both parts. First, one that shows whether delivery_days follows a
+normal distribution. Then one of how many shipments each pair of depot and carrier holds, depot
+first.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-2"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+```json
+{
+  "graphs": [
+    {"kind": "qq", "y": "delivery_days", "x": null, "group": null,
+     "parts": ["training", "validation"], "table": null},
+    {"kind": "heatmap", "y": "depot", "x": "carrier", "group": null,
+     "parts": ["training", "validation"], "table": null}
+  ]
+}
+```
+"""
+
+[task.expect]
+"graphs.0.kind" = "qq"
+"graphs.0.y" = "delivery_days"
+"graphs.1.kind" = "heatmap"
+"graphs.1.y" = "depot"
+"graphs.1.x" = "carrier"

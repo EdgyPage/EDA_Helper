@@ -38,6 +38,9 @@ MOST_CHARACTERS = 9000
 PLANNED = ("00-start-here.md", "01-studies-and-runs.md", "02-writing-a-run-file.md",
            "03-a-cleaning-script.md", "04-answering-proposals.md", "05-reading-a-report.md",
            "06-the-causal-graph.md", "07-fixing-a-refusal.md")
+# The four files 0.2 adds (0.2-43 Q1): 08 is ticket 41's, 09 and 11 ticket 43's, 10 ticket 46's.
+ADDED_IN_0_2 = ("08-choosing-models.md", "09-graphs-and-notes.md",
+                "10-a-run-s-models-afterwards.md", "11-describe-and-comparing-runs.md")
 STUDIES_AND_RUNS = COPILOT / "01-studies-and-runs.md"
 RUN_FILE = COPILOT / "02-writing-a-run-file.md"
 CLEANING_SCRIPT = COPILOT / "03-a-cleaning-script.md"
@@ -85,10 +88,10 @@ def plain_signature(name: str) -> str:
     return f"{name}({', '.join(parts)})"
 
 
-def test_the_folder_holds_files_00_to_03_and_each_file_is_one_of_the_eight() -> None:
+def test_the_folder_holds_files_00_to_03_and_each_file_is_one_of_the_planned() -> None:
     names = [path.name for path in FILES]
     assert names[:4] == list(PLANNED[:4])
-    assert set(names) <= set(PLANNED)
+    assert set(names) <= {*PLANNED, *ADDED_IN_0_2}
 
 
 def test_start_here_names_each_of_the_eight_files() -> None:
