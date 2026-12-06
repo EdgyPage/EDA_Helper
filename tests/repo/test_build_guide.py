@@ -21,7 +21,8 @@ import build_guide
 import export_main
 import offline_policy
 import toolbox_registry
-from eda_helper import costs, page, suite_control_charts, suite_distributions, suite_models
+from eda_helper import costs, graph_menu, page, suite_control_charts, suite_distributions
+from eda_helper import suite_models
 from eda_helper import suite_tests, suite_transforms
 from eda_helper.guide import anchor_of
 from eda_helper.wording import banned_phrases_in
@@ -187,8 +188,8 @@ def test_the_page_has_the_model_library_at_the_top_then_an_entry_at_each_anchor_
     shown = build_guide.guide_page(sources, models=LIBRARY)
 
     anchors = re.findall(r'<section id="([^"]+)">', shown)
-    assert anchors == ["about-this-guide", build_guide.MODEL_LIBRARY_ANCHOR, "guide-the-split",
-                       "guide-welch-t"]
+    assert anchors == ["about-this-guide", build_guide.MODEL_LIBRARY_ANCHOR,
+                       build_guide.GRAPH_MENU_ANCHOR, "guide-the-split", "guide-welch-t"]
 
 
 def test_the_page_passes_the_page_module_s_checks_and_reaches_nothing(sources: Path) -> None:
@@ -357,6 +358,127 @@ def test_a_planted_row_missing_from_the_guide_s_page_is_found() -> None:
 
     assert library_problems(shown, (*suite_models.MODELS, planted)) == [
         "planted_model is in MODELS but not on the guide's Model library page."]
+
+
+# --- The Graph menu page ----------------------------------------------------------------------
+
+
+def menu_rows_in(page_text: str) -> list[str]:
+    """The name of each kind the guide's Graph menu table lists, in its order."""
+    return re.findall(r'<tr data-kind="([^"]+)"', page_text)
+
+
+def menu_row_html(page_text: str, name: str) -> str:
+    """The Graph menu table's row of the kind `name`, as HTML."""
+    found = re.search(rf'<tr data-kind="{re.escape(name)}"[^>]*>(.*?)</tr>', page_text,
+                      re.DOTALL)
+    assert found is not None, name
+    return found.group(1)
+
+
+def graph_menu_section(page_text: str) -> str:
+    """The guide's Graph menu section, as HTML."""
+    found = re.search(rf'<section id="{build_guide.GRAPH_MENU_ANCHOR}">(.*?)</section>',
+                      page_text, re.DOTALL)
+    assert found is not None
+    return found.group(1)
+
+
+def menu_problems(page_text: str, menu: tuple[graph_menu.MenuKind, ...]) -> list[str]:
+    """Where the guide's Graph menu page and the Graph menu part: a kind of `menu` the page
+    doesn't list, and a kind the page lists that `menu` lacks."""
+    listed = menu_rows_in(page_text)
+    names = [kind.name for kind in menu]
+    return ([f"{name} is in the Graph menu but not on the guide's Graph menu page."
+             for name in names if name not in listed]
+            + [f"{name} is on the guide's Graph menu page but not in the Graph menu."
+               for name in listed if name not in names])
+
+
+def test_the_graph_menu_page_lists_every_kind_in_the_menu_s_order(sources: Path) -> None:
+    shown = build_guide.guide_page(sources, models=LIBRARY)
+
+    assert menu_rows_in(shown) == [kind.name for kind in graph_menu.MENU]
+    assert "<h2>Graph menu</h2>" in shown
+
+
+def test_each_kind_shows_its_title_what_it_takes_and_whether_it_takes_a_group(
+        sources: Path) -> None:
+    shown = build_guide.guide_page(sources, models=LIBRARY)
+
+    for kind in graph_menu.MENU:
+        html = menu_row_html(shown, kind.name)
+        assert page.escaped_text(kind.title) in html, kind.name
+        if kind.table is None:
+            for column_type in (kind.y, kind.x):
+                assert column_type is None or column_type in html, kind.name
+        else:
+            assert page.escaped_text(kind.table) in html, kind.name
+    grouped = {"yes" in menu_row_html(shown, kind.name).split("<td>")[-1]
+               for kind in graph_menu.MENU if kind.group}
+    ungrouped = {"yes" in menu_row_html(shown, kind.name).split("<td>")[-1]
+                 for kind in graph_menu.MENU if not kind.group}
+    # The last cell says whether the kind takes a group: "yes" or "no".
+    assert (grouped, ungrouped) == ({True}, {False})
+
+
+def test_the_graph_menu_page_says_the_group_rule(sources: Path) -> None:
+    section = graph_menu_section(build_guide.guide_page(sources, models=LIBRARY))
+
+    assert "8 levels" in section and "top 7" in section
+
+
+def test_the_graph_menu_page_has_no_script(sources: Path) -> None:
+    shown = build_guide.guide_page(sources, models=LIBRARY)
+
+    assert "<script" not in graph_menu_section(shown)
+    assert page.problems_in_page(shown) == []
+    assert offline_policy.external_references(shown) == []
+
+
+def test_a_hostile_string_in_a_menu_kind_is_shown_as_text(sources: Path) -> None:
+    hostile = (dataclasses.replace(graph_menu.MENU[0], title=HOSTILE), *graph_menu.MENU[1:])
+
+    shown = build_guide.guide_page(sources, models=LIBRARY, menu=hostile)
+
+    assert "<script>" not in shown
+    assert page.problems_in_page(shown) == []
+
+
+def test_the_page_is_built_from_the_graph_menu_unless_given_another(sources: Path) -> None:
+    shorter = graph_menu.MENU[:3]
+
+    assert menu_rows_in(build_guide.guide_page(sources, models=LIBRARY, menu=shorter)) == [
+        kind.name for kind in shorter]
+    assert menu_rows_in(build_guide.guide_page(sources, models=LIBRARY)) == [
+        kind.name for kind in graph_menu.MENU]
+
+
+@pytest.mark.parametrize("path", ["eda_helper/graph_menu.py", "eda_helper/rules.json"])
+def test_the_graph_menu_s_files_are_among_the_page_s_sources(path: str) -> None:
+    assert path in build_guide.BUILT_BY
+
+
+def test_the_guide_s_graph_menu_page_lists_every_kind_of_the_menu() -> None:
+    shown = (ROOT / build_guide.PAGE).read_text(encoding="utf-8")
+
+    assert menu_problems(shown, graph_menu.MENU) == []
+    assert menu_rows_in(shown) == [kind.name for kind in graph_menu.MENU]
+
+
+def test_a_planted_kind_missing_from_the_guide_s_page_is_found() -> None:
+    shown = (ROOT / build_guide.PAGE).read_text(encoding="utf-8")
+    planted = dataclasses.replace(graph_menu.MENU[0], name="planted_kind")
+
+    assert menu_problems(shown, (*graph_menu.MENU, planted)) == [
+        "planted_kind is in the Graph menu but not on the guide's Graph menu page."]
+
+
+@pytest.mark.parametrize("function", ["charts_findings.weekly_line_chart",
+                                      "charts_distributions.two_category_heatmap_chart"])
+def test_each_new_kind_of_graph_has_a_guide_entry_naming_what_draws_it(
+        entries: list[build_guide.Entry], function: str) -> None:
+    assert [entry.name for entry in entries if function in entry.runs_as]
 
 
 # --- The page's fingerprint of its sources ----------------------------------------------------
@@ -683,7 +805,7 @@ def test_the_build_of_main_s_tree_refuses_an_unchecked_guide(
         sources: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(toolbox_registry, "FILES", ("__init__.py", "version.txt", "guide.html",
                                                     "guide.py", "page.py", "suite_models.py",
-                                                    "rules.json"))
+                                                    "graph_menu.py", "rules.json"))
     files = {"eda_helper/__init__.py": '"""A synthetic Toolbox."""\n',
              "eda_helper/version.txt": "EDA Helper 0.1.0\n",
              "eda_helper/guide.html": build_guide.guide_page(sources),
