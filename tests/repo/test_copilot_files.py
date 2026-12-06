@@ -224,3 +224,11 @@ def test_reading_a_report_words_primary_as_the_glossary_does() -> None:
             "Confirmation part's check of one.") in text
     # Its example of a Primary claim names the hypothesis it is about.
     assert "It is a Primary claim: the run's Objective declared a hypothesis on items" in text
+
+
+def test_writing_a_run_file_shows_the_confidence_level_and_a_hypothesis_s_direction() -> None:
+    text = text_of(RUN_FILE)
+    assert "`objective.confidence`" in text
+    assert '"direction"' in text
+    for value in ("two-sided", "greater", "less"):
+        assert f'"{value}"' in text, value

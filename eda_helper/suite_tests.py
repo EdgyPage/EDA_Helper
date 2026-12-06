@@ -32,6 +32,13 @@ What every pair gets:
 - per Target, its Predictors ranked by the size of their effect in the Target's units, with
   Benjamini-Hochberg across them (`grid_of`).
 
+A declared hypothesis's `direction`, "greater" or "less", runs one-sided each test that has a
+one-sided form (the t-tests, the two-proportion z-test, Mann-Whitney's and Wilcoxon's tests and
+the two correlation tests, each a `TestRow` with `one_sided`): its p-value looks one way only,
+as SciPy's or statsmodels' `alternative=` does, and each effect gives a one-sided bound at the
+run's level, its open end infinite. Every other test, and every exploratory one, stays
+two-sided, and a declared claim resting on a test with no one-sided form says so and why.
+
 The tests the Run file names against a standard value (one proportion, one standard deviation)
 are `STANDARD_TESTS`, and the two-way ANOVA is `two_way_anova`. SciPy at the Toolbox's oldest
 supported version (1.14) has neither Welch's ANOVA (statsmodels' is used), nor Games-Howell,
@@ -58,10 +65,12 @@ from .associations import Association, kind_of
 from .cache import exact_quantiles, file_names_of
 # Cochran's rule and a group's skew are effect_sizes' own, used here rather than written
 # twice.
-from .effect_sizes import (ODDS_RATIO, SMALL_OR_SKEWED, Effect, epsilon_squared, hedges_g,
+from .effect_sizes import (GREATER, LESS, ODDS_RATIO, SMALL_OR_SKEWED, TWO_SIDED, Effect,
+                           bound_of, bound_text, direction_of, epsilon_squared, hedges_g,
                            is_small_or_skewed, mean_difference, median_difference,
-                           moods_median_cramers_v, odds_ratio, omega_squared,
-                           percentile_contrast, rank_biserial, risk_difference, skew_of)
+                           moods_median_cramers_v, odds_ratio, omega_squared, one_sided_of,
+                           percentile_contrast, rank_biserial, risk_difference, skew_of,
+                           two_sided_level_of)
 from .intervals import (benjamini_hochberg_adjusted, bootstrap_interval, interval_ends_of,
                         level_text, normal_reach_of, resamples_of, significance_level_of,
                         unit_codes_of)
@@ -173,6 +182,12 @@ RANKING_COLUMNS = ["rank", "predictor", "test", "measure", "estimate", "low", "h
                    "standardized measure", "standardized", "standardized low",
                    "standardized high", "p-value", "adjusted p-value", "n", "rank test",
                    "rank test p-value", "tests agree", "ranked by", "greyed reason"]
+# How statsmodels' two-proportion z-test names each one-sided direction.
+PROPORTIONS_ALTERNATIVES = {TWO_SIDED: TWO_SIDED, GREATER: "larger", LESS: "smaller"}
+# Which way the Target goes in each one-sided direction: in its units, and for a standardized
+# effect, on its scale.
+GOES = {GREATER: "higher", LESS: "lower"}
+GOES_STANDARDIZED = {GREATER: "above 0", LESS: "below 0"}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -229,7 +244,9 @@ class Outcome:
     the Target's units, given first, and `standardized` the effect free of units, second; either
     is None where the pair has none. `assumptions` are those checked; `note` says what a reader
     must know, such as which test to read instead. `follow_ups` is Games-Howell's table of
-    every pair of levels."""
+    every pair of levels. `direction` is the way the p-value and the effects' intervals look:
+    `TWO_SIDED`, or a declared hypothesis's `GREATER` or `LESS`, where each interval is a
+    one-sided bound, its other end infinite."""
 
     test: str
     target: str
@@ -244,6 +261,7 @@ class Outcome:
     assumptions: list[Assumption] = field(default_factory=list)
     note: str = ""
     follow_ups: pd.DataFrame | None = None
+    direction: str = TWO_SIDED
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -252,17 +270,21 @@ class TestRow:
     `shapes` it runs on, when it runs there (`runs_when`), its `role` (the test a claim rests
     on, the rank test beside it, a check of the spreads, or a follow-up), the name of its
     `statistic`, its `tier` (every grid row is "always": run on every pair it fits) and the file
-    name of its Statistics guide entry, in docs/guide/, without its extension."""
+    name of its Statistics guide entry, in docs/guide/, without its extension. `one_sided`
+    says the test has a one-sided form, which a declared hypothesis's direction runs: its
+    `function` then takes the direction too, after the level."""
 
     name: str
     title: str
-    function: Callable[[Pair, int, float], Outcome]
+    function: (Callable[[Pair, int, float], Outcome]
+               | Callable[[Pair, int, float, str], Outcome])
     shapes: tuple[str, ...]
     runs_when: str
     role: str
     statistic: str
     tier: str
     guide_entry: str
+    one_sided: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -481,12 +503,22 @@ def _table_of(target: pd.Series, predictor: pd.Series) -> np.ndarray:
     return table[table.sum(axis=1) > 0][:, table.sum(axis=0) > 0]
 
 
-def outcomes_of(pair: Pair, seed: int, level: float) -> list[Outcome]:
+def outcomes_of(pair: Pair, seed: int, level: float,
+                direction: str = TWO_SIDED) -> list[Outcome]:
     """Every test of `TESTS` that runs on `pair`, in the table's order: each row whose shapes
     hold the pair's and whose condition holds, seeded with `seed` for the bootstrap intervals,
-    each interval at confidence `level`. An empty list for a pair that can't be tested."""
-    return [row.function(pair, seed, level) for row in TESTS
-            if pair.shape in row.shapes and CONDITIONS[row.runs_when](pair)]
+    each interval at confidence `level`. A declared hypothesis's `direction`, `GREATER` or
+    `LESS`, runs each row with a one-sided form one-sided; every other row runs two-sided. An
+    empty list for a pair that can't be tested."""
+    outcomes = []
+    for row in TESTS:
+        if pair.shape not in row.shapes or not CONDITIONS[row.runs_when](pair):
+            continue
+        if row.one_sided:
+            outcomes.append(row.function(pair, seed, level, direction))
+        else:
+            outcomes.append(row.function(pair, seed, level))
+    return outcomes
 
 
 # --- When a row runs -----------------------------------------------------------------------
@@ -541,58 +573,65 @@ def _smallest_expected(table: np.ndarray) -> float:
 # --- A measure in groups --------------------------------------------------------------------
 
 
-def welch_t(pair: Pair, seed: int, level: float) -> Outcome:
+def welch_t(pair: Pair, seed: int, level: float, direction: str = TWO_SIDED) -> Outcome:
     """Welch's t-test of the second group's mean less the first's, with the difference in
     means then Hedges' g; against a yes/no Target, the change in its share of yes from the
-    Predictor's 25th to its 75th percentile in place of the difference in means."""
+    Predictor's 25th to its 75th percentile in place of the difference in means. One-sided
+    in `direction` where it isn't `TWO_SIDED`."""
     first, second = pair.groups
-    result = stats.ttest_ind(second, first, equal_var=False)
+    result = stats.ttest_ind(second, first, equal_var=False, alternative=direction)
+    effect_level = two_sided_level_of(level, direction)
     in_units = None
     if pair.measured_is_target:
-        in_units = mean_difference(second, first, seed, level)
+        in_units = mean_difference(second, first, seed, effect_level)
     elif pair.target_kind == "yes/no":
         in_units = _change_across_percentiles(pair.predictor_values, pair.target_values,
-                                             level)
+                                             effect_level)
     assumption = _means_assumption(pair)
     note = _spreads_note(pair.groups, "Welch's t-test", level)
     if not assumption.held:
         note += " A group is too small or skewed, so read Mann-Whitney's test, run beside it."
     return _outcome_of(pair, "welch_t", float(result.statistic), (float(result.df),),
                        float(result.pvalue), in_units=in_units,
-                       standardized=hedges_g(second, first, seed, level),
-                       assumptions=[assumption],
-                       note=note)
+                       standardized=hedges_g(second, first, seed, effect_level),
+                       assumptions=[assumption], note=note, direction=direction)
 
 
-def mann_whitney(pair: Pair, seed: int, level: float) -> Outcome:
+def mann_whitney(pair: Pair, seed: int, level: float, direction: str = TWO_SIDED) -> Outcome:
     """Mann-Whitney's test of the second group against the first, with the difference in
-    medians (for a measured Target) then the rank-biserial correlation."""
+    medians (for a measured Target) then the rank-biserial correlation. One-sided in
+    `direction` where it isn't `TWO_SIDED`."""
     first, second = pair.groups
-    result = stats.mannwhitneyu(second, first)
+    result = stats.mannwhitneyu(second, first, alternative=direction)
+    effect_level = two_sided_level_of(level, direction)
     in_units = None
     if pair.measured_is_target and pair.target_kind == "number":
-        in_units = median_difference(second, first, seed, level)
+        in_units = median_difference(second, first, seed, effect_level)
     return _outcome_of(pair, "mann_whitney", float(result.statistic), (),
                        float(result.pvalue), in_units=in_units,
-                       standardized=rank_biserial(second, first, level),
-                       note=DISTRIBUTION_NOTE.format(test="Mann-Whitney's test"))
+                       standardized=rank_biserial(second, first, effect_level),
+                       note=DISTRIBUTION_NOTE.format(test="Mann-Whitney's test"),
+                       direction=direction)
 
 
-def paired_t(pair: Pair, seed: int, level: float) -> Outcome:
+def paired_t(pair: Pair, seed: int, level: float, direction: str = TWO_SIDED) -> Outcome:
     """The paired t-test of the second level's value less the first's, Unit by Unit, with the
     mean of those differences and its interval (the bootstrap's where the differences are too
-    few or skewed for their mean to be close to normal). A standardized effect isn't given."""
+    few or skewed for their mean to be close to normal). A standardized effect isn't given.
+    One-sided in `direction` where it isn't `TWO_SIDED`."""
     first, second = pair.paired
     differences = second - first
-    result = stats.ttest_rel(second, first)
+    result = stats.ttest_rel(second, first, alternative=direction)
     held = not is_small_or_skewed([differences])
     if held:
+        # SciPy's interval of a one-sided test is the one-sided bound at `level` already.
         interval = result.confidence_interval(level)
         bounds, method = (float(interval.low), float(interval.high)), "paired t interval"
     else:
-        bounds = bootstrap_interval([differences], _mean_of, seed, level)
-        method = (f"percentile bootstrap, {number_text(resamples_of(level))} resamples, seed "
-                  f"{seed}, {SMALL_OR_SKEWED}")
+        effect_level = two_sided_level_of(level, direction)
+        bounds = bootstrap_interval([differences], _mean_of, seed, effect_level)
+        method = (f"percentile bootstrap, {number_text(resamples_of(effect_level))} "
+                  f"resamples, seed {seed}, {SMALL_OR_SKEWED}")
     in_units = Effect(measure="mean of the paired differences",
                       estimate=float(differences.mean()), interval=bounds,
                       interval_method=method, standardized=False, n=2 * len(differences))
@@ -605,26 +644,29 @@ def paired_t(pair: Pair, seed: int, level: float) -> Outcome:
         note = "The differences are too few or skewed, so read Wilcoxon's signed-rank test."
     return _outcome_of(pair, "paired_t", float(result.statistic), (float(result.df),),
                        float(result.pvalue), in_units=in_units, assumptions=[assumption],
-                       note=note)
+                       note=note, direction=direction)
 
 
-def wilcoxon(pair: Pair, seed: int, level: float) -> Outcome:
+def wilcoxon(pair: Pair, seed: int, level: float, direction: str = TWO_SIDED) -> Outcome:
     """Wilcoxon's signed-rank test of the paired differences, second level less first, with
-    their median and its bootstrap interval. A standardized effect isn't given."""
+    their median and its bootstrap interval. A standardized effect isn't given. One-sided in
+    `direction` where it isn't `TWO_SIDED`."""
     first, second = pair.paired
     differences = second - first
-    result = stats.wilcoxon(second, first)
+    result = stats.wilcoxon(second, first, alternative=direction)
+    effect_level = two_sided_level_of(level, direction)
     in_units = Effect(measure="median of the paired differences",
                       estimate=float(np.median(differences)),
-                      interval=bootstrap_interval([differences], _median_of, seed, level),
+                      interval=bootstrap_interval([differences], _median_of, seed,
+                                                  effect_level),
                       interval_method=(f"percentile bootstrap, "
-                                       f"{number_text(resamples_of(level))} resamples, seed "
-                                       f"{seed}, since no analytic interval exists"),
+                                       f"{number_text(resamples_of(effect_level))} resamples, "
+                                       f"seed {seed}, since no analytic interval exists"),
                       standardized=False, n=2 * len(differences))
     note = ("Read as a difference in distribution: Wilcoxon's signed-rank test asks whether "
             "the paired differences tend to fall more on one side of zero than the other.")
     return _outcome_of(pair, "wilcoxon", float(result.statistic), (), float(result.pvalue),
-                       in_units=in_units, note=note)
+                       in_units=in_units, note=note, direction=direction)
 
 
 def welch_anova(pair: Pair, seed: int, level: float) -> Outcome:
@@ -789,11 +831,13 @@ def f_two_variances(pair: Pair, seed: int, level: float) -> Outcome:
 # --- Two measures, and ordered columns ------------------------------------------------------
 
 
-def correlation(pair: Pair, seed: int, level: float) -> Outcome:
+def correlation(pair: Pair, seed: int, level: float, direction: str = TWO_SIDED) -> Outcome:
     """Pearson's r and its test (SciPy's `pearsonr`), with the change in the Target from the
-    Predictor's 25th to its 75th percentile, then r with its Fisher's z interval."""
+    Predictor's 25th to its 75th percentile, then r with its Fisher's z interval. One-sided
+    in `direction` where it isn't `TWO_SIDED`."""
     x, y = pair.predictor_values, pair.target_values
-    result = stats.pearsonr(x, y)
+    result = stats.pearsonr(x, y, alternative=direction)
+    effect_level = two_sided_level_of(level, direction)
     held = not is_small_or_skewed([x, y])
     assumption = Assumption(
         name=("rows enough for the slope's p-value: at least 30, and neither column too "
@@ -805,39 +849,44 @@ def correlation(pair: Pair, seed: int, level: float) -> Outcome:
     if not held:
         note = "The rows are too few or skewed, so read Spearman's rho, run beside it."
     return _outcome_of(pair, "correlation", float(result.statistic), (len(x) - 2,),
-                       float(result.pvalue), in_units=_change_across_percentiles(x, y, level),
+                       float(result.pvalue),
+                       in_units=_change_across_percentiles(x, y, effect_level),
                        standardized=_effect_of(associations.pearson(pair.predictor,
-                                                                    pair.target, level)),
-                       assumptions=[assumption], note=note)
+                                                                    pair.target, effect_level)),
+                       assumptions=[assumption], note=note, direction=direction)
 
 
-def spearman(pair: Pair, seed: int, level: float) -> Outcome:
+def spearman(pair: Pair, seed: int, level: float, direction: str = TWO_SIDED) -> Outcome:
     """Spearman's rho and its test (SciPy's `spearmanr`), an ordered column read by its
-    levels' order, with rho and its Fisher's z interval."""
-    result = stats.spearmanr(pair.predictor_values, pair.target_values)
+    levels' order, with rho and its Fisher's z interval. One-sided in `direction` where it
+    isn't `TWO_SIDED`."""
+    result = stats.spearmanr(pair.predictor_values, pair.target_values, alternative=direction)
+    effect_level = two_sided_level_of(level, direction)
     note = ("Spearman's rho asks whether one column tends to rise or fall as the other "
             "rises, in a straight line or not, reading only the values' order.")
     return _outcome_of(pair, "spearman", float(result.statistic),
                        (len(pair.target_values) - 2,), float(result.pvalue),
-                       standardized=_effect_of(associations.spearman(pair.predictor,
-                                                                     pair.target, level)),
-                       note=note)
+                       standardized=_effect_of(associations.spearman(
+                           pair.predictor, pair.target, effect_level)),
+                       note=note, direction=direction)
 
 
 # --- Shares and tables ----------------------------------------------------------------------
 
 
-def two_proportions(pair: Pair, seed: int, level: float) -> Outcome:
+def two_proportions(pair: Pair, seed: int, level: float,
+                    direction: str = TWO_SIDED) -> Outcome:
     """The two-proportion z-test of the second group's share of yes less the first's, the
     share pooled under no gap (NIST 7.3.3), with the difference in shares then the odds
-    ratio."""
+    ratio. One-sided in `direction` where it isn't `TWO_SIDED`."""
     first, second = pair.groups
-    z, p_value = proportions_ztest([second.sum(), first.sum()], [len(second), len(first)])
-    in_units, standardized = _share_effects(pair, seed, level)
+    z, p_value = proportions_ztest([second.sum(), first.sum()], [len(second), len(first)],
+                                   alternative=PROPORTIONS_ALTERNATIVES[direction])
+    in_units, standardized = _share_effects(pair, seed, two_sided_level_of(level, direction))
     table = _table_of(pair.target, pair.predictor)
     return _outcome_of(pair, "two_proportions", float(z), (), float(p_value),
                        in_units=in_units, standardized=standardized,
-                       assumptions=[_counts_assumption(table)])
+                       assumptions=[_counts_assumption(table)], direction=direction)
 
 
 def chi_square(pair: Pair, seed: int, level: float) -> Outcome:
@@ -1181,10 +1230,12 @@ def _outcome_of(pair: Pair, test: str, statistic: float, df: tuple[float, ...],
                 p_value: float, *, in_units: Effect | None = None,
                 standardized: Effect | None = None,
                 assumptions: list[Assumption] | None = None, note: str = "",
-                compared: str | None = None,
-                follow_ups: pd.DataFrame | None = None) -> Outcome:
+                compared: str | None = None, follow_ups: pd.DataFrame | None = None,
+                direction: str = TWO_SIDED) -> Outcome:
     """An `Outcome` of `test` on all of `pair`'s rows, its difference read as the second level
-    less the first where there are two levels and `compared` doesn't say otherwise."""
+    less the first where there are two levels and `compared` doesn't say otherwise. Run in a
+    one-sided `direction`, each effect's interval, made at `two_sided_level_of`, becomes its
+    one-sided bound (`effect_sizes.one_sided_of`)."""
     if compared is None:
         compared = ""
         if len(pair.levels) == FEWEST_LEVELS:
@@ -1193,8 +1244,10 @@ def _outcome_of(pair: Pair, test: str, statistic: float, df: tuple[float, ...],
         assumptions = []
     return Outcome(test=test, target=str(pair.target.name), predictor=str(pair.predictor.name),
                    statistic=statistic, df=df, p_value=p_value, n=len(pair.target),
-                   compared=compared, in_units=in_units, standardized=standardized,
-                   assumptions=assumptions, note=note, follow_ups=follow_ups)
+                   compared=compared, in_units=one_sided_of(in_units, direction),
+                   standardized=one_sided_of(standardized, direction),
+                   assumptions=assumptions, note=note, follow_ups=follow_ups,
+                   direction=direction)
 
 
 # --- The grid over every Target and its Predictors --------------------------------------------
@@ -1202,7 +1255,8 @@ def _outcome_of(pair: Pair, test: str, statistic: float, df: tuple[float, ...],
 
 def grid_of(columns: dict[str, pd.Series], predictors_of: dict[str, list[str]], seed: int,
             unit_key: str | None = None, *, level: float,
-            units_of: dict[str, str] | None = None) -> StepResult:
+            units_of: dict[str, str] | None = None,
+            directions_of: dict[str, dict[str, str]] | None = None) -> StepResult:
     """Every test of every Target, the keys of `predictors_of`, against each of its
     Predictors, as a step's result: an Artifact for each test's outcome, a Test ledger entry
     for each test (and each pair of levels Games-Howell compares), one exploratory claim per
@@ -1214,13 +1268,23 @@ def grid_of(columns: dict[str, pd.Series], predictors_of: dict[str, list[str]], 
     its rank test part where one p-value is below 1 minus `level` and the other not; rows of
     one Unit are paired, or noted, by `unit_key`.
     `units_of` holds the units the Run file names for a Target, such as "dollars", which its
-    claims write after each effect in its units; a Target it doesn't name has none written."""
+    claims write after each effect in its units; a Target it doesn't name has none written.
+    `directions_of` holds, by Target and then Predictor, the direction a declared hypothesis
+    gives a pair, `GREATER` or `LESS`: its tests with a one-sided form run one-sided, its claim
+    gives the one-sided bound, or says the estimate went the other way, or that no one-sided
+    form exists, and its ledger entries name the direction. A pair it doesn't name runs
+    two-sided."""
     if units_of is None:
         units_of = {}
+    if directions_of is None:
+        directions_of = {}
     names = file_names_of(list(columns))
     artifacts, ledger_entries, claims = [], [], []
     for target, predictors in predictors_of.items():
-        tested = [_tested_pair_of(columns, target, predictor, unit_key, seed, level)
+        directions = {predictor: directions_of.get(target, {}).get(predictor, TWO_SIDED)
+                      for predictor in predictors}
+        tested = [_tested_pair_of(columns, target, predictor, unit_key, seed, level,
+                                  directions[predictor])
                   for predictor in predictors]
         ranking = _ranking_of(tested, level)
         artifacts.append(ArtifactData(
@@ -1235,23 +1299,26 @@ def grid_of(columns: dict[str, pd.Series], predictors_of: dict[str, list[str]], 
                 ids = [_artifact_id(names, pair, outcome.test) for outcome in outcomes]
             else:
                 ids = [_artifact_id(names, pair, "not-tested")]
+            direction = directions[str(pair.predictor.name)]
             artifacts += _artifacts_of(pair, outcomes, ids)
             ledger_entries += _ledger_entries_of(pair, outcomes, ids,
-                                                 adjusted[str(pair.predictor.name)])
-            claims.append(_claim_of(pair, outcomes, ids, units_of.get(target, ""), level))
+                                                 adjusted[str(pair.predictor.name)], direction)
+            claims.append(_claim_of(pair, outcomes, ids, units_of.get(target, ""), level,
+                                    direction))
     return StepResult(artifacts=artifacts, ledger_entries=ledger_entries, claims=claims)
 
 
 def _tested_pair_of(columns: dict[str, pd.Series], target: str, predictor: str,
-                    unit_key: str | None, seed: int,
-                    level: float) -> tuple[Pair, list[Outcome]]:
-    """One Target and Predictor's Pair (`pair_of`) and its tests' outcomes (`outcomes_of`),
+                    unit_key: str | None, seed: int, level: float,
+                    direction: str) -> tuple[Pair, list[Outcome]]:
+    """One Target and Predictor's Pair (`pair_of`) and its tests' outcomes (`outcomes_of`, in
+    `direction`),
     the Pair's rows let go once its tests have run, so a Target's Pairs never hold their rows
     all at once: the Pair keeps only what its Artifacts, ledger entries and claim read. Every
     field of `Pair` that holds rows is emptied here, and a field added to it that holds rows
     is emptied here too."""
     pair = pair_of(columns, target, predictor, unit_key)
-    outcomes = outcomes_of(pair, seed, level)
+    outcomes = outcomes_of(pair, seed, level, direction)
     without_rows = dataclasses.replace(
         pair, target=_no_rows_of(pair.target), predictor=_no_rows_of(pair.predictor),
         target_values=np.empty(0), predictor_values=np.empty(0), groups=[], units=None,
@@ -1388,7 +1455,8 @@ def outcome_data_of(outcome: Outcome, notes: list[str] | None = None) -> dict[st
             "statistic": row.statistic, "value": _json_value(outcome.statistic),
             "df": [_json_value(df) for df in outcome.df],
             "p-value": _json_value(outcome.p_value), "n": outcome.n,
-            "compared": outcome.compared, "in units": _effect_data(outcome.in_units),
+            "compared": outcome.compared, "direction": outcome.direction,
+            "in units": _effect_data(outcome.in_units),
             "standardized": _effect_data(outcome.standardized),
             "assumptions": [{"assumption": assumption.name, "held": assumption.held,
                              "evidence": assumption.evidence}
@@ -1427,10 +1495,12 @@ def _json_value(value: object) -> object:
 
 
 def _ledger_entries_of(pair: Pair, outcomes: list[Outcome], ids: list[str],
-                       adjusted_p_value: float) -> list[LedgerEntry]:
+                       adjusted_p_value: float, direction: str) -> list[LedgerEntry]:
     """The Test ledger's entries for one pair: one per test, Games-Howell's one per pair of
     levels; the main test's carries Benjamini-Hochberg's adjusted p-value, its rank test none,
-    being counted once with it. A pair that can't be tested has one entry saying why."""
+    being counted once with it. A pair that can't be tested has one entry saying why. Where a
+    declared hypothesis gives the pair a `direction`, each test's note says whether it ran
+    one-sided in it or two-sided, with no one-sided form."""
     if pair.untestable is not None:
         return [LedgerEntry(method="not tested", family="exploratory", shown=True,
                             target=str(pair.target.name), columns=[str(pair.predictor.name)],
@@ -1453,7 +1523,7 @@ def _ledger_entries_of(pair: Pair, outcomes: list[Outcome], ids: list[str],
             target=outcome.target, columns=[outcome.predictor], n=outcome.n,
             estimate=_effect_estimate(effect), interval=_effect_interval(effect),
             p_value=outcome.p_value, adjusted_p_value=adjusted, artifact_id=artifact_id,
-            note=_ledger_note(outcome, main)))
+            note=f"{_direction_note(outcome, direction)}{_ledger_note(outcome, main)}"))
     return entries
 
 
@@ -1463,6 +1533,20 @@ def _ledger_note(outcome: Outcome, main: Outcome | None) -> str:
         return outcome.note
     return (f"A check beside {_row_of(main.test).title}, counted once with it in the "
             f"Benjamini-Hochberg adjustment across the Target's Predictors. {outcome.note}")
+
+
+def _direction_note(outcome: Outcome, declared: str) -> str:
+    """How a test of a pair a declared hypothesis gives the direction `declared` ran, as the
+    ledger's note opens with it: one-sided in that direction, or two-sided for a test with no
+    one-sided form; empty for a two-sided hypothesis, and for a check of the spreads, which
+    the hypothesis isn't about."""
+    if declared == TWO_SIDED or _row_of(outcome.test).role not in (PRIMARY, RANK):
+        return ""
+    if outcome.direction == TWO_SIDED:
+        return (f"Tested two-sided, though declared \"{declared}\": "
+                f"{_row_of(outcome.test).title} has no one-sided form. ")
+    return (f"Tested one-sided, as declared: \"{declared}\", that {outcome.predictor} goes "
+            f"with {outcome.target} {GOES[declared]}; its p-value looks that way only. ")
 
 
 def _games_howell_entries(outcome: Outcome, artifact_id: str) -> list[LedgerEntry]:
@@ -1503,12 +1587,14 @@ def _effect_interval(effect: Effect | None) -> tuple[float, float] | None:
 
 
 def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str], target_units: str,
-              level: float) -> Claim:
+              level: float, direction: str) -> Claim:
     """The pair's exploratory claim: its effects and the test it rests on, the rank test
     beside it, whether they part at confidence `level`, and what the pair's rows hold; greyed
     with its reason where no test's assumptions hold, or where no test could run.
     `target_units` are the units the Run file names for the Target, such as "dollars", or
-    empty where it names none."""
+    empty where it names none. Where a declared hypothesis gives the pair a one-sided
+    `direction` and the test it rests on has no one-sided form, the claim says it was tested
+    two-sided, and why."""
     heading = f"{pair.target.name} by {pair.predictor.name}"
     main, beside = _main_and_beside(outcomes)
     if main is None:
@@ -1518,6 +1604,10 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str], target_units:
     points = pair.target_kind == "yes/no"
     sentences = [f"{heading}: {_effects_sentence(main, points, target_units, level)}. "
                  f"{_test_sentence(main)}."]
+    if direction != TWO_SIDED and main.direction == TWO_SIDED:
+        sentences.append(f"The hypothesis was declared \"{direction}\", but "
+                         f"{_row_of(main.test).title} has no one-sided form, so it is tested "
+                         f"two-sided: {_why_no_one_sided_form(pair)}.")
     sentences += [f"{_test_sentence(outcome)}, run beside it as a check." for outcome in beside]
     for outcome in beside:
         if _is_disagreeing(main, [outcome], level):
@@ -1562,7 +1652,9 @@ def _effects_sentence(outcome: Outcome, points: bool, target_units: str,
     ranked line writes it; the Outcome keeps the share itself. Any other effect in the
     Target's units is followed by `target_units`, the units the Run file names, where it
     names some. Each interval is at confidence `level`, as "95% CI" at 0.95; an odds ratio's
-    names its kind, exact or Woolf's, since the size of the table decides it."""
+    names its kind, exact or Woolf's, since the size of the table decides it. An outcome run
+    one-sided gives the first effect as `_one_sided_text` writes it, and each other effect
+    with its one-sided bound."""
     parts = []
     compared = outcome.compared
     for effect, standardized in ((outcome.in_units, False), (outcome.standardized, True)):
@@ -1573,12 +1665,6 @@ def _effects_sentence(outcome: Outcome, points: bool, target_units: str,
             unit = f" {target_units}"
         if points and not standardized:
             effect, unit = _in_points(effect), " percentage points"
-        low, high = effect.interval
-        interval = f"{level_text(level)} CI {number_text(low)} to {number_text(high)}"
-        if effect.measure == ODDS_RATIO:
-            interval = f"{interval}, {effect.interval_method}"
-        if math.isnan(low):
-            interval = "no interval"
         measure = effect.measure
         if measure == PERCENTILE_CHANGE:
             measure = f"change from {outcome.predictor}'s 25th to its 75th percentile"
@@ -1587,9 +1673,70 @@ def _effects_sentence(outcome: Outcome, points: bool, target_units: str,
         elif compared:
             measure = f"{compared}, {measure}"
             compared = ""
-        parts.append(f"{measure} {number_text(effect.estimate)}{unit} "
-                     f"({interval})")
+        if outcome.direction != TWO_SIDED and not parts:
+            parts.append(f"{measure}: {_one_sided_text(effect, outcome, unit, level)}")
+        else:
+            parts.append(f"{measure} {number_text(effect.estimate)}{unit} "
+                         f"({_interval_text(effect, level)})")
     return "; ".join(parts)
+
+
+def _interval_text(effect: Effect, level: float) -> str:
+    """An effect's interval at confidence `level` as a claim writes it: "95% CI 4 to 20", or
+    for a one-sided bound, its kept end (`effect_sizes.bound_text`), "95% lower bound 4"; an
+    odds ratio's names its kind, and an interval that couldn't be made says so."""
+    low, high = effect.interval
+    if math.isnan(low) or math.isnan(high):
+        return "no interval"
+    interval = f"{level_text(level)} CI {number_text(low)} to {number_text(high)}"
+    if direction_of(effect.interval) != TWO_SIDED:
+        interval = bound_text(effect.interval, level)
+    if effect.measure == ODDS_RATIO:
+        interval = f"{interval}, {effect.interval_method}"
+    return interval
+
+
+def _one_sided_text(effect: Effect, outcome: Outcome, unit: str, level: float) -> str:
+    """The effect a one-sided claim rests on, read against the direction declared: where its
+    bound lies on that side of 0, how far the Target goes at least ("at least 9.5 dollars
+    higher (95% lower bound, one-sided as declared; n = 300)"); where its estimate went the
+    other way, that said plainly, with its size; else its estimate and the bound that reaches
+    past 0. `unit` follows each number in the Target's units, as " dollars"."""
+    direction = outcome.direction
+    other_direction = LESS
+    sign = 1
+    if direction == LESS:
+        other_direction, sign = GREATER, -1
+    words = GOES
+    if effect.standardized:
+        words = GOES_STANDARDIZED
+    side, bound = bound_of(effect.interval)
+    stated = f"{level_text(level)} {side} bound"
+    rows = f"n = {number_text(outcome.n)}"
+    size = f"{number_text(abs(effect.estimate))}{unit}"
+    if sign * effect.estimate < 0:
+        return (f"the estimate went the other way from the one declared: {size} "
+                f"{words[other_direction]} ({stated} {number_text(bound)}{unit}, one-sided as "
+                f"declared; {rows})")
+    if sign * bound > 0:
+        return (f"at least {number_text(abs(bound))}{unit} {words[direction]} ({stated}, "
+                f"one-sided as declared; {rows}), estimated at {size} {words[direction]}")
+    return (f"{size} {words[direction]}, but its {stated}, one-sided as declared, is "
+            f"{number_text(bound)}{unit}, so these rows don't show it going the declared "
+            f"way ({rows})")
+
+
+def _why_no_one_sided_form(pair: Pair) -> str:
+    """Why the test a pair's claim rests on has no one-sided form: Fisher's exact test in
+    place of the two-proportion z-test, a table of two category columns, or three or more
+    levels, where a difference has no one way to go."""
+    if pair.shape == SHARES_IN_TWO_GROUPS:
+        return ("an expected count is under 5, so Fisher's exact test runs in place of the "
+                "two-proportion z-test, and the Toolbox reads it two-sided")
+    if pair.shape == TABLE:
+        return "a table of two category columns has no one way for a difference to go"
+    return (f"{_grouping_of(pair)} has three or more levels, and a difference among them has "
+            "no one way to go")
 
 
 def _test_sentence(outcome: Outcome) -> str:
@@ -1639,10 +1786,10 @@ SHARES_AND_TABLES = (SHARES_IN_TWO_GROUPS, SHARES_IN_GROUPS, TABLE)
 TESTS = [
     TestRow(name="welch_t", title="Welch's t-test", function=welch_t,
             shapes=(MEASURE_IN_TWO_GROUPS,), runs_when=UNPAIRED, role=PRIMARY, statistic="t",
-            tier="always", guide_entry="welch-t"),
+            tier="always", guide_entry="welch-t", one_sided=True),
     TestRow(name="paired_t", title="the paired t-test", function=paired_t,
             shapes=(MEASURE_IN_TWO_GROUPS,), runs_when=PAIRED, role=PRIMARY, statistic="t",
-            tier="always", guide_entry="paired-t"),
+            tier="always", guide_entry="paired-t", one_sided=True),
     TestRow(name="welch_anova", title="Welch's ANOVA", function=welch_anova,
             shapes=(MEASURE_IN_GROUPS,), runs_when=ALWAYS, role=PRIMARY, statistic="F",
             tier="always", guide_entry="welch-anova"),
@@ -1651,11 +1798,11 @@ TESTS = [
             tier="always", guide_entry="games-howell"),
     TestRow(name="correlation", title="Pearson's correlation test", function=correlation,
             shapes=(TWO_MEASURES,), runs_when=ALWAYS, role=PRIMARY, statistic="r",
-            tier="always", guide_entry="correlation-test"),
+            tier="always", guide_entry="correlation-test", one_sided=True),
     TestRow(name="two_proportions", title="the two-proportion z-test",
             function=two_proportions, shapes=(SHARES_IN_TWO_GROUPS,),
             runs_when=COUNTS_ENOUGH, role=PRIMARY, statistic="z", tier="always",
-            guide_entry="two-proportions"),
+            guide_entry="two-proportions", one_sided=True),
     TestRow(name="chi_square", title="the chi-square test", function=chi_square,
             shapes=(SHARES_IN_GROUPS, TABLE), runs_when=COUNTS_ENOUGH, role=PRIMARY,
             statistic="chi-square", tier="always", guide_entry="chi-square"),
@@ -1665,16 +1812,17 @@ TESTS = [
             guide_entry="fisher-exact"),
     TestRow(name="mann_whitney", title="Mann-Whitney's test", function=mann_whitney,
             shapes=(MEASURE_IN_TWO_GROUPS, ORDERED_IN_TWO_GROUPS), runs_when=UNPAIRED,
-            role=RANK, statistic="U", tier="always", guide_entry="mann-whitney"),
+            role=RANK, statistic="U", tier="always", guide_entry="mann-whitney",
+            one_sided=True),
     TestRow(name="wilcoxon", title="Wilcoxon's signed-rank test", function=wilcoxon,
             shapes=(MEASURE_IN_TWO_GROUPS,), runs_when=PAIRED, role=RANK, statistic="W",
-            tier="always", guide_entry="wilcoxon-signed-rank"),
+            tier="always", guide_entry="wilcoxon-signed-rank", one_sided=True),
     TestRow(name="kruskal_wallis", title="Kruskal-Wallis's test", function=kruskal_wallis,
             shapes=(MEASURE_IN_GROUPS, ORDERED_IN_GROUPS), runs_when=ALWAYS, role=RANK,
             statistic="H", tier="always", guide_entry="kruskal-wallis"),
     TestRow(name="spearman", title="Spearman's correlation test", function=spearman,
             shapes=(TWO_MEASURES, ORDERED_PAIR), runs_when=ALWAYS, role=RANK,
-            statistic="rho", tier="always", guide_entry="spearman-test"),
+            statistic="rho", tier="always", guide_entry="spearman-test", one_sided=True),
     TestRow(name="moods_median", title="Mood's median test", function=moods_median,
             shapes=MEASURES_IN_GROUPS, runs_when=OUTLIERS, role=RANK, statistic="chi-square",
             tier="always", guide_entry="moods-median"),

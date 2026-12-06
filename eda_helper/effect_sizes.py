@@ -11,6 +11,11 @@ than 25 times its squared skew in rows, Cochran 1977, section 2.15). Where no an
 interval exists, it is always the bootstrap. Each measure's Statistics guide entry names its
 source and how its interval is made.
 
+A declared hypothesis's one-sided test gives each effect a one-sided bound in place of the
+interval: `two_sided_level_of` is the level its interval is made at, and `one_sided_of` keeps
+the end on the side declared and opens the other. `direction_of` reads the direction back from
+the open end, and `bound_text` writes the bound, as every claim and table of one does.
+
 Cramer's V as an association between two columns is `associations.py`'s; here it is only the
 effect size of Mood's median test, on that test's own table.
 """
@@ -19,7 +24,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy import optimize, stats
@@ -27,8 +32,8 @@ from scipy.stats import contingency
 from statsmodels.stats.nonparametric import rank_compare_2indep
 from statsmodels.stats.proportion import confint_proportions_2indep
 
-from .intervals import (bootstrap_interval, interval_ends_of, normal_reach_of, resamples_of,
-                        significance_level_of)
+from .intervals import (LEVEL_PLACES, bootstrap_interval, interval_ends_of, level_text,
+                        normal_reach_of, resamples_of, significance_level_of)
 from .refusals import refuse
 from .text import number_text
 
@@ -51,6 +56,11 @@ EXACT_ODDS_INTERVAL = ("exact conditional interval, since a group has under "
 WOOLF_ODDS_INTERVAL = ("Woolf's log interval, since each group has "
                        f"{number_text(FEWEST_ROWS_FOR_WOOLF)} or more yes and "
                        f"{number_text(FEWEST_ROWS_FOR_WOOLF)} or more no")
+# Which way a declared hypothesis says its Predictor moves its Target, the Run file's
+# `direction`, named as SciPy's `alternative=` names it: either way, up, or down.
+TWO_SIDED = "two-sided"
+GREATER = "greater"
+LESS = "less"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -272,6 +282,60 @@ def percentile_contrast(percentiles: tuple[float, float], slope: float,
                   interval_method=("the slope's interval times the spread from the 25th to "
                                    "the 75th percentile"),
                   standardized=False, n=n)
+
+
+def two_sided_level_of(level: float, direction: str) -> float:
+    """The level to make an interval at, so that its one end is a one-sided bound at
+    confidence `level` in `direction`: 2 times `level` less 1 (0.90 for a 95% bound), since
+    one tail then holds all of 1 minus `level`; `level` itself for `TWO_SIDED`."""
+    if direction == TWO_SIDED:
+        return level
+    return round(2 * level - 1, LEVEL_PLACES)
+
+
+def one_sided_of(effect: Effect | None, direction: str) -> Effect | None:
+    """`effect` turned into a one-sided bound in `direction`. Make its interval at
+    `two_sided_level_of`'s level first: `GREATER` keeps its lower end and opens the upper to
+    infinity, `LESS` keeps its upper end and opens the lower. Unchanged for `TWO_SIDED` or no
+    effect."""
+    if effect is None or direction == TWO_SIDED:
+        return effect
+    low, high = effect.interval
+    if direction == GREATER:
+        interval = (low, math.inf)
+    else:
+        interval = (-math.inf, high)
+    side, _ = bound_of(interval)
+    return replace(effect, interval=interval, interval_method=(
+        f"{effect.interval_method}, its {side} end alone as the one-sided bound"))
+
+
+def direction_of(interval: tuple[float, float]) -> str:
+    """The direction a one-sided interval (`one_sided_of`'s) looks, read from its open end:
+    `GREATER` where its upper end is infinite, `LESS` where its lower end is, `TWO_SIDED`
+    where it has two ends."""
+    low, high = interval
+    if math.isinf(high) and not math.isinf(low):
+        return GREATER
+    if math.isinf(low) and not math.isinf(high):
+        return LESS
+    return TWO_SIDED
+
+
+def bound_of(interval: tuple[float, float]) -> tuple[str, float]:
+    """A one-sided interval's bound, its one end that isn't infinite: which end it is,
+    "lower" (for `GREATER`) or "upper" (for `LESS`), and its value."""
+    low, high = interval
+    if direction_of(interval) == LESS:
+        return "upper", high
+    return "lower", low
+
+
+def bound_text(interval: tuple[float, float], level: float) -> str:
+    """A one-sided interval at confidence `level` as its bound is written: "95% lower bound
+    4" where its upper end is infinite, "95% upper bound 20" where its lower end is."""
+    side, bound = bound_of(interval)
+    return f"{level_text(level)} {side} bound {number_text(bound)}"
 
 
 def _effect_with_bootstrap_interval(measure: str, groups: list[np.ndarray],

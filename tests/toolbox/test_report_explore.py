@@ -33,6 +33,7 @@ from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import Decision, StepInputs
 from eda_helper.run_plan import warning_ledger_entries
 from test_steps_explore import (
+    HYPOTHESES,
     HYPOTHESIS,
     SUITE_ADD,
     TARGETS,
@@ -84,7 +85,7 @@ def inputs_kept(kept: list[StepInputs]) -> Iterator[None]:
 @pytest.fixture(scope="module")
 def example(tmp_path_factory: pytest.TempPathFactory) -> Written:
     folder = prepared_study(tmp_path_factory.mktemp("example") / "study")
-    run = new_explore_run(folder, TARGETS, slug="first-look-explore", hypotheses=[HYPOTHESIS],
+    run = new_explore_run(folder, TARGETS, slug="first-look-explore", hypotheses=HYPOTHESES,
                           grouping=["site"], suite_add=SUITE_ADD, units=UNITS)
     kept: list[StepInputs] = []
     with inputs_kept(kept), fewer_resamples():
@@ -204,10 +205,11 @@ def test_the_summary_counts_the_declared_hypotheses_apart_from_the_scores(
     assert scored
     assert not any(claim.primary for claim in scored)
     claims = report.claims_of(example.inputs)
-    assert (f"Of its {wording.count_of(len(claims), 'claim')}: 1 primary, on a declared "
-            f"hypothesis; {len(scored)} checked on the Confirmation part, the chosen models' "
-            "scores, exploratory since the run chose those models itself; and "
-            f"{len(claims) - 1 - len(scored)} exploratory.") in summary
+    declared = len(HYPOTHESES)
+    assert (f"Of its {wording.count_of(len(claims), 'claim')}: {declared} primary, on a "
+            f"declared hypothesis; {len(scored)} checked on the Confirmation part, the chosen "
+            "models' scores, exploratory since the run chose those models itself; and "
+            f"{len(claims) - declared - len(scored)} exploratory.") in summary
     assert "It was opened once for each Target, the once it is meant for." in summary
 
 
@@ -236,6 +238,32 @@ def test_a_second_opening_of_the_confirmation_part_is_said_everywhere(
     assert all("opened 2 times for late" in html.unescape(claim) for claim in late_claims)
     assert "opened once" not in " ".join(late_claims)
     assert "The Confirmation part was opened once for order_value" in summary
+
+
+def test_each_declared_direction_shows_its_one_sided_claim_warning_or_other_way(
+        example: Written) -> None:
+    order_value = shown(section_of(example.text, report.target_anchor_of("order_value")))
+    late = shown(section_of(example.text, report.target_anchor_of("late")))
+    assert "lower bound, one-sided as declared" in order_value
+    assert "went the other way from the one declared" in late
+    assert "tested two-sided" in late
+
+
+def test_no_one_sided_interval_shows_an_endless_end(example: Written) -> None:
+    for part in (part_of(example.text, "order_value", "ranked"),
+                 part_of(example.text, "late", "ranked"),
+                 section_of(example.text, "test-ledger")):
+        for end in ("inf", "endless"):
+            assert not re.search(rf"\b{end}\b", shown(part)), end
+
+
+def test_the_ledger_names_each_one_sided_test_s_direction(example: Written) -> None:
+    rows = re.findall(r'<tr class="ledger-row[^"]*">(.*?)</tr>',
+                      section_of(example.text, "test-ledger"), re.DOTALL)
+    one_sided = [shown(row) for row in rows if "one-sided" in row]
+    assert one_sided
+    assert any("items" in row and "greater" in row for row in one_sided)
+    assert any("distance_km_log" in row and "less" in row for row in one_sided)
 
 
 def test_the_run_plan_shows_its_proposal_and_decision(example: Written) -> None:
@@ -332,11 +360,12 @@ def test_the_predictors_are_ranked_by_effect_size_each_opening_to_its_claim(
     assert "graph:effect-sizes-order_value" in ranked
     ranking = artifact_of(example.inputs, "table:tests-ranked-order_value").data
     lines = re.findall(r"<summary>(\d+)\. ([^:<]+):", ranked)
-    exploratory = [(rank, name) for rank, name in lines if name != "priority"]
-    assert exploratory == [(str(rank), name) for rank, name in zip(
+    declared = [name for hypothesis in HYPOTHESES if hypothesis["target"] == "order_value"
+                for name in hypothesis["predictors"]]
+    # The declared hypotheses are ranked apart, first; then the exploratory Predictors.
+    assert {name for _, name in lines[:len(declared)]} == set(declared)
+    assert lines[len(declared):] == [(str(rank), name) for rank, name in zip(
         ranking["rank"], ranking["predictor"], strict=True)]
-    assert "1. priority:" in ranked, "the declared hypothesis, ranked apart"
-    assert ranked.index("1. priority:") < ranked.index("1. items:")
     assert "Assumptions checked" in ranked
     late = part_of(example.text, "late", "ranked")
     assert "one_proportion" in late

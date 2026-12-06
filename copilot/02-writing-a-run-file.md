@@ -10,7 +10,6 @@ Load this file alone, in a new chat.
 - **Run file**: `run.json` in a run's folder, fifteen sections in this order: `workflow`,
   `objective`, `inputs`, `columns`, `split`, `suite`, `combinations`, `effects`, `periods`,
   `cleaning_scripts`, `quality_rules`, `graphs`, `compare_with`, `proposals`, `decisions`.
-  The Toolbox refuses one that isn't valid, saying why.
 - **Study**: the folder of one business problem; its `raw/` holds each **Raw data source**.
 - **Workflow**: `"prepare"` (Raw data to a **Clean dataset**, such as `"clean-orders-1"`),
   then `"explore"`, `"effects"`, `"periods"` or `"describe"`, each reading one.
@@ -44,13 +43,14 @@ Load this file alone, in a new chat.
 - **R2** Never write `workflow` or `proposals`, which the Toolbox writes, or `decisions`
   (file `04-answering-proposals.md`).
 - **R3** Each object holds just the keys shown: a Target `{"target", "predictors", "notes"}`,
-  and `"units"` if named; a hypothesis `{"target", "predictors", "claim", "notes"}`; a kind
-  `{"column", "kind"}` with `"category"`, `"number"` or `"date"`.
+  and `"units"` if named; a hypothesis `{"target", "predictors", "claim", "direction",
+  "notes"}`; a kind `{"column", "kind"}` with `"category"`, `"number"` or `"date"`.
 - **R4** Every input is a list, even of one: `["orders.zip"]`. Each `notes` is text, `""`
   for none.
-- **R5** Each Target is listed once, with at least one Predictor, never itself.
+- **R5** Each Target is one entry, listed once, with at least one Predictor, never itself.
 - **R6** A hypothesis names one Target and only Predictors offered for it; its `claim` is
-  one sentence in the person's words.
+  one sentence in the person's words; its `"direction"` is `"greater"` or `"less"` only if
+  they say up or down, else `"two-sided"`. Change `objective.confidence` only if asked.
 - **R7** Name each Study item by its exact version: `"clean-orders-3"`, `"causal-graph-2"`,
   a Derived set `"periods-weekly-2"`; a Raw data source by its file name, `"orders.zip"`.
 - **R8** What each Workflow reads. prepare: `inputs.raw_data_sources`, `split`, `columns`,
@@ -63,16 +63,15 @@ Load this file alone, in a new chat.
   whole number, or `null`. If no method is named, leave `"auto"`; if one is, ask its name.
 - **R10** `combinations` is a list of `{"name", "operation", "columns", "notes"}`:
   `"ratio"` (the first column divided by the second) and `"difference"` (the first less the
-  second) take exactly two columns; `"sum"` and `"product"` two or more. Write it in the
-  prepare run: prepare proposes the new column, and a later run lists its `name` as a
-  Predictor.
+  second) take exactly two columns; `"sum"` and `"product"` two or more. Write it in
+  prepare, which proposes the column; a later run lists its `name` as a Predictor.
 - **R11** `suite.add` adds to explore's defaults: a model such as `"naive_bayes"`, or
   `"control_chart:<column>"`.
 - **R12** `effects` holds `outcome_time_column` (when each Unit's outcome is recorded, or
   `null`), `follow_up_days` (or `null`), `keyless_lag_days` (0 or more),
   `search_time_limit_minutes` and `notes`. Drawing a graph: file `06-the-causal-graph.md`.
-- **R13** `cleaning_scripts` is its own section, a list of file names in `cleaning/`, such as
-  `"orders-1.py"` for `orders.csv`, at most one per Raw data source; never inside `inputs`.
+- **R13** `cleaning_scripts`, never inside `inputs`, lists file names in `cleaning/`, such as
+  `"orders-1.py"` for `orders.csv`, at most one per Raw data source.
 - **R14** `periods.grain` is `"week"` or `"day"`. Leave `quality_rules` and `graphs` `[]`,
   `compare_with` `null`.
 - **R15** Ask for the `run.json`, or its sections, and column names; never rows of data.
@@ -91,12 +90,11 @@ Load this file alone, in a new chat.
   "objective": {"question": "What goes with late orders?",
     "targets": [{"target": "late", "predictors": ["site", "distance_km"], "notes": ""}],
     "hypotheses": [{"target": "late", "predictors": ["distance_km"],
-      "claim": "Longer trips are late more often.", "notes": ""}], "notes": ""},
+      "claim": "Longer trips are late more often.", "direction": "greater", "notes": ""}],
+    "notes": ""},
   "columns": {"grouping_columns": ["site"], "period_columns": [], "kinds": [], "notes": ""}
 }
 ```
-
-A second Target is another entry in `targets`.
 
 ### W2: prepare, what it reads, its date column and its Cleaning script
 
@@ -154,9 +152,8 @@ A second Target is another entry in `targets`.
 
 1. **Sections**: one ```json block holding one object, its keys the sections you changed,
    each whole. Write no other fenced block.
-2. **Notes**: what changed, and how to apply it: replace each section in `run.json` in a
-   text editor, or edit it in the Dashboard; then carry the run on (file
-   `01-studies-and-runs.md`).
+2. **Notes**: what changed, and how to apply it: replace each section in `run.json`, or edit
+   it in the Dashboard; then carry the run on (file `01-studies-and-runs.md`).
 
 ## Self-check
 
