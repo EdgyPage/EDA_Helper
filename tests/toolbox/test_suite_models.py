@@ -1458,7 +1458,11 @@ def test_the_approximate_kernel_svm_matches_scikit_learn_on_its_own_sample(
         expected = expected[:, 1]
 
     assert (fit.sample.size, fit.sample.seed) == (min(KERNEL_ROWS, len(training)), rows.seed)
-    np.testing.assert_allclose(suite_models.predictions_of(fit, rows, validation), expected)
+    # liblinear stops at its tolerance, short of the exact optimum, so the same fit lands a
+    # little apart where the platform's BLAS sums the kernel columns in another order (about
+    # 0.001 on Linux), so it is matched to 0.01, ten times that gap.
+    np.testing.assert_allclose(suite_models.predictions_of(fit, rows, validation), expected,
+                               rtol=0, atol=0.01)
 
 
 @pytest.mark.parametrize("classes", [1, 2])
