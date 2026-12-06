@@ -28,13 +28,16 @@ narrowly:
 
 **Files.** Change only the ticket's `## Files`, plus these routine edits outside them, each noted
 in one line under the ticket's `## Comments`:
-- updating a call in another test to a signature the ticket changed;
+- updating a caller, in any file, to a signature or return type the ticket changed;
+- updating an expectation in another test that the ticket's new behaviour makes wrong (never one
+  the tests phase wrote, never to hide a regression);
 - regenerating a generated file (`eda_helper/dashboard.html` with `-m eda_helper.dashboard`;
   `eda_helper/guide.html` only where the build map's Notes give the ticket that job);
 - shrinking a `LEFT_FOR_THEIR_TICKETS` counter in `tests/repo/` for a break the ticket fixed.
 
 Anything else outside Files you leave undone, and say so in your reply: the workflow brings it to
-the maintainer.
+the maintainer. A fixer left with a failure only such an edit would fix says it is blocked; the
+workflow then stops fixing that ticket instead of starting another fixer.
 
 Never commit unless the prompt says this phase commits. Never push, merge, switch branches, or
 touch another worktree. Reply with what the prompt's schema asks, and nothing else.

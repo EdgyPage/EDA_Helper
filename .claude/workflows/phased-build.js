@@ -33,8 +33,9 @@ Keep your context small, since every call re-sends all you've read:
 - run long commands in the foreground with a timeout; never poll background output.
 
 Change only the ticket's \`## Files\`, plus these routine edits outside them, each noted in one
-line under the ticket's \`## Comments\`: updating a call in another test to a signature the
-ticket changed; regenerating \`eda_helper/dashboard.html\` (\`-m eda_helper.dashboard\`); shrinking
+line under the ticket's \`## Comments\`: updating a caller, in any file, to a signature or return
+type the ticket changed; updating an expectation in another test that the ticket's new behaviour
+makes wrong (never one the tests phase wrote, never to hide a regression); regenerating \`eda_helper/dashboard.html\` (\`-m eda_helper.dashboard\`); shrinking
 a \`LEFT_FOR_THEIR_TICKETS\` counter in \`tests/repo/\` for a break the ticket fixed. Leave any
 other outside edit undone and list it in your reply. After creating a new file, run
 \`git add -N <file>\` so diffs show it. Never commit (unless told), push, merge or switch branches.`
@@ -55,6 +56,7 @@ const NOTE = {
   properties: {
     summary: { type: 'string', description: 'what this phase did, at most 120 words' },
     outsideFiles: { type: 'array', items: { type: 'string' }, description: 'edits outside Files left undone, each with why' },
+    blocked: { type: 'boolean', description: 'true when a failure is left that only an edit you may not make would fix' },
   },
   required: ['summary', 'outsideFiles'],
 }
@@ -76,14 +78,16 @@ Switches, Shotgun Surgery, Divergent Change, Speculative Generality, Message Cha
 Refused Bequest.`
 
 const suiteCommand = (t, full) =>
-  `"${python}" -m pytest -n ${workers}${full ? ' --full' : ''} -q -p no:cacheprovider`
+  `"${python}" -m pytest -n ${workers}${full ? ' --full' : ''} -q -p no:cacheprovider -rfE`
 
 async function runSuite(t, full, label) {
   return agent(`${RULES(t)}
 
 This phase only runs the test suite and reports; change nothing. Run, with a 40-minute timeout:
-\`cd "${t.worktree}" && mkdir -p "${scratch}/t${t.n}" && ${suiteCommand(t, full)} > "${scratch}/t${t.n}/suite.txt" 2>&1\`
-then read its last lines and each failure's assertion. Report every failing test.`,
+\`cd "${t.worktree}" && mkdir -p "${scratch}/t${t.n}" && ${suiteCommand(t, full)} > "${scratch}/t${t.n}/suite.txt" 2>&1; echo "exit $?" >> "${scratch}/t${t.n}/suite.txt"\`
+The last line holds pytest's exit code: 0 is a pass, whatever else the output shows or lacks.
+On a fail, list the FAILED and ERROR lines (\`grep -E "^(FAILED|ERROR)"\`) and read each one's
+assertion. Report every failing test.`,
     { label: `${label} ${t.n}`, phase: 'Suite', schema: SUITE, effort: 'low', agentType: 'builder' })
 }
 
@@ -93,13 +97,19 @@ const stats = {}
 const statsOf = (t) => (stats[t.n] ??= { fixRounds: 0, standardsWords: 0, specWords: 0, readerWords: 0 })
 const words = (text) => (text ?? '').split(/\s+/).filter(Boolean).length
 
+// At most 3 fix rounds per ticket over the whole build, and none after a fixer is blocked:
+// a failure only an outside edit fixes goes to the maintainer, not to another fresh fixer.
+const MAX_FIX_ROUNDS = 3
+const blocked = {}
+
 async function suiteUntilGreen(t, full) {
-  for (let round = 1; round <= 3; round++) {
+  for (;;) {
     const result = await runSuite(t, full, full ? 'full' : 'suite')
-    if (!result || result.passed) return result
-    log(`ticket ${t.n}: ${result.failures.length} failing after round ${round}`)
+    if (!result || result.passed || blocked[t.n] || statsOf(t).fixRounds >= MAX_FIX_ROUNDS) return result
     statsOf(t).fixRounds += 1
-    await agent(`${RULES(t)}
+    const round = statsOf(t).fixRounds
+    log(`ticket ${t.n}: ${result.failures.length} failing, fix round ${round}`)
+    const note = await agent(`${RULES(t)}
 
 This phase fixes the failing tests below, nothing else. Find each failure's cause in the
 ticket's change (\`git diff ${tip}\`) and fix the code, or the test where the ticket's new
@@ -107,11 +117,15 @@ behaviour makes the old expectation wrong. Rerun only those test files until the
 Never weaken a test the tests phase wrote (its diff: \`${scratch}/t${t.n}/tests-phase.diff\`) to
 make it pass: no loosened assertion, deleted test or case, or wider tolerance. If such a test is
 right, fix the code; if it is truly wrong, say why in one line under the ticket's Comments.
+If a failure is left that only an edit you may not make would fix, set blocked and say which edit.
 
 ${result.failures.map(f => `- ${f.test}: ${f.error}`).join('\n')}`,
       { label: `fix ${t.n} r${round}`, phase: 'Suite', schema: NOTE, agentType: 'builder' })
+    if (note?.blocked) {
+      blocked[t.n] = true
+      log(`ticket ${t.n}: blocked, for the maintainer: ${note.summary}`)
+    }
   }
-  return runSuite(t, full, 'suite')
 }
 
 const results = await pipeline(
@@ -137,11 +151,7 @@ you need). Rerun only the test files your change touches until they pass. Add on
 ticket's Comments on what you built and any choice the ticket left open.`,
     { label: `implement ${t.n}`, phase: 'Implement', schema: NOTE, agentType: 'builder' }),
 
-  async (_, t) => {
-    const fast = await suiteUntilGreen(t, false)
-    const full = t.full ? await suiteUntilGreen(t, true) : null
-    return { fast, full }
-  },
+  async (_, t) => ({ fast: await suiteUntilGreen(t, false) }),
 
   async (suites, t) => {
     const diff = `\`git -C "${t.worktree}" diff ${tip}\` (the ticket's whole change; new files show via git add -N)`
@@ -194,8 +204,10 @@ ${report ?? '(no report)'}`, { label: `wording ${t.n}`, phase: 'Reader', schema:
   },
 
   async (prior, t) => {
-    const fast = await suiteUntilGreen(t, false)
-    const full = t.full ? await suiteUntilGreen(t, true) : null
+    // One last run: --full where the ticket asks for it, else the plain suite.
+    const last = blocked[t.n] ? null : await suiteUntilGreen(t, Boolean(t.full))
+    const fast = last ?? { passed: false, summary: 'blocked: see the fix notes in the ticket' }
+    const full = t.full ? fast : null
     return agent(`${RULES(t)}
 
 PHASE: FINISH. The suite ${fast?.passed ? 'passed' : 'did NOT pass: ' + (fast?.summary ?? '')}${t.full ? `; --full ${full?.passed ? 'passed' : 'did NOT pass'}` : ''}.
