@@ -1158,6 +1158,7 @@ def test_every_check_passes_on_a_report_with_requested_graphs(tmp_path: Path,
                                             is_effects=False) == []
 
 
+@pytest.mark.scaling
 def test_drawing_twice_the_requests_holds_one_graph_s_columns_at_a_time(tmp_path: Path
                                                                         ) -> None:
     run_folder = tmp_path / "study" / "explore-1"

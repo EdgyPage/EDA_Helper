@@ -867,6 +867,7 @@ def test_the_check_finds_a_planted_host_user_path_or_time_zone(tmp_path: Path,
     assert identifying_texts_in(line, tmp_path / "study") != []
 
 
+@pytest.mark.scaling
 def test_what_the_runner_keeps_grows_by_one_small_line_a_piece(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
