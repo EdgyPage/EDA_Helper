@@ -466,7 +466,8 @@ date,session,parent,agent,model,ticket,requests,input,cache_write_5m,cache_write
 2026-12-05,fecb6a4b,91b371e4,general-purpose,claude-sonnet-5-5,-,22,44,105108,0,1713852,9902,0,2,1,0,20,0,1,0,0
 2026-12-05,ff55febd,91b371e4,review-spec,claude-sonnet-5-5,-,10,20,78300,0,472998,7927,0,1,11,0,5,0,1,0,0
 2026-12-06,3e743c08,91b371e4,general-purpose,claude-opus-5-5,v1-15,2,8,255972,0,255597,160,0,0,0,0,0,0,0,0,0
+2026-12-06,44e9aee1,91b371e4,general-purpose,claude-sonnet-5-5,-,2,4,58215,0,49382,462,0,0,1,0,2,0,0,0,0
 2026-12-06,49006340,91b371e4,general-purpose,claude-sonnet-5-5,-,4,8,64239,0,174720,1415,0,0,1,0,3,0,1,0,0
-2026-12-06,91b371e4,-,main,claude-opus-5-5,-,128,266,0,222939,25071068,69435,1,131,0,3,121,2,13,0,0
+2026-12-06,91b371e4,-,main,claude-opus-5-5,-,299,632,0,487175,65753776,165702,5,346,0,5,272,3,23,1,0
 2026-12-06,a03ee7a7,91b371e4,general-purpose,claude-opus-5-5,build-64,2,8,307178,0,306801,194,0,0,0,0,0,0,0,0,0
 2026-12-06,a52642c1,91b371e4,general-purpose,claude-sonnet-5-5,-,24,48,96554,0,1867330,8797,0,2,1,0,23,0,1,0,0
