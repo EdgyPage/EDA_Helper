@@ -165,3 +165,48 @@ settled in its ticket's Comments. A reader's report is at `reports/<ticket>-begi
 - Name `notes.md` in `__init__.py`, the Copilot files, docs and CHANGES.md (stop 13)? (Ticket 43
   writes Copilot file 09, graphs and notes.)
 - Should `go()`'s docstring warn that the Report shows a note's claims unchecked?
+
+## 35 Fills
+
+- A category Predictor's fill gets no `_was_missing` indicator, since its "(missing)" level marks
+  the same rows; the spec said "each beside a missing indicator", and CONTEXT.md says so too.
+  Keep the build (and fix the glossary) or add the indicator?
+- The Lineage sentence's row count covers all three parts, not only Training. Keep it? Should
+  a Lineage entry say a category's missing level is the default?
+- Should `run.decide` refuse a bad fill value at `decide`, not at the next `go`?
+- Should a fill named for a column also cover that column's log transform?
+- Should the guide say how to read a filled Predictor's coefficient?
+- The beginner reader flags overclaims in the guide entry ("the scores stay honest", "lets the
+  model learn that the filled rows differ", "a gap shows in the indicator's own coefficient")
+  and that the Proposal doesn't cite the Missingness finding.
+- The leaderboard sentence keeps "n = ... Validation rows" without the filled count, which the
+  Data packet caption and scores table give. Enough?
+- Effects doesn't yet state its dropped count (effects' files weren't 35's).
+
+## 37 The Model library panel
+
+- Choices the build made: the Model library field edits `suite.only`, the model names in
+  `suite.add` and each model's settings; `add` became "Tests and charts to add"; `settings`
+  became the sample_rows box plus a "Take it out" list; the JSON box is gone. Switching to
+  "Only the ticked models" starts from the models fitted now; "best" remembers the ticks.
+- Under "best", every always-run row shows ticked and greyed out with no word on why (stop 3).
+- Under "The defaults", unticked proposed models still drive the memory warnings and the
+  share-of-work total (stop 4), so the shares don't add up to 100% (stop 5).
+- The knn "name it in suite.add or take its settings out" sentence doesn't fit the panel: the
+  only way out is tick, clear, untick (stop 13).
+- "Tests and charts to add" lists no valid names (stop 17).
+- Claims that say more than their numbers: "It runs best from {range}" (a vetted default, not
+  an optimum), "would hold about N MB" (a rough count), "about {share}% of the work".
+- Maintainer follow-up, not a decision: the settings sentences are written twice (run_file.py
+  and the page script) and belong in rules.json.
+
+## 43 Copilot files 09 and 11
+
+- Should file 11 explain why overlapping columns become a suggested Target with the columns it
+  overlaps as its Predictors? The describe Report gives no reason either.
+- Should file 11's R8 say why the run uses a later Clean dataset, and what to write when the
+  person names none?
+- Should file 09 give rules for the unknown_kind, table_misfit, group_not_category and
+  too_few_values refusals, and say where to find a Data packet table's id?
+- The proxy round (each file's tasks with and without it) is run by the maintainer; its scores
+  go in ticket 43's Comments.
