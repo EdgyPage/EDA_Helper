@@ -215,9 +215,9 @@ OPENINGS_SENTENCE = ("The Confirmation part is meant to be opened once, after ev
 # The Statistics guide entries of a Confirmation score's claim.
 CONFIRMATION_ENTRIES = ["skill-against-baseline", "unit-resampled-interval"]
 # The Test ledger's method for a Target's difference where a Predictor is missing, and the
-# Statistics guide entry its ledger row links: the interval it is read from.
+# Statistics guide entry its ledger row links.
 MISSINGNESS = "missingness"
-MISSINGNESS_ENTRY = "unit-resampled-interval"
+MISSINGNESS_ENTRY = "missingness-and-the-target"
 
 
 @dataclass(frozen=True, kw_only=True)

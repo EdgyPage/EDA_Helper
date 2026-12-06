@@ -1300,11 +1300,14 @@ def test_the_approximate_kernel_svm_matches_scikit_learn_on_its_own_sample(
     np.testing.assert_allclose(suite_models.predictions_of(fit, rows, validation), expected)
 
 
-def test_the_approximate_kernel_svm_states_rows_times_components_times_8_bytes() -> None:
-    # 50,000 rows by 300 components of 8 bytes each: 120 MB at the defaults.
-    stated = costs.method_cost_of("approximate_kernel_svm", AT_A_MILLION_ROWS)
+@pytest.mark.parametrize("classes", [1, 2])
+def test_the_approximate_kernel_svm_states_three_plus_k_copies_of_its_kernel_columns(
+        classes: int) -> None:
+    # The kernel columns, 50,000 rows by 300 components of 8 bytes each (120 MB at the
+    # defaults); liblinear's copy of them at 16 bytes a cell; and a working copy per class.
+    stated = costs.method_cost_of("approximate_kernel_svm", AT_A_MILLION_ROWS | {"K": classes})
 
-    assert stated.memory_bytes == KERNEL_ROWS * KERNEL_COMPONENTS * 8
+    assert stated.memory_bytes == (3 + classes) * KERNEL_ROWS * KERNEL_COMPONENTS * 8
 
 
 def run_sizes_of(rows: suite_models.ModelRows) -> dict[str, float]:

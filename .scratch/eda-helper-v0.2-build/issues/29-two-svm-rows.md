@@ -1,7 +1,7 @@
 # Two SVM rows
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 26
 
 ## What to build
@@ -138,3 +138,4 @@ D11's Comments (the two rows); D12's Comments ("Is there no svm model that is ru
   `test_the_approximate_kernel_svm_fits_within_its_stated_memory` (the stated memory or the
   test's bound is the user's call).
 - Maintainer: `approximate_kernel_svm`'s stated memory is now (3 + K) × n × m × 8 bytes in `rules.json` and its guide entry: the kernel columns, liblinear's sparse copy of them (16 bytes a cell, untraced, as `linear_svr`'s row already counts it), and the fit's working copies, about one per class. The ticket's n × m × 8 counted the kernel columns alone, so no fit could meet it. At the defaults (50,000 rows, 300 components) that is 480 MB for a number Target and 600 MB for yes/no; whether to lower the defaults is in the open questions.
+- Maintainer: `eda_helper/guide.html` regenerated with 28's and 29's entries, after both merged, so the guide-page tests hold; `steps_explore.MISSINGNESS_ENTRY` now links 28's own entry. The memory-statement test checks (3 + K) copies for K of 1 and 2. `--full` on the files near 28 and 29 passes.
