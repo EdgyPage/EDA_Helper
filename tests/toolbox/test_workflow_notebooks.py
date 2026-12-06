@@ -170,7 +170,7 @@ def test_new_run_writes_the_notebook_in_the_run_s_folder_and_says_where(
     run_folder = tmp_path / STUDY / "run-explore-first-look-1"
     notebook_path = run_folder / "run-explore-first-look-1.ipynb"
     assert sorted(path.name for path in run_folder.iterdir()) == [
-        "run-explore-first-look-1.ipynb", "run.json"]
+        "dashboard-run-explore-first-look-1.html", "run-explore-first-look-1.ipynb", "run.json"]
     assert notebook_path.read_text(encoding="utf-8") == notebooks.notebook_text(
         "explore", "run-explore-first-look-1", STUDY)
     assert str(notebook_path) in printed.getvalue()

@@ -42,8 +42,16 @@ writes what it returns; no step writes anything itself.
   the Artifacts of the Run summary (`table:run-summary`) and of each opening of the
   Confirmation part, which the Report is given under `RUN_RECORD`, with the Run plan's
   warnings for the Test ledger.
-  Every time, it writes the run's Lineage, `lineage.json` in the run's folder, and the
-  Study's overview, which lists what each run wrote and read.
+  Every time, it writes the run's Lineage, `lineage.json` in the run's folder, the
+  Study's overview, which lists what each run wrote and read, and the run's take-away
+  Dashboard.
+
+**The take-away Dashboard**, `dashboard-<run>.html` in the run's folder, is the Toolbox's
+Dashboard with the run's inputs embedded, to carry to a computer whose browser runs scripts:
+`write_take_away` writes it again each time the Toolbox changes the Run file (the Study's
+`new_run`, `decide`, `accept_all`, `apply_edit`, and `go` each time it stops or finishes), so
+it matches the Run file unless you edit `run.json` by hand. It carries no data row. An edit
+saved from it may hold Causal graphs, which `apply_edit` writes as the Study's next versions.
 
 **Columns.** `StepInputs.columns` holds the columns earlier steps of this `go` made; a step
 opens a Clean dataset or Derived set it reads from the Study's folder itself. A step adds or
@@ -64,6 +72,7 @@ import datetime
 import json
 import re
 import shutil
+import tempfile
 import time
 import tracemalloc
 import warnings
@@ -74,8 +83,8 @@ import pandas as pd
 
 from . import page, run_plan
 from .report import OPENINGS_ID, RUN_FOLDER_SECTION, RUN_RECORD
-from .artifacts import write_artifact
-from .cache import is_column_folder, write_column_cache
+from .artifacts import packet_files_of, write_artifact
+from .cache import is_column_folder, read_column_index, write_column_cache
 from .checkpoints import (
     fingerprint_of,
     piece_lines,
@@ -85,7 +94,9 @@ from .checkpoints import (
     write_checkpoint,
     write_piece_checkpoint,
 )
-from .clean_dataset import write_clean_dataset, write_derived_set
+from .clean_dataset import CLEAN_NAME, write_clean_dataset, write_derived_set
+from .graph import VERSION_PATTERN, CausalGraph, causal_graph_text, read_causal_graph
+from .graph import write_causal_graph
 from .lineage import (
     check_change_records,
     decision_in,
@@ -94,8 +105,8 @@ from .lineage import (
     script_hash_of,
     write_lineage,
 )
-from .paths import (CLEANING_FOLDER, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FILE, RUN_PREFIX,
-                    toolbox_version)
+from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FILE,
+                    RUN_PREFIX, TOOLBOX_FOLDER, next_version_name, toolbox_version)
 from .predictions import FittedModel
 from .records import ArtifactData, ChangeRecord, Decision, LineageEntry, Proposal, StepInputs
 from .records import CleaningScriptRecord, CleanDatasetToWrite, ColumnCacheToWrite
@@ -107,6 +118,7 @@ from .run_file import (
     DECISION_KEYS,
     HISTORY_FOLDER,
     INPUT_KEYS,
+    causal_graphs_of_edit,
     changes_between,
     mark_stale_decisions,
     read_edit,
@@ -114,8 +126,9 @@ from .run_file import (
     warnings_in_run_file,
     write_run_file,
 )
+from .steps_effects import GRAPH_VERSION_STEM
 from .text import number_text
-from .wording import count_of
+from .wording import count_of, joined_as_list
 from .workflows import WORKFLOWS, Step, Workflow, run_file_sections
 
 REPORT_FILE = "report.html"
@@ -124,6 +137,10 @@ REPORT_FILE = "report.html"
 RECORD_FILE = "run-record.json"
 # The step that opens the Confirmation part, in explore and effects.
 CONFIRMATION_STEP = "confirmation"
+# The take-away Dashboard's script element holding the run's inputs, and what comes after
+# it: the Dashboard's own script, which reads it.
+TAKE_AWAY_INPUTS_ID = "run-inputs"
+PAGE_SCRIPT_START = "\n<script>\n"
 # The answers that let a Proposal's change go ahead.
 GOING_AHEAD = ("accept", "change")
 MEBIBYTE = 2**20
@@ -168,27 +185,34 @@ class Run:
         `run.edit.json`) to this run's Run file.
 
         It first prints what will change, section by section. If the Run file has changed
-        since the Dashboard read it, it refuses, so no change is lost: open the Dashboard
-        again and redo the edit. The Run file as it was before the edit is kept in the run's
-        `history/` folder, so no earlier version is lost.
+        since the Dashboard read it, it refuses, naming the run, so no change is lost: make the
+        edit again from the Run file as it is now. The Run file as it was before the edit is
+        kept in the run's `history/` folder, so no earlier version is lost. An edit saved from
+        the run's own Dashboard may hold Causal graphs drawn there: each is written into the
+        Study as its next version, such as `causal-graph-3.json`, and the printout says which.
         """
         edit_path = Path(path)
         run_path = self._folder / RUN_FILE
         current = read_run_file(run_path)
         proposed = read_edit(edit_path, run_path)
         _check_new_decisions(current, proposed)
+        graphs = _graphs_of_edit(self._folder.parent, causal_graphs_of_edit(edit_path),
+                                 edit_path.name)
         changes = changes_between(current, proposed)
-        if not changes:
-            print(f"{edit_path.name} changes nothing in the Run file.")
+        print(_edit_text(edit_path.name, changes, graphs))
+        if not (changes or graphs.new):
             return
-        print(f"{edit_path.name} changes the Run file so:")
-        for section, lines in changes.items():
-            print(f"  {section}:")
-            for line in lines:
-                print(f"    {line}")
-        write_run_file(proposed, run_path)
-        print(f"Applied. The Run file as it was is kept in {self._folder / HISTORY_FOLDER}. "
-              "Call run.go() to run with it.")
+        for drawn_graph in graphs.new:
+            write_causal_graph(drawn_graph, self._folder.parent)
+        if changes:
+            write_run_file(proposed, run_path)
+            applied = (f"Applied. The Run file as it was is kept in "
+                       f"{self._folder / HISTORY_FOLDER}. Call run.go() to run with it.")
+        else:
+            applied = ("Applied. To use a Causal graph in an effects run, name its version "
+                       "under Inputs, in Causal graphs (inputs.causal_graphs in run.json).")
+        write_take_away(self._folder)
+        print(applied)
 
     def go(self) -> None:
         """Run the Workflow's steps in order, until a Proposal needs your Decision or the
@@ -228,6 +252,7 @@ class Run:
         _check_decision(proposals[proposal_id], decision)
         content["decisions"][proposal_id] = _decision_json(decision)
         write_run_file(content, run_path)
+        write_take_away(self._folder)
         print(f"Decided {proposal_id}: {word}. {_open_ids_text(content)}")
 
     def accept_all(self) -> None:
@@ -264,6 +289,7 @@ class Run:
             content["decisions"][proposal.id] = _decision_json(decision)
             accepted.append(proposal)
         write_run_file(content, run_path)
+        write_take_away(self._folder)
         print(_accepted_in_bulk_text(accepted, left))
 
     def model(self, target: str, model: str, predictors: str = "full") -> FittedModel:
@@ -333,6 +359,7 @@ def _go(run_folder: Path) -> None:
         print(f"The Report at {report_path} is from an earlier run.go() that ran to the end; "
               "it is written again when this run does.")
     write_overview(run_folder.parent)
+    write_take_away(run_folder)
 
 
 def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str,
@@ -846,6 +873,136 @@ def _write_json(path: Path, value: dict[str, object]) -> None:
     """Write `value` to `path` as indented JSON."""
     path.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8",
                     newline="\n")
+
+
+# --- The take-away Dashboard, and the Causal graphs an edit brings back -------------------
+
+
+def take_away_name(folder_name: str) -> str:
+    """The file name of the take-away Dashboard of the run in the folder `folder_name`, such as
+    `dashboard-run-explore-orders-1.html`."""
+    return f"{Path(DASHBOARD).stem}-{folder_name}.html"
+
+
+def write_take_away(run_folder: Path) -> None:
+    """Write the take-away Dashboard of the run in `run_folder` into its folder, replacing the
+    last one, so it always matches the Run file: the Toolbox's Dashboard, whole, with the run's
+    inputs embedded before its script (`_take_away_inputs_of`), for a computer whose browser
+    runs scripts though the Study isn't there."""
+    inputs = (f'<script type="application/json" id="{TAKE_AWAY_INPUTS_ID}">'
+              f"{page.json_in_script(_take_away_inputs_of(run_folder))}</script>")
+    dashboard = (TOOLBOX_FOLDER / DASHBOARD).read_text(encoding="utf-8")
+    (run_folder / take_away_name(run_folder.name)).write_text(
+        dashboard.replace(PAGE_SCRIPT_START, f"\n{inputs}{PAGE_SCRIPT_START}", 1),
+        encoding="utf-8", newline="\n")
+
+
+def _take_away_inputs_of(run_folder: Path) -> dict[str, object]:
+    """What the take-away Dashboard embeds of the run in `run_folder` and its Study, and never
+    a data row: the Run file, as `read_run_file` reads it; each Clean dataset's columns and the
+    types prepare confirmed; each Causal graph the Study holds, by version; and the text of the
+    Run plan's table of counts, the one Data packet table the Dashboard reads, or None
+    before the run makes it."""
+    study_folder = run_folder.parent
+    clean_datasets = []
+    for folder in sorted(study_folder.iterdir()):
+        if CLEAN_NAME.fullmatch(folder.name) is not None and is_column_folder(folder):
+            types = run_plan.column_types_of(read_column_index(folder))
+            clean_datasets.append({"name": folder.name, "columns": [
+                {"name": name, "type": column_type} for name, column_type in types.items()]})
+    causal_graphs = []
+    for path in _causal_graph_files(study_folder):
+        # A file that isn't JSON is left out, as the page could open none of it; the page
+        # refuses one of the wrong shape, as graph.py does.
+        try:
+            causal_graphs.append({"version": path.stem,
+                                  "values": json.loads(path.read_text(encoding="utf-8"))})
+        except ValueError:
+            continue
+    plan_files = packet_files_of(run_plan.PLAN_ARTIFACT_ID, run_folder / PACKET_FOLDER)
+    plan_table = plan_files[0].read_text(encoding="utf-8") if plan_files else None
+    return {"run_file": read_run_file(run_folder / RUN_FILE),
+            "clean_datasets": clean_datasets, "causal_graphs": causal_graphs,
+            "run_plan_table": plan_table}
+
+
+def _causal_graph_files(study_folder: Path) -> list[Path]:
+    """The file of each Causal graph version the Study holds, such as `causal-graph-2.json`,
+    in version order. The one finder of a Study's Causal graph files."""
+    paths = [path for path in study_folder.glob(f"{GRAPH_VERSION_STEM}-*.json")
+             if VERSION_PATTERN.fullmatch(path.stem) is not None]
+    return sorted(paths, key=lambda path: _version_number(path.stem))
+
+
+def _version_number(version: str) -> int:
+    """The number of a Causal graph's version, such as 2 for "causal-graph-2"."""
+    return int(version.removeprefix(f"{GRAPH_VERSION_STEM}-"))
+
+
+@dataclass(frozen=True, kw_only=True)
+class _EditGraphs:
+    """The Causal graphs an edit holds: those it writes into the Study, each named its next
+    version in turn (`new`), and the versions of those the Study holds already, which it
+    leaves out (`already_held`)."""
+
+    new: list[CausalGraph]
+    already_held: list[str]
+
+
+def _edit_text(edit_name: str, changes: dict[str, list[str]], graphs: _EditGraphs) -> str:
+    """What `apply_edit` prints an edit, `edit_name`, will change: the Run file, section by
+    section (`changes`), and the Causal graphs it writes into the Study and leaves out as held
+    already (`graphs`)."""
+    if not (changes or graphs.new or graphs.already_held):
+        return f"{edit_name} changes nothing in the Run file."
+    lines = [f"{edit_name} leaves the Run file as it is."]
+    if changes:
+        lines = [f"{edit_name} changes the Run file so:"]
+        for section, section_lines in changes.items():
+            lines += [f"  {section}:", *[f"    {line}" for line in section_lines]]
+    if graphs.new:
+        versions = "version" if len(graphs.new) == 1 else "versions"
+        lines.append(f"It writes {count_of(len(graphs.new), 'Causal graph')} drawn in the "
+                     f"Dashboard into the Study, as the Study's next {versions}:")
+        lines += [f"  {drawn.version}: {count_of(len(drawn.nodes), 'Node')} and "
+                  f"{count_of(len(drawn.edges), 'edge')}" for drawn in graphs.new]
+    if graphs.already_held:
+        lines.append(f"It leaves out {count_of(len(graphs.already_held), 'Causal graph')} the "
+                     f"Study already holds as {joined_as_list(graphs.already_held, 'and')}: "
+                     "a graph is written once.")
+    return "\n".join(lines)
+
+
+def _graphs_of_edit(study_folder: Path, drawn: list[dict[str, object]], edit_name: str
+                    ) -> _EditGraphs:
+    """The Causal graphs an edit holds, `drawn`, each read as `graph.read_causal_graph` reads
+    its file and named the Study's next version in turn, so one it refuses is refused before
+    anything is written. A graph the Study already holds, as an edit applied twice would
+    bring, isn't written again."""
+    versions_by_text = {path.read_text(encoding="utf-8"): path.stem
+                     for path in _causal_graph_files(study_folder)}
+    number = _version_number(next_version_name(study_folder, GRAPH_VERSION_STEM))
+    graphs = _EditGraphs(new=[], already_held=[])
+    # graph.py reads a Causal graph from its file alone, so each is read from a file of its
+    # own in a folder outside the Study.
+    with tempfile.TemporaryDirectory() as staging:
+        for place, values in enumerate(drawn, start=1):
+            version = f"{GRAPH_VERSION_STEM}-{number + len(graphs.new)}"
+            Path(staging, f"{version}.json").write_text(json.dumps(values), encoding="utf-8")
+            try:
+                read = read_causal_graph(Path(staging), version)
+            except Refused as refusal:
+                refuse(f"{edit_name} holds a Causal graph the Toolbox can't write, so nothing "
+                       f"of it is applied: graph {place} of the {len(drawn)} kept in the "
+                       f"Dashboard, named here as the version it would be: {refusal} Draw it "
+                       "again in the Dashboard, and save the edit again.")
+            text = causal_graph_text(read)
+            if text in versions_by_text:
+                graphs.already_held.append(versions_by_text[text])
+                continue
+            versions_by_text[text] = version
+            graphs.new.append(read)
+    return graphs
 
 
 # --- A run's fingerprints, and the Study's overview ----------------------------------------

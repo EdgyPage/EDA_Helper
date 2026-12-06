@@ -15,7 +15,8 @@ name and is never changed once written: a change writes the next version.
       clean-<dataset>-<n>/         a Clean dataset
       causal-graph-<n>.json        a Causal graph
       <kind>-<name>-<n>/           a Derived set, beside its Clean dataset
-      run-<workflow>-<name>-<n>/   a run: run.json, report.html, packet/
+      run-<workflow>-<name>-<n>/   a run: run.json, report.html, packet/, and its own
+                                   Dashboard, dashboard-run-<workflow>-<name>-<n>.html
       dashboard.html               the Dashboard, copied from the Toolbox
       overview.html                every run, its Objective, and which run fed which
 """
@@ -31,7 +32,8 @@ from .notebooks import notebook_text
 from .paths import (CLEANING_FOLDER, CLEANING_TEMPLATE, DASHBOARD, RAW_FOLDER, RUN_FILE,
                     RUN_PREFIX, TOOLBOX_FOLDER, next_version_name)
 from .refusals import refuse
-from .run import Run, RunFolder, runs_of, step_fingerprints_of, write_overview
+from .run import (Run, RunFolder, runs_of, step_fingerprints_of, take_away_name,
+                  write_overview, write_take_away)
 from .run_file import read_run_file, starting_run_file, write_run_file
 from .wording import joined_as_list
 from .workflows import WORKFLOWS
@@ -72,7 +74,10 @@ class Study:
         `run.json`, where you write the run's Objective (its question, its Targets and the
         Predictors offered for each) and which data it reads; and its Workflow notebook,
         such as `run-explore-first-look-1.ipynb`, the Jupyter notebook you run it from,
-        whose steps say what to write in the Run file and which cell to run next.
+        whose steps say what to write in the Run file and which cell to run next. Beside
+        them is the run's own Dashboard, such as `dashboard-run-explore-first-look-1.html`,
+        holding its Run file, to carry to a computer whose browser runs scripts; the run
+        writes it again each time the Toolbox changes its Run file.
 
         Each call starts a new run: a second `new_run("explore", "first-look")` makes
         `run-explore-first-look-2` and leaves the first as it was. To come back to a run you
@@ -96,10 +101,13 @@ class Study:
         study_name = self._folder.resolve().name
         notebook_path.write_text(notebook_text(workflow, folder_name, study_name),
                                  encoding="utf-8", newline="\n")
+        write_take_away(run_folder)
         write_overview(self._folder)
         print(f"Started the run {folder_name}. Write its Objective, and the data it reads, in "
               f"its Run file, {run_folder / RUN_FILE}: in the Dashboard (open "
-              f"{self._folder / DASHBOARD} in a browser) or in a text editor. Then run it "
+              f"{self._folder / DASHBOARD} in a browser, or carry the run's own Dashboard, "
+              f"{run_folder / take_away_name(folder_name)}, to a computer whose browser runs "
+              "scripts) or in a text editor. Then run it "
               f"from its Workflow notebook, {notebook_path}: open it in Jupyter and follow "
               "its steps.")
         return _run_in(run_folder)

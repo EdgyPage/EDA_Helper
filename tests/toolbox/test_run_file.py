@@ -550,6 +550,29 @@ def test_an_edit_that_isn_t_an_edit_is_refused(tmp_path: Path) -> None:
         run_file.read_edit(edit_path, run_path)
 
 
+def test_an_edit_may_hold_the_causal_graphs_drawn_beside_its_run_file(tmp_path: Path) -> None:
+    run_path = tmp_path / "run.json"
+    run_file.write_run_file(a_run_file(), run_path)
+    edit_path = an_edit(tmp_path, a_run_file(), a_run_file())
+    edit = json.loads(edit_path.read_text(encoding="utf-8"))
+    edit["causal_graphs"] = []
+    edit_path.write_text(json.dumps(edit, indent=2), encoding="utf-8")
+    assert run_file.read_edit(edit_path, run_path) == a_run_file()
+
+
+@pytest.mark.parametrize("graphs", [{}, ["causal-graph-1"], None])
+def test_an_edit_whose_causal_graphs_aren_t_a_list_of_graphs_is_refused(
+        tmp_path: Path, graphs: object) -> None:
+    run_path = tmp_path / "run.json"
+    run_file.write_run_file(a_run_file(), run_path)
+    edit_path = an_edit(tmp_path, a_run_file(), a_run_file())
+    edit = json.loads(edit_path.read_text(encoding="utf-8"))
+    edit["causal_graphs"] = graphs
+    edit_path.write_text(json.dumps(edit, indent=2), encoding="utf-8")
+    with pytest.raises(Refused, match="causal_graphs"):
+        run_file.read_edit(edit_path, run_path)
+
+
 @pytest.mark.parametrize("section", ["workflow", "proposals"])
 def test_an_edit_never_changes_the_workflow_or_the_toolbox_s_proposals(tmp_path: Path,
                                                                         section: str) -> None:
