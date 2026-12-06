@@ -23,9 +23,10 @@ import pandas as pd
 import pytest
 from scaling import check_peak_flat
 from test_dashboard import take_away_of
+from test_report import CLEAN, graph_request, write_orders_clean_dataset
 
 import eda_helper as eh
-from eda_helper import graph, run_file, workflows, wording
+from eda_helper import charts_distributions, graph, report, run_file, workflows, wording
 from eda_helper.report import ReportPage
 from eda_helper.records import (
     ArtifactData,
@@ -1270,3 +1271,103 @@ def test_until_it_is_built_run_model_refuses(tmp_path: Path) -> None:
     run, _ = started_run(tmp_path)
     with pytest.raises(Refused, match="isn't built yet"):
         run.model("revenue", "ols")
+
+
+# --- Graph requests: the Report rebuilt with no step run --------------------------------------
+
+BOX_ID = "graph:box-minutes-by-site"
+
+
+def shell_report(inputs: StepInputs) -> ReportPage:
+    """A Report built in the shell with no section of its own, so the page holds only what the
+    shell adds, the graphs the Run file asks for among them."""
+    links = report.links_of(inputs, [])
+    return report.report_page(title="explore: look", inputs=inputs, links=links, sections=[],
+                              lineage=[], method_entries={}, rows_dropped=[], data_names=[],
+                              css=charts_distributions.CSS)
+
+
+def graphs_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, calls: Calls
+               ) -> tuple[Run, Path]:
+    """A new run of one stub step whose Report, built in the shell, reads the Run file's
+    `graphs`, its Run file naming a synthetic Clean dataset in its Study."""
+    workflow = Workflow(name="explore", start_materials=("synthetic data",),
+                        end_goal="a Report built in the shell",
+                        steps=(Step(function=stub_step("per_target", calls),
+                                    title="Look at each Target", reads=("objective",)),),
+                        report=shell_report,
+                        report_reads=("objective", "inputs", "graphs", "decisions"))
+    monkeypatch.setitem(workflows.WORKFLOWS, "explore", workflow)
+    run, run_folder = started_run(tmp_path)
+    write_orders_clean_dataset(run_folder.parent, 800)
+    edit_run_file(run_folder, lambda content: content["inputs"].update(clean_datasets=[CLEAN]))
+    return run, run_folder
+
+
+def set_graphs(run_folder: Path, graphs: list[dict[str, object]]) -> None:
+    edit_run_file(run_folder, lambda content: content.update(graphs=graphs))
+
+
+def report_html(run_folder: Path) -> str:
+    return (run_folder / "report.html").read_text(encoding="utf-8")
+
+
+def test_adding_a_request_to_a_finished_run_reruns_no_step_and_the_report_shows_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = Calls()
+    run, run_folder = graphs_run(tmp_path, monkeypatch, calls)
+    run.go()
+    called = calls.steps_called()
+    assert f"<b>{BOX_ID}</b>" not in report_html(run_folder)
+    set_graphs(run_folder, [graph_request("box", "minutes", "site")])
+    capsys.readouterr()
+    run.go()
+    assert calls.steps_called() == called
+    assert "Report rebuilt; no step ran." in capsys.readouterr().out
+    assert f"<b>{BOX_ID}</b>" in report_html(run_folder)
+    assert (run_folder / "packet" / "graph" / "box-minutes-by-site.svg").is_file()
+
+
+def test_a_go_that_runs_a_step_prints_no_rebuilt_line(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run, run_folder = graphs_run(tmp_path, monkeypatch, Calls())
+    set_graphs(run_folder, [graph_request("box", "minutes", "site")])
+    capsys.readouterr()
+    run.go()
+    printed = capsys.readouterr().out
+    assert "Report rebuilt" not in printed
+    assert f"<b>{BOX_ID}</b>" in report_html(run_folder)
+
+
+def test_moving_a_request_in_the_list_keeps_its_id(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    run, run_folder = graphs_run(tmp_path, monkeypatch, calls)
+    box = graph_request("box", "minutes", "site")
+    histogram = graph_request("histogram", "distance_km")
+    set_graphs(run_folder, [box, histogram])
+    run.go()
+    first = report_html(run_folder)
+    set_graphs(run_folder, [histogram, box])
+    run.go()
+    moved = report_html(run_folder)
+    for artifact_id in (BOX_ID, "graph:histogram-distance_km"):
+        assert f"<b>{artifact_id}</b>" in first
+        assert f"<b>{artifact_id}</b>" in moved
+    assert moved.index(f"<b>{BOX_ID}</b>") > moved.index("<b>graph:histogram-distance_km</b>")
+    assert calls.steps_called() == ["per_target", "per_target"]
+
+
+def test_a_duplicate_request_warns_and_the_report_draws_it_once(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run, run_folder = graphs_run(tmp_path, monkeypatch, Calls())
+    set_graphs(run_folder, [graph_request("box", "minutes", "site"),
+                            graph_request("box", "minutes", "site",
+                                          parts=["validation", "training"])])
+    capsys.readouterr()
+    run.go()
+    assert "Warning: graphs: items 1 and 2 ask for the same graph" in capsys.readouterr().out
+    assert report_html(run_folder).count(f"<b>{BOX_ID}</b>") == 1

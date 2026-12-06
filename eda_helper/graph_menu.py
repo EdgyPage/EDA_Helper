@@ -11,9 +11,11 @@ that takes a group splits its graph by a category's levels: up to `MOST_GROUP_LE
 and past that the `MOST_GROUP_LEVELS - 1` levels with the most rows (the top 7 of 8) and the
 rest together as "Other".
 
-`graph_chart` draws one request with the chart functions, from the columns it names or from
-its run table, after the fit check: a kind that doesn't fit what the request names is
-refused, naming the kinds that do.
+`request_of` reads a Run file's `graphs` item as a Graph request with its Artifact id, made
+by that rule from what it asks for, never its place in the list; a request naming the
+Confirmation part is refused. `graph_chart` draws one request with the chart functions, from
+the columns it names or from its run table, after the fit check: a kind that doesn't fit what
+the request names is refused, naming the kinds that do.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from .artifacts import artifact_id_of, id_name_of
 from .cache import stated_sample
 from .charts_distributions import (
     Chart,
@@ -40,6 +43,7 @@ from .charts_findings import calibration_curve_chart, effects_chart, weekly_line
 from .records import GraphRequest
 from .refusals import refuse
 from .rules import RULES, sentence_of
+from .run_file import PARTS_NO_GRAPH_DRAWS
 from .suite_distributions import FEWEST_VALUES, MOST_ROWS, fit_normal
 
 # The columns of a table of effects that its dot plot draws, as `effects_chart` takes them.
@@ -72,6 +76,61 @@ MENU = tuple(MenuKind(**row) for row in MENU_RULES["kinds"])
 # The most levels a group draws: past this, the levels with the most rows, one fewer than
 # this many (the top 7 of 8), and the rest together as "Other".
 MOST_GROUP_LEVELS: int = MENU_RULES["most_group_levels"]
+# How a request's Artifact id is made, which the Dashboard reads too: its prefix, the pieces
+# it is built from in order (the kind first), the word before each that has one, and the
+# prefix a run table's id drops.
+_REQUEST_ID: dict[str, object] = MENU_RULES["request_id"]
+REQUEST_ID_PREFIX: str = _REQUEST_ID["prefix"]
+REQUEST_ID_ORDER: list[str] = _REQUEST_ID["order"]
+REQUEST_ID_WORD_BEFORE: dict[str, str] = _REQUEST_ID["word_before"]
+REQUEST_ID_TABLE_PREFIX: str = _REQUEST_ID["table_prefix"]
+
+
+def request_of(item: dict[str, object], *, label: str = "graphs item") -> GraphRequest:
+    """The Run file's `graphs` item `item`, which has already passed the Run file check, as a
+    Graph request with its Artifact id. The id joins, through `artifacts.artifact_id_of`, in
+    this order: the kind; the run table's id without its `table:`, for a request drawn from
+    one; the `y` column; "by" and the `x` column; "by" and the group; and the part drawn,
+    where only one is. So a box graph of `delivery_days` by `site` is
+    `graph:box-delivery_days-by-site`, and a calibration graph drawn from
+    `table:calibration-late-ols` starts `graph:calibration-calibration-late-ols-`, the kind
+    and then the table. Its parts in either order give one id, and moving it in the list
+    keeps it. A request naming the Confirmation part is refused, `label` naming it, such as
+    "graphs item 2"."""
+    parts = [str(part) for part in item["parts"]]
+    if any(part in PARTS_NO_GRAPH_DRAWS for part in parts):
+        refuse(sentence_of("run_file", "confirmation_part", label=label))
+    kind = str(item["kind"])
+    y, x, group, table = (_text_or_none(item[key]) for key in ("y", "x", "group", "table"))
+    id_table = None
+    if table:
+        id_table = table.removeprefix(REQUEST_ID_TABLE_PREFIX)
+    one_part = None
+    if len(set(parts)) == 1:
+        one_part = parts[0]
+    pieces = {"kind": kind, "table": id_table, "y": y, "x": x, "group": group, "part": one_part}
+    first, *rest = REQUEST_ID_ORDER
+    words: list[str] = []
+    for slot in rest:
+        if pieces[slot]:
+            words += [REQUEST_ID_WORD_BEFORE.get(slot, ""), str(pieces[slot])]
+    artifact_id = artifact_id_of(REQUEST_ID_PREFIX + id_name_of(str(pieces[first])), *words)
+    return GraphRequest(kind=kind, y=y, x=x, group=group, parts=parts, table=table,
+                        artifact_id=artifact_id)
+
+
+def _text_or_none(value: object) -> str | None:
+    """A `graphs` item's value `value` as text, or None where it names nothing."""
+    if value is None:
+        return None
+    return str(value)
+
+
+def columns_of(request: GraphRequest) -> list[str]:
+    """The columns `request` names, its `y`, `x` and group in that order, each once; for a
+    request drawn from a run table, these are columns of that table, not all of them."""
+    return list(dict.fromkeys(column for column in (request.y, request.x, request.group)
+                              if column))
 
 
 def kinds_that_fit(y_type: str, x_type: str | None) -> list[str]:
@@ -111,7 +170,7 @@ def graph_chart(request: GraphRequest, data: dict[str, pd.Series] | pd.DataFrame
     lacks, or a group that isn't a category column or that its kind doesn't take, is refused,
     a misfit naming the kinds that do fit."""
     kind = _menu_kind(request.kind)
-    named = [column for column in (request.y, request.x, request.group) if column]
+    named = columns_of(request)
     read_from = "of the Clean dataset"
     if request.table:
         read_from = f"of {request.table}"
