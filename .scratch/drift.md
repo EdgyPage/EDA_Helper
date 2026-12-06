@@ -241,3 +241,4 @@ any item is open.
 - 943b7d6: D10
 - ac42a00: clean
 - cf08f92: clean
+- 5028399: clean (the D10 to D12 fixes; "the chosen models" left in the guide entries, plural, means the models chosen for the Confirmation part, which still holds)
