@@ -24,6 +24,11 @@ Its own sections, between the shell's Summary and its Lineage:
     distribution (a number Target: the percentiles, and a histogram for each model chosen on
     the Validation part), the checks with their reasons and Proposals, and each fit's
     details.
+  - *Model cards*: each fitted model's card in plain words (`model-card:<t>-<model>`), linking
+    its JSON copy in the Data packet: its Predictors, each linking its Lineage, with their
+    transforms, pooled levels and fills; its settings beside their defaults; its seed and
+    sample; and its formula with every coefficient's interval, its rules (the shallow tree),
+    or its permutation importances on a stated Validation sample.
   - *Segments*: for each view (the Target, or each class against the rest) the best overall
     model's misses in each Segment, drawn as dots with intervals; the best model per Segment;
     the Segments under the floors named as using the overall model.
@@ -52,8 +57,8 @@ from dataclasses import dataclass, replace
 import numpy as np
 import pandas as pd
 
-from . import page, report
-from .artifacts import artifact_id_of
+from . import intervals, page, report
+from .artifacts import artifact_id_of, packet_path_of
 from .cache import Histogram
 from .charts_distributions import CSS as DISTRIBUTION_CSS
 from .charts_distributions import (Chart, association_heatmap_chart, histogram_chart_of,
@@ -69,7 +74,9 @@ from .charts_findings import (
 from .costs import reads_setting
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .lineage import add_lineage_entry, read_lineage
-from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
+from .model_cards import card_id_of, term_text_of
+from .paths import PACKET_FOLDER
+from .records import ArtifactData, Claim, LineageEntry, Proposal, Sample, StepInputs
 from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
 from .run_plan import BASELINE_ROW, FITTED_MODEL_NAME, models_offered_for
 from .segments import (FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of, ranking_measures_of,
@@ -77,10 +84,12 @@ from .segments import (FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of, ranking_me
 from .steps_explore import (MISSINGNESS, MISSINGNESS_ENTRY, MODELS_PROFILE, SCORE_DETAIL_IDS,
                             WEIGHTS_SENTENCE)
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
-from .suite_models import model_row
+from .suite_models import NUMBER_TYPES, model_row
 from .suite_tests import STANDARD_TESTS, TESTS
+from .suite_transforms import transform_row
 from .text import number_text
-from .wording import count_of, joined_as_list, level_words, unusual_point_sentence
+from .wording import (count_of, joined_as_list, level_words, sample_size_text,
+                      unusual_point_sentence)
 
 TITLE = "explore's Report"
 # explore's steps, by their functions' names, whose results the Report reads.
@@ -151,7 +160,7 @@ SEGMENT_ENTRIES = ("segment-error-measures", "tree-on-errors-and-scan", "segment
 PARTS = (("read", "What explore read"), ("distributions", "Distributions"),
          ("ranked", "Predictors ranked by effect size"), ("associations", "Associations"),
          ("collinearity", "Collinearity and pruning"), ("models", "Models"),
-         ("segments", "Segments"), ("leads", "Leads"),
+         ("cards", "Model cards"), ("segments", "Segments"), ("leads", "Leads"),
          ("confirmation", "The Confirmation part"))
 
 # The Report's own CSS, after the shell's and the graphs'.
@@ -475,6 +484,7 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
               "associations": _associations_html(links, target),
               "collinearity": _collinearity_html(inputs, links, target),
               "models": _models_html(inputs, links, lineage, profile, views),
+              "cards": _cards_html(inputs, links, profile),
               "segments": _segments_html(links, profile, views),
               "leads": _leads_html(links, profile, views),
               "confirmation": _confirmation_html(inputs, links, profile, views)}
@@ -1416,6 +1426,189 @@ def _fit_details_html(inputs: StepInputs, target: str) -> list[str]:
         shown.append(report.how_computed("".join(report.artifact_table_html(artifact)
                                                  for artifact in details)))
     return shown
+
+
+# --- Model cards ------------------------------------------------------------------------------
+
+
+# The Statistics guide's entry on permutation importance, which a card of a model with no
+# formula or rules shows.
+IMPORTANCE_ENTRY = "permutation-importance"
+# What each closed-form model's formula gives, by its link function, and how its prediction
+# comes from it.
+LINK_SENTENCES = {
+    "identity": "The formula gives the prediction itself.",
+    "logit": ("The formula gives the log-odds of a yes; the chance of a yes is 1 / (1 + e to "
+              "the power of minus the log-odds)."),
+    "log": "The formula gives a log; the prediction is e to the power of it."}
+
+
+def _cards_html(inputs: StepInputs, links: report.ReportLinks,
+                profile: dict[str, object]) -> str:
+    """Each fitted model's Model card, in plain words, then a link to the Statistics guide's
+    entry on permutation importance where a card shows it and the guide page holds it."""
+    cards = _artifacts_from(inputs, MODELS, card_id_of(str(profile["target"])))
+    if not cards:
+        return "<p>No model was fitted, so there is no Model card.</p>"
+    parts = ["<p>Each fitted model's Model card: what it read and how it was fitted, so it can "
+             "be checked and rebuilt. Each card's JSON copy in the Data packet holds the same, "
+             "and no data row. After each model's name, (full) says it was fitted on every "
+             "Predictor, and (pruned) on those the collinearity Decision keeps.</p>"]
+    parts += [_card_html(card, links, str(profile["target_type"])) for card in cards]
+    shows_importances = any(card.data.get("importances", {}).get("table") for card in cards)
+    if shows_importances and IMPORTANCE_ENTRY in links.guide_titles:
+        parts.append(f"<p>{_guide_links((IMPORTANCE_ENTRY,), links)}</p>")
+    return "\n".join(parts)
+
+
+def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str) -> str:
+    """One Model card: its model, its JSON copy's link, whether `suite.only` chose it (or, for
+    the baseline, what it predicts), its Predictors, settings, seed and sample, then its
+    formula, its rules or its permutation importances."""
+    data = card.data
+    data_file = packet_path_of(card, PACKET_FOLDER)[0]
+    name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
+    parts = [f"<p><b>{page.escaped_text(name)}</b>. "
+             f'Data packet: <a href="{page.packet_link(data_file)}">'
+             f"{page.escaped_text(data_file.rsplit('/', 1)[-1])}</a></p>"]
+    if data["chosen_by_only"]:
+        parts.append("<p>This model was chosen by suite.only in the Run file, which narrowed "
+                     "the models fitted.</p>")
+    if data["model"] == BASELINE_ROW:
+        predicts = "each class's share of the Training rows, the same for every row"
+        if target_type in NUMBER_TYPES:
+            predicts = "the Training part's median, the same for every row"
+        parts.append(f"<p>It predicts {predicts}, and is fitted in every run as the yardstick "
+                     f"the other models are scored against. "
+                     f"{_guide_links(('baseline-model',), links)}</p>")
+    parts.append(_card_predictors_html(data["predictors"], links))
+    settings = [f"{SETTINGS[data['model']][each['setting']].shown_as(each['value'])} (default "
+                f"{SETTINGS[data['model']][each['setting']].default_text})"
+                for each in data["settings"]]
+    if settings:
+        parts.append(f"<p>Its settings: {page.escaped_text('; '.join(settings))}.</p>")
+    else:
+        parts.append("<p>It has no settings to choose.</p>")
+    rows_text = "every complete Training row"
+    if data["sample"] is not None:
+        sample = _sample_of(data["sample"])
+        rows_text = f"a stated sample of the complete Training rows, {sample_size_text(sample)}"
+        if sample.size >= sample.population:
+            rows_text = f"every complete Training row, n = {number_text(sample.size)}"
+    parts.append(f"<p>Fitted on {page.escaped_text(rows_text)}; the run's seed is "
+                 f"{data['seed']}.</p>")
+    if "formula" in data:
+        parts.append(_card_formula_html(data, links))
+    elif "rules" in data:
+        items = "".join(f"<li>{page.escaped_text(rule['rule'])}</li>" for rule in data["rules"])
+        parts.append(f"<p>Its rules, one for each leaf; each row meets exactly one:</p>"
+                     f"<ul>{items}</ul>")
+    else:
+        parts.append(_card_importances_html(data, target_type))
+    return f'<div class="model-card">{"".join(parts)}</div>'
+
+
+def _sample_of(sample: dict[str, object]) -> Sample:
+    """A card's stated sample as a Sample, its rows left out, as a card holds it."""
+    return Sample(rows=np.arange(0), **sample)
+
+
+def _card_predictors_html(predictors: list[dict[str, object]],
+                          links: report.ReportLinks) -> str:
+    """A card's Predictors in the model's order, each linking its Lineage where the page
+    gives it one (a fill's missing indicator has none of its own: its Predictor's fill is in
+    that Predictor's), with its transform and λ, linking the transform's Statistics guide
+    entry, the levels pooled for the models and its fill."""
+    if not predictors:
+        return "<p>It reads no Predictor.</p>"
+    items = []
+    for entry in predictors:
+        notes = []
+        transform = entry["transform"]
+        if transform is not None and "lambda" in transform:
+            entry_name = transform_row(str(transform["transform"])).guide_entry
+            notes.append(f"made by the {report.guide_link(entry_name, links)} with λ "
+                         f"{number_text(float(transform['lambda']))}")
+        elif transform is not None:
+            notes.append("made by a transform prepare's Decision accepted")
+        if entry["pooled"]:
+            notes.append(page.escaped_text(
+                f"levels pooled into one for the models: {', '.join(entry['pooled'])}"))
+        fill = entry["fill"]
+        if fill is not None:
+            notes.append(page.escaped_text(_card_fill_text(fill)))
+        notes_text = ""
+        if notes:
+            notes_text = f": {'; '.join(notes)}"
+        name = f"<code>{page.escaped_text(str(entry['name']))}</code>"
+        if entry["name"] in links.predictors:
+            name = report.predictor_link(str(entry["name"]))
+        items.append(f"<li>{name}{notes_text}</li>")
+    return f"<p>Its Predictors, in the model's order:</p><ul>{''.join(items)}</ul>"
+
+
+def _card_fill_text(fill: dict[str, object]) -> str:
+    """A card's fill in words: what the missing values were filled with, and the column
+    marking them."""
+    if isinstance(fill["value"], str):
+        return f"missing values read as their own level, {fill['value']}"
+    value = number_text(fill["value"])
+    text = f"missing values filled with the Training {fill['how']}, {value}"
+    if fill["indicator"] is not None:
+        text += f", which {fill['indicator']} marks"
+    return text
+
+
+def _card_formula_html(data: dict[str, object], links: report.ReportLinks) -> str:
+    """A closed-form model's formula, what it gives, each category's first level, and every
+    coefficient with its interval at the run's confidence level, its terms written as the
+    formula writes them."""
+    level = intervals.level_text(float(data["level"]))
+    sentences = [page.escaped_text(LINK_SENTENCES[str(data["link"])])]
+    if "smearing" in data:
+        sentences.append(f"The prediction is then multiplied by its smearing factor, "
+                         f"{number_text(float(data['smearing']))}, so it estimates the mean. "
+                         f"{_guide_links(('smearing',), links)}")
+    bracket = ("A term in brackets, such as [site = south], is 1 on that level's rows and 0 "
+               "on the rest; each category's first level has no term, as the constant holds "
+               "it")
+    first_levels = [f"{column} = {level_name}"
+                    for column, level_name in data["first_levels"].items()]
+    if first_levels:
+        bracket += f": {joined_as_list(first_levels)}"
+    sentences.append(page.escaped_text(f"{bracket}."))
+    table = pd.DataFrame(data["coefficients"]).rename(columns={
+        "interval_low": f"{level} interval low", "interval_high": f"{level} interval high"})
+    table["term"] = table["term"].map(term_text_of)
+    return (f"<p>Its formula, which rebuilds each prediction by hand: "
+            f"<code>{page.escaped_text(str(data['formula']))}</code>. "
+            f"{' '.join(sentences)}</p>"
+            f'<div class="table-scroll">{page.data_table(table)}</div>')
+
+
+def _card_importances_html(data: dict[str, object], target_type: str) -> str:
+    """A card's library versions and its permutation importances, named by the loss they
+    measure, with the stated sample of the Validation part they were measured on."""
+    versions = ", ".join(f"{name} {version}" for name, version in data["versions"].items())
+    parts = [f"<p>Fitted with: {page.escaped_text(versions)}.</p>"]
+    importances = data["importances"]
+    if importances["table"]:
+        sample = sample_size_text(_sample_of(importances["sample"]))
+        loss = "log loss"
+        if target_type in NUMBER_TYPES:
+            loss = f"mean absolute miss, in {data['target']}'s units"
+        parts.append(
+            "<p>Its permutation importance, on the Validation part's complete rows, "
+            f"{page.escaped_text(sample)}: how much its loss (its "
+            f"{page.escaped_text(loss)}) grows when one Predictor's values are "
+            "shuffled among those rows, which breaks that Predictor's link to the Target. The "
+            "larger it is, the more the model leans on that Predictor; near 0, it hardly "
+            "does. A value slightly below 0 is chance: that shuffle happened to make the "
+            "misses a little smaller.</p>")
+        table = pd.DataFrame(importances["table"]).rename(
+            columns={"importance": f"rise in its {loss.split(',')[0]}"})
+        parts.append(f'<div class="table-scroll">{page.data_table(table)}</div>')
+    return "".join(parts)
 
 
 # --- Segments and Leads -----------------------------------------------------------------------

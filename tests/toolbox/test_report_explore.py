@@ -46,6 +46,7 @@ from test_steps_explore import (
     TARGETS,
     UNITS,
     RESAMPLES,
+    card_id_of,
     decide_warned,
     edit_run_file,
     fewer_resamples,
@@ -1021,3 +1022,91 @@ def test_the_fill_wording_passes_the_banned_wording_check(with_fills: Written) -
     for sentence in sentences:
         assert wording.banned_phrases_in(sentence, is_effects=False,
                                          inside_conditional=False) == []
+
+
+# --- Model cards ------------------------------------------------------------------------------
+
+
+def cards_of(inputs: StepInputs, target: str) -> dict[str, dict[str, object]]:
+    """The Model cards explore's models step made for `target`, by id, as their data."""
+    prefix = card_id_of(target, "") + "-"
+    return {item.id: item.data for item in inputs.earlier["models"].artifacts
+            if item.id.startswith(prefix)}
+
+
+def test_each_target_s_model_cards_come_right_after_its_models() -> None:
+    keys = [key for key, _ in report_explore.PARTS]
+    assert keys[keys.index("models") + 1] == "cards"
+    assert dict(report_explore.PARTS)["cards"] == "Model cards"
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_each_model_s_card_is_shown_linking_its_json_copy(example: Written,
+                                                         target: str) -> None:
+    part = part_of(example.text, target, "cards")
+    cards = cards_of(example.inputs, target)
+    assert cards, target
+    for card_id in cards:
+        assert f'href="packet/model-card/{card_id.split(":", 1)[1]}.json"' in part, card_id
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_each_card_s_predictors_link_their_lineage(example: Written, target: str) -> None:
+    part = part_of(example.text, target, "cards")
+    for card in cards_of(example.inputs, target).values():
+        for entry in card["predictors"]:
+            assert f'href="#{report.lineage_anchor_of(entry["name"])}"' in part, entry["name"]
+
+
+def test_a_closed_form_card_shows_its_formula_link_and_coefficients(example: Written) -> None:
+    read = shown(part_of(example.text, "late", "cards"))
+    card = cards_of(example.inputs, "late")[card_id_of("late",
+                                                            "logit (full)")]
+    assert card["formula"] in read
+    for entry in card["coefficients"]:
+        for value in ("coefficient", "interval_low", "interval_high"):
+            assert text.number_text(entry[value]) in read, (entry["term"], value)
+
+
+def test_a_transformed_predictor_s_lambda_is_shown_on_its_card(example: Written) -> None:
+    read = shown(part_of(example.text, "late", "cards"))
+    assert "distance_km_log" in read
+    assert "λ 0" in read
+
+
+def test_the_shallow_tree_s_card_shows_each_of_its_rules(example: Written) -> None:
+    read = shown(part_of(example.text, "order_value", "cards"))
+    card = cards_of(example.inputs, "order_value")[
+        card_id_of("order_value", "shallow_tree (full)")]
+    for rule in card["rules"]:
+        assert rule["rule"] in read, rule["rule"]
+
+
+def test_a_card_shows_every_setting_with_its_default_beside_it(example: Written) -> None:
+    read = shown(part_of(example.text, "order_value", "cards"))
+    for setting in run_file.SETTINGS["gradient_boosting"].values():
+        line = f"{setting.shown_as(setting.default)} (default {setting.default_text})"
+        assert line in read, line
+
+
+def test_a_card_with_no_formula_shows_its_permutation_importances_and_their_sample(
+        example: Written) -> None:
+    read = shown(part_of(example.text, "late", "cards"))
+    card = cards_of(example.inputs, "late")[card_id_of("late",
+                                                            "naive_bayes (full)")]
+    assert "permutation importance" in read.lower()
+    assert text.number_text(card["importances"]["sample"]["size"]) in read
+    assert "Validation" in read
+    for entry in card["importances"]["table"]:
+        assert text.number_text(entry["importance"]) in read, entry["predictor"]
+
+
+def test_a_narrowed_report_s_cards_say_suite_only_chose_their_models(narrowed: Written) -> None:
+    for target in TARGETS:
+        read = shown(part_of(narrowed.text, target, "cards"))
+        assert "chosen by suite.only" in read, target
+
+
+def test_a_default_report_s_cards_say_nothing_of_suite_only(example: Written) -> None:
+    for target in TARGETS:
+        assert "chosen by suite.only" not in shown(part_of(example.text, target, "cards"))

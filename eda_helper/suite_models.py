@@ -73,6 +73,10 @@ models `suite` names and those whose Proposals were accepted. Explore's Segments
 Confirmation steps, which only predict, call it again on the same rows, with a third
 argument, `quantile_coefficients`: each quantile regression, the slowest fit, is then rebuilt
 from the coefficients table explore's models step made, so it is fitted only once.
+
+For each fitted model's Model card (`model_cards`), `tree_rules_of` writes the shallow tree's
+rules and `permutation_importances_of` measures how much a model leans on each Predictor, on a
+stated sample of the Validation part.
 """
 
 from __future__ import annotations
@@ -151,6 +155,10 @@ TREE_LEAF_SHARE = 0.01
 MOST_ITERATIONS = 500
 # How many rows are predicted at once, so predicting any number of rows holds a few columns.
 PREDICT_ROWS = 100_000
+# Permutation importance reads at most this many of the Validation part's complete rows, a
+# stated sample beyond that: enough that shuffling a Predictor that matters shows clearly, at
+# one prediction of that many rows per Predictor.
+IMPORTANCE_ROWS = 20_000
 # The equal-count bins of a calibration curve.
 CALIBRATION_BINS = 10
 # A yes/no Target's row is predicted yes where its chance of a yes is at least this: the most
@@ -1229,11 +1237,25 @@ def _tree_table_of(tree: DecisionTreeRegressor | DecisionTreeClassifier, predict
 def _rule_of(name: str, threshold: float, rows: ModelRows,
              ranks: dict[str, np.ndarray]) -> str:
     """The rule that sends a node's rows left: "staff ≤ 8.5", or "site in {harbour, quay}"."""
+    return _condition_text(_split_conditions_of(name, threshold, rows, ranks)[0])
+
+
+def _split_conditions_of(name: str, threshold: float, rows: ModelRows,
+                         ranks: dict[str, np.ndarray], levels_open: list[str] | None = None
+                         ) -> tuple[dict[str, object], dict[str, object]]:
+    """The conditions a split on the column `name` sends its rows left and right by: a
+    measure `{"column", "at_most"}` and `{"column", "above"}` `threshold`, a category
+    `{"column", "in"}` the levels whose rank (`ranks`) is at most, and above, `threshold`,
+    of `levels_open` where given (those an earlier split left), else of all its levels."""
     if name not in ranks:
-        return f"{name} ≤ {number_text(threshold)}"
-    left = [level for level, rank in zip(rows.levels[name], ranks[name], strict=True)
-            if rank <= threshold]
-    return f"{name} in {{{', '.join(left)}}}"
+        return {"column": name, "at_most": threshold}, {"column": name, "above": threshold}
+    if levels_open is None:
+        levels_open = rows.levels[name]
+    rank_of = dict(zip(rows.levels[name], ranks[name], strict=True))
+    return ({"column": name, "in": [level for level in levels_open
+                                    if rank_of[level] <= threshold]},
+            {"column": name, "in": [level for level in levels_open
+                                    if rank_of[level] > threshold]})
 
 
 def _node_prediction_of(value: np.ndarray, rows: ModelRows) -> str:
@@ -1336,6 +1358,150 @@ def _chunks_of(positions: np.ndarray) -> list[np.ndarray]:
             for start in range(0, len(positions), PREDICT_ROWS)]
 
 
+# --- What a Model card reads: the tree's rules and permutation importance ---------------------
+
+
+def tree_rules_of(fit: FittedModel, rows: ModelRows) -> list[dict[str, object]]:
+    """The shallow tree's rules, one per leaf, left to right: each `{"rule", "conditions",
+    "prediction"}`. `conditions` are what a row meets to reach the leaf, at most one of each
+    kind per column split on along the way: `{"column", "at_most"}` and `{"column", "above"}`
+    for a measure, `{"column", "in"}` for a category, the levels a row may hold. `prediction`
+    is what the leaf predicts, as `predictions_of` gives it: a value, a chance of yes, or each
+    class's chance by name. `rule` says both in words, as the tree table's splits do."""
+    nodes = fit.estimator.tree.tree_
+    rules = []
+    # Each node still to visit, with the conditions that reach it; the left child is visited
+    # first, so the leaves come left to right.
+    to_visit = [(0, {})]
+    while to_visit:
+        node, conditions = to_visit.pop()
+        if nodes.children_left[node] < 0:
+            rules.append(_leaf_rule_of(fit, rows, node, list(conditions.values())))
+            continue
+        name = fit.predictors[nodes.feature[node]]
+        left, right = _split_conditions_of(name, float(nodes.threshold[node]), rows,
+                                           fit.estimator.ranks,
+                                           conditions.get((name, "in"), {}).get("in"))
+        to_visit += [(nodes.children_right[node], _narrowed(conditions, right)),
+                     (nodes.children_left[node], _narrowed(conditions, left))]
+    return rules
+
+
+def _narrowed(conditions: dict[tuple[str, str], dict[str, object]],
+              condition: dict[str, object]) -> dict[tuple[str, str], dict[str, object]]:
+    """`conditions`, by column and kind, with `condition` added: the tighter of an earlier
+    bound of its kind and its own, or its levels in place of the earlier ones (a split's
+    levels are already of those an earlier split left)."""
+    column = str(condition["column"])
+    if "at_most" in condition:
+        earlier = conditions.get((column, "at_most"), {}).get("at_most", math.inf)
+        return conditions | {(column, "at_most"): {
+            "column": column, "at_most": min(condition["at_most"], earlier)}}
+    if "above" in condition:
+        earlier = conditions.get((column, "above"), {}).get("above", -math.inf)
+        return conditions | {(column, "above"): {
+            "column": column, "above": max(condition["above"], earlier)}}
+    return conditions | {(column, "in"): condition}
+
+
+def _leaf_rule_of(fit: FittedModel, rows: ModelRows, node: int,
+                  conditions: list[dict[str, object]]) -> dict[str, object]:
+    """One leaf's rule: its conditions, its prediction, and both in words."""
+    tree = fit.estimator.tree
+    value = tree.tree_.value[node][0]
+    if rows.target_type in NUMBER_TYPES:
+        prediction = float(value[0])
+        predicted = number_text(prediction)
+    else:
+        chances = np.zeros(len(rows.classes))
+        chances[tree.classes_.astype(int)] = value / value.sum()
+        prediction = {name: float(chance) for name, chance in zip(rows.classes, chances,
+                                                                   strict=True)}
+        likeliest = int(np.argmax(chances))
+        predicted = (f"{rows.classes[likeliest]}, a {number_text(100 * chances[likeliest])}% "
+                     "chance")
+        if rows.target_type == "boolean":
+            prediction = float(chances[1])
+            predicted = f"a {number_text(100 * prediction)}% chance of {rows.classes[1]}"
+    columns = [condition["column"] for condition in conditions]
+    # A column's lower bound is written before its upper one: "items > 1.5 and items ≤ 2.5".
+    in_order = sorted(conditions, key=lambda condition: (columns.index(condition["column"]),
+                                                         "at_most" in condition))
+    words = "For every row"
+    if in_order:
+        words = f"Where {' and '.join(_condition_text(each) for each in in_order)}"
+    return {"rule": f"{words}, it predicts {predicted}", "conditions": conditions,
+            "prediction": prediction}
+
+
+def _condition_text(condition: dict[str, object]) -> str:
+    """One condition of a rule in words, as `_rule_of` writes a split: "staff ≤ 8.5", "staff >
+    8.5" or "site in {harbour, quay}"."""
+    name = condition["column"]
+    if "in" in condition:
+        return f"{name} in {{{', '.join(condition['in'])}}}"
+    if "at_most" in condition:
+        return f"{name} ≤ {number_text(condition['at_most'])}"
+    return f"{name} > {number_text(condition['above'])}"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Importances:
+    """A model's permutation importances (`permutation_importances_of`): `table` has one row
+    per Predictor, in the model's order, its `importance` how much the model's loss grows on
+    `sample` when that Predictor's values are shuffled among its rows; `sample` is the stated
+    sample of the Validation part's complete rows read."""
+
+    table: pd.DataFrame
+    sample: Sample
+
+
+def permutation_importances_of(fit: FittedModel, rows: ModelRows) -> Importances:
+    """How much `fit` leans on each of its Predictors (the Statistics guide's "Permutation
+    importance" entry): on a stated sample of at most IMPORTANCE_ROWS of the Validation
+    part's complete rows, which no fit read, each Predictor's values are shuffled among the
+    sample's rows, once, by the rows' seed, and the model's loss is measured again: the mean
+    absolute miss for a number Target, the log loss otherwise, each row weighted by its weight
+    where the rows carry one (`ModelRows.weights`), as every overall score is. Its importance
+    is how much the loss grew. One Predictor is shuffled at a time, so the memory held doesn't
+    grow with the Predictors. The Confirmation part is never read."""
+    validation = np.flatnonzero(rows.part == VALIDATION)
+    sample = stated_sample(len(validation), IMPORTANCE_ROWS, rows.seed)
+    positions = validation[sample.rows]
+    actual = rows.values[positions]
+    weights = None if rows.weights is None else rows.weights[positions]
+    loss = _loss_of(rows, actual, predictions_of(fit, rows, positions), weights)
+    generator = np.random.default_rng(rows.seed)
+    importances = []
+    for name in fit.predictors:
+        shuffled = rows.predictors[name].copy()
+        shuffled[positions] = shuffled[generator.permutation(positions)]
+        changed = replace(rows, predictors=rows.predictors | {name: shuffled})
+        importances.append(_loss_of(rows, actual, predictions_of(fit, changed, positions),
+                                    weights) - loss)
+    return Importances(table=pd.DataFrame({"predictor": fit.predictors,
+                                           "importance": np.array(importances, dtype=float)}),
+                       sample=sample)
+
+
+def _loss_of(rows: ModelRows, actual: np.ndarray, predicted: np.ndarray,
+             weights: np.ndarray | None) -> float:
+    """A model's loss on rows whose Target is `actual`: the mean absolute miss of a number
+    Target, else the log loss of the chances given each row's own class, each chance held
+    LOG_LOSS_EPSILON from 0 and 1 (`_log_losses_of`); weighted by `weights` where given."""
+    if rows.target_type in NUMBER_TYPES:
+        return _weighted_mean_of(np.abs(actual - predicted), weights)
+    chances = _chances_of(predicted, rows.target_type)
+    return _weighted_mean_of(_log_losses_of(chances, actual.astype(np.int64)), weights)
+
+
+def _log_losses_of(chances: np.ndarray, codes: np.ndarray) -> np.ndarray:
+    """Each row's log loss: minus the log of its chance (`chances`, one column per class) of
+    its actual class (`codes`), the chance held LOG_LOSS_EPSILON from 0 and 1."""
+    return -np.log(np.clip(chances[np.arange(len(codes)), codes], LOG_LOSS_EPSILON,
+                           1 - LOG_LOSS_EPSILON))
+
+
 # --- The proposed models ----------------------------------------------------------------------
 
 
@@ -1390,6 +1556,12 @@ def fit_log_ols(rows: ModelRows, set_name: str) -> FittedModel:
                        rows_used=fit.rows_used,
                        estimator=_LogOls(fit=fit, residuals=np.concatenate(residuals)),
                        coefficients=_coefficients_table_of(fit))
+
+
+def log_ols_smearing_of(fit: FittedModel) -> float:
+    """Log-OLS's smearing factor (`suite_transforms.smeared_means`): what exp of its
+    prediction of the log is multiplied by to give its predicted mean."""
+    return float(smeared_means(np.zeros(1), fit.estimator.residuals)[0])
 
 
 def predict_log_ols(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> np.ndarray:
@@ -2087,9 +2259,7 @@ def class_statistics_of(codes: np.ndarray, chances: np.ndarray, predicted_classe
                                  weights=weights)
     classes = chances.shape[1]
     is_right = predicted_classes == codes
-    chance_of_actual = np.clip(chances[np.arange(len(codes)), codes], LOG_LOSS_EPSILON,
-                               1 - LOG_LOSS_EPSILON)
-    columns = [np.ones(len(codes)), is_right, -np.log(chance_of_actual),
+    columns = [np.ones(len(codes)), is_right, _log_losses_of(chances, codes),
                (predicted_classes == code) & (codes == code), predicted_classes == code,
                is_class,
                np.square(is_class - chances[:, code]), np.square(is_class - baseline)]
