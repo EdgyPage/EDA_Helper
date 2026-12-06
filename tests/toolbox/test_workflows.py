@@ -29,8 +29,6 @@ from eda_helper import (
     steps_prepare,
     workflows,
 )
-from eda_helper.records import StepInputs
-from eda_helper.refusals import Refused
 
 OVERVIEW = Path(__file__).resolve().parents[2] / "docs" / "workflows.md"
 
@@ -109,11 +107,6 @@ def test_no_describe_step_reads_a_target() -> None:
 def test_each_describe_step_says_its_job(name: str) -> None:
     # What each finds is tests/toolbox/test_steps_describe.py's.
     assert inspect.getdoc(getattr(steps_describe, name))
-
-
-def test_the_describe_report_refuses_until_it_is_written() -> None:
-    with pytest.raises(Refused, match="describe"):
-        report_describe.describe_report(StepInputs())
 
 
 def test_each_read_names_a_section_one_key_of_a_section_or_a_prefix_of_its_keys() -> None:
