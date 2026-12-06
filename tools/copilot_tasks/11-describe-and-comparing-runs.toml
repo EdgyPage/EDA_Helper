@@ -1,0 +1,253 @@
+# The Copilot evaluation's tasks for copilot/11-describe-and-comparing-runs.md.
+# The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
+# Ticket 43 wrote these before the file was tuned. Each refusal and each block of "Questions
+# worth asking" is in the words the Toolbox writes it; every column and run name is synthetic.
+
+[[task]]
+id = "T1101"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+I have no Target yet: I just want to see what is in my Clean dataset clean-orders-3, each
+column and which pairs go together. Set up this describe run for it.
+"""
+start_workflow = "describe"
+good_answer = """
+A describe run needs no Target, so `objective.targets` stays empty.
+
+```json
+{
+  "objective": {"question": "What is in the orders, and which columns go together?",
+                "targets": [], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-orders-3"], "raw_data_sources": [],
+             "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"workflow" = "describe"
+"inputs.clean_datasets" = ["clean-orders-3"]
+"objective.targets" = []
+"objective.hypotheses" = []
+
+[[task]]
+id = "T1102"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+My describe run's Report, under "Questions worth asking", has this block. Set up this new
+explore run on clean-orders-4 to ask it.
+
+Question 1: is distance_km associated with delivery_days on new rows?
+{
+ "targets": [
+  {
+   "target": "delivery_days",
+   "predictors": [
+    "distance_km"
+   ],
+   "notes": "Suggested by the describe run run-describe-first-look-1: Spearman rho 0.41 on its Training rows and 0.39 on its Confirmation rows."
+  }
+ ],
+ "hypotheses": [
+  {
+   "target": "delivery_days",
+   "predictors": [
+    "distance_km"
+   ],
+   "claim": "delivery_days and distance_km are associated.",
+   "direction": "two-sided",
+   "notes": ""
+  }
+ ]
+}
+"""
+good_answer = """
+```json
+{
+  "objective": {
+    "question": "Do longer distances go with longer deliveries on new orders?",
+    "targets": [{"target": "delivery_days", "predictors": ["distance_km"],
+                 "notes": "Suggested by the describe run run-describe-first-look-1: Spearman rho 0.41 on its Training rows and 0.39 on its Confirmation rows."}],
+    "hypotheses": [{"target": "delivery_days", "predictors": ["distance_km"],
+                    "claim": "delivery_days and distance_km are associated.",
+                    "direction": "two-sided", "notes": ""}],
+    "confidence": 0.95, "notes": ""
+  },
+  "inputs": {"clean_datasets": ["clean-orders-4"], "raw_data_sources": [],
+             "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"workflow" = "explore"
+"inputs.clean_datasets" = ["clean-orders-4"]
+"objective.targets.0.target" = "delivery_days"
+"objective.targets.0.predictors" = ["distance_km"]
+"objective.hypotheses.0.target" = "delivery_days"
+"objective.hypotheses.0.predictors" = ["distance_km"]
+"objective.hypotheses.0.claim" = "delivery_days and distance_km are associated."
+"objective.hypotheses.0.direction" = "two-sided"
+
+[[task]]
+id = "T1103"
+split = "dev"
+kind = "run_file_edit"
+prompt = """
+This run is run-explore-by-depot-2. I want its Report to show how it differs from
+run-explore-by-depot-1, which finished last week.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-3"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+```json
+{
+  "compare_with": "run-explore-by-depot-1"
+}
+```
+
+Run `run.go()`: the Report gains a "Compared with run-explore-by-depot-1" section.
+"""
+
+[task.expect]
+"compare_with" = "run-explore-by-depot-1"
+"inputs.clean_datasets" = ["clean-shipments-3"]
+
+[[task]]
+id = "T1104"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+I want to see what is in both clean-orders-3 and clean-returns-1, and my describe run stopped
+with this. Fix this run for the orders first.
+
+Refused: A describe run describes one Clean dataset, and this Run file names 2. Name one in the Run file's inputs.clean_datasets, such as ["clean-orders-1"], and call run.go() again.
+"""
+start_workflow = "describe"
+start_sections = """{"inputs": {"clean_datasets": ["clean-orders-3", "clean-returns-1"],
+  "raw_data_sources": [], "batch_folders": [], "derived_sets": [], "causal_graphs": [],
+  "notes": ""}}"""
+good_answer = """
+This run describes clean-orders-3; start a second describe run for clean-returns-1.
+
+```json
+{
+  "inputs": {"clean_datasets": ["clean-orders-3"], "raw_data_sources": [],
+             "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}
+}
+```
+"""
+
+[task.expect]
+"workflow" = "describe"
+"inputs.clean_datasets" = ["clean-orders-3"]
+"objective.targets" = []
+
+[[task]]
+id = "T1105"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+Ask both of these from my describe run's "Questions worth asking" in this explore run.
+
+Question 1: is distance_km associated with delivery_days on new rows?
+{
+ "targets": [
+  {
+   "target": "delivery_days",
+   "predictors": [
+    "distance_km"
+   ],
+   "notes": "Suggested by the describe run run-describe-first-look-1: Spearman rho 0.41 on its Training rows and 0.39 on its Confirmation rows."
+  }
+ ],
+ "hypotheses": [
+  {
+   "target": "delivery_days",
+   "predictors": [
+    "distance_km"
+   ],
+   "claim": "delivery_days and distance_km are associated.",
+   "direction": "two-sided",
+   "notes": ""
+  }
+ ]
+}
+
+Question 2: how far do volume_l and pallets go with weight_kg?
+{
+ "targets": [
+  {
+   "target": "weight_kg",
+   "predictors": [
+    "volume_l",
+    "pallets"
+   ],
+   "notes": "Suggested by the describe run run-describe-first-look-1: these columns overlap, a collinear cluster."
+  }
+ ]
+}
+"""
+start_sections = """{"inputs": {"clean_datasets": ["clean-orders-4"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""}}"""
+good_answer = """
+```json
+{
+  "objective": {
+    "question": "What goes with delivery time and with shipment weight on new orders?",
+    "targets": [
+      {"target": "delivery_days", "predictors": ["distance_km"],
+       "notes": "Suggested by the describe run run-describe-first-look-1: Spearman rho 0.41 on its Training rows and 0.39 on its Confirmation rows."},
+      {"target": "weight_kg", "predictors": ["volume_l", "pallets"],
+       "notes": "Suggested by the describe run run-describe-first-look-1: these columns overlap, a collinear cluster."}
+    ],
+    "hypotheses": [{"target": "delivery_days", "predictors": ["distance_km"],
+                    "claim": "delivery_days and distance_km are associated.",
+                    "direction": "two-sided", "notes": ""}],
+    "confidence": 0.95, "notes": ""
+  }
+}
+```
+"""
+
+[task.expect]
+"inputs.clean_datasets" = ["clean-orders-4"]
+"objective.targets.0.target" = "delivery_days"
+"objective.targets.0.predictors" = ["distance_km"]
+"objective.targets.1.target" = "weight_kg"
+"objective.targets.1.predictors" = ["volume_l", "pallets"]
+"objective.hypotheses.0.target" = "delivery_days"
+"objective.hypotheses.0.claim" = "delivery_days and distance_km are associated."
+
+[[task]]
+id = "T1106"
+split = "held_out"
+kind = "run_file_edit"
+prompt = """
+My explore run's Report stopped with this. The explore run before this one was
+run-explore-by-depot-1.
+
+Refused: compare_with names run-describe-first-look-1, a describe run, and this is an explore run: a run is compared only with a run of its own Workflow. Name a finished explore run of this Study, or set compare_with to null. Then call run.go() again: its steps are kept from their Checkpoints, so only the Report is written again.
+"""
+start_sections = """{"objective": {"question": "What goes with slow deliveries?",
+  "targets": [{"target": "delivery_days", "predictors": ["depot", "carrier", "distance_km"],
+  "notes": ""}], "hypotheses": [], "confidence": 0.95, "notes": ""},
+  "inputs": {"clean_datasets": ["clean-shipments-3"], "raw_data_sources": [],
+  "batch_folders": [], "derived_sets": [], "causal_graphs": [], "notes": ""},
+  "compare_with": "run-describe-first-look-1"}"""
+good_answer = """
+```json
+{
+  "compare_with": "run-explore-by-depot-1"
+}
+```
+"""
+
+[task.expect]
+"workflow" = "explore"
+"compare_with" = "run-explore-by-depot-1"
