@@ -18,7 +18,9 @@ and the gap shrinks.
 Every Lead is worded the same way: "Lead for qualitative research, not a finding: at the
 harbour site, every model misses by more (90th-percentile error 3.4 days here, against 1.9
 overall). No column checked explains the gap, it persisted into later data, and the data checks
-are clean. Something here may not be measured."
+are clean. Something here may not be measured." In a run that fits only some models (the Run
+file's `suite.only`), "every model" is every model the run fit, and the Lead names them: "at the
+harbour site, among the 3 models fit, every model misses by more".
 
 ## When the Toolbox runs or proposes it
 
