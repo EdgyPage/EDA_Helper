@@ -69,7 +69,8 @@ from .charts_findings import (
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .lineage import add_lineage_entry, read_lineage
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
-from .segments import FLOOR_ROWS, FLOOR_UNITS
+from .segments import (FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of, ranking_measures_of,
+                       ranking_rule_of)
 from .steps_explore import MISSINGNESS, MISSINGNESS_ENTRY, SCORE_DETAIL_IDS, WEIGHTS_SENTENCE
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_tests import STANDARD_TESTS, TESTS
@@ -931,6 +932,7 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         shown += [_errors_figure(scores, view, links) for view in views]
         shown.append(_not_compared_sentence(scores))
         shown.append(_table_html(scores))
+        shown += _leaderboards_html(inputs, links, target, views)
         models = [str(model) for model in scores.data["model"].unique()]
         shown += _score_details_html(links, target, VALIDATION_PART, models,
                                      _chosen_models_of(links, target, views))
@@ -940,6 +942,93 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     shown += _checks_html(inputs, links, profile)
     shown += _fit_details_html(inputs, target)
     return "\n".join(shown)
+
+
+def _leaderboards_html(inputs: StepInputs, links: report.ReportLinks, target: str,
+                       views: list[_View]) -> list[str]:
+    """Each view's leaderboard, showing as many slots as the Run file's `suite.leaderboard`
+    names; none where the run wrote none."""
+    size = leaderboard_slots_of(inputs.run_file)
+    boards = [(links.artifacts.get(artifact_id_of("table:leaderboard", target, view.label)),
+               view) for view in views]
+    return [_leaderboard_html(board, view, size, links) for board, view in boards
+            if board is not None]
+
+
+def _leaderboard_html(board: ArtifactData, view: _View, size: int,
+                      links: report.ReportLinks) -> str:
+    """One view's leaderboard: its top `size` models with their intervals, families and marks,
+    each family's best wherever it ranks, and what the ranking can't tell: the models tied
+    with the winner, and a winner alone of its family among slots another family holds."""
+    table = board.data
+    top = table[table["slot"] <= size]
+    leading = ranking_measures_of(view.yes_no)[0]
+    cited = (f"The leaderboard of {view.whose}: the top {number_text(len(top))} of "
+             f"{count_of(len(table), 'compared model')}, best first by "
+             f"{ranking_rule_of(view.yes_no)}, each with its "
+             f"{level_words(links.level, 'interval')} and its family (the kind of model it "
+             "is); every model is in the Data packet")
+    after_citation = [
+        f"A model whose interval overlaps the winner's is marked as tied. The winner and the "
+        f"best of each other family in the top {number_text(len(top))} are scored on the "
+        'Confirmation part, on one set of resamples, and marked "Checked on Confirmation"; '
+        "the winner stays the one chosen on the Validation part.", _ties_sentence(table),
+        _lone_winner_sentence(top)]
+    opening = " ".join([
+        f"{page.escaped_text(cited)} {report.citation_chips([board.id], links)} "
+        f'(<span class="n">n = {number_text(board.n)}</span> Validation rows).',
+        *(page.escaped_text(sentence) for sentence in after_citation if sentence)])
+    family_bests = table[table["family_best"]]
+    return (f'<div class="numbers"><p>{opening} {_guide_links(("leaderboard",), links)}</p>'
+            f'<div class="table-scroll">{page.data_table(_board_as_shown(top, leading))}</div>'
+            f"<p>Each family's best, wherever it ranks, so no family hides behind the winner:"
+            f'</p><div class="table-scroll">'
+            f"{page.data_table(_board_as_shown(family_bests, leading))}</div></div>")
+
+
+def _board_as_shown(rows: pd.DataFrame, measure: str) -> pd.DataFrame:
+    """Rows of a leaderboard as the page shows them: each slot, model and family, its leading
+    `measure` with its interval, and its marks."""
+    marks = np.where(rows["slot"] == 1, "winner",
+                     np.where(rows["tied_with_winner"], "tied with the winner", ""))
+    return pd.DataFrame({
+        "slot": rows["slot"].to_numpy(), "model": rows["model"].to_numpy(),
+        "family": rows["family"].to_numpy(), measure: rows[measure].to_numpy(),
+        "interval low": rows[f"{measure}_low"].to_numpy(),
+        "interval high": rows[f"{measure}_high"].to_numpy(), "against the winner": marks,
+        "Confirmation": np.where(rows["checked_on_confirmation"], "Checked on Confirmation",
+                                 "")})
+
+
+def _ties_sentence(table: pd.DataFrame) -> str:
+    """What a leaderboard's ties mean: the slots the Validation part can't rank; empty where no
+    model is tied with the winner."""
+    tied = table.loc[table["tied_with_winner"], "slot"].tolist()
+    if not tied:
+        return ""
+    if tied == list(range(2, len(tied) + 2)):
+        return (f"The top {number_text(len(tied) + 1)} are within each other's intervals; the "
+                "Validation part can't rank them.")
+    return (f"The winner and the {count_of(len(tied), 'model')} marked tied with the winner "
+            "are within its interval; the Validation part can't rank them.")
+
+
+def _lone_winner_sentence(top: pd.DataFrame) -> str:
+    """Where the winner is the only one of its family in the leaderboard's `top` slots and
+    another family holds most of them, that said plainly; empty otherwise."""
+    winner, others = top.iloc[0], top.iloc[1:]
+    if others.empty or (others["family"] == winner["family"]).any():
+        return ""
+    family = others["family"].value_counts().index[0]
+    slots = others.loc[others["family"] == family, "slot"].astype(int).tolist()
+    if len(slots) <= len(top) / 2:
+        return ""
+    held = f"slots {joined_as_list([number_text(slot) for slot in slots])}"
+    if slots == list(range(slots[0], slots[-1] + 1)):
+        held = f"slots {number_text(slots[0])} to {number_text(slots[-1])}"
+    return (f"The {family} family holds {held}; the winner, {winner['model']}, of the "
+            f"{winner['family']} family, is the only one of its family in the top "
+            f"{number_text(len(top))}, and may be tuned to these rows.")
 
 
 def _models_opening_html(profile: dict[str, object], links: report.ReportLinks) -> str:

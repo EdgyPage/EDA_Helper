@@ -627,6 +627,112 @@ def test_a_yes_no_target_s_best_model_has_the_highest_auc() -> None:
     assert sharp["periods"].isna().all()
 
 
+# --- The leaderboard: every candidate ranked, each family's best, ties and Confirmation ------
+
+# A number Target's candidates as (model, family, median miss, its interval's low and high), in
+# no order: a kNN wins, gradient boosting holds slots 2 to 9 (the first five of them within the
+# winner's interval), then a linear model at slot 10 and two forests past it.
+LONE_WINNER = [
+    ("forest b", "forests", 13.0, 12.5, 13.5),
+    ("boosted 9", "boosted trees", 12.4, 11.9, 12.9),
+    ("ols (full)", "linear", 12.6, 12.1, 13.1),
+    ("boosted 2", "boosted trees", 10.2, 9.4, 11.0),
+    ("boosted 3", "boosted trees", 10.4, 9.6, 11.2),
+    ("forest a", "forests", 12.8, 12.3, 13.3),
+    ("boosted 4", "boosted trees", 10.6, 9.8, 11.4),
+    ("knn (full)", "neighbours", 10.0, 9.0, 11.0),
+    ("boosted 5", "boosted trees", 10.8, 10.0, 11.6),
+    ("boosted 6", "boosted trees", 11.0, 10.2, 11.8),
+    ("boosted 7", "boosted trees", 12.0, 11.5, 12.5),
+    ("boosted 8", "boosted trees", 12.2, 11.7, 12.7),
+]
+LONE_WINNER_ORDER = ["knn (full)", *[f"boosted {slot}" for slot in range(2, 10)], "ols (full)",
+                     "forest a", "forest b"]
+
+
+def number_candidates(candidates: list[tuple[str, str, float, float, float]]) -> pd.DataFrame:
+    """A number Target's Validation scores, one row per candidate, as the models step's table
+    holds them: each median miss with its interval, and a 90th-percentile miss twice it."""
+    return pd.DataFrame(
+        [{"model": model, "family": family, "median_error": median,
+          "median_error_low": low, "median_error_high": high, "p90_error": 2 * median}
+         for model, family, median, low, high in candidates])
+
+
+def marked(board: pd.DataFrame, column: str) -> list[str]:
+    """The models a leaderboard marks in `column`, best first."""
+    return board.loc[board[column].astype(bool), "model"].tolist()
+
+
+def test_the_leaderboard_ranks_every_candidate_by_the_best_model_s_rule() -> None:
+    scores = number_candidates(LONE_WINNER)
+    board = segments.leaderboard_of(scores, size=10, yes_no=False)
+    assert board["model"].tolist() == LONE_WINNER_ORDER, "every candidate, best first"
+    assert board["slot"].tolist() == list(range(1, len(LONE_WINNER) + 1))
+    assert board.set_index("model").loc["knn (full)", "family"] == "neighbours"
+    assert {"median_error", "median_error_low", "median_error_high"} <= set(board.columns)
+    tables = {str(row["model"]): pd.DataFrame([row]).assign(segment="overall", ranked=True,
+                                                             note="")
+              for row in scores.to_dict("records")}
+    best = segments.best_models_of(tables, yes_no=False)["best_model"].iloc[0]
+    assert board["model"].iloc[0] == best
+
+
+def test_a_tie_on_the_median_miss_goes_to_the_smaller_90th_percentile_then_the_first_named(
+        ) -> None:
+    scores = number_candidates([("first", "linear", 5.0, 4.0, 6.0),
+                                ("second", "forests", 5.0, 4.0, 6.0),
+                                ("sharper", "neighbours", 5.0, 4.0, 6.0)])
+    scores.loc[scores["model"] == "sharper", "p90_error"] = 9.0
+    board = segments.leaderboard_of(scores, size=10, yes_no=False)
+    assert board["model"].tolist() == ["sharper", "first", "second"]
+
+
+def test_every_candidate_whose_interval_overlaps_the_winner_s_is_marked_tied() -> None:
+    board = segments.leaderboard_of(number_candidates(LONE_WINNER), size=10, yes_no=False)
+    after_the_winner = board[board["slot"] > 1]
+    assert marked(after_the_winner, "tied_with_winner") == [f"boosted {slot}"
+                                                            for slot in range(2, 7)]
+
+
+def test_each_family_s_best_is_marked_even_past_the_leaderboard_s_last_slot() -> None:
+    board = segments.leaderboard_of(number_candidates(LONE_WINNER), size=10, yes_no=False)
+    assert marked(board, "family_best") == ["knn (full)", "boosted 2", "ols (full)",
+                                            "forest a"]
+
+
+@pytest.mark.parametrize(("size", "checked"), [
+    (10, ["knn (full)", "boosted 2", "ols (full)"]),
+    (5, ["knn (full)", "boosted 2"])])
+def test_confirmation_checks_the_winner_and_each_other_family_s_best_in_the_top_slots(
+        size: int, checked: list[str]) -> None:
+    board = segments.leaderboard_of(number_candidates(LONE_WINNER), size=size, yes_no=False)
+    # The forests' best sits at slot 11, past the top 10, so Confirmation leaves it out.
+    assert marked(board, "checked_on_confirmation") == checked
+
+
+def test_a_leaderboard_of_one_family_checks_only_its_winner_on_confirmation() -> None:
+    scores = number_candidates([(f"boosted {slot}", "boosted trees", 10.0 + slot, 9.0 + slot,
+                                 11.0 + slot) for slot in range(1, 7)])
+    board = segments.leaderboard_of(scores, size=10, yes_no=False)
+    assert marked(board, "checked_on_confirmation") == ["boosted 1"]
+    assert marked(board, "family_best") == ["boosted 1"]
+
+
+def test_a_yes_no_leaderboard_ranks_by_auc_and_ties_on_its_interval() -> None:
+    scores = pd.DataFrame([
+        {"model": "blunt", "family": "linear", "auc": 0.70, "auc_low": 0.66, "auc_high": 0.74,
+         "calibration": 0.01},
+        {"model": "sharp", "family": "boosted trees", "auc": 0.82, "auc_low": 0.78,
+         "auc_high": 0.86, "calibration": 0.02},
+        {"model": "close", "family": "forests", "auc": 0.80, "auc_low": 0.76,
+         "auc_high": 0.84, "calibration": 0.03}])
+    board = segments.leaderboard_of(scores, size=10, yes_no=True)
+    assert board["model"].tolist() == ["sharp", "close", "blunt"]
+    assert marked(board[board["slot"] > 1], "tied_with_winner") == ["close"]
+    assert marked(board, "checked_on_confirmation") == ["sharp", "close", "blunt"]
+
+
 @pytest.mark.scaling
 @pytest.mark.parametrize("rows_per_site", [2_000, 20_000])
 def test_finding_segments_holds_memory_flat_as_rows_grow(rows_per_site: int) -> None:

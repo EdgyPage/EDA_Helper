@@ -496,6 +496,7 @@ def pairs_job_at(folder: Path, rows_of: Callable[[int], int],
 MEASURES_FOR_PAIRS = {3: 3, 6: 4}
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_the_pairs_step_takes_at_most_two_and_a_half_times_as_long_at_twice_the_rows(
         tmp_path: Path) -> None:
@@ -503,6 +504,7 @@ def test_the_pairs_step_takes_at_most_two_and_a_half_times_as_long_at_twice_the_
                               scaling.ROWS)
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_the_pairs_step_takes_at_most_two_and_a_half_times_as_long_at_twice_the_pairs(
         tmp_path: Path) -> None:
@@ -511,6 +513,7 @@ def test_the_pairs_step_takes_at_most_two_and_a_half_times_as_long_at_twice_the_
                      lambda pairs: MEASURES_FOR_PAIRS[pairs]), (3, 6))
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_the_pairs_step_holds_its_memory_flat_as_the_pairs_double(tmp_path: Path) -> None:
     scaling.check_peak_flat(

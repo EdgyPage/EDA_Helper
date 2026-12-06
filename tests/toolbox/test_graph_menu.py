@@ -396,6 +396,7 @@ def drawing_job_at(name: str) -> Callable[[int], Callable[[], object]]:
     return job_at
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 @pytest.mark.parametrize("name", [name for name in KINDS if name not in TABLE_KINDS])
 def test_each_kind_takes_at_most_two_and_a_half_times_as_long_at_twice_the_rows(
