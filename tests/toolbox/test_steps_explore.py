@@ -34,7 +34,7 @@ import eda_helper as eh
 from eda_helper import intervals, leads, report, run_file, segments
 from eda_helper import steps_explore, suite_models
 from eda_helper import wording, workflows
-from eda_helper.artifacts import artifact_id_of
+from eda_helper.artifacts import artifact_id_of, id_name_of
 from eda_helper.clean_dataset import open_clean_dataset
 from eda_helper.records import (ArtifactData, Claim, LedgerEntry, Proposal, StepInputs,
                                 StepResult)
@@ -1360,3 +1360,96 @@ def test_each_part_s_score_details_are_named_from_one_table() -> None:
     assert steps_explore.SCORE_DETAIL_IDS["validation"].error_bins == "table:error-bins"
     assert steps_explore.SCORE_DETAIL_IDS["confirmation"].confusion == (
         "table:confirmation-confusion")
+
+
+# --- Model cards: one per fitted model, travelling in the models step's result ----------------
+
+
+def card_id_of(target: str, model: str) -> str:
+    """The id of `target`'s Model card of `model` (such as "ols (full)"):
+    `model-card:<target>-<model>-<predictors>`; the prefix alone where `model` is empty."""
+    return "model-card:" + "-".join(id_name_of(part) for part in (target, model) if part)
+
+
+def model_cards_in(result: StepResult, target: str) -> dict[str, ArtifactData]:
+    """The Model cards a step's result holds for `target`, by id."""
+    prefix = card_id_of(target, "") + "-"
+    return {item.id: item for item in result.artifacts if item.id.startswith(prefix)}
+
+
+def scored_models_of(explored: Explored, target: str) -> list[str]:
+    """Each model the models step scored for `target`, such as "ols (full)"."""
+    scores = artifact(explored, artifact_id_of("table:model-scores", target)).data
+    return [str(model) for model in scores["model"].unique()]
+
+
+def test_every_fitted_model_has_one_card_made_by_the_models_step(explored: Explored) -> None:
+    for target in TARGETS:
+        cards = model_cards_in(explored.results["models"], target)
+        expected = {card_id_of(target, model)
+                    for model in scored_models_of(explored, target)}
+        assert set(cards) == expected, target
+        for card_id in expected:
+            artifact(explored, card_id)  # made once, by the models step alone
+            card = cards[card_id].data
+            assert card["target"] == target
+            if card["model"] != BASELINE_ROW:
+                assert card["predictors"], card_id
+
+
+def test_each_card_s_json_copy_is_in_the_data_packet(explored: Explored) -> None:
+    files = packet_files(explored.run_folder)
+    for target in TARGETS:
+        cards = model_cards_in(explored.results["models"], target)
+        assert cards, target
+        for card_id, card in cards.items():
+            path = f"model-card/{card_id.split(':', 1)[1]}.json"
+            assert path in files, path
+            written = json.loads((explored.run_folder / "packet" / path).read_text(
+                encoding="utf-8"))
+            assert written == json.loads(json.dumps(card.data)), card_id
+
+
+def test_a_card_lists_a_transformed_predictor_with_its_lambda_and_lineage(
+        explored: Explored) -> None:
+    card = artifact(explored, card_id_of("late", "logit (full)")).data
+    assert card["link"] == "logit"
+    assert "late" in card["formula"]
+    entries = {entry["name"]: entry for entry in card["predictors"]}
+    assert [name for name in entries if not name.endswith("_was_missing")] == TARGETS["late"]
+    transformed = entries["distance_km_log"]
+    assert transformed["transform"]["lambda"] == 0
+    assert transformed["lineage"], "its Lineage, back to its Raw data columns"
+    assert any("λ" in step for step in transformed["lineage"])
+    assert entries["site"]["transform"] is None
+
+
+def test_a_card_of_a_model_with_no_formula_holds_its_importances_and_versions(
+        explored: Explored) -> None:
+    card = artifact(explored, card_id_of("late", "naive_bayes (full)")).data
+    assert "scikit-learn" in card["versions"]
+    table = card["importances"]["table"]
+    assert [entry["predictor"] for entry in table] == [
+        entry["name"] for entry in card["predictors"]]
+    assert card["importances"]["sample"]["size"] <= suite_models.IMPORTANCE_ROWS
+
+
+def test_a_default_run_s_cards_say_suite_only_chose_none(explored: Explored) -> None:
+    for target in TARGETS:
+        cards = model_cards_in(explored.results["models"], target)
+        assert cards, target
+        for card in cards.values():
+            assert card.data["chosen_by_only"] is False, card.id
+
+
+def test_a_narrowed_run_s_cards_say_suite_only_chose_each_listed_model(
+        explored: Explored) -> None:
+    with fewer_resamples():
+        result = steps_explore.models(narrowed_inputs(explored, NARROWED))
+    for target in TARGETS:
+        cards = model_cards_in(result, target)
+        assert cards, target
+        for card in cards.values():
+            chosen = card.data["model"] in NARROWED
+            assert card.data["chosen_by_only"] is chosen, card.id
+        assert any(card.data["chosen_by_only"] for card in cards.values()), target

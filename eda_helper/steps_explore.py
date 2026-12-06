@@ -37,7 +37,8 @@ the Targets it is given, so a Decision step, given every Target, is the same cod
    values as its own level; where the complete rows would still leave out more than 10% of
    the Training part, `fill:<target>` proposes the median fill of the number Predictors that
    cost the rows (`missing_data.fill_proposal_of`), which its accepted Decision adds when the
-   step runs again.
+   step runs again. Each fitted model has its Model card (`model_cards.model_card_of`), whose
+   JSON copy travels in the step's result.
 7. `segments_and_leads`: the Segments on the large misses of the model chosen best overall,
    every model's Segment table, the best model per Segment, and the Leads where the
    Confirmation part can't test their persistence (under three years of history).
@@ -102,7 +103,7 @@ from .charts_distributions import left_out_sentence
 from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
 from .collinearity import condition_indices, pruning_proposals, vif_table
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
-from .lineage import raw_columns_of, read_lineage
+from .lineage import decision_in, lineage_of, raw_columns_of, read_lineage
 from .missing_data import (
     MissingDifference,
     fill_costs_of,
@@ -111,6 +112,7 @@ from .missing_data import (
     missing_difference_sentence,
     missing_differences,
 )
+from .model_cards import model_card_of
 from .paths import RUN_FILE
 from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, Proposal, Sample
 from .records import StepInputs, StepResult
@@ -143,7 +145,7 @@ from .segments import (
     tree_segments_of,
     winners_curse_sentence,
 )
-from .steps_prepare import LEFT_OUT_COLUMN, WEIGHT_COLUMN
+from .steps_prepare import LEFT_OUT_COLUMN, WEIGHT_COLUMN, _kept_change
 from .suite_control_charts import RUN_RULES, ControlChart, chart_table_of, weekly_chart_of
 from .suite_distributions import (
     DistributionFits,
@@ -526,6 +528,7 @@ def _profile_of_dataset(study_folder: Path, dataset: str, derived: list[str], ta
             "years_of_history": _years_of(columns, date_column),
             "transforms": {name: other for name, other in transforms.items()
                            if other in types},
+            "transform_changes": _transform_changes_of(prepare_run_file, lineage),
             "top_levels": _top_levels_of(prepare_run_file, predictors),
             "raw_columns": {name: _raw_columns_of(lineage, name) for name in names},
             "rows": len(columns[PART_COLUMN]),
@@ -574,6 +577,25 @@ def _transforms_of(lineage: list[LineageEntry], names: list[str]) -> dict[str, s
                 pairs[entry.column] = raw
                 pairs[raw] = entry.column
     return pairs
+
+
+def _transform_changes_of(prepare_run_file: dict[str, object],
+                          lineage: list[LineageEntry]) -> dict[str, dict[str, object]]:
+    """The change each transform prepare made kept, by the column it made: its Proposal's,
+    or as its Decision changed it, such as `{"transform": "box_cox", "lambda": 0.0}`, which a
+    Model card shows beside the Predictor."""
+    proposals = {entry["id"]: entry for entry in prepare_run_file["proposals"]}
+    changes = {}
+    for entry in lineage:
+        made = (entry.decision_id is not None and entry.decision_id.startswith("transform:")
+                and not entry.left_as_it_was and entry.decision_id in proposals)
+        if not made:
+            continue
+        decision = decision_in(prepare_run_file["decisions"], entry.decision_id)
+        if decision is not None:
+            changes[entry.column] = _kept_change(Proposal(**proposals[entry.decision_id]),
+                                                 decision)
+    return changes
 
 
 def _top_levels_of(prepare_run_file: dict[str, object],
@@ -1299,7 +1321,25 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
                                                    scores))
     add_result(result, _model_details_of(inputs.run_file, rows, fits, scores))
     add_result(result, _fills_result(rows, fill_proposal, filled_by))
+    result.artifacts.extend(_model_cards_of(inputs.study_folder, profile, rows, fits, chosen,
+                                            result.lineage_entries))
     return result
+
+
+def _model_cards_of(study_folder: Path, profile: dict[str, object], rows: ModelRows,
+                    fits: ModelFits, chosen: list[str] | None,
+                    entries: list[LineageEntry]) -> list[ArtifactData]:
+    """Each fitted model's Model card (`model_cards.model_card_of`): each Predictor with its
+    Lineage, in words, from the Clean dataset's entries and this step's (`entries`), and its
+    transform's kept change; each saying whether `suite.only`'s list for the Target, `chosen`
+    (None where it chose every default), chose the model."""
+    lineage = [*read_lineage(study_folder / str(profile["dataset"]))[0], *entries]
+    steps = {}
+    for name in _every_predictor_in(rows.predictor_sets):
+        steps[name] = [entry.reason for entry in lineage_of(lineage, name)]
+    return [model_card_of(fit, rows, chosen_by_only=chosen is not None and fit.row in chosen,
+                          lineage=steps, transforms=profile["transform_changes"])
+            for fit in fits.fits]
 
 
 def _filled_n_sentence_of(rows: ModelRows, scores: ModelScores) -> str:
