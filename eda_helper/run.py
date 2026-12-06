@@ -390,7 +390,7 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
         line = run_summary_row_of(
             workflow=workflow.name, step=name, piece=_piece_text(piece), sitting=sitting,
             start=start, seconds=round(seconds, 3), memory_peak_mib=round(peak, 1),
-            sizes=sizes_of(piece_content, datasets))
+            sizes=sizes_of(piece_content, datasets, step_sizes=result.sizes))
         _record_piece(run_folder, step, line)
         columns.update(inputs.columns)
         write_piece_checkpoint(run_folder, name, fingerprint, piece, result, line=line)

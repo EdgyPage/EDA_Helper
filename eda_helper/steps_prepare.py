@@ -156,7 +156,8 @@ def raw_data_profile(inputs: StepInputs) -> StepResult:
         caption += f" Read from the Batch folder {batch}, as one batch."
     return StepResult(artifacts=[ArtifactData(
         id=_with_batch(RAW_PROFILE_ID, batch), kind="test result",
-        title="The Raw data as read", caption=caption, n=rows, data=data)])
+        title="The Raw data as read", caption=caption, n=rows, data=data)],
+        sizes={"n": rows, "c": len(profiles)})
 
 
 def cleaning_scripts(inputs: StepInputs) -> StepResult:
@@ -165,18 +166,18 @@ def cleaning_scripts(inputs: StepInputs) -> StepResult:
     entry for each column a script added or changed. A run with no script returns
     nothing."""
     scripts = inputs.run_file["cleaning_scripts"]
-    if len(scripts) == 0:
-        return StepResult()
     batch = _batch_of(inputs.run_file["inputs"]["batch_folders"])
+    (read,) = [read for read in _batches_read(inputs.earlier) if read["batch"] == batch]
+    sizes = {"n": sum(source["rows"] for source in read["sources"]),
+             "c": len(read["profiles"])}
+    if len(scripts) == 0:
+        return StepResult(sizes=sizes)
     sources = inputs.run_file["inputs"]["raw_data_sources"]
     paths = [_source_path(inputs.study_folder, batch, source) for source in sources]
     records = cleaning_script_records(paths, inputs.study_folder / CLEANING_FOLDER,
                                       scripts)
     artifact_id = _with_batch(CLEANING_SCRIPTS_ID, batch)
-    columns_read = {}
-    for read in _batches_read(inputs.earlier):
-        if read["batch"] == batch:
-            columns_read = {source["source"]: source["columns"] for source in read["sources"]}
+    columns_read = {source["source"]: source["columns"] for source in read["sources"]}
     entries = []
     for record in records:
         entries += _cleaning_entries(record, columns_read[record.raw_source], artifact_id)
@@ -188,7 +189,7 @@ def cleaning_scripts(inputs: StepInputs) -> StepResult:
                     "and came out, and the columns it added, removed or changed. Its hash, "
                     "kept in the Lineage, changes with any change to its text.",
             n=sum(record.rows_in for record in records), data=table)],
-        lineage_entries=entries, cleaning_scripts=records)
+        lineage_entries=entries, cleaning_scripts=records, sizes=sizes)
 
 
 def type_proposals(inputs: StepInputs) -> StepResult:
@@ -205,10 +206,8 @@ def type_proposals(inputs: StepInputs) -> StepResult:
         if proposal.id.startswith("type:") and column in hints:
             evidence += _kind_hint_sentence(by_column[column], hints[column])
         proposals.append(replace(proposal, artifact_ids=[TYPES_FORM_ID], evidence=evidence))
-    rows = 0
-    if len(profiles) > 0:
-        rows = profiles[0].rows
-    return StepResult(proposals=proposals, artifacts=[
+    rows = _rows_of(profiles)
+    return StepResult(proposals=proposals, sizes={"n": rows, "c": len(profiles)}, artifacts=[
         ArtifactData(id=TYPES_FORM_ID, kind="table", title="The Types form",
                      caption="One row per column: its proposed type, the share of its values "
                              "present that read as that type (a percent, rounded down), how "
@@ -260,7 +259,8 @@ def column_proposals(inputs: StepInputs) -> StepResult:
                     "whether every value present is the same, or it is an identifier.",
             n=_rows_of(profiles), data=summary)],
         lineage_entries=_cast_entries(profiles, decided, decisions),
-        study_items=[ColumnCacheToWrite(name=name, chunks=chunks, column_types=decided)])
+        study_items=[ColumnCacheToWrite(name=name, chunks=chunks, column_types=decided)],
+        sizes={"n": _rows_of(profiles), "c": len(profiles)})
 
 
 def transform_proposals(inputs: StepInputs) -> StepResult:
@@ -271,8 +271,7 @@ def transform_proposals(inputs: StepInputs) -> StepResult:
     interval is at the run's confidence level."""
     folder, decided = _typed_columns_of(inputs)
     level = confidence_of(inputs.run_file)
-    decisions = inputs.run_file["decisions"]
-    predictors = _predictors_of(decided, decisions)
+    predictors = _predictors_of(decided, inputs.run_file["decisions"])
     numbers = [name for name in predictors if decided[name]["type"] in MEASURE_TYPES]
     dates = [name for name in predictors if decided[name]["type"] in DATE_TYPES]
     combinations = inputs.run_file["combinations"]
@@ -318,7 +317,8 @@ def transform_proposals(inputs: StepInputs) -> StepResult:
             n=rows, data=pd.DataFrame(
                 [{"name": named["name"], "operation": named["operation"],
                   "columns": "; ".join(named["columns"])} for named in combinations])))
-    return StepResult(proposals=proposals, artifacts=artifacts)
+    return StepResult(proposals=proposals, artifacts=artifacts,
+                      sizes={"n": rows, "c": len(decided), "p_m": len(numbers)})
 
 
 def split_proposal(inputs: StepInputs) -> StepResult:
@@ -348,7 +348,8 @@ def split_proposal(inputs: StepInputs) -> StepResult:
                         artifact_ids=[SPLIT_COVERAGE_ID, SPLIT_CHECKS_ID, SPLIT_MERGES_ID],
                         warn=warn)
     rows = len(split.part)
-    return StepResult(proposals=[proposal], samples=list(split.samples), artifacts=[
+    return StepResult(proposals=[proposal], samples=list(split.samples),
+                      sizes={"n": rows, "c": len(decided)}, artifacts=[
         ArtifactData(id=SPLIT_COVERAGE_ID, kind="table",
                      title="What each part of the Split holds",
                      caption="The rows, Units and share of each part, by stratum, with the "
@@ -406,7 +407,8 @@ def clean_dataset_export(inputs: StepInputs) -> StepResult:
     return StepResult(change_records=records, lineage_entries=entries, study_items=[
         CleanDatasetToWrite(name=_clean_name_of(inputs), cache_name=folder.name,
                             cached_columns=kept, new_columns=list(made), part=split.part,
-                            profile=profile)])
+                            profile=profile)],
+        sizes={"n": len(split.part), "c": len(decided)})
 
 
 # --- Where the data is ------------------------------------------------------------------------

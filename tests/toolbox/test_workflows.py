@@ -106,9 +106,11 @@ def test_no_describe_step_reads_a_target() -> None:
 
 @pytest.mark.parametrize("name", DESCRIBE_STEPS)
 def test_each_describe_step_says_its_job_and_finds_nothing_yet(name: str) -> None:
+    # Each step reports the sizes it met for the Run summary, and nothing else yet.
     step = getattr(steps_describe, name)
     assert inspect.getdoc(step)
-    assert step(StepInputs()) == StepResult()
+    inputs = StepInputs(run_file=run_file.starting_run_file("describe"))
+    assert dataclasses.replace(step(inputs), sizes={}) == StepResult()
 
 
 def test_the_describe_report_refuses_until_it_is_written() -> None:

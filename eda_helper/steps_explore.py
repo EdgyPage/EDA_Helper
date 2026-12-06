@@ -70,6 +70,7 @@ only a hypothesis the Objective declared before the run can be primary.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -91,6 +92,7 @@ from .records import StepInputs, StepResult
 from .refusals import refuse
 from .run_file import read_run_file, target_units_of
 from .run_plan import add_result, column_types_of, run_plan_result, unit_keys_of
+from .run_summary import gathered_sizes, model_sizes_of, segment_sizes_of, weeks_of
 from .segments import (
     Segment,
     best_models_of,
@@ -160,6 +162,10 @@ YES_NO_TYPES = ("boolean",)
 CATEGORY_TYPES = ("boolean", "categorical", "ordinal")
 DATE_TYPES = ("date", "timestamp")
 PREDICTOR_TYPES = (*MEASURE_TYPES, *CATEGORY_TYPES)
+# The pairs of a Target and a Predictor the test grid tests, by kind, as the stated costs
+# name them: both numbers, a number and a category of two levels or of more, both categories.
+NUMBER_PAIRS, TWO_GROUP_PAIRS, MANY_GROUP_PAIRS, TABLE_PAIRS = (
+    "number_pairs", "two_group_pairs", "many_group_pairs", "table_pairs")
 # The suite's names that take arguments after a colon.
 CONTROL_CHART = "control_chart"
 TWO_WAY_ANOVA = "two_way_anova"
@@ -261,10 +267,7 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
 def distributions(inputs: StepInputs) -> StepResult:
     """Each Predictor's whole distribution, with fits before and after its transform."""
     _check_suite_names(inputs.run_file["suite"]["add"])
-    result = StepResult()
-    for target in _targets_of(inputs):
-        add_result(result, _distributions_of(inputs, target))
-    return result
+    return _for_each_target(inputs, _distributions_of)
 
 
 def predictors_against_targets(inputs: StepInputs) -> StepResult:
@@ -273,6 +276,7 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
     _check_suite_names(inputs.run_file["suite"]["add"])
     level = intervals.confidence_of(inputs.run_file)
     result = StepResult()
+    met = []
     for target in _targets_of(inputs):
         profile = _profile_of(inputs.earlier, target)
         predictors = profile["predictors"]
@@ -280,6 +284,7 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
         if profile["unit_key"] is not None:
             names.append(profile["unit_key"])
         columns = _analysis_columns(inputs.study_folder, profile, names)
+        met.append(_pair_sizes_of(columns, profile))
         declared = _declared_predictors(inputs.run_file["objective"], target)
         rest = [name for name in predictors if name not in declared]
         units_of = {target: profile["units"]}
@@ -293,12 +298,14 @@ def predictors_against_targets(inputs: StepInputs) -> StepResult:
         result.artifacts.append(_associations_artifact(columns, target, predictors, level))
         add_result(result, _named_tests_of(inputs.run_file["suite"]["add"], profile,
                                            columns, level))
-    return result
+    return replace(result, sizes=gathered_sizes(met))
 
 
 def collinearity_and_pruning(inputs: StepInputs) -> StepResult:
-    """Collinearity, and the VIF pruning Proposal (a Decision)."""
+    """Collinearity, and the VIF pruning Proposal (a Decision), for each Target of two
+    Predictors or more; the most terms of one Target's design (`q`), 0 where none has."""
     result = StepResult()
+    met: list[dict[str, float]] = [{"q": 0}]
     for target in _targets_of(inputs):
         profile = _profile_of(inputs.earlier, target)
         predictors = profile["predictors"]
@@ -306,11 +313,14 @@ def collinearity_and_pruning(inputs: StepInputs) -> StepResult:
             continue
         columns = _analysis_columns(inputs.study_folder, profile, predictors)
         vif_id = artifact_id_of("table:collinearity", target)
+        vifs = vif_table(columns, predictors)
+        # The design's terms: the constant, and the columns each Predictor takes.
+        met.append({"q": 1 + int(vifs["df"].sum())})
         result.artifacts.extend([
             ArtifactData(id=vif_id, kind="table",
                          title=f"How much {target}'s Predictors overlap",
                          caption=VIF_CAPTION, n=len(columns[predictors[0]]),
-                         data=vif_table(columns, predictors)),
+                         data=vifs),
             ArtifactData(id=artifact_id_of("table:condition-indices", target), kind="table",
                          title=f"{target}'s Predictors: combinations that nearly cancel out",
                          caption=CONDITION_CAPTION, n=len(columns[predictors[0]]),
@@ -318,32 +328,37 @@ def collinearity_and_pruning(inputs: StepInputs) -> StepResult:
         for proposal in pruning_proposals(columns, predictors, [], vif_id):
             result.proposals.append(replace(
                 proposal, id=_pruning_id(target, proposal.id)))
-    return result
+    return replace(result, sizes=gathered_sizes(met))
 
 
 def models(inputs: StepInputs) -> StepResult:
     """The naive and pruned models, scored on the Validation part."""
     _check_suite_names(inputs.run_file["suite"]["add"])
-    result = StepResult()
-    for target in _targets_of(inputs):
-        add_result(result, _models_of(inputs, target))
-    return result
+    return _for_each_target(inputs, _models_of)
 
 
 def segments_and_leads(inputs: StepInputs) -> StepResult:
     """Segments and Leads, with the best model per Segment."""
-    result = StepResult()
-    for target in _targets_of(inputs):
-        add_result(result, _segments_of(inputs, target))
-    return result
+    return _for_each_target(inputs, _segments_of)
 
 
 def confirmation(inputs: StepInputs) -> StepResult:
     """The chosen models scored once on the Confirmation part."""
+    return _for_each_target(inputs, _confirmation_of)
+
+
+def _for_each_target(inputs: StepInputs,
+                     result_of: Callable[[StepInputs, str], StepResult]) -> StepResult:
+    """`result_of` each Target of the piece, gathered into one result, whose sizes are
+    those of each Target's result gathered (`gathered_sizes`): their counts summed, the
+    rest the most of them."""
     result = StepResult()
+    met = []
     for target in _targets_of(inputs):
-        add_result(result, _confirmation_of(inputs, target))
-    return result
+        found = result_of(inputs, target)
+        add_result(result, found)
+        met.append(found.sizes)
+    return replace(result, sizes=gathered_sizes(met))
 
 
 # --- Reading the Objective and the Clean dataset ----------------------------------------------
@@ -715,7 +730,9 @@ def _distributions_of(inputs: StepInputs, target: str) -> StepResult:
     if profile["date_column"] is not None:
         names.append(profile["date_column"])
     columns = _analysis_columns(inputs.study_folder, profile, names)
-    result = StepResult()
+    result = StepResult(sizes={"p_m": len(measures), "W": 0})
+    if profile["date_column"] is not None:
+        result.sizes["W"] = weeks_of(columns[profile["date_column"]])
     result.artifacts.append(_quantiles_artifact(target, columns, measures))
     if categories:
         result.artifacts.append(_levels_artifact(target, columns, categories))
@@ -958,6 +975,30 @@ def _with_holm(ranking: pd.DataFrame) -> pd.DataFrame:
     return ranking
 
 
+def _pair_sizes_of(columns: dict[str, pd.Series], profile: dict[str, object]
+                   ) -> dict[str, float]:
+    """The pairs of the Target and each of its Predictors the test grid tests, by kind (both
+    numbers, a number and a category of two levels or of more, both categories), and the
+    levels of the widest category among them (`k`), as `columns` give them."""
+    target = profile["target"]
+    levels = {name: int(columns[name].nunique()) for name in [target, *profile["predictors"]]
+              if profile["types"][name] in CATEGORY_TYPES}
+    sizes: dict[str, float] = dict.fromkeys(
+        [NUMBER_PAIRS, TWO_GROUP_PAIRS, MANY_GROUP_PAIRS, TABLE_PAIRS], 0)
+    for predictor in profile["predictors"]:
+        grouped = [levels[name] for name in (target, predictor) if name in levels]
+        if len(grouped) == 0:
+            sizes[NUMBER_PAIRS] += 1
+        elif len(grouped) == 2:
+            sizes[TABLE_PAIRS] += 1
+        elif grouped[0] <= 2:
+            sizes[TWO_GROUP_PAIRS] += 1
+        else:
+            sizes[MANY_GROUP_PAIRS] += 1
+    sizes["k"] = max(levels.values(), default=0)
+    return sizes
+
+
 def _associations_artifact(columns: dict[str, pd.Series], target: str,
                            predictors: list[str], level: float) -> ArtifactData:
     """The association matrix of the Target and its Predictors, every pair measured, each
@@ -1063,7 +1104,7 @@ def _models_of(inputs: StepInputs, target: str) -> StepResult:
     rows, fits = _rows_and_fits_of(inputs.study_folder, profile, sets, added,
                                    intervals.confidence_of(inputs.run_file))
     scores = validation_scores_of(fits.fits, rows, SEED)
-    result = StepResult(lineage_entries=entries)
+    result = StepResult(lineage_entries=entries, sizes=model_sizes_of(rows, fits.fits))
     result.artifacts.append(ArtifactData(
         id=artifact_id_of(MODELS_PROFILE, target), kind="test result",
         title=f"The models of {target}: their Predictors and the models added",
@@ -1454,11 +1495,13 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
         caption="The Grouping columns the naive Segments were formed on, which the last step "
                 "reads to form them again.",
         n=len(validation.positions), data={"target": target, "grouping": grouping})])
+    met = [{"K": max(1, len(rows.classes))}]
     for view in _views_of(rows, fits, validation.positions):
         best = _best_overall_of(scores, view)
         found, sample = _found_segments_of(validation, view, best, profile, grouping)
         if sample is not None:
             result.samples.append(sample)
+        met.append(segment_sizes_of(found, len(view.predicted)))
         tables = {name: segment_table_of(found, view.actual, predicted, validation.units,
                                          validation.periods, yes_no=view.yes_no, seed=SEED,
                                          level=rows.level)
@@ -1470,7 +1513,7 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
                              years_of_history=profile["years_of_history"], later_tables=None,
                              seed=SEED, level=rows.level)
             result.artifacts.append(_leads_artifact(profile, view, leads, "Validation"))
-    return result
+    return replace(result, sizes=gathered_sizes(met))
 
 
 def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> tuple[ModelRows,
@@ -1685,6 +1728,7 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
         scored = [fit.name for fit in fits.fits if fit.row not in NOT_COMPARED_ROWS]
     scores = confirmation_scores_of(fits.fits, scored, rows, SEED)
     result = _confirmation_scores_result(target, rows, scores, chosen, persistence)
+    met = [{"chosen_fits": len(scored), "K": max(1, len(rows.classes))}]
     grouping = artifact_of(earlier, artifact_id_of(SEGMENTS_PROFILE, target)).data["grouping"]
     parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping),
              _part_rows_of(inputs.study_folder, profile, rows, CONFIRMATION, grouping))
@@ -1694,10 +1738,12 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     for view in _views_of(rows, fits, parts[0].positions):
         best = _best_overall_of(validation_scores, view)
         found, _ = _found_segments_of(parts[0], view, best, profile, grouping)
-        add_result(result, _segments_again(earlier, profile, parts, found,
-                                            (view, later_views[view.label]), best, grouping,
-                                            rows.level))
-    return result
+        segments_later = _segments_again(earlier, profile, parts, found,
+                                         (view, later_views[view.label]),
+                                         best, grouping, rows.level)
+        add_result(result, segments_later)
+        met.append(segments_later.sizes)
+    return replace(result, sizes=gathered_sizes(met))
 
 
 def _later_views_of(rows: ModelRows, scores: ModelScores) -> list[_View]:
@@ -1787,7 +1833,7 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
                               part="Confirmation")
     reformed_names = {segment.name for segment in reformed}
     not_reformed = [str(name) for name in picked["segment"] if name not in reformed_names]
-    result = StepResult(artifacts=[_table_artifact(
+    result = StepResult(sizes=segment_sizes_of(reformed, 0), artifacts=[_table_artifact(
             artifact_id_of("table:segments-confirmation", target, view.label),
             f"The found Segments of {target}, scored again on the Confirmation part", scored,
             " ".join(sentence for sentence in [

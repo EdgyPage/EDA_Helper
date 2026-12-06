@@ -262,17 +262,17 @@ DESCRIBE = Workflow(
         Step(function=steps_describe.associations,
              title="Measure how strongly each pair of columns is associated, ranked by effect "
                    "size, the strongest with intervals",
-             reads=("objective.confidence", "columns.fills")),
+             reads=("objective.confidence", "columns.fills", "inputs")),
         Step(function=steps_describe.collinearity,
              title="Find clusters of columns that overlap (collinearity), with each column's "
                    "variance inflation factor (VIF)",
-             reads=("columns.fills",)),
+             reads=("columns.fills", "inputs")),
         Step(function=steps_describe.row_groups,
              title="Find groups of rows alike, each described by how it differs from the rest",
-             reads=("columns.grouping_columns",)),
+             reads=("columns.grouping_columns", "inputs")),
         Step(function=steps_describe.weekly_charts,
              title="Chart each column week by week (control charts), when the data has a date",
-             reads=("columns.period_columns",)),
+             reads=("columns.period_columns", "inputs")),
         Step(function=steps_describe.confirmation,
              title="Measure the strongest pairs, found on the Training part, once on the "
                    "Confirmation part",

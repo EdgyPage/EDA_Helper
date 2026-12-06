@@ -46,7 +46,8 @@ FIELDS = {
     "DerivedSetToWrite": ["name", "clean_dataset", "columns"],
     "StepInputs": ["columns", "run_file", "earlier", "study_folder"],
     "StepResult": ["proposals", "artifacts", "change_records", "lineage_entries",
-                   "ledger_entries", "claims", "cleaning_scripts", "samples", "study_items"],
+                   "ledger_entries", "claims", "cleaning_scripts", "samples", "study_items",
+                   "sizes"],
     # 0.2's shared records: D05 Q11, D15 Q12 with D16's Comments, D14 and D01 Q15.
     "RunSummaryRow": ["step", "piece", "sitting", "start", "end", "seconds", "memory_peak_mib",
                       "rows", "columns", "big_o", "operations"],
@@ -143,12 +144,24 @@ def test_a_step_that_finds_nothing_returns_an_empty_result_whose_lists_are_its_o
     first = records.StepResult()
     second = records.StepResult()
     assert first == second
-    assert all(value == [] for value in dataclasses.asdict(first).values())
+    found = dataclasses.asdict(first)
+    assert found.pop("sizes") == {}
+    assert all(value == [] for value in found.values())
     first.proposals.append(records.Proposal(
         id="type:order_date", step="type_proposals", columns=["order_date"],
         change={"type": "date", "format": "%Y-%m-%d"},
         evidence="99.8% of 7,300 values parse as dates written year-month-day."))
     assert second.proposals == []
+
+
+def test_a_step_s_sizes_are_its_own_counts_by_the_stated_costs_names() -> None:
+    # What the step met, such as its design's terms and each model's fits, for the Run
+    # summary to count its stated work with; each result holds its own.
+    met = records.StepResult(sizes={"q": 40, "lda_fits": 3})
+    assert met.sizes == {"q": 40, "lda_fits": 3}
+    first = records.StepResult()
+    first.sizes["q"] = 12
+    assert records.StepResult().sizes == {}
 
 
 def test_a_proposal_carries_no_checks_unless_it_is_a_run_plan_with_some() -> None:

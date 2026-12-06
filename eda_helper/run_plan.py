@@ -59,6 +59,7 @@ from .wording import count_of
 from .refusals import refuse
 from .rules import RULES, sentence_of
 from .run_file import read_run_file
+from .run_summary import gathered_sizes
 from .text import number_text
 from .units import REACHED_THE_END
 
@@ -397,9 +398,13 @@ def unit_keys_of(prepare_run_file: dict[str, object]) -> list[str]:
 
 def add_result(result: StepResult, other: StepResult) -> None:
     """Add everything `other` holds (its Artifacts, claims, Proposals and the rest) to
-    `result`, for a step that gathers its pieces' results into one."""
+    `result`, for a step that gathers its pieces' results into one. Its sizes are gathered
+    as `run_summary.gathered_sizes` gathers a step's sizes over its Targets."""
     for each in dataclasses.fields(StepResult):
-        getattr(result, each.name).extend(getattr(other, each.name))
+        if each.name == "sizes":
+            result.sizes.update(gathered_sizes([result.sizes, other.sizes]))
+        else:
+            getattr(result, each.name).extend(getattr(other, each.name))
 
 
 def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str) -> StepResult:
