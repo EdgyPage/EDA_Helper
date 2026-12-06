@@ -783,9 +783,8 @@ def warnings_in_run_file(run_file: object) -> list[str]:
     about: a value the run uses as written, though outside the range it runs best in (the
     confidence level, the leaderboard's rows, a model's setting); a model both `suite.only` and
     `suite.add` name; a setting for a model the run doesn't fit; a graph asked for twice;
-    more Graph requests than a Report draws. The Dashboard says the same, but for the
-    settings' warnings, which its check doesn't hold yet. A Run file with problems has none:
-    `problems_in_run_file` says what to fix first."""
+    more Graph requests than a Report draws. The Dashboard's check says the same. A Run file
+    with problems has none: `problems_in_run_file` says what to fix first."""
     if problems_in_run_file(run_file):
         return []
     run_file = _with_later_keys(run_file)

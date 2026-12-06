@@ -23,8 +23,8 @@ import pytest
 import eda_helper as eh
 import offline_policy
 from test_report_prepare import decide_billing_date, edit_run_file, printed_by
-from eda_helper import artifacts, dashboard, graph, page, rules, run_file, wording
-from eda_helper import workflows
+from eda_helper import artifacts, costs, dashboard, graph, page, rules, run_file, run_plan
+from eda_helper import wording, workflows
 
 BUILT = dashboard.dashboard_page()
 DATA_SCRIPT = re.compile(r'<script type="application/json" id="dashboard-data">(.*?)</script>',
@@ -862,3 +862,314 @@ def with_a_digits_key() -> dict[str, object]:
 
 def test_the_page_hashes_a_run_file_with_a_digits_key_as_the_toolbox_does() -> None:
     assert run_file.hash_of(with_a_digits_key()) == NODE_DIGITS_KEY_HASH
+
+
+# --- The Model library panel ----------------------------------------------------------------
+
+# The run's sizes, by their names in the stated costs, that the page works out each model's cost
+# and memory at, and the settings it changes them to: every setting a stated cost reads.
+LIBRARY_SIZES = {"n": 1_000_000, "n_tr": 600_000, "n_v": 200_000, "p": 12, "q": 40, "K": 3}
+CHANGED_SETTINGS = {"sample_rows": 400_000,
+                    "gradient_boosting": {"iterations": 300, "leaves": 63},
+                    "random_forest": {"trees": 300, "leaves": 2000, "rows_per_tree": 50_000},
+                    "knn": {"rows": 40_000}, "elastic_net": {"rows": 100_000},
+                    "approximate_kernel_svm": {"rows": 100_000, "components": 600}}
+
+# What the page's `modelCostOf` and `settingsToLower` must print in Node 22 for every row of the
+# Model library at `LIBRARY_SIZES`, first at its default settings, then at `CHANGED_SETTINGS`:
+# its operations, its memory in bytes, and the settings to lower, as `suite.settings` names
+# them.
+PAGE_MODEL_COSTS = {
+    "baseline": [[600000.0, 4800000.0, []], [600000.0, 4800000.0, []]],
+    "ols": [[1920064000.0, 16012800.0, []], [1920064000.0, 16012800.0, []]],
+    "logit": [[96960064000.0, 16012800.0, []], [96960064000.0, 16012800.0, []]],
+    "multinomial_logit": [[1440864000000.0, 132915200.0, ["sample_rows"]],
+                          [2880864000000.0, 265715200.0, ["sample_rows"]]],
+    "ordered_logit": [[186792000000.0, 65600000.0, ["sample_rows"]],
+                      [373584000000.0, 131200000.0, ["sample_rows"]]],
+    "poisson": [[96960064000.0, 16012800.0, []], [96960064000.0, 16012800.0, []]],
+    "gradient_boosting": [[3619200000.0, 21624576.0, ["sample_rows"]],
+                          [25958400000.0, 43224576.0, ["sample_rows"]]],
+    "shallow_tree": [[126789411.41594505, 28800000.0, ["sample_rows"]],
+                     [267978822.8318901, 57600000.0, ["sample_rows"]]],
+    "quantile_median": [[320384000000.0, 192000000.0, ["sample_rows"]],
+                        [640704000000.0, 384000000.0, ["sample_rows"]]],
+    "quantile_p90": [[320384000000.0, 192000000.0, ["sample_rows"]],
+                     [640704000000.0, 384000000.0, ["sample_rows"]]],
+    "gamma_regression": [[96960064000.0, 16012800.0, []], [96960064000.0, 16012800.0, []]],
+    "log_ols": [[1944064000.0, 20812800.0, []], [1944064000.0, 20812800.0, []]],
+    "negative_binomial_regression": [[96960064000.0, 16012800.0, []],
+                                     [96960064000.0, 16012800.0, []]],
+    "robust_regression": [[160000000000.0, 192000000.0, ["sample_rows"]],
+                          [320000000000.0, 384000000.0, ["sample_rows"]]],
+    "elastic_net": [[1640000000.0, 56000000.0, ["elastic_net.rows"]],
+                    [2320000000.0, 112000000.0, ["elastic_net.rows"]]],
+    "random_forest": [[3449050971.091868, 14400000.0, ["sample_rows"]],
+                      [31027088139.384888, 48000000.0,
+                       ["random_forest.trees", "random_forest.leaves"]]],
+    "naive_bayes": [[72000000.0, 32000960.0, []], [72000000.0, 32000960.0, []]],
+    "lda": [[320000000.0, 128000000.0, ["sample_rows"]],
+            [640000000.0, 256000000.0, ["sample_rows"]]],
+    "qda": [[320000000.0, 128000000.0, ["sample_rows"]],
+            [640000000.0, 256000000.0, ["sample_rows"]]],
+    "knn": [[160000800000.0, 73508864.0, ["knn.rows"]],
+            [320001600000.0, 79908864.0, ["knn.rows"]]],
+    "linear_svm": [[72000000000.0, 128000000.0, ["sample_rows"]],
+                   [144000000000.0, 256000000.0, ["sample_rows"]]],
+    "linear_svr": [[8000000000.0, 128000000.0, ["sample_rows"]],
+                   [16000000000.0, 256000000.0, ["sample_rows"]]],
+    "approximate_kernel_svm": [
+        [135627000000.0, 720000000.0,
+         ["approximate_kernel_svm.components", "approximate_kernel_svm.rows"]],
+        [542616000000.0, 2880000000.0,
+         ["approximate_kernel_svm.components", "approximate_kernel_svm.rows"]]],
+    "kernel_svm": [[0.0, 0.0, []], [0.0, 0.0, []]],
+    "uncapped_random_forest": [[0.0, 0.0, []], [0.0, 0.0, []]],
+    "hierarchical_clustering": [[0.0, 0.0, []], [0.0, 0.0, []]],
+    "deep_learning": [[0.0, 0.0, []], [0.0, 0.0, []]],
+}
+
+
+def library_data() -> dict[str, object]:
+    """What the page embeds for its Model library panel, beyond the rule data."""
+    return page_data()["model_library"]
+
+
+def test_the_page_works_out_a_model_s_cost_with_one_evaluator_held_to_costs_py() -> None:
+    script = page_script()
+    assert script.count("function modelCostOf(") == 1
+    assert script.count("function settingsToLower(") == 1
+    rows = [row["name"] for row in rules.RULES["models"]["rows"]]
+    assert list(PAGE_MODEL_COSTS) == rows
+    for name in rows:
+        python = []
+        for settings in ({}, CHANGED_SETTINGS):
+            cost = costs.model_cost_of(name, LIBRARY_SIZES, settings)
+            python.append([pytest.approx(cost.operations, rel=1e-12),
+                           pytest.approx(cost.memory_bytes, rel=1e-12),
+                           costs.settings_to_lower(name, LIBRARY_SIZES, settings)])
+        assert PAGE_MODEL_COSTS[name] == python, name
+
+
+def test_the_page_fills_a_setting_s_size_as_costs_py_does() -> None:
+    held = library_data()
+    assert held["setting_sizes"] == costs.SETTING_SIZES
+    assert held["depth_sizes"] == costs.DEPTH_SIZES
+    assert held["sample_rows"] == run_file.SAMPLE_ROWS_SETTING.name
+
+
+def test_the_page_holds_each_setting_s_words_and_range_as_the_run_file_check_does() -> None:
+    """A ticked model's settings open with each one's default, range and what it trades, the
+    words the check's warning names."""
+    held = library_data()["settings"]
+    every = {model: settings for model, settings in run_file.SETTINGS.items() if settings}
+    every[run_file.SAMPLE_ROWS_SETTING.name] = {
+        run_file.SAMPLE_ROWS_SETTING.name: run_file.SAMPLE_ROWS_SETTING}
+    assert list(held) == list(every)
+    for model, settings in every.items():
+        assert list(held[model]) == list(settings), model
+        for name, setting in settings.items():
+            assert held[model][name] == {
+                "default": setting.default, "low": setting.low, "high": setting.high,
+                "whole_number": setting.takes_whole_number, "shown": setting.shown,
+                "trades": setting.trades}, f"{model}.{name}"
+
+
+# The Run files whose models' memory the page warns of at `LIBRARY_SIZES`: the approximate
+# kernel SVM added at its defaults, past 600 MB, and at `CHANGED_SETTINGS`, past 1 GB.
+def memory_run_file(settings: dict[str, object]) -> dict[str, object]:
+    planned = run_file.starting_run_file("explore")
+    planned["suite"]["add"] = ["approximate_kernel_svm"]
+    planned["suite"]["settings"] = settings
+    return planned
+
+
+# What the page's panel printed in Node 22 for each of `memory_run_file({})` and
+# `memory_run_file(CHANGED_SETTINGS)`: the warning past 600 MB, then past 1 GB, each naming the
+# settings to lower. Neither stops the Run file being saved.
+PAGE_MEMORY_WARNINGS = [
+    ["The approximate kernel SVM would hold about 687 MB at this run's sizes, past 600 MB, "
+     "well over half the memory the Toolbox is built to stay within: lower "
+     "suite.settings.approximate_kernel_svm.components or "
+     "suite.settings.approximate_kernel_svm.rows in the Run file to lower it. The run fits it "
+     "as the Run file sets it."],
+    ["The approximate kernel SVM would hold about 2,747 MB at this run's sizes, past 1 GB, the "
+     "memory the Toolbox is built to stay within: lower "
+     "suite.settings.approximate_kernel_svm.components or "
+     "suite.settings.approximate_kernel_svm.rows in the Run file to lower it. The run fits it "
+     "as the Run file sets it."],
+]
+
+
+def test_the_page_warns_of_memory_over_600_mb_and_over_1_gb_as_the_run_plan_does() -> None:
+    assert library_data()["memory_warnings"] == [[limit, words] for limit, words
+                                                 in run_plan.MEMORY_WARNINGS]
+    assert "function memoryWarnings(" in page_script()
+    said = [run_plan.memory_warnings_of(memory_run_file(settings), LIBRARY_SIZES)
+            for settings in ({}, CHANGED_SETTINGS)]
+    assert said == PAGE_MEMORY_WARNINGS
+    for settings in ({}, CHANGED_SETTINGS):
+        assert run_file.problems_in_run_file(memory_run_file(settings)) == []
+
+
+def with_settings_warned() -> dict[str, object]:
+    """`edited_run_file` with settings outside their ranges, and settings for a model the run
+    doesn't fit: each kept, with a warning."""
+    warned = edited_run_file()
+    warned["suite"]["settings"] = {
+        "sample_rows": 600_000,
+        "gradient_boosting": {"iterations": 5000, "learning_rate": 0.001},
+        "knn": {"neighbours": 15}}
+    return warned
+
+
+def with_settings_broken() -> dict[str, object]:
+    """`edited_run_file` with settings the check can't run: a model with none, a setting a
+    model hasn't, a value of the wrong kind, and a name that isn't a model."""
+    broken = edited_run_file()
+    broken["suite"]["settings"] = {"ols": {"x": 1},
+                                   "gradient_boosting": {"depth": 3, "iterations": 2.5},
+                                   "sample_rows": "many", "deep_thought": {}}
+    return broken
+
+
+# What the page's check printed in Node 22: every warning it gave on `with_settings_warned`, and
+# every problem it named in `with_settings_broken`.
+PAGE_SETTINGS_WARNINGS = [
+    "suite.settings.sample_rows: 600,000 is outside 50,000 to 500,000, the range it runs best "
+    "in: more rows give every sampled model a steadier fit, at memory that grows with them; "
+    "fewer save memory and time but leave every sampled fit less steady. The run uses it as "
+    "written.",
+    "suite.settings.gradient_boosting.iterations: 5,000 is outside 20 to 1,000, the range it "
+    "runs best in: more trees follow the Training rows more closely and take longer, in step "
+    "with their number; fewer can stop before the trees find the data's shape. The run uses it "
+    "as written.",
+    "suite.settings.gradient_boosting.learning_rate: 0.001 is outside 0.01 to 0.3, the range "
+    "it runs best in: a larger rate lets each tree count for more, so fewer trees get as far "
+    "but the fit can overshoot the best one; a smaller one needs more iterations to get as "
+    "far. The run uses it as written.",
+    'suite.settings.knn: "knn" runs only where suite.add or suite.only names it, so its '
+    "settings change nothing; name it there to fit it, or take its settings out.",
+]
+PAGE_SETTINGS_PROBLEMS = [
+    'suite.settings.ols: "ols" has no settings to change. The models with settings are '
+    '"gradient_boosting", "shallow_tree", "elastic_net", "random_forest", "knn", "linear_svm", '
+    '"linear_svr" and "approximate_kernel_svm"; "sample_rows", written beside them, sets the '
+    "most Training rows of the seeded sample every model fitted on one reads.",
+    'suite.settings.gradient_boosting.depth: "depth" isn\'t a setting of "gradient_boosting"; '
+    'its settings are "iterations", "leaves", "learning_rate" and "min_leaf_rows".',
+    "suite.settings.gradient_boosting.iterations: needs a whole number, not 2.5. Its default "
+    "is 100; its range is 20 to 1,000.",
+    'suite.settings.sample_rows: needs a whole number, not "many". Its default is 200,000; its '
+    "range is 50,000 to 500,000.",
+    'suite.settings.deep_thought: "deep_thought" isn\'t a model. The models with settings are '
+    '"gradient_boosting", "shallow_tree", "elastic_net", "random_forest", "knn", "linear_svm", '
+    '"linear_svr" and "approximate_kernel_svm"; "sample_rows", written beside them, sets the '
+    "most Training rows of the seeded sample every model fitted on one reads.",
+]
+
+
+def test_the_page_keeps_a_setting_outside_its_range_with_the_check_s_warning() -> None:
+    script = page_script()
+    assert "settingsWarnings(" in script
+    assert run_file.problems_in_run_file(with_settings_warned()) == []
+    assert run_file.warnings_in_run_file(with_settings_warned()) == PAGE_SETTINGS_WARNINGS
+
+
+def test_the_page_names_every_problem_of_the_settings_as_the_check_does() -> None:
+    assert "settingKindProblems(" in page_script()
+    assert run_file.problems_in_run_file(with_settings_broken()) == PAGE_SETTINGS_PROBLEMS
+
+
+def library_field() -> dict[str, object]:
+    """The suite panel's Model library: the field that edits `suite.only`, and with it
+    `suite.add` and `suite.settings`."""
+    return fields_by_key(panels_by_section()["suite"])["only"]
+
+
+def test_the_suite_panel_shows_the_model_library_with_its_three_way_switch() -> None:
+    field = library_field()
+    assert field["kind"] == "model_library"
+    values = [value for value, _ in field["choices"]]
+    words = [label for _, label in field["choices"]]
+    assert values == ["null", "names", "best"]
+    assert words[0].startswith("The defaults")
+    assert words[1].startswith("Only the ticked models")
+    assert "best of each family" in words[2] and "latest" in words[2]
+
+
+# Each switch, as the page wrote `suite` in Node 22 from `edited_run_file`: "The defaults" with
+# a proposed and a named model ticked and the named one's setting changed; "Only the ticked
+# models" opened on a Run file whose suite.add names knn, ticked again here, written once; and
+# "The best of each family from the latest run".
+PAGE_SWITCHES = {
+    "null": {"add": ["random_forest", "knn"], "only": None,
+             "settings": {"knn": {"neighbours": 50}}},
+    "names": {"add": [], "only": ["baseline", "ols", "knn"], "settings": {}},
+    "best": {"add": [], "only": "best", "settings": {}},
+}
+
+
+def test_each_switch_writes_a_run_file_the_check_accepts() -> None:
+    assert list(PAGE_SWITCHES) == [value for value, _ in library_field()["choices"]]
+    fitted = {}
+    for value, written in PAGE_SWITCHES.items():
+        switched = edited_run_file()
+        switched["suite"] |= written
+        assert run_file.problems_in_run_file(switched) == [], value
+        assert run_file.warnings_in_run_file(switched) == [], value
+        fitted[value] = run_file.models_fitted_by(switched["suite"]["add"],
+                                                  switched["suite"]["only"])
+    assert {"random_forest", "knn"} <= set(fitted["null"])
+    assert fitted["names"] == ["baseline", "ols", "knn"]
+
+
+# The panel's own warnings and notes, which no Run file check gives, by what each says: a
+# ticked model that fits none of the run's Targets is skipped, saying why; a ticked proposed
+# model is fitted without waiting for its check; a model ticked under "Only the ticked models"
+# that suite.add names too is listed twice and written once.
+PANEL_SENTENCES = {"fits_no_target": "skip", "proposed_ticked": "without waiting",
+                   "listed_twice": "once"}
+
+
+def test_the_panel_never_refuses_and_says_each_of_its_own_warnings() -> None:
+    sentences = library_data()["sentences"]
+    script = page_script()
+    for name, says in PANEL_SENTENCES.items():
+        assert says in sentences[name], name
+        assert f"'{name}'" in script, name
+    for sentence in sentences.values():
+        assert wording.banned_phrases_in(sentence, is_effects=True,
+                                         inside_conditional=False) == [], sentence
+
+
+def test_out_models_sit_in_a_closed_list_with_their_reasons() -> None:
+    script = page_script()
+    assert "Not offered" in script + json.dumps(library_data())
+    out =[row for row in rules.RULES["models"]["rows"] if row["tier"] == run_file.OUT]
+    assert out and all(row["out_reason"] for row in out)
+    assert "out_reason" in script
+
+
+def test_an_explore_take_away_carries_each_model_s_cost_for_each_target_at_its_sizes(
+        take_aways: TakeAways) -> None:
+    take_away, run_file_text = take_aways.explore
+    inputs = json.loads(RUN_INPUTS.search(take_away).group(1))
+    library = inputs["model_library"]
+    (clean_folder,) = take_aways.study_folder.glob("clean-*")
+    index = json.loads((clean_folder / "columns.json").read_text(encoding="utf-8"))
+    types = {entry["name"]: entry["type"] for entry in index["columns"]}
+    targets = json.loads(run_file_text)["objective"]["targets"]
+    assert [entry["target"] for entry in library["targets"]] == [
+        target["target"] for target in targets]
+    for entry in library["targets"]:
+        fitting = [row["name"] for row in rules.RULES["models"]["rows"]
+                   if row["tier"] != run_file.OUT
+                   and types[entry["target"]] in row["target_types"]]
+        assert list(entry["models"]) == fitting
+        for name, carried in entry["models"].items():
+            cost = costs.model_cost_of(name, entry["sizes"], {})
+            assert carried == {"operations": pytest.approx(cost.operations),
+                               "memory_bytes": pytest.approx(cost.memory_bytes)}, name
+    # The Study holds no finished explore run, so no seconds per operation of the models step.
+    assert library["seconds_per_operation"] is None

@@ -314,23 +314,68 @@ def _memory_warning(name: str, memory: float, limit: str, to_lower: list[str]) -
             f"{lower} to lower it. The run fits it as the Run file sets it.")
 
 
+def model_library_of(run_file: dict[str, object], study_folder: Path) -> dict[str, object]:
+    """What a run's take-away Dashboard reads for its Model library from the Run file
+    `run_file` and the Study `study_folder`, and never a data row: for each Target a Clean
+    dataset holds, in the Run file's order, the sizes the models' stated costs read at this
+    run (`sizes_of`, with the Target's own Predictors `p`, design terms `q` and classes `K`),
+    and the work and memory of each model the Library offers that fits the Target's type, at
+    its default settings (`costs.model_cost_of`); and the seconds per operation of the models
+    step in the Workflow's latest finished run, or None before one. No Target where the Run
+    file names no Clean dataset."""
+    rates = earlier_rates(study_folder, run_file["workflow"], 1)
+    rate = rates[-1].get("models") if rates else None
+    library: dict[str, object] = {"targets": [], "seconds_per_operation":
+                                  rate if rate is not None and np.isfinite(rate) else None}
+    roles = _roles_of(run_file)
+    held = [_columns_and_types(study_folder, name, roles.derived_sets)[:2]
+            for name in roles.clean_datasets]
+    sizes = sizes_of(run_file, dataset_sizes_of(run_file, study_folder))
+    for target, predictors in roles.predictors.items():
+        holding = [(columns, types) for columns, types in held if target in columns]
+        if not holding:
+            continue
+        columns, types = holding[0]
+        target_sizes = sizes | _target_model_sizes(columns, types, target, predictors)
+        models = {}
+        for row in MODELS:
+            if row.tier != OUT and types[target] in row.target_types:
+                cost = model_cost_of(row.name, target_sizes, {})
+                models[row.name] = {"operations": cost.operations,
+                                    "memory_bytes": cost.memory_bytes}
+        library["targets"].append({"target": target, "sizes": target_sizes, "models": models})
+    return library
+
+
 def _model_sizes_of(roles: _Roles, datasets: list[_Dataset]) -> dict[str, float]:
     """The sizes the models' stated memory reads that only the data says, at their most over
-    the Targets: the terms of a model's design (`q`), each category counting its levels but
-    one, at most MOST_LEVELS, before rare levels are pooled; and the Target's classes
-    (`K`), 1 for a number Target."""
+    the Targets (`_target_model_sizes`), and 1 where no dataset holds a Target."""
     terms = [1]
     classes = [1]
     for target, predictors in roles.predictors.items():
         holding = _holding(datasets, target)
-        if not holding:
-            continue
-        dataset = holding[0]
-        terms.append(1 + sum(_terms_of_column(dataset, name) for name in predictors
-                             if name in dataset.columns))
-        if dataset.types[target] in CHANCE_TYPES:
-            classes.append(max(1, _levels_of(dataset.columns[target])))
+        if holding:
+            each = _target_model_sizes(holding[0].columns, holding[0].types, target,
+                                       predictors)
+            terms.append(each["q"])
+            classes.append(each["K"])
     return {"q": max(terms), "K": max(classes)}
+
+
+def _target_model_sizes(columns: dict[str, pd.Series], types: dict[str, str], target: str,
+                        predictors: list[str]) -> dict[str, float]:
+    """The sizes the models' stated costs read that only the data says, for the Target
+    `target` with its Predictors `predictors`, as a dataset's `columns`, of `types`, hold
+    them: how many Predictors
+    (`p`); the terms of a model's design (`q`), each category counting its levels but one, at
+    most MOST_LEVELS, before rare levels are pooled; and the Target's classes (`K`), 1 for a
+    number Target."""
+    classes = 1
+    if types[target] in CHANCE_TYPES:
+        classes = max(1, _levels_of(columns[target]))
+    terms = 1 + sum(_terms_of_column(columns[name], types[name]) for name in predictors
+                    if name in columns)
+    return {"p": len(predictors), "q": terms, "K": classes}
 
 
 def _target_types_of(roles: _Roles, datasets: list[_Dataset]) -> set[str]:
@@ -339,12 +384,12 @@ def _target_types_of(roles: _Roles, datasets: list[_Dataset]) -> set[str]:
             if _holding(datasets, target)}
 
 
-def _terms_of_column(dataset: _Dataset, name: str) -> int:
-    """The design terms of the column `name`: a category's levels but one, at most
+def _terms_of_column(column: pd.Series, column_type: str) -> int:
+    """The design terms of `column`, of `column_type`: a category's levels but one, at most
     MOST_LEVELS; one for any other column."""
-    if dataset.types[name] not in CHANCE_TYPES:
+    if column_type not in CHANCE_TYPES:
         return 1
-    return max(1, min(_levels_of(dataset.columns[name]), MOST_LEVELS) - 1)
+    return max(1, min(_levels_of(column), MOST_LEVELS) - 1)
 
 
 def _levels_of(column: pd.Series) -> int:
@@ -524,20 +569,7 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
     it."""
     folder = study_folder / name
     index = read_column_index(folder)
-    columns = open_clean_dataset(folder)
-    types = column_types_of(index)
-    period_set_columns = set()
-    for derived in derived_sets:
-        derived_folder = study_folder / derived
-        derived_index = read_column_index(derived_folder)
-        if derived_index.get("clean_dataset") != name:
-            continue
-        derived_columns = open_clean_dataset(derived_folder)
-        columns.update(derived_columns)
-        types.update(column_types_of(derived_index))
-        # A periods run's columns are its Period set's.
-        if derived_folder.name.split("-")[0] == PERIOD_SET_KIND:
-            period_set_columns.update(derived_columns)
+    columns, types, period_set_columns = _columns_and_types(study_folder, name, derived_sets)
     unit_keys = unit_keys_of(read_run_file(folder / RUN_FILE))
     held_unit_keys = [key for key in unit_keys if key in columns]
     unit_codes = None
@@ -551,6 +583,29 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
                     unit_count=unit_count,
                     in_training=(columns[PART_COLUMN] == TRAINING_PART).to_numpy(),
                     in_validation=(columns[PART_COLUMN] == FLOOR_PART).to_numpy())
+
+
+def _columns_and_types(study_folder: Path, name: str, derived_sets: list[str]
+                       ) -> tuple[dict[str, pd.Series], dict[str, str], set[str]]:
+    """The columns of the Clean dataset `name` in the Study, mapped, with those of each
+    Derived set in `derived_sets` made from it; each column's type; and the columns of its
+    Period sets."""
+    folder = study_folder / name
+    columns = open_clean_dataset(folder)
+    types = column_types_of(read_column_index(folder))
+    period_set_columns = set()
+    for derived in derived_sets:
+        derived_folder = study_folder / derived
+        derived_index = read_column_index(derived_folder)
+        if derived_index.get("clean_dataset") != name:
+            continue
+        derived_columns = open_clean_dataset(derived_folder)
+        columns.update(derived_columns)
+        types.update(column_types_of(derived_index))
+        # A periods run's columns are its Period set's.
+        if derived_folder.name.split("-")[0] == PERIOD_SET_KIND:
+            period_set_columns.update(derived_columns)
+    return columns, types, period_set_columns
 
 
 def column_types_of(index: dict[str, object]) -> dict[str, str]:

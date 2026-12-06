@@ -19,7 +19,16 @@ What the page does, in plain JavaScript with nothing to install and nothing fetc
   hash of the Run file it opened, computed as `run_file.hash_of` computes it (the SHA-256 of
   `JSON.stringify(run_file, null, 2)` and a newline, byte for byte the text Python hashes);
 - it reads a Clean dataset's `columns.json`, the list of its columns and their types the
-  Toolbox writes, for the Causal graph's Nodes and the Run plan's types;
+  Toolbox writes, for the Causal graph's Nodes, the Run plan's types and the Model library's
+  Targets;
+- **the Model library**, in the suite panel: a switch of three (the defaults with any model
+  ticked, only the ticked models, or the best of each family from the latest run), and each
+  model's row, ticked to fit it, saying whether it fits each Target, with its settings, each
+  with its default, range and what it trades. In the Dashboard a run writes into its folder
+  (its take-away), it shows each model's work and memory at the run's sizes, worked out again
+  as settings change by the same rule as `costs.py`. It never refuses: it warns of a model that fits no Target, a
+  proposed model ticked, a fit past 600 MB or 1 GB, and what the check warns of. The models
+  not offered are in a closed list, each with why and what to run instead;
 - **the Run plan** (explore, effects and periods): it reads a CSV snippet, picked or pasted,
   its header and up to 20 rows shown as example values; it infers no types, showing the type
   prepare gave a column in a Clean dataset read above, and otherwise letting the person tag
@@ -56,8 +65,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import artifacts, clean_dataset, column_types, page, rules, run_file, run_plan
-from . import steps_effects, workflows
+from . import artifacts, clean_dataset, column_types, costs, page, report_explore, rules
+from . import run_file, run_plan, steps_effects, suite_models, workflows
 from .paths import DASHBOARD, PACKET_FOLDER, TOOLBOX_FOLDER
 from .records import StepInputs
 from .run import RUN_FOLDER_PATTERN, TAKE_AWAY_INPUTS_ID
@@ -86,6 +95,19 @@ SHAPE_RUN_FILE["objective"]["targets"] = [{"target": "revenue", "predictors": ["
 # IDENTIFIER_NAME_PATTERNS, each as the script's pattern and its flags, "i" for any case.
 IDENTIFIER_NAME_PATTERNS = [[pattern, "i" if in_any_case else ""]
                             for pattern, in_any_case in column_types.IDENTIFIER_NAME_PATTERNS]
+# What the Model library panel says that no Run file check says, each filled with a model's
+# title: a ticked model that fits none of the run's Targets; a ticked proposed model; and a model
+# the Run file named in both suite.add and suite.only.
+LIBRARY_SENTENCES = {
+    "fits_no_target": "{title} fits none of this run's Targets, so the run will skip it, and "
+                      "its Report says why. It stays ticked, and fits once a Target it fits "
+                      "is named.",
+    "proposed_ticked": "{title} is a proposed model: ticked, the run fits it without waiting "
+                       "for a Decision to accept the Proposal that would offer it.",
+    "listed_twice": "{title} is named in suite.add as well as ticked here, as the check warns: "
+                    "the panel fixes it for you, writing it once, in suite.only, at your next "
+                    "tick or switch, and the run fits it the same.",
+}
 
 
 def field(key: str, label: str, kind: str, help_text: str = "",
@@ -253,19 +275,23 @@ SPLIT_FIELD = field("split", "The Split", "object", fields=[
 ])
 
 SUITE_FIELD = field("suite", "The suite", "object", fields=[
-    field("add", "Methods to add", "names",
-          "By name, one per line. Naming a method only adds it to the defaults; nothing here "
-          "leaves one out."),
-    field("only", "Models to fit", "models",
-          "Which models the models step fits. Fitting fewer makes a rerun quicker.",
-          choices=[["null", "Every model the run fits by default"],
-                   ["best", "The best of each family of models in the latest finished run of "
-                            "this Workflow"],
-                   ["names", "Only the models named here"]],
-          names_label="The models to fit", names_help="By name, one per line."),
-    field("settings", "Model settings", "json_object",
-          'Settings that change a model from its defaults, by model, written as JSON, such as '
-          '{"gradient_boosting": {"iterations": 300}}. Leave it as {} for every default.'),
+    field("add", "Tests and charts to add", "methods_to_add",
+          "By name, one per line. Naming one only adds it to the defaults; nothing here leaves "
+          "one out. Models are ticked in the Model library below."),
+    field("only", "The Model library", "model_library",
+          "Which models the models step fits. Tick a model to fit it, and open its settings "
+          "from its row. Fitting fewer makes a rerun quicker.",
+          choices=[["null", "The defaults: the models the run always fits, each proposed model "
+                            "its Decision accepts, and any you tick (written in suite.add)"],
+                   ["names", "Only the ticked models (written in suite.only)"],
+                   ["best", "The best of each family from the latest run: the best model of "
+                            "each family (a kind of model, such as linear models, forests or "
+                            "boosted trees) in the latest finished run of this Workflow, with "
+                            "the baseline"]]),
+    field("settings", "Model settings", "library_settings",
+          "A model that doesn't read every Training row fits on a seeded sample of them, "
+          "stated with its fit: this sets the most rows that sample holds. Each model's own "
+          "settings open from its row in the Model library above."),
     field("leaderboard", "Rows of the leaderboard", "whole",
           "How many models the leaderboard lists, best first: 10 unless you change it, and "
           "5 to 50 read well."),
@@ -373,7 +399,8 @@ PANELS: list[dict[str, object]] = [
               "and the third is opened only to confirm.",
      "field": SPLIT_FIELD},
     {"section": "suite", "title": "The suite",
-     "intro": "The methods the run uses beyond its defaults.",
+     "intro": "The models the run fits and their settings, the tests and charts it adds to "
+              "its defaults, and the leaderboard.",
      "field": SUITE_FIELD},
     {"section": "combinations", "title": "Combination Predictors",
      "intro": "New Predictors, each a ratio, difference, product or sum of columns.",
@@ -626,21 +653,35 @@ const PLAN_RULES = RULES.run_plan;
 const GRAPH = DATA.graph;
 const PLAN = DATA.run_plan;
 const CLEAN_DATASET = DATA.clean_dataset;
+const LIBRARY = DATA.model_library;
+const MODEL_ROWS = RULES.models.rows;
+const TIERS = LIBRARY.tiers;
+// What each tier of a Model library row means, shown in its help.
+const TIER_MEANINGS = {
+  [TIERS.always_run]: 'fitted by default',
+  [TIERS.proposed]: 'fitted by default only once a Decision accepts the Proposal that offers it',
+  [TIERS.run_when_named]: 'fitted only when ticked',
+};
 
-// The sentence `name` of the rule data's `section`, its {placeholders} filled from `values`
-// and each {{ or }} written as one brace, as Python's str.format fills it: in one pass, so a
-// value is never read again as a placeholder.
+// The sentence `name` of the rule data's `section`, filled from `values`.
 function sentenceOf(section, name, values = {}) {
-  const sentence = RULES[section].sentences[name];
+  return filledSentence(RULES[section].sentences, name, values, section);
+}
+
+// The sentence `name` of `sentences`, which `where` names, its {placeholders} filled from
+// `values` and each {{ or }} written as one brace, as Python's str.format fills it: in one
+// pass, so a value is never read again as a placeholder.
+function filledSentence(sentences, name, values, where) {
+  const sentence = sentences[name];
   if (sentence === undefined) {
-    throw new Error(`The rule data's ${section} section holds no sentence "${name}".`);
+    throw new Error(`The ${where} sentences hold no sentence "${name}".`);
   }
   return sentence.replace(/\{\{|\}\}|\{(\w+)\}/g, (whole, key) => {
     if (key === undefined) {
       return whole[0];
     }
     if (!hasKey(values, key)) {
-      throw new Error(`The sentence "${name}" of ${section} needs the value ${key}.`);
+      throw new Error(`The sentence "${name}" of ${where} needs the value ${key}.`);
     }
     return String(values[key]);
   });
@@ -726,11 +767,56 @@ function repeated(values) {
 
 // `names` in quotes, as a list in words joined by `joiner`, "and" or "or".
 function listed(names, joiner) {
-  const quoted = names.map(name => '"' + name + '"');
-  if (quoted.length === 1) {
-    return quoted[0];
+  return joinedAsList(names.map(name => '"' + name + '"'), joiner);
+}
+
+// `items` joined as a sentence lists them, `joining` ("and" or "or") before the last, as
+// wording.joined_as_list joins them: "a", "a and b", "a, b and c".
+function joinedAsList(items, joining) {
+  if (items.length === 1) {
+    return items[0];
   }
-  return quoted.slice(0, -1).join(', ') + ' ' + joiner + ' ' + quoted[quoted.length - 1];
+  return items.slice(0, -1).join(', ') + ' ' + joining + ' ' + items[items.length - 1];
+}
+
+// `value` as text.number_text writes it: a whole number with commas (12,345), one of 1,000 or
+// more rounded to a whole number with commas, any other to four significant figures, a
+// negative with a true minus sign.
+function numberText(value) {
+  if (Number.isNaN(value)) {
+    return 'no value';
+  }
+  if (!Number.isFinite(value)) {
+    return 'endless';
+  }
+  let text = '';
+  if (Math.abs(value) >= 1000 || (value === Math.round(value) && Math.abs(value) < 1e15)) {
+    text = roundedAsPython(value).toLocaleString('en-US');
+  } else {
+    text = fourFigures(value);
+  }
+  return text.replace('-', '\u2212');
+}
+
+// `value` rounded to a whole number as Python's round() rounds it: a half to the even one.
+function roundedAsPython(value) {
+  const rounded = Math.round(value);
+  if (Math.abs(value % 1) === 0.5 && rounded % 2 !== 0) {
+    return rounded - 1;
+  }
+  return rounded;
+}
+
+// `value`, below 1,000 and not a whole number, to four significant figures as Python's
+// "{:.4g}" writes it: trailing zeros after the point left out, and an exponent below 0.0001.
+function fourFigures(value) {
+  const [mantissa, exponentText] = value.toExponential(3).split('e');
+  const exponent = Number(exponentText);
+  const trimmed = text => text.replace(/(\.[0-9]*?)0+$/, '$1').replace(/\.$/, '');
+  if (exponent < -4) {
+    return `${trimmed(mantissa)}e-${String(-exponent).padStart(2, '0')}`;
+  }
+  return trimmed(value.toFixed(3 - exponent));
 }
 
 // The value under `key` of each item that is an object holding it, in order.
@@ -943,6 +1029,7 @@ function warningsInRunFile(runFile) {
     warnings.push(...suite.only.filter(name => suite.add.includes(name)).map(
       name => checkSentence('only_and_add', {name})));
   }
+  warnings.push(...settingsWarnings(suite));
   return [...warnings, ...graphsWarnings(filled.graphs)];
 }
 
@@ -1336,8 +1423,16 @@ function settingsProblems(settings) {
   const problems = [];
   for (const [model, values] of Object.entries(settings)) {
     const label = `suite.settings.${model}`;
+    if (model === LIBRARY.sample_rows) {
+      problems.push(...settingKindProblems(label, settingWithRangeOf(model, model), values));
+      continue;
+    }
     if (!isObject(values)) {
       problems.push(checkSentence('model_settings', {label, value: jsonOf(values)}));
+      continue;
+    }
+    if (!hasKey(LIBRARY.settings, model)) {
+      problems.push(noSettingsProblem(label, model));
       continue;
     }
     for (const [setting, value] of Object.entries(values)) {
@@ -1346,10 +1441,131 @@ function settingsProblems(settings) {
       if (!isSetting) {
         problems.push(checkSentence('setting_value',
           {label: `${label}.${setting}`, value: jsonOf(value)}));
+      } else if (!hasKey(LIBRARY.settings[model], setting)) {
+        const names = listed(Object.keys(LIBRARY.settings[model]), 'and');
+        problems.push(`${label}.${setting}: "${setting}" isn't a setting of "${model}"; its `
+          + `settings are ${names}.`);
+      } else {
+        problems.push(...settingKindProblems(`${label}.${setting}`,
+          settingWithRangeOf(model, setting), value));
       }
     }
   }
   return problems;
+}
+
+// The vetted setting `name` of `model` (`sample_rows` for both, the setting every sampled
+// model shares), with its range in words (`range`): "0.01 to 100", or the words of a range the
+// data sets.
+function settingWithRangeOf(model, name) {
+  const setting = LIBRARY.settings[model][name];
+  const fromData = LIBRARY.ranges_from_data[model] ?? {};
+  if (hasKey(fromData, name)) {
+    return {...setting, range: fromData[name]};
+  }
+  return {...setting, range: `${numberText(setting.low)} to ${numberText(setting.high)}`};
+}
+
+// Why `model` can't be given settings: it isn't a model, or it has none.
+function noSettingsProblem(label, model) {
+  const withSettings = listed(Object.keys(LIBRARY.settings).filter(
+    name => name !== LIBRARY.sample_rows), 'and');
+  let whose = `"${model}" isn't a model`;
+  if (modelRow(model) !== undefined) {
+    whose = `"${model}" has no settings to change`;
+  }
+  return `${label}: ${whose}. The models with settings are ${withSettings}; `
+    + `"${LIBRARY.sample_rows}", written beside them, sets the most Training rows of the `
+    + 'seeded sample every model fitted on one reads.';
+}
+
+// Why `value` isn't of the kind `setting` takes: a whole number, a number, or its default's
+// text or a number; never true or false.
+function settingKindProblems(label, setting, value) {
+  let kind = 'a number';
+  if (setting.whole_number) {
+    if (isWholeNumber(value)) {
+      return [];
+    }
+    kind = 'a whole number';
+  } else if (typeof setting.default === 'string') {
+    if (value === setting.default || isNumber(value)) {
+      return [];
+    }
+    kind = `${valueText(setting.default)} or a number`;
+  } else if (isNumber(value)) {
+    return [];
+  }
+  return [`${label}: needs ${kind}, not ${jsonOf(value)}. Its default is `
+    + `${valueText(setting.default)}; its range is ${setting.range}.`];
+}
+
+// A setting's value as a sentence writes it: a number as numberText writes it, text in quotes.
+function valueText(value) {
+  if (typeof value === 'string') {
+    return `"${value}"`;
+  }
+  return numberText(value);
+}
+
+// The row of the Model library named `name`, or undefined where none is.
+function modelRow(name) {
+  return MODEL_ROWS.find(row => row.name === name);
+}
+
+// The models a run may fit, from suite.add (`add`) and suite.only (`only`), in the Model
+// library's order, as run_file.models_fitted_by gives them: where `only` lists models, those
+// and the models added; otherwise every always-run and proposed model and the models added.
+// Never an out model.
+function modelsFittedBy(add, only) {
+  const named = new Set(add);
+  if (Array.isArray(only)) {
+    only.forEach(name => named.add(name));
+  } else {
+    MODEL_ROWS.filter(row => row.tier === TIERS.always_run || row.tier === TIERS.proposed)
+      .forEach(row => named.add(row.name));
+  }
+  return MODEL_ROWS.filter(row => named.has(row.name) && row.tier !== TIERS.out).map(
+    row => row.name);
+}
+
+// A warning for each setting of the valid `suite` outside its range, naming the range and
+// what it trades, as the run uses it as written; and for each model it sets that this run
+// doesn't fit, whose settings then change nothing.
+function settingsWarnings(suite) {
+  const fitted = modelsFittedBy(suite.add, suite.only);
+  const warnings = [];
+  for (const [model, values] of Object.entries(suite.settings)) {
+    const label = `suite.settings.${model}`;
+    if (model === LIBRARY.sample_rows) {
+      warnings.push(...settingRangeWarnings(label, settingWithRangeOf(model, model), values));
+      continue;
+    }
+    if (!fitted.includes(model)) {
+      let leavesOut = `"${model}" runs only where suite.add or suite.only names it`;
+      if (Array.isArray(suite.only)) {
+        leavesOut = `suite.only leaves "${model}" out of this run`;
+      }
+      warnings.push(`${label}: ${leavesOut}, so its settings change nothing; name it there `
+        + 'to fit it, or take its settings out.');
+    }
+    for (const [setting, value] of Object.entries(values)) {
+      warnings.push(...settingRangeWarnings(`${label}.${setting}`,
+        settingWithRangeOf(model, setting), value));
+    }
+  }
+  return warnings;
+}
+
+// The warning for a value of `setting` outside its fixed range, naming the range and what a
+// larger or smaller value trades; none inside it, for text, or for a range the data sets.
+function settingRangeWarnings(label, setting, value) {
+  if (setting.low === null || typeof value === 'string'
+      || (setting.low <= value && value <= setting.high)) {
+    return [];
+  }
+  return [`${label}: ${numberText(value)} is outside ${setting.range}, the range `
+    + `it runs best in: ${setting.trades}. The run uses it as written.`];
 }
 
 function combinationsProblems(combinations) {
@@ -1797,7 +2013,7 @@ PANELS_SCRIPT = r"""
 
 // What is open: the Run file's name, the Run file as opened and as edited, the hash of the
 // opened one, by Proposal id a new value that isn't JSON yet, and by the key a box edits what
-// it holds that the Run file can't yet (JSON not yet written whole, a column named twice).
+// it holds that the Run file can't yet (a column named twice).
 const current = {fileName: '', original: null, edited: null, baseHash: '',
   newValueProblems: {}, typingProblems: {}};
 // Each kind of field a panel names, and the function that draws it.
@@ -1807,7 +2023,8 @@ const FIELD_ELEMENTS = {
   flag: flagField, names: namesField, notes: notesField, decisions: decisionsField,
   text: textField, text_or_left_out: optionalTextField, name_or_null: textField,
   whole: textField, whole_or_null: textField, number: textField, pairs: pairsField,
-  models: modelsField, json_object: jsonObjectField, choices: choicesField,
+  model_library: modelLibraryField, methods_to_add: methodsToAddField,
+  library_settings: librarySettingsField, choices: choicesField,
 };
 const NUMBER_TEXT = /^-?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$/;
 const ARTIFACT_ID = new RegExp(`^(?:${DATA.patterns.artifact_id})$`);
@@ -2030,70 +2247,6 @@ function pairsField(holder, field, path) {
   const legend = legendOf(field.label, path);
   return make('fieldset', {}, [legend, make('p', {className: 'help'}, [field.help]), rows,
     add]);
-}
-
-// The models the models step fits, as a choice of three: every model it fits by default
-// (null), "best", or the models named in a box of one name per line, shown under the third.
-function modelsField(holder, field, path) {
-  let namesBefore = [];
-  if (Array.isArray(holder[field.key])) {
-    namesBefore = holder[field.key];
-  }
-  const chosenNow = () => {
-    const value = holder[field.key];
-    if (value === null) {
-      return 'null';
-    }
-    if (value === 'best') {
-      return 'best';
-    }
-    return 'names';
-  };
-  const group = nextId();
-  const contents = make('div', {}, []);
-  const names = {key: field.key, label: field.names_label, help: field.names_help};
-  const draw = () => {
-    if (chosenNow() !== 'names') {
-      contents.replaceChildren();
-      return;
-    }
-    contents.replaceChildren(namesField(holder, names, path));
-  };
-  const choices = field.choices.map(([choice, words]) => {
-    const radio = make('input', {type: 'radio', name: group, value: choice,
-      checked: choice === chosenNow()}, []);
-    radio.addEventListener('change', () => {
-      if (Array.isArray(holder[field.key])) {
-        namesBefore = holder[field.key];
-      }
-      holder[field.key] = {null: null, best: 'best', names: namesBefore}[choice];
-      draw();
-      refreshProblems();
-    });
-    return make('label', {className: 'answer'}, [radio, ' ' + words]);
-  });
-  draw();
-  const legend = legendOf(field.label, path);
-  return make('fieldset', {}, [legend, make('p', {className: 'help'}, [field.help]),
-    ...choices, contents]);
-}
-
-// An object written as JSON in a box, such as the models' settings. Until the box holds JSON,
-// a problem says so, and the Run file keeps the last JSON it held.
-function jsonObjectField(holder, field, path) {
-  const box = make('textarea', {rows: 4, value: JSON.stringify(holder[field.key], null, 2)},
-    []);
-  box.addEventListener('input', () => {
-    delete current.typingProblems[path];
-    try {
-      holder[field.key] = JSON.parse(box.value);
-    } catch (error) {
-      current.typingProblems[path] = `${path}: isn't JSON yet (${error.message}). Write it `
-        + 'as JSON, or as {} for none.';
-    }
-    refreshProblems();
-  });
-  return labelled(field, box, path);
 }
 
 // A list of some of the allowed values, such as the parts a graph draws: a box ticked for
@@ -2374,10 +2527,9 @@ function writeDecision(decisions, proposal, original, answer, valueText, reason)
     today()));
 }
 
-// The problems only the Dashboard checks: a new value or a box that isn't JSON yet, a column
-// whose fill is named twice, and an answer a
-// Proposal's own checks don't allow: one that refuses can't be accepted, and one that warns
-// needs a reason.
+// The problems only the Dashboard checks: a new value that isn't JSON yet, a column whose
+// fill is named twice, and an answer a Proposal's own checks don't allow: one that refuses
+// can't be accepted, and one that warns needs a reason.
 function dashboardProblems(runFile) {
   const problems = [...Object.values(current.newValueProblems),
     ...Object.values(current.typingProblems)];
@@ -2485,6 +2637,7 @@ function drawPanels() {
 // it is now edited, then check it.
 function drawRunFilePanels() {
   const shown = DATA.sections_of_workflows[current.edited.workflow];
+  library.refreshers = [];
   const panels = DATA.panels.filter(panel => shown.includes(panel.section)).map(
     panel => make('section', {className: 'panel'}, [make('h2', {}, [panel.title]),
       make('p', {className: 'intro'}, [panel.intro]),
@@ -2495,9 +2648,11 @@ function drawRunFilePanels() {
 }
 
 // Check the edited Run file again, list what to fix, and allow saving only when nothing is;
-// list what is worth a look though it saves; then draw the Run plan again from it.
+// list what is worth a look though it saves; then draw the Model library and the Run plan
+// again from it.
 function refreshProblems() {
-  const problems = [...problemsInRunFile(current.edited), ...dashboardProblems(current.edited)];
+  const checkProblems = problemsInRunFile(current.edited);
+  const problems = [...checkProblems, ...dashboardProblems(current.edited)];
   document.getElementById('problems').replaceChildren(
     ...problems.map(problem => make('li', {}, [problem])));
   let warnings = [];
@@ -2520,6 +2675,7 @@ function refreshProblems() {
   }
   document.getElementById('problems-summary').textContent = summary;
   document.getElementById('save-edit').disabled = problems.length > 0;
+  library.refreshers.forEach(refresh => refresh(checkProblems.length === 0));
   if (!document.getElementById('plan-panel').hidden) {
     refreshRunPlan();
   }
@@ -2593,6 +2749,552 @@ function startRunFileEditing() {
 
 # The Causal graph's rules: graph.py's check and its file's reader and writer in JavaScript,
 # rule for rule and sentence for sentence, so the page refuses a graph where the Toolbox would.
+LIBRARY_SCRIPT = r"""
+// --- The Model library: each model's stated cost, as costs.py works it out ---------------
+
+// The stated costs of rules.json: each size a cost may read, and each method's terms.
+const COSTS = RULES.costs;
+
+// The run's `sizes` with each size they leave out filled in from its default, or from its
+// rule once every size the rule reads is filled, in the costs' order, as costs.py fills them.
+function filledSizes(sizes) {
+  const filled = {...sizes};
+  for (const [name, size] of Object.entries(COSTS.sizes)) {
+    if (hasKey(filled, name)) {
+      continue;
+    }
+    if (hasKey(size, 'default')) {
+      filled[name] = size.default;
+      continue;
+    }
+    const others = size.least_of ?? size.sum_of ?? [];
+    if (others.length === 0 || !others.every(other => hasKey(filled, other))) {
+      continue;
+    }
+    const values = others.map(other => filled[other]);
+    filled[name] = values.reduce((sum, value) => sum + value, 0);
+    if (hasKey(size, 'least_of')) {
+      filled[name] = Math.min(...values);
+    }
+  }
+  return filled;
+}
+
+// One term's value: its coefficient times each size to its power, and times the log (base 2,
+// at least 1) of the size its `log` names. A size `sizes` doesn't hold makes it NaN.
+function termValue(term, sizes) {
+  let value = term.coefficient;
+  for (const [name, power] of Object.entries(term.powers)) {
+    value *= sizes[name] ** power;
+  }
+  if (hasKey(term, 'log')) {
+    value *= Math.max(1, Math.log2(sizes[term.log]));
+  }
+  return value;
+}
+
+function sumOfTerms(terms, sizes) {
+  return terms.reduce((sum, term) => sum + termValue(term, sizes), 0);
+}
+
+// The run's `sizes` with `model`'s settings among suite.settings `settings` each filling the
+// size it stands for: sample_rows its own, each of the model's own its size, and its leaves
+// its trees' depth too.
+function withSettings(model, sizes, settings) {
+  const filled = {...sizes};
+  if (hasKey(settings, LIBRARY.sample_rows)) {
+    filled[LIBRARY.sample_rows] = settings[LIBRARY.sample_rows];
+  }
+  const own = settings[model] ?? {};
+  for (const [setting, size] of Object.entries(LIBRARY.setting_sizes[model] ?? {})) {
+    if (hasKey(own, setting)) {
+      filled[size] = own[setting];
+    }
+  }
+  if (hasKey(LIBRARY.depth_sizes, model) && hasKey(own, 'leaves')) {
+    filled[LIBRARY.depth_sizes[model]] = Math.ceil(Math.log2(Math.max(2, own.leaves)));
+  }
+  return filled;
+}
+
+// The stated cost of the model row `model` at the run's `sizes`, by their names in the
+// costs' sizes, with suite.settings `settings` filled in, as costs.model_cost_of works it out:
+// its operations, and its memory in bytes.
+function modelCostOf(model, sizes, settings) {
+  const filled = filledSizes(withSettings(model, sizes, settings));
+  const held = COSTS.methods[model];
+  return {operations: sumOfTerms(held.time, filled),
+    memoryBytes: sumOfTerms(held.memory, filled)};
+}
+
+// The settings that would lower the stated memory of `model` most at the run's `sizes` with
+// `settings` filled in, as suite.settings names them, as costs.settings_to_lower names them:
+// those read by the largest part of its memory that reads a setting at all.
+function settingsToLower(model, sizes, settings) {
+  const filled = filledSizes(withSettings(model, sizes, settings));
+  const named = settingNamesBySize(model);
+  const terms = [...COSTS.methods[model].memory].sort(
+    (first, second) => termValue(second, filled) - termValue(first, filled));
+  for (const term of terms) {
+    const read = ruleSizesOf(term).filter(size => hasKey(named, size)).map(size => named[size]);
+    if (read.length > 0) {
+      return [...new Set(read)];
+    }
+  }
+  return [];
+}
+
+// Each size `model`'s settings fill, with the setting's name as suite.settings names it.
+function settingNamesBySize(model) {
+  const named = {[LIBRARY.sample_rows]: LIBRARY.sample_rows};
+  for (const [setting, size] of Object.entries(LIBRARY.setting_sizes[model] ?? {})) {
+    named[size] = `${model}.${setting}`;
+  }
+  if (hasKey(LIBRARY.depth_sizes, model)) {
+    named[LIBRARY.depth_sizes[model]] = `${model}.leaves`;
+  }
+  return named;
+}
+
+// Each size a term reads, and each size those are worked out from, in turn.
+function ruleSizesOf(term) {
+  const sizes = Object.keys(term.powers);
+  if (hasKey(term, 'log')) {
+    sizes.push(term.log);
+  }
+  // As costs.py reads it: each size pushed is read in turn, its own sizes pushed after it.
+  for (const size of sizes) {
+    const rule = COSTS.sizes[size];
+    for (const other of rule.least_of ?? rule.sum_of ?? []) {
+      if (!sizes.includes(other)) {
+        sizes.push(other);
+      }
+    }
+  }
+  return sizes;
+}
+
+// A warning for each model the Run file `runFile` may fit whose stated memory at the run's
+// `sizes` passes 600 MB or 1 GB, kept to the models that read one of `targetTypes` where they
+// are given, as run_plan.memory_warnings_of warns: each names the settings to lower.
+function memoryWarnings(runFile, sizes, targetTypes) {
+  const suite = runFile.suite;
+  const warnings = [];
+  for (const name of modelsFittedBy(suite.add, suite.only)) {
+    const row = modelRow(name);
+    if (targetTypes !== null && !row.target_types.some(type => targetTypes.includes(type))) {
+      continue;
+    }
+    const memory = modelCostOf(name, sizes, suite.settings).memoryBytes;
+    const passed = LIBRARY.memory_warnings.filter(([limit]) => memory > limit);
+    if (passed.length > 0) {
+      warnings.push(memoryWarning(row, memory, passed[0][1],
+        settingsToLower(name, sizes, suite.settings)));
+    }
+  }
+  return warnings;
+}
+
+// The warning that the model `row` would hold `memory` bytes, past `limit`, naming the
+// settings `toLower`, or fewer Predictors where no setting lowers it.
+function memoryWarning(row, memory, limit, toLower) {
+  let lower = 'offer fewer Predictors';
+  if (toLower.length > 0) {
+    const named = joinedAsList(toLower.map(setting => `suite.settings.${setting}`), 'or');
+    lower = `lower ${named} in the Run file`;
+  }
+  return `${row.title} would hold about ${megabytesText(memory)} MB at this run's sizes, past `
+    + `${limit}: ${lower} to lower it. The run fits it as the Run file sets it.`;
+}
+
+// `bytes` in whole megabytes (MiB), as a sentence writes them: "2,747".
+function megabytesText(bytes) {
+  return numberText(roundedAsPython(bytes / LIBRARY.mebibyte));
+}
+
+// --- The Model library panel -------------------------------------------------------------
+
+// The run's sizes and each model's cost for each Target at them, which a run's take-away
+// Dashboard embeds (null in the Toolbox's own Dashboard), and what each edit draws again.
+const library = {run: null, refreshers: []};
+
+// The panel's own sentence `name`, filled from `values`.
+function librarySentence(name, values) {
+  return filledSentence(LIBRARY.sentences, name, values, 'Model library');
+}
+
+// Whether `name` is a model the Model library offers: a row of it that isn't out.
+function isOfferedModel(name) {
+  const row = modelRow(name);
+  return row !== undefined && row.tier !== TIERS.out;
+}
+
+// The switch's choice `only` stands at: 'null' for "The defaults", 'names' for "Only the
+// ticked models" and 'best' for "The best of each family from the latest run".
+function choiceOf(only) {
+  if (only === null) {
+    return 'null';
+  }
+  if (only === 'best') {
+    return 'best';
+  }
+  return 'names';
+}
+
+// The models ticked in `suite`, in the Model library's order: the models suite.add names,
+// with, where suite.only lists models, those, and otherwise every always-run model.
+function tickedIn(suite) {
+  const ticked = suite.add.filter(isOfferedModel);
+  if (Array.isArray(suite.only)) {
+    ticked.push(...suite.only);
+  } else {
+    ticked.push(...MODEL_ROWS.filter(row => row.tier === TIERS.always_run).map(row => row.name));
+  }
+  return MODEL_ROWS.map(row => row.name).filter(
+    name => isOfferedModel(name) && ticked.includes(name));
+}
+
+// suite.add and suite.only as the switch's `choice` writes them with the models `ticked`:
+// "The defaults" names each ticked model the run doesn't always fit in suite.add, after the
+// tests and charts it names; "Only the ticked models" lists them in suite.only, each once,
+// and takes them out of suite.add; "The best of each family" writes "best", suite.add keeping
+// its tests and charts.
+function switchedSuite(suite, choice, ticked) {
+  const testsAndCharts = suite.add.filter(name => !isOfferedModel(name));
+  const inOrder = MODEL_ROWS.map(row => row.name).filter(name => ticked.includes(name));
+  if (choice === 'names') {
+    return {add: testsAndCharts, only: inOrder};
+  }
+  if (choice === 'best') {
+    return {add: testsAndCharts, only: 'best'};
+  }
+  const added = inOrder.filter(name => modelRow(name).tier !== TIERS.always_run);
+  return {add: [...testsAndCharts, ...added], only: null};
+}
+
+// The type prepare gave the Target `target`, from the Clean datasets read, or null.
+function targetTypeOf(target) {
+  const prepared = preparedTypeOf(current.edited, target);
+  if (prepared === null) {
+    return null;
+  }
+  return prepared.type;
+}
+
+// Whether the model `row` fits each Target of the open Run file, in sentences, with its work
+// and memory at suite.settings `settings` where a run's take-away Dashboard knows its sizes.
+function fitsText(row, settings) {
+  const targets = planRolesOf(current.edited).targets;
+  if (targets.length === 0) {
+    return 'Whether it fits shows once the Objective names a Target.';
+  }
+  return targets.map(target => {
+    const type = targetTypeOf(target);
+    if (type === null) {
+      return `Whether it fits ${target} shows once the columns.json of the Clean dataset `
+        + `holding ${target} is read above.`;
+    }
+    if (!row.target_types.includes(type)) {
+      return `Doesn't fit ${target}: ${target} is ${LIBRARY.type_words[type] ?? type}.`;
+    }
+    return `Fits ${target}${costText(row.name, target, settings)}.`;
+  }).join(' ');
+}
+
+// The work and memory of the model `name` for the Target `target` at suite.settings
+// `settings`, where a run's take-away Dashboard knows the Target's sizes: its time at the
+// models step's seconds per operation in this Workflow's earlier runs, or else its share of
+// the work of the models fitted for the Target; empty where the sizes aren't known.
+function costText(name, target, settings) {
+  const entry = (library.run?.targets ?? []).find(each => each.target === target);
+  if (entry === undefined || !hasKey(entry.models, name)) {
+    return '';
+  }
+  const cost = modelCostOf(name, entry.sizes, settings);
+  const memory = `about ${megabytesText(cost.memoryBytes)} MB`;
+  const perOperation = library.run.seconds_per_operation;
+  if (perOperation !== null) {
+    return `: about ${timeText(cost.operations * perOperation)}, and ${memory}`;
+  }
+  const suite = current.edited.suite;
+  const otherModels = modelsFittedBy(suite.add, suite.only).filter(
+    each => each !== name && hasKey(entry.models, each));
+  const total = otherModels.reduce(
+    (sum, each) => sum + modelCostOf(each, entry.sizes, settings).operations, cost.operations);
+  if (!(total > 0)) {
+    return `: ${memory}`;
+  }
+  const share = numberText(roundedAsPython(100 * cost.operations / total));
+  return `: about ${share}% of the work of the models fitted for ${target}, and ${memory}`;
+}
+
+// `seconds` in whole minutes, or in seconds below a minute: "21 minutes", "40 seconds".
+function timeText(seconds) {
+  let unit = 1;
+  let noun = 'second';
+  if (seconds >= 60) {
+    unit = 60;
+    noun = 'minute';
+  }
+  const count = roundedAsPython(seconds / unit);
+  if (count === 1) {
+    return `1 ${noun}`;
+  }
+  return `${numberText(count)} ${noun}s`;
+}
+
+// What the panel warns of beside the check, for the valid suite `suite`: each model you
+// ticked that fits none of the run's Targets (an always-run one under "The defaults" fits
+// only the Targets it reads, unasked), each ticked proposed model, each model suite.add and
+// suite.only both name, and, in a run's take-away Dashboard, each model whose memory passes
+// 600 MB or 1 GB at the run's sizes.
+function libraryWarnings(suite) {
+  const warnings = [];
+  const choice = choiceOf(suite.only);
+  if (choice !== 'best') {
+    const types = planRolesOf(current.edited).targets.map(targetTypeOf);
+    const typesKnown = types.length > 0 && !types.includes(null);
+    for (const row of tickedIn(suite).map(modelRow)) {
+      const isDefault = choice === 'null' && row.tier === TIERS.always_run;
+      if (typesKnown && !isDefault && !row.target_types.some(type => types.includes(type))) {
+        warnings.push(librarySentence('fits_no_target', {title: row.title}));
+      }
+      if (row.tier === TIERS.proposed) {
+        warnings.push(librarySentence('proposed_ticked', {title: row.title}));
+      }
+    }
+  }
+  if (Array.isArray(suite.only)) {
+    warnings.push(...suite.only.filter(name => isOfferedModel(name) && suite.add.includes(name))
+      .map(name => librarySentence('listed_twice', {title: modelRow(name).title})));
+  }
+  for (const entry of library.run?.targets ?? []) {
+    let types = null;
+    if (targetTypeOf(entry.target) !== null) {
+      types = [targetTypeOf(entry.target)];
+    }
+    warnings.push(...memoryWarnings(current.edited, entry.sizes, types).filter(
+      warning => !warnings.includes(warning)));
+  }
+  return warnings;
+}
+
+// The Model library: the switch of three; each model's row, with a box to tick it, whether it
+// fits each Target and, in a run's take-away Dashboard, its work and memory, and its settings;
+// what the panel warns of; and the models not offered, with why. It edits suite.only, the
+// models of suite.add and their settings, and never refuses: what it or the check warns of is
+// written as asked.
+function modelLibraryField(holder, field, path) {
+  let remembered = tickedIn(holder);
+  const group = nextId();
+  const choices = field.choices.map(([choice, words]) => {
+    const radio = make('input', {type: 'radio', name: group, value: choice,
+      checked: choice === choiceOf(holder.only)}, []);
+    radio.addEventListener('change', () => {
+      let ticked = tickedIn(holder);
+      if (choiceOf(holder.only) === 'best') {
+        ticked = remembered;
+      }
+      if (choice === 'best') {
+        remembered = ticked;
+      }
+      Object.assign(holder, switchedSuite(holder, choice, ticked));
+      refreshProblems();
+    });
+    return make('label', {className: 'answer'}, [radio, ' ' + words]);
+  });
+  let sizesNote = '';
+  if (library.run === null) {
+    sizesNote = 'Each model\'s work and memory at a run\'s sizes show in the Dashboard each '
+      + 'run writes into its folder.';
+  }
+  const warnings = make('ul', {className: 'warnings'}, []);
+  const rows = MODEL_ROWS.filter(row => row.tier !== TIERS.out).map(
+    row => libraryRow(holder, row));
+  library.refreshers.push(isValid => {
+    rows.forEach(row => row.refresh(isValid));
+    let shown = [];
+    if (isValid) {
+      shown = libraryWarnings(holder);
+    }
+    warnings.replaceChildren(...shown.map(warning => make('li', {}, [warning])));
+  });
+  return make('fieldset', {}, [legendOf(field.label, path),
+    make('p', {className: 'help'}, [field.help]), ...choices,
+    make('p', {className: 'help'}, [sizesNote]), warnings,
+    ...rows.map(row => row.element), notOfferedList()]);
+}
+
+// One model's row of the Model library, `row`, in the suite `holder`: its box, ticked as the
+// suite fits it, whether it fits each Target, and a Settings button that opens its settings,
+// shown for a ticked or always-run model that has any. Its `refresh` draws it again from the
+// suite, with what fits shown while the Run file `isValid`.
+function libraryRow(holder, row) {
+  const box = make('input', {type: 'checkbox'}, []);
+  box.addEventListener('change', () => {
+    const ticked = tickedIn(holder).filter(name => name !== row.name);
+    if (box.checked) {
+      ticked.push(row.name);
+    }
+    Object.assign(holder, switchedSuite(holder, choiceOf(holder.only), ticked));
+    refreshProblems();
+  });
+  const fits = make('p', {className: 'row-name'}, []);
+  const settings = make('div', {}, []);
+  const button = make('button', {type: 'button', hidden: true}, ['Settings']);
+  button.setAttribute('aria-expanded', 'false');
+  button.addEventListener('click', () => {
+    const opening = settings.childElementCount === 0;
+    button.setAttribute('aria-expanded', String(opening));
+    settings.replaceChildren();
+    if (opening) {
+      settings.append(...Object.keys(LIBRARY.settings[row.name]).map(
+        name => settingBox(holder, row.name, name)));
+    }
+  });
+  const refresh = isValid => {
+    const choice = choiceOf(holder.only);
+    box.checked = tickedIn(holder).includes(row.name);
+    box.disabled = choice === 'best' || (choice === 'null' && row.tier === TIERS.always_run);
+    button.hidden = !hasKey(LIBRARY.settings, row.name)
+      || !(box.checked || row.tier === TIERS.always_run);
+    let text = 'Whether it fits each Target shows again once the Run file has nothing to fix.';
+    if (isValid) {
+      text = fitsText(row, holder.settings);
+    }
+    fits.textContent = text;
+  };
+  const help = `${row.purpose} Its tier, ${row.tier}: ${TIER_MEANINGS[row.tier]}. `
+    + `In the Run file: ${row.name}.`;
+  const element = make('div', {className: 'row'}, [checkboxLabelled(box, row.title, help),
+    fits, button, settings]);
+  return {element, refresh};
+}
+
+// A box for the vetted setting `name` of `model` in the suite `suite`'s settings (`sample_rows`
+// for both, for the setting every sampled model shares), with its default, range and what it
+// trades. Left empty, the setting stays at its default; a value outside its range is kept,
+// and the check warns of it.
+function settingBox(suite, model, name) {
+  const setting = settingWithRangeOf(model, name);
+  const isShared = model === LIBRARY.sample_rows;
+  let path = `suite.settings.${model}.${name}`;
+  let held = suite.settings[model];
+  if (isShared) {
+    path = `suite.settings.${name}`;
+    held = suite.settings;
+  }
+  let shown = '';
+  if (isObject(held) && hasKey(held, name)) {
+    shown = shownText(held[name]);
+  }
+  const box = make('input', {type: 'text', value: shown,
+    placeholder: valueText(setting.default)}, []);
+  box.addEventListener('input', () => {
+    let own = suite.settings;
+    if (!isShared) {
+      own = suite.settings[model];
+      if (!isObject(own)) {
+        own = {};
+      }
+    }
+    delete own[name];
+    if (box.value.trim() !== '') {
+      own[name] = typedValue(box.value, 'number');
+    }
+    if (!isShared) {
+      suite.settings[model] = own;
+      if (Object.keys(own).length === 0) {
+        delete suite.settings[model];
+      }
+    }
+    refreshProblems();
+  });
+  const atDefault = setting.shown.replace('{value}', valueText(setting.default));
+  let range = `It runs best from ${setting.range}`;
+  if (hasKey(LIBRARY.ranges_from_data[model] ?? {}, name)) {
+    range = `Its range is ${setting.range}`;
+  }
+  const help = `Left empty, it is ${atDefault}. ${range}; ${setting.trades}.`;
+  return labelled({label: name, help}, box, path);
+}
+
+// The out rows of the Model library, in a closed list: each with why it is out, and what to
+// run instead.
+function notOfferedList() {
+  const items = MODEL_ROWS.filter(row => row.tier === TIERS.out).map(
+    row => make('li', {}, [`${row.title}: ${row.out_reason}. Run instead: `
+      + LIBRARY.instead[row.name]]));
+  return make('details', {}, [make('summary', {}, ['Not offered: the models the Toolbox never '
+    + 'runs, with why']), make('ul', {}, items)]);
+}
+
+// The tests and charts suite.add names, one per line. The models it names are ticked in the
+// Model library, which writes them after these.
+function methodsToAddField(holder, field, path) {
+  const box = make('textarea', {rows: 3,
+    value: holder[field.key].filter(name => !isOfferedModel(name)).join('\n')}, []);
+  box.addEventListener('input', () => {
+    holder[field.key] = [...namesOf(box.value), ...holder[field.key].filter(isOfferedModel)];
+    refreshProblems();
+  });
+  return labelled(field, box, path);
+}
+
+// suite.settings beside the Model library's rows: the box of sample_rows, and each entry no
+// box edits (a model with no settings, a name that isn't a model, a value that isn't an object
+// of settings, a setting a model hasn't), with a button to take it out.
+function librarySettingsField(holder, field, path) {
+  const unshown = make('ul', {className: 'warnings'}, []);
+  library.refreshers.push(() => {
+    unshown.replaceChildren(...unshownSettings(holder.settings).map(([model, name]) => {
+      let label = `suite.settings.${model}`;
+      let value = holder.settings[model];
+      if (name !== null) {
+        label = `${label}.${name}`;
+        value = value[name];
+      }
+      const takeOut = make('button', {type: 'button'}, ['Take it out']);
+      takeOut.addEventListener('click', () => {
+        if (name === null) {
+          delete holder.settings[model];
+        } else {
+          delete holder.settings[model][name];
+        }
+        refreshProblems();
+      });
+      return make('li', {}, [`${label}: ${jsonOf(value)}, which no box above edits. `,
+        takeOut]);
+    }));
+  });
+  return make('fieldset', {}, [legendOf(field.label, path),
+    make('p', {className: 'help'}, [field.help]),
+    settingBox(holder, LIBRARY.sample_rows, LIBRARY.sample_rows), unshown]);
+}
+
+// Each entry of suite.settings `settings` no box of the panel edits, as [model, setting]: a
+// whole entry (setting null) for a model with no settings, a name that isn't a model, or a
+// value that isn't an object; and each setting a model hasn't.
+function unshownSettings(settings) {
+  if (!isObject(settings)) {
+    return [];
+  }
+  const unshown = [];
+  for (const [model, values] of Object.entries(settings)) {
+    if (model === LIBRARY.sample_rows) {
+      continue;
+    }
+    if (!hasKey(LIBRARY.settings, model) || !isObject(values)) {
+      unshown.push([model, null]);
+      continue;
+    }
+    unshown.push(...Object.keys(values).filter(name => !hasKey(LIBRARY.settings[model], name))
+      .map(name => [model, name]));
+  }
+  return unshown;
+}
+"""
+
 GRAPH_RULES_SCRIPT = r"""
 // --- The Causal graph: graph.py's rules, sentence for sentence ---------------------------
 
@@ -4247,6 +4949,7 @@ function isTakeAway() {
 function openTakeAway() {
   const text = document.getElementById(DATA.take_away_inputs_id).textContent;
   const inputs = JSON.parse(text);
+  library.run = inputs.model_library ?? null;
   for (const dataset of inputs.clean_datasets) {
     cleanDatasets.set(dataset.name, columnsShown(dataset.columns));
   }
@@ -4297,8 +5000,9 @@ def sections_of_workflows() -> dict[str, list[str]]:
 def dashboard_data() -> dict[str, object]:
     """What the page embeds for its script, each part read from the Toolbox's own modules:
     the rule data of `rules.json` whole, the keys of a Proposal and of a Decision (from their
-    records), the patterns of an Artifact's id and a run's folder, and what a Graph
-    request's table begins with."""
+    records), the patterns of an Artifact's id and a run's folder, what a Graph request's
+    table begins with, and what each panel draws from beyond the rule data, the Model
+    library's among them."""
     record_keys = {"proposal": run_file.PROPOSAL_KEYS, "decision": run_file.DECISION_KEYS}
     patterns = {
         # JavaScript names a group (?<name>...), where Python writes (?P<name>...).
@@ -4310,7 +5014,8 @@ def dashboard_data() -> dict[str, object]:
             "panels": PANELS, "sections_of_workflows": sections_of_workflows(),
             "artifact_suffixes": ARTIFACT_SUFFIXES, "packet_folder": PACKET_FOLDER,
             "graph": graph_data(), "clean_dataset": clean_dataset_data(),
-            "run_plan": run_plan_data(), "take_away_inputs_id": TAKE_AWAY_INPUTS_ID}
+            "run_plan": run_plan_data(), "model_library": model_library_data(),
+            "take_away_inputs_id": TAKE_AWAY_INPUTS_ID}
 
 
 def graph_data() -> dict[str, object]:
@@ -4347,13 +5052,46 @@ def run_plan_data() -> dict[str, object]:
             "snippet_rows": SNIPPET_ROWS, "snippet_bytes": SNIPPET_BYTES}
 
 
+def model_library_data() -> dict[str, object]:
+    """What the suite panel's Model library embeds beyond the Model library's rows and the
+    stated costs `rules.json` holds: the size each setting fills in a stated cost
+    (`costs.py`), each vetted setting with its default, range and what it trades, the words of
+    a range the data sets, the memory past which a model is warned of (`run_plan.py`), the
+    words of a Target's type, the tiers, what to run instead of each out row, and the panel's
+    own sentences."""
+    sample_rows = run_file.SAMPLE_ROWS_SETTING
+    held = {model: settings for model, settings in run_file.SETTINGS.items() if settings}
+    held[sample_rows.name] = {sample_rows.name: sample_rows}
+    settings = {}
+    ranges_from_data = {}
+    for model, model_settings in held.items():
+        settings[model] = {}
+        for name, setting in model_settings.items():
+            settings[model][name] = {"default": setting.default, "low": setting.low,
+                                     "high": setting.high,
+                                     "whole_number": setting.takes_whole_number,
+                                     "shown": setting.shown, "trades": setting.trades}
+            if setting.range_from_data is not None:
+                ranges_from_data.setdefault(model, {})[name] = setting.range_from_data
+    tiers = {"always_run": run_file.ALWAYS_RUN, "proposed": run_file.PROPOSED,
+             "run_when_named": run_file.RUN_WHEN_NAMED, "out": run_file.OUT}
+    instead = {row.name: row.alternative for row in suite_models.MODELS
+               if row.tier == run_file.OUT}
+    return {"setting_sizes": costs.SETTING_SIZES, "depth_sizes": costs.DEPTH_SIZES,
+            "sample_rows": sample_rows.name, "settings": settings,
+            "ranges_from_data": ranges_from_data,
+            "memory_warnings": [[limit, words] for limit, words in run_plan.MEMORY_WARNINGS],
+            "mebibyte": run_plan.MEBIBYTE, "type_words": report_explore.TYPE_WORDS,
+            "tiers": tiers, "instead": instead, "sentences": LIBRARY_SENTENCES}
+
+
 def dashboard_page() -> str:
     """The Dashboard's page, whole, as `dashboard.html` holds it."""
     data = ('<script type="application/json" id="dashboard-data">'
             f"{page.json_in_script(dashboard_data())}</script>")
     return page.page(TITLE, f"{BODY}\n{data}", [DASHBOARD_CSS, page.CAUSAL_GRAPH_CSS],
-                     [CHECK_SCRIPT, EDIT_SCRIPT, PANELS_SCRIPT, DATASETS_SCRIPT, PLAN_SCRIPT,
-                      GRAPH_RULES_SCRIPT, GRAPH_PANEL_SCRIPT, START_SCRIPT])
+                     [CHECK_SCRIPT, EDIT_SCRIPT, PANELS_SCRIPT, LIBRARY_SCRIPT, DATASETS_SCRIPT,
+                      PLAN_SCRIPT, GRAPH_RULES_SCRIPT, GRAPH_PANEL_SCRIPT, START_SCRIPT])
 
 
 def write_dashboard(path: Path = PAGE_PATH) -> None:
