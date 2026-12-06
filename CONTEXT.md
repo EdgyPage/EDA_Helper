@@ -44,9 +44,10 @@ declared hypotheses, and the Confirmation part's checks of them, can be primary 
 _Avoid_: prediction, guess, assumption
 
 **Checked on Confirmation**:
-A chosen model's score on the Confirmation part, an exploratory claim: the run chose that model
-itself on the Validation part, so its score there is never primary, though no choosing saw
-those rows; only a declared hypothesis's check is.
+A score the run measured again on the Confirmation part, for what it picked itself on the other
+parts: explore's chosen model and each other family's best on the Leaderboard, describe's
+strongest pairs. An exploratory claim: the run did the picking, so the check is never primary,
+though no picking saw those rows; only a declared hypothesis's check is.
 _Avoid_: confirmed model, confirmatory score
 
 **Study**:
@@ -296,6 +297,18 @@ _Avoid_: log, audit trail
 Every model the Toolbox can fit, each with the Targets it fits, when it runs and what it costs.
 A Run file chooses from it which models a run fits.
 _Avoid_: model zoo, catalogue, model list
+
+**Family**:
+The kind of model a model is, such as linear models, forests or boosted trees, which the Model
+library names for each model. Fits of one kind, such as a full and a pruned fit, share it.
+_Avoid_: model type, model class
+
+**Leaderboard**:
+Every model explore compared for a Target, best first on the Validation part, each with its
+family and its score's interval, marking the models tied with the winner and each family's
+best; the best of each family in its top slots is Checked on Confirmation too, so no family
+is lost behind the winner.
+_Avoid_: model table, scoreboard
 
 **Model card**:
 The written record of one fitted model: its Predictors in order and how each was made, its

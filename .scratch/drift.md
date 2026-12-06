@@ -19,6 +19,9 @@ any item is open.
 - [x] D7 | 12277a5 | glossary | "leakage" (the leakage audit, a Predictor that gives its Target away, the `leave_out:<Target>:<column>` Proposal, refusals naming a leak) is a new domain word in `eda_helper/leakage.py`, messages and `docs/guide/leakage-audit.md`, with no entry in `CONTEXT.md` (no "leakage" or "leave out" anywhere in it). Add a **Leakage** (or **Leakage audit**) entry saying what it finds and that explore proposes leaving a Predictor out, effects refuses it. - closed by a4d09c2
 - [x] D8 | 0d44bdc | glossary | "missingness" (the missingness profile: prepare's most common patterns of columns missing together, explore's Target difference where a Predictor is missing, the `test:missingness` ledger method, `docs/guide/missingness-and-the-target.md`) is a new domain word with no entry in `CONTEXT.md`, which has only Missing indicator and Fill. Add an entry (the session names the word: Missingness, Missing pattern or Missingness finding) saying what each finds. - closed by f06369b
 - [x] D9 | 3a822e2 | copilot | `tools/copilot_tasks/07-fixing-a-refusal.toml` line 153 quotes the `suite.add` refusal with its model list ending "... knn, linear_svm, kernel_svm, uncapped_random_forest ..."; `steps_explore._check_suite_names` writes the list from `MODELS`, which now holds `linear_svr` and `approximate_kernel_svm` after `linear_svm`, so the real refusal differs. Update the quoted list to the 27 names in `MODELS` order. - closed by f06369b
+- [ ] D10 | 943b7d6 | glossary | "leaderboard" (every compared model ranked per Target, with its family, the models tied with the winner, each family's best, `suite.leaderboard` slots, `table:leaderboard-<target>`) and "family" (the kind of model a model is) are new domain words in `segments.py`, `steps_explore.py`, the Report and `docs/guide/leaderboard.md`, with no entry in `CONTEXT.md` (no "leaderboard" or "family" there). Add a **Leaderboard** entry (and say what a family is).
+- [ ] D11 | f57e79d | glossary | `CONTEXT.md` line 46, the **Checked on Confirmation** entry, defines it as "a chosen model's score on the Confirmation part"; describe's `confirmation` step now marks each strongest pair's measure on the Confirmation part "Checked on Confirmation" (a pair, no model chosen), and 943b7d6 marks each other family's best model, not only a chosen one. Widen the entry to a finding measured once on the Confirmation part, a model's or a pair's.
+- [ ] D12 | f57e79d | copilot | `copilot/05-reading-a-report.md` lines 17-18 define "Checked on Confirmation" as "a chosen model's score on the Confirmation part"; it is now also describe's strongest pairs and explore's best model of each family. Widen it; `docs/main-readme.md` lines 679-681 and 690 ("the chosen models scored once") say the same of the badge and the explore "The Confirmation part" section and need the same widening.
 
 ## Reviewed commits
 
@@ -230,3 +233,11 @@ any item is open.
 - 8ae6f34: clean
 - f06369b: clean
 - 842d222: clean
+- f57e79d: D11, D12
+- dc3d1b3: clean
+- 9421502: clean
+- d3bf9c5: clean
+- 28f4771: clean
+- 943b7d6: D10
+- ac42a00: clean
+- cf08f92: clean

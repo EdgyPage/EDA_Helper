@@ -677,8 +677,8 @@ You get: a page in these parts:
 - "Summary": the Objective, and every claim the run makes. A claim marked Primary is about a
   Declared hypothesis, or is the Confirmation part's check of one; one marked Exploratory is
   anything else the run found, to confirm in a later run. One marked **Checked on
-  Confirmation** is a chosen model's score on the Confirmation part: exploratory, since the run
-  chose that model itself. A greyed claim is one whose tests' assumptions don't hold here: it is kept,
+  Confirmation** is a score measured again on the Confirmation part for a model the run picked
+  itself: exploratory, since the run did the picking. A greyed claim is one whose tests' assumptions don't hold here: it is kept,
   and says why beside it.
 - "The Run plan", as you accepted it.
 - One section for `order_value`, its parts listed at its top: what explore read, each
@@ -687,7 +687,7 @@ You get: a page in these parts:
   associations, "Collinearity and pruning", "Models" (how far each model misses on the
   Validation part, against a baseline, and the spread of its errors), "Segments" (where the models miss more), then each
   **Lead** ("Leads"): a Segment where every model misses by more than it does overall, and
-  "The Confirmation part" (the chosen models scored once on the part held back).
+  "The Confirmation part" (the chosen model and the best of each other family on the leaderboard, scored once on the part held back).
 - Each Predictor's Lineage, what the run read, dropped and decided, its Run summary, the
   "Test ledger", and each method's Statistics guide entry.
 
