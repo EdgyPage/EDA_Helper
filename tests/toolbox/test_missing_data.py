@@ -57,7 +57,7 @@ def test_each_pattern_of_columns_missing_together_is_counted_most_common_first()
     words = pd.Series(np.where(b_missing, None, "x"), dtype=object)
     levels = pd.Series(pd.Categorical(np.where(c_missing, None, "north"),
                                       categories=["north", "south"]))
-    dates = pd.Series(np.where(d_missing, np.datetime64("NaT"),
+    dates = pd.Series(np.where(d_missing, np.datetime64("NaT", "D"),
                                np.datetime64("2025-01-01")).astype("datetime64[ns]"))
     table = missing_data.missing_patterns({"a": numbers, "b": words, "c": levels, "d": dates})
     assert list(table.columns) == ["columns missing", "rows"]

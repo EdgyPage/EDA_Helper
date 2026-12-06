@@ -781,7 +781,7 @@ def _data_names(inputs: StepInputs, links: report.ReportLinks, searches: list[Pe
             names += [str(column) for column in artifact.data.columns]
         for column in GROUP_COLUMNS:
             if column in artifact.data.columns:
-                names += artifact.data[column].astype(str).tolist()
+                names += artifact.data[column].dropna().astype(str).tolist()
     for decision in inputs.run_file["decisions"].values():
         names.append(str(decision["reason"]))
     return [name for name in dict.fromkeys(names) if name]
