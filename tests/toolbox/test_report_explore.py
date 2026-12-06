@@ -26,12 +26,13 @@ import pytest
 import report_checks
 from test_chart_contract import report_contract_problems_in
 import eda_helper as eh
-from eda_helper import (intervals, page, report, report_explore, steps_explore, suite_tests,
-                        text, wording)
+from eda_helper import (intervals, page, report, report_explore, segments, steps_explore,
+                        suite_tests, text, wording)
 from eda_helper import workflows
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.records import Decision, StepInputs
 from eda_helper.run_plan import warning_ledger_entries
+from test_segments import LONE_WINNER, number_candidates
 from test_steps_explore import (
     HYPOTHESES,
     HYPOTHESIS,
@@ -495,6 +496,92 @@ def test_the_model_checks_show_their_reasons_and_decided_proposals_inline(
 
 
 # --- Segments, Leads and the Confirmation part ------------------------------------------------
+
+
+# --- The leaderboard -------------------------------------------------------------------------
+
+# The planted lone winner's sentence: the family holding slots 2 to 9 named, then the winner,
+# the only one of its family in the top 10.
+LONE_WINNER_SENTENCE = (r"boosted trees[^.]*slots 2 to 9[^.]*knn \(full\)[^.]*the only one of "
+                        r"its family in the top 10, and may be tuned to these rows")
+
+
+def with_leaderboard(inputs: StepInputs, artifact_id: str, board: pd.DataFrame) -> StepInputs:
+    """A copy of `inputs` whose leaderboard `artifact_id` holds `board`, whichever step made
+    it."""
+    planted = copy.deepcopy(inputs)
+    for step, result in planted.earlier.items():
+        if artifact_id in [item.id for item in result.artifacts]:
+            planted.earlier[step] = dataclasses.replace(result, artifacts=[
+                dataclasses.replace(item, data=board) if item.id == artifact_id else item
+                for item in result.artifacts])
+            return planted
+    raise AssertionError(f"no step made {artifact_id}")
+
+
+def planted_models_part(example: Written,
+                        candidates: list[tuple[str, str, float, float, float]], name: str,
+                        size: int = 10) -> tuple[Written, str]:
+    """The example's Report written again with order_value's leaderboard ranked from the
+    planted `candidates` and the Run file's leaderboard at `size` slots, and the text of
+    order_value's models part."""
+    board = segments.leaderboard_of(number_candidates(candidates), size=size, yes_no=False)
+    planted = with_leaderboard(example.inputs, artifact_id_of("table:leaderboard",
+                                                               "order_value"), board)
+    planted.run_file["suite"]["leaderboard"] = size
+    written = written_again(example, planted, name)
+    return written, shown(part_of(written.text, "order_value", "models"))
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_each_target_s_models_show_its_leaderboard_and_each_family_s_best(
+        example: Written, target: str) -> None:
+    models = part_of(example.text, target, "models")
+    labels = [""]
+    if target == "priority":
+        labels = ["Low", "Medium", "High"]
+    for label in labels:
+        board_id = artifact_id_of("table:leaderboard", target, label)
+        assert board_id in models, "every candidate, in its Data packet table"
+        board = artifact_of(example.inputs, board_id).data
+        assert str(board["model"].iloc[0]) in shown(models)
+        if board.loc[board["slot"] > 1, "tied_with_winner"].astype(bool).any():
+            assert "tied with the winner" in shown(models)
+            assert "the Validation part can't rank them" in shown(models)
+    assert "each family's best" in shown(models).lower()
+    assert 'href="#guide-leaderboard"' in models
+
+
+def test_a_planted_lone_winner_shows_its_ties_family_bests_and_its_sentence(
+        example: Written) -> None:
+    written, models = planted_models_part(example, LONE_WINNER, "lone-winner.html")
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+    assert re.search(r"the top 6 are within each other's intervals; the Validation part "
+                     r"can't rank them", models, re.IGNORECASE)
+    assert models.count("tied with the winner") >= 5, "slots 2 to 6 each marked"
+    assert re.search(LONE_WINNER_SENTENCE, models, re.IGNORECASE)
+    assert "boosted 9" in models
+    assert "forest a" in models, "the forests' best, past slot 10"
+    assert "forest b" not in models, "slot 12, neither shown nor its family's best"
+
+
+def test_a_winner_whose_family_holds_another_top_slot_gets_no_lone_winner_sentence(
+        example: Written) -> None:
+    # The winner's family holds slot 2 too, and no interval reaches the winner's.
+    shared = [(model, "neighbours" if model == "boosted 2" else family, median, median - 0.05,
+               median + 0.05) for model, family, median, _, _ in LONE_WINNER]
+    written, models = planted_models_part(example, shared, "shared-family.html")
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+    assert "may be tuned to these rows" not in models
+    assert "can't rank them" not in models
+
+
+def test_the_leaderboard_shows_as_many_slots_as_the_run_file_names(example: Written) -> None:
+    written, models = planted_models_part(example, LONE_WINNER, "five-slots.html", size=5)
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+    assert "boosted 5" in models
+    assert "boosted 6" not in models, "slot 6, past the 5 the Run file names"
+    assert re.search(r"slots 2 to 5[^.]*the only one of its family in the top 5", models)
 
 
 def test_segment_gaps_are_drawn_as_dots_for_every_view(example: Written) -> None:

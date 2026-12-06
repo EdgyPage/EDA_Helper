@@ -20,7 +20,9 @@ the Confirmation part is scored once, elsewhere. The work runs in this order:
    once; the models' overall scores (`suite_models`) weigh theirs by the Split's stratum
    weights, through the same measures (`error_statistics_of`).
 4. `best_models_of` chooses the best model overall and in each ranked Segment from every
-   model's table; a Segment that isn't ranked uses the overall best.
+   model's table; a Segment that isn't ranked uses the overall best. `leaderboard_of` ranks
+   every model by the same rule, marks each family's best and the models tied with the
+   winner, and names the ones the Confirmation part checks.
 
 The misses are summed up by medians and percentiles, never by a mean alone (Gneiting
 2011). Memory holds a few copies of one column per row (about 100 bytes a row), and each
@@ -933,18 +935,58 @@ def best_models_of(tables: dict[str, pd.DataFrame], *, yes_no: bool) -> pd.DataF
     return pd.DataFrame(rows)
 
 
+def leaderboard_of(scores: pd.DataFrame, *, size: int, yes_no: bool) -> pd.DataFrame:
+    """Every candidate of `scores`, one view's Validation scores with a `model` and a `family`
+    column, best first by `best_models_of`'s rule (a tie goes to the candidate first in
+    `scores`), each at its `slot` from 1. Added to `scores`' columns: `tied_with_winner`,
+    where its interval of the leading measure (the median error, or the AUC for a yes/no
+    Target) overlaps the winner's (never the winner's own row); `family_best`, the best of each
+    family, wherever it ranks; and `checked_on_confirmation`, the winner and the best of each
+    other family in the top `size` slots, the ones the Confirmation part scores."""
+    keys = [_ranking_key_of(row, yes_no) for row in scores.to_dict("records")]
+    order = sorted(range(len(scores)), key=lambda position: keys[position])
+    board = scores.iloc[order].reset_index(drop=True)
+    board.insert(0, "slot", np.arange(1, len(board) + 1))
+    leading = ranking_measures_of(yes_no)[0]
+    low, high = board[f"{leading}_low"], board[f"{leading}_high"]
+    tied = (low <= high.iloc[0]) & (high >= low.iloc[0])
+    board["tied_with_winner"] = tied & (board["slot"] > 1)
+    board["family_best"] = ~board["family"].duplicated()
+    board["checked_on_confirmation"] = board["family_best"] & (board["slot"] <= size)
+    return board
+
+
 def _best_model_in(segment: str, by_segment: dict[str, pd.DataFrame], yes_no: bool) -> str:
     """The model whose measures in `segment` come first by `best_models_of`'s order."""
     return min(by_segment, key=lambda model: _ranking_key_of(by_segment[model].loc[segment],
                                                              yes_no))
 
 
-def _ranking_key_of(row: pd.Series, yes_no: bool) -> tuple[float, float]:
-    """How one model's row of a Segment table sorts when choosing the best: the smaller,
-    the better."""
+def ranking_measures_of(yes_no: bool) -> tuple[str, str]:
+    """The measures a model is ranked by when choosing the best: the leading one, then the one
+    that breaks its ties. For a number Target, the median and 90th-percentile errors; for a
+    yes/no Target (or a class against the rest), the AUC and the calibration."""
+    if yes_no:
+        return ("auc", "calibration")
+    return ("median_error", "p90_error")
+
+
+def ranking_rule_of(yes_no: bool) -> str:
+    """How `ranking_measures_of`'s measures rank the models, in words."""
+    if yes_no:
+        return ("the largest AUC, then the calibration nearest 0 (the share of yes less the "
+                "mean chance)")
+    return "the smallest median error, then the smallest 90th-percentile error"
+
+
+def _ranking_key_of(row: pd.Series | dict[str, object],
+                    yes_no: bool) -> tuple[float, float]:
+    """How one model's row of a Segment table, or of a leaderboard's candidates, sorts when
+    choosing the best by `ranking_rule_of`: the smaller, the better."""
+    leading, breaker = ranking_measures_of(yes_no)
     if not yes_no:
-        return (row["median_error"], row["p90_error"])
-    auc = row["auc"]
+        return (row[leading], row[breaker])
+    auc = row[leading]
     if math.isnan(auc):
         auc = -math.inf
-    return (-auc, abs(row["calibration"]))
+    return (-auc, abs(row[breaker]))

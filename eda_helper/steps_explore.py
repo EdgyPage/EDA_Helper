@@ -24,14 +24,17 @@ the Targets it is given, so a Decision step, given every Target, is the same cod
    pruning Proposals, `prune:<target>:<members>`.
 6. `models` (a Decision): the models on every Predictor offered ("full") and on those the
    pruning Decisions keep ("pruned"), scored on the Validation part (each model's confusion
-   matrix for a Target of classes, its error distribution for a number Target), with the
+   matrix for a Target of classes, its error distribution for a number Target), each view's
+   leaderboard of every compared model with its family (`segments.leaderboard_of`), with the
    checks that propose more models (`model:<target>:<row>`), whose accepted Decisions add them
    when the step runs again. Segments and the Confirmation part wait on these Decisions, so
    answering one never opens the Confirmation part a second time.
 7. `segments_and_leads`: the Segments on the large misses of the model chosen best overall,
    every model's Segment table, the best model per Segment, and the Leads where the
    Confirmation part can't test their persistence (under three years of history).
-8. `confirmation`: the chosen models scored once on the Confirmation part, with their
+8. `confirmation`: the checked models (each leaderboard's winner and the best of each other
+   family in its top `suite.leaderboard` slots, and each Segment's best model) scored once on
+   the Confirmation part, together on one set of resamples, with their
    confusion matrices or error distributions, the found and worst-looking Segments scored
    there again, and, with three years or more, the Leads, whose persistence the Confirmation
    part tests: with three whole years prepare's Split puts the latest year in the
@@ -114,6 +117,9 @@ from .segments import (
     best_models_of,
     cluster_segments_of,
     large_misses_of,
+    leaderboard_of,
+    ranking_measures_of,
+    ranking_rule_of,
     naive_segments_of,
     scan_segments_of,
     rows_meeting,
@@ -144,6 +150,7 @@ from .suite_models import (
     model_checks_of,
     model_name_of,
     model_proposals_of,
+    model_row,
     model_rows_of,
     pooling_lineage_of,
     predictions_of,
@@ -1281,8 +1288,54 @@ def _models_of(inputs: StepInputs, target: str) -> StepResult:
             _weights_sentence_of(rows), _pruned_sentence_of(sets)] if sentence),
         n=len(scores.positions), data=scores.table))
     result.artifacts.extend(_score_details_of(rows, scores))
+    result.artifacts.extend(_leaderboard_artifacts(leaderboard_slots_of(inputs.run_file), rows,
+                                                   scores))
     add_result(result, _model_details_of(inputs.run_file, rows, fits, scores))
     return result
+
+
+def leaderboard_slots_of(run_file: dict[str, object]) -> int:
+    """How many of a leaderboard's slots the Run file's `suite.leaderboard` names: the slots
+    the Report shows, and how far down a family's best is Checked on Confirmation."""
+    return int(run_file["suite"]["leaderboard"])
+
+
+def _leaderboard_artifacts(size: int, rows: ModelRows,
+                           scores: ModelScores) -> list[ArtifactData]:
+    """Each view's leaderboard (`segments.leaderboard_of`): every model the Validation
+    `scores` compare, best first, over the rows they read, with its family, its measures and
+    their intervals, and which of them the Confirmation part checks, the top `size` slots
+    deciding how far down a family's best is checked."""
+    yes_no = rows.target_type not in NUMBER_TYPES
+    measures = []
+    for name in ranking_measures_of(yes_no):
+        measures += [name, f"{name}_low", f"{name}_high"]
+    table = scores.table
+    classes = table["class"].fillna("").astype(str)
+    compared = table[~table["row"].isin(NOT_COMPARED_ROWS)]
+    labels = [label for label in dict.fromkeys(classes) if label]
+    if not labels:
+        labels = [""]
+    artifacts = []
+    for label in labels:
+        view = compared[classes[compared.index] == label]
+        candidates = pd.DataFrame({"model": view["model"].to_numpy(),
+                                   "family": [model_row(row).family for row in view["row"]]})
+        candidates[measures] = view[measures].to_numpy()
+        board = leaderboard_of(candidates, size=size, yes_no=yes_no)
+        artifacts.append(ArtifactData(
+                id=artifact_id_of("table:leaderboard", rows.target, label), kind="table",
+                title=f"The leaderboard of {_whose_of(rows.target, label)}: every compared "
+                "model, best first", n=len(scores.positions), data=board,
+                caption=f"Every model compared on the Validation part, best first by "
+                f"{ranking_rule_of(yes_no)}, each with its "
+                f"{intervals.level_text(rows.level)} interval and its family. "
+                "tied_with_winner marks a model whose interval overlaps the winner's; "
+                "family_best, the best of each family; and "
+                "checked_on_confirmation, the winner and the best of each other family in the "
+                f"top {number_text(min(size, len(board)))}, which the Confirmation part "
+                "scores."))
+    return artifacts
 
 
 def _score_details_of(rows: ModelRows, scores: ModelScores) -> list[ArtifactData]:
@@ -1875,7 +1928,10 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
         labels = list(rows.classes)
     chosen = []
     for label in labels:
+        board = artifact_of(inputs.earlier["models"],
+                            artifact_id_of("table:leaderboard", target, label)).data
         best = artifact_of(earlier, artifact_id_of("table:best-models", target, label)).data
+        chosen += [str(name) for name in board.loc[board["checked_on_confirmation"], "model"]]
         chosen += [str(name) for name in best["best_model"]]
     chosen = list(dict.fromkeys(chosen))
     persistence = profile["years_of_history"] >= YEARS_TO_TEST_PERSISTENCE
@@ -1918,8 +1974,10 @@ def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScore
     the Confirmation part: exploratory, never primary, since the run chose the model itself.
     `every_model` says every compared model was scored, for the Leads' persistence."""
     scores_id = artifact_id_of("table:confirmation-scores", target)
-    sentences = [f"The models chosen on the Validation part ({', '.join(chosen)}), scored "
-                 f"together on the Confirmation part, with the baseline for their skill and "
+    sentences = [f"The models checked from the Validation part ({', '.join(chosen)}): each "
+                 "leaderboard's winner and the best of each other family in its top slots, "
+                 "and the best model of each Segment, scored together on the Confirmation "
+                 "part, on one set of resamples, with the baseline for their skill and "
                  f"{intervals.level_text(rows.level)} intervals resampling whole Units (seed "
                  f"{SEED}).",
                  complete_rows_sentence(rows), _weights_sentence_of(rows), OPENINGS_SENTENCE]

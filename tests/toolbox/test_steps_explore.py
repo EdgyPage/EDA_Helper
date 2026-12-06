@@ -20,6 +20,7 @@ import json
 import re
 import shutil
 from collections.abc import Callable, Iterator
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -37,7 +38,10 @@ from eda_helper.records import ArtifactData, Claim, LedgerEntry, StepInputs, Ste
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
 
+import scaling
 from test_run_summary import recorded_lines, stated_work_not_counted
+from test_suite_models import SETS as MODEL_SETS
+from test_suite_models import million_row_columns
 
 # The bootstraps' resamples in this file: enough for an interval, few enough to run fast.
 RESAMPLES = 20
@@ -220,13 +224,15 @@ def _study(folder: Path) -> eh.study.Study:
 @dataclasses.dataclass
 class Explored:
     """The example Study's explore run, run to its end: the Study's and run's folders, what
-    each `go` printed, what the packet held at each stop, and every step's result."""
+    each `go` printed, what the packet held at each stop, every step's result, and the models
+    each call scoring the Confirmation part was given, by Target."""
 
     study_folder: Path
     run_folder: Path
     printed: list[str]
     packet_at_stops: list[list[str]]
     results: dict[str, StepResult]
+    confirmed: dict[str, list[list[str]]]
 
 
 def packet_files(run_folder: Path) -> list[str]:
@@ -245,7 +251,17 @@ def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
     results: list[dict[str, StepResult]] = []
     printed = []
     packet_at_stops = []
-    with stub_report_in_place(results), fewer_resamples():
+    confirmed: dict[str, list[list[str]]] = {}
+    scored_there = steps_explore.confirmation_scores_of
+
+    def counted(fits: list[suite_models.FittedModel], chosen: list[str],
+                rows: suite_models.ModelRows, seed: int) -> suite_models.ModelScores:
+        confirmed.setdefault(rows.target, []).append(list(chosen))
+        return scored_there(fits, chosen, rows, seed)
+
+    with (stub_report_in_place(results), fewer_resamples(),
+          pytest.MonkeyPatch.context() as patch):
+        patch.setattr(steps_explore, "confirmation_scores_of", counted)
         for _ in range(8):
             printed.append(printed_by(run.go))
             packet_at_stops.append(packet_files(run._folder))
@@ -254,7 +270,8 @@ def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
             printed_by(run.accept_all)
             printed_by(lambda: decide_warned(run))
     return Explored(study_folder=folder, run_folder=run._folder, printed=printed,
-                    packet_at_stops=packet_at_stops, results=results[-1])
+                    packet_at_stops=packet_at_stops, results=results[-1],
+                    confirmed=confirmed)
 
 
 # --- The Run plan gates the suite, and the pruning waits on its Decision ----------------------
@@ -616,6 +633,88 @@ def test_a_chosen_model_s_confirmation_score_is_checked_there_never_primary(
     assert all(claim.checked_on_confirmation for claim in claims)
 
 
+# --- The leaderboard: every model ranked per Target, and what Confirmation checks -------------
+
+# Each view a leaderboard is ranked for: a number or yes/no Target once, and a Target of several
+# classes once for each class against the rest.
+LEADERBOARD_VIEWS = [("order_value", ""), ("late", ""), ("priority", "Low"),
+                     ("priority", "Medium"), ("priority", "High")]
+
+
+def compared_scores(explored: Explored, target: str, label: str) -> pd.DataFrame:
+    """The models step's Validation scores of one view, every model compared there: all but
+    the 90th-percentile quantile regression."""
+    scores = artifact(explored, artifact_id_of("table:model-scores", target)).data
+    return scores[(scores["class"].fillna("").astype(str) == label)
+                  & ~scores["row"].isin(["quantile_p90"])]
+
+
+def leaderboard(explored: Explored, target: str, label: str) -> pd.DataFrame:
+    """The leaderboard of one view, every compared model best first."""
+    return artifact(explored, artifact_id_of("table:leaderboard", target, label)).data
+
+
+def leaderboard_size(explored: Explored) -> int:
+    """How many slots the run's leaderboard shows, as its Run file says."""
+    return int(read_content(explored.run_folder)["suite"]["leaderboard"])
+
+
+@pytest.mark.parametrize(("target", "label"), LEADERBOARD_VIEWS)
+def test_each_view_s_leaderboard_ranks_every_compared_model_with_its_family(
+        explored: Explored, target: str, label: str) -> None:
+    board = leaderboard(explored, target, label)
+    scores = compared_scores(explored, target, label)
+    assert sorted(board["model"]) == sorted(scores["model"]), "every candidate, in the packet"
+    assert board["slot"].tolist() == list(range(1, len(board) + 1))
+    row_of = dict(zip(scores["model"], scores["row"], strict=True))
+    assert board["family"].tolist() == [suite_models.model_row(row_of[model]).family
+                                        for model in board["model"]]
+    measure = "median_error"
+    if target != "order_value":
+        measure = "auc"
+    assert {measure, f"{measure}_low", f"{measure}_high", "tied_with_winner", "family_best",
+            "checked_on_confirmation"} <= set(board.columns)
+    tables = {str(model): scores[scores["model"] == model].assign(segment="overall",
+                                                                  ranked=True, note="")
+              for model in scores["model"]}
+    winner = segments.best_models_of(tables, yes_no=measure == "auc")["best_model"].iloc[0]
+    assert board["model"].iloc[0] == winner, "chosen on the Validation part, by one rule"
+
+
+@pytest.mark.parametrize(("target", "label"), LEADERBOARD_VIEWS)
+def test_confirmation_checks_the_winner_and_each_other_family_s_best_in_the_top_slots(
+        explored: Explored, target: str, label: str) -> None:
+    board = leaderboard(explored, target, label)
+    top = board[board["slot"] <= leaderboard_size(explored)]
+    winner = top.iloc[0]
+    others = top[top["family"] != winner["family"]].drop_duplicates("family")
+    checked = board.loc[board["checked_on_confirmation"].astype(bool), "model"].tolist()
+    assert checked == [winner["model"], *others["model"]]
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_confirmation_scores_its_candidates_together_in_one_call_per_target(
+        explored: Explored, target: str) -> None:
+    calls = explored.confirmed[target]
+    assert len(calls) == 1, "one set of resamples for every candidate of the Target"
+    checked, segment_best = set(), set()
+    for label in [label for name, label in LEADERBOARD_VIEWS if name == target]:
+        board = leaderboard(explored, target, label)
+        checked |= set(board.loc[board["checked_on_confirmation"].astype(bool), "model"])
+        best = artifact(explored, artifact_id_of("table:best-models", target, label)).data
+        segment_best |= set(best["best_model"])
+    assert set(calls[0]) == checked | segment_best
+    scored = artifact(explored, artifact_id_of("table:confirmation-scores", target)).data
+    assert set(scored["model"]) >= checked
+    claims = [claim for claim in explored.results["confirmation"].claims
+              if claim.target == target]
+    for model in checked:
+        here = [claim for claim in claims
+                if claim.text.startswith(f"On the Confirmation part, {model} predicts")]
+        assert here, model
+        assert all(claim.checked_on_confirmation and not claim.primary for claim in here)
+
+
 def test_each_model_of_classes_gets_a_confusion_matrix_on_both_parts(
         explored: Explored) -> None:
     for target in ("late", "priority"):
@@ -897,6 +996,48 @@ def three_years_of_orders(rows: int = 9_000, seed: int = 3) -> pd.DataFrame:
 
 
 # --- Helpers ----------------------------------------------------------------------------------
+
+
+# --- Confirmation's scoring as its candidates double ------------------------------------------
+
+# How many candidates Confirmation scores in the scaling tests, and twice that.
+CANDIDATES = (4, 8)
+
+
+@cache
+def fitted_at_scale() -> tuple[suite_models.ModelRows, list[suite_models.FittedModel]]:
+    """A number Target's rows at the smaller of the scaling rows, and the models always fitted
+    on them, made once."""
+    columns = million_row_columns(scaling.ROWS[0])
+    rows = suite_models.model_rows_of(columns, "target", "numeric", MODEL_SETS, seed=3,
+                                      level=0.95)
+    return rows, suite_models.fitted_models_of(rows).fits
+
+
+def confirmation_scoring_at(candidates: int) -> Callable[[], object]:
+    """Scoring `candidates` candidates once on the Confirmation part, each a fitted model under
+    its own name, with the baseline for their skill."""
+    rows, fits = fitted_at_scale()
+    baseline = [fit for fit in fits if fit.row == "baseline"]
+    others = [fit for fit in fits if fit.row != "baseline"]
+    chosen = [dataclasses.replace(others[count % len(others)], name=f"candidate {count}")
+              for count in range(candidates)]
+    every = [*baseline, *chosen]
+    names = [fit.name for fit in chosen]
+
+    return lambda: suite_models.confirmation_scores_of(every, names, rows, seed=5)
+
+
+@pytest.mark.slow
+def test_confirmation_s_scoring_at_most_2_5_times_as_long_doubling_the_candidates() -> None:
+    with fewer_resamples():
+        scaling.check_time_scales(confirmation_scoring_at, CANDIDATES)
+
+
+@pytest.mark.slow
+def test_confirmation_s_scoring_holds_memory_flat_as_the_candidates_double() -> None:
+    with fewer_resamples():
+        scaling.check_peak_flat(confirmation_scoring_at, CANDIDATES)
 
 
 def artifact_ids(explored: Explored) -> set[str]:
