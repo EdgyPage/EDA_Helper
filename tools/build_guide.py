@@ -111,7 +111,7 @@ what it shows and what it draws. A kind drawn from columns takes a <code>y</code
 maybe an <code>x</code> column, each a number, category or date column; a kind drawn from a run
 table draws the Data packet table its <code>table</code> names, whose id starts as shown and
 goes on with the Target's name, then for a model's table the model's, such as
-<code>table:calibration-late-ols</code> or <code>table:node-effects-late</code>. A
+<code>table:calibration-late-logit</code> or <code>table:node-effects-late</code>. A
 request whose columns don't fit its kind is refused, naming the kinds that do fit. A kind that
 takes a group draws one series for each level of the category column its <code>group</code>
 names, up to {most} levels; past {most} levels, it draws the top {shown} levels by rows and

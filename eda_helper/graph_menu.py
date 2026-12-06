@@ -97,7 +97,7 @@ def request_of(item: dict[str, object], *, label: str = "graphs item") -> GraphR
     one; the `y` column; "by" and the `x` column; "by" and the group; and the part drawn,
     where only one is. So a box graph of `delivery_days` by `site` is
     `graph:box-delivery_days-by-site`, and a calibration graph drawn from
-    `table:calibration-late-ols` starts `graph:calibration-calibration-late-ols-`, the kind
+    `table:calibration-late-logit` starts `graph:calibration-calibration-late-logit-`, the kind
     and then the table. Its parts in either order give one id, and moving it in the list
     keeps it. A request naming the Confirmation part is refused, `label` naming it, such as
     "graphs item 2"."""
@@ -196,7 +196,7 @@ def kinds_that_fit(y_type: str, x_type: str | None) -> list[str]:
 
 def kinds_drawn_from(table_id: str) -> list[str]:
     """The kinds of the menu, in its order, drawn from the Data packet table `table_id`, such
-    as `table:calibration-late-ols`."""
+    as `table:calibration-late-logit`."""
     return [kind.name for kind in MENU
             if kind.table is not None
             and (table_id == kind.table or table_id.startswith(f"{kind.table}-"))]
