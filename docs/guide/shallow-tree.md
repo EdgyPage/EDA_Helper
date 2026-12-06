@@ -21,6 +21,11 @@ rules, and lists each pair of columns it splits on one directly below the other 
 combination Predictor: a pair that may matter together. explore proposes no combination itself;
 the person may name one in the Run file for prepare to make.
 
+Its one setting, which the Run file's `suite.settings` may change under `"shallow_tree"`, is
+`depth` 3 (from 2 to 5), the most levels of splits: a deeper tree finds more rules, but they read
+less easily and follow the Training rows more closely; a shallower one gives fewer, broader rules.
+A value outside its range runs as written, with a warning; the Report names it when it is changed.
+
 ## What it assumes, and how the Toolbox checks
 
 Nothing about the data's shape. A category's levels are put in order of the Target's mean among

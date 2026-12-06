@@ -25,19 +25,23 @@ import scaling
 import statsmodels.api as sm
 from scipy import special
 from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.kernel_approximation import Nystroem
+from sklearn.linear_model import ElasticNetCV
 from sklearn.metrics import (accuracy_score, balanced_accuracy_score, confusion_matrix,
                              log_loss, mean_absolute_error, mean_squared_error,
                              precision_recall_fscore_support, r2_score, roc_auc_score)
+from sklearn.model_selection import GroupKFold
+from sklearn.neighbors import KNeighborsRegressor
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC, LinearSVR
+from sklearn.tree import DecisionTreeRegressor
 from statsmodels.miscmodels.ordinal_model import OrderedModel
 from statsmodels.regression.quantile_regression import QuantReg
 
-from eda_helper import costs, intervals, rules, segments, suite_models
+from eda_helper import costs, intervals, rules, run_file, segments, suite_models
 from eda_helper.clean_dataset import PARTS
 from eda_helper.refusals import Refused
 from eda_helper.text import number_text
@@ -150,7 +154,7 @@ def coefficient(fit: suite_models.FittedModel, term: str, column: str = "coeffic
 def test_every_row_has_a_function_pair_target_types_a_tier_and_a_guide_entry() -> None:
     for row in suite_models.MODELS:
         assert callable(row.fit) and callable(row.predict)
-        assert row.tier in suite_models.TIERS
+        assert row.tier in run_file.TIERS
         assert set(row.target_types) <= set(suite_models.TARGET_TYPES)
         assert (GUIDE / f"{row.guide_entry}.md").is_file(), row.name
 
@@ -236,7 +240,7 @@ def test_the_library_holds_its_27_models_with_the_two_regressions_renamed() -> N
 @pytest.mark.parametrize(("old", "new"), [
     ("gamma", "gamma_regression"), ("negative_binomial", "negative_binomial_regression")])
 def test_a_renamed_row_answers_to_its_new_name_and_not_its_old_one(old: str, new: str) -> None:
-    assert suite_models.model_row(new).tier == suite_models.PROPOSED
+    assert suite_models.model_row(new).tier == run_file.PROPOSED
     with pytest.raises(Refused, match="no model"):
         suite_models.model_row(old)
 
@@ -1212,7 +1216,7 @@ def test_each_svm_row_runs_only_when_named_for_its_target_types_with_its_guide_e
         row: str, target_types: tuple[str, ...], entry: str) -> None:
     held = suite_models.model_row(row)
 
-    assert held.tier == suite_models.RUN_WHEN_NAMED
+    assert held.tier == run_file.RUN_WHEN_NAMED
     assert held.target_types == target_types
     assert held.guide_entry == entry
     assert row not in [always.name for always in suite_models.rows_for("numeric")]
@@ -1391,6 +1395,239 @@ def test_each_svm_fit_at_most_2_5_times_as_long_doubling_the_rows(row: str) -> N
 def test_each_svm_fit_at_most_2_5_times_as_long_doubling_the_predictors(row: str) -> None:
     scaling.check_time_scales(lambda predictors: svm_fit_at(row, SVM_ROWS[row][0], predictors),
                               (4, 8))
+
+
+# --- Each model's settings --------------------------------------------------------------------
+# `model_rows_of(..., settings=...)` takes the Run file's `suite.settings` as written: each
+# model's settings by its name, and `sample_rows`, the stated sample every sampled model reads.
+# Each fit reads its own settings from the rows, and fits as a direct library fit with that
+# value does.
+
+# Two number Predictors only, for the fits whose direct twin is plainest without a category.
+NUMBER_SETS = {"full": ["x1", "x2"]}
+
+
+def rows_with_settings(target_type: str, settings: dict[str, object],
+                       sets: dict[str, list[str]] = SETS) -> suite_models.ModelRows:
+    """The planted columns of `target_type` as the models read them, with `settings`."""
+    return suite_models.model_rows_of(planted_columns(target_type), "target", target_type,
+                                      sets, unit_key="unit", seed=7, level=0.95,
+                                      settings=settings)
+
+
+def matrix_of(columns: dict[str, pd.Series], positions: np.ndarray) -> np.ndarray:
+    """The matrix a tree reads: x1, x2 and site's codes."""
+    return np.column_stack([design_of(columns, positions, constant=False)[:, :2],
+                            columns["site"].array.codes[positions]])
+
+
+def validation_rows(rows: suite_models.ModelRows) -> np.ndarray:
+    """The Validation part's row positions."""
+    return np.flatnonzero(rows.part == VALIDATION)
+
+
+def test_gradient_boosting_fits_as_scikit_learn_does_with_each_setting() -> None:
+    settings = {"gradient_boosting": {"iterations": 30, "leaves": 15, "learning_rate": 0.2,
+                                      "min_leaf_rows": 50}}
+    rows = rows_with_settings("numeric", settings)
+    columns = planted_columns("numeric")
+    fit = suite_models.model_row("gradient_boosting").fit(rows, "full")
+    positions = training_rows(columns)[fit.sample.rows]
+    direct = HistGradientBoostingRegressor(
+        loss="absolute_error", max_iter=30, max_leaf_nodes=15, learning_rate=0.2,
+        min_samples_leaf=50, categorical_features=[False, False, True],
+        random_state=7).fit(matrix_of(columns, positions), rows.values[positions])
+    validation = validation_rows(rows)
+    predicted = suite_models.predictions_of(fit, rows, validation)
+    np.testing.assert_allclose(predicted, direct.predict(matrix_of(columns, validation)))
+    by_default = suite_models.predictions_of(fit_named("numeric", "gradient_boosting"),
+                                             model_rows("numeric"), validation)
+    assert not np.allclose(predicted, by_default)
+
+
+def test_the_fitted_models_read_each_model_s_settings_from_the_rows() -> None:
+    rows = rows_with_settings("numeric", {"gradient_boosting": {"iterations": 25}})
+    fitted = {fit.name: fit for fit in suite_models.fitted_models_of(rows).fits}
+    assert fitted["gradient_boosting (full)"].estimator.n_iter_ == 25
+
+
+def test_the_random_forest_fits_as_scikit_learn_does_with_each_setting() -> None:
+    settings = {"random_forest": {"trees": 20, "leaves": 100, "rows_per_tree": 600}}
+    rows = rows_with_settings("numeric", settings)
+    columns = planted_columns("numeric")
+    fit = suite_models.model_row("random_forest").fit(rows, "full")
+    positions = training_rows(columns)[fit.sample.rows]
+    direct = RandomForestRegressor(n_estimators=20, max_leaf_nodes=100, max_samples=600,
+                                   random_state=7).fit(matrix_of(columns, positions),
+                                                       rows.values[positions])
+    validation = validation_rows(rows)
+    assert len(fit.estimator.estimators_) == 20
+    np.testing.assert_allclose(suite_models.predictions_of(fit, rows, validation),
+                               direct.predict(matrix_of(columns, validation)))
+
+
+def test_the_shallow_tree_fits_as_scikit_learn_does_at_its_depth() -> None:
+    rows = rows_with_settings("numeric", {"shallow_tree": {"depth": 2}}, NUMBER_SETS)
+    columns = planted_columns("numeric")
+    fit = suite_models.model_row("shallow_tree").fit(rows, "full")
+    positions = training_rows(columns)[fit.sample.rows]
+    leaf_rows = max(suite_models.TREE_LEAF_ROWS,
+                    math.ceil(suite_models.TREE_LEAF_SHARE * len(positions)))
+    direct = DecisionTreeRegressor(max_depth=2, min_samples_leaf=leaf_rows, random_state=7).fit(
+        design_of(columns, positions, constant=False)[:, :2], rows.values[positions])
+    validation = validation_rows(rows)
+    assert fit.estimator.tree.get_depth() == 2
+    np.testing.assert_allclose(
+        suite_models.predictions_of(fit, rows, validation),
+        direct.predict(design_of(columns, validation, constant=False)[:, :2]))
+
+
+def test_knn_fits_as_scikit_learn_does_with_its_neighbours_and_rows() -> None:
+    rows = rows_with_settings("numeric", {"knn": {"neighbours": 10, "rows": 500}})
+    columns = planted_columns("numeric")
+    fit = suite_models.model_row("knn").fit(rows, "full")
+    positions = training_rows(columns)[fit.sample.rows]
+    direct = make_pipeline(StandardScaler(), KNeighborsRegressor(n_neighbors=10)).fit(
+        design_of(columns, positions, constant=False), rows.values[positions])
+    validation = validation_rows(rows)
+    assert (fit.sample.size, fit.rows_used, fit.sample.seed) == (500, 500, 7)
+    np.testing.assert_allclose(suite_models.predictions_of(fit, rows, validation),
+                               direct.predict(design_of(columns, validation, constant=False)))
+
+
+def test_elastic_net_fits_as_scikit_learn_does_with_its_l1_ratio_and_rows() -> None:
+    rows = rows_with_settings("numeric", {"elastic_net": {"l1_ratio": 0.9, "rows": 600}})
+    columns = planted_columns("numeric")
+    fit = quiet_fit("elastic_net", rows)
+    positions = training_rows(columns)[fit.sample.rows]
+    folds = list(GroupKFold(n_splits=suite_models.ELASTIC_NET_FOLDS).split(
+        positions, groups=rows.units[positions]))
+    direct = quietly_fitted(make_pipeline(StandardScaler(), ElasticNetCV(l1_ratio=0.9,
+                                                                         cv=folds)),
+                            design_of(columns, positions, constant=False),
+                            rows.values[positions])
+    validation = validation_rows(rows)
+    assert fit.sample.size == 600
+    np.testing.assert_allclose(suite_models.predictions_of(fit, rows, validation),
+                               direct.predict(design_of(columns, validation, constant=False)))
+
+
+def test_the_linear_svm_fits_as_scikit_learn_does_at_its_c() -> None:
+    rows = rows_with_settings("boolean", {"linear_svm": {"C": 0.05}})
+    columns = planted_columns("boolean")
+    fit = quiet_fit("linear_svm", rows)
+    positions = training_rows(columns)[rows.sample.rows]
+    direct = quietly_fitted(
+        make_pipeline(StandardScaler(), CalibratedClassifierCV(
+            LinearSVC(C=0.05, random_state=7), cv=suite_models.SVM_FOLDS)),
+        design_of(columns, positions, constant=False), rows.values[positions].astype(int))
+    validation = validation_rows(rows)
+    np.testing.assert_allclose(
+        suite_models.predictions_of(fit, rows, validation),
+        direct.predict_proba(design_of(columns, validation, constant=False))[:, 1])
+
+
+def test_the_linear_svr_fits_as_scikit_learn_does_at_its_c_and_epsilon() -> None:
+    rows = rows_with_settings("numeric", {"linear_svr": {"C": 5.0, "epsilon": 0.5}})
+    columns = planted_columns("numeric")
+    fit = quiet_fit("linear_svr", rows)
+    positions = training_rows(columns)[rows.sample.rows]
+    direct = quietly_fitted(
+        make_pipeline(StandardScaler(), LinearSVR(C=5.0, epsilon=0.5, random_state=7)),
+        design_of(columns, positions, constant=False), rows.values[positions])
+    validation = validation_rows(rows)
+    np.testing.assert_allclose(suite_models.predictions_of(fit, rows, validation),
+                               direct.predict(design_of(columns, validation, constant=False)))
+
+
+def test_the_approximate_kernel_svm_fits_as_scikit_learn_does_with_its_components_and_rows(
+        ) -> None:
+    settings = {"approximate_kernel_svm": {"components": 150, "rows": 800}}
+    rows = rows_with_settings("numeric", settings)
+    columns = planted_columns("numeric")
+    fit = quiet_fit("approximate_kernel_svm", rows)
+    positions = training_rows(columns)[fit.sample.rows]
+    design = design_of(columns, positions, constant=False)
+    scaled = StandardScaler().fit_transform(design)
+    direct = quietly_fitted(make_pipeline(
+        StandardScaler(),
+        Nystroem(kernel="rbf", gamma=1.0 / (scaled.shape[1] * scaled.var()), n_components=150,
+                 random_state=7),
+        direct_linear_svr(7)), design, rows.values[positions])
+    validation = validation_rows(rows)
+    assert fit.sample.size == 800
+    assert fit.estimator.columns.kernel.components_.shape[0] == 150
+    np.testing.assert_allclose(suite_models.predictions_of(fit, rows, validation),
+                               direct.predict(design_of(columns, validation, constant=False)))
+
+
+def test_sample_rows_sets_the_stated_sample_every_sampled_model_reads() -> None:
+    rows = rows_with_settings("numeric", {"sample_rows": 500})
+    columns = planted_columns("numeric")
+    assert (rows.sample.size, rows.sample.seed) == (500, 7)
+    fitted = {fit.name: fit for fit in suite_models.fitted_models_of(rows).fits}
+    for name in ("gradient_boosting", "shallow_tree", "quantile_median"):
+        assert fitted[f"{name} (full)"].sample.size == 500, name
+    every_training_row = len(training_rows(columns))
+    assert fitted["ols (full)"].rows_used == every_training_row, "OLS streams every row"
+    boosting = fitted["gradient_boosting (full)"]
+    positions = training_rows(columns)[boosting.sample.rows]
+    direct = HistGradientBoostingRegressor(
+        loss="absolute_error", categorical_features=[False, False, True],
+        random_state=7).fit(matrix_of(columns, positions), rows.values[positions])
+    validation = validation_rows(rows)
+    np.testing.assert_allclose(suite_models.predictions_of(boosting, rows, validation),
+                               direct.predict(matrix_of(columns, validation)))
+
+
+def test_with_no_settings_every_model_fits_at_its_defaults() -> None:
+    rows = rows_with_settings("numeric", {})
+    by_default = model_rows("numeric").sample
+    assert (rows.sample.size, rows.sample.seed) == (by_default.size, by_default.seed)
+    np.testing.assert_array_equal(rows.sample.rows, by_default.rows)
+    fit = suite_models.model_row("gradient_boosting").fit(rows, "full")
+    assert fit.estimator.max_iter == suite_models.SETTINGS["gradient_boosting"][
+        "iterations"].default
+
+
+# Each row with settings, as (row, guide entry).
+ROWS_WITH_SETTINGS = [(row.name, row.guide_entry) for row in suite_models.MODELS
+                      if row.settings]
+
+
+@pytest.mark.parametrize(("row", "entry"), ROWS_WITH_SETTINGS)
+def test_each_model_s_guide_entry_names_each_setting_with_its_default_and_range(
+        row: str, entry: str) -> None:
+    text = " ".join((GUIDE / f"{entry}.md").read_text(encoding="utf-8").split())
+    for setting in suite_models.model_row(row).settings:
+        assert f"`{setting.name}` {setting.default_text}" in text, (row, setting.name)
+        if setting.range_from_data is None:
+            assert setting.range_text in text, (row, setting.name)
+
+
+# The rows gradient boosting's scaling test reads: its Training part (60%) under the 10,000
+# rows past which scikit-learn stops early, so each fit grows every tree it is asked for.
+BOOSTING_ROWS = 12_000
+
+
+def boosting_fit_at(iterations: int) -> Callable[[], object]:
+    """One gradient boosting fit of `iterations` trees; its rows made before it is timed."""
+    rows = suite_models.model_rows_of(
+        planted_columns("numeric", rows=BOOSTING_ROWS), "target", "numeric", SETS,
+        unit_key="unit", seed=7, level=0.95,
+        settings={"gradient_boosting": {"iterations": iterations}})
+
+    def job() -> None:
+        fit = suite_models.model_row("gradient_boosting").fit(rows, "full")
+        assert fit.estimator.n_iter_ == iterations
+
+    return job
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_gradient_boosting_at_most_2_5_times_as_long_doubling_its_iterations() -> None:
+    scaling.check_time_scales(boosting_fit_at, (100, 200))
 
 
 # --- What a user reads ------------------------------------------------------------------------

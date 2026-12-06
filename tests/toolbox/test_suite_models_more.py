@@ -18,7 +18,7 @@ from scipy import special
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.ensemble import RandomForestRegressor
 
-from eda_helper import suite_models
+from eda_helper import run_file, suite_models
 from eda_helper.clean_dataset import PARTS
 from eda_helper.refusals import Refused
 from eda_helper.suite_transforms import smeared_means
@@ -172,7 +172,7 @@ def sample_positions(rows: suite_models.ModelRows) -> np.ndarray:
 
 def test_every_tier_holds_its_rows_each_with_its_functions_and_a_guide_entry() -> None:
     by_tier = {tier: [row.name for row in suite_models.MODELS if row.tier == tier]
-               for tier in suite_models.TIERS}
+               for tier in run_file.TIERS}
 
     assert by_tier["proposed"] == PROPOSED
     assert by_tier["run when named"] == NAMED

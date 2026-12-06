@@ -2,7 +2,9 @@
 functions, what it is for, the Target types it applies to, its tier, its family and its vetted
 settings: the always-run rows, and the proposed, named and out rows in the same shape. Each
 row's data is the shared rule data's (`rules.json`'s models section), which the Statistics
-guide's Model library page lists too; `MODELS` joins each row to its functions.
+guide's Model library page lists too; `MODELS` joins each row to its functions. The tiers, the
+rows' data and their vetted settings are read in `run_file`, whose check of `suite` reads them
+too.
 
 The always-run rows, fitted for every Target:
 
@@ -18,8 +20,9 @@ The always-run rows, fitted for every Target:
 
 statsmodels explains (coefficients, standard errors, intervals) and scikit-learn predicts. OLS,
 Logit and Poisson stream through every Training row (`streamed_fits`); the others are fitted
-on `streamed_fits.sample_for_fit`'s seeded sample of at most 200,000 Training rows, stated
-with the fit.
+on a seeded sample of at most 200,000 Training rows (the Run file's `suite.settings.sample_rows`
+changes it), stated with the fit. Each fit reads its own vetted settings from the Run file's
+`suite.settings` where it sets them, and its defaults otherwise (`model_rows_of`'s `settings`).
 
 The work runs in this order, and only the last step opens the Confirmation part:
 
@@ -110,73 +113,13 @@ from .intervals import (estimates_with_unit_intervals_of, level_text, normal_rea
                         significance_level_of, unit_codes_of, weighted_quantiles_of)
 from .records import LineageEntry, Proposal, Sample
 from .refusals import Refused, refuse
-from .rules import RULES
+from .run_file import ALWAYS_RUN, MODEL_DATA, OUT, SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
 from .segments import error_statistics_of
-from .streamed_fits import StreamedFit, glm_fit, ols_fit, sample_for_fit
+from .streamed_fits import StreamedFit, glm_fit, ols_fit
 from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
 from .text import number_text
 from .wording import count_of, joined_as_list
 
-# The table's tiers: run for every Target its type allows; proposed when a check
-# finds the data calls for it, and fitted once a Decision accepts the Proposal; run only when
-# the Run file's `suite` names it (`suite` only adds, never leaves one out); and out,
-# never run, a row only so the Statistics guide says why.
-ALWAYS_RUN = "always run"
-PROPOSED = "proposed"
-RUN_WHEN_NAMED = "run when named"
-OUT = "out"
-TIERS = (ALWAYS_RUN, PROPOSED, RUN_WHEN_NAMED, OUT)
-# The Model library's rows as the shared rule data holds them (`rules.json`'s models section):
-# each row's name, title, what it is for, Target types, tier, family, vetted settings, the
-# reason an out row is out and its guide entry. MODELS joins each to its code (MODEL_CODE).
-MODEL_DATA: list[dict[str, object]] = RULES["models"]["rows"]
-
-
-@dataclass(frozen=True, kw_only=True)
-class ModelSetting:
-    """One vetted setting of a model: its `name`, as the Run file's `suite.settings` names it,
-    its `default`, and the least (`low`) and most (`high`) it may be set to. A setting whose
-    range the data sets, such as the linear SVR's epsilon, which runs up to the Target's
-    standard deviation, has no `low` or `high`: `range_from_data` says its range in words."""
-
-    name: str
-    default: int | float | str
-    low: int | float | None = None
-    high: int | float | None = None
-    range_from_data: str | None = None
-
-    @property
-    def default_text(self) -> str:
-        """The default as a page writes it: a number as `number_text` writes it, text in
-        quotes, as the Run file names it."""
-        if isinstance(self.default, str):
-            return f'"{self.default}"'
-        return number_text(self.default)
-
-    @property
-    def range_text(self) -> str:
-        """The range as a page writes it: "0.01 to 100", or the words of a range the data
-        sets."""
-        if self.range_from_data is not None:
-            return self.range_from_data
-        return f"{number_text(self.low)} to {number_text(self.high)}"
-
-
-def _settings_of(data: dict[str, object]) -> dict[str, ModelSetting]:
-    """The vetted settings of one row of the shared rule data, by name: each setting's default
-    and its range, fixed (`range`) or set by the data (`range_from_data`), read into a
-    ModelSetting."""
-    settings = {}
-    for name, held in data.get("settings", {}).items():
-        low, high = held.get("range", (None, None))
-        settings[name] = ModelSetting(name=name, default=held["default"], low=low, high=high,
-                                      range_from_data=held.get("range_from_data"))
-    return settings
-
-
-# Each row's vetted settings, by the row's name, then by the setting's.
-SETTINGS: dict[str, dict[str, ModelSetting]] = {
-    data["name"]: _settings_of(data) for data in MODEL_DATA}
 # The step a Lineage entry of pooled levels names.
 STEP = "models"
 # The Target types the models read (`column_types`' type names): numbers, whole-number counts,
@@ -269,8 +212,9 @@ KNN_WORKING_MEGABYTES = 64
 # statsmodels' RLM does by default.
 HUBER_TOLERANCE = 1e-8
 # The linear SVM gives no chances itself: they are calibrated, by Platt's sigmoid, on this
-# many folds of its stated sample.
+# many folds of its stated sample. Its penalty on misses, by default.
 SVM_FOLDS = 3
+SVM_C = SETTINGS["linear_svm"]["C"].default
 # The linear SVR's penalty on misses and the miss it ignores, by default.
 SVR_C = SETTINGS["linear_svr"]["C"].default
 SVR_EPSILON = SETTINGS["linear_svr"]["epsilon"].default
@@ -308,7 +252,10 @@ class ModelRows:
     None; `weights` is each row's weight, such as the Split's `split_stratum_weight`, or
     None. Every overall score on the Validation and Confirmation parts reads the weights
     (`validation_scores_of`, `confirmation_scores_of`), so it estimates the real mix; no fit
-    reads them, and a Segment's own scores (`segments.segment_table_of`) don't."""
+    reads them, and a Segment's own scores (`segments.segment_table_of`) don't. `settings`
+    holds each model's vetted settings the Run file's `suite.settings` sets, by the model's
+    name, then the setting's; each fit reads its own (`settings_of`), its default where it is
+    left out."""
 
     target: str
     target_type: str
@@ -326,6 +273,7 @@ class ModelRows:
     level: float
     left_out_column: str | None = None
     weights: np.ndarray | None = None
+    settings: dict[str, dict[str, int | float | str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -390,9 +338,9 @@ class ModelRow:
     function, which takes the rows and the name of a list of Predictors and returns the
     fitted model; its `predict` function, which takes the fitted model, the rows and the row
     positions to predict, and returns a value or a chance of yes for each row, or each class's
-    chance as a row of columns; the `target_types` it applies to; its `tier`, one of TIERS;
-    its `family`, the kind of model it is, which several rows may share; its vetted
-    `settings`; `out_reason`, why an out row is out (None for any other row), which its
+    chance as a row of columns; the `target_types` it applies to; its `tier`, one of
+    `run_file.TIERS`; its `family`, the kind of model it is, which several rows may share; its
+    vetted `settings`; `out_reason`, why an out row is out (None for any other row), which its
     refusal says; its Statistics guide entry's file name in docs/guide/, without `.md`; and
     `alternative`, what its warning proposes instead when it fails or its library warns, or,
     for an out row, what to run instead. Its stated cost is its entry, under its name, in the
@@ -429,7 +377,8 @@ class ModelCode:
 def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: str,
                   predictor_sets: dict[str, list[str]], *, unit_key: str | None = None,
                   seed: int, level: float, left_out: str | None = None,
-                  weights: str | None = None) -> ModelRows:
+                  weights: str | None = None,
+                  settings: dict[str, object] | None = None) -> ModelRows:
     """The rows the models of `target` read, from a Clean dataset's `columns` as
     `clean_dataset.open_clean_dataset` gives them, its part column among them.
 
@@ -444,7 +393,14 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     the Split's `split_stratum_weight`, carried on the rows as `ModelRows.weights`, which
     weigh every overall score (no fit reads them). A category's levels with fewer than
     `RARE_LEVEL_ROWS` complete Training rows, or beyond its `MOST_LEVELS` largest, are pooled
-    into one level, "Other", for the models alone."""
+    into one level, "Other", for the models alone.
+
+    `settings` is the Run file's `suite.settings` as written (checked by `run_file`): each
+    model's vetted settings by its name, which its fit reads, and `sample_rows`, the most rows
+    of the stated sample every sampled model reads (SAMPLE_ROWS where it is left out). None
+    fits every model at its defaults."""
+    if settings is None:
+        settings = {}
     _check_model_request(columns, target, target_type, predictor_sets,
                          [name for name in (unit_key, left_out, weights) if name is not None])
     names = _every_predictor_of(predictor_sets)
@@ -470,11 +426,22 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     training = part == TRAINING
     _check_training_rows(int(training.sum()), target)
     predictors, levels, pooled = _pooled_predictors_of(columns, names, training)
+    sample_rows = settings.get(SAMPLE_ROWS_SETTING.name, SAMPLE_ROWS_SETTING.default)
+    sample = stated_sample(int(training.sum()), sample_rows, seed)
     return ModelRows(target=target, target_type=target_type, values=values, classes=classes,
                      predictor_sets=predictor_sets, predictors=predictors, levels=levels,
                      part=part, units=units, counts=_counts_of(part_codes, complete, marked),
-                     pooled=pooled, sample=sample_for_fit(int(training.sum()), seed),
-                     seed=seed, level=level, left_out_column=left_out, weights=row_weights)
+                     pooled=pooled, sample=sample,
+                     seed=seed, level=level, left_out_column=left_out, weights=row_weights,
+                     settings={model: dict(values) for model, values in settings.items()
+                               if model != SAMPLE_ROWS_SETTING.name})
+
+
+def settings_of(rows: ModelRows, model: str) -> dict[str, int | float | str]:
+    """The vetted settings `model`'s fit on `rows` reads, by name: the Run file's, and each
+    default where the Run file leaves it out."""
+    return {name: held.default for name, held in SETTINGS[model].items()} | rows.settings.get(
+        model, {})
 
 
 def _check_model_request(columns: Mapping[str, pd.Series], target: str, target_type: str,
@@ -728,6 +695,14 @@ def _fit_with_warnings(row: ModelRow, rows: ModelRows,
             fit = row.fit(rows, set_name)
         except (Refused, np.linalg.LinAlgError) as failure:
             return None, [_failed_fit_sentence(row, set_name, str(failure))]
+        except ValueError as failure:
+            # A setting the Run file gives, outside its range, that the library can't fit
+            # with: the check warned of it, and the run goes on without this model.
+            if row.name not in rows.settings:
+                raise
+            return None, [_failed_fit_sentence(
+                row, set_name, f"its library can't fit it with the settings the Run file's "
+                               f"suite.settings gives it ({failure}).")]
     library_warnings = []
     for caught_warning in caught:
         if issubclass(caught_warning.category, DEVELOPER_WARNINGS):
@@ -994,22 +969,24 @@ def fit_gradient_boosting(rows: ModelRows, set_name: str) -> FittedModel:
     """Gradient boosting (scikit-learn's HistGradientBoosting) on the stated sample: on the
     absolute error for a number Target, so it predicts the middle the misses are measured
     from; on the Poisson loss for a count; a classifier otherwise. Categories are read as
-    categories."""
+    categories. Its iterations, leaves, learning rate and least rows a leaf are its
+    settings'."""
     predictors = rows.predictor_sets[set_name]
     positions = _sample_positions_of(rows)
     categories = [name in rows.levels for name in predictors]
     if not any(categories):
         categories = None
+    chosen = settings_of(rows, "gradient_boosting")
+    library_arguments = {"max_iter": chosen["iterations"], "max_leaf_nodes": chosen["leaves"],
+                         "learning_rate": chosen["learning_rate"],
+                         "min_samples_leaf": chosen["min_leaf_rows"],
+                         "categorical_features": categories, "random_state": rows.seed}
     if rows.target_type == "numeric":
-        model = HistGradientBoostingRegressor(loss="absolute_error",
-                                              categorical_features=categories,
-                                              random_state=rows.seed)
+        model = HistGradientBoostingRegressor(loss="absolute_error", **library_arguments)
     elif rows.target_type == "integer":
-        model = HistGradientBoostingRegressor(loss="poisson", categorical_features=categories,
-                                              random_state=rows.seed)
+        model = HistGradientBoostingRegressor(loss="poisson", **library_arguments)
     else:
-        model = HistGradientBoostingClassifier(categorical_features=categories,
-                                               random_state=rows.seed)
+        model = HistGradientBoostingClassifier(**library_arguments)
     model.fit(_matrix_of(rows, predictors, positions, {}), rows.values[positions])
     return _sampled_model("gradient_boosting", rows, set_name, model)
 
@@ -1030,7 +1007,8 @@ class _ShallowTree:
 
 
 def fit_shallow_tree(rows: ModelRows, set_name: str) -> FittedModel:
-    """A tree of at most TREE_DEPTH levels on the stated sample, each leaf holding at least
+    """A tree of at most its `depth` setting's levels (TREE_DEPTH by default) on the stated
+    sample, each leaf holding at least
     TREE_LEAF_ROWS rows and TREE_LEAF_SHARE of them, so it reads as a few rules. A category's
     levels are put in order of the Target's mean among them (Breiman's order, which finds the
     best split of a category in one pass), so a split sends a set of levels one way. The pairs
@@ -1042,11 +1020,12 @@ def fit_shallow_tree(rows: ModelRows, set_name: str) -> FittedModel:
                                    len(rows.levels[name]), rows.target_type)
              for name in predictors if name in rows.levels}
     leaf_rows = max(TREE_LEAF_ROWS, math.ceil(TREE_LEAF_SHARE * len(positions)))
+    depth = settings_of(rows, "shallow_tree")["depth"]
     if rows.target_type in NUMBER_TYPES:
-        tree = DecisionTreeRegressor(max_depth=TREE_DEPTH, min_samples_leaf=leaf_rows,
+        tree = DecisionTreeRegressor(max_depth=depth, min_samples_leaf=leaf_rows,
                                      random_state=rows.seed)
     else:
-        tree = DecisionTreeClassifier(max_depth=TREE_DEPTH, min_samples_leaf=leaf_rows,
+        tree = DecisionTreeClassifier(max_depth=depth, min_samples_leaf=leaf_rows,
                                       random_state=rows.seed)
     tree.fit(_matrix_of(rows, predictors, positions, ranks), target)
     return FittedModel(name=model_name_of("shallow_tree", set_name), row="shallow_tree",
@@ -1357,17 +1336,20 @@ def predict_robust_regression(fit: FittedModel, rows: ModelRows,
 
 
 def fit_elastic_net(rows: ModelRows, set_name: str) -> FittedModel:
-    """Elastic net of a number Target on its own stated sample of ELASTIC_NET_ROWS Training
-    rows: each Predictor term scaled to the same spread, every coefficient shrunk and the
-    weakest set to 0, its penalty chosen on ELASTIC_NET_FOLDS folds of the sample (each Unit's
-    rows in one fold). Its coefficients are given in the Target's units with no standard error
-    or interval: the Target picked which terms it kept, so intervals from the same rows would
-    be too narrow. `elastic_net_inference_of` gives them on the Validation part."""
+    """Elastic net of a number Target on its own stated sample of its `rows` setting's
+    Training rows (ELASTIC_NET_ROWS by default), its `l1_ratio` setting the share of its
+    penalty that sets coefficients to 0: each Predictor term scaled to the same spread, every
+    coefficient shrunk and the weakest set to 0, its penalty chosen on ELASTIC_NET_FOLDS folds
+    of the sample (each Unit's rows in one fold). Its coefficients are given in the Target's
+    units with no standard error or interval: the Target picked which terms it kept, so
+    intervals from the same rows would be too narrow. `elastic_net_inference_of` gives them on
+    the Validation part."""
     predictors = rows.predictor_sets[set_name]
-    sample, positions = _smaller_sample_of(rows, ELASTIC_NET_ROWS)
+    chosen = settings_of(rows, "elastic_net")
+    sample, positions = _smaller_sample_of(rows, chosen["rows"])
     design = _design_of(rows, predictors, positions, constant=False)
     model = make_pipeline(StandardScaler(), ElasticNetCV(
-        l1_ratio=ELASTIC_NET_L1_SHARE, cv=_folds_of(rows, positions)))
+        l1_ratio=chosen["l1_ratio"], cv=_folds_of(rows, positions)))
     model.fit(design, rows.values[positions])
     scaler, net = model[0], model[-1]
     slopes = net.coef_ / scaler.scale_
@@ -1383,7 +1365,7 @@ def fit_elastic_net(rows: ModelRows, set_name: str) -> FittedModel:
 
 def _smaller_sample_of(rows: ModelRows, size: int) -> tuple[Sample, np.ndarray]:
     """A stated sample of `size` complete Training rows, seeded by the rows' seed, for a model
-    that holds more per row than the 200,000-row sample allows, and its row positions."""
+    that holds more per row than the stated sample allows, and its row positions."""
     training = np.flatnonzero(rows.part == TRAINING)
     sample = stated_sample(len(training), size, rows.seed)
     return sample, training[sample.rows]
@@ -1429,18 +1411,20 @@ def predict_on_design(fit: FittedModel, rows: ModelRows, positions: np.ndarray) 
 
 
 def fit_random_forest(rows: ModelRows, set_name: str) -> FittedModel:
-    """A size-capped random forest on the stated sample: FOREST_TREES trees of at most
-    FOREST_LEAVES leaves, each grown on FOREST_ROWS_PER_TREE rows drawn with replacement, so
-    its memory is the same at any number of rows. A category is read as its codes."""
+    """A size-capped random forest on the stated sample: its `trees` setting's trees
+    (FOREST_TREES by default) of at most its `leaves` setting's leaves (FOREST_LEAVES), each
+    grown on its `rows_per_tree` setting's rows (FOREST_ROWS_PER_TREE) drawn with replacement,
+    so its memory is the same at any number of rows. A category is read as its codes."""
     predictors = rows.predictor_sets[set_name]
     positions = _sample_positions_of(rows)
-    rows_per_tree = min(FOREST_ROWS_PER_TREE, len(positions))
+    chosen = settings_of(rows, "random_forest")
+    library_arguments = {"n_estimators": chosen["trees"], "max_leaf_nodes": chosen["leaves"],
+                         "max_samples": min(chosen["rows_per_tree"], len(positions)),
+                         "random_state": rows.seed}
     if rows.target_type in NUMBER_TYPES:
-        model = RandomForestRegressor(n_estimators=FOREST_TREES, max_leaf_nodes=FOREST_LEAVES,
-                                      max_samples=rows_per_tree, random_state=rows.seed)
+        model = RandomForestRegressor(**library_arguments)
     else:
-        model = RandomForestClassifier(n_estimators=FOREST_TREES, max_leaf_nodes=FOREST_LEAVES,
-                                       max_samples=rows_per_tree, random_state=rows.seed)
+        model = RandomForestClassifier(**library_arguments)
     model.fit(_matrix_of(rows, predictors, positions, {}), rows.values[positions])
     return _sampled_model("random_forest", rows, set_name, model)
 
@@ -1485,14 +1469,17 @@ def fit_qda(rows: ModelRows, set_name: str) -> FittedModel:
 def fit_linear_svm(rows: ModelRows, set_name: str) -> FittedModel:
     """The linear SVM (support vector machine) of a Target of classes, on the stated sample:
     each design column scaled to the same spread, its chances calibrated by Platt's sigmoid on
-    SVM_FOLDS folds, since an SVM gives none itself."""
-    model = make_pipeline(StandardScaler(), _calibrated_linear_svm(rows.seed))
+    SVM_FOLDS folds, since an SVM gives none itself; its `C` setting weighs the misses against
+    the coefficients' size."""
+    model = make_pipeline(StandardScaler(), _calibrated_linear_svm(
+        rows.seed, settings_of(rows, "linear_svm")["C"]))
     return _classifier_on_design("linear_svm", model, rows, set_name)
 
 
-def _calibrated_linear_svm(seed: int) -> CalibratedClassifierCV:
-    """The linear SVM, its chances calibrated by Platt's sigmoid on SVM_FOLDS folds."""
-    return CalibratedClassifierCV(LinearSVC(random_state=seed), cv=SVM_FOLDS)
+def _calibrated_linear_svm(seed: int, c: float) -> CalibratedClassifierCV:
+    """The linear SVM at the penalty `c`, its chances calibrated by Platt's sigmoid on
+    SVM_FOLDS folds."""
+    return CalibratedClassifierCV(LinearSVC(C=c, random_state=seed), cv=SVM_FOLDS)
 
 
 def _classifier_on_design(row: str, model: BaseEstimator, rows: ModelRows,
@@ -1507,15 +1494,18 @@ def _classifier_on_design(row: str, model: BaseEstimator, rows: ModelRows,
 
 
 def fit_knn(rows: ModelRows, set_name: str) -> FittedModel:
-    """kNN (k nearest neighbours) on its own stated sample of KNN_ROWS Training rows, which it
-    keeps and every prediction searches: the mean of the KNN_NEIGHBOURS nearest rows' Target,
-    or their share of each class, each design column scaled to the same spread first."""
+    """kNN (k nearest neighbours) on its own stated sample of its `rows` setting's Training
+    rows (KNN_ROWS by default), which it keeps and every prediction searches: the mean of its
+    `neighbours` setting's nearest rows' Target (KNN_NEIGHBOURS), or their share of each class,
+    each design column scaled to the same spread first."""
     predictors = rows.predictor_sets[set_name]
-    sample, positions = _smaller_sample_of(rows, KNN_ROWS)
+    chosen = settings_of(rows, "knn")
+    sample, positions = _smaller_sample_of(rows, chosen["rows"])
+    count = chosen["neighbours"]
     if rows.target_type in NUMBER_TYPES:
-        neighbours = KNeighborsRegressor(n_neighbors=KNN_NEIGHBOURS)
+        neighbours = KNeighborsRegressor(n_neighbors=count)
     else:
-        neighbours = KNeighborsClassifier(n_neighbors=KNN_NEIGHBOURS)
+        neighbours = KNeighborsClassifier(n_neighbors=count)
     model = make_pipeline(StandardScaler(), neighbours)
     model.fit(_design_of(rows, predictors, positions, constant=False), rows.values[positions])
     return _sampled_model("knn", rows, set_name, model, sample=sample)
@@ -1530,18 +1520,21 @@ def predict_knn(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> np.
 def fit_linear_svr(rows: ModelRows, set_name: str) -> FittedModel:
     """The linear SVR (support vector regression) of a number Target, on the stated sample:
     each design column scaled to the same spread, then the straight line that makes least the
-    sum of its misses beyond SVR_EPSILON, each counted by its size, plus a penalty on its
-    coefficients' size, SVR_C weighing the misses against the penalty."""
+    sum of its misses beyond its `epsilon` setting (SVR_EPSILON by default), each counted by
+    its size, plus a penalty on its coefficients' size, its `C` setting (SVR_C) weighing the
+    misses against the penalty."""
     predictors = rows.predictor_sets[set_name]
     positions = _sample_positions_of(rows)
-    model = make_pipeline(StandardScaler(), _linear_svr(rows.seed))
+    chosen = settings_of(rows, "linear_svr")
+    model = make_pipeline(StandardScaler(), _linear_svr(rows.seed, chosen["C"],
+                                                        chosen["epsilon"]))
     model.fit(_design_of(rows, predictors, positions, constant=False), rows.values[positions])
     return _sampled_model("linear_svr", rows, set_name, model)
 
 
-def _linear_svr(seed: int) -> LinearSVR:
-    """The linear SVR at its default settings."""
-    return LinearSVR(C=SVR_C, epsilon=SVR_EPSILON, random_state=seed)
+def _linear_svr(seed: int, c: float, epsilon: float) -> LinearSVR:
+    """The linear SVR at the penalty `c` and the miss it ignores, `epsilon`."""
+    return LinearSVR(C=c, epsilon=epsilon, random_state=seed)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1573,38 +1566,43 @@ class _KernelSvm:
 
 
 def fit_approximate_kernel_svm(rows: ModelRows, set_name: str) -> FittedModel:
-    """The approximate kernel SVM on its own stated sample of KERNEL_ROWS Training rows: its
-    scaled kernel columns (`_kernel_columns_fitted_on`) fed to the linear SVR for a number
-    Target or to the linear SVM for classes."""
+    """The approximate kernel SVM on its own stated sample of its `rows` setting's Training
+    rows (KERNEL_ROWS by default): its scaled kernel columns (`_kernel_columns_fitted_on`, at
+    its `components` and `gamma` settings) fed to the linear SVR for a number Target or to the
+    linear SVM for classes, each at its default settings."""
     predictors = rows.predictor_sets[set_name]
-    sample, positions = _smaller_sample_of(rows, KERNEL_ROWS)
+    chosen = settings_of(rows, "approximate_kernel_svm")
+    sample, positions = _smaller_sample_of(rows, chosen["rows"])
     if rows.target_type in NUMBER_TYPES:
         target = rows.values[positions]
-        model = _linear_svr(rows.seed)
+        model = _linear_svr(rows.seed, SVR_C, SVR_EPSILON)
     else:
         target = _class_codes_of(rows, positions)
-        model = _calibrated_linear_svm(rows.seed)
+        model = _calibrated_linear_svm(rows.seed, SVM_C)
     kernel, columns = _kernel_columns_fitted_on(
-        _design_of(rows, predictors, positions, constant=False), rows.seed)
+        _design_of(rows, predictors, positions, constant=False), rows.seed,
+        chosen["components"], chosen["gamma"])
     model.fit(columns, target)
     return _sampled_model("approximate_kernel_svm", rows, set_name,
                           _KernelSvm(columns=kernel, model=model), sample=sample)
 
 
-def _kernel_columns_fitted_on(design: np.ndarray,
-                              seed: int) -> tuple[_KernelColumns, np.ndarray]:
+def _kernel_columns_fitted_on(design: np.ndarray, seed: int, components: int,
+                              gamma: float | str) -> tuple[_KernelColumns, np.ndarray]:
     """How to make the kernel columns, fitted on `design`, and its rows' scaled kernel columns:
-    each design column scaled to the same spread, then KERNEL_COMPONENTS columns approximating
+    each design column scaled to the same spread, then `components` columns approximating
     the RBF kernel, each row's likeness to that many rows picked from `design` (Nystroem's
-    method), its width gamma "scale" (1 over the product of the design columns' count and
-    their variance), and these columns scaled as well.
-    The kernel columns, the rows by KERNEL_COMPONENTS, are the most the model holds: they are
+    method), its width `gamma`, a number, or "scale" for 1 over the product of the design
+    columns' count and their variance, and these columns scaled as well.
+    The kernel columns, the rows by `components`, are the most the model holds: they are
     made KERNEL_CHUNK_ROWS rows at a time, their spread measured KERNEL_SCALE_COLUMNS columns
     at a time, and scaled where they lie."""
     design_scaler = StandardScaler().fit(design)
     scaled = design_scaler.transform(design)
-    kernel = Nystroem(kernel="rbf", gamma=1.0 / (scaled.shape[1] * scaled.var()),
-                      n_components=KERNEL_COMPONENTS, random_state=seed).fit(scaled)
+    if gamma == "scale":
+        gamma = 1.0 / (scaled.shape[1] * scaled.var())
+    kernel = Nystroem(kernel="rbf", gamma=gamma, n_components=components,
+                      random_state=seed).fit(scaled)
     columns = np.empty((len(scaled), kernel.components_.shape[0]))
     for start in range(0, len(scaled), KERNEL_CHUNK_ROWS):
         columns[start:start + KERNEL_CHUNK_ROWS] = kernel.transform(

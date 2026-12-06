@@ -28,6 +28,14 @@ with distance, set from the data as 1 over the product of the number of design c
 variance, which comes to about 1 over the number of design columns since each is scaled. Its new
 columns take the rows times the columns times 8 bytes: 120 MB at the defaults.
 
+The Run file's `suite.settings` may change them under `"approximate_kernel_svm"`. More
+`components` follow finer bends, at memory and time that grow with them, and fewer give a coarser
+kernel; more `rows` give the new columns more to learn from, at memory that grows with the rows
+times the columns, and fewer save memory but loosen the fit; a larger `gamma` makes likeness fall
+faster with distance and follows the Training rows more closely, and a smaller one gives a
+smoother fit. A value outside its range runs as written, with a warning, and the Run plan warns
+when the new columns would pass 600 MB or 1 GB.
+
 ## What it assumes, and how the Toolbox checks
 
 - That nearness on the scaled Predictors means likeness on the Target, as kNN's does. A category is

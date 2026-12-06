@@ -1304,8 +1304,10 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     sets, entries = _predictor_sets_of(inputs, profile, pruning)
     added = _added_models_of(inputs.run_file, target)
     chosen = None if only is None else only[target]
+    settings = inputs.run_file["suite"]["settings"]
     rows, fits = _rows_and_fits_of(inputs.study_folder, profile, sets, added,
-                                   intervals.confidence_of(inputs.run_file), only=chosen)
+                                   intervals.confidence_of(inputs.run_file), only=chosen,
+                                   settings=settings)
     scores = validation_scores_of(fits.fits, rows, SEED)
     result = StepResult(lineage_entries=entries, sizes=model_sizes_of(rows, fits.fits))
     result.artifacts.append(ArtifactData(
@@ -1314,11 +1316,13 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
         caption=("The lists of Predictors the models read, the models added beyond those "
                  "a default run fits, the models the Run file's suite.only chose (empty "
                  "where it chose every default), the earlier run it took the best from, if "
-                 "any, and the column of weights their overall scores read, if any. The "
-                 "later steps read this to fit the same models again."),
+                 "any, the column of weights their overall scores read, if any, and the "
+                 "Run file's suite.settings the fits read. The later steps read this to fit "
+                 "the same models again."),
         n=int((rows.part >= 0).sum()),
         data={"target": target, "predictor_sets": sets, "added": added, "only": chosen,
-              "best_from": best_from, "weights": _weight_column_of(rows)}))
+              "best_from": best_from, "weights": _weight_column_of(rows),
+              "settings": settings}))
     result.artifacts.append(ArtifactData(
         id=artifact_id_of("table:model-scores", target), kind="table",
         title=f"Each model of {target}, scored on the Validation part",
@@ -1520,14 +1524,16 @@ def _added_models_of(run_file: dict[str, object], target: str) -> list[str]:
 def _rows_and_fits_of(study_folder: Path, profile: dict[str, object],
                       sets: dict[str, list[str]], added: list[str], level: float,
                       quantile_coefficients: dict[str, pd.DataFrame] | None = None, *,
-                      only: list[str] | None = None) -> tuple[ModelRows, ModelFits]:
+                      only: list[str] | None = None,
+                      settings: dict[str, object]) -> tuple[ModelRows, ModelFits]:
     """The rows the Target's models read, every part's, with the rows the Split left out
     (`split_left_out`, where the Clean dataset has it) taken out and counted apart, each
     row's stratum weight (`split_stratum_weight`, where it has it) weighting every overall
     score, and the models fitted on them: the same each time, given the same lists. Where
     `quantile_coefficients` is given, each quantile model is rebuilt from its table there, not
     fitted again. Every interval on the rows is at confidence `level`. Where `only` lists the
-    models suite.only chose, only those, the models `added` and the baseline are kept."""
+    models suite.only chose, only those, the models `added` and the baseline are kept. Each
+    fit reads its settings from `settings`, the Run file's `suite.settings`."""
     target = profile["target"]
     names = [target, *_every_predictor_in(sets), PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN]
     if profile["unit_key"] is not None:
@@ -1541,7 +1547,7 @@ def _rows_and_fits_of(study_folder: Path, profile: dict[str, object],
         weight_column = WEIGHT_COLUMN
     rows = model_rows_of(columns, target, profile["target_type"], sets,
                          unit_key=profile["unit_key"], seed=SEED, level=level,
-                         left_out=left_out_column, weights=weight_column)
+                         left_out=left_out_column, weights=weight_column, settings=settings)
     if only is None:
         return rows, fitted_models_of(rows, added, quantile_coefficients)
     fits = fitted_models_of(rows, list(dict.fromkeys([*added, *only])), quantile_coefficients)
@@ -1790,7 +1796,7 @@ def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> t
                              _quantile_coefficients_of(inputs.earlier["models"],
                                                        profile["target"],
                                                        setup["predictor_sets"]),
-                             only=setup["only"])
+                             only=setup["only"], settings=setup["settings"])
 
 
 def _models_fit_of(inputs: StepInputs, fits: ModelFits, target: str) -> int | None:
