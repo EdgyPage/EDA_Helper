@@ -5,7 +5,7 @@ run waits on.
 `run_plan_result` is the first step of explore, effects and periods. It returns the Run plan
 as one Proposal, `run-plan`, and its Artifacts: `table:run-plan`, one row per section of the
 Report, and, once a Clean dataset is named, `table:run-plan-groups`, each group of each
-Grouping column with its rows and Units.
+Grouping column with its rows and Units, and `table:run-plan-estimate`, the time estimate.
 
 **The sections** follow the Report's own contents: each Target, then that Target by each
 Grouping column, by each Period column, and by each Grouping column within each Period column.
@@ -19,6 +19,17 @@ that meets the floors; a group below them uses the Target's overall model). The 
 named yet, the plan shows its sections from the Run file alone, every count empty: the column
 names a person tagged in the Dashboard (the Run file's `columns.kinds`) are all it knows of the
 columns.
+
+**The time estimate.** The plan takes each step's rough count of operations at the run's
+sizes, as the runner will count them (`run_summary.step_operations_of`), and its share of the
+work. Where the Workflow has finished runs in the Study, the plan reads the Run summaries of
+the last 3 (`run_summary.earlier_rates`) for each step's seconds per operation in them. It
+turns each step's operations into seconds three times: at the median of those rates, at the
+lowest and at the highest. A step with no earlier rate takes the median of the other steps'
+rates. The Proposal says "about 25 minutes (15 to 40)" (`run_summary.estimate_text`); with no
+finished run, each step's share of the work and no minutes; and where the time at the highest
+rates is more than 3 times the time at the lowest, that it can't estimate yet, with the
+shares. A step whose count reads a size known only once it runs is left out.
 
 **The checks.** Refuse, so the plan can't be accepted until the Run file changes: a Grouping
 column that is an identifier (a different value on nearly every row, or typed one in prepare)
@@ -59,7 +70,9 @@ from .wording import count_of
 from .refusals import refuse
 from .rules import RULES, sentence_of
 from .run_file import read_run_file
-from .run_summary import gathered_sizes
+from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
+                          earlier_rates, estimate_text, gathered_sizes, sizes_of,
+                          step_operations_of)
 from .text import number_text
 from .units import REACHED_THE_END
 
@@ -73,6 +86,9 @@ PROPOSAL_ID = "run-plan"
 STEP = "run_plan_proposal"
 PLAN_ARTIFACT_ID = "table:run-plan"
 GROUPS_ARTIFACT_ID = "table:run-plan-groups"
+ESTIMATE_ARTIFACT_ID = "table:run-plan-estimate"
+# The finished runs of the same Workflow the time estimate reads: the last to start.
+EARLIER_RUNS = 3
 # The floors a group meets, in the Validation part where models are ranked, to get models of
 # its own.
 FLOOR_ROWS = 100
@@ -175,7 +191,8 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
                "which knows its Study.")
     datasets = [_opened_dataset(inputs.study_folder, name, roles.derived_sets)
                 for name in roles.clean_datasets]
-    return _counted_plan(roles, datasets, workflow)
+    estimate = _estimate_artifact(inputs.run_file, inputs.study_folder, workflow)
+    return _counted_plan(roles, datasets, workflow, estimate)
 
 
 def check_run_plan_decision(proposal: Proposal, decision: Decision) -> None:
@@ -407,9 +424,11 @@ def add_result(result: StepResult, other: StepResult) -> None:
             getattr(result, each.name).extend(getattr(other, each.name))
 
 
-def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str) -> StepResult:
+def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
+                  estimate: ArtifactData) -> StepResult:
     """The plan once Clean datasets are named: each section counted in each dataset that holds
-    its columns, each Grouping column's groups, and every check."""
+    its columns, each Grouping column's groups, the time estimate `estimate`, and every
+    check."""
     sections = _sections_of(roles, workflow)
     rows = []
     for dataset in datasets:
@@ -422,18 +441,87 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str) -> Ste
     artifacts = [plan]
     if roles.grouping_columns:
         artifacts.append(_groups_artifact(roles, datasets, total_rows, workflow))
+    artifacts.append(estimate)
     names = ", ".join(dataset.name for dataset in datasets)
     evidence = (f"This run's Report will have {_sections_words(len(rows), roles, workflow)} "
                 f"from {names} "
                 f"({count_of(total_rows, 'row')}): {plan.id} lists each one, the Artifacts it "
                 f"makes and its counts.{_added_target_sentence(workflow)} "
                 f"{_units_sentence(datasets)} "
+                f"{_estimate_sentence(estimate.data)}"
                 f"{_checks_sentence(refusals, warnings, 'Every check')}")
     proposal = Proposal(id=PROPOSAL_ID, step=STEP, columns=_role_columns(roles),
                         change=_change_of(roles), evidence=evidence,
                         artifact_ids=[artifact.id for artifact in artifacts],
                         refuse=refusals, warn=warnings)
     return StepResult(proposals=[proposal], artifacts=artifacts)
+
+
+def _estimate_artifact(run_file: dict[str, object], study_folder: Path,
+                       workflow: str) -> ArtifactData:
+    """The time estimate of a run of `workflow` from the Run file `run_file` in the Study
+    `study_folder`: one row for each step, with its operations at the run's sizes, its share
+    of the work, and its seconds at the middle, lowest and highest seconds per operation of
+    the Workflow's last finished runs, as the module says; NaN where it has none."""
+    sizes = sizes_of(run_file, dataset_sizes_of(run_file, study_folder))
+    operations = pd.Series(step_operations_of(workflow, sizes), dtype=float)
+    rates = pd.DataFrame(earlier_rates(study_folder, workflow, EARLIER_RUNS),
+                         columns=operations.index, dtype=float)
+    per_step = pd.DataFrame(dict(zip(ESTIMATE_SECONDS,
+                                     [rates.median(), rates.min(), rates.max()])))
+    # A step with no earlier rate takes the median over the Workflow's steps.
+    per_step = per_step.fillna(per_step.median())
+    table = pd.DataFrame({"step": operations.index, "operations": operations,
+                          "share": operations / operations.sum()})
+    for column in ESTIMATE_SECONDS:
+        table[column] = operations * per_step[column]
+    table = table.reset_index(drop=True)
+    return ArtifactData(
+        id=ESTIMATE_ARTIFACT_ID, kind="table", title="The Run plan's time estimate",
+        caption="Each step's rough count of operations at this run's sizes, and its share of "
+                "the work, empty for a step whose count reads a size known only once it runs. "
+                "The seconds are those operations at the middle (the median), the lowest and "
+                "the highest seconds per operation the step took in the last "
+                f"{number_text(EARLIER_RUNS)} finished runs of this Workflow in the Study (a "
+                "run has finished once its Report is written); a step with no seconds per "
+                "operation in them, as its operations weren't counted, takes the median of the "
+                "other steps' seconds per operation. The seconds are empty while no finished "
+                "run of this Workflow counted its steps' operations.",
+        n=len(table), data=table)
+
+
+def _estimate_sentence(estimate: pd.DataFrame) -> str:
+    """What the Proposal says of the time estimate `estimate`: the time the run should take,
+    or each step's share of the work where it can't say; nothing where no step's operations
+    can be counted before the run. Ends with a space, as a sentence among the evidence's."""
+    counted = estimate.dropna(subset=["operations"]).sort_values("share", ascending=False)
+    if counted.empty:
+        return ""
+    left_out = ""
+    whose = "this run"
+    if len(counted) < len(estimate):
+        left_out = (f" Left out: the other {count_of(len(estimate) - len(counted), 'step')}, "
+                    "whose operations can be counted only once the run reaches them.")
+        whose = (f"the {number_text(len(counted))} of this run's "
+                 f"{count_of(len(estimate), 'step')} it can count")
+    estimated = estimate_text(estimate)
+    shares = "; ".join(f"{step}: {number_text(round(100 * share))}% of the work"
+                       for step, share in zip(counted["step"], counted["share"]))
+    by_cost = (f"By each step's rough count of operations at this run's sizes, the work of "
+               f"{whose} is {shares}.")
+    if estimated is None:
+        return ("The Study holds no finished run of this Workflow yet that counted its steps' "
+                "operations, so the Run plan has no seconds per operation from which to "
+                f"estimate how long this run takes. {by_cost}{left_out} ")
+    if estimated == CANT_ESTIMATE:
+        return (f"The Run plan {estimated} how long this run takes: at each step's slowest "
+                "seconds per operation in this Workflow's last finished runs in the Study, it "
+                f"would take more than {number_text(MOST_RATE_SPREAD)} times as long as at "
+                f"each step's fastest. {by_cost}{left_out} ")
+    return (f"{whose[0].upper()}{whose[1:]} should take {estimated}: the middle is each "
+            "step's operations at the median of its seconds per operation in this "
+            f"Workflow's last finished runs in the Study (up to {number_text(EARLIER_RUNS)}), "
+            f"and the range runs from its fastest to its slowest.{left_out} ")
 
 
 def _sections_words(section_count: int, roles: _Roles, workflow: str) -> str:

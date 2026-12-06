@@ -83,7 +83,7 @@ import pandas as pd
 
 from . import page, run_plan
 from .report import OPENINGS_ID, RUN_FOLDER_SECTION, RUN_RECORD
-from .artifacts import packet_files_of, write_artifact
+from .artifacts import artifact_of, packet_files_of, write_artifact
 from .cache import is_column_folder, read_column_index, write_column_cache
 from .checkpoints import (
     fingerprint_of,
@@ -809,7 +809,7 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     titles = {entry["step"]: entry["title"] for entry in record["step_times"]}
     openings = pd.DataFrame(record["confirmation_openings"], columns=["step", "piece", "date"])
     run_record = StepResult(ledger_entries=_run_plan_warning_entries(content), artifacts=[
-        run_summary_artifact(lines, titles),
+        run_summary_artifact(lines, titles, estimate=_estimate_of(results)),
         ArtifactData(id=OPENINGS_ID, kind="table",
                      title="Each opening of the Confirmation part",
                      caption="Each time a step opened the Confirmation part, by Target. It is "
@@ -830,6 +830,16 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     report_path = run_folder / REPORT_FILE
     report_path.write_text(written.text, encoding="utf-8", newline="\n")
     print(f"The run is done. Its Report is {report_path}: open it in a browser.")
+
+
+def _estimate_of(results: dict[str, StepResult]) -> pd.DataFrame | None:
+    """The Run plan's time estimate table among the steps' `results`, or None for a Workflow
+    with no Run plan, or a plan made before a Clean dataset was named."""
+    if run_plan.STEP not in results:
+        return None
+    estimate = artifact_of(results[run_plan.STEP], run_plan.ESTIMATE_ARTIFACT_ID,
+                           missing_ok=True)
+    return None if estimate is None else estimate.data
 
 
 def _run_plan_warning_entries(content: dict[str, object]) -> list[LedgerEntry]:
