@@ -26,7 +26,7 @@ import pytest
 
 import report_checks
 import eda_helper as eh
-from eda_helper import comparing, report, report_explore, run_file, workflows
+from eda_helper import comparing, report, run_file, workflows
 from eda_helper.artifacts import artifact_id_of, write_artifact
 from eda_helper.paths import PACKET_FOLDER
 from eda_helper.records import ArtifactData, RunSummaryRow, StepInputs, StepResult
@@ -359,10 +359,17 @@ def test_two_runs_of_the_example_give_the_section_read_from_their_data_packets(
     assert f"<h2>Compared with {first._folder.name}</h2>" in text
     assert "order_value" in shown(section)
     assert lines_holding(section, "confidence", "0.95")
-    assert RANKING_WORDS.findall(shown(section)) == []
+    # The section's own words rank neither run; explore's step titles, which it quotes to
+    # name each step's seconds, are the Workflow's names for its steps.
+    words = shown(section)
+    for step in workflows.EXPLORE.steps:
+        words = words.replace(step.title, "")
+    assert RANKING_WORDS.findall(words) == []
     assert report_checks.problems_in_report(report_file, is_effects=False) == []
-    # The Clean dataset and its column caches removed, the section is written the same.
+    # The Clean dataset and its column caches removed, the section is written the same: it
+    # reads only the two runs' Run files and Data packets.
+    body = comparing.compared_with_html(folder, second._folder.name, first._folder.name)
     for item in [*folder.glob("clean-*"), *folder.glob("typed-columns-*")]:
         shutil.rmtree(item)
-    again = report_explore.explore_report(kept[-1]).text
-    assert section_of(again) == section
+    assert comparing.compared_with_html(folder, second._folder.name, first._folder.name) == body
+    assert shown(body) in shown(section)
