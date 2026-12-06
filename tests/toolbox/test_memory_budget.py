@@ -34,6 +34,9 @@ holds fewer resamples than that, so its memory is the same and only its time is 
 file runs on one pytest-xdist worker (`--dist loadscope`), and is the suite's longest: its time
 is the prepare runs' plus the longest of the three it makes at once, which must fit within
 CI's budget for a job, `JOB_MINUTES`, 30 minutes (0.2 D09 Q8), as dev.yml gives each job.
+It took 15 to 18 minutes of one worker on every job, so, as the scaling tests do, it carries
+the `memory` mark and runs on one of CI's four jobs, Python 3.13 at the floor (the user's
+call, 2026-12-06).
 """
 
 from __future__ import annotations
@@ -57,6 +60,9 @@ import eda_helper as eh
 import test_end_to_end as end_to_end
 from eda_helper import cache, example, workflows
 from eda_helper.graph import CausalGraph, write_causal_graph
+
+# CI runs this file on one of its four jobs (.github/workflows/dev.yml).
+pytestmark = pytest.mark.memory
 
 # How many times the example's orders the Study holds: about a million rows.
 SCALE = 20

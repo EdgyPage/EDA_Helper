@@ -66,3 +66,4 @@ four CI jobs' times.
   stops at a slightly different point when the arithmetic differs by its last bits. The
   tolerance is set to the solver's in the test, after 35 (which owns `test_suite_models.py`)
   merges. Whether the memory test, as the scaling tests, moves to one job is for the user.
+- Maintainer (2026-12-06): the user agreed the memory test runs on one job, as the scaling tests do. `test_memory_budget.py` carries `pytestmark = pytest.mark.memory`; dev.yml runs it on Python 3.13 at the floor, and the other three jobs run `-m "not scaling and not memory"`.
