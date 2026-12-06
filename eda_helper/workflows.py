@@ -4,7 +4,8 @@ describe), and the overview drawn from them, `docs/workflows.md`.
 Each Workflow says what it starts from, its end goal, and its steps in order. Each step is one
 row of its Workflow's table: the plain function that does it, in the Workflow's
 `steps_<workflow>.py`; its title, as the Report and the Workflow notebook show it; the Run
-file sections it reads, each whole or as the one key it reads, such as `suite.add`; and
+file sections it reads, each whole, as the one key it reads, such as `suite.add`, or as the
+keys starting with a prefix ending in a colon, such as `decisions.leave_out:`; and
 whether it is a Decision (◆ on the overview): a step
 whose Proposals the run waits on, so no later step runs until each has a Decision. After the
 last step, the Workflow's Report function, in `report_<workflow>.py`, writes the Report.
@@ -21,10 +22,13 @@ no Target and no Run plan: it describes each column and how the columns relate.
 A step reads a key rather than its whole section where a change to the rest of the section
 must not run it again: explore reads the models' choices (`suite.only`, `suite.settings`,
 `suite.leaderboard`) and `columns.fills` from its models step on, so a change to them keeps
-every step before. Graph requests (`graphs`) and `compare_with` are read by no step, only by
-the Report (every Workflow's Report can compare with an earlier run of its Workflow; prepare
-draws no Graph requests), and every step that judges an interval or a test reads the confidence
-level, `objective.confidence`. `run_file_sections` gives a step what its reads name.
+every step before. explore reads the Decisions on its Run plan's `leave_out:` Proposals
+(`decisions.leave_out:`) from its second step on, so a Predictor left out is never read, and a
+later Decision, such as on pruning, keeps every step before it. Graph requests (`graphs`) and
+`compare_with` are read by no step, only by the Report (every Workflow's Report can compare
+with an earlier run of its Workflow; prepare draws no Graph requests), and every step that
+judges an interval or a test reads the confidence level, `objective.confidence`.
+`run_file_sections` gives a step what its reads name.
 """
 
 from __future__ import annotations
@@ -141,7 +145,7 @@ EXPLORE = Workflow(
              reads=RUN_PLAN_READS, decision=True),
         Step(function=steps_explore.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",
-             reads=("objective", "inputs")),
+             reads=("objective", "inputs", "decisions.leave_out:")),
         Step(function=steps_explore.distributions,
              title="Show each Predictor's whole distribution, with fits before and after its "
                    "transform",
@@ -323,13 +327,18 @@ newline='\\n')"
 def run_file_sections(reads: tuple[str, ...], run_file: dict[str, object]
                   ) -> dict[str, object]:
     """What a step or Report whose reads are `reads` sees of `run_file`: each section it
-    names whole, and of each section it names by key, such as `suite.add`, those keys alone,
-    in the order `reads` names them."""
+    names whole; of each section it names by key, such as `suite.add`, those keys alone; and of
+    each it names by a prefix ending in a colon, such as `decisions.leave_out:`, the keys
+    starting with it; in the order `reads` names them."""
     read: dict[str, object] = {}
     for name in reads:
         section, _, key = name.partition(".")
         if key == "":
             read[section] = run_file[section]
+        elif key.endswith(":"):
+            read.setdefault(section, {}).update(
+                {found: value for found, value in run_file[section].items()
+                 if found.startswith(key)})
         else:
             read.setdefault(section, {})[key] = run_file[section][key]
     return read

@@ -109,7 +109,7 @@ flowchart TD
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
 | 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore.run_plan_proposal` | objective, inputs, columns.grouping_columns, columns.period_columns, columns.kinds | ◆ |
-| 2 | Read the Clean dataset and the Objective | `steps_explore.clean_dataset_and_objective` | objective, inputs |  |
+| 2 | Read the Clean dataset and the Objective | `steps_explore.clean_dataset_and_objective` | objective, inputs, decisions.leave_out: |  |
 | 3 | Show each Predictor's whole distribution, with fits before and after its transform | `steps_explore.distributions` | objective, suite.add |  |
 | 4 | Test each Predictor against each Target, with its effect size | `steps_explore.predictors_against_targets` | objective, suite.add |  |
 | 5 | Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF) | `steps_explore.collinearity_and_pruning` | objective | ◆ |

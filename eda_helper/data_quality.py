@@ -120,18 +120,24 @@ def rule_failures(rules: Sequence[QualityRule], columns: Mapping[str, pd.Series]
     return RuleFailures(counts=counts, rows=failing)
 
 
-def duplicate_rows(columns: Mapping[str, pd.Series]) -> np.ndarray:
-    """Whether each row repeats an earlier row in every one of `columns`, a missing value
-    matching a missing one: the exact duplicate rows, each one's first row not among them.
-    Read one column at a time, each as integer codes folded into one code per row, so it
-    holds a few integers a row whatever the columns."""
+def duplicate_groups(columns: Mapping[str, pd.Series]) -> np.ndarray:
+    """Each row's group of exact duplicate rows, as a whole number a row shares with every row
+    equal to it in each of `columns`, a missing value matching a missing one. Read one column
+    at a time, each as integer codes folded into one code per row, so it holds a few integers
+    a row whatever the columns."""
     combined = np.zeros(len(next(iter(columns.values()))), dtype=np.int64)
     for series in columns.values():
         codes, levels = pd.factorize(series, use_na_sentinel=True)
         # A missing value is code -1, so each code is moved up one to keep it apart.
         combined, _ = pd.factorize(combined * (len(levels) + 1) + codes.astype(np.int64) + 1)
         combined = combined.astype(np.int64)
-    return pd.Series(combined).duplicated(keep="first").to_numpy()
+    return combined
+
+
+def duplicate_rows(columns: Mapping[str, pd.Series]) -> np.ndarray:
+    """Whether each row repeats an earlier row in every one of `columns`, a missing value
+    matching a missing one: the exact duplicate rows, each one's first row not among them."""
+    return pd.Series(duplicate_groups(columns)).duplicated(keep="first").to_numpy()
 
 
 def repeated_keys(keys: pd.Series) -> np.ndarray:

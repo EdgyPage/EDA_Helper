@@ -119,13 +119,14 @@ def test_the_describe_report_refuses_until_it_is_written() -> None:
         report_describe.describe_report(StepInputs())
 
 
-def test_each_read_names_a_section_or_one_key_of_a_section() -> None:
+def test_each_read_names_a_section_one_key_of_a_section_or_a_prefix_of_its_keys() -> None:
     for workflow in workflows.WORKFLOWS.values():
         for reads in [*(step.reads for step in workflow.steps), workflow.report_reads]:
             for read in reads:
                 section, _, key = read.partition(".")
                 assert section in run_file.SECTIONS, read
-                assert key == "" or key in run_file.SECTION_KEYS[section], read
+                named = key == "" or key.endswith(":")
+                assert named or key in run_file.SECTION_KEYS[section], read
             whole = {read for read in reads if "." not in read}
             assert not any(read.partition(".")[0] in whole for read in reads if "." in read)
 
@@ -137,6 +138,14 @@ def test_a_step_sees_whole_sections_and_the_keys_it_names() -> None:
                                     "inputs"), content)
     assert read == {"objective": {"confidence": 0.95},
                     "suite": {"add": [], "only": ["ols"]}, "inputs": content["inputs"]}
+
+
+def test_a_prefix_read_sees_the_keys_starting_with_it() -> None:
+    content = run_file.starting_run_file("explore")
+    content["decisions"] = {"leave_out:revenue:echo": {"answer": "accept"},
+                            "prune:revenue:1": {"answer": "accept"}}
+    read = workflows.run_file_sections(("decisions.leave_out:",), content)
+    assert read == {"decisions": {"leave_out:revenue:echo": {"answer": "accept"}}}
 
 
 def test_explore_s_model_choices_are_read_from_its_models_step_on() -> None:

@@ -1,7 +1,7 @@
 # The leakage audit
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 11, 18, 21, G6, G7
 
 ## What to build
@@ -58,3 +58,4 @@ as D29 settles it.
 | Predictors that, alone, predict their Target too well, or identifiers that predict it | `leakage.one_column_findings` (25) |
 | Date Predictors recorded after the outcome | `leakage.after_outcome_findings` (25) |
 | Predictors measured by a child of the Target's Node | `leakage.child_of_target_findings` (25) |
+- Maintainer, the wiring left outside Files: `data_quality.duplicate_groups` is each row's group of exact duplicates (`duplicate_rows` is now built on it), and prepare's Split reads it where the data quality step proposed leaving duplicates out and no Decision accepted it (`steps_prepare._kept_duplicate_groups`), so the Split warning's "in one part" holds; `test_the_split_keeps_each_kept_copy_in_one_part_with_its_row` fails without it. explore's reading step reads `decisions.leave_out:`, a new prefix read in `workflows.run_file_sections` (the Decisions whose ids start with it), so an accepted `leave_out:` drops its Predictor while a later Decision, such as on pruning, keeps every step before; a declared hypothesis naming a Predictor left out is refused, naming it and the Proposal to reject. Declined: the one-function table rows, since each leakage check has one caller (the Run plan) and the table holds recurring tasks. CHANGES.md waits for the 0.2 release check.

@@ -18,7 +18,7 @@ import pandas as pd
 import pytest
 
 from eda_helper import (artifacts, cache, clean_dataset, graph, run_file, run_plan, run_summary,
-                        wording)
+                        steps_explore, wording, workflows)
 from eda_helper.costs import COSTS
 from eda_helper.paths import PACKET_FOLDER, RUN_FILE
 from eda_helper.records import (ArtifactData, Claim, Decision, LineageEntry, Proposal,
@@ -812,6 +812,45 @@ def test_a_too_good_predictor_is_proposed_out_with_a_warning(tmp_path: Path) -> 
     assert "revenue_echo" in proposal.evidence and "revenue" in proposal.evidence
     assert left_out_proposals(result, "staff") == []
     assert result.proposals[0].id == run_plan.PROPOSAL_ID
+
+
+def leave_out_decided(answer: str) -> dict[str, object]:
+    """A Decision with `answer` on a `leave_out:` Proposal, as the Run file keeps it."""
+    return {"answer": answer, "reason": "", "new_value": None, "made_in_bulk": False,
+            "stale": False}
+
+
+def test_explore_reads_a_predictor_an_accepted_leave_out_names_no_further(
+        tmp_path: Path) -> None:
+    result = leaky_plan(tmp_path, ["staff", "revenue_echo"])
+    (proposal,) = left_out_proposals(result, "revenue_echo")
+    content = explore_run_file(targets={"revenue": ["staff", "revenue_echo"]}, grouping=[],
+                               periods=[], clean_datasets=[CLEAN])
+    content["decisions"] = {proposal.id: leave_out_decided("accept"),
+                            "leave_out:revenue:staff": leave_out_decided("reject")}
+    step = next(step for step in workflows.EXPLORE.steps
+                if step.function is steps_explore.clean_dataset_and_objective)
+    # The step sees only the leave_out: Decisions, so a later one keeps it.
+    content["decisions"]["prune:revenue:1"] = leave_out_decided("accept")
+    sections = workflows.run_file_sections(step.reads, content)
+    assert sorted(sections["decisions"]) == [proposal.id, "leave_out:revenue:staff"]
+    explored = step.function(StepInputs(run_file=sections, study_folder=tmp_path))
+    (profile,) = [artifact.data for artifact in explored.artifacts
+                  if artifact.data.get("target") == "revenue" and "predictors" in artifact.data]
+    assert profile["predictors"] == ["staff"]
+
+
+def test_a_hypothesis_naming_a_predictor_left_out_is_refused_naming_it(tmp_path: Path) -> None:
+    leaky_plan(tmp_path, ["staff", "revenue_echo"])
+    content = explore_run_file(targets={"revenue": ["staff", "revenue_echo"]}, grouping=[],
+                               periods=[], clean_datasets=[CLEAN])
+    content["objective"]["hypotheses"] = [
+        {"claim": "The echo moves revenue", "target": "revenue",
+         "predictors": ["revenue_echo"], "direction": "greater", "notes": ""}]
+    content["decisions"] = {"leave_out:revenue:revenue_echo": leave_out_decided("accept")}
+    with pytest.raises(Refused, match="revenue_echo.*left out"):
+        steps_explore.clean_dataset_and_objective(
+            StepInputs(run_file=content, study_folder=tmp_path))
 
 
 def test_an_identifier_that_predicts_is_proposed_out(tmp_path: Path) -> None:
