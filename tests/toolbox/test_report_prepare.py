@@ -343,6 +343,20 @@ def test_each_card_shows_its_missing_values_by_marker_and_its_distinct_count(
     assert "1,000 or more distinct values (counted up to 1,000)" in fuel_cost
 
 
+def test_the_columns_section_shows_the_patterns_of_columns_missing_together(
+        example: Written) -> None:
+    section = section_of(example.text, "columns")
+    assert 'data-artifact="table:missing-patterns"' in section
+    (artifact,) = [item for result in example.inputs.earlier.values()
+                   for item in result.artifacts if item.id == "table:missing-patterns"]
+    patterns = pd.DataFrame(artifact.data)
+    assert len(patterns) == 10
+    shown = text_of(section)
+    for columns, rows in zip(patterns["columns missing"], patterns["rows"], strict=True):
+        assert columns in shown, columns
+        assert number_text(int(rows)) in shown, (columns, rows)
+
+
 def test_each_card_shows_its_parse_failures_with_their_counts(example: Written) -> None:
     card = card_of(example.text, "distance_km")
     assert "192 values didn't read as numeric" in card

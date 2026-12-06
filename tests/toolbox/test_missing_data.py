@@ -1,0 +1,355 @@
+"""The missingness profile, `eda_helper/missing_data.py`: the most common patterns of columns
+missing together, with their row counts (`missing_patterns`), and, for each Predictor with 1%
+of its rows missing or more, the Target's difference between the rows where it is missing and
+the rows where it isn't, with a Unit-resampled interval at the run's level
+(`missing_differences`), and the sentence that says it as a finding about the data
+(`missing_difference_sentence`). prepare's and explore's steps call them, and `describe`
+reuses the patterns. Every test makes its own synthetic columns.
+"""
+
+from __future__ import annotations
+
+import functools
+from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import build_guide
+import scaling
+from eda_helper import intervals, missing_data
+from eda_helper.text import number_text
+from eda_helper.wording import banned_phrases_in
+
+ROOT = Path(__file__).resolve().parents[2]
+GUIDE_ENTRY = ROOT / "docs" / "guide" / "missingness-and-the-target.md"
+SEED = 41
+LEVEL = 0.95
+# Resamples in the timed tests: enough to measure each resample's cost, few enough to run.
+TIMED_RESAMPLES = 100
+
+
+def pattern_rows(table: pd.DataFrame) -> list[tuple[str, int]]:
+    """Each pattern of a patterns table as (its columns missing, its rows)."""
+    return list(zip(table["columns missing"], table["rows"].astype(int), strict=True))
+
+
+def missing_at(rows: int, positions: list[int] | np.ndarray) -> np.ndarray:
+    """A mask of `rows` rows, true at `positions`."""
+    mask = np.zeros(rows, dtype=bool)
+    mask[np.asarray(positions, dtype=np.int64)] = True
+    return mask
+
+
+# --- The patterns of columns missing together -------------------------------------------------
+
+
+def test_each_pattern_of_columns_missing_together_is_counted_most_common_first() -> None:
+    rows = 40
+    # a alone on 5 rows, a with b on 3, c alone on 2, b, c and d together on 1.
+    a_missing = missing_at(rows, range(0, 8))
+    b_missing = missing_at(rows, [5, 6, 7, 20])
+    c_missing = missing_at(rows, [10, 11, 20])
+    d_missing = missing_at(rows, [20])
+    numbers = pd.Series(np.where(a_missing, np.nan, 1.5))
+    words = pd.Series(np.where(b_missing, None, "x"), dtype=object)
+    levels = pd.Series(pd.Categorical(np.where(c_missing, None, "north"),
+                                      categories=["north", "south"]))
+    dates = pd.Series(np.where(d_missing, np.datetime64("NaT"),
+                               np.datetime64("2025-01-01")).astype("datetime64[ns]"))
+    table = missing_data.missing_patterns({"a": numbers, "b": words, "c": levels, "d": dates})
+    assert list(table.columns) == ["columns missing", "rows"]
+    assert pattern_rows(table) == [("a", 5), ("a, b", 3), ("c", 2), ("b, c, d", 1)]
+
+
+def test_only_the_ten_most_common_patterns_are_kept() -> None:
+    # Twelve columns, each missing alone on a different number of rows: 12 down to 1.
+    rows = 200
+    columns = {}
+    start = 0
+    for number in range(12):
+        count = 12 - number
+        columns[f"c{number:02d}"] = pd.Series(
+            np.where(missing_at(rows, range(start, start + count)), np.nan, 0.0))
+        start += count
+    table = missing_data.missing_patterns(columns)
+    assert pattern_rows(table) == [(f"c{number:02d}", 12 - number) for number in range(10)]
+
+
+def test_data_with_nothing_missing_has_no_pattern() -> None:
+    table = missing_data.missing_patterns({"a": pd.Series([1.0, 2.0]),
+                                           "b": pd.Series(["x", "y"], dtype=object)})
+    assert list(table.columns) == ["columns missing", "rows"]
+    assert table.empty
+
+
+# --- The Target where a Predictor is missing --------------------------------------------------
+
+
+def number_data(rows: int = 20_000, seed: int = 5, gap: float = 3.0
+                ) -> tuple[dict[str, pd.Series], np.ndarray]:
+    """A number Target and a Predictor missing on 5% of rows, where the Target is `gap`
+    higher; and each row its own Unit."""
+    rng = np.random.default_rng(seed)
+    missing = rng.random(rows) < 0.05
+    target = rng.normal(50, 4, rows) + gap * missing
+    predictor = np.where(missing, np.nan, rng.normal(10, 2, rows))
+    columns = {"order_value": pd.Series(target), "distance_km": pd.Series(predictor)}
+    return columns, np.arange(rows)
+
+
+def yes_no_data(rows: int = 20_000, seed: int = 6) -> tuple[dict[str, pd.Series], np.ndarray]:
+    """A yes/no Target, as the Clean dataset reads one (a category of False and True, some of
+    it missing), late 30% of the time where a Predictor is missing and 20% where it isn't;
+    and each row its own Unit."""
+    rng = np.random.default_rng(seed)
+    missing = rng.random(rows) < 0.05
+    late = rng.random(rows) < np.where(missing, 0.30, 0.20)
+    codes = late.astype(np.int64)
+    codes[rng.random(rows) < 0.02] = -1
+    target = pd.Series(pd.Categorical.from_codes(codes, categories=[False, True]))
+    predictor = pd.Series(np.where(missing, np.nan, rng.normal(10, 2, rows)))
+    return {"late": target, "price": predictor}, np.arange(rows)
+
+
+def test_a_number_target_s_mean_difference_where_a_predictor_is_missing() -> None:
+    columns, units = number_data()
+    (found,) = missing_data.missing_differences(columns, "order_value", ["distance_km"], units,
+                                                yes_no=False, seed=SEED, level=LEVEL)
+    target = columns["order_value"].to_numpy()
+    missing = columns["distance_km"].isna().to_numpy()
+    assert (found.target, found.predictor) == ("order_value", "distance_km")
+    assert found.measure == "mean difference"
+    assert found.estimate == pytest.approx(target[missing].mean() - target[~missing].mean(),
+                                           rel=1e-9)
+    assert (found.rows_missing, found.rows_present) == (missing.sum(), (~missing).sum())
+    low, high = found.interval
+    assert low < found.estimate < high
+    assert 0 <= found.p_value <= 1
+
+
+def test_a_yes_no_target_s_difference_in_rate_is_in_points_its_missing_rows_left_out() -> None:
+    columns, units = yes_no_data()
+    (found,) = missing_data.missing_differences(columns, "late", ["price"], units, yes_no=True,
+                                                seed=SEED, level=LEVEL)
+    known = columns["late"].notna().to_numpy()
+    late = columns["late"].to_numpy(dtype=object)[known].astype(bool)
+    missing = columns["price"].isna().to_numpy()[known]
+    assert found.measure == "difference in rate"
+    # Points: the difference of the two rates, each a percentage.
+    assert found.estimate == pytest.approx(
+        100 * (late[missing].mean() - late[~missing].mean()), rel=1e-9)
+    assert (found.rows_missing, found.rows_present) == (missing.sum(), (~missing).sum())
+    low, high = found.interval
+    assert low < found.estimate < high
+
+
+def test_only_a_predictor_with_1_percent_of_its_rows_missing_or_more_is_measured() -> None:
+    rows = 10_000
+    rng = np.random.default_rng(8)
+    columns = {"order_value": pd.Series(rng.normal(50, 4, rows))}
+    for name, count in (("at_one_percent", 100), ("just_under", 99), ("none_missing", 0)):
+        columns[name] = pd.Series(np.where(missing_at(rows, range(count)), np.nan, 1.0))
+    found = missing_data.missing_differences(
+        columns, "order_value", ["just_under", "at_one_percent", "none_missing"],
+        np.arange(rows), yes_no=False, seed=SEED, level=LEVEL)
+    assert [difference.predictor for difference in found] == ["at_one_percent"]
+
+
+def test_the_interval_is_at_the_level_given() -> None:
+    columns, units = number_data()
+
+    def interval_at(level: float) -> tuple[float, float]:
+        (found,) = missing_data.missing_differences(columns, "order_value", ["distance_km"],
+                                                    units, yes_no=False, seed=SEED,
+                                                    level=level)
+        return found.interval
+
+    narrow, wide = interval_at(0.80), interval_at(0.99)
+    assert wide[1] - wide[0] > narrow[1] - narrow[0]
+
+
+def test_the_interval_resamples_whole_units() -> None:
+    # Rows come in Units of 50 that share their Target and their missingness: the interval
+    # that resamples whole Units is far wider than one that treats each row as its own.
+    rng = np.random.default_rng(9)
+    unit_count, per_unit = 400, 50
+    units = np.repeat(np.arange(unit_count), per_unit)
+    unit_missing = rng.random(unit_count) < 0.2
+    target = np.repeat(rng.normal(50, 4, unit_count), per_unit) + rng.normal(0, 0.1,
+                                                                           len(units))
+    predictor = np.where(np.repeat(unit_missing, per_unit), np.nan, 1.0)
+    columns = {"order_value": pd.Series(target), "distance_km": pd.Series(predictor)}
+
+    def width_with(given: np.ndarray) -> float:
+        (found,) = missing_data.missing_differences(columns, "order_value", ["distance_km"],
+                                                    given, yes_no=False, seed=SEED,
+                                                    level=LEVEL)
+        return found.interval[1] - found.interval[0]
+
+    assert width_with(units) > 3 * width_with(np.arange(len(units)))
+
+
+def test_the_same_seed_gives_the_same_interval() -> None:
+    columns, units = number_data()
+    first, second = (missing_data.missing_differences(columns, "order_value", ["distance_km"],
+                                                      units, yes_no=False, seed=SEED,
+                                                      level=LEVEL)[0].interval
+                     for _ in range(2))
+    assert first == second
+
+
+# --- The sentence -----------------------------------------------------------------------------
+
+
+def difference(**changes: object) -> missing_data.MissingDifference:
+    """A finding of late's rate where price is missing, with `changes`."""
+    fields = {"predictor": "price", "target": "late", "measure": "difference in rate",
+              "estimate": 4.1, "interval": (2.8, 5.3), "p_value": 0.0004,
+              "rows_missing": 1_200, "rows_present": 48_000}
+    fields.update(changes)
+    return missing_data.MissingDifference(**fields)
+
+
+def test_a_yes_no_finding_says_how_much_more_often_in_points() -> None:
+    sentence = missing_data.missing_difference_sentence(difference())
+    assert sentence.startswith("Rows missing price are late 4.1 points more often (2.8 to 5.3)")
+
+
+def test_a_yes_no_finding_the_other_way_says_less_often() -> None:
+    sentence = missing_data.missing_difference_sentence(
+        difference(estimate=-4.1, interval=(-5.3, -2.8)))
+    assert sentence.startswith("Rows missing price are late 4.1 points less often (2.8 to 5.3)")
+
+
+def test_a_number_finding_says_how_much_higher_or_lower_in_the_target_s_units() -> None:
+    higher = missing_data.missing_difference_sentence(
+        difference(predictor="distance_km", target="order_value", measure="mean difference",
+                   estimate=12.3, interval=(8.1, 16.4)), units="dollars")
+    assert higher.startswith("Rows missing distance_km")
+    assert "order_value" in higher
+    assert "12.3 dollars higher" in higher
+    assert "(8.1 to 16.4)" in higher
+    lower = missing_data.missing_difference_sentence(
+        difference(predictor="distance_km", target="order_value", measure="mean difference",
+                   estimate=-12.3, interval=(-16.4, -8.1)), units="dollars")
+    assert "12.3 dollars lower" in lower
+
+
+def test_each_sentence_is_a_finding_about_the_data_never_a_cause() -> None:
+    for finding, units in ((difference(), ""),
+                           (difference(estimate=-0.5, interval=(-2.0, 1.0)), ""),
+                           (difference(target="order_value", measure="mean difference",
+                                       estimate=12.3, interval=(8.1, 16.4)), "dollars")):
+        sentence = missing_data.missing_difference_sentence(finding, units=units)
+        assert banned_phrases_in(sentence, is_effects=False, inside_conditional=False) == []
+        for word in ("because", "due to", "leads to", "results in", "makes"):
+            assert word not in sentence.lower(), (word, sentence)
+
+
+def test_the_sentence_writes_its_numbers_as_every_number_a_person_reads() -> None:
+    sentence = missing_data.missing_difference_sentence(
+        difference(estimate=12.34567, interval=(2.0004, 1234.6)))
+    assert number_text(12.34567) in sentence
+    assert f"({number_text(2.0004)} to {number_text(1234.6)})" in sentence
+
+
+# --- The Statistics guide entry ---------------------------------------------------------------
+
+
+def test_the_guide_entry_explains_the_finding_and_why_little_s_test_is_left_out() -> None:
+    text = GUIDE_ENTRY.read_text(encoding="utf-8")
+    entry = build_guide.entry_of("missingness-and-the-target", text)
+    assert entry.name == "missingness-and-the-target"
+    assert "Little" in text
+    assert "MCAR" in text
+
+
+# --- Scaling: time grows with the rows and the Predictors, memory holds one at a time --------
+
+
+def pattern_columns(rows: int) -> dict[str, pd.Series]:
+    """Eight columns of `rows` rows, each missing on a few percent of them, seeded."""
+    rng = np.random.default_rng(11)
+    return {f"c{number}": pd.Series(np.where(rng.random(rows) < 0.03 * (number + 1), np.nan,
+                                             1.0))
+            for number in range(8)}
+
+
+class MadeOnReading(Mapping[str, pd.Series]):
+    """A Target and `count` Predictors of `rows` rows, each Predictor made when it is read
+    and held by nobody else, as the Clean dataset maps a column from its file."""
+
+    def __init__(self, rows: int, count: int) -> None:
+        self._rows = rows
+        self._names = ["order_value", *[f"p{number:02d}" for number in range(count)]]
+        self._target = pd.Series(np.random.default_rng(12).normal(50, 4, rows))
+
+    def __getitem__(self, name: str) -> pd.Series:
+        if name == "order_value":
+            return self._target
+        if name not in self._names:
+            raise KeyError(name)
+        rng = np.random.default_rng(int(name[1:]))
+        return pd.Series(np.where(rng.random(self._rows) < 0.05, np.nan, 1.0))
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._names)
+
+    def __len__(self) -> int:
+        return len(self._names)
+
+
+def finding_job_at(rows_of: Callable[[int], int], count_of: Callable[[int], int]
+                   ) -> Callable[[int], Callable[[], object]]:
+    """The finding over `count_of(size)` Predictors of `rows_of(size)` rows, made before it
+    is timed."""
+
+    def job_at(size: int) -> Callable[[], object]:
+        columns = MadeOnReading(rows_of(size), count_of(size))
+        predictors = [name for name in columns if name != "order_value"]
+        return functools.partial(missing_data.missing_differences, columns, "order_value",
+                                 predictors, np.arange(rows_of(size)), yes_no=False,
+                                 seed=SEED, level=LEVEL)
+
+    return job_at
+
+
+@pytest.fixture
+def fewer_resamples(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bootstraps at TIMED_RESAMPLES resamples: each costs the same, so the time still
+    grows as the rows and the Predictors do."""
+    monkeypatch.setattr(intervals, "RESAMPLES", TIMED_RESAMPLES)
+
+
+@pytest.mark.slow
+def test_the_patterns_take_at_most_two_and_a_half_times_as_long_at_twice_the_rows() -> None:
+
+    def job_at(rows: int) -> Callable[[], object]:
+        return functools.partial(missing_data.missing_patterns, pattern_columns(rows))
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("fewer_resamples")
+def test_the_finding_takes_at_most_two_and_a_half_times_as_long_at_twice_the_rows() -> None:
+    scaling.check_time_scales(finding_job_at(lambda rows: rows, lambda rows: 2), scaling.ROWS)
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("fewer_resamples")
+def test_the_finding_takes_at_most_two_and_a_half_times_as_long_at_twice_the_predictors(
+) -> None:
+    scaling.check_time_scales(
+        finding_job_at(lambda count: scaling.ROWS[0], lambda count: count), (2, 4))
+
+
+@pytest.mark.slow
+@pytest.mark.usefixtures("fewer_resamples")
+def test_the_finding_holds_its_memory_flat_as_the_predictors_double() -> None:
+    scaling.check_peak_flat(finding_job_at(lambda count: scaling.ROWS[0], lambda count: count),
+                            (4, 8))
+

@@ -598,7 +598,8 @@ run.go()
 You get: one Proposal, `run-plan`, the run's **Run plan**: the list of what the run will make,
 by Target, Grouping column and **Period** (a span of time whose Predictors are distributed
 differently from the spans beside it, which the periods Workflow finds), with the checks on
-each column's role. It comes after `Step 1 of 8: Propose the Run plan`, and here it ends
+each column's role and how long the run should take, once earlier runs have finished. It comes
+after `Step 1 of 8: Propose the Run plan`, and here it ends
 `Every check passed.`
 
 Done when it prints `the run waits here for your Decision`; go to step 18.

@@ -70,7 +70,7 @@ from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .lineage import add_lineage_entry, read_lineage
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
 from .segments import FLOOR_ROWS, FLOOR_UNITS
-from .steps_explore import SCORE_DETAIL_IDS, WEIGHTS_SENTENCE
+from .steps_explore import MISSINGNESS, MISSINGNESS_ENTRY, SCORE_DETAIL_IDS, WEIGHTS_SENTENCE
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_tests import STANDARD_TESTS, TESTS
 from .text import number_text
@@ -186,9 +186,11 @@ def explore_report(inputs: StepInputs) -> report.ReportPage:
 
 def _method_entries() -> dict[str, str]:
     """The Statistics guide entry of each method the Test ledger names, by its name there:
-    every row of the tests tables, and the two-way ANOVA."""
+    every row of the tests tables, the two-way ANOVA, and a Target's difference where a
+    Predictor is missing."""
     entries = {row.name: row.guide_entry for row in [*TESTS, *STANDARD_TESTS]}
     entries[TWO_WAY_ANOVA[0]] = TWO_WAY_ANOVA[1]
+    entries[MISSINGNESS] = MISSINGNESS_ENTRY
     return entries
 
 
@@ -656,7 +658,8 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
     """The Predictors ranked by the size of their effect, in the Target's units first: their
     effect sizes drawn, the ranking tables (the declared hypotheses' first, with
     Holm's adjustment, then the rest, with Benjamini-Hochberg's), each Predictor opening to
-    its claim, and the tests the Run file names."""
+    its claim, the tests the Run file names, and the Target's difference where each
+    Predictor is missing, adjusted with the rest."""
     target = str(profile["target"])
     ids = [artifact_id_of("table:tests-ranked", target, "declared"),
            artifact_id_of("table:tests-ranked", target)]
@@ -669,7 +672,8 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
              "test gives one, else by its standardized measure, never by its p-value. A "
              "Predictor a declared "
              "hypothesis names is ranked apart, with Holm's adjustment across the declared "
-             "hypotheses; the rest take Benjamini-Hochberg's across them. Each Predictor below "
+             "hypotheses; the rest take Benjamini-Hochberg's across them, together with any "
+             "difference where a Predictor is missing, shown last. Each Predictor below "
              "opens to its claim: its tests, the assumptions checked and its "
              f"{level_words(links.level, 'interval')}. "
              f"{odds_interval}{_guide_links(entries, links)}</p>"]
@@ -685,6 +689,15 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
         shown.append("<p>The tests the Run file's suite names, each exploratory and not "
                      "adjusted with the grid's:</p>")
         shown.append(report.claims_html(named, links))
+    missing = [claim for claim in claims if _cites_missingness(claim, target)]
+    if missing:
+        shown.append(f"<p>How {page.escaped_text(target)} differs on the rows missing a "
+                     "Predictor, against the rows that hold it, for each Predictor missing on "
+                     "1% of its rows or more: rows that go missing in a way that goes with "
+                     "the Target aren't a fair sample, so dropping or filling them changes "
+                     "what the rest of the run sees. Each is exploratory, adjusted with the "
+                     "ranking's tests.</p>")
+        shown.append(report.claims_html(missing, links))
     return "\n".join(shown)
 
 
@@ -698,6 +711,12 @@ def _ranking_as_shown(ranking: ArtifactData) -> ArtifactData:
 def _cites_named_test(claim: Claim, target: str) -> bool:
     """Whether `claim` rests on a test the Run file's suite names for `target`."""
     prefix = artifact_id_of("test:named", target)
+    return any(citation.startswith(f"{prefix}-") for citation in claim.citations)
+
+
+def _cites_missingness(claim: Claim, target: str) -> bool:
+    """Whether `claim` is `target`'s difference where a Predictor is missing."""
+    prefix = artifact_id_of("test:missingness", target)
     return any(citation.startswith(f"{prefix}-") for citation in claim.citations)
 
 

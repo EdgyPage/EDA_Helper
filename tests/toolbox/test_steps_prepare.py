@@ -235,6 +235,31 @@ def test_the_column_step_proposes_drops_was_missing_columns_and_roles(
         "was_missing:distance_km", "was_missing:late"}
 
 
+def test_the_ten_most_common_patterns_of_columns_missing_together_are_counted(
+        finished: Finished) -> None:
+    """Beside the column table's missing counts: the patterns of columns missing together,
+    each with its rows, most common first, as the typed columns hold them."""
+    text = (finished.run_folder / "packet" / "table" / "missing-patterns.csv").read_text(
+        encoding="utf-8")
+    table = pd.DataFrame(list(csv.DictReader(io.StringIO(text))))
+    assert list(table.columns) == ["columns missing", "rows"]
+    listed = dict(zip(table["columns missing"], table["rows"].astype(int), strict=True))
+    columns = open_clean_dataset(clean_folder_of(finished.study_folder))
+    names = [name for name in ORDERS_COLUMNS if name in columns]
+    missing = pd.DataFrame({name: columns[name].isna().to_numpy() for name in names})
+    patterns = missing[missing.any(axis=1)].apply(
+        lambda row: ", ".join(name for name in names if row[name]), axis=1).value_counts()
+    # The example plants missing values in five columns at random, so it has more than ten
+    # patterns; ties at the tenth may fall either way.
+    assert len(patterns) > 10
+    assert len(listed) == 10
+    assert list(listed.values()) == sorted(listed.values(), reverse=True)
+    for pattern, rows in listed.items():
+        assert patterns[pattern] == rows, pattern
+    assert patterns.drop(list(listed)).max() <= min(listed.values())
+    assert {"distance_km", "late"} <= set(listed)
+
+
 def test_the_transform_step_proposes_power_transforms_date_predictors_and_combinations(
         finished: Finished) -> None:
     ids = set(proposal_ids(finished.run_folder, "transform_proposals"))

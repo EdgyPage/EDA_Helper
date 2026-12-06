@@ -88,6 +88,13 @@ reason, the Artifact that is its evidence, and the Decision that accepted it. Pa
 a Report cites it for every Predictor it uses.
 _Avoid_: history, provenance, audit trail
 
+**Leakage**:
+A Predictor that carries the answer rather than explaining it: one that predicts its Target
+almost alone, an identifier that predicts it, a date recorded after the outcome, or a column a
+child of the Target's Node measures. explore's Run plan proposes leaving the first two out;
+effects refuses the last two. The leakage audit is the Run plan's check for it.
+_Avoid_: data snooping, target leak
+
 ### Segments
 
 **Segment**:
@@ -345,7 +352,8 @@ _Avoid_: schema, data dictionary
 
 **Run plan**:
 The list of what a run will make, by Target, Grouping column and Period, with the checks on
-each column's role, shown and decided before any of the suite runs.
+each column's role and how long the run should take, from the last runs that finished, shown
+and decided before any of the suite runs.
 _Avoid_: preview, dry run
 
 ## Relationships

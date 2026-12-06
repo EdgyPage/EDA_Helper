@@ -61,6 +61,7 @@ from .steps_prepare import (
     GOING_AHEAD,
     HISTOGRAMS_ID,
     LEFT_OUT_COLUMN,
+    MISSING_PATTERNS_ID,
     POWER_TRANSFORMS_ID,
     PROFILE_ID,
     QUALITY_RULES_ID,
@@ -311,7 +312,23 @@ def _columns_html(inputs: StepInputs, links: report.ReportLinks) -> str:
                "category's rows at each level; a number's or a date's histogram, with a "
                "number's skew or a date's first and last day; and each Proposal on the "
                "column, with its evidence and Decision.</p>")
-    return "\n".join([opening, *open_cards, *warned_cards, *decided_cards])
+    return "\n".join([opening, _patterns_html(links), *open_cards, *warned_cards,
+                      *decided_cards])
+
+
+def _patterns_html(links: report.ReportLinks) -> str:
+    """The most common sets of columns missing together on the Clean dataset's rows, beside
+    each card's own count, or a sentence where no row misses a value."""
+    patterns = links.artifacts[MISSING_PATTERNS_ID]
+    chips = report.citation_chips([MISSING_PATTERNS_ID], links)
+    if len(patterns.data) == 0:
+        return (f"<p>No row of the Clean dataset misses a value in any column read. Evidence: "
+                f"{chips}</p>")
+    return ("<p>Each card counts its own column's missing values; the table below shows which "
+            "columns go missing on the same rows. Each row is counted once, under the set of "
+            "every column it misses. Where rows missing one column miss another too, filling "
+            f"or dropping one touches the other. Evidence: {chips}</p>"
+            f"{report.artifact_table_html(patterns)}")
 
 
 def _column_proposals(inputs: StepInputs, column: str) -> list[Proposal]:
