@@ -18,13 +18,17 @@ import re
 import zipfile
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 import eda_helper as eh
 import offline_policy
 from test_report_prepare import decide_billing_date, edit_run_file, printed_by
-from eda_helper import artifacts, costs, dashboard, graph, page, rules, run_file, run_plan
-from eda_helper import wording, workflows
+from eda_helper import artifacts, cache, costs, dashboard, graph, graph_menu, page, rules
+from eda_helper import run_file, run_plan, wording, workflows
+from eda_helper.paths import PACKET_FOLDER
+from eda_helper.records import ArtifactData
+from eda_helper.run import write_take_away
 
 BUILT = dashboard.dashboard_page()
 DATA_SCRIPT = re.compile(r'<script type="application/json" id="dashboard-data">(.*?)</script>',
@@ -224,11 +228,13 @@ def test_a_field_holding_objects_edits_every_key_and_starts_new_ones_in_order(
 def test_combinations_and_cleaning_scripts_are_edited_whole() -> None:
     panels = panels_by_section()
     for section, keys in [("combinations", run_file.COMBINATION_KEYS),
-                          ("quality_rules", run_file.QUALITY_RULE_KEYS),
-                          ("graphs", run_file.GRAPH_REQUEST_KEYS)]:
+                          ("quality_rules", run_file.QUALITY_RULE_KEYS)]:
         assert panels[section]["kind"] == "rows"
         assert list(fields_by_key(panels[section])) == list(keys)
         assert list(panels[section]["new"]) == list(keys)
+    # Graph requests are picked from the Graph menu, each a whole request in the key order.
+    assert panels["graphs"]["kind"] == "graph_requests"
+    assert list(panels["graphs"]["new"]) == list(run_file.GRAPH_REQUEST_KEYS)
     assert panels["compare_with"]["kind"] == "name_or_null"
     assert panels["cleaning_scripts"]["kind"] == "names"
     assert panels["decisions"]["kind"] == "decisions"
@@ -1173,3 +1179,255 @@ def test_an_explore_take_away_carries_each_model_s_cost_for_each_target_at_its_s
                                "memory_bytes": pytest.approx(cost.memory_bytes)}, name
     # The Study holds no finished explore run, so no seconds per operation of the models step.
     assert library["seconds_per_operation"] is None
+
+
+# --- The "Graphs you asked for" panel ---------------------------------------------------------
+# A Graph request picked on screen, in each Workflow whose Report draws them: from the Clean
+# dataset's columns or from a run table the Data packet holds, only the Graph menu's kinds that
+# fit offered, each with a fixed sketch, and "Add" writing the request into `graphs` with its
+# Artifact id, which the page computes from the rule data `graph_menu.py` reads. The page never
+# refuses: a duplicate and a request past the most a Report draws are kept with a warning.
+
+def graph_panel_data() -> dict[str, object]:
+    """What the page embeds for its "Graphs you asked for" panel, beyond the rule data."""
+    return page_data()["graph_requests"]
+
+
+def graph_request(kind: str, y: str | None = None, x: str | None = None,
+                  group: str | None = None, parts: tuple[str, ...] = ("training", "validation"),
+                  table: str | None = None) -> dict[str, object]:
+    """A Run file's `graphs` item, its keys in the Run file's order."""
+    return {"kind": kind, "y": y, "x": x, "group": group, "parts": list(parts), "table": table}
+
+
+def example_column_types(take_aways: TakeAways) -> dict[str, str]:
+    """Each column of the example Study's Clean dataset by its type in its column index."""
+    (clean_folder,) = take_aways.study_folder.glob("clean-*")
+    index = json.loads((clean_folder / "columns.json").read_text(encoding="utf-8"))
+    return run_plan.column_types_of(index)
+
+
+def test_the_graphs_panel_picks_from_columns_or_a_run_table_and_never_offers_confirmation(
+        ) -> None:
+    (panel,) = [panel for panel in page_data()["panels"] if panel["section"] == "graphs"]
+    assert panel["title"] == "Graphs you asked for"
+    assert panel["field"]["kind"] == "graph_requests"
+    held = graph_panel_data()
+    assert held["sources"] == [["columns", "From columns"], ["table", "From a run table"]]
+    # Training and Validation by default, or one of them; never the Confirmation part.
+    assert held["parts"] == [[["training", "validation"], "Training and Validation"],
+                             [["training"], "Training"], [["validation"], "Validation"]]
+    assert panel["field"]["new"]["parts"] == held["parts"][0][0]
+    offered = {part for parts, _ in held["parts"] for part in parts}
+    assert offered == set(run_file.GRAPH_PARTS)
+    assert not offered & set(run_file.PARTS_NO_GRAPH_DRAWS)
+    shown = page_data()["sections_of_workflows"]
+    assert [workflow for workflow, sections in shown.items() if "graphs" in sections] == [
+        "explore", "effects", "periods", "describe"]
+
+
+def test_each_kind_offered_shows_a_small_fixed_sketch_not_drawn_from_data() -> None:
+    sketches = graph_panel_data()["sketches"]
+    assert list(sketches) == [kind.name for kind in graph_menu.MENU]
+    assert all(sketches.values())
+    assert "sketches" in page_script()
+
+
+# Every type a column index gives a column, each of which the page reads as a Graph menu type.
+INDEX_TYPES = (*cache.MEASURE_TYPES, *cache.DATE_TYPES, *cache.CODED_TYPES)
+
+
+def menu_type_by_the_check(column_type: str) -> str:
+    """The Graph menu type `request_problems` reads a column of the index type `column_type`
+    as: a number where a histogram of it fits, a category where a bar chart of it fits, and a
+    date where a weekly line of a number by it fits."""
+    types = {"column": column_type, "measure": "numeric"}
+
+    def fits(item: dict[str, object]) -> bool:
+        return graph_menu.request_problems(item, "graphs item 1", types) == []
+
+    if fits(graph_request("histogram", "column")):
+        return "number"
+    if fits(graph_request("bar", "column")):
+        return "category"
+    assert fits(graph_request("weekly_line", "measure", "column")), column_type
+    return "date"
+
+
+def test_the_page_reads_each_column_type_as_the_graph_menu_does() -> None:
+    assert graph_panel_data()["menu_types"] == {
+        column_type: menu_type_by_the_check(column_type) for column_type in INDEX_TYPES}
+
+
+# The kinds the page's `kindsThatFit` must print in Node 22 for a `y` column of each Graph menu
+# type, alone or by an `x` column of each type: the kinds it offers, in the menu's order, none
+# where no kind fits.
+PAGE_KINDS_THAT_FIT = {
+    "number": ["histogram", "qq"], "category": ["bar"], "date": [],
+    "number by number": ["binned_scatter", "hexbin"], "number by category": ["box"],
+    "number by date": ["weekly_line"], "category by number": [],
+    "category by category": ["heatmap"], "category by date": [], "date by number": [],
+    "date by category": [], "date by date": []}
+
+
+def test_only_the_kinds_that_fit_are_offered_for_each_column_pair_on_the_example(
+        take_aways: TakeAways) -> None:
+    assert page_script().count("function kindsThatFit(") == 1
+    types = example_column_types(take_aways)
+    menu_types = graph_panel_data()["menu_types"]
+    column_kinds = [kind.name for kind in graph_menu.MENU if kind.table is None]
+    for y in types:
+        for x in [None, *types]:
+            if x == y:
+                continue
+            key = menu_types[types[y]]
+            if x is not None:
+                key += f" by {menu_types[types[x]]}"
+            fitting = [kind for kind in column_kinds if graph_menu.request_problems(
+                graph_request(kind, y, x), "graphs item 1", types) == []]
+            assert PAGE_KINDS_THAT_FIT[key] == fitting, (y, x)
+
+
+# Requests the page wrote in Node 22, each with the Artifact id its `graphRequestIdOf` printed
+# from the rule data: one part drawn adds the part, either order of both parts gives one id, a
+# run table's id goes in without its prefix, and a name's other characters become "-".
+PAGE_REQUEST_IDS = [
+    [graph_request("box", "order_value", "site"), "graph:box-order_value-by-site"],
+    [graph_request("box", "order_value", "site", parts=("validation", "training")),
+     "graph:box-order_value-by-site"],
+    [graph_request("histogram", "distance_km", parts=("training",)),
+     "graph:histogram-distance_km-training"],
+    [graph_request("weekly_line", "order_value", "order_date", "channel",
+                   parts=("validation",)),
+     "graph:weekly_line-order_value-by-order_date-by-channel-validation"],
+    [graph_request("heatmap", "priority", "site"), "graph:heatmap-priority-by-site"],
+    [graph_request("binned_scatter", "order_value", "distance_km"),
+     "graph:binned_scatter-order_value-by-distance_km"],
+    [graph_request("bar", "supplier"), "graph:bar-supplier"],
+    [graph_request("calibration", table="table:calibration-late-logit"),
+     "graph:calibration-calibration-late-logit"],
+    [graph_request("effects", parts=("training",), table="table:node-effects-delivery_days"),
+     "graph:effects-node-effects-delivery_days-training"],
+    [graph_request("box", "order value (£)", "site name", parts=("validation",)),
+     "graph:box-order-value-by-site-name-validation"],
+]
+
+
+def test_the_page_computes_each_request_s_id_from_the_rule_data_as_python_does() -> None:
+    script = page_script()
+    assert script.count("function graphRequestIdOf(") == 1
+    # The id's prefix, the order of its pieces and the words between them are the rule data's.
+    assert "request_id" in script
+    assert all(f"{quote}graph:" not in script for quote in "'\"`")
+    for item, artifact_id in PAGE_REQUEST_IDS:
+        assert list(item) == list(run_file.GRAPH_REQUEST_KEYS)
+        assert graph_menu.request_of(item).artifact_id == artifact_id, item
+
+
+# The `graphs` the page's panel wrote in Node 22, picking on the example's columns, and a run
+# table, each with "Add": one request of each kind the example's columns fit, and a calibration
+# curve from a run table.
+PAGE_WRITTEN_GRAPHS = [
+    graph_request("box", "order_value", "site"),
+    graph_request("histogram", "distance_km", parts=("training",)),
+    graph_request("weekly_line", "order_value", "order_date", "channel", parts=("validation",)),
+    graph_request("heatmap", "priority", "site"),
+    graph_request("binned_scatter", "order_value", "distance_km"),
+    graph_request("bar", "supplier"),
+    graph_request("calibration", table="table:calibration-late-logit"),
+]
+
+
+def test_every_request_the_page_writes_passes_the_python_check(take_aways: TakeAways) -> None:
+    assert graph_panel_data()["sentences"]
+    types = example_column_types(take_aways)
+    written = edited_run_file()
+    written["graphs"] = PAGE_WRITTEN_GRAPHS
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == []
+    for number, item in enumerate(PAGE_WRITTEN_GRAPHS, start=1):
+        assert list(item) == list(run_file.GRAPH_REQUEST_KEYS)
+        assert graph_menu.request_problems(item, f"graphs item {number}", types) == [], item
+    ids = [graph_menu.request_of(item).artifact_id for item in PAGE_WRITTEN_GRAPHS]
+    assert len(set(ids)) == len(ids)
+
+
+# The panel's own sentences, which no Run file check gives, by what each says: a duplicate is
+# kept once; past the most a Report draws, "Add" still adds, and the run draws the first and
+# lists the rest; a removed request's Analyst note stays in notes.md but no longer shows; and a
+# group of many levels draws its top levels and the rest as "Other".
+GRAPH_PANEL_SENTENCES = {"kept_once": "once", "past_most": "first",
+                         "note_stays": "notes.md", "top_and_other": "Other"}
+
+
+def test_the_graphs_panel_never_refuses_and_says_each_of_its_own_warnings() -> None:
+    held = graph_panel_data()
+    sentences = held["sentences"]
+    script = page_script()
+    for name, says in GRAPH_PANEL_SENTENCES.items():
+        assert says in sentences[name], name
+        assert f"'{name}'" in script, name
+    assert "no longer" in sentences["note_stays"]
+    # The levels a group draws are the rule data's, not the script's.
+    assert "most_group_levels" in script
+    words = [*sentences.values(), *(label for _, label in held["sources"]),
+             *(label for _, label in held["parts"])]
+    for text in words:
+        assert wording.banned_phrases_in(text, is_effects=True,
+                                         inside_conditional=False) == [], text
+
+
+def test_a_duplicate_or_a_request_past_the_most_is_kept_with_a_warning() -> None:
+    assert "kept_once" in graph_panel_data()["sentences"]
+    twice = edited_run_file()
+    twice["graphs"] = [graph_request("box", "order_value", "site"),
+                       graph_request("box", "order_value", "site",
+                                     parts=("validation", "training"))]
+    assert run_file.problems_in_run_file(twice) == []
+    assert run_file.warnings_in_run_file(twice) == [
+        rules.sentence_of("run_file", "graph_twice", first=1, second=2)]
+    many = edited_run_file()
+    count = run_file.MOST_GRAPHS + 1
+    many["graphs"] = [graph_request("histogram", f"measure_{number}")
+                      for number in range(1, count + 1)]
+    assert run_file.problems_in_run_file(many) == []
+    assert run_file.warnings_in_run_file(many) == [
+        rules.sentence_of("run_file", "past_most_graphs", count=count,
+                          most=run_file.MOST_GRAPHS)]
+
+
+def packet_table(packet_folder: Path, artifact_id: str, data: pd.DataFrame) -> None:
+    """Write the table `data` into the Data packet at `packet_folder` as `artifact_id`."""
+    artifacts.write_artifact(ArtifactData(id=artifact_id, kind="table", title="A run table",
+                                          caption="Made for the test.", n=len(data), data=data),
+                             packet_folder)
+
+
+def test_a_take_away_offers_only_the_run_tables_the_graph_menu_draws_from_that_it_holds(
+        tmp_path: Path) -> None:
+    """A take-away written before `go()` offers columns only; once the Data packet holds
+    tables, it offers by title those a Graph menu kind draws from, and carries none of their
+    rows. Not the Confirmation part's calibration table, nor a table no kind draws."""
+    assert "run_tables" in page_script()
+    folder = tmp_path / "study" / "run-explore-look-1"
+    folder.mkdir(parents=True)
+    run_file.write_run_file(run_file.starting_run_file("explore"), folder / "run.json")
+    write_take_away(folder)
+    assert take_away_of(folder)[1]["run_tables"] == []
+    packet = folder / PACKET_FOLDER
+    calibration = pd.DataFrame({"predicted": [0.1, 0.9], "observed": [0.123457, 0.876543],
+                                "n": [40, 60]})
+    for artifact_id in ("table:calibration-late-logit",
+                        "table:confirmation-calibration-late-logit",
+                        "table:node-effects-delivery_days", "table:model-scores"):
+        packet_table(packet, artifact_id, calibration)
+    write_take_away(folder)
+    text, inputs = take_away_of(folder)
+    offered = inputs["run_tables"]
+    assert sorted(table["id"] for table in offered) == ["table:calibration-late-logit",
+                                                       "table:node-effects-delivery_days"]
+    for table in offered:
+        assert graph_menu.kinds_drawn_from(table["id"])
+        assert isinstance(table["title"], str) and table["title"]
+        assert table["title"] != table["id"]
+    assert "0.123457" not in text

@@ -24,11 +24,12 @@ run's requests read their columns from.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from .artifacts import artifact_id_of, id_name_of
+from .artifacts import artifact_id_of, id_name_of, packet_files_of
 from .cache import DATE_TYPES, MEASURE_TYPES, stated_sample
 from .charts_distributions import (
     Chart,
@@ -73,6 +74,8 @@ class MenuKind:
     table: str | None
 
 
+# The Data packet's folder of tables, which a table's id starts with before its colon.
+TABLE_FOLDER = "table"
 # The shared rule data's Graph menu section.
 MENU_RULES = RULES["graph_menu"]
 # Every kind of the menu, in its order.
@@ -162,14 +165,14 @@ def request_problems(item: dict[str, object], label: str,
             if missing:
                 refuse(sentence_of("graph_menu", "no_column", column=missing[0],
                                    read_from=read_from, columns=", ".join(column_types)))
-            _check_columns_fit(kind, request, {column: _menu_type_of(column_types[column])
+            _check_columns_fit(kind, request, {column: menu_type_of(column_types[column])
                                                for column in columns_of(request)})
     except Refused as refused:
         return [f"{label}: {refused}"]
     return []
 
 
-def _menu_type_of(column_type: str) -> str:
+def menu_type_of(column_type: str) -> str:
     """The type the menu reads a column of the column index's type `column_type` as, as
     `column_type_of` reads the column the Clean dataset opens: a date or timestamp as "date",
     a number or whole number as "number", and the rest, yes/no too, as "category"."""
@@ -200,6 +203,25 @@ def kinds_drawn_from(table_id: str) -> list[str]:
     return [kind.name for kind in MENU
             if kind.table is not None
             and (table_id == kind.table or table_id.startswith(f"{kind.table}-"))]
+
+
+def run_tables_in(packet_folder: Path) -> list[dict[str, str]]:
+    """Each table in the Data packet at `packet_folder` that a kind of the menu draws from,
+    in id order, as the take-away Dashboard offers it: its id and a title naming the kind
+    and the rest of the id, such as "Calibration curve table: late-logit"; none of its rows.
+    None where the packet holds no such table, as before a run's first `go()`."""
+    tables = []
+    for path in sorted((packet_folder / TABLE_FOLDER).glob("*.csv")):
+        table_id = f"{TABLE_FOLDER}:{path.stem}"
+        if packet_files_of(table_id, packet_folder) != [path]:
+            continue
+        for kind in MENU:
+            if kind.name in kinds_drawn_from(table_id):
+                rest = table_id.removeprefix(kind.table).removeprefix("-")
+                title = f"{kind.title} table: {rest}" if rest else f"{kind.title} table"
+                tables.append({"id": table_id, "title": title})
+                break
+    return tables
 
 
 def column_type_of(series: pd.Series) -> str:
