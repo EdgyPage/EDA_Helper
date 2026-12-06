@@ -345,7 +345,8 @@ _Avoid_: schema, data dictionary
 
 **Run plan**:
 The list of what a run will make, by Target, Grouping column and Period, with the checks on
-each column's role, shown and decided before any of the suite runs.
+each column's role and how long the run should take, from the last runs that finished, shown
+and decided before any of the suite runs.
 _Avoid_: preview, dry run
 
 ## Relationships

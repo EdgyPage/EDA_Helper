@@ -10,9 +10,8 @@ Artifact ids. Load this file alone in a new chat.
 
 - **Report**: `report.html`, the page a run writes; each number in it is from an Artifact.
 - **Artifact**: a file the run wrote in its Data packet, `packet/` beside the Report, named
-  by an id: a lower-case prefix, a colon and a name, such as `table:types-form`
-  (`packet/table/types-form.csv`). Each claim's **Citation chips** show its ids; pasted, they
-  show as the ids, often in brackets.
+  by an id: a lower-case prefix, a colon and a name, such as `table:types-form`. Each claim's
+  **Citation chips** show its ids; pasted, they show as ids, often in brackets.
 - **Claim**: a finding the Summary lists. **Primary**: about a hypothesis declared before
   the run saw its results, or the Confirmation part's check of one. **Exploratory**:
   anything else, to confirm in a later run. **Checked on Confirmation**: a chosen model's
@@ -27,14 +26,15 @@ Artifact ids. Load this file alone in a new chat.
 - **Split**: the Training part (models fitted), the Validation part (models judged) and the
   Confirmation part (opened once, to confirm).
 - **Test ledger**: every test the run made. **Lineage**: each column's path back to the
-  Raw data, the data as it left the database.
+  Raw data, as it left the database.
 
 ## A Report's sections
 
-- Every Report: the Summary (the Objective's question, each claim with its badge, n, CI and
-  Citation chips), the Workflow's own sections, each Predictor's Lineage, what the run
-  read, dropped and decided, run times, the Test ledger and the Methods appendix.
-- prepare: The Raw data, Each column, The Types form, The transforms, The Split.
+- Every Report: the Summary (the question, each claim with its badge, n, CI and Citation
+  chips), the Workflow's own sections, each Predictor's Lineage, what the run read, dropped
+  and decided, run times, the Test ledger, the Methods appendix, and Compared with <run> if
+  `compare_with` is set.
+- prepare: The Raw data, Each column, The Types form, Data quality, The transforms, The Split.
 - explore: the Run plan, then per Target: what explore read, Distributions, ranked
   Predictors, Associations, Collinearity and pruning, Models, Segments, Leads and the
   Confirmation part.
@@ -42,8 +42,8 @@ Artifact ids. Load this file alone in a new chat.
 
 ## Words
 
-The Report never writes these, so neither does the reply; "effect size" is allowed. Each is
-shown with a hyphen added, so this file passes the same check.
+The Report never writes these, so neither does the reply; "effect size" is allowed. Each has a
+hyphen added, so this file passes the same check.
 
 | Instead of | Write |
 |---|---|
