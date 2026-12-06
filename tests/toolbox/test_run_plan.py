@@ -18,12 +18,14 @@ import pandas as pd
 import pytest
 
 from eda_helper import (artifacts, cache, clean_dataset, graph, run_file, run_plan, run_summary,
-                        steps_explore, wording, workflows)
+                        segments, steps_explore, suite_models, wording, workflows)
 from eda_helper.costs import COSTS
 from eda_helper.paths import PACKET_FOLDER, RUN_FILE
 from eda_helper.records import (ArtifactData, Claim, Decision, LineageEntry, Proposal,
                                 RunSummaryRow, StepInputs, StepResult)
 from eda_helper.refusals import Refused
+
+from test_segments import number_candidates
 
 CLEAN = "clean-orders-1"
 TYPES = {
@@ -899,3 +901,158 @@ def test_a_child_of_the_target_in_the_drawn_causal_graph_is_refused_as_a_predict
         assert words in refusal
     # Staffing causes Revenue: a parent, not a child.
     assert not any(re.search(r"\bstaff\b", sentence) for sentence in refusals)
+
+
+# suite.only "best": the best of each family in the latest finished run's top slots
+
+# The leaderboard of revenue a planted earlier run left, best first: in its top 10, two linear
+# models, two forests and two single trees, each family's best first; knn, the neighbours'
+# only model, at slot 11, past the top 10; and the baseline last.
+EARLIER_BOARD = [
+    ("gradient_boosting (full)", "boosted trees", 10.0, 9.5, 10.5),
+    ("gradient_boosting (pruned)", "boosted trees", 10.5, 10.0, 11.0),
+    ("ols (full)", "linear", 11.0, 10.5, 11.5),
+    ("log_ols (full)", "linear", 11.2, 10.7, 11.7),
+    ("random_forest (full)", "forests", 11.5, 11.0, 12.0),
+    ("shallow_tree (full)", "single tree", 12.0, 11.5, 12.5),
+    ("ols (pruned)", "linear", 12.5, 12.0, 13.0),
+    ("quantile_median (full)", "quantile regression", 13.0, 12.5, 13.5),
+    ("shallow_tree (pruned)", "single tree", 13.5, 13.0, 14.0),
+    ("random_forest (pruned)", "forests", 14.0, 13.5, 14.5),
+    ("knn (full)", "neighbours", 15.0, 14.5, 15.5),
+    ("baseline (full)", "baseline", 20.0, 19.5, 20.5),
+]
+# The best of each family in its top 10, by their Run file names, and in its top 5.
+BEST_IN_TOP_10 = ["gradient_boosting", "ols", "random_forest", "shallow_tree",
+                  "quantile_median"]
+BEST_IN_TOP_5 = ["gradient_boosting", "ols", "random_forest"]
+BEST_TARGETS = {"revenue": ["staff", "site"]}
+
+
+def plant_earlier_explore_run(study: Path, version: int, *,
+                              targets: dict[str, list[str]] | None = None,
+                              board: list[tuple[str, str, float, float, float]] | None = None,
+                              leaderboard: int = 10, finished: bool = True) -> str:
+    """An explore run in `study`, as the runner leaves one: its Run file naming `targets` and
+    its leaderboard's `leaderboard` slots, and, in its Data packet, its Run summary and each
+    Target's leaderboard ranked from `board`. A higher `version` started later; a run not
+    `finished` has no Run summary or Report yet. Return its folder's name."""
+    if targets is None:
+        targets = BEST_TARGETS
+    if board is None:
+        board = EARLIER_BOARD
+    plant_finished_run(study, version, 1e-6, planned_operations(study))
+    folder = study / f"run-explore-orders-{version}"
+    content = explore_run_file(targets=targets, grouping=[], periods=[],
+                               clean_datasets=[CLEAN])
+    content["suite"]["leaderboard"] = leaderboard
+    run_file.write_run_file(content, folder / RUN_FILE)
+    for target in targets:
+        ranked = segments.leaderboard_of(number_candidates(board), size=leaderboard,
+                                         yes_no=False)
+        artifacts.write_artifact(ArtifactData(
+            id=artifacts.artifact_id_of("table:leaderboard", target), kind="table",
+            title=f"The leaderboard of {target}", caption="Every compared model, best first.",
+            n=1000, data=ranked), folder / PACKET_FOLDER)
+    if not finished:
+        for path in (folder / PACKET_FOLDER).rglob("run-summary*"):
+            path.unlink()
+        (folder / "report.html").unlink()
+    return folder.name
+
+
+def best_plan(study: Path, targets: dict[str, list[str]] | None = None) -> StepResult:
+    """The Run plan of an explore run over the Clean dataset in `study` whose suite.only is
+    "best"."""
+    if targets is None:
+        targets = BEST_TARGETS
+    explore = explore_run_file(targets=targets, grouping=[], periods=[], clean_datasets=[CLEAN])
+    explore["suite"]["only"] = "best"
+    return plan_of(study, explore)
+
+
+def best_refusal(study: Path, targets: dict[str, list[str]] | None = None) -> str:
+    """What a "best" run's plan refuses, whether it refuses the run at once or lists the
+    refusal on its Proposal; empty where it refuses nothing."""
+    try:
+        result = best_plan(study, targets)
+    except Refused as refused:
+        return str(refused)
+    return "\n".join(result.proposals[0].refuse)
+
+
+def names_model(text: str, name: str) -> bool:
+    """Whether `text` names the model `name`, by its Run file name or its title."""
+    row = suite_models.model_row(name)
+    return re.search(rf"(?<![a-z_]){re.escape(name)}(?![a-z_])", text) is not None or (
+        row.title in text)
+
+
+def test_a_best_plan_names_the_earlier_run_and_each_family_s_best_in_its_top_10(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    earlier = plant_earlier_explore_run(tmp_path, 1)
+    proposal = best_plan(tmp_path).proposals[0]
+    assert proposal.refuse == []
+    assert earlier in proposal.evidence, "the plan says which run the models come from"
+    for name in BEST_IN_TOP_10:
+        assert names_model(proposal.evidence, name), name
+    for name in ("log_ols", "knn"):
+        assert not names_model(proposal.evidence, name), (
+            f"{name}: a family's second best, or a family's best past the top 10")
+
+
+def test_a_best_plan_reads_the_top_slots_the_earlier_run_s_leaderboard_names(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plant_earlier_explore_run(tmp_path, 1, leaderboard=5)
+    evidence = best_plan(tmp_path).proposals[0].evidence
+    for name in BEST_IN_TOP_5:
+        assert names_model(evidence, name), name
+    for name in ("shallow_tree", "quantile_median"):
+        assert not names_model(evidence, name), f"{name}: past that run's top 5"
+
+
+def test_a_best_plan_reads_the_latest_finished_run_of_explore(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plant_earlier_explore_run(tmp_path, 1)
+    # The latest finished run ranked only a linear model and the baseline; a later run hasn't
+    # finished.
+    latest = plant_earlier_explore_run(tmp_path, 2, board=[EARLIER_BOARD[2],
+                                                           EARLIER_BOARD[-1]])
+    unfinished = plant_earlier_explore_run(tmp_path, 3, finished=False)
+    evidence = best_plan(tmp_path).proposals[0].evidence
+    assert latest in evidence
+    assert unfinished not in evidence
+    assert names_model(evidence, "ols")
+    assert not names_model(evidence, "gradient_boosting"), "the earlier run's, not the latest's"
+
+
+def test_a_best_run_against_an_earlier_run_of_other_targets_is_refused_naming_them(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    earlier = plant_earlier_explore_run(tmp_path, 1, targets={"revenue": ["staff", "site"],
+                                                              "late": ["site"]})
+    refusal = best_refusal(tmp_path)
+    assert re.search(r"\blate\b", refusal), refusal
+    assert earlier in refusal
+
+
+def test_a_best_run_against_an_earlier_run_of_other_predictors_is_refused_naming_them(
+        tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plant_earlier_explore_run(tmp_path, 1, targets={"revenue": ["staff"]})
+    refusal = best_refusal(tmp_path)
+    assert re.search(r"\bsite\b", refusal), refusal
+    assert re.search(r"\brevenue\b", refusal), "the Target whose Predictors differ"
+
+
+def test_a_best_plan_s_sentences_pass_the_banned_wording_check(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table(), TYPES)
+    plant_earlier_explore_run(tmp_path, 1)
+    evidence = best_plan(tmp_path).proposals[0].evidence
+    plant_earlier_explore_run(tmp_path, 2, targets={"revenue": ["staff"], "late": ["site"]})
+    for sentence in (evidence, best_refusal(tmp_path)):
+        assert sentence
+        assert wording.banned_phrases_in(sentence, is_effects=False,
+                                         inside_conditional=False) == []

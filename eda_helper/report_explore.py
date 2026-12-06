@@ -69,9 +69,11 @@ from .charts_findings import (
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .lineage import add_lineage_entry, read_lineage
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
+from .run_plan import BASELINE_ROW, models_offered_for
 from .segments import (FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of, ranking_measures_of,
                        ranking_rule_of)
-from .steps_explore import MISSINGNESS, MISSINGNESS_ENTRY, SCORE_DETAIL_IDS, WEIGHTS_SENTENCE
+from .steps_explore import (MISSINGNESS, MISSINGNESS_ENTRY, MODELS_PROFILE, SCORE_DETAIL_IDS,
+                            WEIGHTS_SENTENCE)
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_tests import STANDARD_TESTS, TESTS
 from .text import number_text
@@ -98,9 +100,8 @@ YES_NO_TYPES = ("boolean",)
 TYPE_WORDS = {"numeric": "a number", "integer": "a whole number", "boolean": "a yes/no",
               "categorical": "a category", "ordinal": "an ordered category",
               "date": "a date", "timestamp": "a date and time"}
-# The model the others' skill is measured against, and the model no view compares: the
-# 90th-percentile quantile regression aims above the middle on purpose (`steps_explore`).
-BASELINE_ROW = "baseline"
+# The model no view compares: the 90th-percentile quantile regression aims above the middle
+# on purpose (`steps_explore`).
 NOT_COMPARED_ROWS = ("quantile_p90",)
 # The measures a Segment's or a model's misses are drawn by: a number Target's
 # 90th-percentile and median miss, or a yes/no view's AUC and calibration.
@@ -366,7 +367,7 @@ def _opening_html(inputs: StepInputs, links: report.ReportLinks,
     declared = len([claim for claim in inputs.earlier[TESTED].claims if claim.primary])
     checked = len([claim for claim in inputs.earlier[CONFIRMATION].claims
                    if claim.checked_on_confirmation])
-    return (f"<p>This explore run read the Clean dataset "
+    return (f"{_models_fit_html(links, profiles)}<p>This explore run read the Clean dataset "
             f"{page.escaped_text(', '.join(datasets))} for "
             f"{count_of(len(profiles), 'Target')}, each with its own section: {targets}. Every "
             "step but the last read only the Training and Validation parts; the last opened "
@@ -376,6 +377,49 @@ def _opening_html(inputs: StepInputs, links: report.ReportLinks,
             f"{checked} checked on the Confirmation part, the chosen models' scores, "
             "exploratory since the run chose those models itself; and "
             f"{len(claims) - declared - checked} exploratory.</p>")
+
+
+def _models_fit_html(links: report.ReportLinks, profiles: list[dict[str, object]]) -> str:
+    """In a run the Run file's suite.only narrowed, its opening: how many of the models the
+    Toolbox has for its Targets' types it fit, and which, by their Run file names, how they
+    were chosen, and each model the list names that wasn't fitted. Empty in a run of every
+    default."""
+    setups = [links.artifacts.get(artifact_id_of(MODELS_PROFILE, str(profile["target"])))
+              for profile in profiles]
+    setups = [setup.data for setup in setups if setup is not None]
+    if all(setup["only"] is None for setup in setups):
+        return ""
+    fitted_rows = set()
+    for profile in profiles:
+        scores = links.artifacts.get(artifact_id_of("table:model-scores",
+                                                    str(profile["target"])))
+        if scores is not None:
+            fitted_rows |= set(scores.data["row"].astype(str))
+    offered = models_offered_for({str(profile["target_type"]) for profile in profiles})
+    fitted = [name for name in offered if name in fitted_rows]
+    fitted_words = "none, only the baseline"
+    if fitted:
+        fitted_words = joined_as_list(fitted)
+    how_chosen = "the Run file's suite.only named these"
+    best_from = [str(setup["best_from"]) for setup in setups if setup["best_from"]]
+    if best_from:
+        how_chosen = ("the Run file's suite.only (\"best\") chose these, the best of each "
+                      "family (the kind of model it is) in the top suite.leaderboard slots "
+                      "of the leaderboards of the latest finished explore run, "
+                      f"{best_from[0]}")
+    named = []
+    for setup in setups:
+        named += [str(name) for name in setup["only"] or []]
+    not_fitted = [name for name in dict.fromkeys(named) if name not in fitted_rows]
+    sentences = (f"This run fit {len(fitted)} of {len(offered)} models: {fitted_words}. The "
+                 f"{len(offered)} are every model the Toolbox has for its Targets' types, "
+                 f"counted over all its Targets, and {how_chosen}. "
+                 "Every model is measured against the baseline, which every run fits.")
+    if not_fitted:
+        were = "wasn't" if len(not_fitted) == 1 else "weren't"
+        sentences += (f" The list also names {joined_as_list(not_fitted)}, which {were} "
+                      "fitted: each Target's Models part says why.")
+    return f"<p>{page.escaped_text(sentences)}</p>"
 
 
 def _openings_said_of(links: report.ReportLinks, profiles: list[dict[str, object]]) -> str:
@@ -921,7 +965,7 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     target = str(profile["target"])
     shown = [_models_opening_html(profile, links)]
     shown += _model_lists_html(links, lineage, target)
-    setup = links.artifacts.get(artifact_id_of("profile:models", target))
+    setup = links.artifacts.get(artifact_id_of(MODELS_PROFILE, target))
     if setup is not None and setup.data["weights"] is not None:
         shown.append(f"<p>{page.escaped_text(WEIGHTS_SENTENCE)}</p>")
     rows = links.artifacts.get(artifact_id_of("table:model-rows", target))
@@ -1124,7 +1168,7 @@ def _model_lists_html(links: report.ReportLinks, lineage: list[LineageEntry],
                       target: str) -> list[str]:
     """Each list of Predictors the models read, full and pruned, saying which Predictors were
     transformed and why; and the models added beyond those always run."""
-    setup = links.artifacts.get(artifact_id_of("profile:models", target))
+    setup = links.artifacts.get(artifact_id_of(MODELS_PROFILE, target))
     if setup is None:
         return []
     shown = []
@@ -1190,8 +1234,9 @@ def _checks_html(inputs: StepInputs, links: report.ReportLinks,
     if checks is None:
         return []
     columns = [target, *profile["predictors"]]
-    shown = ["<p>Each check that can propose a model beyond those always run: a model is "
-             "added only once a Decision accepts its Proposal, never switched silently.</p>"]
+    shown = ["<p>Each check that can propose a model beyond those a default run fits: a model "
+             "is added only once a Decision accepts its Proposal, never switched "
+             "silently.</p>"]
     items = [f"<li><b>{page.escaped_text(str(row['model']))}</b>, not proposed: "
              f"{_with_columns_as_code(str(row['reason']), columns)}</li>"
              for row in checks.data.to_dict("records") if not row["proposed"]]
