@@ -41,7 +41,11 @@ writes what it returns; no step writes anything itself.
 - **At the end**, writes one Report, `report.html`, from the Workflow's Report function, and
   the Artifacts of the Run summary (`table:run-summary`) and of each opening of the
   Confirmation part, which the Report is given under `RUN_RECORD`, with the Run plan's
-  warnings for the Test ledger.
+  warnings for the Test ledger. The Report is given the Analyst notes of the run's
+  `notes.md` too (`notes.py`), under `NOTES_SECTION`; then `notes.md`, written by the first
+  Report, gains a heading for each section of the Report it has none for, and is copied into
+  the Data packet, so the notes travel with it. The run folder's `notes.md` is the one the
+  person edits: the packet's copy is written over on each `go`.
   Every time, it writes the run's Lineage, `lineage.json` in the run's folder, the
   Study's overview, which lists what each run wrote and read, and the run's take-away
   Dashboard.
@@ -82,7 +86,8 @@ from pathlib import Path
 import pandas as pd
 
 from . import page, run_plan
-from .report import OPENINGS_ID, RUN_FOLDER_SECTION, RUN_RECORD
+from .report import NOTES_SECTION, OPENINGS_ID, RUN_FOLDER_SECTION, RUN_RECORD, section_ids_of
+from .notes import NOTES_FILE, add_note_headings, read_notes
 from .artifacts import artifact_of, packet_files_of, write_artifact
 from .cache import is_column_folder, read_column_index, write_column_cache
 from .checkpoints import (
@@ -222,8 +227,20 @@ class Run:
         you come back to later, carries on where it left off. It prints each step, and each
         Target (and each Batch folder, where the Run file names some), as it goes. When it
         stops at a Proposal, answer it with `decide` or `accept_all`, then call `go` again.
-        With every step done before, as after adding a Graph request to a finished run, it
-        runs no step and writes the Report again, saying "Report rebuilt; no step ran."
+        With every step done before, as after adding a Graph request to a finished run or a
+        note to its notes.md, it runs no step and writes the Report again, saying "Report
+        rebuilt; no step ran."
+
+        The first `go` that writes the Report also writes notes.md in the run's folder, for
+        your notes on the Report. Open it in Jupyter's text editor or any other, and under each
+        `## <id>` heading write what you want to say about that section; the next `go` shows it
+        there, labelled as the analyst's. The ids are not the headings the Report shows: to see
+        each section's id, open report.html in a browser with #notes added to the end of its
+        address. A note under a heading that names no section of the Report doesn't show, and
+        nothing says so. To note one graph, add a heading with its id, the "Artifact graph:..."
+        that ends its Source line, such as `## graph:box-delivery_days-by-site`. Your text
+        shows as you typed it: markdown such as `**bold**` is not rendered. Edit the run
+        folder's notes.md, not the copy in its Data packet, which each `go` writes over.
         """
         _go(self._folder)
 
@@ -808,8 +825,10 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     the sections it reads, every step's result, and the runner's own record under RUN_RECORD:
     its Artifacts (the Run summary, each opening of the Confirmation part) and a Test ledger
     entry for each warning of a decided Run plan, with its reason. Each graph the Report
-    function drew is written into the Data packet beside it. Where `rebuilt`, no step ran, and
-    it says so before naming the Report."""
+    function drew is written into the Data packet beside it. The Report is given the Analyst
+    notes of the run's notes.md; then notes.md gains a heading for each section the Report has
+    and it lacks, and is copied into the Data packet. Where `rebuilt`, no step ran, and it says
+    so before naming the Report."""
     record = _read_record(run_folder / RECORD_FILE)
     lines = [_line_of(entry) for entry in record["step_times"]]
     titles = {entry["step"]: entry["title"] for entry in record["step_times"]}
@@ -824,9 +843,11 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     ])
     for artifact in run_record.artifacts:
         write_artifact(artifact, run_folder / PACKET_FOLDER)
-    # The run's folder name goes with the sections: each graph's Source line names it.
+    # The run's folder name goes with the sections, as each graph's Source line names it, and
+    # the Analyst notes, whatever sections the Workflow's Report reads.
+    notes_path = run_folder / NOTES_FILE
     sections = {**run_file_sections(workflow.report_reads, content),
-                RUN_FOLDER_SECTION: run_folder.name}
+                RUN_FOLDER_SECTION: run_folder.name, NOTES_SECTION: read_notes(notes_path)}
     inputs = StepInputs(columns=dict(columns), run_file=sections,
                         earlier={**results, RUN_RECORD: run_record},
                         study_folder=run_folder.parent)
@@ -835,6 +856,9 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
         write_artifact(chart.artifact, run_folder / PACKET_FOLDER, graph_css=chart.css)
     report_path = run_folder / REPORT_FILE
     report_path.write_text(written.text, encoding="utf-8", newline="\n")
+    add_note_headings(notes_path, section_ids_of(written.text))
+    if notes_path.is_file():
+        shutil.copyfile(notes_path, run_folder / PACKET_FOLDER / NOTES_FILE)
     if rebuilt:
         print("Report rebuilt; no step ran.")
     print(f"The run is done. Its Report is {report_path}: open it in a browser.")

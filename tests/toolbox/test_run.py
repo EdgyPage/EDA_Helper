@@ -26,7 +26,7 @@ from test_dashboard import take_away_of
 from test_report import CLEAN, graph_request, write_orders_clean_dataset
 
 import eda_helper as eh
-from eda_helper import charts_distributions, graph, report, run_file, workflows, wording
+from eda_helper import charts_distributions, graph, notes, report, run_file, workflows, wording
 from eda_helper.report import ReportPage
 from eda_helper.records import (
     ArtifactData,
@@ -728,7 +728,7 @@ def test_the_report_is_given_the_run_times_and_every_earlier_result(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     given: list[StepInputs] = []
 
-    def report(inputs: StepInputs) -> ReportPage:
+    def given_report(inputs: StepInputs) -> ReportPage:
         given.append(inputs)
         return ReportPage(text=REPORT_TEXT, charts=[])
 
@@ -737,12 +737,14 @@ def test_the_report_is_given_the_run_times_and_every_earlier_result(
     ])
     monkeypatch.setitem(workflows.WORKFLOWS, "explore", Workflow(
         name="explore", start_materials=("x",), end_goal="y",
-        steps=workflows.WORKFLOWS["explore"].steps, report=report,
+        steps=workflows.WORKFLOWS["explore"].steps, report=given_report,
         report_reads=("objective", "decisions")))
     run, _ = started_run(tmp_path)
     run.go()
-    # The sections it reads, then the run's folder name, which each graph's Source line names.
-    assert list(given[0].run_file) == ["objective", "decisions", "run_folder"]
+    # The sections it reads, then the run's folder name, which each graph's Source line names,
+    # and the Analyst notes.
+    assert list(given[0].run_file) == ["objective", "decisions", "run_folder",
+                                       report.NOTES_SECTION]
     assert given[0].run_file["run_folder"] == run._folder.name
     assert list(given[0].earlier) == ["tests", "run_record"]
     assert [artifact.id for artifact in given[0].earlier["run_record"].artifacts] == [
@@ -1372,3 +1374,123 @@ def test_a_duplicate_request_warns_and_the_report_draws_it_once(
     run.go()
     assert "Warning: graphs: items 1 and 2 ask for the same graph" in capsys.readouterr().out
     assert report_html(run_folder).count(f"<b>{BOX_ID}</b>") == 1
+
+
+# --- Analyst notes: notes.md, and the Report rebuilt with them --------------------------------
+
+NOTE = "The van at the south site was off the road for 14 days in March."
+
+
+def notes_text(run_folder: Path) -> str:
+    return (run_folder / notes.NOTES_FILE).read_text(encoding="utf-8")
+
+
+def note_headings(text: str) -> list[str]:
+    """The ids `text`'s `## ` headings name, in order."""
+    return [line[3:].strip() for line in text.splitlines() if line.startswith("## ")]
+
+
+def write_note(run_folder: Path, section_id: str, note: str) -> None:
+    """Write `note` under `section_id`'s heading in the run's notes.md, as a person would in a
+    text editor, adding the heading where it has none."""
+    text = notes_text(run_folder)
+    heading = f"## {section_id}\n"
+    if heading not in text:
+        text = f"{text}\n{heading}\n"
+    (run_folder / notes.NOTES_FILE).write_text(text.replace(heading, f"{heading}{note}\n", 1),
+                                               encoding="utf-8", newline="\n")
+
+
+def report_section_ids(run_folder: Path) -> list[str]:
+    """The id of each section report.html's contents rail links, in order."""
+    rail = re.search(r'<nav class="contents".*?</nav>', report_html(run_folder), re.DOTALL)
+    assert rail is not None
+    return re.findall(r'href="#([^"]+)"', rail.group())
+
+
+def test_go_writes_notes_md_the_first_time_with_a_heading_per_report_section(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run, run_folder = graphs_run(tmp_path, monkeypatch, Calls())
+    run.go()
+    ids = report_section_ids(run_folder)
+    assert report.SUMMARY[0] in ids
+    assert note_headings(notes_text(run_folder)) == ids
+    assert notes.read_notes(run_folder / notes.NOTES_FILE) == {}
+
+
+def test_a_note_shows_under_its_section_after_go_with_no_step_run(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = Calls()
+    run, run_folder = graphs_run(tmp_path, monkeypatch, calls)
+    run.go()
+    called = calls.steps_called()
+    write_note(run_folder, report.SUMMARY[0], NOTE)
+    capsys.readouterr()
+    run.go()
+    assert calls.steps_called() == called
+    assert "Report rebuilt; no step ran." in capsys.readouterr().out
+    summary = re.search(rf'<section id="{report.SUMMARY[0]}">.*?</section>',
+                        report_html(run_folder), re.DOTALL)
+    assert summary is not None
+    assert 'class="analyst-note"' in summary.group() and NOTE in summary.group()
+
+
+def test_a_later_run_that_adds_a_section_adds_its_heading_and_keeps_the_note(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run, run_folder = graphs_run(tmp_path, monkeypatch, Calls())
+    run.go()
+    write_note(run_folder, report.SUMMARY[0], NOTE)
+    written = notes_text(run_folder)
+    assert report.REQUESTED[0] not in note_headings(written)
+    set_graphs(run_folder, [graph_request("box", "minutes", "site")])
+    run.go()
+    text = notes_text(run_folder)
+    assert report.REQUESTED[0] in report_section_ids(run_folder)
+    assert note_headings(text).count(report.REQUESTED[0]) == 1
+    assert f"## {report.SUMMARY[0]}\n{NOTE}\n" in text
+    assert set(note_headings(written)) <= set(note_headings(text))
+    assert notes.read_notes(run_folder / notes.NOTES_FILE) == {report.SUMMARY[0]: NOTE}
+    assert NOTE in report_html(run_folder)
+
+
+def test_a_note_on_a_graph_request_shows_until_the_request_is_taken_out(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run, run_folder = graphs_run(tmp_path, monkeypatch, Calls())
+    set_graphs(run_folder, [graph_request("box", "minutes", "site")])
+    run.go()
+    write_note(run_folder, BOX_ID, NOTE)
+    run.go()
+    assert NOTE in report_html(run_folder)
+    set_graphs(run_folder, [graph_request("histogram", "distance_km")])
+    run.go()
+    assert NOTE not in report_html(run_folder)
+    assert notes.read_notes(run_folder / notes.NOTES_FILE) == {BOX_ID: NOTE}
+
+
+def test_the_notes_travel_in_the_data_packet(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run, run_folder = graphs_run(tmp_path, monkeypatch, Calls())
+    run.go()
+    write_note(run_folder, report.SUMMARY[0], NOTE)
+    run.go()
+    carried = run_folder / "packet" / notes.NOTES_FILE
+    assert carried.is_file()
+    assert notes.read_notes(carried) == {report.SUMMARY[0]: NOTE}
+
+
+def test_the_report_is_handed_the_notes_whatever_sections_its_workflow_reads(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    handed: list[dict[str, object]] = []
+
+    def noting_report(inputs: StepInputs) -> ReportPage:
+        handed.append(dict(inputs.run_file))
+        return shell_report(inputs)
+
+    run, run_folder = graphs_run(tmp_path, monkeypatch, Calls())
+    workflow = dataclasses.replace(workflows.WORKFLOWS["explore"], report=noting_report)
+    monkeypatch.setitem(workflows.WORKFLOWS, "explore", workflow)
+    run.go()
+    write_note(run_folder, report.SUMMARY[0], NOTE)
+    run.go()
+    assert handed[-1][report.NOTES_SECTION] == {report.SUMMARY[0]: NOTE}

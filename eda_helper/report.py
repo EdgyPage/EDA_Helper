@@ -48,6 +48,14 @@ sections from these parts and hands them to `report_page`, which writes the whol
   appendix, collapsed, the Statistics guide's entry for every method and idea the page links,
   copied from the guide so it matches the version that ran.
 
+**Analyst notes**, the person's own words from the run's `notes.md` (`notes.py`), which the
+runner hands the page under `NOTES_SECTION`: each shows under its section, or under the
+requested graph whose id its heading names, styled and labelled as the person's, never a claim
+or a Citation; a note under an id that is not on the page is left out. Opened at `#notes`, the
+page shows in each section a "Your note" slot naming the section's id, by a CSS `:target` rule
+with no script; plain, it hides them. `section_ids_of` reads a page's section ids back, for the
+runner to give `notes.md` a heading for each.
+
 Every text from the person's data or Run file is escaped (`page.escaped_text`). The page lists
 its data names and Predictors in a JSON block, `report-names`, for the honesty checks a test
 runs on it (`tests/toolbox/report_checks.py`), which this module's HTML is written for: see
@@ -56,6 +64,7 @@ that module for the classes each check reads.
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from dataclasses import dataclass, field, replace
@@ -73,6 +82,8 @@ from .graph_menu import REQUEST_ID_TABLE_PREFIX, columns_of, graph_chart, reques
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .intervals import confidence_of
 from .lineage import decision_in, lineage_of
+from .notes import HEADING as NOTE_HEADING
+from .notes import NOTES_FILE
 from .paths import PACKET_FOLDER
 from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest, LedgerEntry
 from .records import LineageEntry, Proposal, StepInputs, StepResult
@@ -119,6 +130,16 @@ DATA_INPUTS = ("clean_datasets", "derived_sets", "raw_data_sources", "batch_fold
 # The section of the Run file the runner adds for the Report: the run's folder name, which
 # each graph's Source line names.
 RUN_FOLDER_SECTION = "run_folder"
+# The section of the Run file the runner adds for the Report: the Analyst notes of the run's
+# notes.md, each its text by the id of the section or Graph request it is written under.
+NOTES_SECTION = "analyst_notes"
+# The id the page is opened at to show each section's "Your note" slot: report.html#notes.
+NOTES_ANCHOR = "notes"
+# What a note shows under, so no reader takes it for the run's own finding.
+NOTE_LABEL = f"The analyst's note, from {NOTES_FILE}: their words, not a result of this run"
+# Each section's id, as the contents rail `page.article` writes links it.
+CONTENTS_RAIL = re.compile(r'<nav class="contents".*?</nav>', re.DOTALL)
+RAIL_LINK = re.compile(r'href="#([^"]+)"')
 # Each section the shell writes, by its anchor and heading.
 SUMMARY = ("summary", "Summary")
 LINEAGE = ("lineage", "Each Predictor's Lineage")
@@ -144,7 +165,8 @@ CITED = re.compile(r'data-artifact="([^"]+)"')
 NOT_IN_AN_ANCHOR = re.compile(r"[^A-Za-z0-9-]")
 
 # The Report's own CSS, after the page module's: claims and their badges, Proposals, notices,
-# the Test ledger and the Methods appendix.
+# the Test ledger, the Methods appendix, and the Analyst notes with their slots, which show
+# only at report.html#notes.
 REPORT_CSS = """\
 .claim{margin:10px 0;padding:8px 12px;background:var(--surface);\
 border:1px solid var(--rule-faint);border-radius:8px}
@@ -166,7 +188,14 @@ border:1px solid var(--open-edge);border-radius:6px}
 .ledger td{vertical-align:top}
 .figure-source{display:block}
 ol.lineage{margin:6px 0;padding-left:22px}
-#methods section h2{font-size:16px;margin-top:20px}"""
+#methods section h2{font-size:16px;margin-top:20px}
+.analyst-note{margin:10px 0;padding:6px 12px;border-left:4px dashed var(--open-edge)}
+.analyst-note p{margin:4px 0}
+.note-label{font-size:12px;font-weight:600;color:var(--text-muted)}
+.note-text{white-space:pre-wrap;font-style:italic}
+.note-slot{display:none}
+#notes:target .note-slot{display:block;margin:10px 0;padding:6px 12px;font-size:13px;\
+border:1px dashed var(--rule-faint);border-radius:6px}"""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -712,7 +741,12 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
                                                  method_entries))]
     linked = "".join(body for _, _, body in body_sections)
     body_sections.append((*METHODS, _methods_html(linked, links)))
-    article = page.article(body_sections)
+    notes = _notes_of(inputs)
+    body_sections = [(anchor, heading, f"{body}{_note_html(notes.get(anchor))}"
+                                       f"{_note_slot_html(anchor)}")
+                     for anchor, heading, body in body_sections]
+    # The one element report.html#notes targets, holding every slot its :target rule shows.
+    article = f'<div id="{NOTES_ANCHOR}">{page.article(body_sections)}</div>'
     cited_ids = dict.fromkeys(CITED.findall(article))
     cited = [links.artifacts[artifact_id] for artifact_id in cited_ids
              if artifact_id in links.artifacts]
@@ -768,6 +802,7 @@ def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs
     drawn_for = DrawnFor(run=links.run, datasets=links.datasets, made_by=GRAPH_REQUEST,
                          units=links.units, level=links.level)
     ordered = list(requests.values())
+    notes = _notes_of(inputs)
     figures = []
     link_items = []
     names = []
@@ -780,8 +815,9 @@ def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs
             chart = graph_chart(request, _request_columns(request, inputs),
                                 drawn_for=drawn_for, seed=REQUEST_SEED)
         names += columns_of(request)
-        figures.append(add_figure(chart, links))
-        link_items.append(_graph_link_html(chart))
+        note = _note_html(notes.get(request.artifact_id))
+        figures.append(add_figure(chart, links) + note)
+        link_items.append(_graph_link_html(chart) + note)
     return RequestedGraphs(figures=figures, link_items=link_items,
                            past_most=ordered[MOST_GRAPHS:], names=names)
 
@@ -891,6 +927,39 @@ def _links_notice(linked: int, total: int) -> str:
     return (f'<p class="notice">{linked} of {total} graphs are shown as links, to keep this '
             f"page under {mebibytes} MiB. Each is drawn in full in its file in the Data packet "
             f"folder, {PACKET_FOLDER}/.</p>")
+
+
+def _notes_of(inputs: StepInputs) -> dict[str, str]:
+    """The Analyst notes the runner handed the page, by id; none for a page handed none."""
+    return inputs.run_file.get(NOTES_SECTION, {})
+
+
+def _note_html(note: str | None) -> str:
+    """An Analyst note as the page shows it: labelled as the person's, their text escaped and
+    kept as they wrote it, line breaks included; never a claim and citing nothing. Nothing for
+    no note."""
+    if note is None:
+        return ""
+    return (f'<div class="analyst-note"><p class="note-label">{page.escaped_text(NOTE_LABEL)}'
+            f'</p><p class="note-text">{page.escaped_text(note)}</p></div>')
+
+
+def _note_slot_html(section_id: str) -> str:
+    """The "Your note" slot of the section `section_id`, which shows only at
+    report.html#notes: where in notes.md a note on the section goes."""
+    heading = page.escaped_text(f"{NOTE_HEADING}{section_id}")
+    return (f'<p class="note-slot">Your note on this section: write it in {NOTES_FILE}, in '
+            f"this run's folder, on the lines under <code>{heading}</code>. The next "
+            "run.go() shows it here.</p>")
+
+
+def section_ids_of(text: str) -> list[str]:
+    """The id of each section of the Report page `text`, in order, as its contents rail links
+    them; none for a page without a rail."""
+    rail = CONTENTS_RAIL.search(text)
+    if rail is None:
+        return []
+    return [html.unescape(anchor) for anchor in RAIL_LINK.findall(rail.group())]
 
 
 def _compared_with_sections(inputs: StepInputs) -> list[tuple[str, str, str]]:
