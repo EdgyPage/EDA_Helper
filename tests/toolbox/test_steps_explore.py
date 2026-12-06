@@ -1028,12 +1028,14 @@ def confirmation_scoring_at(candidates: int) -> Callable[[], object]:
     return lambda: suite_models.confirmation_scores_of(every, names, rows, seed=5)
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_confirmation_s_scoring_at_most_2_5_times_as_long_doubling_the_candidates() -> None:
     with fewer_resamples():
         scaling.check_time_scales(confirmation_scoring_at, CANDIDATES)
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_confirmation_s_scoring_holds_memory_flat_as_the_candidates_double() -> None:
     with fewer_resamples():

@@ -69,9 +69,9 @@ from .charts_findings import (
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .lineage import add_lineage_entry, read_lineage
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
-from .segments import FLOOR_ROWS, FLOOR_UNITS, ranking_measures_of, ranking_rule_of
-from .steps_explore import (MISSINGNESS, MISSINGNESS_ENTRY, SCORE_DETAIL_IDS, WEIGHTS_SENTENCE,
-                            leaderboard_slots_of)
+from .segments import (FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of, ranking_measures_of,
+                       ranking_rule_of)
+from .steps_explore import MISSINGNESS, MISSINGNESS_ENTRY, SCORE_DETAIL_IDS, WEIGHTS_SENTENCE
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_tests import STANDARD_TESTS, TESTS
 from .text import number_text
@@ -974,10 +974,10 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
         'Confirmation part, on one set of resamples, and marked "Checked on Confirmation"; '
         "the winner stays the one chosen on the Validation part.", _ties_sentence(table),
         _lone_winner_sentence(top)]
-    opening = (f"{page.escaped_text(cited)} {report.citation_chips([board.id], links)} "
-               f'(<span class="n">n = {number_text(board.n)}</span> Validation rows). '
-               + " ".join(page.escaped_text(sentence) for sentence in after_citation
-                          if sentence))
+    opening = " ".join([
+        f"{page.escaped_text(cited)} {report.citation_chips([board.id], links)} "
+        f'(<span class="n">n = {number_text(board.n)}</span> Validation rows).',
+        *(page.escaped_text(sentence) for sentence in after_citation if sentence)])
     family_bests = table[table["family_best"]]
     return (f'<div class="numbers"><p>{opening} {_guide_links(("leaderboard",), links)}</p>'
             f'<div class="table-scroll">{page.data_table(_board_as_shown(top, leading))}</div>'

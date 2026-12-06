@@ -1,7 +1,7 @@
 # The leaderboard for every model choice
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 11, 26, 28, G12, G13
 
 ## What to build
@@ -65,9 +65,10 @@ amendment in D10's Comments.
 - Review, open (Spec, done-when): `report_checks` still refuses `#guide-leaderboard` in 6 `test_report_explore.py` tests until `eda_helper/guide.html` is rebuilt, which is outside Files. The Implement phase's "4" was written before the Fix phase counted 6. The beginner reader's read and Status are the maintainer's steps.
 - **Beginner reader** (opus): [report](../reports/48-beginner-reader.md), saved verbatim but for its local path, written as `<scratchpad>`. Fixed, wording only: the Report's leaderboard no longer says "table" twice before its chip, says what a family is ("the kind of model it is"), and says the checked models are scored on the Confirmation part and marked "Checked on Confirmation" rather than capitalising the mark mid-sentence (stops 1, 4, 7); the calibration in the ranking rule is "nearest 0 (the share of yes less the mean chance)", in `segments.ranking_rule_of` and the guide (stop 11); the Data packet caption counts the top slots that exist (stop 5); the Confirmation caption and explore's module docstring call its models "checked", not "chosen" (stop 4); the guide says 5 to 50 runs with no warning and outside that the Run file warns (stop 12); `leaderboard_of`'s docstring says "Added to `scores`' columns" (stop 16). Left for the user, since each changes what a line claims or what the Toolbox does: "within each other's intervals" and "can't rank them" (stops 3 and the claims list), "may be tuned to these rows" (stop 10), both the ticket's own wording; full and pruned fits each taking a slot, so the lone-winner sentence rarely fires (stop 2); the baseline as a family, and identical tables where every model is its own family (stop 6); each Confirmation name's role (stop 4); column headers, units and digits (stops 8, 9); the guide's effect size with no gap between winner and runner-up, what to do when Confirmation disagrees, "fair", and the by-chance claim (stops 13, 14 and the claims list); `CONTEXT.md` defining family and "a chosen model" (stops 4, 7, outside Files); the dead `#guide-leaderboard` link until `guide.html` is rebuilt (stop 15).
 - Finish phase: not committed. With `--full`, both Confirmation scaling tests pass and `test_segments.py` passes; the same 6 `test_report_explore.py` tests still fail, each only on `report_checks` refusing `#guide-leaderboard` until `eda_helper/guide.html` is rebuilt (outside Files).
+- Maintainer: the guide page was rebuilt at the merge of dev (ac42a00), which clears the 6 `report_checks` failures. `leaderboard_slots_of` moved to `segments` beside `leaderboard_of`, since a public function of a steps file counts as a step; the leaderboard opening joins its sentences with `" ".join` (the one way). Six new scaling tests marked `scaling`. The plain suite passes; with `--full`, `test_segments`, `test_steps_explore`, `test_report_explore` and `test_end_to_end` pass.
 
 ### Rows for the one-function table
 
 | A view's leaderboard: every candidate best first, its ties with the winner, each family's best, and the ones the Confirmation part checks | `segments.leaderboard_of` (48) |
 | The measures a model is ranked by when choosing the best (the leading one, then its tie-breaker), and that rule in words | `segments.ranking_measures_of`, `segments.ranking_rule_of` (48) |
-| How many leaderboard slots the Run file's `suite.leaderboard` names | `steps_explore.leaderboard_slots_of` (48) |
+| How many leaderboard slots the Run file's `suite.leaderboard` names | `segments.leaderboard_slots_of` (48) |

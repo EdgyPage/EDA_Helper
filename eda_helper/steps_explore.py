@@ -118,6 +118,7 @@ from .segments import (
     cluster_segments_of,
     large_misses_of,
     leaderboard_of,
+    leaderboard_slots_of,
     ranking_measures_of,
     ranking_rule_of,
     naive_segments_of,
@@ -1292,12 +1293,6 @@ def _models_of(inputs: StepInputs, target: str) -> StepResult:
                                                    scores))
     add_result(result, _model_details_of(inputs.run_file, rows, fits, scores))
     return result
-
-
-def leaderboard_slots_of(run_file: dict[str, object]) -> int:
-    """How many of a leaderboard's slots the Run file's `suite.leaderboard` names: the slots
-    the Report shows, and how far down a family's best is Checked on Confirmation."""
-    return int(run_file["suite"]["leaderboard"])
 
 
 def _leaderboard_artifacts(size: int, rows: ModelRows,

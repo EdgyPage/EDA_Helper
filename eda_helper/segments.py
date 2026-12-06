@@ -935,6 +935,12 @@ def best_models_of(tables: dict[str, pd.DataFrame], *, yes_no: bool) -> pd.DataF
     return pd.DataFrame(rows)
 
 
+def leaderboard_slots_of(run_file: dict[str, object]) -> int:
+    """How many of a leaderboard's slots the Run file's `suite.leaderboard` names: the slots
+    the Report shows, and how far down a family's best is Checked on Confirmation."""
+    return int(run_file["suite"]["leaderboard"])
+
+
 def leaderboard_of(scores: pd.DataFrame, *, size: int, yes_no: bool) -> pd.DataFrame:
     """Every candidate of `scores`, one view's Validation scores with a `model` and a `family`
     column, best first by `best_models_of`'s rule (a tie goes to the candidate first in
