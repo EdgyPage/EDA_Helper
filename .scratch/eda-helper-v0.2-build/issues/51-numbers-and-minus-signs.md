@@ -53,3 +53,4 @@ and `charts_distributions.py`'s prefixed `MINUS` go through the one function.
 - Nothing that ships names a ticket or "the work computer".
 
 ## Comments
+- From 39 (maintainer carrying it): `notes.section_ids_of` and its two patterns read the contents rail's markup; they belong beside its writer, `page.article`, so a change to the rail changes its reader too. 51 owns `page.py`: move them there if 51 touches the rail.

@@ -135,3 +135,31 @@ settled in its ticket's Comments. A reader's report is at `reports/<ticket>-begi
   request (stop 10).
 - Confirm: requests sample with a fixed seed (0); a request for a run table no step wrote is
   refused, listing the run's tables; duplicate warnings come from the Run file check.
+
+## 32 Model settings
+
+- In a real run the runner hands the Run plan step no `suite`, so its memory warnings may never
+  show outside tests. Give the plan the suite (`workflows.py`)? (reader claim 3, stop 4)
+- The guide says "a value outside its range runs as written, with a warning", untrue of
+  `l1_ratio` above 1 (that fit is left out with a failed-fit warning) and of `gamma` (claim 5).
+- The forest's "16 bytes a leaf" and "would hold about N MB" are stated without a hedge, while
+  measured memory is several times higher (claims 1, 2). Recalibrate `rules.json`'s memory
+  coefficients against the measured peaks in the ticket (forest about 4x low, sampled design
+  about 3x low, kNN high)?
+- How `iterations` interacts with early stopping, "in step with their number" (stop 2);
+  `l1_ratio` 2's "uses it as written" and "runs best in" (stop 3); each warning naming both
+  directions (stop 9); why small coefficients matter (stop 12); `>>>` examples.
+- Confirm: one Report line per changed setting, each model's † linking to its first line; a
+  shared "Every sampled model" line; no warning for a proposed model's settings; `gamma` takes
+  "scale" or a number; an `l1_ratio` outside the library's range drops that fit with a warning.
+
+## 39 Analyst notes
+
+- Two kinds of "notes" now: the Run file's `notes` fields and `notes.md`. Rename one (stop 1)?
+- Should `go()` say when it writes `notes.md`, or when a heading names no section (stop 2)?
+- The note slots may hide after a click in the contents rail, since `:target` moves off
+  `#notes` (stop 6). Acceptable?
+- A short explanation at the top of `notes.md` (stop 10)?
+- Name `notes.md` in `__init__.py`, the Copilot files, docs and CHANGES.md (stop 13)? (Ticket 43
+  writes Copilot file 09, graphs and notes.)
+- Should `go()`'s docstring warn that the Report shows a note's claims unchecked?
