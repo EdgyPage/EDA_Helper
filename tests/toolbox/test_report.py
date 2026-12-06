@@ -836,3 +836,38 @@ def test_a_report_at_99_writes_no_95_anywhere(run_folder: Path) -> None:
     assert "95%" not in plain
     assert "99% CI 0.9 to 2.7" in plain
     assert "Estimate (99% CI)" in plain
+
+
+# --- A one-sided result, as a declared direction gives it -------------------------------------
+
+
+@pytest.mark.parametrize(("interval", "bound"), [((0.9, float("inf")), "lower bound"),
+                                                 ((float("-inf"), 2.7), "upper bound")])
+def test_a_one_sided_claim_s_numbers_give_its_bound_never_an_endless_end(
+        run_folder: Path, interval: tuple[float, float], bound: str) -> None:
+    claim = dataclasses.replace(_claims()[0], interval=interval)
+    shown = report.claim_html(claim, report.links_of(_inputs(run_folder), PREDICTORS))
+    numbers = re.search(r'<p class="claim-numbers">(.*?)</p>', shown).group(1)
+    assert f"95% {bound}" in numbers
+    for end in ("inf", "endless"):
+        assert not re.search(rf"\b{end}\b", numbers), (end, numbers)
+
+
+@pytest.mark.parametrize(("interval", "direction"),
+                         [((0.9, float("inf")), "greater"), ((float("-inf"), 2.7), "less")])
+def test_the_test_ledger_names_a_one_sided_test_s_direction(
+        run_folder: Path, interval: tuple[float, float], direction: str) -> None:
+    inputs = _inputs(run_folder)
+    one_sided = LedgerEntry(method="Welch's t-test", family="declared", shown=True,
+                            target="minutes", columns=["site"], n=820, estimate=1.8,
+                            interval=interval, p_value=0.0002, adjusted_p_value=0.0004)
+    inputs.earlier["models"] = StepResult(claims=_claims(), ledger_entries=[one_sided])
+    text = report.report_page(title="t", inputs=inputs,
+                              links=report.links_of(inputs, PREDICTORS), sections=[],
+                              lineage=_lineage(), method_entries=METHOD_ENTRIES,
+                              rows_dropped=[], data_names=[], css=charts.CSS).text
+    row = re.search(r'<tr class="ledger-row numbers">(.*?)</tr>',
+                    _section_of(text, "test-ledger"), re.DOTALL).group(1)
+    assert "one-sided" in row and direction in row, row
+    for end in ("inf", "endless"):
+        assert not re.search(rf"\b{end}\b", row), (end, row)

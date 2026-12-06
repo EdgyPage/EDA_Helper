@@ -66,7 +66,7 @@ from .charts_findings import (
     model_errors_chart,
     segment_gaps_chart,
 )
-from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, Effect
+from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .lineage import add_lineage_entry, read_lineage
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
 from .segments import FLOOR_ROWS, FLOOR_UNITS
@@ -678,7 +678,7 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
         shown.append(effects)
     claims = [claim for claim in inputs.earlier[TESTED].claims if claim.target == target]
     for ranking in rankings:
-        shown.append(_table_html(ranking))
+        shown.append(_table_html(_ranking_as_shown(ranking)))
         shown += _ranked_claims_html(inputs, profile, ranking, claims, links)
     named = [claim for claim in claims if _cites_named_test(claim, target)]
     if named:
@@ -686,6 +686,13 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
                      "adjusted with the grid's:</p>")
         shown.append(report.claims_html(named, links))
     return "\n".join(shown)
+
+
+def _ranking_as_shown(ranking: ArtifactData) -> ArtifactData:
+    """A ranking table as the page shows it: a one-sided test's open end, endless in the
+    table's file, left blank, as its claim writes only the bound."""
+    shown = ranking.data.replace([np.inf, -np.inf], np.nan)
+    return replace(ranking, data=shown)
 
 
 def _cites_named_test(claim: Claim, target: str) -> bool:
@@ -737,8 +744,11 @@ def _ranked_line(row: dict[str, object], points: bool, level: float) -> str:
         if _is_number(row[estimate]):
             value, lowest, highest = (_number_of(row[key] * times)
                                       for key in (estimate, low, high))
-            effects.append(f"{row[measure]} {value}{after} ({level_words(level, 'CI')} "
-                           f"{lowest} to {highest})")
+            ends = (row[low] * times, row[high] * times)
+            interval = f"{level_words(level, 'CI')} {lowest} to {highest}"
+            if direction_of(ends) != TWO_SIDED:
+                interval = report.one_sided_text(ends, level)
+            effects.append(f"{row[measure]} {value}{after} ({interval})")
     disagreement = _disagreement_text(row)
     if disagreement:
         effects.append(disagreement)

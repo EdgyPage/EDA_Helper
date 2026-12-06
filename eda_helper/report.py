@@ -12,7 +12,9 @@ sections from these parts and hands them to `report_page`, which writes the whol
   Confirmation part), its n, its effect in business units then standardized, each assumption
   checked and whether it held, its Citation chips and its Statistics guide links
   (`claim_html`). A claim where no test's assumptions hold is shown greyed with its reason,
-  never dropped. Open Proposals are counted.
+  never dropped. Open Proposals are counted. A one-sided interval, a declared hypothesis's,
+  is written as its one bound and the direction its open end shows (`one_sided_text`), never
+  with an endless end.
 - **The Workflow's own sections**, in its order: one per topic, and one per Target with an
   index (`target_sections`). Each claim is repeated in the section whose evidence it rests
   on; each Proposal shows inline, read-only, with its evidence, id and Decision, an open one
@@ -28,10 +30,10 @@ sections from these parts and hands them to `report_page`, which writes the whol
 - **Run summary**: each piece of each step, as the runner measured it (its sitting, its start
   and end in UTC, its seconds, memory peak, rows by columns, stated cost and count of work),
   every line in a collapsed table, and the Toolbox's, Python's and each library's version.
-- **The appendices**: the Test ledger, every test the run made, shown or not, with each Run
-  plan warning's reason; and the Methods appendix, collapsed, the Statistics guide's entry
-  for every method and idea the page links, copied from the guide so it matches the version
-  that ran.
+- **The appendices**: the Test ledger, every test the run made, shown or not, a one-sided
+  test's row naming its direction, with each Run plan warning's reason; and the Methods
+  appendix, collapsed, the Statistics guide's entry for every method and idea the page links,
+  copied from the guide so it matches the version that ran.
 
 Every text from the person's data or Run file is escaped (`page.escaped_text`). The page lists
 its data names and Predictors in a JSON block, `report-names`, for the honesty checks a test
@@ -51,6 +53,7 @@ from . import page
 from .text import number_text
 from .artifacts import CHECK_METHOD, packet_path_of
 from .charts_distributions import Chart, DrawnFor
+from .effect_sizes import TWO_SIDED, bound_text, direction_of
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .intervals import confidence_of
 from .lineage import decision_in, lineage_of
@@ -394,13 +397,23 @@ def _claim_numbers(claim: Claim, level: float) -> str:
         estimate_part = len(parts) - 1
     if claim.interval is not None and estimate_part is not None:
         low, high = claim.interval
-        parts[estimate_part] += (f" ({level_words(level, 'CI')} {number_text(low)} to "
-                                 f"{number_text(high)})")
+        interval = f"{level_words(level, 'CI')} {number_text(low)} to {number_text(high)}"
+        if direction_of(claim.interval) != TWO_SIDED:
+            interval = one_sided_text(claim.interval, level)
+        parts[estimate_part] += f" ({interval})"
     shown = page.escaped_text("; ".join(parts))
     n_text = f'<span class="n">n = {number_text(claim.n)}</span>'
     if not shown:
         return f"{n_text}."
     return f"Effect: {shown}; {n_text}."
+
+
+def one_sided_text(interval: tuple[float, float], level: float) -> str:
+    """A one-sided interval at confidence `level`, one end endless as a declared direction
+    leaves it, as its one bound and the direction its open end shows: "95% lower bound 0.9,
+    one-sided: greater" for an endless upper end, "95% upper bound 2.7, one-sided: less" for
+    an endless lower one."""
+    return f"{bound_text(interval, level)}, one-sided: {direction_of(interval)}"
 
 
 def _assumptions_html(assumptions: dict[str, bool]) -> str:
@@ -1036,7 +1049,10 @@ def _ledger_row(entry: LedgerEntry, links: ReportLinks, method_entries: dict[str
         estimate = number_text(entry.estimate)
     if entry.interval is not None:
         low, high = entry.interval
-        estimate += f" ({number_text(low)} to {number_text(high)})"
+        interval = f"{number_text(low)} to {number_text(high)}"
+        if direction_of(entry.interval) != TWO_SIDED:
+            interval = one_sided_text(entry.interval, links.level)
+        estimate += f" ({interval})"
     target = ""
     if entry.target is not None:
         target = page.escaped_text(entry.target)

@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import statsmodels.api as sm
+from scipy import stats
 
 from eda_helper import streamed_fits
 from eda_helper.refusals import Refused
@@ -479,3 +480,37 @@ def test_each_fit_s_intervals_are_statsmodels_at_the_level(level: float) -> None
         "Poisson"]).fit(tol=1e-12, tol_criterion="params").conf_int(1 - level)
     np.testing.assert_allclose(fit.interval_low, interval[:, 0], rtol=1e-8, atol=1e-12)
     np.testing.assert_allclose(fit.interval_high, interval[:, 1], rtol=1e-8, atol=1e-12)
+
+
+# --- A single coefficient, one-sided, for a declared hypothesis -------------------------------
+
+
+@pytest.mark.parametrize("direction", ["greater", "less"])
+def test_a_single_coefficient_s_one_sided_form_is_scipy_s_slope_test(direction: str) -> None:
+    rng = np.random.default_rng(4)
+    x = rng.normal(0.0, 1.0, 400)
+    y = 2.0 + 0.3 * x + rng.normal(0.0, 1.5, 400)
+    fit = streamed_fits.ols_fit(y, {"x": x}, standard_errors="classical", level=0.95)
+    slope = stats.linregress(x, y, alternative=direction)
+    reach = stats.t(398).ppf(0.95) * slope.stderr
+    bound = slope.slope - reach if direction == "greater" else slope.slope + reach
+    p_value, one_sided_bound = streamed_fits.one_sided_coefficient(
+        fit, "x", direction=direction, level=0.95)
+    assert p_value == pytest.approx(slope.pvalue, rel=1e-8)
+    assert one_sided_bound == pytest.approx(bound, rel=1e-8)
+
+
+@pytest.mark.parametrize("direction", ["greater", "less"])
+def test_a_glm_coefficient_s_one_sided_form_reads_the_normal(direction: str) -> None:
+    table = _table(5000, seed=6)
+    fit = streamed_fits.glm_fit("Logit", table["Logit"], _predictors(table),
+                                levels={"site": SITE_LEVELS}, standard_errors="classical",
+                                level=0.90)
+    full = sm.GLM(table["Logit"], _design(table), family=STATSMODELS_FAMILIES["Logit"]).fit(
+        tol=1e-12, tol_criterion="params")
+    z = full.params[1] / full.bse[1]
+    reach = stats.norm.ppf(0.90) * full.bse[1]
+    expected = ((stats.norm.sf(z), full.params[1] - reach) if direction == "greater"
+                else (stats.norm.cdf(z), full.params[1] + reach))
+    assert streamed_fits.one_sided_coefficient(fit, "x1", direction=direction,
+                                               level=0.90) == pytest.approx(expected, rel=1e-6)

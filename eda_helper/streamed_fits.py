@@ -10,6 +10,8 @@ to +1,783 MiB on a 168 MiB design).
   coefficients, such as a standardized share.
 - `sample_for_fit`: the seeded 200,000-row sample a fit that can't stream is given instead,
   such as a multinomial, ordered or quantile model or HistGradientBoosting.
+- `one_sided_coefficient`: a single coefficient's one-sided p-value and bound, for a declared
+  hypothesis's direction, "greater" or "less".
 
 Each fit gives what statsmodels' summary gives for explanation (coefficients, standard errors,
 intervals at the confidence `level` it is given, exact p-values, degrees of freedom, rows used)
@@ -32,11 +34,13 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Protocol
 
 import numpy as np
 from scipy import linalg, special, stats
 
 from .cache import stated_sample
+from .effect_sizes import GREATER, LESS
 from .intervals import interval_ends_of
 from .records import Sample
 from .refusals import refuse
@@ -598,10 +602,7 @@ def _fit_of(*, model: str, terms: list[str], coefficients: np.ndarray,
     N = n."""
     standard_errors = np.sqrt(np.diag(covariance))
     statistics = coefficients / standard_errors
-    if t_df is None:
-        distribution = stats.norm
-    else:
-        distribution = stats.t(t_df)
+    distribution = _distribution_of(t_df)
     p_values = 2.0 * distribution.sf(np.abs(statistics))
     reach = distribution.ppf(interval_ends_of(level)[1]) * standard_errors
     return StreamedFit(
@@ -612,6 +613,48 @@ def _fit_of(*, model: str, terms: list[str], coefficients: np.ndarray,
         clusters=clusters, population=population, size=population, method="every row",
         seed=None, rows_used=rows_used, rows_left_out=rows_left_out, dispersion=dispersion,
         alpha=alpha, r_squared=r_squared, passes=passes)
+
+
+def one_sided_coefficient(fit: StreamedFit, term: str, *, direction: str,
+                          level: float) -> tuple[float, float]:
+    """The coefficient of `term` in `fit`, tested one-sided in `direction`: its p-value, the
+    chance of a statistic at least as far that way were the coefficient 0, and its one-sided
+    bound at confidence `level`, the lower for `GREATER` and the upper for `LESS`. Both read
+    the distribution the fit's two-sided p-values read: the t with `t_df` degrees of freedom,
+    or the normal."""
+    if direction not in (GREATER, LESS):
+        refuse(f'A one-sided test goes "{GREATER}" or "{LESS}", not {direction!r}: give one '
+               "of the two.")
+    if term not in fit.terms:
+        refuse(f"The fit has no term {term!r}: name one of {', '.join(fit.terms)}.")
+    position = fit.terms.index(term)
+    distribution = _distribution_of(fit.t_df)
+    coefficient = float(fit.coefficients[position])
+    error = float(fit.standard_errors[position])
+    reach = float(distribution.ppf(level)) * error
+    statistic = coefficient / error
+    if direction == GREATER:
+        return float(distribution.sf(statistic)), coefficient - reach
+    return float(distribution.cdf(statistic)), coefficient + reach
+
+
+class _Distribution(Protocol):
+    """What a fit's p-values and intervals read of a SciPy distribution, the normal or a
+    frozen t, which share no public SciPy type: its tails and its quantiles."""
+
+    def sf(self, x: np.ndarray | float) -> np.ndarray | float: ...
+
+    def cdf(self, x: np.ndarray | float) -> np.ndarray | float: ...
+
+    def ppf(self, q: np.ndarray | float) -> np.ndarray | float: ...
+
+
+def _distribution_of(t_df: int | None) -> _Distribution:
+    """The distribution a fit's p-values and intervals read, as SciPy gives it: the t with
+    `t_df` degrees of freedom, or the normal where `t_df` is None."""
+    if t_df is None:
+        return stats.norm
+    return stats.t(t_df)
 
 
 def _check_fit_request(standard_errors: str, kinds: tuple[str, ...], target: np.ndarray,
