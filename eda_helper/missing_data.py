@@ -14,8 +14,6 @@ missing. prepare and explore call it, and describe shows the same profile.
 - `missing_difference_sentence`: one finding as a sentence about the data, never as a cause:
   "Rows missing price are late 4.1 points more often (2.8 to 5.3) than rows that
   hold a value."
-- `numbers_of`: a column's values as floats, a missing value NaN, a yes/no's as 0 and 1, as
-  the differences read the Target and explore reads its measures.
 
 Little's test of whether values are missing completely at random isn't run: none of the
 libraries the Toolbox may use has it, and at a million rows it rejects every time, so it would
@@ -33,6 +31,7 @@ import numpy as np
 import pandas as pd
 
 from . import intervals
+from .suite_transforms import numbers_of
 from .text import number_text
 
 # The most patterns of columns missing together a table keeps.
@@ -175,16 +174,6 @@ def missing_difference_sentence(difference: MissingDifference, units: str = "") 
         finding = f"{opening} have a mean {difference.target} {amount} {higher} {between}"
     return (f"{finding} than rows that hold a value. It describes the data, not why "
             f"{difference.predictor} is missing.")
-
-
-def numbers_of(series: pd.Series) -> np.ndarray:
-    """A column's values as floats, a missing value NaN. A category's are its codes, which
-    are meant for a yes/no column: a Categorical of False and True reads as 0 and 1."""
-    if isinstance(series.dtype, pd.CategoricalDtype):
-        codes = np.asarray(series.array.codes).astype(np.float64)
-        codes[codes < 0] = np.nan
-        return codes
-    return series.to_numpy(dtype=np.float64, na_value=np.nan)
 
 
 @dataclass(frozen=True, kw_only=True)

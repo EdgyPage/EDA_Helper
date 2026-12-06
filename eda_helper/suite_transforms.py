@@ -674,6 +674,17 @@ def _dates_of(columns: dict[str, pd.Series], name: str) -> pd.Series:
     return series
 
 
+def numbers_of(series: pd.Series) -> np.ndarray:
+    """A column's values as floats, a missing value NaN. A category's are its codes, which
+    are meant for a yes/no column: a Categorical of False and True reads as 0 and 1. The one
+    function that reads a Clean dataset's column as numbers."""
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        codes = np.asarray(series.array.codes).astype(np.float64)
+        codes[codes < 0] = np.nan
+        return codes
+    return series.to_numpy(dtype=np.float64, na_value=np.nan)
+
+
 def is_number_dtype(dtype: object) -> bool:
     """Whether a column's dtype holds numbers: a Clean dataset's float64, or any integer or
     float, but not True and False. The one function for whether a column holds numbers."""

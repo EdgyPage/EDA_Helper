@@ -36,7 +36,7 @@ from scipy import stats
 from .effect_sizes import eta_squared
 from .intervals import normal_reach_of, percentile_interval_of, resamples_of
 from .refusals import refuse
-from .suite_transforms import is_number_dtype
+from .suite_transforms import is_number_dtype, numbers_of
 from .text import number_text
 
 # The fewest rows both columns must have: Fisher's z interval divides by n - 3.
@@ -226,15 +226,6 @@ def _association_with_number(other: pd.Series, number: pd.Series, seed: int,
     return correlation_ratio(other, number, seed, level)
 
 
-def _values_of(series: pd.Series) -> np.ndarray:
-    """A column's values as floats, a category's as its codes, a missing value NaN."""
-    if isinstance(series.dtype, pd.CategoricalDtype):
-        codes = series.cat.codes.to_numpy().astype(np.float64)
-        codes[codes < 0] = np.nan
-        return codes
-    return series.to_numpy(dtype=np.float64)
-
-
 def _pearson_as(measure: str, first: pd.Series, second: pd.Series,
                 level: float) -> Association:
     """Pearson's r between two columns, named `measure`, with Fisher's z interval (SciPy's)
@@ -253,8 +244,8 @@ def _pearson_as(measure: str, first: pd.Series, second: pd.Series,
 
 def _values_both_have(first: pd.Series, second: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     """The two columns' values in the rows where both have one."""
-    x = _values_of(first)
-    y = _values_of(second)
+    x = numbers_of(first)
+    y = numbers_of(second)
     both = ~np.isnan(x) & ~np.isnan(y)
     return x[both], y[both]
 

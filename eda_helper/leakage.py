@@ -43,6 +43,7 @@ from .cache import DATE_TYPES, MEASURE_TYPES, exact_quantiles
 from .graph import CausalGraph, columns_of
 from .intervals import estimates_with_unit_intervals_of, level_text, unit_codes_of
 from .period_search import MISSING_DAY, days_of
+from .suite_transforms import numbers_of
 from .text import number_text
 from .wording import count_of
 
@@ -106,7 +107,7 @@ def one_column_findings(columns: Mapping[str, pd.Series], types: Mapping[str, st
     target_type = types[target]
     if target_type != YES_NO_TYPE and target_type not in MEASURE_TYPES:
         return []
-    actual = _numbers_of_target(columns[target])
+    actual = numbers_of(columns[target])
     units = _unit_keys_of(unit_codes, len(actual))
     findings = []
     for column in predictors:
@@ -172,15 +173,6 @@ def child_of_target_findings(graph: CausalGraph, *, target: str,
 
 
 # --- The one-column fit ---------------------------------------------------------------------
-
-
-def _numbers_of_target(series: pd.Series) -> np.ndarray:
-    """Each row's Target as a number, NaN where missing: a measure as it is, a yes/no as its
-    code, 0 for no and 1 for yes."""
-    if isinstance(series.dtype, pd.CategoricalDtype):
-        codes = np.asarray(series.array.codes)
-        return np.where(codes >= 0, codes, np.nan)
-    return np.asarray(series.to_numpy(), dtype=np.float64)
 
 
 def _unit_keys_of(unit_codes: np.ndarray | None, rows: int) -> np.ndarray:

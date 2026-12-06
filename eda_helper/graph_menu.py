@@ -45,6 +45,7 @@ from .refusals import refuse
 from .rules import RULES, sentence_of
 from .run_file import PARTS_NO_GRAPH_DRAWS
 from .suite_distributions import FEWEST_VALUES, MOST_ROWS, fit_normal
+from .suite_transforms import numbers_of
 
 # The columns of a table of effects that its dot plot draws, as `effects_chart` takes them.
 EFFECTS_COLUMNS = ("graph", "node", "exposure", "contrast", "estimate", "low", "high", "n",
@@ -250,11 +251,6 @@ def _check_columns_fit(kind: MenuKind, request: GraphRequest,
 # --- Drawing ----------------------------------------------------------------------------------
 
 
-def _numbers_of(series: pd.Series) -> np.ndarray:
-    """A number column's values as floats, NaN where one is missing."""
-    return series.to_numpy(dtype=np.float64, na_value=np.nan)
-
-
 def _categorical_of(series: pd.Series) -> pd.Series:
     """A category column as a pandas Categorical, as the Clean dataset opens one."""
     if isinstance(series.dtype, pd.CategoricalDtype):
@@ -290,7 +286,7 @@ def _capped_group(series: pd.Series) -> pd.Series:
 def _histogram(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
                drawn_for: DrawnFor, seed: int) -> Chart:
     """A histogram of the request's number column `y`."""
-    return histogram_chart(_numbers_of(data[request.y]), request.y, request.artifact_id,
+    return histogram_chart(numbers_of(data[request.y]), request.y, request.artifact_id,
                            drawn_for=drawn_for)
 
 
@@ -306,7 +302,7 @@ def _box(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
          drawn_for: DrawnFor, seed: int) -> Chart:
     """A box plot of the request's number column `y` for each level of its category `x`."""
     codes, levels, ordered = _codes_and_levels(data[request.x])
-    return box_plot_chart(_numbers_of(data[request.y]), codes, levels, request.y, request.x,
+    return box_plot_chart(numbers_of(data[request.y]), codes, levels, request.y, request.x,
                           request.artifact_id, drawn_for=drawn_for, ordered=ordered)
 
 
@@ -324,7 +320,7 @@ def _weekly_line(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Serie
 def _binned_scatter(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
                     drawn_for: DrawnFor, seed: int) -> Chart:
     """The quantile bands of the request's number column `y` across bins of its number `x`."""
-    return quantile_bands_chart(_numbers_of(data[request.x]), _numbers_of(data[request.y]),
+    return quantile_bands_chart(numbers_of(data[request.x]), numbers_of(data[request.y]),
                                 request.x, request.y, request.artifact_id,
                                 drawn_for=drawn_for)
 
@@ -332,7 +328,7 @@ def _binned_scatter(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Se
 def _hexbin(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
             drawn_for: DrawnFor, seed: int) -> Chart:
     """A hexbin of the request's number column `y` by its number `x`, with seeded dots."""
-    return hexbin_chart(_numbers_of(data[request.x]), _numbers_of(data[request.y]), request.x,
+    return hexbin_chart(numbers_of(data[request.x]), numbers_of(data[request.y]), request.x,
                         request.y, request.artifact_id, seed, drawn_for=drawn_for)
 
 
@@ -351,7 +347,7 @@ def _qq(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
     fewer values than a fit needs."""
     column = data[request.y]
     sample = stated_sample(len(column), MOST_ROWS, seed)
-    sampled = _numbers_of(column)[sample.rows]
+    sampled = numbers_of(column)[sample.rows]
     present = sampled[~np.isnan(sampled)]
     if len(present) < FEWEST_VALUES:
         refuse(sentence_of("graph_menu", "too_few_values", kind=kind.name, column=request.y,

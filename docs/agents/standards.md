@@ -127,6 +127,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A graph a Report draws, as a figure whose files the runner writes into the Data packet | `report.add_figure` (38) |
 | A control chart's rows left out and notes, read back from its table | `report.chart_notes_of` (45, 46) |
 | Whether a column's dtype holds numbers (not True and False) | `suite_transforms.is_number_dtype` (13, 20, 28) |
+| A Clean dataset's column as numbers: floats, a missing value NaN, a category's (a yes/no's) as its codes | `suite_transforms.numbers_of` (28; moved from `missing_data`) |
 | A Segment's rows, found again from its rule | `segments.rows_meeting` (28) |
 | Dates as day numbers (days since 1970-01-01) | `period_search.days_of` (16, 42) |
 | The Monday starting each day's week | `period_search.mondays_of` (16, 41, 42) |

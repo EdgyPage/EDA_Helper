@@ -51,7 +51,7 @@ from .cache import MEASURE_TYPES, exact_quantiles, read_column_index, read_level
 from .charts_distributions import left_out_sentence
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .collinearity import condition_indices, pruning_proposals, vif_table
-from .missing_data import missing_patterns, numbers_of
+from .missing_data import missing_patterns
 from .lineage import read_lineage
 from .records import ArtifactData, Claim, StepInputs, StepResult
 from .refusals import refuse
@@ -70,6 +70,7 @@ from .steps_explore import (
 from .suite_control_charts import ControlChart, i_mr_chart_of_means
 from .suite_distributions import DistributionFits, fits_of
 from .suite_models import MOST_LEVELS
+from .suite_transforms import numbers_of
 from .text import number_text
 from .wording import sample_size_text
 

@@ -98,12 +98,7 @@ from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
 from .collinearity import condition_indices, pruning_proposals, vif_table
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .lineage import raw_columns_of, read_lineage
-from .missing_data import (
-    MissingDifference,
-    missing_difference_sentence,
-    missing_differences,
-    numbers_of,
-)
+from .missing_data import MissingDifference, missing_difference_sentence, missing_differences
 from .paths import RUN_FILE
 from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, Proposal, Sample
 from .records import StepInputs, StepResult
@@ -167,6 +162,7 @@ from .suite_models import (
     validation_scores_of,
 )
 from .suite_tests import STANDARD_TESTS, TESTS, Outcome, grid_of, two_way_anova
+from .suite_transforms import numbers_of
 from .text import number_text
 from .wording import count_of, joined_as_list, sample_size_text
 

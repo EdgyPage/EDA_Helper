@@ -76,6 +76,7 @@ from .intervals import (benjamini_hochberg_adjusted, bootstrap_interval, interva
                         unit_codes_of)
 from .records import ArtifactData, Claim, LedgerEntry, StepResult
 from .refusals import refuse
+from .suite_transforms import numbers_of
 from .text import number_text
 
 # The fewest expected counts a chi-square p-value wants in each cell (SciPy's chi2_contingency).
@@ -344,13 +345,6 @@ def _rows_of(column: pd.Series, present: np.ndarray) -> pd.Series:
     return rows
 
 
-def _numbers_of(column: pd.Series) -> np.ndarray:
-    """A column as numbers: a measure's values, a category's codes."""
-    if isinstance(column.dtype, pd.CategoricalDtype):
-        return column.cat.codes.to_numpy().astype(np.float64)
-    return column.to_numpy(dtype=np.float64)
-
-
 def _level_names(column: pd.Series) -> list[str]:
     """A category's levels as a Report names them: "no" and "yes" for a yes/no column."""
     if kind_of(column) == "yes/no":
@@ -364,7 +358,7 @@ def _two_columns_pair_of(target: pd.Series, predictor: pd.Series, kinds: tuple[s
     columns: both columns as numbers, why it can't be tested where it can't, and where Units
     repeat, a note saying so."""
     shape = GRID[kinds][0]
-    target_values, predictor_values = _numbers_of(target), _numbers_of(predictor)
+    target_values, predictor_values = numbers_of(target), numbers_of(predictor)
     if shape == TABLE:
         untestable = _why_table_untestable(target, predictor)
     else:
@@ -402,7 +396,7 @@ def _groups_pair_of(target: pd.Series, predictor: pd.Series, kinds: tuple[str, s
             units = units[kept]
         notes.append(f"Left out: {', '.join(left_out)} of {grouping.name}, with fewer than "
                      f"{number_text(FEWEST_ROWS_A_LEVEL)} rows each.")
-    target_values, predictor_values = _numbers_of(target), _numbers_of(predictor)
+    target_values, predictor_values = numbers_of(target), numbers_of(predictor)
     measured, codes = target_values, predictor_values
     if not measured_is_target:
         measured, codes = predictor_values, target_values
