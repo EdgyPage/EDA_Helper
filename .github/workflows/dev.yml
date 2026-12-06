@@ -4,6 +4,8 @@
 # each (requirements-newest.txt, installed over the floor). CLAUDE.md: "CI runs both".
 # tests/repo/test_requirements.py holds this file to those lists.
 # It runs every test, the slow ones too (`--full`; tests/conftest.py).
+# Each job has 30 minutes (0.2 D09 Q8, tests/toolbox/test_memory_budget.py's JOB_MINUTES):
+# the scaling tests run on all four, and a job that runs longer is stopped and fails.
 # `main` has no CI: export only a commit whose four jobs passed here.
 # Each action is pinned to the commit its tag named on 2026-12-03 (ticket 04), so a moved tag
 # runs nothing new, and the jobs may only read the repo.
@@ -21,6 +23,7 @@ permissions:
 jobs:
   eda-helper:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
