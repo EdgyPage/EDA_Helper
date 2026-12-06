@@ -76,3 +76,23 @@ settled in its ticket's Comments. A reader's report is at `reports/<ticket>-begi
 - Accept writing a setting whose range the data sets as `"range_from_data": "<words>"`?
 - Reader stops 2-4, 10, 12-13: the settings' upper limits past the 1 GB budget; the cost
   column's undefined letters; the shared "read its coefficients" and "Run instead" wording.
+
+## 33 Graph menu
+
+- Reader stops 4 (a table request's y and x), 5 (the `table:model-scores` example), 6, 15, 16
+  and 18, and the three claims the reader found stronger than their numbers
+  (`reports/33-beginner-reader.md`).
+- Confirm: the weekly line groups only by a column with at most 8 levels (the top 7 and
+  "Other"); the Q-Q plot reads a 200,000-row sample.
+
+## 48 Leaderboard
+
+- "Within each other's intervals" and "can't rank them" (stop 3), and "may be tuned to these
+  rows" (stop 10): the ticket's own wording, which the reader found to claim more than it shows.
+- Full and pruned fits each take a slot, so the lone-winner sentence rarely shows (stop 2).
+  Count them as one model?
+- The baseline as a family, and the identical tables when every model is its own family
+  (stop 6); each Confirmation name's role (stop 4); column headers, units and digits (stops 8, 9).
+- The guide's effect size with no gap between winner and runner-up, what to do when
+  Confirmation disagrees, "fair", and the by-chance claim (stops 13, 14).
+- Define "family" and "chosen model" in `CONTEXT.md` (stops 4, 7)?
