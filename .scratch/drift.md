@@ -11,6 +11,9 @@ any item is open.
 ## Items
 
 - [x] D1 | 256ecb0 | standing-docs | CLAUDE.md, under Maintainer agents, says of the Copilot proxy "The evaluation that spawns it is still in the map's fog."; the evaluation is built (`tools/copilot_eval.py`, `docs/copilot-eval.md`, ticket 49) and the export calls its check (ticket 55). Change that sentence to point at `docs/copilot-eval.md`. - closed by 90bbfa7
+- [ ] D2 | 8b0ac30 | standing-docs | `docs/main-readme.md` line 169 says "There are four Workflows: prepare, explore, effects and periods."; the describe Workflow is a fifth (`eda_helper/workflows.py`, `CONTEXT.md`, `docs/workflows.md`). Name all five, with a sentence on what describe reads (a Clean dataset, no Target).
+- [ ] D3 | 8b0ac30 | copilot | `copilot/00-start-here.md` line 13 lists the Workflows as "prepare, explore, effects or periods", and `copilot/01-studies-and-runs.md` C3 (line 180) says "Each `workflow` is one of the four"; `run.json`'s `workflow` can now be `"describe"` (R3 on line 73 of the same file already says so). Add describe on line 13 and change "the four" to "the five" (or name them).
+- [ ] D4 | 8b0ac30 | glossary | the confidence level (`objective.confidence`, the level every interval and test of a run is judged at, 0.95 unless the Objective sets another; Run file key, refusal and Report wording, `docs/guide/confidence-level.md`) is a new domain word with no entry in `CONTEXT.md` (no "confidence" anywhere in it). Add a **Confidence level** entry, with an Avoid line for "alpha" and "significance level" if the guide entry says so.
 
 ## Reviewed commits
 
@@ -119,3 +122,77 @@ any item is open.
 - 786911f: clean
 - 7d00efd: clean
 - 8446ad3: clean
+- 8a6057c: clean
+- f654de9: clean
+- 9e47c32: clean
+- 35ba721: clean
+- 87a36bc: clean
+- e9c6063: clean
+- c4884e9: clean
+- 8c3b198: clean
+- fac023c: clean
+- af68fe8: clean
+- 61c222a: clean
+- 02126fb: clean
+- aa5c688: clean
+- 679ee4e: clean
+- b0152e0: clean
+- 5064612: clean
+- d43bb52: clean
+- 7bf37d1: clean
+- 4604e32: clean
+- e52ad68: clean
+- 3929205: clean
+- 4c5012a: clean
+- 407ec64: clean
+- 6b2e06b: clean
+- 903b439: clean
+- ceae489: clean
+- 7dcb8e5: clean
+- e0f4eeb: clean
+- ffaa147: clean
+- 7a14bc6: clean
+- 72006f0: clean
+- 539f7d5: clean
+- 5b4ca5c: clean
+- 8b0ac30: D2, D3, D4
+- fdfcd6a: clean
+- a78d5ae: clean
+- 0565e7d: clean
+- 5754985: clean
+- 9cacc81: clean
+- 5033a5b: clean
+- 192ac81: clean
+- 53b9e34: clean
+- 371f6a0: clean
+- 5dfb0cd: clean
+- 114df3c: clean
+- 6cbe49e: clean
+- 407c5f0: clean
+- dd3fef1: clean
+- 0bdbdba: clean
+- 7efa58f: clean
+- 6c29c77: clean
+- 2e14526: clean
+- af81326: clean
+- af94a1e: clean
+- 7a21f1f: clean
+- b8c7988: clean
+- 9c9def0: clean
+- d6934a7: clean
+- 5675620: clean
+- f201c58: clean
+- e877db0: clean
+- 1da4d4d: clean
+- a35273a: clean
+- 2a0f4ee: clean
+- 5c8f388: clean
+- 217f8d4: clean
+- 2784cfa: clean
+- 055c342: clean
+- 80855a8: clean
+- c4ed654: clean
+- 38d38eb: clean
+- 5ebdd96: clean
+- d9e3c42: clean
+- 933c21b: clean
