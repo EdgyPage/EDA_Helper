@@ -102,7 +102,7 @@ from .checkpoints import (
 from .clean_dataset import CLEAN_NAME, write_clean_dataset, write_derived_set
 from .graph import VERSION_PATTERN, CausalGraph, causal_graph_text, read_causal_graph
 from .graph import write_causal_graph
-from .graph_menu import datasets_requests_read, request_problems
+from .graph_menu import datasets_requests_read, request_problems, run_tables_in
 from .lineage import (
     check_change_records,
     decision_in,
@@ -969,8 +969,9 @@ def _take_away_inputs_of(run_folder: Path) -> dict[str, object]:
     a data row: the Run file, as `read_run_file` reads it; each Clean dataset's columns and the
     types prepare confirmed; each Causal graph the Study holds, by version; and the text of the
     Run plan's table of counts, the one Data packet table the Dashboard reads, or None
-    before the run makes it; and, for a Workflow that fits models, what its Model library
-    reads of the run's sizes (`run_plan.model_library_of`), or None."""
+    before the run makes it; for a Workflow that fits models, what its Model library reads of
+    the run's sizes (`run_plan.model_library_of`), or None; and the id and title of each Data
+    packet table a Graph menu kind draws from (`graph_menu.run_tables_in`)."""
     study_folder = run_folder.parent
     clean_datasets = []
     for folder in sorted(study_folder.iterdir()):
@@ -995,7 +996,8 @@ def _take_away_inputs_of(run_folder: Path) -> dict[str, object]:
         model_library = run_plan.model_library_of(run_file, study_folder)
     return {"run_file": run_file, "clean_datasets": clean_datasets,
             "causal_graphs": causal_graphs, "run_plan_table": plan_table,
-            "model_library": model_library}
+            "model_library": model_library,
+            "run_tables": run_tables_in(run_folder / PACKET_FOLDER)}
 
 
 def _causal_graph_files(study_folder: Path) -> list[Path]:

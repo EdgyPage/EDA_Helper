@@ -26,9 +26,19 @@ What the page does, in plain JavaScript with nothing to install and nothing fetc
   model's row, ticked to fit it, saying whether it fits each Target, with its settings, each
   with its default, range and what it trades. In the Dashboard a run writes into its folder
   (its take-away), it shows each model's work and memory at the run's sizes, worked out again
-  as settings change by the same rule as `costs.py`. It never refuses: it warns of a model that fits no Target, a
-  proposed model ticked, a fit past 600 MB or 1 GB, and what the check warns of. The models
-  not offered are in a closed list, each with why and what to run instead;
+  as settings change by the same rule as `costs.py`. It never refuses: it warns of a model
+  that fits no Target, a proposed model ticked, a fit past 600 MB or 1 GB, and what the check
+  warns of. The models not offered are in a closed list, each with why and what to run
+  instead;
+- **Graphs you asked for**, in each Workflow whose Report draws Graph requests: a request
+  picked from the columns of the Clean datasets read on the page, or, in a run's take-away,
+  from a Data packet table a Graph menu kind draws from, by its title; only the kinds that fit
+  what is picked are offered, each with a small fixed sketch; a group of many levels draws its
+  top levels and the rest as "Other"; it draws Training and Validation, or one of them, never
+  Confirmation. Add puts the request in `graphs` and lists it by its Artifact id, the same id
+  the run gives it. It never refuses: a request asked for already is kept once, and one past
+  the most a Report draws (`run_file.MOST_GRAPHS`) is added, each with a warning; removing
+  one says its Analyst note stays in the run folder's `notes.md` but no longer shows;
 - **the Run plan** (explore, effects and periods): it reads a CSV snippet, picked or pasted,
   its header and up to 20 rows shown as example values; it infers no types, showing the type
   prepare gave a column in a Clean dataset read above, and otherwise letting the person tag
@@ -65,8 +75,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import artifacts, clean_dataset, column_types, costs, page, report_explore, rules
-from . import run_file, run_plan, steps_effects, suite_models, workflows
+from . import artifacts, cache, clean_dataset, column_types, costs, graph_menu, page
+from . import report_explore, rules, run_file, run_plan, steps_effects, suite_models, workflows
 from .paths import DASHBOARD, PACKET_FOLDER, TOOLBOX_FOLDER
 from .records import StepInputs
 from .run import RUN_FOLDER_PATTERN, TAKE_AWAY_INPUTS_ID
@@ -96,8 +106,8 @@ SHAPE_RUN_FILE["objective"]["targets"] = [{"target": "revenue", "predictors": ["
 IDENTIFIER_NAME_PATTERNS = [[pattern, "i" if in_any_case else ""]
                             for pattern, in_any_case in column_types.IDENTIFIER_NAME_PATTERNS]
 # What the Model library panel says that no Run file check says, each filled with a model's
-# title: a ticked model that fits none of the run's Targets; a ticked proposed model; and a model
-# the Run file named in both suite.add and suite.only.
+# title: a ticked model that fits none of the run's Targets; a ticked proposed model; and a
+# model the Run file named in both suite.add and suite.only.
 LIBRARY_SENTENCES = {
     "fits_no_target": "{title} fits none of this run's Targets, so the run will skip it, and "
                       "its Report says why. It stays ticked, and fits once a Target it fits "
@@ -107,6 +117,45 @@ LIBRARY_SENTENCES = {
     "listed_twice": "{title} is named in suite.add as well as ticked here, as the check warns: "
                     "the panel fixes it for you, writing it once, in suite.only, at your next "
                     "tick or switch, and the run fits it the same.",
+}
+
+# The "Graphs you asked for" panel: what a Graph request draws from, each with its words; the
+# parts of the Split it may draw, each with its words, both by default and never the
+# Confirmation part; and what the panel says that no Run file check says: a request asked for
+# already, kept once; a request past the most a Report draws, added all the same; a removed
+# request's Analyst note; and a group of many levels.
+GRAPH_SOURCES = [["columns", "From columns"], ["table", "From a run table"]]
+GRAPH_PART_CHOICES = [
+    [list(run_file.GRAPH_PARTS),
+     " and ".join(part.capitalize() for part in run_file.GRAPH_PARTS)],
+    *[[[part], part.capitalize()] for part in run_file.GRAPH_PARTS]]
+GRAPH_SENTENCES = {
+    "kept_once": "{artifact_id} is asked for already, so the panel keeps it once and adds no "
+                 "second copy.",
+    "past_most": "Added as Graph request {count}, past the {most} a Report draws: the run "
+                 "draws the first {most} and lists the rest by name.",
+    "note_stays": "Removed {artifact_id}. Any Analyst note under that id stays in the run "
+                  "folder's notes.md, but the Report no longer shows it.",
+    "top_and_other": "A group of more than {most} levels draws the {top} levels with the most "
+                     "rows, and the rest together as Other.",
+}
+# Each Graph menu kind's sketch: the outline of its graph, never drawn from data, as the
+# path data of one SVG path in a box 40 wide and 28 high, a dot being a mark of no length.
+GRAPH_SKETCHES = {
+    "histogram": "M2 26H38 M4 26V18H10V26 M10 26V8H16V26 M16 26V4H22V26 M22 26V12H28V26 "
+                 "M28 26V20H34V26",
+    "box": "M7 9H15V19H7Z M11 3V9 M11 19V25 M7 14H15 M25 6H33V15H25Z M29 2V6 M29 15V21 "
+           "M25 10H33",
+    "bar": "M4 4H30V9H4Z M4 11.5H22V16.5H4Z M4 19H14V24H4Z",
+    "weekly_line": "M3 20L10 14L17 17L24 9L31 12L37 6 M3 24L10 21L17 22L24 18L31 20L37 15",
+    "binned_scatter": "M6 18V26 M14 14V22 M22 10V20 M30 6V16 M4 22H8 M12 18H16 M20 15H24 "
+                      "M28 11H32",
+    "hexbin": "M8 18L10 14.5H14L16 18L14 21.5H10Z M14 14.5L16 11H20L22 14.5L20 18H16Z "
+              "M20 11L22 7.5H26L28 11L26 14.5H22Z M20 18L22 14.5H26L28 18L26 21.5H22Z",
+    "heatmap": "M6 4H33V25H6Z M6 11H33 M6 18H33 M15 4V25 M24 4V25",
+    "qq": "M4 25L36 3 M7 24h0 M11 20h0 M15 17h0 M20 13h0 M25 10h0 M30 7h0 M34 3h0",
+    "calibration": "M4 25L36 3 M4 25Q14 24 20 14T36 3",
+    "effects": "M18 2V26 M8 6H24 M16 6h0 M12 14H30 M21 14h0 M5 22H17 M11 22h0",
 }
 
 
@@ -351,27 +400,13 @@ QUALITY_RULES_FIELD = field(
             notes_field()])
 
 GRAPHS_FIELD = field(
-    "graphs", "Graph requests", "rows",
-    "Each graph you ask the Report to draw, beside those it always draws, from the Clean "
-    "dataset's columns or from a table the run made.",
-    add_label="Ask for a graph", remove_label="Remove this graph",
-    new={"kind": "", "y": None, "x": None, "group": None, "parts": ["training", "validation"],
-         "table": None},
-    fields=[field("kind", "Kind of graph", "text",
-                  "Its name in the Graph menu, such as box or scatter."),
-            field("y", "Vertical axis (y)", "name_or_null",
-                  "A column's name. Leave it empty where the kind takes none."),
-            field("x", "Horizontal axis (x)", "name_or_null",
-                  "A column's name. Leave it empty where the kind takes none."),
-            field("group", "Grouped by", "name_or_null",
-                  "A category column whose groups are drawn apart. Leave it empty for none."),
-            field("parts", "Parts drawn", "choices",
-                  "Which parts of the Split the graph draws. The Confirmation part is opened "
-                  "only to confirm, so no graph draws it.",
-                  allowed="graph_parts"),
-            field("table", "From a run's table", "name_or_null",
-                  "The id of a table in the run's Data packet, such as table:model-scores. "
-                  "Leave it empty to draw from the Clean dataset's columns.")])
+    "graphs", "Graphs you asked for", "graph_requests",
+    "Pick what a graph draws from, then the kind of graph: only the kinds that fit what you "
+    "picked are offered. Add puts it in the Run file this page exports, under an id: the "
+    "Report names its graph by that id, and an Analyst note on the graph goes under it.",
+    add_label="Add", remove_label="Remove this graph",
+    new={"kind": "", "y": None, "x": None, "group": None,
+         "parts": list(run_file.GRAPH_PARTS), "table": None})
 
 COMPARE_WITH_FIELD = field(
     "compare_with", "Compare with", "name_or_null",
@@ -419,7 +454,7 @@ PANELS: list[dict[str, object]] = [
      "intro": "Rules the data must meet, checked on every row before the Clean dataset is "
               "written.",
      "field": QUALITY_RULES_FIELD},
-    {"section": "graphs", "title": "Graph requests",
+    {"section": "graphs", "title": "Graphs you asked for",
      "intro": "Graphs of your own for the Report to draw. No step reads them, so a change here "
               "writes the Report again and runs nothing else.",
      "field": GRAPHS_FIELD},
@@ -478,6 +513,9 @@ border-radius:6px;touch-action:none}
 .inline-label{margin-right:12px}
 .plan-table{margin:8px 0} .plan-table td{vertical-align:top}
 .examples{font-size:12px;color:var(--text-muted)}
+.sketch{width:40px;height:28px;margin:0 6px;vertical-align:middle;fill:none;\
+stroke:var(--text);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.kind-choice{display:block;margin:4px 0}
 @media (max-width:900px){.graph-area{grid-template-columns:minmax(0,1fr)}}"""
 
 # The page's markup: what shows before a Run file is opened. The panels are drawn by the
@@ -659,7 +697,8 @@ const TIERS = LIBRARY.tiers;
 // What each tier of a Model library row means, shown in its help.
 const TIER_MEANINGS = {
   [TIERS.always_run]: 'fitted by default',
-  [TIERS.proposed]: 'fitted by default only once a Decision accepts the Proposal that offers it',
+  [TIERS.proposed]:
+    'fitted by default only once a Decision accepts the Proposal that offers it',
   [TIERS.run_when_named]: 'fitted only when ticked',
 };
 
@@ -2025,6 +2064,7 @@ const FIELD_ELEMENTS = {
   whole: textField, whole_or_null: textField, number: textField, pairs: pairsField,
   model_library: modelLibraryField, methods_to_add: methodsToAddField,
   library_settings: librarySettingsField, choices: choicesField,
+  graph_requests: graphRequestsField,
 };
 const NUMBER_TEXT = /^-?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$/;
 const ARTIFACT_ID = new RegExp(`^(?:${DATA.patterns.artifact_id})$`);
@@ -2638,6 +2678,7 @@ function drawPanels() {
 function drawRunFilePanels() {
   const shown = DATA.sections_of_workflows[current.edited.workflow];
   library.refreshers = [];
+  graphRequests.refreshers = [];
   const panels = DATA.panels.filter(panel => shown.includes(panel.section)).map(
     panel => make('section', {className: 'panel'}, [make('h2', {}, [panel.title]),
       make('p', {className: 'intro'}, [panel.intro]),
@@ -2676,6 +2717,7 @@ function refreshProblems() {
   document.getElementById('problems-summary').textContent = summary;
   document.getElementById('save-edit').disabled = problems.length > 0;
   library.refreshers.forEach(refresh => refresh(checkProblems.length === 0));
+  graphRequests.refreshers.forEach(refresh => refresh());
   if (!document.getElementById('plan-panel').hidden) {
     refreshRunPlan();
   }
@@ -2948,7 +2990,8 @@ function tickedIn(suite) {
   if (Array.isArray(suite.only)) {
     ticked.push(...suite.only);
   } else {
-    ticked.push(...MODEL_ROWS.filter(row => row.tier === TIERS.always_run).map(row => row.name));
+    ticked.push(...MODEL_ROWS.filter(row => row.tier === TIERS.always_run).map(
+      row => row.name));
   }
   return MODEL_ROWS.map(row => row.name).filter(
     name => isOfferedModel(name) && ticked.includes(name));
@@ -3292,6 +3335,355 @@ function unshownSettings(settings) {
       .map(name => [model, name]));
   }
   return unshown;
+}
+"""
+
+# The "Graphs you asked for" panel: a Graph request picked from the Graph menu, its id computed
+# by the rule data's request_id, as graph_menu.py computes it.
+GRAPH_REQUESTS_SCRIPT = r"""
+// --- Graphs you asked for: a Graph request picked from the Graph menu ---------------------
+
+const GRAPH_MENU = RULES.graph_menu;
+const GRAPH_REQUESTS = DATA.graph_requests;
+// The run tables a run's take-away Dashboard offers, each {id, title}: those of its Data packet
+// a Graph menu kind draws from, none before go() makes any; and what draws the panel again as
+// the Run file and the Clean datasets read change.
+const graphRequests = {runTables: [], refreshers: []};
+
+// The panel's own sentence `name`, filled from `values`.
+function graphRequestSentence(name, values) {
+  return filledSentence(GRAPH_REQUESTS.sentences, name, values, 'Graphs you asked for');
+}
+
+// The Graph menu's kind `name`, or undefined for a name off the menu.
+function menuKind(name) {
+  return GRAPH_MENU.kinds.find(kind => kind.name === name);
+}
+
+// The kinds of the Graph menu, in its order, drawn from a `y` column of the menu type `yType`
+// by an `x` column of the type `xType` (null for no `x`), as graph_menu.kinds_that_fit gives
+// them.
+function kindsThatFit(yType, xType) {
+  return GRAPH_MENU.kinds.filter(
+    kind => kind.table === null && kind.y === yType && kind.x === xType).map(kind => kind.name);
+}
+
+// The kinds of the Graph menu, in its order, drawn from the Data packet table `tableId`, as
+// graph_menu.kinds_drawn_from gives them.
+function kindsDrawnFrom(tableId) {
+  return GRAPH_MENU.kinds.filter(kind => kind.table !== null
+    && (tableId === kind.table || tableId.startsWith(`${kind.table}-`))).map(kind => kind.name);
+}
+
+// `text` as an Artifact id's name holds it, as artifacts.id_name_of writes it: each run of
+// anything but letters, digits, _, . and - made one -, and none at either end.
+function idNameOf(text) {
+  return text.replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+// The Artifact id of the Graph request `request`, which the check passes, as
+// graph_menu.request_of makes it from the rule data's request_id: its prefix and the kind,
+// then each piece the request names in the rule's order, after the word the rule puts before
+// it; a run table's id without its prefix, and the part drawn only where one is.
+function graphRequestIdOf(request) {
+  const rule = GRAPH_MENU.request_id;
+  let table = null;
+  if (request.table) {
+    table = request.table;
+    if (table.startsWith(rule.table_prefix)) {
+      table = table.slice(rule.table_prefix.length);
+    }
+  }
+  let onePart = null;
+  if (new Set(request.parts).size === 1) {
+    onePart = request.parts[0];
+  }
+  const pieces = {kind: request.kind, table: table, y: request.y, x: request.x,
+    group: request.group, part: onePart};
+  const [first, ...rest] = rule.order;
+  const words = [];
+  for (const slot of rest) {
+    if (pieces[slot]) {
+      words.push(rule.word_before[slot] ?? '', String(pieces[slot]));
+    }
+  }
+  return [rule.prefix + idNameOf(String(pieces[first])),
+    ...words.filter(word => word !== '').map(idNameOf)].join('-');
+}
+
+// The id of the Run file's Graph request `request`, or null where the check refuses it.
+function graphRequestIdOrNull(request) {
+  if (graphRequestProblems('graphs item', request).length > 0) {
+    return null;
+  }
+  return graphRequestIdOf(request);
+}
+
+// The columns a Graph request may name, each {name, type}, its Graph menu type, each once:
+// those of the Clean datasets read, as the type prepare gave each, the datasets the Run file
+// names first.
+function graphColumns() {
+  const names = new Set([...cleanDatasets.values()].flat().map(column => column.name));
+  return [...names].map(name => ({name: name,
+    type: GRAPH_REQUESTS.menu_types[preparedTypeOf(current.edited, name).type] ?? 'category'}));
+}
+
+// The Graph request `pick` makes, its keys those of `newRequest`, or null before a kind is
+// picked: from a run table, the table; from columns, its y, and its x and group where its kind
+// takes them.
+function pickedRequest(newRequest, pick) {
+  const kind = menuKind(pick.kind);
+  if (kind === undefined) {
+    return null;
+  }
+  const request = {...structuredClone(newRequest), kind: kind.name, parts: [...pick.parts]};
+  if (pick.source === 'table') {
+    request.table = pick.table;
+    return request;
+  }
+  request.y = pick.y;
+  if (kind.x !== null) {
+    request.x = pick.x;
+  }
+  if (kind.group && pick.group !== '') {
+    request.group = pick.group;
+  }
+  return request;
+}
+
+// A <select> of `options`, each [value, words], at `value`, marked `name` so the picker keeps
+// the keyboard on it as it draws again, calling `chosen` with each value chosen.
+function pickSelect(name, options, value, chosen) {
+  const select = make('select', {}, options.map(
+    ([optionValue, words]) => make('option', {value: optionValue, textContent: words,
+      selected: optionValue === value}, [])));
+  select.dataset.pick = name;
+  select.addEventListener('change', () => chosen(select.value));
+  return select;
+}
+
+// Radio buttons, one for each of `options` ([value, words, more...]), the one at `value`
+// checked, marked `name`, calling `chosen` with each value chosen; `labelOf` makes each
+// button's label from the button and its option.
+function pickRadios(name, options, value, chosen, labelOf) {
+  const group = nextId();
+  return options.map(option => {
+    const radio = make('input', {type: 'radio', name: group,
+      checked: JSON.stringify(option[0]) === JSON.stringify(value)}, []);
+    radio.dataset.pick = `${name}:${JSON.stringify(option[0])}`;
+    radio.addEventListener('change', () => chosen(option[0]));
+    return labelOf(radio, option);
+  });
+}
+
+// A kind's sketch, the outline of its graph, the same whatever the data.
+function sketchOf(name) {
+  return svgElement('svg', {viewBox: '0 0 40 28', class: 'sketch', 'aria-hidden': 'true'},
+    [svgElement('path', {d: GRAPH_REQUESTS.sketches[name]}, [])]);
+}
+
+// `control` under a small label `words`, in a block.
+function pickLabelled(words, control) {
+  control.id = nextId();
+  return make('div', {className: 'field'},
+    [make('label', {htmlFor: control.id, className: 'field-label'}, [words]), control]);
+}
+
+// Keeps `pick`'s kind where `kinds`, those offered, include it; else makes it the first.
+function keepKindAmong(pick, kinds) {
+  if (!kinds.includes(pick.kind)) {
+    pick.kind = kinds[0] ?? '';
+  }
+}
+
+// A column of a Graph request's picker, as its options show it: its name and its type.
+function columnWords(column) {
+  return `${column.name} (${column.type})`;
+}
+
+// A radio button `radio` labelled with its option's words.
+function answerLabel(radio, [, words]) {
+  return make('label', {className: 'answer'}, [radio, ' ' + words]);
+}
+
+// What the picker offers drawn from a run table: the kinds drawn from `pick`'s table, its
+// table and kind kept among those offered, and a select of the tables by title; `choose(key)`
+// sets `pick[key]` to each value chosen.
+function tableOffer(pick, choose) {
+  if (!graphRequests.runTables.some(table => table.id === pick.table)) {
+    pick.table = graphRequests.runTables[0].id;
+  }
+  const kinds = kindsDrawnFrom(pick.table);
+  keepKindAmong(pick, kinds);
+  const tables = graphRequests.runTables.map(table => [table.id, table.title]);
+  return {kinds: kinds, controls: [pickLabelled('Run table', pickSelect('table', tables,
+    pick.table, choose('table')))]};
+}
+
+// What the picker offers drawn from columns: the kinds that fit `pick`'s y and x, its
+// columns and kind kept among those offered, and selects of the y, x and group, a group only
+// where the kind takes one, with what a group of many levels draws, and why none is offered
+// where no kind fits; `choose(key)` sets `pick[key]` to each value chosen.
+function columnsOffer(pick, choose) {
+  const columns = graphColumns();
+  if (columns.length === 0) {
+    const note = 'The columns show once a Clean dataset\'s columns.json is chosen in the Clean '
+      + 'datasets\' columns panel.';
+    keepKindAmong(pick, []);
+    return {kinds: [], controls: [make('p', {className: 'help'}, [note])]};
+  }
+  const typeOf = new Map(columns.map(column => [column.name, column.type]));
+  if (!typeOf.has(pick.y)) {
+    pick.y = columns[0].name;
+  }
+  if (!typeOf.has(pick.x) || pick.x === pick.y) {
+    pick.x = '';
+  }
+  const named = columns.filter(column => column.name !== pick.y).map(
+    column => [column.name, columnWords(column)]);
+  const controls = [
+    pickLabelled('The column it draws (y)', pickSelect('y', columns.map(
+      column => [column.name, columnWords(column)]), pick.y, choose('y'))),
+    pickLabelled('Drawn against (x), if any', pickSelect('x', [['', 'None'], ...named], pick.x,
+      choose('x')))];
+  let xType = null;
+  if (pick.x !== '') {
+    xType = typeOf.get(pick.x);
+  }
+  const kinds = kindsThatFit(typeOf.get(pick.y), xType);
+  keepKindAmong(pick, kinds);
+  if (kinds.length === 0) {
+    controls.push(make('p', {className: 'help'}, [sentenceOf('graph_menu', 'no_kind_fits'),
+      ' A measure, or a category to count, goes in y; a date, or the category a measure is '
+      + 'split by, goes in x.']));
+  }
+  if (kinds.includes(pick.kind) && menuKind(pick.kind).group) {
+    const groups = columns.filter(column => column.type === 'category'
+      && column.name !== pick.y && column.name !== pick.x).map(column => column.name);
+    if (!groups.includes(pick.group)) {
+      pick.group = '';
+    }
+    controls.push(pickLabelled('Grouped by (a category)', pickSelect('group',
+      [['', 'None'], ...groups.map(group => [group, group])], pick.group, choose('group'))));
+    if (pick.group !== '') {
+      controls.push(make('p', {className: 'help'}, [graphRequestSentence('top_and_other',
+        {most: GRAPH_MENU.most_group_levels, top: GRAPH_MENU.most_group_levels - 1})]));
+    }
+  }
+  return {kinds: kinds, controls: controls};
+}
+
+// What the picker offers for `pick`, from its run table or its columns: the kinds offered and
+// the controls for them; `redraw` draws the picker again after a choice.
+function offerOf(pick, redraw) {
+  const choose = key => value => {
+    pick[key] = value;
+    redraw();
+  };
+  if (pick.source === 'table') {
+    return tableOffer(pick, choose);
+  }
+  return columnsOffer(pick, choose);
+}
+
+// The Graph requests panel: the requests the Run file holds, each by its id with a button
+// that removes it; a picker of what a new one draws from, the kinds that fit it, each with its
+// sketch, and the parts it draws; and Add, which writes it into graphs. It never refuses: a
+// request asked for already is kept once, and one past the most a Report draws is added,
+// each with a warning.
+function graphRequestsField(holder, field, path) {
+  const pick = {source: GRAPH_REQUESTS.sources[0][0], table: '', y: '', x: '', group: '',
+    kind: '', parts: [...field.new.parts]};
+  const list = make('ul', {}, []);
+  const picker = make('div', {}, []);
+  const said = make('ul', {className: 'warnings'}, []);
+  const add = make('button', {type: 'button', textContent: field.add_label}, []);
+  const say = sentences => said.replaceChildren(
+    ...sentences.map(sentence => make('li', {}, [sentence])));
+  const drawList = () => {
+    list.replaceChildren(...holder[field.key].map((request, index) => {
+      const remove = make('button', {type: 'button', textContent: field.remove_label}, []);
+      remove.addEventListener('click', () => {
+        const removedId = graphRequestIdOrNull(request);
+        holder[field.key].splice(index, 1);
+        if (removedId === null) {
+          say([`Removed ${path} item ${index + 1}, which had no id yet.`]);
+        } else {
+          say([graphRequestSentence('note_stays', {artifact_id: removedId})]);
+        }
+        refreshProblems();
+        add.focus();
+      });
+      const id = graphRequestIdOrNull(request);
+      let words = `${path} item ${index + 1}: its id shows once the Run file check passes `
+        + 'it; Save the edit lists what the check finds.';
+      if (id !== null) {
+        words = `${id}: ${menuKind(request.kind)?.title ?? request.kind}`;
+      }
+      return make('li', {}, [make('code', {}, [words]), ' ', remove]);
+    }));
+  };
+  const drawPicker = () => {
+    const focused = document.activeElement?.dataset?.pick;
+    const sources = GRAPH_REQUESTS.sources.filter(
+      ([source]) => source !== 'table' || graphRequests.runTables.length > 0);
+    if (sources.length === 1) {
+      pick.source = sources[0][0];
+    }
+    const sourceRadios = pickRadios('source', sources, pick.source, source => {
+      pick.source = source;
+      drawPicker();
+    }, answerLabel);
+    let tablesNote = '';
+    if (graphRequests.runTables.length === 0) {
+      tablesNote = 'A run table, such as a calibration table, can be picked in a run\'s '
+        + 'take-away Dashboard, the copy of this page the run writes into its folder, once the '
+        + 'run has made one a graph draws from.';
+    }
+    const offer = offerOf(pick, drawPicker);
+    const kindRadios = pickRadios('kind', offer.kinds.map(name => [name]), pick.kind, name => {
+      pick.kind = name;
+      drawPicker();
+    }, (radio, [name]) => make('label', {className: 'kind-choice'}, [radio, sketchOf(name),
+      menuKind(name).title,
+      make('span', {className: 'help'}, [` ${menuKind(name).purpose}`])]));
+    const partRadios = pickRadios('parts', GRAPH_REQUESTS.parts, pick.parts, parts => {
+      pick.parts = parts;
+    }, answerLabel);
+    picker.replaceChildren(make('div', {className: 'field'}, sourceRadios),
+      make('p', {className: 'help'}, [tablesNote]), ...offer.controls,
+      make('fieldset', {}, [make('legend', {}, ['Kind of graph']), ...kindRadios]),
+      make('fieldset', {}, [make('legend', {}, ['Parts of the Split drawn']), ...partRadios,
+        make('p', {className: 'help'}, ['The Confirmation part is opened only to confirm, so '
+          + 'no graph draws it.'])]));
+    add.disabled = pickedRequest(field.new, pick) === null;
+    if (focused !== undefined) {
+      [...picker.querySelectorAll('[data-pick]')].find(
+        control => control.dataset.pick === focused)?.focus();
+    }
+  };
+  add.addEventListener('click', () => {
+    const request = pickedRequest(field.new, pick);
+    const id = graphRequestIdOf(request);
+    if (holder[field.key].some(asked => graphRequestIdOrNull(asked) === id)) {
+      say([graphRequestSentence('kept_once', {artifact_id: id})]);
+      return;
+    }
+    holder[field.key].push(request);
+    let sentences = [];
+    if (holder[field.key].length > RUN_FILE.most_graphs) {
+      sentences = [graphRequestSentence('past_most',
+        {count: holder[field.key].length, most: RUN_FILE.most_graphs})];
+    }
+    say(sentences);
+    refreshProblems();
+  });
+  graphRequests.refreshers.push(() => {
+    drawList();
+    drawPicker();
+  });
+  return make('fieldset', {}, [legendOf(field.label, path),
+    make('p', {className: 'help'}, [field.help]), list, picker, add, said]);
 }
 """
 
@@ -3668,6 +4060,7 @@ async function readCleanDataset(file) {
   message.textContent = `Read the ${read.columns.length} columns of ${name}.`;
   drawCleanDatasetList();
   drawNodePanel();
+  graphRequests.refreshers.forEach(refresh => refresh());
   if (!document.getElementById('plan-panel').hidden) {
     drawSnippetColumns();
   }
@@ -4950,6 +5343,7 @@ function openTakeAway() {
   const text = document.getElementById(DATA.take_away_inputs_id).textContent;
   const inputs = JSON.parse(text);
   library.run = inputs.model_library ?? null;
+  graphRequests.runTables = inputs.run_tables ?? [];
   for (const dataset of inputs.clean_datasets) {
     cleanDatasets.set(dataset.name, columnsShown(dataset.columns));
   }
@@ -5002,7 +5396,7 @@ def dashboard_data() -> dict[str, object]:
     the rule data of `rules.json` whole, the keys of a Proposal and of a Decision (from their
     records), the patterns of an Artifact's id and a run's folder, what a Graph request's
     table begins with, and what each panel draws from beyond the rule data, the Model
-    library's among them."""
+    library's and the "Graphs you asked for" panel's among them."""
     record_keys = {"proposal": run_file.PROPOSAL_KEYS, "decision": run_file.DECISION_KEYS}
     patterns = {
         # JavaScript names a group (?<name>...), where Python writes (?P<name>...).
@@ -5015,6 +5409,7 @@ def dashboard_data() -> dict[str, object]:
             "artifact_suffixes": ARTIFACT_SUFFIXES, "packet_folder": PACKET_FOLDER,
             "graph": graph_data(), "clean_dataset": clean_dataset_data(),
             "run_plan": run_plan_data(), "model_library": model_library_data(),
+            "graph_requests": graph_requests_data(),
             "take_away_inputs_id": TAKE_AWAY_INPUTS_ID}
 
 
@@ -5085,13 +5480,27 @@ def model_library_data() -> dict[str, object]:
             "tiers": tiers, "instead": instead, "sentences": LIBRARY_SENTENCES}
 
 
+def graph_requests_data() -> dict[str, object]:
+    """What the "Graphs you asked for" panel embeds besides the Graph menu, which comes from
+    `rules.json`: what a request draws from, the parts it may draw, each kind's sketch in the
+    menu's order, the Graph menu type (`graph_menu.py`) of each column type a Clean dataset's
+    `columns.json` may give, and the panel's own sentences."""
+    index_types = (*cache.MEASURE_TYPES, *cache.DATE_TYPES, *cache.CODED_TYPES)
+    return {"sources": GRAPH_SOURCES, "parts": GRAPH_PART_CHOICES,
+            "sketches": {kind.name: GRAPH_SKETCHES[kind.name] for kind in graph_menu.MENU},
+            "menu_types": {column_type: graph_menu.menu_type_of(column_type)
+                           for column_type in index_types},
+            "sentences": GRAPH_SENTENCES}
+
+
 def dashboard_page() -> str:
     """The Dashboard's page, whole, as `dashboard.html` holds it."""
     data = ('<script type="application/json" id="dashboard-data">'
             f"{page.json_in_script(dashboard_data())}</script>")
     return page.page(TITLE, f"{BODY}\n{data}", [DASHBOARD_CSS, page.CAUSAL_GRAPH_CSS],
                      [CHECK_SCRIPT, EDIT_SCRIPT, PANELS_SCRIPT, LIBRARY_SCRIPT, DATASETS_SCRIPT,
-                      PLAN_SCRIPT, GRAPH_RULES_SCRIPT, GRAPH_PANEL_SCRIPT, START_SCRIPT])
+                      PLAN_SCRIPT, GRAPH_REQUESTS_SCRIPT, GRAPH_RULES_SCRIPT,
+                      GRAPH_PANEL_SCRIPT, START_SCRIPT])
 
 
 def write_dashboard(path: Path = PAGE_PATH) -> None:
