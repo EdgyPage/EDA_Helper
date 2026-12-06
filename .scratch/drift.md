@@ -242,3 +242,4 @@ any item is open.
 - ac42a00: clean
 - cf08f92: clean
 - 5028399: clean (the D10 to D12 fixes; "the chosen models" left in the guide entries, plural, means the models chosen for the Confirmation part, which still holds)
+- f2a63db: clean (merge of build/0.2-48; its tree equals cf08f92's, nothing beyond the reviewed commits)
