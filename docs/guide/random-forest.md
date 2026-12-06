@@ -24,7 +24,17 @@ ways a straight line misses. The forest is built a different way from gradient b
 Validation scores also beat the explanatory model's, the bend is less likely to be a quirk of
 gradient boosting. It is a Proposal citing the model checks' table; once a Decision accepts it, it
 is fitted on the full and pruned lists on the stated, seeded sample of at most 200,000 Training
-rows, and scored on the Validation part beside the others.
+rows (the Run file's `suite.settings` changes it with `sample_rows`; see the entry on gradient
+boosting), and scored on the Validation part beside the others.
+
+Its settings, which the Run file's `suite.settings` may change under `"random_forest"`, are
+`trees` 100 (from 10 to 500): more give steadier predictions, at memory and time that grow with
+them, since every tree is held whole; `leaves` 1,000 (from 100 to 5,000), the most leaves a tree
+grows: more follow finer detail, at more memory for every tree; and `rows_per_tree` 20,000 (from
+5,000 to 100,000), the rows each tree is grown on: more give each tree more to learn from, at more
+time, and fewer make the trees rougher. Its trees take about 16 bytes for each leaf of each tree,
+for each class: about 1.6 MB at the defaults for a number Target. A value outside its range runs as
+written, with a warning, and the Run plan warns when the forest would pass 600 MB or 1 GB.
 
 ## What it assumes, and how the Toolbox checks
 

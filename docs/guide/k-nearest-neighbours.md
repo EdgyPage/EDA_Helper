@@ -18,6 +18,14 @@ type, beside the always-run models, never in place of one. It keeps its own stat
 of at most 20,000 Training rows, since every prediction searches all the rows it keeps; the Report
 states that sample's size, how many rows it was drawn from, and its seed.
 
+Its settings, which the Run file's `suite.settings` may change under `"knn"`, are `neighbours` 25
+(from 5 to 200), the rows each prediction reads: more smooth each prediction over a wider crowd
+and miss local detail, and fewer follow the nearest few rows, noise among them; and `rows` 20,000
+(from 5,000 to 100,000), the most Training rows it keeps: more give each row nearer neighbours,
+but every prediction searches them all, at memory and time that grow with them. A value outside
+its range runs as written, with a warning, and the Run plan warns when the rows it keeps would
+pass 600 MB or 1 GB.
+
 ## What it assumes, and how the Toolbox checks
 
 - That nearness on the Predictors means likeness on the Target. Each design column is scaled to

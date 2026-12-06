@@ -16,10 +16,17 @@ leans less towards a few rows that miss by a lot.
 
 explore runs it only when the Run file's suite names it (`"add": ["linear_svr"]`), for a number
 or count Target, beside the always-run models, never in place of one. It is fitted on the stated,
-seeded sample of at most 200,000 Training rows, each design column scaled to the same spread; a
+seeded sample of at most 200,000 Training rows (the Run file's `suite.settings` changes it with
+`sample_rows`; see the entry on gradient boosting), each design column scaled to the same spread; a
 category Predictor is read as one 0/1 column for each level after the first. Its settings are `C`
 1 (from 0.01 to 100), how much the misses weigh against keeping the coefficients small, and
 `epsilon` 0 (from 0 to the Target's standard deviation), the width of misses that count nothing.
+
+The Run file's `suite.settings` may change them under `"linear_svr"`. A larger C follows the
+Training rows more closely, and a smaller one keeps the coefficients small and the fit steadier;
+a wider epsilon ignores more misses, so fewer rows shape the line, and a narrower one lets every
+small miss count. A C outside its range runs as written, with a warning; the Report names each
+setting changed.
 
 ## What it assumes, and how the Toolbox checks
 

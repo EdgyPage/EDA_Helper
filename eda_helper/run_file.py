@@ -61,8 +61,12 @@ newline, so the Dashboard computes the same hash from the same content.
 - `suite`: `add` names methods to run beyond the defaults; it only adds, never skips. `only`
   narrows the models explore fits: null for every model it fits by default, "best" for the
   best of each family in the latest finished run of the same Workflow, or a list of model
-  names. `settings` holds each model's settings by model, such as
-  {"gradient_boosting": {"iterations": 300}}. `leaderboard` is how many models a Report's
+  names. `settings` holds, by model, the settings the Toolbox lets a Run file change, such
+  as {"gradient_boosting": {"iterations": 300}}, and beside the models `sample_rows`, the most
+  Training rows of the seeded sample every model fitted on one reads (200,000), such as
+  {"gradient_boosting": {"iterations": 300}, "sample_rows": 100000}; a model, a setting or a
+  kind of value the shared rule data's models don't hold is refused, and a value outside its
+  range runs with a warning. `leaderboard` is how many models a Report's
   leaderboard shows, 10 (from 5 to 50 with no warning). A change to `only`, `settings` or
   `leaderboard` reruns explore from its models step.
 - `combinations`: new Predictors, each a `name`, an `operation` ("ratio" or "difference" of
@@ -118,12 +122,14 @@ import json
 import math
 import re
 import shutil
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 
 from .records import Decision, Proposal
 from .refusals import refuse
 from .rules import RULES, sentence_of
+from .text import number_text
 from .wording import joined_as_list
 
 # The Run file's rule data, from the shared rule data (`rules.py`), which the Dashboard's
@@ -289,6 +295,184 @@ def _later_default(label: str) -> object:
         return LATER_KEYS["sections"][section]
     return LATER_KEYS["section_keys"][section][key]
 
+
+# --- The models' tiers and vetted settings ------------------------------------------------
+
+# The table's tiers: run for every Target its type allows; proposed when a check
+# finds the data calls for it, and fitted once a Decision accepts the Proposal; run only when
+# the Run file's `suite` names it (`suite` only adds, never leaves one out); and out,
+# never run, a row only so the Statistics guide says why.
+ALWAYS_RUN = "always run"
+PROPOSED = "proposed"
+RUN_WHEN_NAMED = "run when named"
+OUT = "out"
+TIERS = (ALWAYS_RUN, PROPOSED, RUN_WHEN_NAMED, OUT)
+# The Model library's rows as the shared rule data holds them (`rules.json`'s models section):
+# each row's name, title, what it is for, Target types, tier, family, vetted settings, the
+# reason an out row is out and its guide entry. `suite_models.MODELS` joins each to its code.
+MODEL_DATA: list[dict[str, object]] = RULES["models"]["rows"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ModelSetting:
+    """One vetted setting of a model: its `name`, as the Run file's `suite.settings` names it,
+    its `default`, and the least (`low`) and most (`high`) it runs best at. A setting whose
+    range the data sets, such as the linear SVR's epsilon, which runs up to the Target's
+    standard deviation, has no `low` or `high`: `range_from_data` says its range in words.
+    `shown` is how a sentence names a value of it, "{value}" standing for the value ("{value}
+    iterations"), and `trades` what a larger or smaller value trades, in a clause."""
+
+    name: str
+    default: int | float | str
+    low: int | float | None = None
+    high: int | float | None = None
+    range_from_data: str | None = None
+    shown: str = "{value}"
+    trades: str = ""
+
+    @property
+    def takes_whole_number(self) -> bool:
+        """Whether it takes only a whole number: its default and its range are whole."""
+        return all(isinstance(bound, int) and not isinstance(bound, bool)
+                   for bound in (self.default, self.low, self.high))
+
+    def shown_as(self, value: int | float | str) -> str:
+        """`value` of this setting as a sentence names it: "300 iterations"."""
+        return self.shown.format(value=_value_text(value))
+
+    @property
+    def default_text(self) -> str:
+        """The default as a page writes it: a number as `number_text` writes it, text in
+        quotes, as the Run file names it."""
+        return _value_text(self.default)
+
+    @property
+    def range_text(self) -> str:
+        """The range as a page writes it: "0.01 to 100", or the words of a range the data
+        sets."""
+        if self.range_from_data is not None:
+            return self.range_from_data
+        return f"{number_text(self.low)} to {number_text(self.high)}"
+
+
+def _value_text(value: int | float | str) -> str:
+    """A setting's value as a page writes it: a number as `number_text` writes it, text in
+    quotes, as the Run file names it."""
+    if isinstance(value, str):
+        return f'"{value}"'
+    return number_text(value)
+
+
+# The words of the C both linear SVM rows share: how a sentence names it, and what it trades.
+SVM_C_WORDS = ("C {value}",
+               "a larger C weighs each miss more against small coefficients and follows the "
+               "Training rows more closely; a smaller one keeps the coefficients small and the "
+               "fit steadier")
+# How a sentence names each vetted setting's value, and what a larger or smaller value
+# trades, by the row's name, then by the setting's: the words the Report's lines, the Run
+# file's warnings and the Statistics guide's entries say.
+SETTING_WORDS: dict[str, dict[str, tuple[str, str]]] = {
+    "gradient_boosting": {
+        "iterations": ("{value} iterations",
+                       "more trees follow the Training rows more closely and take longer, in "
+                       "step with their number; fewer can stop before the trees find the "
+                       "data's shape"),
+        "leaves": ("{value} leaves a tree",
+                   "more leaves let each tree find finer interactions of Predictors, at more "
+                   "memory and a closer fit to the Training rows; fewer make each tree "
+                   "coarser"),
+        "learning_rate": ("learning rate {value}",
+                          "a larger rate lets each tree count for more, so fewer trees get as "
+                          "far but the fit can overshoot the best one; a smaller one needs "
+                          "more iterations to get as far"),
+        "min_leaf_rows": ("at least {value} rows a leaf",
+                          "fewer rows let a leaf follow a handful of rows, noise among them; "
+                          "more keep each leaf steady but can miss a small group"),
+    },
+    "shallow_tree": {
+        "depth": ("depth {value}",
+                  "a deeper tree finds more rules, but they read less easily and follow the "
+                  "Training rows more closely; a shallower one gives fewer, broader rules"),
+    },
+    "elastic_net": {
+        "l1_ratio": ("l1_ratio {value}",
+                     "nearer 1 it sets more coefficients to 0 and keeps only one of two "
+                     "Predictors that repeat each other; nearer 0 it shrinks every "
+                     "coefficient and keeps them all"),
+        "rows": ("{value} rows",
+                 "more rows give steadier coefficients, at memory that grows with them, since "
+                 "each strength tried holds a prediction of every row; fewer leave the "
+                 "coefficients less steady"),
+    },
+    "random_forest": {
+        "trees": ("{value} trees",
+                  "more trees give steadier predictions, at memory and time that grow with "
+                  "them, since every tree is held whole; fewer leave the trees' mean noisier"),
+        "leaves": ("{value} leaves a tree",
+                   "more leaves let each tree follow finer detail, at more memory for every "
+                   "tree; fewer make each tree coarser"),
+        "rows_per_tree": ("{value} rows a tree",
+                          "more rows give each tree more to learn from, at more time; fewer "
+                          "make each tree rougher and the trees more unlike each other"),
+    },
+    "knn": {
+        "neighbours": ("{value} neighbours",
+                       "more neighbours smooth each prediction over a wider crowd and miss "
+                       "local detail; fewer follow the nearest few rows, noise among them"),
+        "rows": ("{value} rows kept",
+                 "more rows kept give each row nearer neighbours, but every prediction "
+                 "searches them all, at more memory and time; fewer save both"),
+    },
+    "linear_svm": {
+        "C": SVM_C_WORDS,
+    },
+    "linear_svr": {
+        "C": SVM_C_WORDS,
+        "epsilon": ("epsilon {value}",
+                    "a wider epsilon ignores more misses, so fewer rows shape the line; a "
+                    "narrower one lets every small miss count"),
+    },
+    "approximate_kernel_svm": {
+        "components": ("{value} kernel columns",
+                       "more columns follow finer bends, at memory and time that grow with "
+                       "them; fewer give a coarser kernel"),
+        "rows": ("{value} rows",
+                 "more rows give the kernel columns more to learn from, at memory that grows "
+                 "with the rows times the columns; fewer save memory but leave the fit less "
+                 "steady"),
+        "gamma": ("gamma {value}",
+                  "a larger gamma makes likeness fall faster with distance and follows the "
+                  "Training rows more closely; a smaller one gives a smoother fit"),
+    },
+}
+
+
+def _settings_of(data: dict[str, object]) -> dict[str, ModelSetting]:
+    """The vetted settings of one row of the shared rule data, by name: each setting's default
+    and its range, fixed (`range`) or set by the data (`range_from_data`), with its words
+    (SETTING_WORDS), read into a ModelSetting."""
+    settings = {}
+    for name, held in data.get("settings", {}).items():
+        low, high = held.get("range", (None, None))
+        shown, trades = SETTING_WORDS[data["name"]][name]
+        settings[name] = ModelSetting(name=name, default=held["default"], low=low, high=high,
+                                      range_from_data=held.get("range_from_data"),
+                                      shown=shown, trades=trades)
+    return settings
+
+
+# Each row's vetted settings, by the row's name, then by the setting's.
+SETTINGS: dict[str, dict[str, ModelSetting]] = {
+    data["name"]: _settings_of(data) for data in MODEL_DATA}
+# The one setting every sampled model shares, beside the models in the Run file's
+# `suite.settings`: the most Training rows of the stated sample they are fitted on, by default
+# the stated costs' (`streamed_fits.SAMPLE_ROWS`, which a test holds alike).
+SAMPLE_ROWS_SETTING = ModelSetting(
+    name="sample_rows", default=RULES["costs"]["sizes"]["sample_rows"]["default"],
+    low=50_000, high=500_000,
+    shown="{value} rows in the stated sample",
+    trades="more rows give every sampled model a steadier fit, at memory that grows with them; "
+           "fewer save memory and time but leave every sampled fit less steady")
 
 # --- Reading, writing and the hash --------------------------------------------------------
 
@@ -561,7 +745,9 @@ def _number_text(number: float) -> str:
 def problems_in_run_file(run_file: object) -> list[str]:
     """Every reason `run_file` isn't a valid Run file, each a plain sentence that starts with
     the section it is about and says what to write instead; none when it is valid. Each
-    sentence is the shared rule data's, which the Dashboard's check says too.
+    sentence is the shared rule data's, which the Dashboard's check says too, but for those of
+    the models' settings (`_settings_problems`), which are written here and which its check
+    doesn't hold yet.
 
     It checks the shape and the values a Run file may hold, not whether a run is ready: a new
     run's Run file, with no Target named yet, is valid. A key a Run file gained later
@@ -595,9 +781,11 @@ def problems_in_run_file(run_file: object) -> list[str]:
 def warnings_in_run_file(run_file: object) -> list[str]:
     """Every warning about a valid Run file, each a plain sentence that starts with what it is
     about: a value the run uses as written, though outside the range it runs best in (the
-    confidence level, the leaderboard's rows); a model both `suite.only` and `suite.add` name;
-    a graph asked for twice; more Graph requests than a Report draws. The Dashboard says the
-    same. A Run file with problems has none: `problems_in_run_file` says what to fix first."""
+    confidence level, the leaderboard's rows, a model's setting); a model both `suite.only` and
+    `suite.add` name; a setting for a model the run doesn't fit; a graph asked for twice;
+    more Graph requests than a Report draws. The Dashboard says the same, but for the
+    settings' warnings, which its check doesn't hold yet. A Run file with problems has none:
+    `problems_in_run_file` says what to fix first."""
     if problems_in_run_file(run_file):
         return []
     run_file = _with_later_keys(run_file)
@@ -610,6 +798,7 @@ def warnings_in_run_file(run_file: object) -> list[str]:
     if isinstance(suite["only"], list):
         warnings += [_sentence("only_and_add", name=name) for name in suite["only"]
                      if name in suite["add"]]
+    warnings += _settings_warnings(suite)
     return warnings + _graphs_warnings(run_file["graphs"])
 
 
@@ -971,22 +1160,118 @@ def _only_problems(only: object) -> list[str]:
 
 
 def _settings_problems(settings: object) -> list[str]:
-    """Why `settings` isn't an object of models, each an object of its settings, each setting
-    a number, text, or true or false. Which models and settings there are, and each one's
-    range, the models table holds."""
+    """Why `settings` isn't an object of models, each an object of its vetted settings
+    (SETTINGS), each of the kind its default is, beside `sample_rows`, a whole number of rows:
+    a model or a setting there isn't, or a value of the wrong kind, can't run, so each names
+    what is allowed. A value outside its range runs, with a warning
+    (`_settings_warnings`)."""
     if not isinstance(settings, dict):
         return [_sentence("settings", value=_json_of(settings))]
     problems = []
     for model, values in settings.items():
         label = f"suite.settings.{model}"
+        if model == SAMPLE_ROWS_SETTING.name:
+            problems += _setting_kind_problems(label, SAMPLE_ROWS_SETTING, values)
+            continue
         if not isinstance(values, dict):
             problems.append(_sentence("model_settings", label=label, value=_json_of(values)))
             continue
-        problems += [_sentence("setting_value", label=f"{label}.{setting}",
-                               value=_json_of(value))
-                     for setting, value in values.items()
-                     if not (isinstance(value, str | bool) or _is_json_number(value))]
+        if not SETTINGS.get(model):
+            problems.append(_no_settings_problem(label, model))
+            continue
+        for setting, value in values.items():
+            if not (isinstance(value, str | bool) or _is_json_number(value)):
+                problems.append(_sentence("setting_value", label=f"{label}.{setting}",
+                                          value=_json_of(value)))
+            elif setting not in SETTINGS[model]:
+                names = _quoted_list(list(SETTINGS[model]), "and")
+                problems.append(f'{label}.{setting}: "{setting}" isn\'t a setting of '
+                                f'"{model}"; its settings are {names}.')
+            else:
+                problems += _setting_kind_problems(f"{label}.{setting}",
+                                                   SETTINGS[model][setting], value)
     return problems
+
+
+def _no_settings_problem(label: str, model: str) -> str:
+    """Why `model` can't be given settings: it isn't a model, or it has none."""
+    with_settings = _quoted_list([name for name, held in SETTINGS.items() if held], "and")
+    whose = f'"{model}" isn\'t a model'
+    if model in SETTINGS:
+        whose = f'"{model}" has no settings to change'
+    return (f"{label}: {whose}. The models with settings are {with_settings}; "
+            f'"{SAMPLE_ROWS_SETTING.name}", written beside them, sets the most Training rows '
+            "of the seeded sample every model fitted on one reads.")
+
+
+def _setting_kind_problems(label: str, setting: ModelSetting, value: object) -> list[str]:
+    """Why `value` isn't of the kind `setting` takes: a whole number, a number, or its
+    default's text or a number; never true or false."""
+    is_number = _is_json_number(value)
+    if setting.takes_whole_number:
+        if _is_whole_number(value):
+            return []
+        kind = "a whole number"
+    elif isinstance(setting.default, str):
+        if value == setting.default or is_number:
+            return []
+        kind = f"{setting.default_text} or a number"
+    else:
+        if is_number:
+            return []
+        kind = "a number"
+    return [f"{label}: needs {kind}, not {_json_of(value)}. Its default is "
+            f"{setting.default_text}; its range is {setting.range_text}."]
+
+
+def models_fitted_by(add: list[str], only: object) -> list[str]:
+    """The models a run may fit, from its Run file's `suite.add` (`add`) and `suite.only`
+    (`only`), in the models' order in the shared rule data: where `only` lists models, those
+    and the models added; where it is null or "best", every always-run and proposed model (a
+    proposed one is fitted once its Proposal is accepted) and the models added. Never an out
+    model."""
+    named = set(add)
+    if isinstance(only, list):
+        named |= set(only)
+    else:
+        named |= {str(data["name"]) for data in MODEL_DATA
+                  if data["tier"] in (ALWAYS_RUN, PROPOSED)}
+    return [str(data["name"]) for data in MODEL_DATA
+            if data["name"] in named and data["tier"] != OUT]
+
+
+def _settings_warnings(suite: dict[str, object]) -> list[str]:
+    """A warning for each setting of the valid `suite` outside its range, naming the range
+    and what it trades, as the run uses it as written; and for each model it sets that this
+    run doesn't fit, whose settings then change nothing."""
+    settings = suite["settings"]
+    warnings = []
+    fitted = models_fitted_by(suite["add"], suite["only"])
+    for model, values in settings.items():
+        label = f"suite.settings.{model}"
+        if model == SAMPLE_ROWS_SETTING.name:
+            warnings += _setting_range_warnings(label, SAMPLE_ROWS_SETTING, values)
+            continue
+        if model not in fitted:
+            leaves_out = f'"{model}" runs only where suite.add or suite.only names it'
+            if isinstance(suite["only"], list):
+                leaves_out = f'suite.only leaves "{model}" out of this run'
+            warnings.append(f"{label}: {leaves_out}, so its settings change nothing; name it "
+                            "there to fit it, or take its settings out.")
+        for setting, value in values.items():
+            warnings += _setting_range_warnings(f"{label}.{setting}", SETTINGS[model][setting],
+                                                value)
+    return warnings
+
+
+def _setting_range_warnings(label: str, setting: ModelSetting, value: object) -> list[str]:
+    """The warning for a value of `setting` outside its fixed range, naming the range and what
+    a larger or smaller value trades; none inside it, for text, or for a range the data
+    sets."""
+    if setting.low is None or isinstance(value, str) or setting.low <= value <= setting.high:
+        return []
+    return [f"{label}: {number_text(value)} is outside {setting.range_text}, the range it "
+            f"runs best in: {setting.trades}. The run uses it as written."]
 
 
 def _combinations_problems(combinations: object) -> list[str]:

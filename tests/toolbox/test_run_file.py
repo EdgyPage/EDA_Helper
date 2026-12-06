@@ -16,6 +16,7 @@ import pytest
 from eda_helper import run_file, suite_models
 from eda_helper.records import Proposal
 from eda_helper.refusals import Refused
+from eda_helper.text import number_text
 
 WORKFLOWS = ["prepare", "explore", "effects", "periods", "describe"]
 
@@ -1076,3 +1077,194 @@ def test_warnings_are_said_for_a_valid_run_file_only() -> None:
     written["objective"]["confidence"] = 0.5
     written["suite"]["leaderboard"] = "ten"
     assert run_file.warnings_in_run_file(written) == []
+
+
+# --- Each model's settings, checked against the models table ---------------------------------
+# An unknown model, an unknown setting or a value of the wrong type can't run, so it stops the
+# check, naming what is allowed. A value outside its range runs as written, with a warning
+# naming the range and what the value trades; so does a setting for a model this run doesn't
+# fit. `sample_rows` is one setting, shared by every sampled model, beside the models.
+
+ALWAYS_RUN = {row.name for row in suite_models.MODELS if row.tier == suite_models.ALWAYS_RUN}
+# Each setting whose range is fixed, as (model, setting).
+RANGED_SETTINGS = [(model, name) for model, settings in suite_models.SETTINGS.items()
+                   for name, setting in settings.items() if setting.range_from_data is None]
+# Each setting whose default is a whole number, and each whose default is any number.
+WHOLE_SETTINGS = [(model, name) for model, name in RANGED_SETTINGS
+                  if isinstance(suite_models.SETTINGS[model][name].default, int)]
+NUMBER_SETTINGS = [(model, name) for model, settings in suite_models.SETTINGS.items()
+                   for name, setting in settings.items()
+                   if isinstance(setting.default, int | float)
+                   and not isinstance(setting.default, bool)]
+
+
+def a_run_file_fitting(model: str, settings: dict[str, object]) -> dict[str, object]:
+    """The filled-in Run file, `model` fitted (named in suite.add unless it always runs) and
+    `settings` as its suite.settings."""
+    written = a_run_file()
+    if model not in ALWAYS_RUN:
+        written["suite"]["add"] = [model]
+    written["suite"]["settings"] = settings
+    return written
+
+
+def doubled_top(model: str, name: str) -> int | float:
+    """Twice the top of a setting's range, a whole number where its default is one."""
+    return suite_models.SETTINGS[model][name].high * 2
+
+
+def test_every_vetted_setting_at_its_default_runs_with_no_warning() -> None:
+    for model, settings in suite_models.SETTINGS.items():
+        if not settings:
+            continue
+        written = a_run_file_fitting(model, {model: {name: setting.default
+                                                     for name, setting in settings.items()}})
+        assert run_file.problems_in_run_file(written) == [], model
+        assert run_file.warnings_in_run_file(written) == [], model
+
+
+def test_settings_inside_their_ranges_run_with_no_warning() -> None:
+    written = a_run_file_fitting("random_forest", {
+        "random_forest": {"trees": 300, "leaves": 2000, "rows_per_tree": 50_000},
+        "gradient_boosting": {"iterations": 300, "learning_rate": 0.05},
+        "sample_rows": 300_000})
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == []
+
+
+def test_an_unknown_model_in_settings_stops_the_check_naming_the_models_with_settings() -> None:
+    written = a_run_file()
+    written["suite"]["settings"] = {"lasso": {"alpha": 1.0}}
+    [problem] = run_file.problems_in_run_file(written)
+    assert problem.startswith("suite.settings.lasso:")
+    for model in ("gradient_boosting", "random_forest", "knn", "approximate_kernel_svm"):
+        assert f'"{model}"' in problem, model
+
+
+def test_a_model_with_no_settings_stops_the_check_when_given_one() -> None:
+    written = a_run_file()
+    written["suite"]["settings"] = {"ols": {"iterations": 50}}
+    [problem] = run_file.problems_in_run_file(written)
+    assert problem.startswith("suite.settings.ols")
+
+
+def test_an_unknown_setting_stops_the_check_naming_the_model_s_settings() -> None:
+    written = a_run_file()
+    written["suite"]["settings"] = {"gradient_boosting": {"trees": 300}}
+    [problem] = run_file.problems_in_run_file(written)
+    assert problem.startswith("suite.settings.gradient_boosting.trees:")
+    for name in ("iterations", "leaves", "learning_rate", "min_leaf_rows"):
+        assert f'"{name}"' in problem, name
+
+
+@pytest.mark.parametrize(("model", "name"), WHOLE_SETTINGS)
+def test_a_whole_number_setting_given_a_fraction_stops_the_check_naming_its_range(
+        model: str, name: str) -> None:
+    written = a_run_file_fitting(model, {model: {name: 2.5}})
+    [problem] = run_file.problems_in_run_file(written)
+    assert problem.startswith(f"suite.settings.{model}.{name}:")
+    assert suite_models.SETTINGS[model][name].range_text in problem
+
+
+@pytest.mark.parametrize(("model", "name"), NUMBER_SETTINGS)
+@pytest.mark.parametrize("value", ["300", True])
+def test_a_number_setting_given_text_or_true_or_false_stops_the_check(
+        model: str, name: str, value: object) -> None:
+    written = a_run_file_fitting(model, {model: {name: value}})
+    [problem] = run_file.problems_in_run_file(written)
+    assert problem.startswith(f"suite.settings.{model}.{name}:")
+    assert suite_models.SETTINGS[model][name].range_text in problem
+
+
+@pytest.mark.parametrize(("model", "name"), RANGED_SETTINGS)
+def test_a_setting_outside_its_range_runs_with_a_warning_naming_the_range(
+        model: str, name: str) -> None:
+    value = doubled_top(model, name)
+    written = a_run_file_fitting(model, {model: {name: value}})
+    assert run_file.problems_in_run_file(written) == []
+    [warning] = run_file.warnings_in_run_file(written)
+    assert warning.startswith(f"suite.settings.{model}.{name}: {number_text(value)} is "
+                              "outside")
+    assert suite_models.SETTINGS[model][name].range_text in warning
+    assert "as written" in warning
+
+
+def test_a_value_below_its_range_warns_too() -> None:
+    written = a_run_file_fitting("knn", {"knn": {"neighbours": 2}})
+    assert run_file.problems_in_run_file(written) == []
+    [warning] = run_file.warnings_in_run_file(written)
+    assert warning.startswith("suite.settings.knn.neighbours: 2 is outside 5 to 200")
+
+
+def test_each_setting_s_warning_says_what_it_trades_in_its_own_words() -> None:
+    warnings = {}
+    for model, name in RANGED_SETTINGS:
+        written = a_run_file_fitting(model, {model: {name: doubled_top(model, name)}})
+        [warning] = run_file.warnings_in_run_file(written)
+        warnings[(model, name)] = warning.split(" is outside ", 1)[1]
+    trades = {warning.replace(suite_models.SETTINGS[model][name].range_text, "")
+              for (model, name), warning in warnings.items()}
+    # The linear SVM's C and the linear SVR's may trade alike.
+    assert len(trades) >= len(RANGED_SETTINGS) - 1
+
+
+def test_sample_rows_is_one_setting_shared_by_every_sampled_model() -> None:
+    written = a_run_file()
+    written["suite"]["settings"] = {"sample_rows": 300_000}
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == []
+
+
+def test_sample_rows_outside_50_000_to_500_000_runs_with_a_warning() -> None:
+    written = a_run_file()
+    written["suite"]["settings"] = {"sample_rows": 1_000_000}
+    assert run_file.problems_in_run_file(written) == []
+    [warning] = run_file.warnings_in_run_file(written)
+    assert warning.startswith("suite.settings.sample_rows: 1,000,000 is outside 50,000 to "
+                              "500,000")
+
+
+@pytest.mark.parametrize("value", ["lots", 2.5, True, {"rows": 300_000}])
+def test_sample_rows_that_isn_t_a_whole_number_stops_the_check(value: object) -> None:
+    written = a_run_file()
+    written["suite"]["settings"] = {"sample_rows": value}
+    [problem] = run_file.problems_in_run_file(written)
+    assert problem.startswith("suite.settings.sample_rows:")
+    assert "50,000 to 500,000" in problem
+
+
+def test_a_setting_for_a_model_named_nowhere_runs_with_a_warning() -> None:
+    written = a_run_file()
+    written["suite"]["settings"] = {"knn": {"neighbours": 50}}
+    assert run_file.problems_in_run_file(written) == []
+    [warning] = run_file.warnings_in_run_file(written)
+    assert warning.startswith("suite.settings.knn:")
+
+
+@pytest.mark.parametrize(("add", "only"), [(["knn"], None), ([], ["knn"])])
+def test_a_setting_for_a_model_the_suite_names_runs_with_no_warning(
+        add: list[str], only: list[str] | None) -> None:
+    written = a_run_file()
+    written["suite"]["add"] = add
+    written["suite"]["only"] = only
+    written["suite"]["settings"] = {"knn": {"neighbours": 50}}
+    assert run_file.warnings_in_run_file(written) == []
+
+
+def test_a_setting_for_a_model_suite_only_leaves_out_runs_with_a_warning() -> None:
+    written = a_run_file()
+    written["suite"]["only"] = ["ols"]
+    written["suite"]["settings"] = {"gradient_boosting": {"iterations": 300}}
+    assert run_file.problems_in_run_file(written) == []
+    [warning] = run_file.warnings_in_run_file(written)
+    assert warning.startswith("suite.settings.gradient_boosting:")
+
+
+def test_a_planted_run_file_shows_every_refusal_at_once() -> None:
+    written = a_run_file()
+    written["suite"]["settings"] = {"lasso": {"alpha": 1}, "knn": {"k": 5},
+                                    "gradient_boosting": {"iterations": "many"}}
+    problems = run_file.problems_in_run_file(written)
+    assert [problem.split(":", 1)[0] for problem in problems] == [
+        "suite.settings.lasso", "suite.settings.knn.k",
+        "suite.settings.gradient_boosting.iterations"]

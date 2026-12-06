@@ -23,6 +23,10 @@ this module's. The section holds three things:
 
 A step's operations are the sum of its methods' operations, each times its calls. Its memory
 is the largest of its methods', since a step finishes with one call's rows before the next.
+
+A model's cost with the Run file's `suite.settings` filled in is `model_cost_of`: each vetted
+setting a cost reads fills the size it stands for (`SETTING_SIZES`), `sample_rows` the size of
+its own name, and `settings_to_lower` names the settings behind the largest part of its memory.
 """
 
 from __future__ import annotations
@@ -31,9 +35,22 @@ import math
 from dataclasses import dataclass
 
 from .rules import RULES
+from .run_file import SAMPLE_ROWS_SETTING
 
 # The costs section of the shared rule data.
 COSTS: dict[str, dict[str, object]] = RULES["costs"]
+# Each model's own settings a cost reads, by the model's name, then the setting's, each with the
+# size it fills. A setting no cost reads, such as kNN's neighbours, changes no stated cost.
+SETTING_SIZES: dict[str, dict[str, str]] = {
+    "gradient_boosting": {"iterations": "boosting_iterations"},
+    "random_forest": {"trees": "trees", "leaves": "leaves", "rows_per_tree": "rows_per_tree"},
+    "knn": {"rows": "knn_rows"},
+    "elastic_net": {"rows": "elastic_net_rows"},
+    "approximate_kernel_svm": {"rows": "kernel_rows", "components": "kernel_components"},
+}
+# The depth of a model's trees, worked out from its `leaves` setting: a balanced tree's, the
+# log (base 2) of its leaves, rounded up.
+DEPTH_SIZES = {"gradient_boosting": "boosting_depth", "random_forest": "forest_depth"}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -85,6 +102,82 @@ def step_cost_of(workflow: str, step: str, sizes: dict[str, float]) -> StatedCos
         operations += calls * cost.operations
         memory_bytes = max(memory_bytes, cost.memory_bytes)
     return StatedCost(operations=operations, memory_bytes=memory_bytes, sizes=sizes_read)
+
+
+def model_cost_of(model: str, sizes: dict[str, float],
+                  settings: dict[str, object]) -> StatedCost:
+    """The stated cost of the model row `model` at the run's `sizes` (by their names in the
+    costs' sizes, as `method_cost_of` takes them: {"n_tr": 600_000, "q": 40}), with the Run
+    file's checked `suite.settings` as `settings` filled in. `sample_rows` fills the stated
+    sample's size; each of the model's own settings fills the size it stands for, and its
+    `leaves` fills its trees' depth too. Another model's settings change nothing; with none,
+    it is `method_cost_of(model, sizes)`."""
+    return method_cost_of(model, _with_settings(model, sizes, settings))
+
+
+def settings_to_lower(model: str, sizes: dict[str, float],
+                      settings: dict[str, object]) -> list[str]:
+    """The settings that would lower the stated memory of `model` most at the run's `sizes`
+    with `settings` filled in, as `suite.settings` names them ("sample_rows",
+    "random_forest.trees"). They are the settings read by the largest part of its stated
+    memory that reads a setting at all; none where no part does."""
+    filled = _filled_sizes(_with_settings(model, sizes, settings))
+    named = _setting_names_by_size(model)
+    terms = sorted(_method_of(model)["memory"], key=lambda term: _term_value(term, filled),
+                   reverse=True)
+    for term in terms:
+        read = [named[size] for size in _rule_sizes_of(term) if size in named]
+        if read:
+            return list(dict.fromkeys(read))
+    return []
+
+
+def reads_setting(model: str, setting: str) -> bool:
+    """Whether the stated cost of `model` reads the size `setting` fills, as `suite.settings`
+    names it ("sample_rows", or one of the model's own, such as "trees"): whether the setting
+    changes its fit's rows or size."""
+    size = SETTING_SIZES.get(model, {}).get(setting, setting)
+    held = _method_of(model)
+    return any(size in _rule_sizes_of(term) for term in [*held["time"], *held["memory"]])
+
+
+def _with_settings(model: str, sizes: dict[str, float],
+                   settings: dict[str, object]) -> dict[str, float]:
+    """The run's `sizes` with `model`'s settings among `settings` each filling its size."""
+    filled = dict(sizes)
+    if SAMPLE_ROWS_SETTING.name in settings:
+        filled[SAMPLE_ROWS_SETTING.name] = settings[SAMPLE_ROWS_SETTING.name]
+    own = settings.get(model, {})
+    for setting, size in SETTING_SIZES.get(model, {}).items():
+        if setting in own:
+            filled[size] = own[setting]
+    if model in DEPTH_SIZES and "leaves" in own:
+        filled[DEPTH_SIZES[model]] = math.ceil(math.log2(max(2, own["leaves"])))
+    return filled
+
+
+def _setting_names_by_size(model: str) -> dict[str, str]:
+    """Each size `model`'s settings fill, with the setting's name as `suite.settings` names
+    it."""
+    named = {SAMPLE_ROWS_SETTING.name: SAMPLE_ROWS_SETTING.name}
+    named |= {size: f"{model}.{setting}"
+              for setting, size in SETTING_SIZES.get(model, {}).items()}
+    if model in DEPTH_SIZES:
+        named[DEPTH_SIZES[model]] = f"{model}.leaves"
+    return named
+
+
+def _rule_sizes_of(term: dict[str, object]) -> list[str]:
+    """Each size a term reads, and each size those are worked out from, in turn: `m`, the
+    rows a sampled fit reads, and `n_tr` and `sample_rows`, the least of which it is."""
+    sizes = list(term["powers"])
+    if "log" in term:
+        sizes.append(term["log"])
+    for size in sizes:
+        rule = COSTS["sizes"][size]
+        sizes += [other for other in rule.get("least_of", rule.get("sum_of", []))
+                  if other not in sizes]
+    return sizes
 
 
 def big_o_of(method: str) -> str:

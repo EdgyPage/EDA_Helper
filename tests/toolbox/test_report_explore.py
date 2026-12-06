@@ -866,3 +866,75 @@ def test_a_narrowed_run_s_leads_are_still_found_worded_among_the_models_fit(
     for row in found.to_dict("records"):
         assert re.search(r"among the \d+ models fit", row["sentence"]), row["sentence"]
         assert html.escape(row["sentence"], quote=True) in leads_part
+
+
+# --- Settings changed in the Run file ---------------------------------------------------------
+# The models part opens with one line per setting the Run file's suite.settings changes from
+# its default, and the model's name in each table carries a mark linking to that line.
+
+CHANGED_SETTINGS = {"gradient_boosting": {"iterations": 300, "leaves": 31},
+                    "shallow_tree": {"depth": 4}}
+BOOSTING_LINE = "Gradient boosting: 300 iterations (default 100), set in the Run file."
+
+
+@pytest.fixture(scope="module")
+def with_settings(example: Written) -> Written:
+    """The example's Report written again with gradient boosting's iterations and the shallow
+    tree's depth changed in its Run file, and gradient boosting's leaves set to their
+    default."""
+    planted = copy.deepcopy(example.inputs)
+    planted.run_file["suite"]["settings"] = copy.deepcopy(CHANGED_SETTINGS)
+    return written_again(example, planted, "with-settings.html")
+
+
+def line_anchor(models: str, line: str) -> str:
+    """The id of the element holding `line` in the models part's HTML `models`."""
+    start = page.escaped_text(line.split(":", 1)[0]) + ":"
+    assert start in models, "the line is in the models part"
+    at = models.index(start)
+    ids = re.findall(r'id="([^"]+)"', models[:at])
+    assert ids, "the line has an anchor"
+    return ids[-1]
+
+
+def test_a_report_with_settings_changed_passes_every_honesty_check(
+        with_settings: Written) -> None:
+    assert report_checks.problems_in_report(with_settings.report_file, is_effects=False) == []
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_the_models_part_opens_with_one_line_per_changed_setting(with_settings: Written,
+                                                                 target: str) -> None:
+    models = part_of(with_settings.text, target, "models")
+    read = shown(models)
+    assert read.count(BOOSTING_LINE) == 1
+    assert read.count("set in the Run file.") == 2, "leaves, set to its default, isn't changed"
+    assert re.search(r"depth 4 \(default 3\), set in the Run file\.", read)
+    scores = artifact_id_of("table:model-scores", target)
+    assert models.index("set in the Run file.") < models.index(scores), "the part opens with it"
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_each_table_marks_a_model_whose_setting_changed_linking_to_its_line(
+        with_settings: Written, target: str) -> None:
+    models = part_of(with_settings.text, target, "models")
+    anchor = line_anchor(models, BOOSTING_LINE)
+    assert with_settings.text.count(f'id="{anchor}"') == 1, "one anchor on the whole page"
+    scores_at = models.index(artifact_id_of("table:model-scores", target))
+    assert f'href="#{anchor}"' in models[scores_at:], "the scores table marks it"
+    board = artifact_id_of("table:leaderboard", target, "Low" if target == "priority" else "")
+    board_at = models.index(board)
+    assert f'href="#{anchor}"' in models[board_at:], "the leaderboard marks it"
+
+
+def test_a_run_of_every_default_states_no_setting(example: Written) -> None:
+    assert "set in the Run file" not in shown(example.text)
+
+
+def test_the_settings_lines_pass_the_banned_wording_check(with_settings: Written) -> None:
+    read = shown(part_of(with_settings.text, "order_value", "models"))
+    lines = re.findall(r"[^.]*set in the Run file\.", read)
+    assert lines
+    for line in lines:
+        assert wording.banned_phrases_in(line, is_effects=False,
+                                         inside_conditional=False) == []

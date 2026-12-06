@@ -326,3 +326,75 @@ def test_a_balanced_tree_s_depth_is_the_log_of_its_leaves() -> None:
     sizes = COSTS["sizes"]
     assert sizes["forest_depth"]["default"] == math.ceil(math.log2(suite_models.FOREST_LEAVES))
     assert sizes["boosting_depth"]["default"] == math.ceil(math.log2(31))
+
+
+# --- A model's cost with the Run file's settings filled in ----------------------------------
+# `model_cost_of(model, sizes, settings)` reads `settings` as the Run file's `suite.settings`
+# holds them: each model's settings by its name, and `sample_rows`, shared by every sampled
+# model. Each setting fills the size its cost names; a setting no cost reads changes nothing.
+
+def test_with_no_settings_a_model_costs_its_stated_cost() -> None:
+    for name in sorted(MODEL_NAMES - {row.name for row in suite_models.MODELS
+                                      if row.tier == suite_models.OUT}):
+        sizes = {**AT_A_MILLION_ROWS, "K": 2}
+        assert costs.model_cost_of(name, sizes, {}) == costs.method_cost_of(name, sizes), name
+
+
+def test_the_forest_s_trees_and_leaves_fill_its_nodes_and_its_depth() -> None:
+    settings = {"random_forest": {"trees": 300, "leaves": 5000, "rows_per_tree": 50_000}}
+    cost = costs.model_cost_of("random_forest", AT_A_MILLION_ROWS, settings)
+    assert cost == costs.method_cost_of("random_forest", {
+        **AT_A_MILLION_ROWS, "trees": 300, "leaves": 5000, "rows_per_tree": 50_000,
+        "forest_depth": math.ceil(math.log2(5000))})
+    assert cost.memory_bytes == 4 * 200_000 * 39 + 16 * 300 * 5000 * 1
+
+
+def test_gradient_boosting_s_iterations_and_leaves_fill_its_trees_and_their_depth() -> None:
+    settings = {"gradient_boosting": {"iterations": 300, "leaves": 127, "learning_rate": 0.05,
+                                      "min_leaf_rows": 100}}
+    cost = costs.model_cost_of("gradient_boosting", AT_A_MILLION_ROWS, settings)
+    assert cost == costs.method_cost_of("gradient_boosting", {
+        **AT_A_MILLION_ROWS, "boosting_iterations": 300,
+        "boosting_depth": math.ceil(math.log2(127))})
+
+
+def test_knn_s_rows_fill_the_rows_it_keeps_and_its_neighbours_cost_nothing() -> None:
+    settings = {"knn": {"rows": 100_000, "neighbours": 200}}
+    cost = costs.model_cost_of("knn", AT_A_MILLION_ROWS, settings)
+    assert cost == costs.method_cost_of("knn", {**AT_A_MILLION_ROWS, "knn_rows": 100_000})
+    assert cost.memory_bytes == 8 * 100_000 * 40 + 64 * 1024 * 1024
+
+
+def test_elastic_net_s_rows_fill_the_rows_it_reads() -> None:
+    settings = {"elastic_net": {"rows": 200_000, "l1_ratio": 0.9}}
+    assert costs.model_cost_of("elastic_net", AT_A_MILLION_ROWS, settings) == (
+        costs.method_cost_of("elastic_net", {**AT_A_MILLION_ROWS, "elastic_net_rows": 200_000}))
+
+
+def test_the_approximate_kernel_svm_s_rows_and_components_fill_its_kernel_columns() -> None:
+    settings = {"approximate_kernel_svm": {"rows": 200_000, "components": 1000}}
+    assert costs.model_cost_of("approximate_kernel_svm", AT_A_MILLION_ROWS, settings) == (
+        costs.method_cost_of("approximate_kernel_svm", {
+            **AT_A_MILLION_ROWS, "kernel_rows": 200_000, "kernel_components": 1000}))
+
+
+@pytest.mark.parametrize("name", ["lda", "gradient_boosting", "multinomial_logit",
+                                  "linear_svr"])
+def test_sample_rows_fills_the_rows_every_sampled_model_reads(name: str) -> None:
+    sizes = {**AT_A_MILLION_ROWS, "K": 3}
+    cost = costs.model_cost_of(name, sizes, {"sample_rows": 500_000})
+    assert cost == costs.method_cost_of(name, {**sizes, "sample_rows": 500_000})
+    assert cost.memory_bytes > costs.method_cost_of(name, sizes).memory_bytes
+
+
+def test_the_sampled_design_is_sample_rows_by_terms_by_8_bytes_twice() -> None:
+    cost = costs.model_cost_of("lda", AT_A_MILLION_ROWS, {"sample_rows": 500_000})
+    assert cost.memory_bytes == 16 * 500_000 * 40
+
+
+def test_one_model_s_settings_never_change_another_s_cost() -> None:
+    settings = {"gradient_boosting": {"leaves": 127, "iterations": 1000},
+                "knn": {"rows": 100_000}, "elastic_net": {"rows": 200_000}}
+    for name in ("random_forest", "approximate_kernel_svm", "lda"):
+        assert costs.model_cost_of(name, AT_A_MILLION_ROWS, settings) == (
+            costs.method_cost_of(name, AT_A_MILLION_ROWS)), name

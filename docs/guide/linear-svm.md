@@ -17,9 +17,16 @@ sample.
 
 explore runs it only when the Run file's suite names it (`"add": ["linear_svm"]`), for a yes/no,
 category or ordered-category Target, beside the always-run models, never in place of one. It is
-fitted on the stated, seeded sample of at most 200,000 Training rows, each design column scaled to
-the same spread; a category Predictor is read as one 0/1 column for each level after the first. A
-Target of several classes gets one boundary per class against the rest.
+fitted on the stated, seeded sample of at most 200,000 Training rows (the Run file's
+`suite.settings` changes it with `sample_rows`; see the entry on gradient boosting), each design
+column scaled to the same spread; a category Predictor is read as one 0/1 column for each level
+after the first. A Target of several classes gets one boundary per class against the rest.
+
+Its one setting, which the Run file's `suite.settings` may change under `"linear_svm"`, is `C` 1
+(from 0.01 to 100), how much the misses weigh against keeping the coefficients small: a larger C
+follows the Training rows more closely, and a smaller one keeps the coefficients small and the
+fit steadier. A value outside its range runs as written, with a warning; the Report names
+it when it is changed.
 
 ## What it assumes, and how the Toolbox checks
 

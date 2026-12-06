@@ -1056,3 +1056,88 @@ def test_a_best_plan_s_sentences_pass_the_banned_wording_check(tmp_path: Path) -
         assert sentence
         assert wording.banned_phrases_in(sentence, is_effects=False,
                                          inside_conditional=False) == []
+
+
+# --- Each fit's memory, with the Run file's settings filled in --------------------------------
+# The plan works out each fit's stated memory at the run's sizes with suite.settings filled in
+# (`costs.model_cost_of`), and warns over 600 MB and over 1 GB, naming the setting to lower.
+# Never a refusal, and the run never lowers a setting itself. `memory_warnings_of(run_file,
+# sizes)` gives those warnings from the Run file and the sizes, by their names in the stated
+# costs; the plan's Proposal carries them.
+
+# A run 1,000,000 rows by 40 columns: one number Target, 39 Predictors, 40 design terms.
+AT_A_MILLION_ROWS = {"n": 1_000_000, "n_tv": 800_000, "n_tr": 600_000, "n_v": 200_000,
+                     "n_c": 200_000, "p": 39, "q": 40, "K": 1, "targets": 1}
+
+
+def suite_run_file(add: list[str], settings: dict[str, object]) -> dict[str, object]:
+    """An explore Run file of one number Target over the Clean dataset, its suite adding
+    `add` with `settings`."""
+    explore = explore_run_file(targets={"revenue": ["staff", "site"]}, grouping=[],
+                               periods=[], clean_datasets=[CLEAN])
+    explore["suite"]["add"] = add
+    explore["suite"]["settings"] = settings
+    return explore
+
+
+def warnings_about(warnings: list[str], *words: str) -> list[str]:
+    """The warnings that hold every one of `words`, read without case."""
+    return [warning for warning in warnings
+            if all(word.lower() in warning.lower() for word in words)]
+
+
+def test_every_fit_at_its_defaults_on_a_million_rows_gives_no_memory_warning() -> None:
+    explore = suite_run_file(["knn", "random_forest", "elastic_net", "approximate_kernel_svm"],
+                             {})
+    assert run_plan.memory_warnings_of(explore, AT_A_MILLION_ROWS) == []
+
+
+def test_sample_rows_past_600_mb_warns_naming_sample_rows() -> None:
+    explore = suite_run_file([], {"sample_rows": 500_000})
+    warnings = run_plan.memory_warnings_of(explore, {**AT_A_MILLION_ROWS, "p": 150,
+                                                     "q": 151})
+    assert warnings_about(warnings, "sample_rows", "600 MB"), warnings
+
+
+def test_sample_rows_past_1_gb_warns_naming_sample_rows() -> None:
+    explore = suite_run_file([], {"sample_rows": 500_000})
+    warnings = run_plan.memory_warnings_of(explore, {**AT_A_MILLION_ROWS, "p": 300,
+                                                     "q": 301})
+    assert warnings_about(warnings, "sample_rows", "1 GB"), warnings
+
+
+def test_knn_s_rows_past_600_mb_warn_naming_knn_s_rows() -> None:
+    explore = suite_run_file(["knn"], {"knn": {"rows": 100_000}})
+    warnings = run_plan.memory_warnings_of(explore, {**AT_A_MILLION_ROWS, "q": 800})
+    assert warnings_about(warnings, "knn", "rows", "600 MB"), warnings
+
+
+def test_the_forest_past_1_gb_warns_naming_its_trees() -> None:
+    explore = suite_run_file(["random_forest"], {"random_forest": {"trees": 20_000,
+                                                                   "leaves": 5000}})
+    warnings = run_plan.memory_warnings_of(explore, AT_A_MILLION_ROWS)
+    assert warnings_about(warnings, "trees", "1 GB"), warnings
+
+
+def test_a_model_the_run_doesn_t_fit_gives_no_memory_warning() -> None:
+    explore = suite_run_file([], {"knn": {"rows": 100_000}})
+    warnings = run_plan.memory_warnings_of(explore, {**AT_A_MILLION_ROWS, "q": 800})
+    assert warnings_about(warnings, "knn") == [], warnings
+
+
+@pytest.mark.parametrize(("trees", "limit"), [(10_000, "600 MB"), (20_000, "1 GB")])
+def test_a_planted_run_file_s_memory_warning_shows_in_the_plan_never_as_a_refusal(
+        tmp_path: Path, trees: int, limit: str) -> None:
+    write_clean_dataset(tmp_path, orders_table({"north": 600, "south": 400}), TYPES)
+    explore = suite_run_file(["random_forest"], {"random_forest": {"trees": trees,
+                                                                   "leaves": 5000}})
+    proposal = plan_of(tmp_path, explore).proposals[0]
+    assert proposal.refuse == []
+    assert warnings_about(proposal.warn, "trees", limit), proposal.warn
+    assert explore["suite"]["settings"] == {"random_forest": {"trees": trees, "leaves": 5000}}
+
+
+def test_a_planted_run_file_at_its_defaults_shows_no_memory_warning(tmp_path: Path) -> None:
+    write_clean_dataset(tmp_path, orders_table({"north": 600, "south": 400}), TYPES)
+    proposal = plan_of(tmp_path, suite_run_file(["random_forest"], {})).proposals[0]
+    assert proposal.refuse == [] and proposal.warn == []

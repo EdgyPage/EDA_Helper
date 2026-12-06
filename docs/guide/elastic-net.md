@@ -21,6 +21,14 @@ and the Validation part scores both. It is fitted on its own stated, seeded samp
 50,000 Training rows, its strength chosen on five folds of that sample, each Unit's rows kept in
 one fold (with no Unit key, or fewer than five Units, five blocks of rows in their order).
 
+Its settings, which the Run file's `suite.settings` may change under `"elastic_net"`, are
+`l1_ratio` 0.5 (from 0.05 to 1), the share of its penalty that sets coefficients to 0: nearer 1 it
+keeps fewer Predictors, only one of two that repeat each other, and nearer 0 it shrinks every
+coefficient and keeps them all; and `rows` 50,000 (from 10,000 to 200,000), the most Training rows
+it reads: more give steadier coefficients, at memory that grows with them, since each strength
+tried holds a prediction of every row. A value outside its range runs as written, with a warning;
+the Report names each setting changed.
+
 ## What it assumes, and how the Toolbox checks
 
 - A straight-line relation, as OLS's.

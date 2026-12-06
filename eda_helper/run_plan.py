@@ -56,6 +56,12 @@ models only when handed the whole Run file: a run hands step 1 no `suite`, so th
 Report's opening names them. It refuses where the Study has no finished explore run, or
 where that run read other Targets, or other Predictors of a Target, naming each difference.
 
+**Each fit's memory.** Where the plan is handed the Run file's `suite`, it works out each
+model's stated memory at the run's sizes with `suite.settings` filled in
+(`costs.model_cost_of`), for every model the run may fit, and warns of each past 600 MB or 1 GB,
+naming the setting to lower (`memory_warnings_of`). It never refuses for it, and the run never
+lowers a setting itself.
+
 **Shared by the steps.** `add_result` gathers the `StepResult`s of the steps that follow the
 plan, in every Workflow it starts; `artifacts.artifact_of` reads an earlier step's Artifact.
 
@@ -92,12 +98,13 @@ from .records import StepResult
 from .wording import count_of, joined_as_list
 from .refusals import refuse
 from .rules import RULES, sentence_of
-from .run_file import read_run_file
+from .costs import model_cost_of, settings_to_lower
+from .run_file import OUT, models_fitted_by, read_run_file
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
                           earlier_rates, estimate_text, gathered_sizes, sizes_of,
                           step_operations_of)
-from .suite_models import MODELS, OUT
+from .suite_models import CHANCE_TYPES, MODELS, MOST_LEVELS, model_row
 from .text import number_text
 from .units import REACHED_THE_END
 
@@ -156,6 +163,15 @@ LEADERBOARD_PREFIX = "table:leaderboard"
 # The Target types a periods run fits the always-run models of, once, only to find Leads among a
 # Grouping column's groups: a number, or a yes or no.
 LEADS_MODEL_TYPES = (*MEASURE_TYPES, "boolean")
+# The memory past which a fit's stated memory is warned of, largest first, each with its words:
+# the 1 GB the Toolbox is built to stay within, and 600 MB, past which a fit leaves little of it
+# for the rest of the run.
+MEMORY_WARNINGS = ((2**30, "1 GB, the memory the Toolbox is built to stay within"),
+                   (600 * 2**20, "600 MB, well over half the memory the Toolbox is built to "
+                                 "stay within"))
+MEBIBYTE = 2**20
+# The Workflows that fit the suite's models, whose plan warns of each fit's memory.
+SUITE_WORKFLOWS = ("explore",)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -235,15 +251,23 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
                "which knows its Study.")
     datasets = [_opened_dataset(inputs.study_folder, name, roles.derived_sets)
                 for name in roles.clean_datasets]
-    estimate = _estimate_artifact(inputs.run_file, inputs.study_folder, workflow)
+    sizes = sizes_of(inputs.run_file, dataset_sizes_of(inputs.run_file, inputs.study_folder))
+    estimate = _estimate_artifact(sizes, inputs.study_folder, workflow)
     leakage_refusals = []
     if workflow in LEAKAGE_REFUSAL_WORKFLOWS:
         leakage_refusals = _leakage_refusals(inputs.run_file, inputs.study_folder, roles,
                                              datasets)
-    result = _counted_plan(roles, datasets, workflow, estimate, leakage_refusals)
     # The runner hands the plan only the Run file's sections it reads, never suite (a change
-    # to suite.only reruns from the models step, not from here): the plan names the earlier
-    # run's models where it is given the whole Run file.
+    # to suite.only or suite.settings reruns from the models step, not from here): the plan
+    # warns of each fit's memory, and names the earlier run's models, where it is given the
+    # whole Run file.
+    memory_warnings = []
+    if workflow in SUITE_WORKFLOWS and "suite" in inputs.run_file:
+        memory_warnings = memory_warnings_of(
+            inputs.run_file, sizes | _model_sizes_of(roles, datasets),
+            target_types=_target_types_of(roles, datasets))
+    result = _counted_plan(roles, datasets, workflow, estimate,
+                           leakage_refusals, memory_warnings)
     if workflow in BEST_WORKFLOWS and inputs.run_file.get("suite", {}).get("only") == BEST:
         best = best_of_latest_run(inputs.run_file, inputs.study_folder)
         plan = result.proposals[0]
@@ -253,6 +277,81 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
         level = confidence_of(inputs.run_file)
         result.proposals.extend(_leave_out_proposals(roles, datasets, level))
     return result
+
+
+def memory_warnings_of(run_file: dict[str, object], sizes: dict[str, float], *,
+                       target_types: set[str] | None = None) -> list[str]:
+    """A warning for each model the Run file `run_file` may fit whose stated memory passes
+    600 MB or 1 GB. Its memory is read at the run's `sizes`, by their names in the stated
+    costs, with its `suite.settings` filled in (`costs.model_cost_of`); the models are those
+    `run_file.models_fitted_by` gives, kept to those that read one of `target_types` where
+    they are given. Each warning names the settings to lower, those behind the largest part
+    of that memory (`costs.settings_to_lower`); the run fits the model with the settings as
+    written."""
+    suite = run_file["suite"]
+    settings = suite.get("settings", {})
+    warnings = []
+    for name in models_fitted_by(suite.get("add", []), suite.get("only")):
+        if target_types is not None and not target_types & set(model_row(name).target_types):
+            continue
+        memory = model_cost_of(name, sizes, settings).memory_bytes
+        passed = [words for limit, words in MEMORY_WARNINGS if memory > limit]
+        if passed:
+            warnings.append(_memory_warning(name, memory, passed[0],
+                                            settings_to_lower(name, sizes, settings)))
+    return warnings
+
+
+def _memory_warning(name: str, memory: float, limit: str, to_lower: list[str]) -> str:
+    """The warning that the model `name` would hold `memory` bytes, past `limit`, naming the
+    settings `to_lower`, or fewer Predictors where no setting lowers it."""
+    lower = "offer fewer Predictors"
+    if to_lower:
+        named = joined_as_list([f"suite.settings.{setting}" for setting in to_lower], "or")
+        lower = f"lower {named} in the Run file"
+    return (f"{model_row(name).title} would hold about "
+            f"{number_text(round(memory / MEBIBYTE))} MB at this run's sizes, past {limit}: "
+            f"{lower} to lower it. The run fits it as the Run file sets it.")
+
+
+def _model_sizes_of(roles: _Roles, datasets: list[_Dataset]) -> dict[str, float]:
+    """The sizes the models' stated memory reads that only the data says, at their most over
+    the Targets: the terms of a model's design (`q`), each category counting its levels but
+    one, at most MOST_LEVELS, before rare levels are pooled; and the Target's classes
+    (`K`), 1 for a number Target."""
+    terms = [1]
+    classes = [1]
+    for target, predictors in roles.predictors.items():
+        holding = _holding(datasets, target)
+        if not holding:
+            continue
+        dataset = holding[0]
+        terms.append(1 + sum(_terms_of_column(dataset, name) for name in predictors
+                             if name in dataset.columns))
+        if dataset.types[target] in CHANCE_TYPES:
+            classes.append(max(1, _levels_of(dataset.columns[target])))
+    return {"q": max(terms), "K": max(classes)}
+
+
+def _target_types_of(roles: _Roles, datasets: list[_Dataset]) -> set[str]:
+    """The types of the Targets, each as the first dataset holding it types it."""
+    return {_holding(datasets, target)[0].types[target] for target in roles.predictors
+            if _holding(datasets, target)}
+
+
+def _terms_of_column(dataset: _Dataset, name: str) -> int:
+    """The design terms of the column `name`: a category's levels but one, at most
+    MOST_LEVELS; one for any other column."""
+    if dataset.types[name] not in CHANCE_TYPES:
+        return 1
+    return max(1, min(_levels_of(dataset.columns[name]), MOST_LEVELS) - 1)
+
+
+def _levels_of(column: pd.Series) -> int:
+    """How many levels a coded column has: its categories, or its distinct values."""
+    if isinstance(column.dtype, pd.CategoricalDtype):
+        return len(column.cat.categories)
+    return int(column.nunique())
 
 
 def check_run_plan_decision(proposal: Proposal, decision: Decision) -> None:
@@ -486,10 +585,12 @@ def add_result(result: StepResult, other: StepResult) -> None:
 
 
 def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
-                  estimate: ArtifactData, leakage_refusals: list[str]) -> StepResult:
+                  estimate: ArtifactData, leakage_refusals: list[str],
+                  memory_warnings: list[str]) -> StepResult:
     """The plan once Clean datasets are named: each section counted in each dataset that holds
     its columns, each Grouping column's groups, the time estimate `estimate`, and every
-    check, the leakage audit's refusals `leakage_refusals` among them."""
+    check, the leakage audit's refusals `leakage_refusals` and the fits' `memory_warnings`
+    among them."""
     sections = _sections_of(roles, workflow)
     rows = []
     for dataset in datasets:
@@ -498,6 +599,7 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                 rows.append(_counted_section_row(section, dataset, roles, workflow))
     refusals, warnings = _counted_checks(roles, datasets, workflow)
     refusals += leakage_refusals
+    warnings += memory_warnings
     total_rows = sum(dataset.rows for dataset in datasets)
     plan = _plan_artifact(rows, total_rows, counted_caption(workflow))
     artifacts = [plan]
@@ -519,13 +621,12 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
     return StepResult(proposals=[proposal], artifacts=artifacts)
 
 
-def _estimate_artifact(run_file: dict[str, object], study_folder: Path,
+def _estimate_artifact(sizes: dict[str, float], study_folder: Path,
                        workflow: str) -> ArtifactData:
-    """The time estimate of a run of `workflow` from the Run file `run_file` in the Study
-    `study_folder`: one row for each step, with its operations at the run's sizes, its share
-    of the work, and its seconds at the middle, lowest and highest seconds per operation of
-    the Workflow's last finished runs, as the module says; NaN where it has none."""
-    sizes = sizes_of(run_file, dataset_sizes_of(run_file, study_folder))
+    """The time estimate of a run of `workflow` in the Study `study_folder`: one row for each
+    step, with its operations at the run's `sizes` (`run_summary.sizes_of`), its share of the
+    work, and its seconds at the middle, lowest and highest seconds per operation of the
+    Workflow's last finished runs, as the module says; NaN where it has none."""
     operations = pd.Series(step_operations_of(workflow, sizes), dtype=float)
     rates = pd.DataFrame(earlier_rates(study_folder, workflow, EARLIER_RUNS),
                          columns=operations.index, dtype=float)

@@ -66,15 +66,18 @@ from .charts_findings import (
     model_errors_chart,
     segment_gaps_chart,
 )
+from .costs import reads_setting
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .lineage import add_lineage_entry, read_lineage
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
-from .run_plan import BASELINE_ROW, models_offered_for
+from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
+from .run_plan import BASELINE_ROW, FITTED_MODEL_NAME, models_offered_for
 from .segments import (FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of, ranking_measures_of,
                        ranking_rule_of)
 from .steps_explore import (MISSINGNESS, MISSINGNESS_ENTRY, MODELS_PROFILE, SCORE_DETAIL_IDS,
                             WEIGHTS_SENTENCE)
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
+from .suite_models import model_row
 from .suite_tests import STANDARD_TESTS, TESTS
 from .text import number_text
 from .wording import count_of, joined_as_list, level_words, unusual_point_sentence
@@ -963,7 +966,11 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     confusion matrix or error distribution, the checks with their Proposals, the warnings,
     and each fit's details."""
     target = str(profile["target"])
-    shown = [_models_opening_html(profile, links)]
+    scores = links.artifacts.get(artifact_id_of("table:model-scores", target))
+    fitted = [] if scores is None else [str(row) for row in scores.data["row"].unique()]
+    changed = _changed_settings_of(inputs.run_file, fitted)
+    shown = _settings_lines(changed, target)
+    shown.append(_models_opening_html(profile, links))
     shown += _model_lists_html(links, lineage, target)
     setup = links.artifacts.get(artifact_id_of(MODELS_PROFILE, target))
     if setup is not None and setup.data["weights"] is not None:
@@ -971,12 +978,13 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     rows = links.artifacts.get(artifact_id_of("table:model-rows", target))
     if rows is not None:
         shown.append(report.artifact_table_html(rows))
-    scores = links.artifacts.get(artifact_id_of("table:model-scores", target))
     if scores is not None:
+        marks = _setting_marks_of(changed, fitted, target)
         shown += [_errors_figure(scores, view, links) for view in views]
         shown.append(_not_compared_sentence(scores))
-        shown.append(_table_html(scores))
-        shown += _leaderboards_html(inputs, links, target, views)
+        linked = _with_setting_links(scores.data, marks)
+        shown.append(_table_html(replace(scores, data=linked)))
+        shown += _leaderboards_html(inputs, links, target, views, marks)
         models = [str(model) for model in scores.data["model"].unique()]
         shown += _score_details_html(links, target, VALIDATION_PART, models,
                                      _chosen_models_of(links, target, views))
@@ -988,22 +996,123 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     return "\n".join(shown)
 
 
+# The lead-in to the lines of the settings a Run file changes, atop a Target's models part.
+SETTINGS_LEAD_IN = ("Settings the Run file changes from their defaults, one a line; a † beside "
+                    "a model's name in the tables below links to its line.")
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ChangedSetting:
+    """One setting the Run file's `suite.settings` changes from its default: the `model` it
+    is of, or "sample_rows" for the setting every sampled model shares, the `setting` and the
+    `value` it is set to."""
+
+    model: str
+    setting: ModelSetting
+    value: object
+
+    @property
+    def sentence(self) -> str:
+        """Its line: "Gradient boosting: 300 iterations (default 100), set in the Run file."."""
+        whose = "Every sampled model"
+        if self.model != SAMPLE_ROWS_SETTING.name:
+            whose = model_row(self.model).title
+        return (f"{whose}: {self.setting.shown_as(self.value)} (default "
+                f"{self.setting.default_text}), set in the Run file.")
+
+
+def _changed_settings_of(run_file: dict[str, object],
+                         fitted: list[str]) -> list[_ChangedSetting]:
+    """Each setting the Run file's `suite.settings` changes from its default, of the models
+    `fitted` for a Target (by their rows' names), in the order written; `sample_rows` where a
+    fitted model reads the stated sample."""
+    changed = []
+    for model, values in run_file["suite"]["settings"].items():
+        if model == SAMPLE_ROWS_SETTING.name:
+            if values != SAMPLE_ROWS_SETTING.default and any(
+                    reads_setting(row, model) for row in fitted):
+                changed.append(_ChangedSetting(model=model, setting=SAMPLE_ROWS_SETTING,
+                                               value=values))
+        elif model in fitted:
+            changed += [_ChangedSetting(model=model, setting=SETTINGS[model][name], value=value)
+                        for name, value in values.items()
+                        if value != SETTINGS[model][name].default]
+    return changed
+
+
+def _setting_anchor(target: str, changed: _ChangedSetting) -> str:
+    """The anchor of a changed setting's line in the Target's models part."""
+    return f"{report.target_anchor_of(target)}-setting-{changed.model}-{changed.setting.name}"
+
+
+def _settings_lines(changed: list[_ChangedSetting], target: str) -> list[str]:
+    """A lead-in saying what the lines are and what † marks, then one line for each setting
+    `changed`, each at its own anchor; nothing where none is changed."""
+    if not changed:
+        return []
+    return [f"<p>{page.escaped_text(SETTINGS_LEAD_IN)}</p>",
+            *[f'<p id="{_setting_anchor(target, each)}">{page.escaped_text(each.sentence)}</p>'
+              for each in changed]]
+
+
+def _setting_marks_of(changed: list[_ChangedSetting], fitted: list[str],
+                      target: str) -> dict[str, str]:
+    """The anchor each fitted model's mark links to, by its row's name: its first own setting
+    changed, or the stated sample's where it reads it and only that is changed."""
+    marks: dict[str, str] = {}
+    for each in changed:
+        if each.model != SAMPLE_ROWS_SETTING.name:
+            marks.setdefault(each.model, _setting_anchor(target, each))
+    for each in changed:
+        if each.model == SAMPLE_ROWS_SETTING.name:
+            for row in fitted:
+                if reads_setting(row, each.model):
+                    marks.setdefault(row, _setting_anchor(target, each))
+    return marks
+
+
+def _with_setting_links(table: pd.DataFrame, marks: dict[str, str]) -> pd.DataFrame:
+    """`table` with each model whose settings changed marked in its `model` column by a link
+    to its line (`marks`, by row name)."""
+    if not marks:
+        return table
+    marked = table.copy()
+    cells = {model: _name_linked_to_setting(str(model), marks)
+             for model in table["model"].unique()}
+    marked["model"] = table["model"].map(cells)
+    return marked
+
+
+def _name_linked_to_setting(model: str, marks: dict[str, str]) -> page.HtmlCell:
+    """A fitted model's name as a table cell, with a mark linking to its settings' line where
+    `marks` holds its row."""
+    name = page.escaped_text(model)
+    matched = FITTED_MODEL_NAME.match(model)
+    anchor = marks.get(matched["row"]) if matched is not None else None
+    if anchor is not None:
+        name += (f' <a href="#{anchor}" title="A setting changed in the Run file, said at the '
+                 'top of this part">†</a>')
+    return page.HtmlCell(html=name)
+
+
 def _leaderboards_html(inputs: StepInputs, links: report.ReportLinks, target: str,
-                       views: list[_View]) -> list[str]:
+                       views: list[_View], marks: dict[str, str]) -> list[str]:
     """Each view's leaderboard, showing as many slots as the Run file's `suite.leaderboard`
-    names; none where the run wrote none."""
+    names, each model whose settings changed marked (`marks`); none where the run wrote
+    none."""
     size = leaderboard_slots_of(inputs.run_file)
     boards = [(links.artifacts.get(artifact_id_of("table:leaderboard", target, view.label)),
                view) for view in views]
-    return [_leaderboard_html(board, view, size, links) for board, view in boards
+    return [_leaderboard_html(board, view, size, links, marks) for board, view in boards
             if board is not None]
 
 
 def _leaderboard_html(board: ArtifactData, view: _View, size: int,
-                      links: report.ReportLinks) -> str:
+                      links: report.ReportLinks, marks: dict[str, str]) -> str:
     """One view's leaderboard: its top `size` models with their intervals, families and marks,
     each family's best wherever it ranks, and what the ranking can't tell: the models tied
-    with the winner, and a winner alone of its family among slots another family holds."""
+    with the winner, and a winner alone of its family among slots another family holds. A
+    model whose settings changed carries a mark linking to its line (`marks`)."""
     table = board.data
     top = table[table["slot"] <= size]
     leading = ranking_measures_of(view.yes_no)[0]
@@ -1023,11 +1132,12 @@ def _leaderboard_html(board: ArtifactData, view: _View, size: int,
         f'(<span class="n">n = {number_text(board.n)}</span> Validation rows).',
         *(page.escaped_text(sentence) for sentence in after_citation if sentence)])
     family_bests = table[table["family_best"]]
+    top_shown = _with_setting_links(_board_as_shown(top, leading), marks)
+    bests_shown = _with_setting_links(_board_as_shown(family_bests, leading), marks)
     return (f'<div class="numbers"><p>{opening} {_guide_links(("leaderboard",), links)}</p>'
-            f'<div class="table-scroll">{page.data_table(_board_as_shown(top, leading))}</div>'
+            f'<div class="table-scroll">{page.data_table(top_shown)}</div>'
             f"<p>Each family's best, wherever it ranks, so no family hides behind the winner:"
-            f'</p><div class="table-scroll">'
-            f"{page.data_table(_board_as_shown(family_bests, leading))}</div></div>")
+            f'</p><div class="table-scroll">{page.data_table(bests_shown)}</div></div>')
 
 
 def _board_as_shown(rows: pd.DataFrame, measure: str) -> pd.DataFrame:

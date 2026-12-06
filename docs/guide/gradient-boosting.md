@@ -24,6 +24,23 @@ on the absolute error, so it predicts the median, the value the misses are measu
 count, on the Poisson loss; for yes/no and classes, it gives each class's chance. A category is
 read as a category.
 
+Its settings, which the Run file's `suite.settings` may change under `"gradient_boosting"`, are
+`iterations` 100 (from 20 to 1,000), the most trees it grows (on more than 10,000 rows it can
+stop sooner, as the next section says): more follow the Training rows more closely and take
+longer, in step with their number, and fewer can stop before the trees find the data's shape;
+`leaves` 31 (from 8 to 127), the most leaves a tree grows: more find finer interactions, one
+Predictor's effect changing with another's, at more memory; `learning_rate` 0.1 (from 0.01 to
+0.3), how much each tree counts: a larger rate gets as far with fewer trees but can overshoot the
+best fit, a smaller one needs more iterations;
+and `min_leaf_rows` 20 (from 5 to 1,000), the fewest rows a leaf holds: fewer let a leaf follow a
+handful of rows, noise among them, and more keep each leaf steady but can miss a small group.
+`sample_rows` 200,000 (from 50,000 to 500,000), written in `suite.settings` beside the models,
+not under one, is the most Training rows of the seeded sample every model fitted on one reads:
+the multinomial and ordered Logits, gradient boosting, the shallow tree, the median and p90
+quantile regressions, the robust regression, the random forest, LDA, QDA, and the linear SVM
+and SVR. A value outside its range runs as written, with a warning; the Report names each
+setting changed.
+
 ## What it assumes, and how the Toolbox checks
 
 Little about the data's shape. It can fit the Training rows too closely; on more than 10,000
