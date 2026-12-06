@@ -39,10 +39,11 @@ flowchart TD
     s2["2. Run each Raw data source's Cleaning script"]
     s3{"3. Propose each column's type"}
     s4{"4. Propose which values mean missing, a #quot;was missing#quot; column beside a column with gaps, columns to drop, and which columns are constant or identifiers"}
-    s5{"5. Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target"}
-    s6{"6. Propose the Split into the Training, Validation and Confirmation parts"}
-    s7["7. Export the Clean dataset"]
-    s8["8. Write the Report"]
+    s5{"5. Check each data quality rule on every row, and propose removing duplicate rows and the rows that repeat a Unit key"}
+    s6{"6. Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target"}
+    s7{"7. Propose the Split into the Training, Validation and Confirmation parts"}
+    s8["8. Export the Clean dataset"]
+    s9["9. Write the Report"]
     goal(["a Clean dataset, with the record of every Decision that made it, and its Report"])
     m0 --> s1
     m1 --> s1
@@ -53,7 +54,8 @@ flowchart TD
     s5 --> s6
     s6 --> s7
     s7 --> s8
-    s8 --> goal
+    s8 --> s9
+    s9 --> goal
 ```
 
 | # | Step | Function | Reads from the Run file | Decision |
@@ -62,10 +64,11 @@ flowchart TD
 | 2 | Run each Raw data source's Cleaning script | `steps_prepare.cleaning_scripts` | inputs, cleaning_scripts |  |
 | 3 | Propose each column's type | `steps_prepare.type_proposals` | columns | ◆ |
 | 4 | Propose which values mean missing, a "was missing" column beside a column with gaps, columns to drop, and which columns are constant or identifiers | `steps_prepare.column_proposals` | decisions | ◆ |
-| 5 | Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target | `steps_prepare.transform_proposals` | objective.confidence, combinations, decisions | ◆ |
-| 6 | Propose the Split into the Training, Validation and Confirmation parts | `steps_prepare.split_proposal` | columns, split, decisions | ◆ |
-| 7 | Export the Clean dataset | `steps_prepare.clean_dataset_export` | columns, split, decisions |  |
-| 8 | Write the Report | `report_prepare.prepare_report` | inputs, quality_rules, compare_with, decisions |  |
+| 5 | Check each data quality rule on every row, and propose removing duplicate rows and the rows that repeat a Unit key | `steps_prepare.data_quality` | quality_rules, decisions | ◆ |
+| 6 | Propose transforms, each a new column beside its raw one, judged on each column's own shape (its skew), never on a Target | `steps_prepare.transform_proposals` | objective.confidence, combinations, decisions | ◆ |
+| 7 | Propose the Split into the Training, Validation and Confirmation parts | `steps_prepare.split_proposal` | columns, split, decisions | ◆ |
+| 8 | Export the Clean dataset | `steps_prepare.clean_dataset_export` | columns, split, decisions |  |
+| 9 | Write the Report | `report_prepare.prepare_report` | inputs, compare_with, decisions |  |
 
 ## explore
 

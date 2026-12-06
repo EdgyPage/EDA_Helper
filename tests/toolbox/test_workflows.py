@@ -44,7 +44,8 @@ REPORTS = {"prepare": report_prepare.prepare_report, "explore": report_explore.e
 # explore's models, whose Proposals Segments and the Confirmation part wait on (0.2 ticket 19,
 # Q8).
 DECISION_STEPS = {
-    "prepare": ["type_proposals", "column_proposals", "transform_proposals", "split_proposal"],
+    "prepare": ["type_proposals", "column_proposals", "data_quality", "transform_proposals",
+                "split_proposal"],
     "explore": ["run_plan_proposal", "collinearity_and_pruning", "models"],
     "effects": ["run_plan_proposal"],
     "periods": ["run_plan_proposal", "period_column_proposal"],
@@ -161,10 +162,12 @@ def test_graph_requests_and_compare_with_are_read_by_no_step_only_the_report(
     assert "compare_with" in workflow.report_reads
 
 
-def test_prepare_s_report_reads_its_data_quality_rules() -> None:
-    assert "quality_rules" in workflows.WORKFLOWS["prepare"].report_reads
-    for name in REPORTS_WITH_GRAPHS:
-        assert "quality_rules" not in workflows.WORKFLOWS[name].report_reads
+def test_only_prepare_s_data_quality_step_reads_the_data_quality_rules() -> None:
+    for name, workflow in workflows.WORKFLOWS.items():
+        readers = [step.function.__name__ for step in workflow.steps
+                   if "quality_rules" in step.reads]
+        assert readers == (["data_quality"] if name == "prepare" else []), name
+        assert "quality_rules" not in workflow.report_reads, name
 
 
 @pytest.mark.parametrize("name", list(JUDGING_STEPS))

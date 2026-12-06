@@ -15,6 +15,9 @@ Its own sections, between the shell's Summary and its Lineage:
   on it, read-only, with its evidence and Decision (`profile:columns`,
   `table:column-summary`).
 - **The Types form**, whole (`table:types-form`).
+- **Data quality**: each data quality rule with its failing rows and what was done with them,
+  the duplicate rows and repeated Unit keys found, the rows left out, and the step's
+  Proposals (`table:quality-rules`, `profile:data-quality`).
 - **The transforms**: each transform's table and Proposal (`table:power-transforms`,
   `table:date-columns`, `table:combinations`).
 - **The Split**: the sentence on what its Confirmation score means, its Proposal with its
@@ -52,12 +55,14 @@ from .steps_prepare import (
     COLUMN_SUMMARY_ID,
     COMBINATIONS_ID,
     CONFIRMATION_SENTENCE_KEY,
+    DATA_QUALITY_ID,
     DATE_COLUMNS_ID,
     GOING_AHEAD,
     HISTOGRAMS_ID,
     LEFT_OUT_COLUMN,
     POWER_TRANSFORMS_ID,
     PROFILE_ID,
+    QUALITY_RULES_ID,
     RAW_PROFILE_ID,
     SPLIT_CHECKS_ID,
     SPLIT_COVERAGE_ID,
@@ -67,7 +72,7 @@ from .steps_prepare import (
 )
 from .suite_transforms import transform_row
 from .text import number_text
-from .wording import count_of
+from .wording import count_of, joined_as_list
 
 TITLE = "prepare's Report"
 # The steps whose Proposals are about one column, shown in its card.
@@ -92,6 +97,7 @@ WARNED_FLAG = ("This column needed your own Decision: a Proposal on it carried a
 RAW_DATA = ("raw-data", "The Raw data")
 COLUMNS = ("columns", "Each column")
 TYPES_FORM = ("types-form", "The Types form")
+DATA_QUALITY = ("data-quality", "Data quality")
 TRANSFORMS = ("transforms", "The transforms")
 SPLIT = ("split", "The Split")
 
@@ -113,6 +119,7 @@ def prepare_report(inputs: StepInputs) -> report.ReportPage:
     sections = [(*RAW_DATA, _raw_data_html(inputs, links)),
                 (*COLUMNS, _columns_html(inputs, links)),
                 (*TYPES_FORM, _types_form_html(links)),
+                (*DATA_QUALITY, _data_quality_html(inputs, links)),
                 (*TRANSFORMS, _transforms_html(inputs, links)),
                 (*SPLIT, _split_html(inputs, links))]
     return report.report_page(
@@ -233,10 +240,15 @@ def _opening_html(inputs: StepInputs, links: report.ReportLinks, columns: list[s
     made = "a Clean dataset"
     if name is not None:
         made = f"the Clean dataset {name}"
+    quality = links.artifacts[DATA_QUALITY_ID].data
+    kept = "every row"
+    if quality["rows_left_out"] > 0:
+        kept = (f"{number_text(quality['rows_kept'])} rows, the data quality step having left "
+                f"out {number_text(quality['rows_left_out'])}")
     return (f"<p>This prepare run read {number_text(rows)} rows from "
             f"{count_of(len(sources), 'Raw data source')}, with "
             f"{count_of(read_columns, 'column')} once any Cleaning script had run, and "
-            f"exported {page.escaped_text(made)}: every row, in "
+            f"exported {page.escaped_text(made)}: {kept}, in "
             f"{count_of(len(columns), 'column')}, among them {PART_COLUMN}, which names each "
             "row's part of the Split. Prepare proposes and you decide.</p>"
             "<p>The Clean dataset's columns, each linking its Lineage, the steps that made it "
@@ -587,6 +599,44 @@ def _sampled_sentence(links: report.ReportLinks) -> str:
     return f" {page.escaped_text(sampled_columns_sentence(columns))}"
 
 
+def _data_quality_html(inputs: StepInputs, links: report.ReportLinks) -> str:
+    """Each data quality rule, its failing rows and what was done with them; the duplicate
+    rows and repeated Unit keys found; the rows left out; and the step's Proposals."""
+    quality = links.artifacts[DATA_QUALITY_ID].data
+    rules = links.artifacts[QUALITY_RULES_ID]
+    shown = ["<p>Each data quality rule in the Run file's <code>quality_rules</code> is "
+             "checked on every row once each column's type is decided. A rule marked "
+             "<code>leave_out</code> leaves the rows that fail it out of the Clean dataset, "
+             "with their count; one marked <code>refuse</code> stops the run where any row "
+             "fails it. A row missing a value a comparison reads isn't counted as failing "
+             "it: the column's card counts its missing values.</p>"]
+    if len(rules.data) == 0:
+        shown.append("<p>The Run file's <code>quality_rules</code> names no rule, so no row "
+                     "was checked against one. Evidence: "
+                     f"{report.citation_chips([QUALITY_RULES_ID], links)}</p>")
+    else:
+        shown.append(report.artifact_table_html(rules))
+    duplicates = quality["duplicate_rows"]
+    found = "No duplicate row was found"
+    if duplicates > 0:
+        found = f"{count_of(duplicates, 'duplicate row')} found"
+    repeats = [f"{page.escaped_text(column)} repeats on {count_of(rows, 'row')}"
+               for column, rows in quality["repeated_unit_keys"].items()]
+    repeated = "no Unit key repeats"
+    if repeats:
+        repeated = joined_as_list(repeats)
+    shown.append(f"<p>{found}, each repeating an earlier row in every column; {repeated} "
+                 "(not counting duplicate rows). Of the "
+                 f"{count_of(quality['rows'], 'row')} checked, "
+                 f"{number_text(quality['rows_left_out'])} were left out of the Clean dataset "
+                 f"and {number_text(quality['rows_kept'])} kept. Evidence: "
+                 f"{report.citation_chips([DATA_QUALITY_ID], links)}</p>")
+    for proposal in _result(inputs, "data_quality").proposals:
+        shown.append(report.proposal_html(
+            proposal, report.decision_of(proposal.id, inputs), links))
+    return "\n".join(shown)
+
+
 def _transforms_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     """Each transform's table and each transform Proposal, with the Statistics guide's entry
     for each kind of transform proposed."""
@@ -668,17 +718,21 @@ def _split_table_html(links: report.ReportLinks, artifact_id: str) -> str:
 
 def _rows_dropped(inputs: StepInputs, links: report.ReportLinks
                   ) -> list[tuple[str, int, int, str]]:
-    """Each step of prepare that reads every row, and why it drops none; each Cleaning
-    script's drop is the shell's."""
+    """Each step of prepare that reads every row, and the rows it drops and why: the data
+    quality step's, and none at the others; each Cleaning script's drop is the shell's."""
     read = sum(source["rows"] for source in _sources_of(inputs))
-    exported = links.artifacts[COLUMN_SUMMARY_ID].n
+    quality = links.artifacts[DATA_QUALITY_ID].data
+    kept = quality["rows_kept"]
     titles = links.step_titles
     return [(titles.get("raw_data_profile", "raw data profile"), read, read,
              "every row of every source is read as strings; none is dropped as it is read"),
-            (titles.get("clean_dataset_export", "clean dataset export"), exported, exported,
-             "prepare drops no row: a value that doesn't read as its column's type is made "
-             "missing, never dropped, and the rows the Split leaves out of fitting and scoring "
-             f"keep their part, marked in {LEFT_OUT_COLUMN}")]
+            (titles.get("data_quality", "data quality"), quality["rows"], kept,
+             "each row failing a data quality rule marked leave_out is left out, and each "
+             "duplicate row or row repeating a Unit key whose Proposal was accepted"),
+            (titles.get("clean_dataset_export", "clean dataset export"), kept, kept,
+             "prepare drops no other row: a value that doesn't read as its column's type is "
+             "made missing, never dropped, and the rows the Split leaves out of fitting and "
+             f"scoring keep their part, marked in {LEFT_OUT_COLUMN}")]
 
 
 def _data_names(inputs: StepInputs, links: report.ReportLinks) -> list[str]:

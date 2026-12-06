@@ -564,6 +564,9 @@
    "c": {
     "meaning": "columns of the dataset read"
    },
+   "rule_comparisons": {
+    "meaning": "comparisons in the Run file's data quality rules, each read over every row"
+   },
    "targets": {
     "meaning": "Targets"
    },
@@ -2799,6 +2802,34 @@
     ],
     "source": "each column's values read once; own count"
    },
+   "data_quality": {
+    "big_o": "O(n·(c + rule_comparisons))",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "c": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "rule_comparisons": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "each column factorized once into one code per row for the duplicate rows; each comparison one pass over whole columns; own count"
+   },
    "transform_checks": {
     "big_o": "O(n·p_m)",
     "time": [
@@ -2983,6 +3014,13 @@
     "column_proposals": [
      {
       "method": "column_checks",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "data_quality": [
+     {
+      "method": "data_quality",
       "coefficient": 1,
       "powers": {}
      }
