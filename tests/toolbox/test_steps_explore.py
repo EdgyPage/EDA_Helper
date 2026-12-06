@@ -296,10 +296,10 @@ def test_segments_and_the_confirmation_part_wait_for_the_model_decisions(
                    for path in third_stop)
     proposals = [p["id"] for p in read_content(explored.run_folder)["proposals"]
                  if p["step"] == "models"]
-    assert "model:order_value:gamma" in proposals
+    assert "model:order_value:gamma_regression" in proposals
     # accept_all accepted it at that stop, so the models step ran again and fitted it.
     scores = artifact(explored, "table:model-scores-order_value").data
-    assert "gamma (full)" in set(scores["model"])
+    assert "gamma_regression (full)" in set(scores["model"])
 
 
 def test_the_pruned_models_leave_out_what_the_accepted_pruning_drops(
@@ -581,12 +581,12 @@ def test_every_overall_score_is_weighted_by_the_split_s_stratum_weights(
 
 def test_a_model_the_suite_names_is_fitted_and_never_proposed() -> None:
     checks = pd.DataFrame([
-        {"target": "order_value", "model": "gamma", "proposed": True,
+        {"target": "order_value", "model": "gamma_regression", "proposed": True,
          "reason": "The misses grow with order_value's level."},
         {"target": "order_value", "model": "huber", "proposed": True, "reason": "Pulled."},
         {"target": "order_value", "model": "elastic_net", "proposed": False,
          "reason": "Few terms."}])
-    kept = steps_explore._checks_without_named(checks, ["gamma", "elastic_net"])
+    kept = steps_explore._checks_without_named(checks, ["gamma_regression", "elastic_net"])
     assert kept["proposed"].tolist() == [False, True, False]
     assert kept["reason"].iloc[0].startswith("Named in the Run file's suite.add, so it is "
                                              "fitted already and isn't proposed.")

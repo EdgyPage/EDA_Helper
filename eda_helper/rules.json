@@ -229,9 +229,9 @@
     "shallow_tree",
     "quantile_median",
     "quantile_p90",
-    "gamma",
+    "gamma_regression",
     "log_ols",
-    "negative_binomial",
+    "negative_binomial_regression",
     "robust_regression",
     "elastic_net",
     "random_forest",
@@ -857,16 +857,16 @@
     "meaning": "times the run fits quantile_p90: once for each Target it fits, on each list of Predictors",
     "default": 0
    },
-   "gamma_fits": {
-    "meaning": "times the run fits gamma: once for each Target it fits, on each list of Predictors",
+   "gamma_regression_fits": {
+    "meaning": "times the run fits gamma_regression: once for each Target it fits, on each list of Predictors",
     "default": 0
    },
    "log_ols_fits": {
     "meaning": "times the run fits log_ols: once for each Target it fits, on each list of Predictors",
     "default": 0
    },
-   "negative_binomial_fits": {
-    "meaning": "times the run fits negative_binomial: once for each Target it fits, on each list of Predictors",
+   "negative_binomial_regression_fits": {
+    "meaning": "times the run fits negative_binomial_regression: once for each Target it fits, on each list of Predictors",
     "default": 0
    },
    "robust_regression_fits": {
@@ -914,9 +914,9 @@
      "shallow_tree_fits",
      "quantile_median_fits",
      "quantile_p90_fits",
-     "gamma_fits",
+     "gamma_regression_fits",
      "log_ols_fits",
-     "negative_binomial_fits",
+     "negative_binomial_regression_fits",
      "robust_regression_fits",
      "elastic_net_fits",
      "random_forest_fits",
@@ -1331,7 +1331,7 @@
     ],
     "source": "statsmodels 0.14.6 QuantReg: reweighted least squares, each step X'WX and its inverse; own count"
    },
-   "gamma": {
+   "gamma_regression": {
     "big_o": "O((glm_passes+1)·n_tr·q²) + O(q³)",
     "time": [
      {
@@ -1430,7 +1430,7 @@
     ],
     "source": "least squares by QR on the log of the Target, keeping every Training row's residual for the smearing; own count"
    },
-   "negative_binomial": {
+   "negative_binomial_regression": {
     "big_o": "O((glm_passes+1)·n_tr·q²) + O(q³)",
     "time": [
      {
@@ -3212,10 +3212,10 @@
       }
      },
      {
-      "method": "gamma",
+      "method": "gamma_regression",
       "coefficient": 1,
       "powers": {
-       "gamma_fits": 1
+       "gamma_regression_fits": 1
       }
      },
      {
@@ -3226,10 +3226,10 @@
       }
      },
      {
-      "method": "negative_binomial",
+      "method": "negative_binomial_regression",
       "coefficient": 1,
       "powers": {
-       "negative_binomial_fits": 1
+       "negative_binomial_regression_fits": 1
       }
      },
      {
@@ -3664,6 +3664,433 @@
     ]
    }
   },
+  "sentences": {}
+ },
+ "models": {
+  "rows": [
+   {
+    "name": "baseline",
+    "title": "The baseline",
+    "purpose": "The simplest guess, the Training part's median or each class's share, which every model should beat.",
+    "target_types": [
+     "numeric",
+     "integer",
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "always run",
+    "family": "baseline",
+    "guide_entry": "baseline-model"
+   },
+   {
+    "name": "ols",
+    "title": "OLS",
+    "purpose": "A straight line through a number Target, its coefficients read with HC3 standard errors.",
+    "target_types": [
+     "numeric"
+    ],
+    "tier": "always run",
+    "family": "linear",
+    "guide_entry": "ols-hc3"
+   },
+   {
+    "name": "logit",
+    "title": "Logit",
+    "purpose": "A yes/no Target's chance of yes, with a coefficient to read for each Predictor.",
+    "target_types": [
+     "boolean"
+    ],
+    "tier": "always run",
+    "family": "generalized linear",
+    "guide_entry": "logit"
+   },
+   {
+    "name": "multinomial_logit",
+    "title": "The multinomial Logit",
+    "purpose": "Each class's chance for a category Target, with coefficients to read for each class.",
+    "target_types": [
+     "categorical"
+    ],
+    "tier": "always run",
+    "family": "generalized linear",
+    "guide_entry": "multinomial-logit"
+   },
+   {
+    "name": "ordered_logit",
+    "title": "The ordered Logit",
+    "purpose": "Each level's chance for an ordered Target, with one set of coefficients across its levels.",
+    "target_types": [
+     "ordinal"
+    ],
+    "tier": "always run",
+    "family": "generalized linear",
+    "guide_entry": "ordered-logit"
+   },
+   {
+    "name": "poisson",
+    "title": "Poisson regression",
+    "purpose": "A count Target's mean, each coefficient, exponentiated, multiplying it.",
+    "target_types": [
+     "integer"
+    ],
+    "tier": "always run",
+    "family": "generalized linear",
+    "guide_entry": "poisson-regression"
+   },
+   {
+    "name": "gradient_boosting",
+    "title": "Gradient boosting",
+    "purpose": "Strong predictions from many small trees, catching bends and Predictors working together.",
+    "target_types": [
+     "numeric",
+     "integer",
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "always run",
+    "family": "boosted trees",
+    "settings": {
+     "iterations": {
+      "default": 100,
+      "range": [
+       20,
+       1000
+      ]
+     },
+     "leaves": {
+      "default": 31,
+      "range": [
+       8,
+       127
+      ]
+     },
+     "learning_rate": {
+      "default": 0.1,
+      "range": [
+       0.01,
+       0.3
+      ]
+     },
+     "min_leaf_rows": {
+      "default": 20,
+      "range": [
+       5,
+       1000
+      ]
+     }
+    },
+    "guide_entry": "gradient-boosting"
+   },
+   {
+    "name": "shallow_tree",
+    "title": "The shallow tree",
+    "purpose": "A tree a few levels deep, read as rules, whose splits suggest combination Predictors.",
+    "target_types": [
+     "numeric",
+     "integer",
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "always run",
+    "family": "single tree",
+    "settings": {
+     "depth": {
+      "default": 3,
+      "range": [
+       2,
+       5
+      ]
+     }
+    },
+    "guide_entry": "shallow-tree"
+   },
+   {
+    "name": "quantile_median",
+    "title": "Quantile regression at the median",
+    "purpose": "The Target's middle for each set of Predictor values, little pulled by rows with large misses.",
+    "target_types": [
+     "numeric",
+     "integer"
+    ],
+    "tier": "always run",
+    "family": "quantile regression",
+    "guide_entry": "quantile-regression"
+   },
+   {
+    "name": "quantile_p90",
+    "title": "Quantile regression at the 90th percentile",
+    "purpose": "The level 90% of rows fall below for each set of Predictor values: the high end, not the middle.",
+    "target_types": [
+     "numeric",
+     "integer"
+    ],
+    "tier": "always run",
+    "family": "quantile regression",
+    "guide_entry": "quantile-regression"
+   },
+   {
+    "name": "gamma_regression",
+    "title": "The Gamma model",
+    "purpose": "A positive number Target whose misses grow with its level, its coefficients multiplying the mean.",
+    "target_types": [
+     "numeric"
+    ],
+    "tier": "proposed",
+    "family": "generalized linear",
+    "guide_entry": "gamma-regression"
+   },
+   {
+    "name": "log_ols",
+    "title": "Log-OLS (OLS on the Target's log)",
+    "purpose": "OLS on a positive Target's log, for misses that grow with the Target's level.",
+    "target_types": [
+     "numeric"
+    ],
+    "tier": "proposed",
+    "family": "linear",
+    "guide_entry": "log-ols"
+   },
+   {
+    "name": "negative_binomial_regression",
+    "title": "The negative binomial model",
+    "purpose": "A count Target whose counts spread wider than Poisson regression allows.",
+    "target_types": [
+     "integer"
+    ],
+    "tier": "proposed",
+    "family": "generalized linear",
+    "guide_entry": "negative-binomial-regression"
+   },
+   {
+    "name": "robust_regression",
+    "title": "Robust regression",
+    "purpose": "A straight line that gives rows with large misses less pull than OLS does.",
+    "target_types": [
+     "numeric"
+    ],
+    "tier": "proposed",
+    "family": "linear",
+    "guide_entry": "robust-regression"
+   },
+   {
+    "name": "elastic_net",
+    "title": "Elastic net",
+    "purpose": "A straight line on a long list of Predictors, shrinking weak coefficients toward or to zero.",
+    "target_types": [
+     "numeric"
+    ],
+    "tier": "proposed",
+    "family": "linear",
+    "settings": {
+     "l1_ratio": {
+      "default": 0.5,
+      "range": [
+       0.05,
+       1
+      ]
+     },
+     "rows": {
+      "default": 50000,
+      "range": [
+       10000,
+       200000
+      ]
+     }
+    },
+    "guide_entry": "elastic-net"
+   },
+   {
+    "name": "random_forest",
+    "title": "The size-capped random forest",
+    "purpose": "Many size-capped trees, each grown on its own draw of the rows, predicting together.",
+    "target_types": [
+     "numeric",
+     "integer",
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "proposed",
+    "family": "forests",
+    "settings": {
+     "trees": {
+      "default": 100,
+      "range": [
+       10,
+       500
+      ]
+     },
+     "leaves": {
+      "default": 1000,
+      "range": [
+       100,
+       5000
+      ]
+     },
+     "rows_per_tree": {
+      "default": 20000,
+      "range": [
+       5000,
+       100000
+      ]
+     }
+    },
+    "guide_entry": "random-forest"
+   },
+   {
+    "name": "naive_bayes",
+    "title": "Naive Bayes",
+    "purpose": "Each class's chance from each Predictor read on its own: quick, and a check on the others.",
+    "target_types": [
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "run when named",
+    "family": "discriminant and Bayes",
+    "guide_entry": "naive-bayes"
+   },
+   {
+    "name": "lda",
+    "title": "LDA (linear discriminant analysis)",
+    "purpose": "Each class's chance from straight boundaries, the classes sharing one spread.",
+    "target_types": [
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "run when named",
+    "family": "discriminant and Bayes",
+    "guide_entry": "linear-discriminant-analysis"
+   },
+   {
+    "name": "qda",
+    "title": "QDA (quadratic discriminant analysis)",
+    "purpose": "Each class's chance from curved boundaries, each class with a spread of its own.",
+    "target_types": [
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "run when named",
+    "family": "discriminant and Bayes",
+    "guide_entry": "quadratic-discriminant-analysis"
+   },
+   {
+    "name": "knn",
+    "title": "kNN (k nearest neighbours)",
+    "purpose": "Each row predicted from the Training rows most like it.",
+    "target_types": [
+     "numeric",
+     "integer",
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "run when named",
+    "family": "neighbours",
+    "settings": {
+     "neighbours": {
+      "default": 25,
+      "range": [
+       5,
+       200
+      ]
+     },
+     "rows": {
+      "default": 20000,
+      "range": [
+       5000,
+       100000
+      ]
+     }
+    },
+    "guide_entry": "k-nearest-neighbours"
+   },
+   {
+    "name": "linear_svm",
+    "title": "The linear SVM (support vector machine)",
+    "purpose": "A straight boundary between classes, its chances calibrated afterwards.",
+    "target_types": [
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "run when named",
+    "family": "support vector machines",
+    "settings": {
+     "C": {
+      "default": 1.0,
+      "range": [
+       0.01,
+       100
+      ]
+     }
+    },
+    "guide_entry": "linear-svm"
+   },
+   {
+    "name": "kernel_svm",
+    "title": "A kernel SVM",
+    "purpose": "Curved boundaries between classes, found by comparing rows with one another.",
+    "target_types": [
+     "numeric",
+     "integer",
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "out",
+    "family": "support vector machines",
+    "out_reason": "it compares every row with every other, so its work grows with the rows times the rows, and a million rows need far more memory than the 1 GB (2 GB at peak) the Toolbox is built to stay within, on any computer",
+    "guide_entry": "kernel-svm"
+   },
+   {
+    "name": "uncapped_random_forest",
+    "title": "An uncapped random forest",
+    "purpose": "A random forest whose trees grow with no cap on their size.",
+    "target_types": [
+     "numeric",
+     "integer",
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "out",
+    "family": "forests",
+    "out_reason": "its trees grow until each leaf holds a few rows, so its size grows with the rows, past 2 GB at a million rows",
+    "guide_entry": "uncapped-random-forest"
+   },
+   {
+    "name": "hierarchical_clustering",
+    "title": "Hierarchical clustering on rows",
+    "purpose": "Groups of rows like one another, joined two at a time into a tree.",
+    "target_types": [],
+    "tier": "out",
+    "family": "clustering",
+    "out_reason": "it holds the distance between every two rows, about 4 TB at a million rows",
+    "guide_entry": "hierarchical-clustering-on-rows"
+   },
+   {
+    "name": "deep_learning",
+    "title": "Deep learning",
+    "purpose": "Neural networks of many layers, fitted with settings tuned by hand.",
+    "target_types": [
+     "numeric",
+     "integer",
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "out",
+    "family": "neural networks",
+    "out_reason": "it needs software beyond the five the Toolbox may use, and settings tuned by hand, and gives no coefficients to read",
+    "guide_entry": "deep-learning"
+   }
+  ],
   "sentences": {}
  }
 }

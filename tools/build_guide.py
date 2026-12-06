@@ -16,12 +16,14 @@ and an address with its `https://`, which would make the page reach off itself: 
 source's address without it, as plain text a reader types on another computer.
 
 The page is built by the Toolbox's page module, `eda_helper/page.py`: an introduction, then
-the Ideas, then the Methods, each sorted by name. It records the fingerprint of everything it
-was built from (`sources_fingerprint_of`): the export (`tools/export_main.py`) refuses a page
-whose fingerprint is not its sources' now, and a page holding an entry whose sources were not
-checked. Only build tickets 25 and 54 rebuild the page (reading R2 of the build map); every
-other ticket adds its Markdown entry alone. Since `page.py` is among the sources, a change to
-it leaves the page to rebuild too.
+the Model library, a table of every row of the models table (`suite_models.MODELS`, whose
+data is `eda_helper/rules.json`'s) and the out rows with their reasons, then the Ideas, then
+the Methods, each sorted by name. It records the fingerprint of everything it was built from
+(`sources_fingerprint_of`): the export (`tools/export_main.py`) refuses a page whose
+fingerprint is not its sources' now, and a page holding an entry whose sources were not
+checked. Only the build tickets a build map's Notes name rebuild the page; every other ticket
+adds its Markdown entry alone. Since `page.py`, `suite_models.py` and `rules.json` are among
+the sources, a change to one leaves the page to rebuild too.
 """
 
 from __future__ import annotations
@@ -32,12 +34,17 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from eda_helper.suite_models import ModelRow
 
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE_FOLDER = "docs/guide"
 PAGE = "eda_helper/guide.html"
 # The files the page is built by, besides its entries: a change to one changes the page.
-BUILT_BY = ("eda_helper/page.py", "eda_helper/guide.py", "tools/build_guide.py")
+BUILT_BY = ("eda_helper/page.py", "eda_helper/guide.py", "tools/build_guide.py",
+            "eda_helper/suite_models.py", "eda_helper/rules.json")
 LEVELS = ("Green Belt", "Black Belt", "Beyond")
 KINDS = ("Method", "Idea")
 # The four lines under an entry's title, in order.
@@ -70,7 +77,8 @@ to its entry here, and copies the entries it uses into its Methods appendix, so 
 Toolbox that ran.</p>
 <ul><li><strong>Level</strong> says how far past Green Belt the entry goes: Green Belt, Black
 Belt, or Beyond. The further past Green Belt, the more its "Going further" part explains.</li>
-<li><strong>Ideas</strong> come first: why the Toolbox reports as it does. Then the
+<li>The <strong>Model library</strong> comes first: every model the Toolbox can fit, in one
+table. Then the <strong>Ideas</strong>: why the Toolbox reports as it does. Then the
 <strong>Methods</strong>, each naming where the Toolbox runs it: a row of one of its tables,
 such as <code>suite_distributions: normal</code> (its tables list the tests, models,
 transforms, distributions and control charts), or a function, such as
@@ -78,6 +86,18 @@ transforms, distributions and control charts), or a function, such as
 <li><strong>Source checked</strong> says whether every source the entry lists was read
 first-hand ("yes") or not yet ("no"). Each source's address is written out for you to open on
 a computer with a network; this page loads nothing from outside its own file.</li></ul>"""
+MODEL_LIBRARY_ANCHOR = "model-library"
+MODEL_LIBRARY = """\
+<p>Every model the Toolbox can fit, one row each: the name the Run file's <code>suite</code>
+and a Report call it, with its title, what it is for, the Target types it takes ("no
+Target" for a model that predicts none), and its tier: <strong>always
+run</strong> for every Target its type allows; <strong>proposed</strong>, fitted once a
+Decision accepts its Proposal; <strong>run when named</strong> in the Run file's
+<code>suite</code>; or <strong>out</strong>, never run. Its family is the kind of model it is;
+its stated cost is in big O, in the sizes a Run plan states; each vetted setting shows its
+default, then the least and most it may be set to. The model's name links to its entry.</p>"""
+MODEL_LIBRARY_HEADINGS = ("Model", "What it is for", "Target types", "Tier", "Family",
+                          "Stated cost", "Settings")
 GUIDE_CSS = """\
 article h3{margin:18px 0 6px}"""
 
@@ -251,17 +271,23 @@ def toolbox_page_module() -> ModuleType:
     return page
 
 
-def guide_page(root: Path) -> str:
+def guide_page(root: Path, models: tuple[ModelRow, ...] | None = None) -> str:
     """The guide's page, built from the entries in `root`'s docs/guide/: an introduction,
-    then each Idea, then each Method, by name, every one at its anchor, with the fingerprint
-    of what it was built from."""
+    then the Model library of `models` (the models table, `suite_models.MODELS`, unless
+    given others), then each Idea, then each Method, by name, every one at its anchor, with
+    the fingerprint of what it was built from."""
     page = toolbox_page_module()
     from eda_helper.guide import anchor_of
 
+    if models is None:
+        from eda_helper import suite_models
+
+        models = suite_models.MODELS
     entries = entries_in(root / GUIDE_FOLDER)
     ordered = ([entry for entry in entries if entry.kind == "Idea"]
                + [entry for entry in entries if entry.kind == "Method"])
-    sections = [(ABOUT_ANCHOR, "About this guide", ABOUT)]
+    sections = [(ABOUT_ANCHOR, "About this guide", ABOUT),
+                (MODEL_LIBRARY_ANCHOR, "Model library", model_library_html(models))]
     sections += [(anchor_of(entry.name), entry.title, entry_html(entry, anchor_of(entry.name)))
                  for entry in ordered]
     body = (f"<!-- guide sources: {sources_fingerprint_of(root)} -->\n"
@@ -269,6 +295,48 @@ def guide_page(root: Path) -> str:
             "runs and the ideas behind its Reports, explained for a Six Sigma Green Belt "
             "reader.</p></header>\n<main>" + page.article(sections) + "</main>")
     return page.page("The Statistics guide", body, [GUIDE_CSS], [])
+
+
+def model_library_html(models: tuple[ModelRow, ...]) -> str:
+    """The Model library's body on the page: its introduction, one table row for each of
+    `models`, in their order, then each out row with why it is out."""
+    escaped_text = toolbox_page_module().escaped_text
+    from eda_helper.suite_models import OUT
+
+    head = "".join(f"<th>{escaped_text(name)}</th>" for name in MODEL_LIBRARY_HEADINGS)
+    rows = "\n".join(model_row_html(row) for row in models)
+    out = "".join(f"<li><strong>{escaped_text(row.title)}</strong> "
+                  f"(<code>{escaped_text(row.name)}</code>): {escaped_text(row.out_reason)}."
+                  "</li>" for row in models if row.tier == OUT)
+    return (f"{MODEL_LIBRARY}\n<table><thead><tr>{head}</tr></thead><tbody>\n{rows}\n"
+            f"</tbody></table>\n<h3>Why the out rows are out</h3>\n<ul>{out}</ul>")
+
+
+def model_row_html(row: ModelRow) -> str:
+    """One model's row of the Model library's table: its name, linked to its entry, and its
+    title, what it is for, its Target types, tier, family, stated cost in big O and
+    its settings."""
+    escaped_text = toolbox_page_module().escaped_text
+    from eda_helper.costs import big_o_of
+    from eda_helper.guide import anchor_of
+    from eda_helper.text import number_text
+
+    settings = "none"
+    if row.settings:
+        settings = "; ".join(
+            f"<code>{escaped_text(setting.name)}</code> = {number_text(setting.default)} "
+            f"({number_text(setting.low)} to {number_text(setting.high)})"
+            for setting in row.settings)
+    target_types = "no Target"
+    if row.target_types:
+        target_types = ", ".join(row.target_types)
+    cells = [f'<a href="#{escaped_text(anchor_of(row.guide_entry))}"><code>'
+             f"{escaped_text(row.name)}</code></a> ({escaped_text(row.title)})",
+             escaped_text(row.purpose), escaped_text(target_types),
+             escaped_text(row.tier), escaped_text(row.family),
+             escaped_text(big_o_of(row.name)), settings]
+    return (f'<tr data-model="{escaped_text(row.name)}">'
+            + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>")
 
 
 def entry_html(entry: Entry, anchor: str) -> str:

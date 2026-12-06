@@ -509,8 +509,9 @@ NODE_NEW_KEYS_PROBLEMS = [
     'columns.fills: " " isn\'t a column name; each key is the name of a column to fill.',
     'suite.only: "deep_thought" isn\'t a model. The models are "baseline", "ols", "logit", '
     '"multinomial_logit", "ordered_logit", "poisson", "gradient_boosting", "shallow_tree", '
-    '"quantile_median", "quantile_p90", "gamma", "log_ols", "negative_binomial", '
-    '"robust_regression", "elastic_net", "random_forest", "naive_bayes", "lda", "qda", '
+    '"quantile_median", "quantile_p90", "gamma_regression", "log_ols", '
+    '"negative_binomial_regression", "robust_regression", "elastic_net", "random_forest", '
+    '"naive_bayes", "lda", "qda", '
     '"knn", "linear_svm", "kernel_svm", "uncapped_random_forest", "hierarchical_clustering" '
     'and "deep_learning".',
     'suite.settings.ols: needs an object of that model\'s settings, such as '

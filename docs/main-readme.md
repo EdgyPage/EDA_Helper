@@ -650,7 +650,7 @@ answered by the notebook's step 4 cell:
   accepts the Proposal.
 - `Step 6 of 8: Fit the models`. It fits the models it always runs, among them the
   straight-line model, OLS, then checks how OLS misses. Here two checks find a reason for more
-  models: OLS's misses grow with order value, so it proposes `model:order_value:gamma` and
+  models: OLS's misses grow with order value, so it proposes `model:order_value:gamma_regression` and
   `model:order_value:log_ols`; and a few large misses pull OLS, so it proposes
   `model:order_value:robust_regression`. Each carries its check's evidence. They carry no warning,
   so the step 4 cell accepts all three, and when you run the step 3 cell again, step 6 runs
@@ -708,7 +708,7 @@ Done when you have read each part; go to step 21.
 Goal: you know why each of the three models was proposed, and how it scored beside OLS.
 
 Action: in the Report's "Models" part, find the three Proposals step 19's second stop made,
-`model:order_value:gamma`, `model:order_value:log_ols` and
+`model:order_value:gamma_regression`, `model:order_value:log_ols` and
 `model:order_value:robust_regression`. Read each one's evidence, which says which check of how
 OLS misses found a reason for it, then find the model's scores beside OLS's on the Validation part.
 
@@ -721,9 +721,9 @@ Done when you have read each model's evidence and scores; go to step 22.
 
 - If you would rather not fit a proposed model, decide it at the `Step 6 of 8` stop before
   running the step 4 cell, which then accepts the others, such as
-  `run.decide("model:order_value:gamma", "reject", reason="OLS and the robust model are enough for this question.")`.
+  `run.decide("model:order_value:gamma_regression", "reject", reason="OLS and the robust model are enough for this question.")`.
 - If you want such a model from the start of a later run, name it in that run's `suite.add`,
-  such as `["gamma"]`, before its first `run.go()`.
+  such as `["gamma_regression"]`, before its first `run.go()`.
 
 ## After the tutorial
 
