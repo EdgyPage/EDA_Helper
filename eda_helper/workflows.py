@@ -183,7 +183,7 @@ EFFECTS = Workflow(
     steps=(
         Step(function=steps_effects.run_plan_proposal,
              title=RUN_PLAN_TITLE,
-             reads=RUN_PLAN_READS, decision=True),
+             reads=(*RUN_PLAN_READS, "effects.outcome_time_column"), decision=True),
         Step(function=steps_effects.graphs_and_units,
              title="Read the Causal graphs and their datasets, built into one row per Unit",
              reads=("objective", "inputs", "columns.fills", "effects")),

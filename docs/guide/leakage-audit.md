@@ -1,0 +1,98 @@
+# The leakage audit
+
+Level: Green Belt
+Kind: Method
+Runs as: `leakage.one_column_findings`, `leakage.after_outcome_findings`,
+`leakage.child_of_target_findings`
+Source checked: no
+
+## What it is
+
+Leakage is a Predictor that gives its Target away: it holds the answer, or was written down
+once the answer was known, so a model fitted on it scores very well on your data and fails on
+new cases, where that column isn't yet known when the prediction is made. A refund date
+predicts whether an order was refunded perfectly, and is of no use before the refund. The
+leakage audit looks at each Predictor before any model is fitted and asks: does this column
+give its Target away? It looks for four things:
+
+- **A column too good to be true:** one column that alone almost predicts the Target, with an
+  AUC over 0.95 for a yes/no Target, or an R² over 0.9 for a measure. One column rarely
+  predicts so well unless it holds the Target itself, or was recorded with it or after it.
+- **An identifier that predicts:** an identifier, such as a customer number where each Unit is
+  an order, whose values carry the Target from the Training part over to the Validation part.
+  The Split keeps each Unit in one part, but an identifier other than the Unit key can have
+  rows in both. A model fitted on it learns those customers, not something that holds for new
+  ones.
+- **A date recorded after the outcome:** in an effects run, a date Predictor later than the
+  time the outcome is recorded at (the Run file's `effects.outcome_time_column`) on any
+  Training row.
+- **A child of the Target in the drawn Causal graph:** in an effects run, a Predictor that
+  measures a Node the graph draws an edge into from the Target's Node, so, as drawn, the Target
+  moves it rather than the other way round. Only a child is checked, not a Node further down,
+  such as a child's child.
+
+## When the Toolbox runs or proposes it
+
+At the Run plan, the first step of a run, before anything else is fitted:
+
+- explore fits each Predictor alone and proposes leaving out each column too good to be true
+  and each identifier that predicts, one Proposal each, named `leave_out:<Target>:<column>`,
+  such as `leave_out:revenue:revenue_echo`. Accepted, the column is left out of that Target's
+  Predictors in the run; rejected, it stays in. A column too good to be true also warns, so
+  `run.accept_all()` leaves it for you, and deciding it either way needs your reason: to keep
+  it, say why the column is known before the Target is.
+- effects refuses a date recorded after the outcome and a child of the Target in a Causal graph
+  the Run file names, as part of the Run plan's checks: the plan can't be accepted until the
+  column is removed from the Target's Predictors (or the dates or the graph are corrected).
+
+The audit runs for a yes/no Target and for a measure; a category Target with more than two
+levels isn't checked. In prepare, duplicate rows the Clean
+dataset keeps (where the `duplicate_rows` Proposal isn't accepted) are counted in the Report's
+Split section, with a warning, and the Split keeps each copy in one part with the row it
+repeats, so no model is scored on a copy of a row it was fitted on.
+
+## What it assumes, and how the Toolbox checks
+
+Each Predictor is fitted alone on the Training part and scored on the Validation part, so a
+column scores only what carries over to rows the fit never saw. A category, a yes/no column or
+an identifier predicts each row by the mean Target of its value's Training rows; a number or a
+date by the mean of its bin, 20 bins cut at every 5% quantile of the Training rows, so a
+curve is found, not only a straight line. A value with no Training row predicts the mean of
+all the Training rows, the baseline. A row missing the Target or the column is left out.
+
+The skill is 1 - (the fit's squared misses / the baseline's squared misses), on the Validation
+rows: for a measure, its R² on rows the fit never saw. For a yes/no Target the audit reads the
+AUC, the share of yes-and-no pairs whose predictions put the yes higher. An identifier predicts
+when its skill's interval leaves out 0, at the run's confidence level, the interval a bootstrap
+that resamples whole Units. An identifier on one row each, such as an order number, never
+predicts, since no Validation row shares a Training row's value.
+
+## Its effect size, and how to read it
+
+The Proposal gives the column's score alone on the Validation part, such as "revenue_echo
+alone predicts revenue with an R² of 0.97 on the Validation part, over 0.9", or for an
+identifier its skill with its interval, such as "0.27 (95% interval 0.21 to 0.33, resampling
+whole Units), above 0": a skill of 0.27 cuts the squared misses of always guessing the Training
+mean by 27%. A refusal names the column and why, such as "billing_date is later than
+outcome_date, the time revenue's outcome is recorded at, on 3 Training rows".
+
+## What it can't tell you
+
+Whether a column is a leak: a column may truly predict its Target almost alone, such as a
+machine's temperature predicting its fault. The audit flags it for you to decide, with your
+reason. Nor does a passing audit say there is no leak: a column recorded after the outcome may
+predict only a little, and explore, which records no outcome time, can't see when a column was
+written. Ask, for each Predictor, whether it would be known at the moment the prediction is
+needed.
+
+## Sources
+
+- Kaufman, S., Rosset, S., Perlich, C. and Stitelman, O. (2012), "Leakage in data mining:
+  formulation, detection, and avoidance", ACM Transactions on Knowledge Discovery from Data
+  6(4): what leakage is, and that a Predictor too good to be true is its first sign.
+- Hanley, J. A. and McNeil, B. J. (1982), "The meaning and use of the area under a receiver
+  operating characteristic (ROC) curve", Radiology 143(1): the AUC as the share of yes-and-no
+  pairs ranked in order, ties counting half.
+- Cameron, A. C. and Miller, D. L. (2015), "A practitioner's guide to cluster-robust
+  inference", Journal of Human Resources 50(2): resampling whole Units, so rows of one Unit
+  stay together.

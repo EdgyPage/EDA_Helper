@@ -1,3 +1,305 @@
-"""Predictors that give the Target away: a column that predicts it too well to be true, an
-identifier that predicts it, or a value recorded after the outcome.
+"""The leakage audit: Predictors that give their Target away, found before any model is fitted.
+
+- `one_column_findings`: each Predictor, alone, fitted on the Training part and scored on the
+  Validation part. A column that alone almost predicts the Target (an AUC over 0.95 for a
+  yes/no Target, an R² over 0.9 for a measure) is too good to be true: one column rarely
+  predicts so well unless it holds the Target, or was recorded with it or after it. An
+  identifier "predicts" when its one-column skill against the baseline has an interval,
+  resampling whole Units, that leaves out 0: each of its values carries what the Target was
+  on its Training rows over to its Validation rows, so a model would learn the rows it names,
+  not something that holds for new ones.
+- `after_outcome_findings`: a date Predictor later than the outcome's time on any Training row
+  was recorded after the outcome.
+- `child_of_target_findings`: a Predictor that measures a child of the Target's Node in the
+  drawn Causal graph, a Node an edge from the Target's Node leads into. A Node further down,
+  such as a child's child, isn't checked.
+
+Each gives `Finding`s: the column, its Target, the problem (`TOO_GOOD`, `IDENTIFIER`,
+`AFTER_OUTCOME` or `CHILD_OF_TARGET`) and a sentence naming the column and why. The Run plan
+proposes leaving out a column too good to be true, with a warning, and an identifier that
+predicts; it refuses the other two.
+
+**The one-column fit.** A category, a yes/no column or an identifier predicts each row by the
+mean Target of its value's Training rows; a number or a date, by the mean of its bin's, 20 bins
+cut at every 5% quantile of its Training rows, so a curve is found, not only a straight line. A
+value with no Training row predicts the Training rows' mean, the baseline; a row missing the
+Target or the column is left out of the fit and the scores. The skill is 1 - (the fit's squared
+misses / the baseline's squared misses) on the Validation rows: an R² measured on rows the fit
+never saw, read for a yes/no Target on its 0 and 1 coding. Each column is read one at a time, so
+memory holds a few copies of one column whatever the Predictors.
 """
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from .cache import DATE_TYPES, MEASURE_TYPES, exact_quantiles
+from .graph import CausalGraph, columns_of
+from .intervals import estimates_with_unit_intervals_of, level_text, unit_codes_of
+from .period_search import MISSING_DAY, days_of
+from .text import number_text
+from .wording import count_of
+
+TOO_GOOD = "too good to be true"
+IDENTIFIER = "an identifier that predicts"
+AFTER_OUTCOME = "recorded after the outcome"
+CHILD_OF_TARGET = "a child of the Target"
+# Past these, one column predicts its Target too well to be true.
+MOST_AUC = 0.95
+MOST_R_SQUARED = 0.9
+# How many bins a number or a date is cut into for its one-column fit.
+BINS = 20
+# The seed of an identifier's Unit resamples.
+SEED = 25
+# The Target types the one-column checks score: a yes/no by its AUC, a measure by its R².
+YES_NO_TYPE = "boolean"
+# The type prepare gives an identifier.
+IDENTIFIER_TYPE = "identifier"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Finding:
+    """One Predictor that gives its Target away: the column, its Target, the problem (one of
+    `TOO_GOOD`, `IDENTIFIER`, `AFTER_OUTCOME`, `CHILD_OF_TARGET`) and a sentence naming the
+    column and why."""
+
+    column: str
+    target: str
+    problem: str
+    sentence: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Scored:
+    """A one-column fit's Validation rows: each one's Target, its prediction, the baseline's
+    and its Unit."""
+
+    actual: np.ndarray
+    predicted: np.ndarray
+    baseline: float
+    units: np.ndarray
+
+
+def one_column_findings(columns: Mapping[str, pd.Series], types: Mapping[str, str], *,
+                        target: str, predictors: list[str], in_training: np.ndarray,
+                        in_validation: np.ndarray, unit_codes: np.ndarray | None,
+                        level: float = 0.95) -> list[Finding]:
+    """The Predictors of `target` that, alone, predict it too well to be true, and the
+    identifier Predictors that predict it, each fitted on the `in_training` rows and scored
+    on the `in_validation` rows of `columns`, by each column's type in `types`.
+
+    `types` holds the Clean dataset's column types (`run_plan.column_types_of` reads them):
+    `"boolean"` a yes/no, `"numeric"` or `"integer"` a number, a date type a date,
+    `"identifier"` an identifier, and any other a category. `in_training` and
+    `in_validation` mark the rows of the Split's Training and Validation parts, from the
+    Clean dataset's part column. `unit_codes` is each row's Unit as a code from the Unit
+    key's column (-1 where the row's Unit key is missing, a Unit of its own), or None where
+    the dataset has no Unit key, every row a Unit; an identifier's interval resamples them,
+    at confidence `level`. A Target that is neither a yes/no nor a number (a measure) gives
+    no finding."""
+    target_type = types[target]
+    if target_type != YES_NO_TYPE and target_type not in MEASURE_TYPES:
+        return []
+    actual = _numbers_of_target(columns[target])
+    units = _unit_keys_of(unit_codes, len(actual))
+    findings = []
+    for column in predictors:
+        scored = _one_column_fit_of(columns[column], types[column], actual, in_training,
+                                    in_validation, units)
+        if scored is None:
+            continue
+        finding = _too_good_finding_of(scored, column, target, target_type)
+        if finding is None and types[column] == IDENTIFIER_TYPE:
+            finding = _identifier_finding_of(scored, column, target, level)
+        if finding is not None:
+            findings.append(finding)
+    return findings
+
+
+def after_outcome_findings(columns: Mapping[str, pd.Series], types: Mapping[str, str], *,
+                           target: str, predictors: list[str], outcome_time_column: str,
+                           in_training: np.ndarray) -> list[Finding]:
+    """The date Predictors of `target` later than `outcome_time_column`, the time its outcome
+    is recorded at, on any `in_training` row of `columns`: recorded after the outcome. A row
+    missing either date is never later."""
+    outcome = columns[outcome_time_column].to_numpy()
+    findings = []
+    for column in predictors:
+        if types[column] not in DATE_TYPES or column == outcome_time_column:
+            continue
+        later = (columns[column].to_numpy() > outcome) & in_training
+        rows = int(later.sum())
+        if rows == 0:
+            continue
+        sentence = (f"{column} is later than {outcome_time_column}, the time {target}'s "
+                    f"outcome is recorded at, on {count_of(rows, 'Training row')}: a value "
+                    f"recorded after the outcome can hold the outcome itself, so it may not "
+                    f"predict {target} fairly. Remove {column} from {target}'s Predictors, or "
+                    "check its dates in prepare.")
+        findings.append(Finding(column=column, target=target, problem=AFTER_OUTCOME,
+                                sentence=sentence))
+    return findings
+
+
+def child_of_target_findings(graph: CausalGraph, *, target: str,
+                             predictors: list[str]) -> list[Finding]:
+    """The Predictors of `target` measured by a child of the Target's Node in `graph`: a Node
+    an edge from the Target's Node leads into. Empty where no Node measures the Target."""
+    target_nodes = [node.name for node in graph.nodes if target in columns_of(node)]
+    if not target_nodes:
+        return []
+    children = [effect for cause, effect in graph.edges if cause == target_nodes[0]]
+    findings = []
+    for column in predictors:
+        measuring = [node.name for node in graph.nodes
+                     if node.name in children and column in columns_of(node)]
+        if not measuring:
+            continue
+        sentence = (f"{column} measures the Node {measuring[0]}, which {graph.version} draws "
+                    f"an edge into from {target}'s Node {target_nodes[0]}: as drawn, {target} "
+                    f"moves {column}, so {column} can carry {target}'s own value into the "
+                    f"fit. Remove {column} from {target}'s Predictors, or "
+                    "redraw the graph if the edge is wrong.")
+        findings.append(Finding(column=column, target=target, problem=CHILD_OF_TARGET,
+                                sentence=sentence))
+    return findings
+
+
+# --- The one-column fit ---------------------------------------------------------------------
+
+
+def _numbers_of_target(series: pd.Series) -> np.ndarray:
+    """Each row's Target as a number, NaN where missing: a measure as it is, a yes/no as its
+    code, 0 for no and 1 for yes."""
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        codes = np.asarray(series.array.codes)
+        return np.where(codes >= 0, codes, np.nan)
+    return np.asarray(series.to_numpy(), dtype=np.float64)
+
+
+def _unit_keys_of(unit_codes: np.ndarray | None, rows: int) -> np.ndarray:
+    """Each row's Unit key, for `intervals.unit_codes_of` to make the Unit codes from: its Unit
+    code, or a key of its own past every code where it has none (-1), or with no Unit key at
+    all."""
+    own = rows + np.arange(rows)
+    if unit_codes is None:
+        return own
+    return np.where(unit_codes >= 0, unit_codes, own)
+
+
+def _one_column_fit_of(series: pd.Series, column_type: str, actual: np.ndarray,
+                       in_training: np.ndarray, in_validation: np.ndarray,
+                       units: np.ndarray) -> _Scored | None:
+    """The column's one-column fit on the Training rows, scored on the Validation rows; None
+    where either has no row holding both the column and the Target."""
+    codes = _codes_of(series, column_type, in_training)
+    usable = (codes >= 0) & ~np.isnan(actual)
+    fit = usable & in_training
+    scored = usable & in_validation
+    if not fit.any() or not scored.any():
+        return None
+    levels = int(codes.max()) + 1
+    sums = np.bincount(codes[fit], weights=actual[fit], minlength=levels)
+    counts = np.bincount(codes[fit], minlength=levels)
+    baseline = float(actual[fit].mean())
+    means = np.full(levels, baseline)
+    seen = counts > 0
+    means[seen] = sums[seen] / counts[seen]
+    return _Scored(actual=actual[scored], predicted=means[codes[scored]], baseline=baseline,
+                   units=units[scored])
+
+
+def _codes_of(series: pd.Series, column_type: str, in_training: np.ndarray) -> np.ndarray:
+    """Each row's value of the column as a code from 0, -1 where missing: a number's or a
+    date's bin, cut at its Training rows' quantiles; any other column's level."""
+    if column_type in MEASURE_TYPES or column_type in DATE_TYPES:
+        numbers = _numbers_of(series, column_type)
+        quantiles = exact_quantiles(numbers[in_training], list(np.linspace(0, 1, BINS + 1)))
+        edges = np.unique([edge for edge in quantiles[1:-1] if not math.isnan(edge)])
+        bins = np.searchsorted(edges, numbers, side="right")
+        return np.where(np.isnan(numbers), -1, bins)
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        return np.asarray(series.array.codes, dtype=np.int64)
+    return pd.factorize(series, use_na_sentinel=True)[0].astype(np.int64)
+
+
+def _numbers_of(series: pd.Series, column_type: str) -> np.ndarray:
+    """A number column's values, or a date's day numbers, NaN where missing."""
+    if column_type in DATE_TYPES:
+        days = days_of(series, str(series.name))
+        return np.where(days == MISSING_DAY, np.nan, days.astype(np.float64))
+    return np.asarray(series.to_numpy(), dtype=np.float64)
+
+
+def _skill_of(scored: _Scored) -> float:
+    """1 less the fit's squared misses over the baseline's: the R² on the Validation rows."""
+    baseline_misses = float(((scored.actual - scored.baseline) ** 2).sum())
+    if baseline_misses == 0:
+        return math.nan
+    return 1 - float(((scored.actual - scored.predicted) ** 2).sum()) / baseline_misses
+
+
+def _auc_of(scored: _Scored) -> float:
+    """The share of yes-and-no pairs of Validation rows whose predictions put the yes higher,
+    a tie counting half; NaN without both."""
+    is_yes = scored.actual == 1
+    yes = int(is_yes.sum())
+    no = len(is_yes) - yes
+    if yes == 0 or no == 0:
+        return math.nan
+    ranks = stats.rankdata(scored.predicted)
+    return float((ranks[is_yes].sum() - yes * (yes + 1) / 2) / (yes * no))
+
+
+def _too_good_finding_of(scored: _Scored, column: str, target: str,
+                         target_type: str) -> Finding | None:
+    """The finding on a column that alone predicts its Target too well to be true, or None."""
+    alone = f"{column} alone predicts {target}"
+    if target_type == YES_NO_TYPE:
+        auc = _auc_of(scored)
+        if math.isnan(auc) or auc <= MOST_AUC:
+            return None
+        measured = (f"{alone} with an AUC of {number_text(round(auc, 3))} on the Validation "
+                    f"part, over {number_text(MOST_AUC)}")
+    else:
+        r_squared = _skill_of(scored)
+        if math.isnan(r_squared) or r_squared <= MOST_R_SQUARED:
+            return None
+        measured = (f"{alone} with an R² of {number_text(round(r_squared, 3))} on the "
+                    f"Validation part, over {number_text(MOST_R_SQUARED)}")
+    sentence = (f"{measured}, fitted on the Training part alone. One column rarely predicts "
+                f"so well unless it holds {target} itself, or was recorded with it or after "
+                "it, so a model fitted on it may be scored on the answer.")
+    return Finding(column=column, target=target, problem=TOO_GOOD, sentence=sentence)
+
+
+def _identifier_finding_of(scored: _Scored, column: str, target: str,
+                           level: float) -> Finding | None:
+    """The finding on an identifier whose one-column skill against the baseline has a
+    Unit-resampled interval that leaves out 0, or None."""
+    unit_codes = unit_codes_of(scored.units)
+    fit_misses = np.bincount(unit_codes, weights=(scored.actual - scored.predicted) ** 2)
+    baseline_misses = np.bincount(unit_codes, weights=(scored.actual - scored.baseline) ** 2)
+
+    def skill_of(unit_counts: np.ndarray) -> dict[str, np.ndarray]:
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return {"skill": 1 - (unit_counts @ fit_misses) / (unit_counts @ baseline_misses)}
+
+    skill, low, high = estimates_with_unit_intervals_of(skill_of, scored.units, SEED,
+                                                        level)["skill"]
+    if math.isnan(low) or low <= 0:
+        return None
+    sentence = (f"{column}, an identifier, predicts {target} on the Validation part from what "
+                f"{target} was on each of its values' Training rows: its one-column skill, "
+                f"the share of the baseline's squared misses it cuts, is "
+                f"{number_text(round(skill, 3))} ({level_text(level)} interval "
+                f"{number_text(round(low, 3))} to {number_text(round(high, 3))}, resampling "
+                "whole Units), above 0. An identifier names rows or Units, so a model fitted "
+                "on it learns those, not something that holds for new ones.")
+    return Finding(column=column, target=target, problem=IDENTIFIER, sentence=sentence)

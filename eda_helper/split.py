@@ -29,6 +29,10 @@ date, unless its rows span at least half the data's dates: such a long-lived Uni
 location, is seen in every part, and the Confirmation score answers "known Units, later
 time", unless `hold_out_units` keeps it out of all but one part. A Unit placed
 by its first date may have rows dated in another part's weeks: the Split counts those rows.
+Given each row's group of exact duplicate rows, a row whose Unit key is missing (or every row,
+where the dataset has no Unit key) is a Unit with its copies, so a copy never sits in another
+part than the row it repeats; a row with a Unit key is in one part with its copies already,
+as they share it.
 
 **Strata.** The Run file's `strata`, or the Grouping columns, crossed in the order given;
 with `cluster_strata`, k groups found from the named Predictors are one more. A stratum with
@@ -220,7 +224,8 @@ class _Blocks:
 # --- Making a Split -----------------------------------------------------------------------
 
 def split_of(columns: Mapping[str, pd.Series], options: dict[str, object], *,
-             grouping_columns: list[str], check_columns: list[str], name: str) -> Split:
+             grouping_columns: list[str], check_columns: list[str], name: str,
+             duplicate_groups: np.ndarray | None = None) -> Split:
     """The Split of the Clean dataset whose columns are `columns`, by name, as
     `open_clean_dataset` gives them, made as `options` (the Run file's `split` section,
     already checked) says.
@@ -229,10 +234,12 @@ def split_of(columns: Mapping[str, pd.Series], options: dict[str, object], *,
     `strata`, or `grouping_columns` when it names none), the found groups' Predictors, the
     partition column, and `check_columns`, the Target-blind columns the match checks
     compare, which must never hold a Target. `name` carries the Split's version at its end,
-    such as `split-orders-1`."""
+    such as `split-orders-1`. `duplicate_groups`, where given, is each row's group of exact
+    duplicate rows, as a whole number shared by a row and its copies: each group is kept in
+    one part."""
     _check_versioned_name(name)
     seed = _seed_of(options)
-    rows = _rows_of(columns, options, grouping_columns, check_columns, seed)
+    rows = _rows_of(columns, options, grouping_columns, check_columns, seed, duplicate_groups)
     method = _method_of(options, rows)
     if method == "forward_cycles":
         drawn = _forward_drawn(rows, options, _forward_cuts(rows.days, options), seed)
@@ -346,8 +353,10 @@ def _auto_method(options: dict[str, object], rows: _Rows) -> str:
 # --- Reading the rows, Target-blind -------------------------------------------------------
 
 def _rows_of(columns: Mapping[str, pd.Series], options: dict[str, object],
-             grouping_columns: list[str], check_columns: list[str], seed: int) -> _Rows:
-    """What the Split reads of each row: only the columns it is told to."""
+             grouping_columns: list[str], check_columns: list[str], seed: int,
+             duplicate_groups: np.ndarray | None = None) -> _Rows:
+    """What the Split reads of each row: only the columns it is told to, and each row's
+    group of exact duplicates, where given."""
     strata_columns = grouping_columns
     if options["strata"] is not None:
         strata_columns = options["strata"]
@@ -357,7 +366,7 @@ def _rows_of(columns: Mapping[str, pd.Series], options: dict[str, object],
         refuse("The Split names no column at all, so it can't tell how many rows there "
                "are. Name a Grouping column, a check column, or the Split's date_column.")
     count = len(columns[named[0]])
-    units = unit_codes_of(_unit_keys_of(columns, options["unit_key"], count))
+    units = unit_codes_of(_unit_keys_of(columns, options["unit_key"], count, duplicate_groups))
     own_days = None
     if options["date_column"] is not None:
         own_days = _days_of(columns[options["date_column"]], options["date_column"])
@@ -395,21 +404,26 @@ def _check_present(columns: Mapping[str, pd.Series], named: list[str]) -> None:
                "hold. Check the names in the Run file's split section and Grouping columns.")
 
 
-def _unit_keys_of(columns: Mapping[str, pd.Series], unit_key: str | None,
-                  count: int) -> np.ndarray:
+def _unit_keys_of(columns: Mapping[str, pd.Series], unit_key: str | None, count: int,
+                  duplicate_groups: np.ndarray | None) -> np.ndarray:
     """Each row's Unit key as a whole number, for `intervals.unit_codes_of` to make the Unit
     codes from: the Unit key's own order (its categories' order, or the order its values
     first appear in), a row with no Unit key value its own Unit after them; every row its
-    own Unit with no Unit key."""
+    own Unit with no Unit key. Given `duplicate_groups`, a row that would be its own Unit is
+    one with its copies instead."""
+    # Each row's key where it has no Unit key: its own, or its group of duplicates'.
+    keys_alone = np.arange(count, dtype=np.int64)
+    if duplicate_groups is not None:
+        keys_alone = np.asarray(duplicate_groups, dtype=np.int64)
     if unit_key is None:
-        return np.arange(count, dtype=np.int64)
+        return keys_alone
     values = columns[unit_key]
     if isinstance(values.dtype, pd.CategoricalDtype):
         keys = values.cat.codes.to_numpy().astype(np.int64)
     else:
         keys = pd.factorize(values)[0].astype(np.int64)
     missing = keys < 0
-    keys[missing] = keys.max() + 1 + np.arange(int(missing.sum()))
+    keys[missing] = keys.max() + 1 + unit_codes_of(keys_alone[missing])
     return keys
 
 
