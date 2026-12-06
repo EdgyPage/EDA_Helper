@@ -177,7 +177,7 @@ eh.guide()
 
 - **C1** Every Toolbox call is one of the eleven names, with the arguments listed above.
 - **C2** The first cell starts `import eda_helper as eh`.
-- **C3** Each `workflow` is one of the four; each run name is lowercase, with hyphens, and
+- **C3** Each `workflow` is one of the five; each run name is lowercase, with hyphens, and
   doesn't end in a hyphen and a number.
 - **C4** Each folder is a path from the notebook's folder, with forward slashes.
 - **C5** No number appears that the person didn't give.

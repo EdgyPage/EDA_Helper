@@ -166,8 +166,8 @@ step 5.
 
 ## prepare: from Raw data to typed columns
 
-There are four Workflows: prepare, explore, effects and periods. prepare reads Raw data and,
-column by column, makes a **Proposal**: a change the Toolbox offers, with the evidence for it,
+There are five Workflows: prepare, explore, effects, periods and **describe**, which explores
+data with nothing to predict. prepare reads Raw data and, column by column, makes a **Proposal**: a change the Toolbox offers, with the evidence for it,
 such as a column's type or a column to drop. Your **Decision** is your answer to it: accept it,
 change it to another value, or reject it, with your reason. **Nothing changes your data until a
 Decision accepts or changes a Proposal.** Once each has a Decision, prepare writes a
@@ -458,7 +458,7 @@ You get: a page in these parts:
 - "The transforms" and "The Split": each transform proposed, and the Split's parts and checks.
 - Each column's **Lineage**: every step that made it from its Raw data column, each with its
   reason, the Artifact that is its evidence, and the Decision that accepted it.
-- What the run read, dropped and decided; its run times and memory; the **Test ledger**
+- What the run read, dropped and decided; its **Run summary** of times and memory; the **Test ledger**
   ("Test ledger"), the list of every test the run made, shown or not; and, for each method it
   used, its entry from the Statistics guide.
 
@@ -687,7 +687,7 @@ You get: a page in these parts:
   Validation part, against a baseline, and the spread of its errors), "Segments" (where the models miss more), then each
   **Lead** ("Leads"): a Segment where every model misses by more than it does overall, and
   "The Confirmation part" (the chosen models scored once on the part held back).
-- Each Predictor's Lineage, what the run read, dropped and decided, its run times, the
+- Each Predictor's Lineage, what the run read, dropped and decided, its Run summary, the
   "Test ledger", and each method's Statistics guide entry.
 
 Read "Leads" closely. The Report words each Lead as a pointer to something the data may not

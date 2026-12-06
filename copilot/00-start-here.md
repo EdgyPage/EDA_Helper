@@ -10,8 +10,8 @@ your request. Copilot, given this file, follows the Output when asked which file
   runs the routine analysis on it and writes a Report.
 - **Copilot file**: one of the eight files in this folder; each teaches Copilot one task.
 - **Study**: the folder for one business problem, holding your data and every run.
-- **Workflow**: an ordered list of steps to one end goal: prepare, explore, effects or
-  periods. A **run** is one run of a Workflow, started in a notebook.
+- **Workflow**: an ordered list of steps to one end goal: prepare, explore, effects, periods
+  or describe. A **run** is one run of a Workflow, started in a notebook.
 - **Raw data**: your data as it left the database, every value a string, in CSV files or zips
   of them.
 - **Run file**: `run.json` in a run's folder, which says what the run reads and does: its

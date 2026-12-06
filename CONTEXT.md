@@ -32,6 +32,12 @@ The question one run of a Workflow answers, with its Targets and any hypotheses 
 the results are seen.
 _Avoid_: goal, aim, purpose
 
+**Confidence level**:
+How often, over many samples like this one, an interval made the run's way holds the true
+value: 95% unless the Objective sets another. Every interval in the run is made at it, and a
+claim is judged at one minus it.
+_Avoid_: certainty
+
 **Declared hypothesis**:
 A claim about a Target written into an Objective before the run sees its results. Only
 declared hypotheses, and the Confirmation part's checks of them, can be primary findings.
