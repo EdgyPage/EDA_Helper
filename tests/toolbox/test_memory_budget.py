@@ -32,7 +32,8 @@ draw `test_end_to_end.RESAMPLES` resamples here rather than 2,000: a bootstrap m
 resamples a batch at a time, within `intervals.WEIGHT_CELLS` cells, and at these rows a batch
 holds fewer resamples than that, so its memory is the same and only its time is shorter. The
 file runs on one pytest-xdist worker (`--dist loadscope`), and is the suite's longest: its time
-is the prepare runs' plus the longest of the three it makes at once.
+is the prepare runs' plus the longest of the three it makes at once, which must fit within
+CI's budget for a job, `JOB_MINUTES`, 30 minutes (0.2 D09 Q8), as dev.yml gives each job.
 """
 
 from __future__ import annotations
@@ -40,9 +41,11 @@ from __future__ import annotations
 import csv
 import dataclasses
 import json
+import re
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -122,6 +125,9 @@ NO_PEAK = ("This computer's standard library can't read a process's peak memory 
 TESTS = Path(__file__).resolve().parents[1]
 IMPORT_FOLDERS = [str(TESTS.parent), str(TESTS.parent / "tools"), str(TESTS),
                   str(TESTS / "toolbox")]
+# CI's budget for each of its four jobs, in minutes (0.2 D09 Q8), which dev.yml gives each job.
+JOB_MINUTES = 30
+CI_WORKFLOW = TESTS.parent / ".github" / "workflows" / "dev.yml"
 # What the fresh Python runs, given the Study's folder and the run's name: the Toolbox first,
 # as tests/conftest.py imports it, then the offline trap, then the run; it prints the run's
 # folder and its whole peak, as JSON, on its last line.
@@ -140,10 +146,13 @@ print(json.dumps(test_memory_budget.run_in_this_python(sys.argv[1], sys.argv[2])
 @dataclasses.dataclass
 class FreshRun:
     """A run done to its end in a fresh Python: its folder, that Python's whole peak in MiB
-    (None where it can't be read), and the runner's record of each step's time and memory."""
+    (None where it can't be read), when it started and ended (`time.monotonic`, in this
+    Python), and the runner's record of each step's time and memory."""
 
     folder: Path
     peak_mib: float | None
+    started: float
+    ended: float
 
     @property
     def text(self) -> str:
@@ -269,11 +278,14 @@ def run_in_this_python(folder: str, name: str) -> dict[str, object]:
 def in_a_fresh_python(folder: Path, name: str) -> FreshRun:
     """Make the run `name` in the Study at `folder` in a fresh Python, this same one, every
     warning an error as in the suite, after checking it ran without one."""
+    started = time.monotonic()
     done = subprocess.run([sys.executable, "-W", "error", "-c", ONE_RUN, str(folder), name],
                           capture_output=True, text=True, timeout=LONGEST_RUN_SECONDS)
+    ended = time.monotonic()
     assert done.returncode == 0, done.stderr
     made = json.loads(done.stdout.strip().splitlines()[-1])
-    return FreshRun(folder=Path(made["folder"]), peak_mib=made["peak_mib"])
+    return FreshRun(folder=Path(made["folder"]), peak_mib=made["peak_mib"], started=started,
+                    ended=ended)
 
 
 def million_runs(folder: Path) -> dict[str, FreshRun]:
@@ -346,3 +358,23 @@ def test_each_report_stays_under_five_megabytes(million: dict[str, FreshRun],
                                                 name: str) -> None:
     # Ticket 64: periods' Report weighed 6.88 MB at a million rows by 40 columns.
     assert (million[name].folder / "report.html").stat().st_size < end_to_end.MOST_BYTES
+
+
+def test_ci_gives_each_job_its_thirty_minute_budget() -> None:
+    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
+    budgets = re.findall(r"^\s+timeout-minutes: (\d+)$", workflow, re.MULTILINE)
+    assert budgets == [str(JOB_MINUTES)], (
+        f"dev.yml's timeout-minutes are {budgets}, not [{JOB_MINUTES}]")
+
+
+def test_the_runs_after_prepare_run_at_once(million: dict[str, FreshRun]) -> None:
+    at_once = [million[name] for name in RUNS_AT_ONCE]
+    last_to_start = max(run.started for run in at_once)
+    first_to_end = min(run.ended for run in at_once)
+    assert last_to_start < first_to_end, "a run after prepare ended before another started"
+
+
+def test_every_run_of_the_file_fits_within_a_ci_job(million: dict[str, FreshRun]) -> None:
+    runs = million.values()
+    seconds = max(run.ended for run in runs) - min(run.started for run in runs)
+    assert seconds < JOB_MINUTES * 60, f"the runs took {seconds / 60:.1f} minutes"
