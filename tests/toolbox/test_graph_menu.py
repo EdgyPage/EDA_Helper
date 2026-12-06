@@ -367,6 +367,72 @@ def a_request(**changes: object) -> dict[str, object]:
             "parts": BOTH_PARTS, "table": None, **changes}
 
 
+# --- Checked before any step runs -------------------------------------------------------------
+
+# The run's columns by their type in the column index, as `go()` reads them before a step runs.
+COLUMN_TYPES = {"delivery_days": "numeric", "site": "categorical", "channel": "categorical",
+                "shipped": "date", "late": "boolean"}
+
+
+def test_a_request_that_fits_the_data_s_columns_has_no_problem_before_any_step() -> None:
+    assert graph_menu.request_problems(a_request(), "graphs item 1", COLUMN_TYPES) == []
+    assert graph_menu.request_problems(a_request(kind="weekly_line", x="shipped",
+                                                 group="channel"),
+                                       "graphs item 1", COLUMN_TYPES) == []
+
+
+def test_a_request_naming_a_column_the_data_lacks_is_a_problem_naming_the_columns_it_has(
+        ) -> None:
+    problems = graph_menu.request_problems(a_request(y="delivery_minutes"), "graphs item 2",
+                                           COLUMN_TYPES)
+    assert len(problems) == 1
+    assert "delivery_minutes" in problems[0]
+    assert "delivery_days" in problems[0]
+
+
+def test_a_kind_that_doesn_t_fit_its_columns_is_a_problem_naming_the_kinds_that_do() -> None:
+    problems = graph_menu.request_problems(a_request(kind="histogram", y="site", x=None),
+                                           "graphs item 1", COLUMN_TYPES)
+    assert len(problems) == 1
+    assert "bar" in problems[0]
+
+
+def test_a_yes_no_column_is_read_as_a_category_before_any_step() -> None:
+    assert graph_menu.request_problems(a_request(kind="bar", y="late", x=None),
+                                       "graphs item 1", COLUMN_TYPES) == []
+
+
+def test_a_group_that_isn_t_a_category_is_a_problem_before_any_step() -> None:
+    problems = graph_menu.request_problems(a_request(group="delivery_days"), "graphs item 1",
+                                           COLUMN_TYPES)
+    assert len(problems) == 1
+    assert "delivery_days" in problems[0]
+
+
+def test_a_kind_off_the_menu_is_a_problem_before_any_step() -> None:
+    problems = graph_menu.request_problems(a_request(kind="pie"), "graphs item 1",
+                                           COLUMN_TYPES)
+    assert len(problems) == 1
+    assert "pie" in problems[0]
+
+
+def test_a_run_table_request_is_checked_by_its_table_s_name_alone() -> None:
+    calibration = a_request(kind="calibration", y="actual_share", x="predicted_share",
+                            table="table:calibration-late-ols")
+    assert graph_menu.request_problems(calibration, "graphs item 1", COLUMN_TYPES) == []
+    problems = graph_menu.request_problems({**calibration, "kind": "effects"},
+                                           "graphs item 1", COLUMN_TYPES)
+    assert len(problems) == 1
+    assert "calibration" in problems[0]
+
+
+def test_with_no_clean_dataset_yet_only_the_kind_is_checked() -> None:
+    assert graph_menu.request_problems(a_request(y="not_yet_made"), "graphs item 1",
+                                       None) == []
+    assert len(graph_menu.request_problems(a_request(kind="pie"), "graphs item 1",
+                                           None)) == 1
+
+
 @pytest.mark.parametrize(("request_", "artifact_id"), [
     (a_request(), "graph:box-delivery_days-by-site"),
     (a_request(group="channel", parts=["training"]),

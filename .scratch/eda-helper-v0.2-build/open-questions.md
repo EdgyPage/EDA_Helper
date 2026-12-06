@@ -129,8 +129,10 @@ settled in its ticket's Comments. A reader's report is at `reports/<ticket>-begi
   5 MiB. Keep "MiB"?
 - With one part drawn, the Source line and caption say "none left out" (stop 1).
 - The past-50 warning counts duplicates and says "by name" (stop 3).
-- A misfit or missing-column refusal doesn't name its request, and a bad request refuses the
-  whole Report after every step ran (stop 9). Warn and skip it instead, per "don't refuse ever"?
+- **Decided (the user, 2026-12-06):** a request that can't be drawn no longer refuses the whole
+  Report: it is listed under "Not drawn, and why" and the rest stands, so fixing it rebuilds
+  the Report with no step run. And `go()` checks every request against the data's columns and
+  types before any step runs, naming each request ("graphs item 2: ..."). Done on dev.
 - Copilot file 02 says to leave `graphs` as `[]`, and nothing explains how to write a Graph
   request (stop 10).
 - Confirm: requests sample with a fixed seed (0); a request for a run table no step wrote is
@@ -138,8 +140,8 @@ settled in its ticket's Comments. A reader's report is at `reports/<ticket>-begi
 
 ## 32 Model settings
 
-- In a real run the runner hands the Run plan step no `suite`, so its memory warnings may never
-  show outside tests. Give the plan the suite (`workflows.py`)? (reader claim 3, stop 4)
+- **Decided (the user, 2026-12-06): left as it is.** In a real run the runner hands the Run plan
+  step no `suite`, so its memory warnings may not show outside tests (reader claim 3, stop 4).
 - The guide says "a value outside its range runs as written, with a warning", untrue of
   `l1_ratio` above 1 (that fit is left out with a failed-fit warning) and of `gamma` (claim 5).
 - The forest's "16 bytes a leaf" and "would hold about N MB" are stated without a hedge, while

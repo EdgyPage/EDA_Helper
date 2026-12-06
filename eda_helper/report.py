@@ -31,7 +31,11 @@ sections from these parts and hands them to `report_page`, which writes the whol
   an earlier one is drawn once; past the first `run_file.MOST_GRAPHS` the rest are listed by
   id, not drawn. The Workflow's own graphs are always shown; the requested ones are shown
   until the page would pass `REQUESTS_PAGE_BYTES`, and each after that is its title, Source
-  line and a link to its SVG in the Data packet, which holds every requested graph.
+  line and a link to its SVG in the Data packet, which holds every requested graph. A request
+  that can't be drawn, such as one from a run table no step wrote, is listed under
+  `NOT_DRAWN_HEADING` with why, and the rest of the page stands, so fixing it in the Run file
+  rebuilds the Report with no step run (`go()` checks each request against the data before
+  any step runs, so few reach here).
 - **Compared with <run>**, where the Run file's `compare_with` names an earlier finished run
   of the same Workflow: what differs in the two Run files, each shared Target's model scores
   side by side and each step's seconds, read from the two runs' folders
@@ -78,7 +82,13 @@ from .charts_distributions import Chart, DrawnFor
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .comparing import compared_with_html
 from .effect_sizes import TWO_SIDED, bound_text, direction_of
-from .graph_menu import REQUEST_ID_TABLE_PREFIX, columns_of, graph_chart, request_of
+from .graph_menu import (
+    REQUEST_ID_TABLE_PREFIX,
+    columns_of,
+    datasets_requests_read,
+    graph_chart,
+    request_of,
+)
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .intervals import confidence_of
 from .lineage import decision_in, lineage_of
@@ -87,7 +97,7 @@ from .notes import NOTES_FILE
 from .paths import PACKET_FOLDER
 from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest, LedgerEntry
 from .records import LineageEntry, Proposal, StepInputs, StepResult
-from .refusals import refuse
+from .refusals import Refused, refuse
 from .run_file import LATER_KEYS, MOST_GRAPHS, target_units_of
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .rules import sentence_of
@@ -114,6 +124,8 @@ REQUESTS_PAGE_BYTES = 5 * MEBIBYTE
 # The seed of whatever a requested graph samples, such as a hexbin's dots, so a Report built
 # again draws the same.
 REQUEST_SEED = 0
+# The words before the list of Graph requests the Report couldn't draw, each with why.
+NOT_DRAWN_HEADING = "Not drawn, and why"
 # The id of the JSON block listing the page's data names and Predictors.
 NAMES_ID = "report-names"
 # The Test ledger's methods that record a data Decision, not a test: no guide entry.
@@ -781,23 +793,33 @@ class RequestedGraphs:
     """The graphs the Run file's Graph requests ask for, as the page may show them: each
     request drawn, in the order written, a duplicate left out, as its figure, `figures`, and
     as the link that stands for it past the size limit, `link_items`; the requests past the
-    first MOST_GRAPHS, `past_most`, listed and not drawn; and the names from the person's data
-    they show, `names`, for the honesty checks."""
+    first MOST_GRAPHS, `past_most`, listed and not drawn; each request that couldn't be drawn,
+    `not_drawn`, its id (or its place in the list) with why; and the names from the person's
+    data they show, `names`, for the honesty checks."""
 
     figures: list[str]
     link_items: list[str]
     past_most: list[GraphRequest]
+    not_drawn: list[tuple[str, str]]
     names: list[str]
 
 
 def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs | None:
     """Each graph the Run file's `graphs` asks for, drawn into `links.drawn` one at a time, so
-    only one graph's columns are held at once; None where it asks for none."""
+    only one graph's columns are held at once; None where it asks for none. A request that
+    can't be read or drawn is set aside with the refusal that says why, and the others are
+    drawn."""
     requests: dict[str, GraphRequest] = {}
+    not_drawn: list[tuple[str, str]] = []
     for number, item in enumerate(inputs.run_file.get("graphs", []), start=1):
-        request = request_of(item, label=f"graphs item {number}")
+        label = f"graphs item {number}"
+        try:
+            request = request_of(item, label=label)
+        except Refused as refused:
+            not_drawn.append((label, str(refused)))
+            continue
         requests.setdefault(request.artifact_id, request)
-    if not requests:
+    if not requests and not not_drawn:
         return None
     drawn_for = DrawnFor(run=links.run, datasets=links.datasets, made_by=GRAPH_REQUEST,
                          units=links.units, level=links.level)
@@ -807,19 +829,30 @@ def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs
     link_items = []
     names = []
     for request in ordered[:MOST_GRAPHS]:
+        try:
+            chart = _requested_chart(request, inputs, links, drawn_for)
+        except Refused as refused:
+            not_drawn.append((request.artifact_id, str(refused)))
+            continue
         if request.table:
-            chart = graph_chart(request, _run_table_of(request, links), drawn_for=drawn_for,
-                                seed=REQUEST_SEED)
             names.append(request.table)
-        else:
-            chart = graph_chart(request, _request_columns(request, inputs),
-                                drawn_for=drawn_for, seed=REQUEST_SEED)
         names += columns_of(request)
         note = _note_html(notes.get(request.artifact_id))
         figures.append(add_figure(chart, links) + note)
         link_items.append(_graph_link_html(chart) + note)
     return RequestedGraphs(figures=figures, link_items=link_items,
-                           past_most=ordered[MOST_GRAPHS:], names=names)
+                           past_most=ordered[MOST_GRAPHS:], not_drawn=not_drawn, names=names)
+
+
+def _requested_chart(request: GraphRequest, inputs: StepInputs, links: ReportLinks,
+                     drawn_for: DrawnFor) -> Chart:
+    """The graph `request` asks for, drawn from the run table it names or the columns it
+    names; refused where it can't be drawn."""
+    if request.table:
+        return graph_chart(request, _run_table_of(request, links), drawn_for=drawn_for,
+                           seed=REQUEST_SEED)
+    return graph_chart(request, _request_columns(request, inputs), drawn_for=drawn_for,
+                       seed=REQUEST_SEED)
 
 
 def _run_table_of(request: GraphRequest, links: ReportLinks) -> pd.DataFrame:
@@ -842,10 +875,8 @@ def _request_columns(request: GraphRequest, inputs: StepInputs) -> dict[str, pd.
     its Derived sets, at the versions the run read, on only the rows of the parts it names.
     Only those columns and the Split's part are opened; a column none of them holds is
     refused, naming the columns they do."""
-    named_inputs = inputs.run_file.get("inputs", {})
-    dataset_names = [*named_inputs.get("clean_datasets", [])[:1],
-                     *named_inputs.get("derived_sets", [])]
-    if inputs.study_folder is None or not named_inputs.get("clean_datasets"):
+    dataset_names = datasets_requests_read(inputs.run_file)
+    if inputs.study_folder is None or not dataset_names:
         refuse(f"The Graph request {request.artifact_id} draws columns of a Clean dataset, but "
                "the Run file's inputs name none.")
     folders = [inputs.study_folder / str(name) for name in dataset_names]
@@ -883,7 +914,8 @@ def _requested_html(requested: RequestedGraphs, rest_bytes: int) -> str:
     """The requested graphs' section body, on a page whose other parts are `rest_bytes`: its
     graphs shown in order while the page stays under REQUESTS_PAGE_BYTES, each after that as
     its link, with a line after the opening sentence saying how many are links; then the
-    requests past the most drawn, listed."""
+    requests past the most drawn, listed; then each request that couldn't be drawn, with why
+    and what to do."""
     opening = ("<p>The graphs this run's Graph requests ask for, in the order they are written "
                "in the Run file. Each says under it what it was drawn from.</p>")
     past = ""
@@ -893,11 +925,27 @@ def _requested_html(requested: RequestedGraphs, rest_bytes: int) -> str:
         past = (f"<p>A Report draws only the first {MOST_GRAPHS} Graph requests. Not drawn: "
                 f"the {count_of(len(requested.past_most), 'request')} after them, listed "
                 f"here.</p><ul>{listed}</ul>")
-    fixed_bytes = rest_bytes + len(opening.encode("utf-8")) + len(past.encode("utf-8"))
+    not_drawn = _not_drawn_html(requested.not_drawn)
+    fixed_bytes = rest_bytes + sum(len(part.encode("utf-8")) for part in (opening, past,
+                                                                          not_drawn))
     shown = _figures_shown(requested, fixed_bytes)
     total = len(requested.figures)
     return (opening + _links_notice(total - shown, total) + "".join(requested.figures[:shown])
-            + "".join(requested.link_items[shown:]) + past)
+            + "".join(requested.link_items[shown:]) + past + not_drawn)
+
+
+def _not_drawn_html(not_drawn: list[tuple[str, str]]) -> str:
+    """The list of the Graph requests the Report couldn't draw, each its id (or its place in
+    the list) with why, after a line saying how to fix them without running a step; none
+    where every request was drawn."""
+    if not not_drawn:
+        return ""
+    listed = "".join(f"<li><b>{page.escaped_text(name)}</b> {page.escaped_text(why)}</li>"
+                     for name, why in not_drawn)
+    return (f'<p class="notice">{NOT_DRAWN_HEADING}: '
+            f"{count_of(len(not_drawn), 'Graph request')}. The rest of this Report stands. Fix "
+            "each in the Run file's graphs and run go() again: the Report is rebuilt with no "
+            f"step run.</p><ul>{listed}</ul>")
 
 
 def _figures_shown(requested: RequestedGraphs, fixed_bytes: int) -> int:

@@ -102,6 +102,7 @@ from .checkpoints import (
 from .clean_dataset import CLEAN_NAME, write_clean_dataset, write_derived_set
 from .graph import VERSION_PATTERN, CausalGraph, causal_graph_text, read_causal_graph
 from .graph import write_causal_graph
+from .graph_menu import datasets_requests_read, request_problems
 from .lineage import (
     check_change_records,
     decision_in,
@@ -344,6 +345,7 @@ def _go(run_folder: Path) -> None:
     # A warning never stops the run: it is said first, and the run goes on as written.
     for warning in warnings_in_run_file(content):
         print(f"Warning: {warning}")
+    _check_graph_requests(run_folder.parent, content)
     workflow = WORKFLOWS[content["workflow"]]
     fingerprints = step_fingerprints_of(run_folder.parent, content)
     anything_to_run = len(steps_to_run(run_folder, list(fingerprints), fingerprints)) > 0
@@ -816,6 +818,29 @@ def _columns_named(names: list[str], columns: dict[str, pd.Series],
                          f"{', '.join(absent)}. A step puts each column it makes in its "
                          "StepInputs.columns.")
     return {name: columns[name] for name in names}
+
+
+def _check_graph_requests(study_folder: Path, content: dict[str, object]) -> None:
+    """Refuse, before any step runs, every Graph request of the Run file `content` that can't
+    be drawn (`graph_menu.request_problems`), all at once: checked against the columns of the
+    datasets in `study_folder` the requests read, where they are written, and by their kind
+    alone where they aren't yet. A request that passes here and still can't be drawn, such as
+    one from a run table no step wrote, the Report lists as not drawn."""
+    names = datasets_requests_read(content)
+    folders = [study_folder / name for name in names]
+    column_types = None
+    read_from = ""
+    if folders and all(is_column_folder(folder) for folder in folders):
+        column_types = {}
+        for folder in reversed(folders):
+            column_types |= run_plan.column_types_of(read_column_index(folder))
+        read_from = f"of {joined_as_list(names)}"
+    problems = []
+    for number, item in enumerate(content.get("graphs", []), start=1):
+        problems += request_problems(item, f"graphs item {number}", column_types, read_from)
+    if problems:
+        refuse(" ".join(problems) + " This go() ran no step, so no work is lost: fix them in "
+               "the Run file's graphs and run go() again.")
 
 
 def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, object],

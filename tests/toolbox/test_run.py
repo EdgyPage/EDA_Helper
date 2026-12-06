@@ -1332,6 +1332,29 @@ def test_adding_a_request_to_a_finished_run_reruns_no_step_and_the_report_shows_
     assert (run_folder / "packet" / "graph" / "box-minutes-by-site.svg").is_file()
 
 
+def test_go_refuses_a_request_the_data_can_t_draw_before_any_step_runs(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    run, run_folder = graphs_run(tmp_path, monkeypatch, calls)
+    set_graphs(run_folder, [graph_request("box", "minutes", "site"),
+                            graph_request("box", "delivery_minutes", "site")])
+    with pytest.raises(Refused, match="delivery_minutes"):
+        run.go()
+    assert calls.steps_called() == []
+    assert not (run_folder / "report.html").exists()
+
+
+def test_go_refuses_every_bad_request_at_once(tmp_path: Path,
+                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    run, run_folder = graphs_run(tmp_path, monkeypatch, Calls())
+    set_graphs(run_folder, [graph_request("histogram", "site"),
+                            graph_request("box", "delivery_minutes", "site")])
+    with pytest.raises(Refused) as refused:
+        run.go()
+    assert "graphs item 1" in str(refused.value)
+    assert "delivery_minutes" in str(refused.value)
+
+
 def test_a_go_that_runs_a_step_prints_no_rebuilt_line(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

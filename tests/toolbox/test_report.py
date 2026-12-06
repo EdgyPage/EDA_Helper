@@ -1081,10 +1081,31 @@ def test_a_request_draws_from_a_data_packet_table_the_run_wrote(run_folder: Path
                                                                          GRAPHS_ANCHOR)
 
 
-def test_a_request_whose_kind_doesn_t_fit_its_columns_is_refused_naming_the_kinds_that_do(
+def test_a_request_that_can_t_be_drawn_is_skipped_with_its_reason_and_the_rest_are_drawn(
         run_folder: Path) -> None:
-    with pytest.raises(Refused, match="box"):
-        graphs_page(run_folder, [graph_request("histogram", "minutes", "site")])
+    written = graphs_page(run_folder, [graph_request("histogram", "minutes", "site"),
+                                       graph_request("box", "minutes", "site")])
+    section = _section_of(written.text, GRAPHS_ANCHOR)
+    assert charts_by_id(written)["graph:box-minutes-by-site"].artifact.svg in section
+    assert "graph:histogram-minutes-by-site" not in charts_by_id(written)
+    skipped = section.split(report.NOT_DRAWN_HEADING, 1)[1]
+    assert "graph:histogram-minutes-by-site" in skipped
+    assert "box" in skipped
+
+
+def test_a_request_from_a_run_table_no_step_wrote_is_skipped_naming_the_run_s_tables(
+        run_folder: Path) -> None:
+    written = graphs_page(run_folder, [graph_request(
+        "calibration", "actual_share", "predicted_share", table="table:calibration-late-ols")])
+    skipped = _section_of(written.text, GRAPHS_ANCHOR).split(report.NOT_DRAWN_HEADING, 1)[1]
+    assert "table:calibration-late-ols" in skipped
+    assert written.charts == [] or all(not chart.artifact.id.startswith("graph:calibration")
+                                       for chart in written.charts)
+
+
+def test_a_report_with_every_request_drawn_lists_none_as_not_drawn(run_folder: Path) -> None:
+    written = graphs_page(run_folder, [graph_request("box", "minutes", "site")])
+    assert report.NOT_DRAWN_HEADING not in written.text
 
 
 def test_a_duplicate_request_is_drawn_once(run_folder: Path) -> None:

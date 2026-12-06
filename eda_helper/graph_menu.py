@@ -15,7 +15,10 @@ rest together as "Other".
 by that rule from what it asks for, never its place in the list; a request naming the
 Confirmation part is refused. `graph_chart` draws one request with the chart functions, from
 the columns it names or from its run table, after the fit check: a kind that doesn't fit what
-the request names is refused, naming the kinds that do.
+the request names is refused, naming the kinds that do. `request_problems` makes the same
+checks before any step runs, from the column index's types, so `go()` refuses every request
+the data can't draw at once, with no work lost; `datasets_requests_read` names the datasets a
+run's requests read their columns from.
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ import numpy as np
 import pandas as pd
 
 from .artifacts import artifact_id_of, id_name_of
-from .cache import stated_sample
+from .cache import DATE_TYPES, MEASURE_TYPES, stated_sample
 from .charts_distributions import (
     Chart,
     DrawnFor,
@@ -41,7 +44,7 @@ from .charts_distributions import (
 )
 from .charts_findings import calibration_curve_chart, effects_chart, weekly_line_chart
 from .records import GraphRequest
-from .refusals import refuse
+from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
 from .run_file import PARTS_NO_GRAPH_DRAWS
 from .suite_distributions import FEWEST_VALUES, MOST_ROWS, fit_normal
@@ -127,6 +130,56 @@ def _text_or_none(value: object) -> str | None:
     return str(value)
 
 
+def datasets_requests_read(run_file: dict[str, object]) -> list[str]:
+    """The folder names a run's Graph requests read their columns from: the first Clean
+    dataset its Run file's `inputs` names, then its Derived sets; none where it names no
+    Clean dataset."""
+    inputs = run_file.get("inputs", {})
+    if not inputs.get("clean_datasets"):
+        return []
+    return [str(name) for name in [*inputs["clean_datasets"][:1],
+                                   *inputs.get("derived_sets", [])]]
+
+
+def request_problems(item: dict[str, object], label: str,
+                     column_types: dict[str, str] | None, read_from: str = "") -> list[str]:
+    """Why the Run file's `graphs` item `item` can't be drawn, found before any step runs,
+    each a sentence that starts with `label`, such as "graphs item 2": a request naming the
+    Confirmation part, a kind off the menu, or a run table its kind doesn't draw from; and,
+    where `column_types` gives the columns the requests read by their type in the column
+    index (None before a Clean dataset is written), a column none holds (`read_from` saying
+    of what, such as "of clean-orders-1"), a kind that doesn't take its columns' types, or a
+    group its kind doesn't take or that isn't a category column. Whether a step writes a run
+    table, and that table's columns, the Report finds as it draws it. The one check of a
+    request before a run, with the same sentences the Report's drawing refuses with."""
+    try:
+        request = request_of(item, label=label)
+        kind = _menu_kind(request.kind)
+        if request.table:
+            _check_table_fits(kind, request.table)
+        elif column_types is not None:
+            missing = [column for column in columns_of(request) if column not in column_types]
+            if missing:
+                refuse(sentence_of("graph_menu", "no_column", column=missing[0],
+                                   read_from=read_from, columns=", ".join(column_types)))
+            _check_columns_fit(kind, request, {column: _menu_type_of(column_types[column])
+                                               for column in columns_of(request)})
+    except Refused as refused:
+        return [f"{label}: {refused}"]
+    return []
+
+
+def _menu_type_of(column_type: str) -> str:
+    """The type the menu reads a column of the column index's type `column_type` as, as
+    `column_type_of` reads the column the Clean dataset opens: a date or timestamp as "date",
+    a number or whole number as "number", and the rest, yes/no too, as "category"."""
+    if column_type in DATE_TYPES:
+        return "date"
+    if column_type in MEASURE_TYPES:
+        return "number"
+    return "category"
+
+
 def columns_of(request: GraphRequest) -> list[str]:
     """The columns `request` names, its `y`, `x` and group in that order, each once; for a
     request drawn from a run table, these are columns of that table, not all of them."""
@@ -182,7 +235,8 @@ def graph_chart(request: GraphRequest, data: dict[str, pd.Series] | pd.DataFrame
     if request.table:
         _check_table_fits(kind, request.table)
     else:
-        _check_columns_fit(kind, request, data)
+        _check_columns_fit(kind, request, {column: column_type_of(data[column])
+                                           for column in named})
     return DRAWINGS[kind.name](kind, request, data, drawn_for, seed)
 
 
@@ -223,15 +277,15 @@ def _check_table_fits(kind: MenuKind, table: str) -> None:
                            fitting=_fitting_sentence(fitting)))
 
 
-def _check_columns_fit(kind: MenuKind, request: GraphRequest,
-                       data: dict[str, pd.Series]) -> None:
-    """Refuse `kind` drawn from the request's columns where it doesn't take their types, and
-    a group its kind doesn't take or that isn't a category column."""
-    y_type = column_type_of(data[request.y])
+def _check_columns_fit(kind: MenuKind, request: GraphRequest, types: dict[str, str]) -> None:
+    """Refuse `kind` drawn from the request's columns, of the menu's `types` by their names,
+    where it doesn't take their types, and a group its kind doesn't take or that isn't a
+    category column."""
+    y_type = types[request.y]
     given = f"{request.y} is a {y_type} column"
     x_type = None
     if request.x:
-        x_type = column_type_of(data[request.x])
+        x_type = types[request.x]
         given = f"{given} and {request.x} a {x_type} column"
     fitting = kinds_that_fit(y_type, x_type)
     if kind.name not in fitting:
@@ -242,7 +296,7 @@ def _check_columns_fit(kind: MenuKind, request: GraphRequest,
     if not kind.group:
         refuse(sentence_of("graph_menu", "takes_no_group", kind=kind.name,
                            group=request.group))
-    group_type = column_type_of(data[request.group])
+    group_type = types[request.group]
     if group_type != "category":
         refuse(sentence_of("graph_menu", "group_not_category", group=request.group,
                            column_type=group_type))
