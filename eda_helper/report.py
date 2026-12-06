@@ -23,6 +23,10 @@ sections from these parts and hands them to `report_page`, which writes the whol
   a mix of transformed and untransformed Predictors says which is which and why
   (`model_predictors_html`); a calendar effect the data can't explain is named plainly
   (`calendar_effect_sentence`).
+- **Compared with <run>**, where the Run file's `compare_with` names an earlier finished run
+  of the same Workflow: what differs in the two Run files, each shared Target's model scores
+  side by side and each step's seconds, read from the two runs' folders
+  (`comparing.compared_with_html`, which refuses any other `compare_with`).
 - **Each Predictor's Lineage**, collapsed, which every Predictor link opens.
 - **What the run read, dropped and decided**, always shown: the inputs, rows dropped at each
   step and why, every Decision (and how many were accepted in bulk), every sample with its
@@ -50,9 +54,9 @@ from dataclasses import dataclass, field, replace
 import pandas as pd
 
 from . import page
-from .text import number_text
 from .artifacts import CHECK_METHOD, packet_path_of
 from .charts_distributions import Chart, DrawnFor
+from .comparing import compared_with_html
 from .effect_sizes import TWO_SIDED, bound_text, direction_of
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
 from .intervals import confidence_of
@@ -63,6 +67,7 @@ from .records import StepInputs, StepResult
 from .run_file import LATER_KEYS, target_units_of
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import operations_text, sizes_named, software_versions
+from .text import number_text
 from .wording import count_of, level_words, sample_size_text
 
 # What the runner names, which run.py imports from here: its own record among the results,
@@ -97,6 +102,8 @@ RUN_FOLDER_SECTION = "run_folder"
 # Each section the shell writes, by its anchor and heading.
 SUMMARY = ("summary", "Summary")
 LINEAGE = ("lineage", "Each Predictor's Lineage")
+# The anchor of the section comparing this run with the earlier run its Run file names.
+COMPARED_WITH = "compared-with"
 WHAT_IT_READ = ("what-it-read", "What the run read, dropped and decided")
 # The Run summary's section keeps its anchor from before it was named so: links and tests
 # that read the section by it still find it.
@@ -666,6 +673,7 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     WARN_BYTES warns in its header. The graphs the sections drew (`links.drawn`) are returned
     beside the page, for the runner to write into the Data packet."""
     body_sections = [(*SUMMARY, _summary_html(inputs, links, opening)), *sections,
+                     *_compared_with_sections(inputs),
                      (LINEAGE[0], f"Each {lineage_of_what}'s Lineage",
                       _lineage_html(links, lineage, lineage_of_what)),
                      (*WHAT_IT_READ, _what_it_read_html(inputs, links, rows_dropped)),
@@ -697,6 +705,17 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     text = page.page(title, f"{_header_html(title, inputs, warning)}{main}", css_pieces,
                      [page.CITATION_SCRIPT])
     return ReportPage(text=text, charts=charts)
+
+
+def _compared_with_sections(inputs: StepInputs) -> list[tuple[str, str, str]]:
+    """The "Compared with <run>" section, where the Run file's `compare_with` names an earlier
+    run, refused unless it is a finished run of the same Workflow in the Study; none where it
+    names none."""
+    earlier = inputs.run_file.get("compare_with")
+    if earlier is None or inputs.study_folder is None:
+        return []
+    body = compared_with_html(inputs.study_folder, run_name_of(inputs), str(earlier))
+    return [(COMPARED_WITH, f"Compared with {earlier}", body)]
 
 
 def _header_html(title: str, inputs: StepInputs, warning: str) -> str:
