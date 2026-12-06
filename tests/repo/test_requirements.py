@@ -147,10 +147,16 @@ def test_ci_runs_each_python_the_work_computer_may_run_at_the_floor_and_the_newe
     assert 'python-version: "${{ matrix.python }}"' in workflow_text()
 
 
+# The tests every job runs: all of them on Python 3.13 at the floor, and on the other three
+# jobs all but those marked `scaling` (dev.yml says why).
+PYTEST_STEP = ("python -m pytest --full ${{ (matrix.python == '3.13' && matrix.libraries == "
+               "'requirements.txt') && ' ' || '-m \"not scaling\"' }}")
+
+
 def test_ci_installs_dev_then_the_matrix_s_libraries_over_it_then_runs_the_tests() -> None:
     assert workflow_steps() == [f"python -m pip install -r {DEV}",
                                 "python -m pip install -r ${{ matrix.libraries }}",
-                                "python -m pytest --full"]
+                                PYTEST_STEP]
 
 
 def test_no_ci_job_may_fail_unseen() -> None:

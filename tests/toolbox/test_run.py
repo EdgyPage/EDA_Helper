@@ -1170,20 +1170,19 @@ def test_a_change_to_the_models_chosen_runs_explore_again_from_its_models_step(
         assert after[name] != before[name], name
 
 
-def test_a_describe_run_starts_with_no_target_and_stops_at_its_report(
+def test_a_describe_run_starts_with_no_target_and_asks_for_its_clean_dataset(
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # A describe run on its Clean dataset, to its Report, is test_steps_describe.py's.
     study = eh.new_study(tmp_path)
     run = study.new_run("describe", "first-look")
     run_folder = tmp_path / "run-describe-first-look-1"
     notebook = (run_folder / "run-describe-first-look-1.ipynb").read_text(encoding="utf-8")
     for step in workflows.WORKFLOWS["describe"].steps:
         assert json.dumps(step.title)[1:-1] in notebook
-    with pytest.raises(Refused, match="describe Report"):
+    with pytest.raises(Refused, match="describes one Clean dataset"):
         run.go()
-    printed = capsys.readouterr().out
     steps = workflows.WORKFLOWS["describe"].steps
-    for number, step in enumerate(steps, start=1):
-        assert f"Step {number} of {len(steps)}: {step.title}" in printed
+    assert f"Step 1 of {len(steps)}: {steps[0].title}" in capsys.readouterr().out
 
 
 def test_a_step_sees_only_the_keys_it_reads_of_a_section(tmp_path: Path) -> None:

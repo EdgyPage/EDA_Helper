@@ -1,3 +1,329 @@
-"""The Graph menu, every kind of graph the Toolbox draws with the column types it takes, and
-each Graph request a run's Report draws from it.
+"""The Graph menu: every kind of graph a person may ask a run's Report for in a Graph request,
+with the column types it takes or the run table it draws from, and the drawing of each.
+
+The menu is the shared rule data's `graph_menu` section (`rules.json`), so the Dashboard
+offers the same kinds and computes a request's Artifact id by the same rule (its
+`request_id`: the id's prefix, the order of the pieces it is built from, the word before
+each and the prefix a table's id drops). Each kind takes a `y` column and maybe an `x`, each
+a "number", a "category" or a "date" column as the Clean dataset opens it (`column_type_of`),
+or draws from a Data packet table, by the start of its id, such as `table:calibration`. A kind
+that takes a group splits its graph by a category's levels: up to `MOST_GROUP_LEVELS` levels,
+and past that the `MOST_GROUP_LEVELS - 1` levels with the most rows (the top 7 of 8) and the
+rest together as "Other".
+
+`graph_chart` draws one request with the chart functions, from the columns it names or from
+its run table, after the fit check: a kind that doesn't fit what the request names is
+refused, naming the kinds that do.
 """
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from .cache import stated_sample
+from .charts_distributions import (
+    Chart,
+    DrawnFor,
+    box_plot_chart,
+    groups_of,
+    hexbin_chart,
+    histogram_chart,
+    level_counts_chart,
+    qq_chart,
+    quantile_bands_chart,
+    two_category_heatmap_chart,
+)
+from .charts_findings import calibration_curve_chart, effects_chart, weekly_line_chart
+from .records import GraphRequest
+from .refusals import refuse
+from .rules import RULES, sentence_of
+from .suite_distributions import FEWEST_VALUES, MOST_ROWS, fit_normal
+
+# The columns of a table of effects that its dot plot draws, as `effects_chart` takes them.
+EFFECTS_COLUMNS = ("graph", "node", "exposure", "contrast", "estimate", "low", "high", "n",
+                   "note")
+
+
+@dataclass(frozen=True, kw_only=True)
+class MenuKind:
+    """One kind of the Graph menu: its `name`, as a Graph request names it, such as "box";
+    its `title`, as a page shows it; its `purpose`, what it shows, in a sentence; the types
+    of its `y` and `x` columns ("number", "category" or "date"; `x` None for a kind of one
+    column, both None for a kind drawn from a run table); whether it takes a `group`; and
+    the start of the id of the Data packet table it draws from, such as `table:calibration`,
+    None for a kind drawn from columns."""
+
+    name: str
+    title: str
+    purpose: str
+    y: str | None
+    x: str | None
+    group: bool
+    table: str | None
+
+
+# The shared rule data's Graph menu section.
+MENU_RULES = RULES["graph_menu"]
+# Every kind of the menu, in its order.
+MENU = tuple(MenuKind(**row) for row in MENU_RULES["kinds"])
+# The most levels a group draws: past this, the levels with the most rows, one fewer than
+# this many (the top 7 of 8), and the rest together as "Other".
+MOST_GROUP_LEVELS: int = MENU_RULES["most_group_levels"]
+
+
+def kinds_that_fit(y_type: str, x_type: str | None) -> list[str]:
+    """The kinds of the menu, in its order, drawn from a `y` column of the type `y_type` by an
+    `x` column of the type `x_type` (None for no `x`)."""
+    return [kind.name for kind in MENU
+            if kind.table is None and (kind.y, kind.x) == (y_type, x_type)]
+
+
+def kinds_drawn_from(table_id: str) -> list[str]:
+    """The kinds of the menu, in its order, drawn from the Data packet table `table_id`, such
+    as `table:calibration-late-ols`."""
+    return [kind.name for kind in MENU
+            if kind.table is not None
+            and (table_id == kind.table or table_id.startswith(f"{kind.table}-"))]
+
+
+def column_type_of(series: pd.Series) -> str:
+    """The type the menu reads `series` as, a column as the Clean dataset opens it: "date"
+    for dates and times, "number" for numbers, and "category" for the rest, a pandas
+    Categorical (a yes/no column too), text or yes/no values."""
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return "date"
+    if pd.api.types.is_bool_dtype(series) or not pd.api.types.is_numeric_dtype(series):
+        return "category"
+    return "number"
+
+
+def graph_chart(request: GraphRequest, data: dict[str, pd.Series] | pd.DataFrame, *,
+                drawn_for: DrawnFor, seed: int) -> Chart:
+    """The graph `request` asks for, drawn with its Artifact id. Where it names no `table`,
+    `data` maps each column name to its column as the Clean dataset opens it; where it names a
+    `table`, `data` is that Data packet table, a DataFrame. Either way it draws `data` as
+    given: it reads no `request.parts`. `seed` seeds whatever it samples, such as a hexbin's
+    dots. A kind not on
+    the menu, a kind that doesn't fit the types of its columns or its table, a column `data`
+    lacks, or a group that isn't a category column or that its kind doesn't take, is refused,
+    a misfit naming the kinds that do fit."""
+    kind = _menu_kind(request.kind)
+    named = [column for column in (request.y, request.x, request.group) if column]
+    read_from = "of the Clean dataset"
+    if request.table:
+        read_from = f"of {request.table}"
+    missing = [column for column in named if column not in data]
+    if missing:
+        refuse(sentence_of("graph_menu", "no_column", column=missing[0], read_from=read_from,
+                           columns=", ".join(str(column) for column in data)))
+    if request.table:
+        _check_table_fits(kind, request.table)
+    else:
+        _check_columns_fit(kind, request, data)
+    return DRAWINGS[kind.name](kind, request, data, drawn_for, seed)
+
+
+# --- The fit check ----------------------------------------------------------------------------
+
+
+def _menu_kind(name: str) -> MenuKind:
+    """The kind of the menu named `name`, refused where there is none."""
+    for kind in MENU:
+        if kind.name == name:
+            return kind
+    refuse(sentence_of("graph_menu", "unknown_kind", kind=name,
+                       kinds=", ".join(kind.name for kind in MENU)))
+
+
+def _fitting_sentence(fitting: list[str]) -> str:
+    """The sentence of a refusal naming the kinds that fit, or saying none does."""
+    if not fitting:
+        return sentence_of("graph_menu", "no_kind_fits")
+    return sentence_of("graph_menu", "kinds_that_fit", kinds=", ".join(fitting))
+
+
+def _takes_text(kind: MenuKind) -> str:
+    """What `kind` draws, as a refusal says it: "a number column by a category column", or
+    "from the run table table:calibration-…"."""
+    if kind.table is not None:
+        return f"from the run table {kind.table}-…"
+    if kind.x is None:
+        return f"a {kind.y} column"
+    return f"a {kind.y} column by a {kind.x} column"
+
+
+def _check_table_fits(kind: MenuKind, table: str) -> None:
+    """Refuse `kind` drawn from the run table `table` where it doesn't draw from it."""
+    fitting = kinds_drawn_from(table)
+    if kind.name not in fitting:
+        refuse(sentence_of("graph_menu", "table_misfit", kind=kind.name, table=table,
+                           fitting=_fitting_sentence(fitting)))
+
+
+def _check_columns_fit(kind: MenuKind, request: GraphRequest,
+                       data: dict[str, pd.Series]) -> None:
+    """Refuse `kind` drawn from the request's columns where it doesn't take their types, and
+    a group its kind doesn't take or that isn't a category column."""
+    y_type = column_type_of(data[request.y])
+    given = f"{request.y} is a {y_type} column"
+    x_type = None
+    if request.x:
+        x_type = column_type_of(data[request.x])
+        given = f"{given} and {request.x} a {x_type} column"
+    fitting = kinds_that_fit(y_type, x_type)
+    if kind.name not in fitting:
+        refuse(sentence_of("graph_menu", "misfit", kind=kind.name, takes=_takes_text(kind),
+                           given=given, fitting=_fitting_sentence(fitting)))
+    if not request.group:
+        return
+    if not kind.group:
+        refuse(sentence_of("graph_menu", "takes_no_group", kind=kind.name,
+                           group=request.group))
+    group_type = column_type_of(data[request.group])
+    if group_type != "category":
+        refuse(sentence_of("graph_menu", "group_not_category", group=request.group,
+                           column_type=group_type))
+
+
+# --- Drawing ----------------------------------------------------------------------------------
+
+
+def _numbers_of(series: pd.Series) -> np.ndarray:
+    """A number column's values as floats, NaN where one is missing."""
+    return series.to_numpy(dtype=np.float64, na_value=np.nan)
+
+
+def _categorical_of(series: pd.Series) -> pd.Series:
+    """A category column as a pandas Categorical, as the Clean dataset opens one."""
+    if isinstance(series.dtype, pd.CategoricalDtype):
+        return series
+    return series.astype("category")
+
+
+def _codes_and_levels(series: pd.Series) -> tuple[np.ndarray, list[str], bool]:
+    """A category column's codes (-1 where missing), its levels' names and whether its levels
+    have an order."""
+    categorical = _categorical_of(series)
+    levels = [str(level) for level in categorical.cat.categories]
+    return categorical.cat.codes.to_numpy(), levels, bool(categorical.cat.ordered)
+
+
+def _capped_group(series: pd.Series) -> pd.Series:
+    """A group's column with at most `MOST_GROUP_LEVELS` levels, those holding rows: past
+    that, its `MOST_GROUP_LEVELS - 1` levels with the most rows, then "Other (k levels)" for
+    the rest, as `groups_of` groups a category's levels."""
+    codes, levels, ordered = _codes_and_levels(series)
+    names, group_of_level = groups_of(levels, np.bincount(codes[codes >= 0],
+                                                          minlength=len(levels)),
+                                      ordered, most=MOST_GROUP_LEVELS - 1)
+    capped = np.where(codes >= 0, group_of_level[np.maximum(codes, 0)], -1)
+    return pd.Series(pd.Categorical.from_codes(capped, names), name=series.name)
+
+
+# Each drawing takes the kind, the request, its columns by name or its run table, what it is
+# drawn for and the seed of whatever it samples, and returns the request's graph; each is
+# called after the fit check, so its columns or table fit its kind.
+
+
+def _histogram(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+               drawn_for: DrawnFor, seed: int) -> Chart:
+    """A histogram of the request's number column `y`."""
+    return histogram_chart(_numbers_of(data[request.y]), request.y, request.artifact_id,
+                           drawn_for=drawn_for)
+
+
+def _bar(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+         drawn_for: DrawnFor, seed: int) -> Chart:
+    """The rows at each level of the request's category column `y`."""
+    codes, levels, ordered = _codes_and_levels(data[request.y])
+    return level_counts_chart(codes, levels, request.y, request.artifact_id,
+                              drawn_for=drawn_for, ordered=ordered)
+
+
+def _box(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+         drawn_for: DrawnFor, seed: int) -> Chart:
+    """A box plot of the request's number column `y` for each level of its category `x`."""
+    codes, levels, ordered = _codes_and_levels(data[request.x])
+    return box_plot_chart(_numbers_of(data[request.y]), codes, levels, request.y, request.x,
+                          request.artifact_id, drawn_for=drawn_for, ordered=ordered)
+
+
+def _weekly_line(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+                 drawn_for: DrawnFor, seed: int) -> Chart:
+    """The weekly mean of the request's number column `y` by its date column `x`, a line for
+    each level of its group where it names one, capped as `_capped_group` caps it."""
+    group = None
+    if request.group:
+        group = _capped_group(data[request.group])
+    return weekly_line_chart(data[request.x], data[request.y], request.artifact_id,
+                             drawn_for=drawn_for, group=group)
+
+
+def _binned_scatter(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+                    drawn_for: DrawnFor, seed: int) -> Chart:
+    """The quantile bands of the request's number column `y` across bins of its number `x`."""
+    return quantile_bands_chart(_numbers_of(data[request.x]), _numbers_of(data[request.y]),
+                                request.x, request.y, request.artifact_id,
+                                drawn_for=drawn_for)
+
+
+def _hexbin(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+            drawn_for: DrawnFor, seed: int) -> Chart:
+    """A hexbin of the request's number column `y` by its number `x`, with seeded dots."""
+    return hexbin_chart(_numbers_of(data[request.x]), _numbers_of(data[request.y]), request.x,
+                        request.y, request.artifact_id, seed, drawn_for=drawn_for)
+
+
+def _heatmap(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+             drawn_for: DrawnFor, seed: int) -> Chart:
+    """The rows at each pair of levels of the request's category columns `y` and `x`."""
+    return two_category_heatmap_chart(_categorical_of(data[request.y]),
+                                      _categorical_of(data[request.x]), request.artifact_id,
+                                      drawn_for=drawn_for)
+
+
+def _qq(kind: MenuKind, request: GraphRequest, data: dict[str, pd.Series],
+        drawn_for: DrawnFor, seed: int) -> Chart:
+    """The Q–Q plot of a normal distribution fitted to a seeded sample of the request's number
+    column `y`'s values, as the distributions step samples a column; refused where it has
+    fewer values than a fit needs."""
+    column = data[request.y]
+    sample = stated_sample(len(column), MOST_ROWS, seed)
+    sampled = _numbers_of(column)[sample.rows]
+    present = sampled[~np.isnan(sampled)]
+    if len(present) < FEWEST_VALUES:
+        refuse(sentence_of("graph_menu", "too_few_values", kind=kind.name, column=request.y,
+                           least=FEWEST_VALUES, count=len(present)))
+    return qq_chart(fit_normal(present), sample, request.y, request.artifact_id,
+                    drawn_for=drawn_for)
+
+
+def _calibration(kind: MenuKind, request: GraphRequest, data: pd.DataFrame,
+                 drawn_for: DrawnFor, seed: int) -> Chart:
+    """The calibration curve of the request's run table, headed by the table's name."""
+    return calibration_curve_chart(data, request.table.removeprefix("table:"),
+                                   request.artifact_id, drawn_for=drawn_for)
+
+
+def _effects(kind: MenuKind, request: GraphRequest, data: pd.DataFrame,
+             drawn_for: DrawnFor, seed: int) -> Chart:
+    """The effects dot plot of the request's run table, its Target read from the table's id
+    and its unit from the table's `units`."""
+    target = request.table.removeprefix(f"{kind.table}-")
+    units = data.get("units", pd.Series(dtype=object)).dropna().astype(str)
+    units = units[units != ""]
+    unit = f"the units of {target}"
+    if len(units):
+        unit = str(units.iloc[0])
+    drawn = data[[column for column in EFFECTS_COLUMNS if column in data.columns]]
+    return effects_chart(drawn.reset_index(drop=True), target, unit, request.artifact_id,
+                         drawn_for=drawn_for)
+
+
+# The drawing of each kind of the menu, by its name.
+DRAWINGS = {"histogram": _histogram, "box": _box, "bar": _bar, "weekly_line": _weekly_line,
+            "binned_scatter": _binned_scatter, "hexbin": _hexbin, "heatmap": _heatmap,
+            "qq": _qq, "calibration": _calibration, "effects": _effects}

@@ -56,3 +56,23 @@ settled in its ticket's Comments. A reader's report is at `reports/<ticket>-begi
 - Refuse a bad `compare_with` when the Report is written (today) or when `go` starts?
 - Reader items: a line saying every estimate matches; rounding noise such as 4.4e-16 shown as a
   score; whether the two runs read the same rows; how a long list setting's difference shows.
+
+## 28 Missingness profile
+
+- The claim card shows no p-value or verdict (reader stop 2); no line says when a Target has no
+  Predictor missing on 1% of its rows or more (stop 15); the ledger method "missingness" shares
+  its name with the Artifact id `test:missingness` (stop 8).
+- Reader: six sentences claim more than their numbers show (`reports/28-beginner-reader.md`).
+
+## 29 Two SVM rows
+
+- `approximate_kernel_svm` at its defaults (50,000 rows, 300 components) states 480 MB for a
+  number Target and 600 MB for yes/no: its kernel columns, liblinear's copy of them and the fit's
+  working copies. Lower the defaults (such as 25,000 rows), given the 1 GB workspace?
+- `linear_svr`'s dual solver takes about 2.2 to 2.7 times as long as its rows double (within the
+  200,000-row sample, at most about a second). Switch to the primal solver, which scales with the
+  rows but fits the squared loss (`squared_epsilon_insensitive`), or keep it? Its scaling test is
+  a strict expected failure until then.
+- Accept writing a setting whose range the data sets as `"range_from_data": "<words>"`?
+- Reader stops 2-4, 10, 12-13: the settings' upper limits past the 1 GB budget; the cost
+  column's undefined letters; the shared "read its coefficients" and "Run instead" wording.

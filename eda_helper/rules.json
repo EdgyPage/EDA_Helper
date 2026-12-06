@@ -4262,5 +4262,127 @@
    }
   ],
   "sentences": {}
+ },
+ "graph_menu": {
+  "kinds": [
+   {
+    "name": "histogram",
+    "title": "Histogram",
+    "purpose": "How one measure's values spread: the rows in each bin.",
+    "y": "number",
+    "x": null,
+    "group": false,
+    "table": null
+   },
+   {
+    "name": "box",
+    "title": "Box plot",
+    "purpose": "How a measure spreads at each level of a category: its median, quartiles and furthest values.",
+    "y": "number",
+    "x": "category",
+    "group": false,
+    "table": null
+   },
+   {
+    "name": "bar",
+    "title": "Bar chart",
+    "purpose": "How many rows each level of a category holds.",
+    "y": "category",
+    "x": null,
+    "group": false,
+    "table": null
+   },
+   {
+    "name": "weekly_line",
+    "title": "Weekly line",
+    "purpose": "How a measure's mean moves week by week, weeks starting on Monday, one line for each level of a group.",
+    "y": "number",
+    "x": "date",
+    "group": true,
+    "table": null
+   },
+   {
+    "name": "binned_scatter",
+    "title": "Binned scatter",
+    "purpose": "How a measure spreads across another: the second cut into bins of about equal rows, and the first's median and 5th to 95th percentile in each.",
+    "y": "number",
+    "x": "number",
+    "group": false,
+    "table": null
+   },
+   {
+    "name": "hexbin",
+    "title": "Hexbin",
+    "purpose": "Where the rows lie across two measures: hexagons shaded by their rows, with a sample of rows as dots.",
+    "y": "number",
+    "x": "number",
+    "group": false,
+    "table": null
+   },
+   {
+    "name": "heatmap",
+    "title": "Heatmap of two categories",
+    "purpose": "How many rows each pair of levels of two categories holds.",
+    "y": "category",
+    "x": "category",
+    "group": false,
+    "table": null
+   },
+   {
+    "name": "qq",
+    "title": "Q–Q plot",
+    "purpose": "How closely a measure's values follow a normal distribution fitted to them.",
+    "y": "number",
+    "x": null,
+    "group": false,
+    "table": null
+   },
+   {
+    "name": "calibration",
+    "title": "Calibration curve",
+    "purpose": "How well a model's chances of a yes match how often yes happens, from the run's calibration table.",
+    "y": null,
+    "x": null,
+    "group": false,
+    "table": "table:calibration"
+   },
+   {
+    "name": "effects",
+    "title": "Effects dot plot",
+    "purpose": "Each Node's estimated change in the Target under each Causal graph, from the run's table of effects.",
+    "y": null,
+    "x": null,
+    "group": false,
+    "table": "table:node-effects"
+   }
+  ],
+  "most_group_levels": 8,
+  "request_id": {
+   "prefix": "graph:",
+   "order": [
+    "kind",
+    "table",
+    "y",
+    "x",
+    "group",
+    "part"
+   ],
+   "word_before": {
+    "x": "by",
+    "group": "by"
+   },
+   "table_prefix": "table:"
+  },
+  "sentences": {
+   "unknown_kind": "\"{kind}\" isn't a kind of the Graph menu. Give one of: {kinds}.",
+   "misfit": "The {kind} graph draws {takes}, but {given}. {fitting}",
+   "table_misfit": "The {kind} graph doesn't draw from {table}. {fitting}",
+   "kinds_that_fit": "The kinds that fit: {kinds}.",
+   "no_kind_fits": "No kind of the Graph menu draws from what this request names; the Statistics guide's Graph menu page lists what each kind draws.",
+   "no_column": "{column} isn't among the columns {read_from}, which are: {columns}.",
+   "takes_no_group": "The {kind} graph takes no group, so leave out its group, {group}.",
+   "group_not_category": "The group {group} is a {column_type} column, but a group splits the graph by its levels, so it must be a category column.",
+   "too_few_values": "The {kind} graph of {column} needs at least {least} values, but it has {count}."
+  }
  }
 }

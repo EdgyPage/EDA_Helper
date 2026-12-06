@@ -406,6 +406,7 @@ def _peak_bytes_per_unit(count: int) -> float:
     return peak / count
 
 
+@pytest.mark.scaling
 def test_memory_per_unit_stays_flat_as_units_grow() -> None:
     fewer = _peak_bytes_per_unit(20_000)
     more = _peak_bytes_per_unit(80_000)

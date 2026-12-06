@@ -1,7 +1,7 @@
 """The Toolbox's own SVG graphs of distributions, drawn in Python so a Report reads with scripts
 off: histograms, the rows at each level of a category, a hexbin of two measures with sampled
 dots over it, quantile bands, box plots per level, the Q–Q plot, a measure's raw view beside
-its transformed one, and the association heatmap.
+its transformed one, the association heatmap and the heatmap of two categories.
 
 Each function takes a `DrawnFor`, what the graph is drawn for (the run, its data, the step
 that draws it and each Target's units), and returns a `Chart`: its Artifact (id, title,
@@ -144,8 +144,13 @@ HEATMAP_CSS = """\
 svg.chart.association-heatmap{width:auto;max-width:100%}
 .association-heatmap .diagonal,.association-heatmap .unmeasured{fill:var(--greyed-fill)}
 .association-heatmap .cell:hover{opacity:.8}"""
+# The heatmap of two categories, drawn at its own size too; a pair with no rows is greyed.
+CATEGORY_HEATMAP_CSS = """svg.chart.category-heatmap{width:auto;max-width:100%}
+.category-heatmap .empty{fill:var(--greyed-fill)}
+.category-heatmap .cell:hover{opacity:.8}"""
 # Every piece, each once, in the order a page takes them.
-CSS = [FRAME_CSS, BARS_CSS, HEXBIN_CSS, QUANTILE_BANDS_CSS, BOX_PLOT_CSS, QQ_CSS, HEATMAP_CSS]
+CSS = [FRAME_CSS, BARS_CSS, HEXBIN_CSS, QUANTILE_BANDS_CSS, BOX_PLOT_CSS, QQ_CSS, HEATMAP_CSS,
+       CATEGORY_HEATMAP_CSS]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -389,8 +394,8 @@ def level_counts_chart_of_counts(rows_per_level: list[int], levels: list[str],
     the same order, and `rows_with_no_value` the rows with none, which the caption says were
     left out. `added_caption` ends the caption, such as a sentence on where the counts were
     read from."""
-    names, group_of_level = _groups_of(levels, np.asarray(rows_per_level, dtype=np.int64),
-                                       ordered)
+    names, group_of_level = groups_of(levels, np.asarray(rows_per_level, dtype=np.int64),
+                                      ordered)
     rows = [0] * len(names)
     for level, group in enumerate(group_of_level):
         if group >= 0:
@@ -458,19 +463,19 @@ def _rows_per_level(codes: np.ndarray, level_count: int, values: np.ndarray | No
     return counts
 
 
-def _groups_of(levels: list[str], rows: np.ndarray, ordered: bool
-               ) -> tuple[list[str], np.ndarray]:
-    """The groups a category's rows are drawn in, from its `rows` at each level: its
-    MOST_LEVELS levels with the most rows (ties in the levels' order), most first or in the
-    levels' order where `ordered`, then "Other (k levels)" for the rest, unless the rest is
-    one level. Returns the groups' names and each level's group, -1 for a level with no
-    rows."""
+def groups_of(levels: list[str], rows: np.ndarray, ordered: bool, most: int = MOST_LEVELS
+              ) -> tuple[list[str], np.ndarray]:
+    """The groups a category's rows are drawn in, from its `rows` at each level: its `most`
+    levels with the most rows (ties in the levels' order), most first or in the levels' order
+    where `ordered`, then "Other (k levels)" for the rest, unless the rest is one level, so
+    at most `most` + 1 groups. Returns the groups' names and each level's group, -1 for a
+    level with no rows. The one grouping of a category's levels for a graph."""
     with_rows = [level for level in range(len(levels)) if rows[level] > 0]
     shown = sorted(with_rows, key=lambda level: -rows[level])
     other = []
-    if len(shown) > MOST_LEVELS + 1:
-        other = shown[MOST_LEVELS:]
-        shown = shown[:MOST_LEVELS]
+    if len(shown) > most + 1:
+        other = shown[most:]
+        shown = shown[:most]
     if ordered:
         shown = sorted(shown)
     names = [levels[level] for level in shown]
@@ -483,12 +488,14 @@ def _groups_of(levels: list[str], rows: np.ndarray, ordered: bool
     return names, group_of_level
 
 
-def _other_sentence(names: list[str]) -> str:
-    """What a caption says of "Other", where the groups have one."""
+def _other_sentence(names: list[str], column: str | None = None) -> str:
+    """What a caption says of "Other", where the groups have one, naming the category
+    `column` where a graph draws two."""
     if not names or not names[-1].startswith("Other ("):
         return ""
-    return (f"The {MOST_LEVELS} levels with the most rows are drawn, and the rest are counted "
-            f"together as {names[-1]}. ")
+    levels = "levels" if column is None else f"levels of {column}"
+    return (f"The {MOST_LEVELS} {levels} with the most rows are drawn, and the rest are "
+            f"counted together as {names[-1]}. ")
 
 
 def _levels_method(names: list[str], ordered: bool) -> str:
@@ -520,9 +527,9 @@ def hexbin_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: str, y_co
     left_out = left_out_sentence(len(x_values) - rows, f"lacking {x_column} or {y_column}")
     if rows == 0:
         data = pd.DataFrame(columns=["mark", x_column, y_column, "rows", "row number"])
-        return _no_values_chart("hexbin", artifact_id, title, data, left_out,
-                                [FRAME_CSS, HEXBIN_CSS], x_title=x_title, y_title=y_title,
-                                source=source, series=[y_column])
+        return no_values_chart("hexbin", artifact_id, title, data, left_out,
+                               [FRAME_CSS, HEXBIN_CSS], x_title=x_title, y_title=y_title,
+                               source=source, series=[y_column])
     frame = _inner_frame(_frame_at(64, 34, WIDTH - 64 - 150, 300), x_low, x_high, y_low, y_high)
     centre_x, centre_y, counts = _hexagon_counts(x_values, y_values, frame)
     sample = stated_sample(len(x_values), MOST_POINTS, seed)
@@ -538,7 +545,7 @@ def hexbin_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: str, y_co
     caption = (f"Each hexagon is shaded by how many of the {number_text(rows)} rows with both "
                "values fall in it, darker for more; the dots over it are "
                f"{number_text(len(points[0]))} of those rows, drawn at random. {left_out}")
-    method = ("Hexagons shaded in steps even on a log scale; dots: "
+    method = ("Hexagons shaded in evenly spaced steps on a log scale; dots: "
               f"{number_text(len(points[0]))} of {number_text(rows)} rows "
               f"({_sample_words(sample)})")
     data = _hexbin_table(centre_x, centre_y, counts, points, frame, x_column, y_column)
@@ -643,32 +650,45 @@ def _hexagon_paths(centre_x: np.ndarray, centre_y: np.ndarray, counts: np.ndarra
     sides = (f"l{px(width)} {px(HEX_RADIUS / 2)}l0 {px(HEX_RADIUS)}"
              f"l-{px(width)} {px(HEX_RADIUS / 2)}l-{px(width)} -{px(HEX_RADIUS / 2)}"
              f"l0 -{px(HEX_RADIUS)}z")
-    key_left = frame.left + frame.width + 24
-    parts = [text_mark(key_left, frame.top + 4, "Rows in each hexagon", "label")]
-    for step, lowest in enumerate(lowest_of_step):
-        highest = fullest
-        if step + 1 < len(lowest_of_step):
-            highest = lowest_of_step[step + 1] - 1
+    parts = []
+    for step, reach in enumerate(_step_reaches(lowest_of_step, fullest)):
         shown = step_of_cell == step
-        reach = _count_range_text(lowest, highest)
         corners = "".join(f"M{px(x)} {px(y - HEX_RADIUS)}{sides}"
                           for x, y in zip(centre_x[shown], centre_y[shown], strict=True))
-        shade = scale_class_of(shades[step])
         if corners:
-            parts.append(f'<path class="hexagons {shade}" d="{corners}"><title>{reach} rows '
-                         f"in each hexagon: {number_text(int(shown.sum()))} hexagons"
-                         "</title></path>")
-        top = frame.top + 14 + 18 * step
-        parts.append(f'<rect class="swatch {shade}" x="{px(key_left)}" y="{px(top)}" '
-                     f'width="14" height="12"/>')
-        parts.append(text_mark(key_left + 20, top + 10, reach))
+            parts.append(f'<path class="hexagons {scale_class_of(shades[step])}" '
+                         f'd="{corners}"><title>{reach} rows in each hexagon: '
+                         f"{number_text(int(shown.sum()))} hexagons</title></path>")
+    return parts + _count_key(frame.left + frame.width + 24, frame.top, lowest_of_step,
+                              fullest, "Rows in each hexagon")
+
+
+def _step_reaches(lowest_of_step: list[int], fullest: int) -> list[str]:
+    """The counts each shade of a count scale reaches, as its key says them, from the lowest
+    count of each shade (`_count_steps`) and the fullest mark's count."""
+    highests = [lowest - 1 for lowest in lowest_of_step[1:]] + [fullest]
+    return [_count_range_text(lowest, highest)
+            for lowest, highest in zip(lowest_of_step, highests, strict=True)]
+
+
+def _count_key(left: float, top: float, lowest_of_step: list[int], fullest: int,
+               title: str) -> list[str]:
+    """The key of a graph shaded by counts, from (`left`, `top`): its `title`, then a swatch
+    for each shade with the counts it reaches."""
+    shades = _spread_steps(len(lowest_of_step))
+    parts = [text_mark(left, top + 4, title, "label")]
+    for step, reach in enumerate(_step_reaches(lowest_of_step, fullest)):
+        down = top + 14 + 18 * step
+        parts.append(f'<rect class="swatch {scale_class_of(shades[step])}" x="{px(left)}" '
+                     f'y="{px(down)}" width="14" height="12"/>')
+        parts.append(text_mark(left + 20, down + 10, reach))
     return parts
 
 
 def _count_steps(highest: int) -> list[int]:
     """The lowest count of each shade of a hexbin whose fullest hexagon holds `highest`
     rows: one shade a count up to SCALE_STEPS, and past that SCALE_STEPS runs of counts,
-    even on a log scale, so a few full hexagons don't wash out the rest."""
+    evenly spaced on a log scale, so a few full hexagons don't wash out the rest."""
     if highest <= SCALE_STEPS:
         return list(range(1, highest + 1))
     bounds = np.geomspace(1, highest + 1, SCALE_STEPS + 1)[:-1]
@@ -768,9 +788,9 @@ def quantile_bands_chart(x_values: np.ndarray, y_values: np.ndarray, x_column: s
                      *exact_quantiles(values, [0.05, 0.5, 0.95])])
     data = pd.DataFrame(rows, columns=names)
     if x_present == 0:
-        return _no_values_chart("quantile-bands", artifact_id, title, data, left_out,
-                                [FRAME_CSS, QUANTILE_BANDS_CSS], x_title=x_title,
-                                y_title=y_title, source=source, series=[y_column])
+        return no_values_chart("quantile-bands", artifact_id, title, data, left_out,
+                               [FRAME_CSS, QUANTILE_BANDS_CSS], x_title=x_title,
+                               y_title=y_title, source=source, series=[y_column])
     svg = _bands_svg(data, artifact_id, title, source, (x_column, y_column),
                      (x_title, y_title))
     caption = (f"For each bin of {x_column}, the band runs from the 5th to the 95th "
@@ -860,7 +880,7 @@ def box_plot_chart(values: np.ndarray, codes: np.ndarray, levels: list[str], col
     beyond them, with how many rows lie beyond. The quartiles are exact: one copy of the
     present values is held while they are found."""
     per_level = _rows_per_level(codes, len(levels), values)
-    names, group_of_level = _groups_of(levels, per_level[1:], ordered)
+    names, group_of_level = groups_of(levels, per_level[1:], ordered)
     group_of_code = np.concatenate([[-1], group_of_level])
     groups = [[] for _ in names]
     for start in range(0, len(values), SLICE_ROWS):
@@ -879,9 +899,9 @@ def box_plot_chart(values: np.ndarray, codes: np.ndarray, levels: list[str], col
     y_title = axis_title_of(category, drawn_for)
     left_out = left_out_sentence(int(per_level[0]), f"lacking {column} or {category}")
     if data.empty:
-        return _no_values_chart("box-plot", artifact_id, title, data, left_out,
-                                [FRAME_CSS, BOX_PLOT_CSS], x_title=x_title, y_title=y_title,
-                                source=source, series=[column])
+        return no_values_chart("box-plot", artifact_id, title, data, left_out,
+                               [FRAME_CSS, BOX_PLOT_CSS], x_title=x_title, y_title=y_title,
+                               source=source, series=[column])
     caption = (f"One box for each level of {category}: it runs from the lower to the upper "
                f"quartile of {column}, with a line at the median. The whiskers reach the "
                "furthest values within 1.5 times the box's length of it. Only the single "
@@ -1052,10 +1072,10 @@ def association_heatmap_chart(matrix: pd.DataFrame, artifact_id: str, *,
                             left_out_because="missing from some pairs")
     data = matrix.copy()
     if len(names) < 2:
-        return _no_values_chart("association-heatmap", artifact_id, title, data,
-                                "There is no pair of columns to measure.",
-                                [FRAME_CSS, HEATMAP_CSS], x_title="column", y_title="column",
-                                source=source, series=["association"])
+        return no_values_chart("association-heatmap", artifact_id, title, data,
+                               "There is no pair of columns to measure.",
+                               [FRAME_CSS, HEATMAP_CSS], x_title="column", y_title="column",
+                               source=source, series=["association"])
     shown = {}
     for row in matrix.to_dict("records"):
         if (row["first"], row["second"]) not in shown:
@@ -1198,6 +1218,119 @@ def _key_line_of(measure: str) -> str:
         symbol, words = MEASURE_WORDS[measure]
         return f"{symbol}: {words}"
     return f"{_symbol_of(measure)}: {measure}"
+
+
+# --- The heatmap of two categories ----------------------------------------------------------
+
+
+def two_category_heatmap_chart(y: pd.Series, x: pd.Series, artifact_id: str, *,
+                               drawn_for: DrawnFor) -> Chart:
+    """The rows at each pair of levels of two categories, `y` down the side and `x` across
+    the top, each a pandas Categorical named for its column, as the Clean dataset opens one:
+    a cell for each pair, shaded by its rows in evenly spaced steps on a log scale, as a
+    hexbin's hexagons are, and labelled with its count. Each category shows its `MOST_LEVELS`
+    levels with the most rows and "Other" for the rest, as `level_counts_chart` groups them,
+    and the caption names the category it groups; a row missing either value is left out."""
+    both = (y.cat.codes.to_numpy() >= 0) & (x.cat.codes.to_numpy() >= 0)
+    y_names, y_group = _grouped_rows(y, both)
+    x_names, x_group = _grouped_rows(x, both)
+    pairs = np.bincount(y_group * len(x_names) + x_group,
+                        minlength=len(y_names) * len(x_names))
+    counts = pairs.reshape(len(y_names), len(x_names))
+    rows = int(both.sum())
+    title = f"{y.name} by {x.name}"
+    source = source_line_of(drawn_for, [str(y.name), str(x.name)], rows, len(y) - rows,
+                            artifact_id)
+    y_title = axis_title_of(str(y.name), drawn_for)
+    x_title = axis_title_of(str(x.name), drawn_for)
+    left_out = left_out_sentence(len(y) - rows, f"lacking {y.name} or {x.name}")
+    data = pd.DataFrame({str(y.name): np.repeat(y_names, len(x_names)),
+                         str(x.name): np.tile(x_names, len(y_names)),
+                         "rows": pairs.astype(np.int64)})
+    if rows == 0:
+        return no_values_chart("category-heatmap", artifact_id, title, data, left_out,
+                              [FRAME_CSS, CATEGORY_HEATMAP_CSS], x_title=x_title,
+                              y_title=y_title, source=source, series=["rows"])
+    caption = (f"Each cell counts the rows holding its level of {y.name} and its level of "
+               f"{x.name}, its shade darker for more and its text the count. "
+               f"{_other_sentence(y_names, str(y.name))}{_other_sentence(x_names, str(x.name))}"
+               f"{left_out}")
+    method = (f"Shaded in evenly spaced steps on a log scale; {y.name}: "
+              f"{_levels_method(y_names, bool(y.cat.ordered)).lower()}; {x.name}: "
+              f"{_levels_method(x_names, bool(x.cat.ordered)).lower()}")
+    artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
+                            n=rows, data=data,
+                            svg=_category_heatmap_svg(counts, (y_names, x_names),
+                                                      (y_title, x_title), artifact_id, title,
+                                                      source))
+    return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
+                 css=[FRAME_CSS, CATEGORY_HEATMAP_CSS], x_title=x_title, y_title=y_title,
+                 series=["rows"], legend=[], source_line=source)
+
+
+def _grouped_rows(category: pd.Series, kept: np.ndarray) -> tuple[list[str], np.ndarray]:
+    """The groups of the category `category`'s rows `kept` (a mask of rows holding a level),
+    as `groups_of` draws them: the groups' names and each kept row's group."""
+    levels = [str(level) for level in category.cat.categories]
+    codes = category.cat.codes.to_numpy().astype(np.int64)[kept]
+    names, group_of_level = groups_of(levels, np.bincount(codes, minlength=len(levels)),
+                                      bool(category.cat.ordered))
+    return names, group_of_level[codes]
+
+
+def _category_heatmap_svg(counts: np.ndarray, names: tuple[list[str], list[str]],
+                          titles: tuple[str, str], artifact_id: str, title: str,
+                          source: str) -> str:
+    """The heatmap of two categories' SVG: the `y` levels down the left and the `x` levels
+    slanted across the top, each axis titled, a cell for each pair with its tooltip, and the
+    shades' key to the right of the grid. `names` and `titles` are each (y's, x's)."""
+    y_names, x_names = names
+    cell_width, cell_height = 64, 32
+    label = label_width(y_names)
+    top_label = label_width(x_names)
+    left = SIDE_TITLE_ROOM + label + 14
+    top = 0.65 * top_label + 24
+    grid_right = left + cell_width * len(x_names)
+    grid_bottom = top + cell_height * len(y_names)
+    fullest = int(counts.max())
+    lowest_of_step = _count_steps(fullest)
+    width = max(WIDTH, grid_right + 0.8 * top_label, grid_right + 160)
+    height = max(grid_bottom + 40, top + 24 + 18 * len(lowest_of_step))
+    parts = [svg_start("category-heatmap", width, height, artifact_id, title, source),
+             side_title(SIDE_TITLE_X, top + cell_height * len(y_names) / 2, titles[0]),
+             f'<text class="axis-title" x="{px(left + cell_width * len(x_names) / 2)}" '
+             f'y="{px(grid_bottom + 24)}" text-anchor="middle">'
+             f"{_fitted_title(titles[1], cell_width * len(x_names))}</text>"]
+    for column, name in enumerate(x_names):
+        across = left + column * cell_width + cell_width / 2
+        parts.append(f'<text class="label" transform="translate({px(across)},{px(top - 8)}) '
+                     f'rotate(-40)">{_short_text(name)}<title>{escaped_text(name)}</title>'
+                     "</text>")
+    step_of_count = np.searchsorted(lowest_of_step, counts, side="right") - 1
+    shades = _spread_steps(len(lowest_of_step))
+    for row, first in enumerate(y_names):
+        down = top + row * cell_height
+        parts.append(row_label(first, left - 8, down + cell_height / 2 + 4))
+        for column, second in enumerate(x_names):
+            count = int(counts[row, column])
+            shade = "empty"
+            ink = "on-light"
+            if count > 0:
+                step = shades[int(step_of_count[row, column])]
+                shade = scale_class_of(step)
+                if step in DARK_STEPS:
+                    ink = "on-dark"
+            across = left + column * cell_width
+            words = f"{titles[0]} {first}, {titles[1]} {second}: {count_of(count, 'row')}"
+            parts.append(f'<rect class="cell {shade}" x="{px(across + 1)}" '
+                         f'y="{px(down + 1)}" width="{cell_width - 2}" '
+                         f'height="{cell_height - 2}"><title>{escaped_text(words)}</title>'
+                         "</rect>")
+            parts.append(text_mark(across + cell_width / 2, down + cell_height / 2 + 4,
+                                   number_text(count), f"cell-value {ink}", anchor="middle"))
+    parts += _count_key(grid_right + 24, top, lowest_of_step, fullest, "Rows in each cell")
+    parts.append("</svg>")
+    return "".join(parts)
 
 
 # --- The frame every graph is drawn in ------------------------------------------------------
@@ -1350,9 +1483,9 @@ def label_width(names: list[str]) -> float:
     return min(longest, LONGEST_LABEL) * CHARACTER_WIDTH
 
 
-def _no_values_chart(kind: str, artifact_id: str, title: str, data: pd.DataFrame,
-                     left_out: str, css: list[str], *, x_title: str, y_title: str, source: str,
-                     series: list[str]) -> Chart:
+def no_values_chart(kind: str, artifact_id: str, title: str, data: pd.DataFrame,
+                    left_out: str, css: list[str], *, x_title: str, y_title: str, source: str,
+                    series: list[str]) -> Chart:
     """A graph of a column with nothing to draw: its frame, saying so, with both its axes'
     titles."""
     parts = [svg_start(kind, WIDTH, 140, artifact_id, title, source),

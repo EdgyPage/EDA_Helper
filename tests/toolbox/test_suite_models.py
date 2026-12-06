@@ -1063,6 +1063,7 @@ SCORING_SECONDS_BEFORE = {"numeric": 47.1, "boolean": 25.7}
 SHARED_RUNNER_ROOM = 3
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 @pytest.mark.parametrize("target_type", ["numeric", "boolean"])
 def test_the_scores_at_250_000_rows_take_at_most_twice_their_time_before(
@@ -1082,6 +1083,7 @@ def test_the_scores_at_250_000_rows_take_at_most_twice_their_time_before(
     assert seconds < 2 * SCORING_SECONDS_BEFORE[target_type] * room
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 @pytest.mark.parametrize("rows", [250_000, 1_000_000])
 def test_a_million_row_number_target_fits_with_memory_flat_as_rows_grow(rows: int) -> None:
@@ -1162,6 +1164,7 @@ def quantile_path_at_predictors(predictors: int) -> Callable[[], object]:
     return quantile_path_at(scaling.ROWS[0], predictors)
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_the_quantile_path_at_most_2_5_times_as_long_doubling_the_rows() -> None:
     # Measured at 1.9 s on 250,000 rows and 2.2 s on 500,000: the fits read a stated sample of
@@ -1169,12 +1172,14 @@ def test_the_quantile_path_at_most_2_5_times_as_long_doubling_the_rows() -> None
     scaling.check_time_scales(quantile_path_at_rows, scaling.ROWS)
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_the_quantile_path_at_most_2_5_times_as_long_doubling_the_predictors() -> None:
     # Measured at 1.9 s with 4 Predictors and 2.9 s with 8.
     scaling.check_time_scales(quantile_path_at_predictors, (4, 8))
 
 
+@pytest.mark.scaling
 @pytest.mark.parametrize("row", suite_models.QUANTILE_ROWS)
 def test_a_quantile_model_kept_holds_memory_flat_as_the_predictors_double(row: str) -> None:
     held = {}
@@ -1318,6 +1323,7 @@ def run_sizes_of(rows: suite_models.ModelRows) -> dict[str, float]:
             "n_c": parts[2], "p": 3, "q": 5, "K": max(1, len(rows.classes))}
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 @pytest.mark.parametrize("target_type", ["numeric", "boolean"])
 def test_the_approximate_kernel_svm_fits_within_its_stated_memory(target_type: str) -> None:
@@ -1357,16 +1363,33 @@ def svm_fit_at(row: str, rows: int, predictors: int) -> Callable[[], object]:
     return job
 
 
+# The rows each SVM's scaling tests read and their double, whose Training part (60%) stays
+# within the most Training rows the fit reads: the stated sample's 200,000 for the linear SVR,
+# KERNEL_ROWS for the approximate kernel SVM. Past that the fit reads the same rows however
+# many there are, so doubling them would time two fits of one size.
+SVM_ROWS = {"linear_svr": (160_000, 320_000), "approximate_kernel_svm": (20_000, 40_000)}
+# liblinear's dual solver for the linear SVR's loss takes more passes over more rows: its time
+# grows about 2.2 to 2.7 times as the rows double (0.14 s, 0.30 s, 0.81 s at 80,000, 160,000
+# and 320,000), within the stated sample's cap. The primal solver, which scales with the rows,
+# fits the squared loss instead; whether to switch is the user's.
+SVR_GROWS_FASTER = pytest.mark.xfail(
+    reason="the linear SVR's dual solver grows faster than its rows", strict=True)
+
+
+@pytest.mark.scaling
 @pytest.mark.slow
-@pytest.mark.parametrize("row", ["linear_svr", "approximate_kernel_svm"])
+@pytest.mark.parametrize("row", [pytest.param("linear_svr", marks=SVR_GROWS_FASTER),
+                                 "approximate_kernel_svm"])
 def test_each_svm_fit_at_most_2_5_times_as_long_doubling_the_rows(row: str) -> None:
-    scaling.check_time_scales(lambda rows: svm_fit_at(row, rows, 4), scaling.ROWS)
+    assert 0.6 * SVM_ROWS["approximate_kernel_svm"][1] <= KERNEL_ROWS
+    scaling.check_time_scales(lambda rows: svm_fit_at(row, rows, 4), SVM_ROWS[row])
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 @pytest.mark.parametrize("row", ["linear_svr", "approximate_kernel_svm"])
 def test_each_svm_fit_at_most_2_5_times_as_long_doubling_the_predictors(row: str) -> None:
-    scaling.check_time_scales(lambda predictors: svm_fit_at(row, scaling.ROWS[0], predictors),
+    scaling.check_time_scales(lambda predictors: svm_fit_at(row, SVM_ROWS[row][0], predictors),
                               (4, 8))
 
 

@@ -17,6 +17,8 @@ any item is open.
 - [x] D5 | eb4dbf8 | glossary | `CONTEXT.md`'s **Run plan** entry (line 346) says the Run plan is the list of what a run will make with the checks on each column's role, and never says it also gives the time estimate (about N minutes, or each step's share of the work, from the last 3 finished runs); `docs/main-readme.md` step 17's "You get" (line 598) likewise lists only the sections and checks, though the Proposal's evidence now carries the estimate before "Every check passed.". Add the time estimate to both. - closed by 52ea465
 - [x] D6 | 29ca036 | copilot | `copilot/05-reading-a-report.md` line 36 lists prepare's sections as "The Raw data, Each column, The Types form, The transforms, The Split", but the prepare Report now has a "Data quality" section too (`report_prepare.py`); and line 34's "Every Report" list lacks the "Compared with <run>" section 16d7ea0 adds where the Run file's `compare_with` names an earlier run. Add both. - closed by 52ea465
 - [x] D7 | 12277a5 | glossary | "leakage" (the leakage audit, a Predictor that gives its Target away, the `leave_out:<Target>:<column>` Proposal, refusals naming a leak) is a new domain word in `eda_helper/leakage.py`, messages and `docs/guide/leakage-audit.md`, with no entry in `CONTEXT.md` (no "leakage" or "leave out" anywhere in it). Add a **Leakage** (or **Leakage audit**) entry saying what it finds and that explore proposes leaving a Predictor out, effects refuses it. - closed by a4d09c2
+- [x] D8 | 0d44bdc | glossary | "missingness" (the missingness profile: prepare's most common patterns of columns missing together, explore's Target difference where a Predictor is missing, the `test:missingness` ledger method, `docs/guide/missingness-and-the-target.md`) is a new domain word with no entry in `CONTEXT.md`, which has only Missing indicator and Fill. Add an entry (the session names the word: Missingness, Missing pattern or Missingness finding) saying what each finds. - closed by f06369b
+- [x] D9 | 3a822e2 | copilot | `tools/copilot_tasks/07-fixing-a-refusal.toml` line 153 quotes the `suite.add` refusal with its model list ending "... knn, linear_svm, kernel_svm, uncapped_random_forest ..."; `steps_explore._check_suite_names` writes the list from `MODELS`, which now holds `linear_svr` and `approximate_kernel_svm` after `linear_svm`, so the real refusal differs. Update the quoted list to the 27 names in `MODELS` order. - closed by f06369b
 
 ## Reviewed commits
 
@@ -219,3 +221,12 @@ any item is open.
 - f7ac83c: clean
 - 52ea465: clean
 - a4d09c2: clean
+- 0d44bdc: D8
+- c93b155: clean
+- 3a822e2: D9
+- e98f3c3: clean
+- a82fcea: clean
+- 55ad3f0: clean
+- 8ae6f34: clean
+- f06369b: clean
+- 842d222: clean

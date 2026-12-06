@@ -291,12 +291,14 @@ def checking_job_at(rows_at: Callable[[int], int], predictors_at: Callable[[int]
     return job_at
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_the_one_column_checks_take_at_most_two_and_a_half_times_as_long_at_twice_the_rows(
 ) -> None:
     scaling.check_time_scales(checking_job_at(lambda rows: rows, lambda rows: 4), scaling.ROWS)
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_the_one_column_checks_take_at_most_two_and_a_half_times_as_long_at_twice_the_columns(
 ) -> None:
@@ -304,6 +306,7 @@ def test_the_one_column_checks_take_at_most_two_and_a_half_times_as_long_at_twic
         checking_job_at(lambda count: scaling.ROWS[0], lambda count: count), (4, 8))
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_the_one_column_checks_hold_their_memory_flat_as_the_predictors_double() -> None:
     scaling.check_peak_flat(

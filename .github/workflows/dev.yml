@@ -4,8 +4,10 @@
 # each (requirements-newest.txt, installed over the floor). CLAUDE.md: "CI runs both".
 # tests/repo/test_requirements.py holds this file to those lists.
 # It runs every test, the slow ones too (`--full`; tests/conftest.py).
-# Each job has 30 minutes (0.2 D09 Q8, tests/toolbox/test_memory_budget.py's JOB_MINUTES):
-# the scaling tests run on all four, and a job that runs longer is stopped and fails.
+# Each job has 30 minutes (0.2 D09 Q8, tests/toolbox/test_memory_budget.py's JOB_MINUTES), and
+# a job that runs longer is stopped and fails. With the scaling tests on all four, the newest
+# libraries' jobs passed 30 minutes, so, as D09 Q7 settles, the scaling tests (marked
+# `scaling`) run on one job, Python 3.13 at the floor, and the other three leave them out.
 # `main` has no CI: export only a commit whose four jobs passed here.
 # Each action is pinned to the commit its tag named on 2026-12-03 (ticket 04), so a moved tag
 # runs nothing new, and the jobs may only read the repo.
@@ -37,4 +39,4 @@ jobs:
           python-version: "${{ matrix.python }}"
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip install -r ${{ matrix.libraries }}
-      - run: python -m pytest --full
+      - run: python -m pytest --full ${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && ' ' || '-m "not scaling"' }}

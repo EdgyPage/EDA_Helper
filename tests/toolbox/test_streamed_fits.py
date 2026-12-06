@@ -424,6 +424,7 @@ def _peak_bytes_of_fit(columns: dict[str, np.ndarray], model: str) -> int:
     return peak
 
 
+@pytest.mark.scaling
 @pytest.mark.parametrize("model", ["OLS", "Logit"])
 def test_memory_stays_flat_as_the_rows_grow(model: str, tmp_path: Path) -> None:
     # Ten times the rows: the peak stays that of one chunk, far below the design's size

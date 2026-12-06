@@ -592,11 +592,13 @@ def columns_of_levels(levels: int) -> dict[str, list[str]]:
     return {"supplier": list(rng.choice(names, scaling.ROWS[1]))}
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_profiling_takes_at_most_two_and_a_half_times_as_long_at_twice_the_rows() -> None:
     scaling.check_time_scales(profiling_job_at(columns_of_rows), scaling.ROWS)
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_profiling_takes_at_most_two_and_a_half_times_as_long_at_twice_the_levels() -> None:
     scaling.check_time_scales(profiling_job_at(columns_of_levels), (3_000, 6_000))

@@ -57,7 +57,7 @@ def test_each_pattern_of_columns_missing_together_is_counted_most_common_first()
     words = pd.Series(np.where(b_missing, None, "x"), dtype=object)
     levels = pd.Series(pd.Categorical(np.where(c_missing, None, "north"),
                                       categories=["north", "south"]))
-    dates = pd.Series(np.where(d_missing, np.datetime64("NaT"),
+    dates = pd.Series(np.where(d_missing, np.datetime64("NaT", "D"),
                                np.datetime64("2025-01-01")).astype("datetime64[ns]"))
     table = missing_data.missing_patterns({"a": numbers, "b": words, "c": levels, "d": dates})
     assert list(table.columns) == ["columns missing", "rows"]
@@ -324,6 +324,7 @@ def fewer_resamples(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(intervals, "RESAMPLES", TIMED_RESAMPLES)
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 def test_the_patterns_take_at_most_two_and_a_half_times_as_long_at_twice_the_rows() -> None:
 
@@ -333,12 +334,14 @@ def test_the_patterns_take_at_most_two_and_a_half_times_as_long_at_twice_the_row
     scaling.check_time_scales(job_at, scaling.ROWS)
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 @pytest.mark.usefixtures("fewer_resamples")
 def test_the_finding_takes_at_most_two_and_a_half_times_as_long_at_twice_the_rows() -> None:
     scaling.check_time_scales(finding_job_at(lambda rows: rows, lambda rows: 2), scaling.ROWS)
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 @pytest.mark.usefixtures("fewer_resamples")
 def test_the_finding_takes_at_most_two_and_a_half_times_as_long_at_twice_the_predictors(
@@ -347,6 +350,7 @@ def test_the_finding_takes_at_most_two_and_a_half_times_as_long_at_twice_the_pre
         finding_job_at(lambda count: scaling.ROWS[0], lambda count: count), (2, 4))
 
 
+@pytest.mark.scaling
 @pytest.mark.slow
 @pytest.mark.usefixtures("fewer_resamples")
 def test_the_finding_holds_its_memory_flat_as_the_predictors_double() -> None:

@@ -733,6 +733,7 @@ def test_a_yes_no_leaderboard_ranks_by_auc_and_ties_on_its_interval() -> None:
     assert marked(board, "checked_on_confirmation") == ["sharp", "close", "blunt"]
 
 
+@pytest.mark.scaling
 @pytest.mark.parametrize("rows_per_site", [2_000, 20_000])
 def test_finding_segments_holds_memory_flat_as_rows_grow(rows_per_site: int) -> None:
     rows = planted_rows(rows_per_site=rows_per_site)

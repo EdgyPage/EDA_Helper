@@ -54,3 +54,4 @@ measurements, so 26 can start: this ticket's code touched no file 26 owns, and
 The two failures the suite phase found were outside this ticket and are fixed on dev (8e67772).
 Still to do before this ticket closes: the 1,000,000-row measurement of each Workflow and the
 four CI jobs' times.
+- Maintainer, CI's times: at 892f25b the floor jobs took 25 minutes and the newest libraries' jobs passed 30 and were stopped (at d5591b6 those failed on pandas 3 in 22 and 29 minutes, fixed in 55ad3f0). As Q7 settles, the scaling tests (41, marked `scaling`) now run on one job, Python 3.13 at the floor; the other three run `--full -m "not scaling"`. The SVM scaling tests, about four minutes of fits on two capped samples of one size, now double within their caps (fc67e79). Their times after the next push go here.
