@@ -4,7 +4,11 @@ of its rows missing or more, the Target's difference between the rows where it i
 the rows where it isn't, with a Unit-resampled interval at the run's level
 (`missing_differences`), and the sentence that says it as a finding about the data
 (`missing_difference_sentence`). prepare's and explore's steps call them, and `describe`
-reuses the patterns. Every test makes its own synthetic columns.
+reuses the patterns. The fills a model may read: each worked out on the Training rows only
+(`fitted_fill`), its indicator (`indicator_name`), its Lineage sentence
+(`fill_lineage_sentence`), a model's n with its filled values (`filled_n_text`), and the
+median fill explore proposes past 10% of the Training part (`fill_costs_of`,
+`fill_proposal_of`). Every test makes its own synthetic columns.
 """
 
 from __future__ import annotations
@@ -20,11 +24,13 @@ import pytest
 import build_guide
 import scaling
 from eda_helper import intervals, missing_data
+from eda_helper.refusals import Refused
 from eda_helper.text import number_text
 from eda_helper.wording import banned_phrases_in
 
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE_ENTRY = ROOT / "docs" / "guide" / "missingness-and-the-target.md"
+FILL_GUIDE_ENTRY = ROOT / "docs" / "guide" / "filling-missing-values.md"
 SEED = 41
 LEVEL = 0.95
 # Resamples in the timed tests: enough to measure each resample's cost, few enough to run.
@@ -256,6 +262,136 @@ def test_the_sentence_writes_its_numbers_as_every_number_a_person_reads() -> Non
     assert f"({number_text(2.0004)} to {number_text(1234.6)})" in sentence
 
 
+# --- Fills: a model's missing values given a value, worked out on the Training part only -----
+
+
+def number_column(training: list[float], other: list[float]) -> tuple[pd.Series, np.ndarray]:
+    """`price`, a number column of the Training rows `training` then the other parts' rows
+    `other`, and the mask of its Training rows."""
+    series = pd.Series([*training, *other], name="price", dtype="float64")
+    return series, np.array([True] * len(training) + [False] * len(other))
+
+
+# Training holds 1, 1, 2, 8 and 8.5 beside a missing value; the Validation and Confirmation
+# rows, far larger, would move each fill if it read them.
+TRAINING_PRICES = [1.0, 1.0, 2.0, 8.0, 8.5, np.nan]
+OTHER_PRICES = [500.0, 500.0, 500.0, 900.0, np.nan]
+
+
+@pytest.mark.parametrize(("how", "value"), [("mean", 4.1), ("median", 2.0), ("mode", 1.0)])
+def test_a_number_fill_is_worked_out_on_the_training_rows_only(how: str, value: float) -> None:
+    series, training = number_column(TRAINING_PRICES, OTHER_PRICES)
+    measured = series.copy()
+    fill = missing_data.fitted_fill(series, how, training)
+    assert fill.column == "price"
+    assert fill.how == how
+    assert fill.value == pytest.approx(value)
+    assert fill.indicator == "price_was_missing"
+    pd.testing.assert_series_equal(series, measured)
+
+
+def test_a_category_s_fill_is_missing_as_its_own_level() -> None:
+    site = pd.Series(pd.Categorical(["north", None, "south", "north", None]), name="site")
+    fill = missing_data.fitted_fill(site, "missing_level", np.array([True, True, True, False,
+                                                                    False]))
+    assert fill.how == "missing_level"
+    assert fill.value == missing_data.MISSING_LEVEL
+
+
+@pytest.mark.parametrize(("column", "how"), [("site", "median"), ("site", "mean"),
+                                             ("site", "mode"), ("price", "missing_level")])
+def test_a_fill_that_does_not_suit_its_column_is_refused_naming_the_column(column: str,
+                                                                           how: str) -> None:
+    columns = {"site": pd.Series(pd.Categorical(["north", None, "south"]), name="site"),
+               "price": pd.Series([1.0, np.nan, 3.0], name="price")}
+    with pytest.raises(Refused, match=column):
+        missing_data.fitted_fill(columns[column], how, np.array([True, True, True]))
+
+
+def test_the_indicator_is_named_for_the_column_it_marks() -> None:
+    assert missing_data.indicator_name("price") == "price_was_missing"
+
+
+@pytest.mark.parametrize(("how", "shown"), [("median", "12.4"), ("mode", "12.4"),
+                                            ("mean", "12.5")])
+def test_a_fill_s_lineage_sentence_names_its_value_its_rows_and_its_indicator(
+        how: str, shown: str) -> None:
+    series, training = number_column([10.0, 12.4, 12.4, 15.2, np.nan], [99.0])
+    fill = missing_data.fitted_fill(series, how, training)
+    sentence = missing_data.fill_lineage_sentence(fill, 34_100)
+    assert sentence == (f"filled with the Training {how} {shown} where missing (34,100 rows); "
+                        "price_was_missing marks them")
+    assert banned_phrases_in(sentence, is_effects=False, inside_conditional=False) == []
+
+
+def test_a_model_s_n_says_how_many_of_its_rows_hold_a_filled_value() -> None:
+    assert missing_data.filled_n_text(196_400, 8_210) == (
+        "n = 196,400 rows (8,210 with a filled value)")
+    assert "filled" not in missing_data.filled_n_text(196_400, 0)
+
+
+# The rows of the columns a fill's Proposal reads: the first TRAINING_ROWS are the Training
+# part's rows that hold the Target, the rest the other parts'.
+TRAINING_ROWS = 1_000
+OTHER_ROWS = 500
+
+
+def costly_columns(price_missing: int) -> tuple[dict[str, pd.Series], np.ndarray]:
+    """Columns whose missing values cost Training rows, and the mask of those rows: `price`
+    missing on its first `price_missing` rows; `weight` on 60 Training rows, 20 of them where
+    price is missing too when `price_missing` is 120, and on every row of the other parts;
+    `region`, a category, on 200 rows, which its own level keeps; `size` on none."""
+    rows = TRAINING_ROWS + OTHER_ROWS
+    price = np.ones(rows)
+    price[:price_missing] = np.nan
+    weight = np.ones(rows)
+    weight[100:160] = np.nan
+    weight[TRAINING_ROWS:] = np.nan
+    region = np.zeros(rows, dtype=np.int8)
+    region[200:400] = -1
+    columns = {"price": pd.Series(price, name="price"),
+               "weight": pd.Series(weight, name="weight"),
+               "region": pd.Series(pd.Categorical.from_codes(region, ["east", "west"]),
+                                   name="region"),
+               "size": pd.Series(np.ones(rows), name="size")}
+    return columns, np.arange(rows) < TRAINING_ROWS
+
+
+PREDICTORS = ["size", "weight", "region", "price"]
+
+
+def test_each_number_predictor_s_cost_is_the_training_rows_it_misses_most_first() -> None:
+    columns, training = costly_columns(120)
+    costs = missing_data.fill_costs_of(columns, PREDICTORS, training)
+    assert list(zip(costs["predictor"], costs["rows"].astype(int), strict=True)) == [
+        ("price", 120), ("weight", 60)]
+
+
+def test_no_fill_is_proposed_while_complete_rows_drop_10_percent_of_training_or_less() -> None:
+    # price and weight together miss 100 of the 1,000 Training rows: 10%, not more.
+    columns, training = costly_columns(40)
+    assert missing_data.fill_proposal_of(columns, "late", PREDICTORS, training,
+                                         "table:fill-costs-late") is None
+
+
+def test_past_10_percent_the_median_fill_is_proposed_ranked_by_the_rows_each_column_costs(
+) -> None:
+    # price and weight together miss 160 of the 1,000 Training rows: 16%.
+    columns, training = costly_columns(120)
+    proposal = missing_data.fill_proposal_of(columns, "late", PREDICTORS, training,
+                                             "table:fill-costs-late")
+    assert proposal is not None
+    assert proposal.id == "fill:late"
+    assert proposal.columns == ["price", "weight"]
+    assert proposal.change == {"fills": {"price": "median", "weight": "median"}}
+    assert proposal.artifact_ids == ["table:fill-costs-late"]
+    evidence = proposal.evidence
+    assert evidence.index("price") < evidence.index("weight")
+    assert "median" in evidence
+    assert "price_was_missing" in evidence and "weight_was_missing" in evidence
+    assert banned_phrases_in(evidence, is_effects=False, inside_conditional=False) == []
+
+
 # --- The Statistics guide entry ---------------------------------------------------------------
 
 
@@ -265,6 +401,15 @@ def test_the_guide_entry_explains_the_finding_and_why_little_s_test_is_left_out(
     assert entry.name == "missingness-and-the-target"
     assert "Little" in text
     assert "MCAR" in text
+
+
+def test_the_guide_entry_on_fills_says_what_each_fill_puts_and_how_it_is_counted() -> None:
+    text = FILL_GUIDE_ENTRY.read_text(encoding="utf-8")
+    entry = build_guide.entry_of("filling-missing-values", text)
+    assert entry.name == "filling-missing-values"
+    for words in ("mean", "median", "mode", "own level", "Training", "_was_missing",
+                  "with a filled value", "10%"):
+        assert words in text, words
 
 
 # --- Scaling: time grows with the rows and the Predictors, memory holds one at a time --------

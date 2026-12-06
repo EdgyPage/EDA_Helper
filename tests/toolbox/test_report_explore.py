@@ -7,7 +7,8 @@ prepared to its Clean dataset and explored with three Targets (a number, a yes/n
 ordered category), as build ticket 41's tests run it: the same Targets, hypothesis, Grouping
 column and suite names, the suite's bootstraps drawn `RESAMPLES` times, made once for the
 file. A test that needs another shape of run writes the Report again from that run's step
-results, changed as its test says.
+results, changed as its test says: the fills' Report from its models step run again with
+more values missing.
 """
 
 from __future__ import annotations
@@ -31,7 +32,8 @@ import eda_helper as eh
 from eda_helper import (intervals, page, report, report_explore, run_file, segments,
                         steps_explore, suite_models, suite_tests, text, wording)
 from eda_helper import workflows
-from eda_helper.artifacts import artifact_id_of
+from eda_helper.artifacts import artifact_id_of, packet_files_of, write_artifact
+from eda_helper.paths import PACKET_FOLDER
 from eda_helper.records import Decision, StepInputs
 from eda_helper.run_plan import warning_ledger_entries
 from test_segments import LONE_WINNER, number_candidates
@@ -48,10 +50,12 @@ from test_steps_explore import (
     edit_run_file,
     fewer_resamples,
     go_to_the_end,
+    models_with_planted_missing,
     narrowed_run_file,
     new_explore_run,
     prepared_study,
     printed_by,
+    read_content,
 )
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
@@ -495,7 +499,9 @@ def test_the_model_checks_show_their_reasons_and_decided_proposals_inline(
     # left open: the run's accept_all at that stop accepted each one.
     assert "Open: waiting for its Decision" not in models
     assert "<b>Accepted in bulk, by run.accept_all(),</b>" in models
-    assert "<b>elastic_net</b>, not proposed" in models
+    # Every check of order_value proposes its model, channel's missing level taking its list to
+    # 20 terms (elastic net's); late's random forest isn't.
+    assert "<b>random_forest</b>, not proposed" in part_of(example.text, "late", "models")
     assert "<code>order_value</code>" in models
 
 
@@ -937,4 +943,81 @@ def test_the_settings_lines_pass_the_banned_wording_check(with_settings: Written
     assert lines
     for line in lines:
         assert wording.banned_phrases_in(line, is_effects=False,
+                                         inside_conditional=False) == []
+
+
+# --- Fills ------------------------------------------------------------------------------------
+
+
+FILL_SENTENCE = (r"filled with the Training median [\d.,]+ where missing \([\d,]+ rows\); "
+                 r"distance_km_was_missing marks them")
+
+
+@pytest.fixture(scope="module")
+def with_fills(example: Written) -> Written:
+    """The example's Report written again after its models step ran again with more of the
+    example's values missing (`test_steps_explore.PLANTED_MISSING`) and the Run file's
+    columns.fills filling distance_km with its median: order_value's models fill it, and
+    late's, reading distance_km_log, would drop more than 10% of the Training part and
+    propose a fill. Each Artifact the step made that the example's Data packet lacks, such as
+    the fills' tables, is written into it, as a run writes every step's Artifacts."""
+    content = read_content(example.report_file.parent)
+    content["columns"]["fills"] = {"distance_km": "median"}
+    planted = copy.deepcopy(example.inputs)
+    planted.earlier["models"] = models_with_planted_missing(
+        dataclasses.replace(planted, run_file=content))
+    packet = example.report_file.parent / PACKET_FOLDER
+    for item in planted.earlier["models"].artifacts:
+        if not packet_files_of(item.id, packet):
+            write_artifact(item, packet)
+    return written_again(example, planted, "with-fills.html")
+
+
+def test_a_report_with_fills_passes_every_honesty_check(with_fills: Written) -> None:
+    assert report_checks.problems_in_report(with_fills.report_file, is_effects=False) == []
+
+
+def test_a_model_score_s_n_says_how_many_of_its_rows_hold_a_filled_value(
+        with_fills: Written) -> None:
+    models = shown(part_of(with_fills.text, "order_value", "models"))
+    scores = artifact_of(with_fills.inputs, artifact_id_of("table:model-scores", "order_value"))
+    stated = rf"n = {re.escape(text.number_text(scores.n))} rows \([\d,]+ with a filled value\)"
+    assert re.search(stated, models), "the scores' n counts the rows holding a filled value"
+
+
+def test_a_filled_predictor_s_lineage_says_its_fill_and_its_indicator(
+        with_fills: Written) -> None:
+    assert re.search(FILL_SENTENCE, shown(section_of(with_fills.text, "lineage")))
+
+
+def test_a_fill_proposal_shows_in_its_target_s_models_part(with_fills: Written) -> None:
+    models = part_of(with_fills.text, "late", "models")
+    assert "<code>fill:late</code>" in models
+    read = shown(models)
+    assert "distance_km_log" in read
+    assert "median" in read
+
+
+def test_the_fills_link_their_guide_entry_once_the_guide_page_holds_it(
+        with_fills: Written) -> None:
+    links = report.links_of(with_fills.inputs, [])
+    lacking = dataclasses.replace(links, guide_titles={
+        name: title for name, title in links.guide_titles.items()
+        if name != report_explore.FILL_ENTRY})
+    without = report_explore._fills_html(with_fills.inputs, lacking, "late")
+    assert without, "late's models propose a fill"
+    assert all(report_explore.FILL_ENTRY not in part for part in without), (
+        "no link opens an entry the guide page lacks")
+    titles = links.guide_titles | {report_explore.FILL_ENTRY: "Filling missing values"}
+    held = dataclasses.replace(links, guide_titles=titles)
+    linked = "\n".join(report_explore._fills_html(with_fills.inputs, held, "late"))
+    assert f'href="#guide-{report_explore.FILL_ENTRY}"' in linked
+
+
+def test_the_fill_wording_passes_the_banned_wording_check(with_fills: Written) -> None:
+    lineage = shown(section_of(with_fills.text, "lineage"))
+    sentences = re.findall(FILL_SENTENCE, lineage)
+    assert sentences
+    for sentence in sentences:
+        assert wording.banned_phrases_in(sentence, is_effects=False,
                                          inside_conditional=False) == []

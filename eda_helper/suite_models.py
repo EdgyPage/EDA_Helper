@@ -28,7 +28,10 @@ The work runs in this order, and only the last step opens the Confirmation part:
 
 1. `model_rows_of` reads one Target and its lists of Predictors (the full list and the
    pruned one, both fitted, never one picked by p-value): complete rows only, counted in each
-   part, with a category's rare levels pooled into "Other" for the models alone.
+   part, with a category's rare levels pooled into "Other" for the models alone. A
+   category's missing values are read as their own level, and each number Predictor the Run
+   file's `columns.fills` names is filled, worked out on the Training part only, beside its
+   missing indicator (`missing_data`); the Clean dataset keeps its missing values.
 2. `fitted_models_of` fits every row the Target's type takes, on each list. A fit that fails
    or that the library warns about gives a warning with a proposed alternative, never a
    silent switch to another model.
@@ -77,7 +80,7 @@ from __future__ import annotations
 import math
 import warnings
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import NoReturn
 
 import numpy as np
@@ -111,6 +114,8 @@ from .clean_dataset import PART_COLUMN, PARTS
 from .column_types import MANY_LEVELS
 from .intervals import (estimates_with_unit_intervals_of, level_text, normal_reach_of,
                         significance_level_of, unit_codes_of, weighted_quantiles_of)
+from .missing_data import (MISSING_LEVEL, MISSING_LEVEL_FILL, Fill, fill_lineage_sentence,
+                           fitted_fill)
 from .records import LineageEntry, Proposal, Sample
 from .refusals import Refused, refuse
 from .run_file import ALWAYS_RUN, MODEL_DATA, OUT, SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
@@ -247,7 +252,12 @@ class ModelRows:
     `intervals.unit_codes_of` numbers them, or None when there is no Unit key (each row is
     then its own Unit). `pooled` lists each level pooled, and `sample` is the stated sample of
     the complete Training rows the sampled fits read. `level` is the run's confidence level,
-    which every interval of every model, score and check on these rows is at. `left_out_column`
+    which every interval of every model, score and check on these rows is at. `filled` marks
+    each row holding a value a fill gave, in any Predictor (a category's missing level
+    counts), which no score counts as observed; `fills` is each fill applied, and
+    `fill_rows` the rows the models read that hold each fill's value, by its column. A
+    filled number Predictor's indicator, where the Training part misses it, is a measure in
+    `predictors`, listed right after its Predictor in each list holding it. `left_out_column`
     is the column that marked rows to leave out, such as the Split's `split_left_out`, or
     None; `weights` is each row's weight, such as the Split's `split_stratum_weight`, or
     None. Every overall score on the Validation and Confirmation parts reads the weights
@@ -271,6 +281,9 @@ class ModelRows:
     sample: Sample
     seed: int
     level: float
+    filled: np.ndarray
+    fills: list[Fill] = field(default_factory=list)
+    fill_rows: dict[str, int] = field(default_factory=dict)
     left_out_column: str | None = None
     weights: np.ndarray | None = None
     settings: dict[str, dict[str, int | float | str]] = field(default_factory=dict)
@@ -377,8 +390,8 @@ class ModelCode:
 def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: str,
                   predictor_sets: dict[str, list[str]], *, unit_key: str | None = None,
                   seed: int, level: float, left_out: str | None = None,
-                  weights: str | None = None,
-                  settings: dict[str, object] | None = None) -> ModelRows:
+                  weights: str | None = None, settings: dict[str, object] | None = None,
+                  fills: dict[str, str] | None = None) -> ModelRows:
     """The rows the models of `target` read, from a Clean dataset's `columns` as
     `clean_dataset.open_clean_dataset` gives them, its part column among them.
 
@@ -395,6 +408,15 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     `RARE_LEVEL_ROWS` complete Training rows, or beyond its `MOST_LEVELS` largest, are pooled
     into one level, "Other", for the models alone.
 
+    `fills` is the Run file's `columns.fills` as written: how each column's missing values
+    are filled, for the models alone. A category's missing values are read as their own
+    level, `missing_data.MISSING_LEVEL`, by default, where the Training part misses it; a
+    number Predictor is filled only where named, with its Training mean, median or mode,
+    beside its indicator where the Training part misses it. Each fill is worked out on the
+    Training rows holding the Target, holding the Unit key where there is one and not marked
+    in `left_out` (`fill_training_rows_of`), so no other part moves it; `columns` is left as
+    measured. A fill of a column no list reads changes nothing.
+
     `settings` is the Run file's `suite.settings` as written (checked by `run_file`): each
     model's vetted settings by its name, which its fit reads, and `sample_rows`, the most rows
     of the stated sample every sampled model reads (SAMPLE_ROWS where it is left out). None
@@ -406,8 +428,6 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     names = _every_predictor_of(predictor_sets)
     values, classes = _target_numbers_of(columns[target], target_type)
     complete = ~np.isnan(values)
-    for name in names:
-        complete &= ~_missing_rows_of(columns[name])
     units = None
     if unit_key is not None:
         key = columns[unit_key]
@@ -422,17 +442,27 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     if weights is not None:
         row_weights = columns[weights].to_numpy(dtype=np.float64)
     part_codes = np.asarray(columns[PART_COLUMN].array.codes)
+    after_fills = _after_fills_of(columns, names, fills or {},
+                                  fill_training_rows_of(columns, target, unit_key=unit_key,
+                                                        left_out=left_out))
+    for name in names:
+        complete &= ~_missing_rows_of(after_fills.columns[name])
     part = np.where(complete & ~marked, part_codes, -1).astype(np.int8)
     training = part == TRAINING
     _check_training_rows(int(training.sum()), target)
-    predictors, levels, pooled = _pooled_predictors_of(columns, names, training)
+    predictors, levels, pooled = _pooled_predictors_of(after_fills.columns, names, training)
     sample_rows = settings.get(SAMPLE_ROWS_SETTING.name, SAMPLE_ROWS_SETTING.default)
     sample = stated_sample(int(training.sum()), sample_rows, seed)
     return ModelRows(target=target, target_type=target_type, values=values, classes=classes,
-                     predictor_sets=predictor_sets, predictors=predictors, levels=levels,
+                     predictor_sets=_with_indicators(predictor_sets, after_fills.fills),
+                     predictors=predictors | after_fills.indicators, levels=levels,
                      part=part, units=units, counts=_counts_of(part_codes, complete, marked),
-                     pooled=pooled, sample=sample,
-                     seed=seed, level=level, left_out_column=left_out, weights=row_weights,
+                     pooled=pooled, sample=sample, seed=seed, level=level,
+                     filled=after_fills.filled, fills=after_fills.fills,
+                     fill_rows={fill.column: int((_missing_rows_of(columns[fill.column])
+                                                  & (part >= 0)).sum())
+                                for fill in after_fills.fills},
+                     left_out_column=left_out, weights=row_weights,
                      settings={model: dict(values) for model, values in settings.items()
                                if model != SAMPLE_ROWS_SETTING.name})
 
@@ -529,6 +559,88 @@ def _missing_rows_of(series: pd.Series) -> np.ndarray:
            "week or its days since the first date.")
 
 
+def fill_training_rows_of(columns: Mapping[str, pd.Series], target: str, *,
+                          unit_key: str | None = None,
+                          left_out: str | None = None) -> np.ndarray:
+    """The Training rows the models of `target` would read if no Predictor were missing:
+    those holding the Target and the Unit key `unit_key`, where there is one, and unmarked in
+    the column `left_out`, where there is one. Each fill is worked out on these rows, and a
+    fill Proposal counts the rows each Predictor costs on them."""
+    rows = np.asarray(columns[PART_COLUMN].array.codes) == TRAINING
+    rows &= columns[target].notna().to_numpy()
+    if unit_key is not None:
+        rows &= columns[unit_key].notna().to_numpy()
+    if left_out is not None:
+        rows &= ~columns[left_out].isin([True]).to_numpy()
+    return rows
+
+
+@dataclass(frozen=True, kw_only=True)
+class _AfterFills:
+    """The Predictors as the models read them after their fills: `columns`, each Predictor
+    by name, filled where a fill applies and as measured otherwise; `indicators`, each
+    indicator by its name, 1.0 where its Predictor was missing; `fills`, each fill applied;
+    and `filled`, each row holding a filled value in any Predictor."""
+
+    columns: dict[str, pd.Series]
+    indicators: dict[str, np.ndarray]
+    fills: list[Fill]
+    filled: np.ndarray
+
+
+def _after_fills_of(columns: Mapping[str, pd.Series], names: list[str],
+                    fills: dict[str, str], training: np.ndarray) -> _AfterFills:
+    """The Predictors `names` after their fills (`model_rows_of`), each worked out on the
+    rows `training` marks and read one at a time, so beside the filled columns and their
+    indicators, memory holds one Predictor's missing rows whatever their number. A Predictor
+    missing nowhere is left as it is; a category the Training rows never miss keeps its
+    missing rows, which no level could stand for."""
+    after_fills = _AfterFills(columns={}, indicators={}, fills=[],
+                              filled=np.zeros(len(training), dtype=bool))
+    for name in names:
+        series = columns[name]
+        after_fills.columns[name] = series
+        is_category = isinstance(series.dtype, pd.CategoricalDtype)
+        if name not in fills and not is_category:
+            continue
+        missing = _missing_rows_of(series)
+        fill = fitted_fill(series, fills.get(name, MISSING_LEVEL_FILL), training)
+        missed_in_training = bool((missing & training).any())
+        if not missing.any() or (is_category and not missed_in_training):
+            continue
+        if is_category:
+            codes = np.where(missing, len(series.dtype.categories), series.array.codes)
+            after_fills.columns[name] = pd.Series(pd.Categorical.from_codes(
+                codes, [*series.dtype.categories, MISSING_LEVEL]), name=name)
+        else:
+            values = series.to_numpy(dtype=np.float64, copy=True)
+            values[missing] = fill.value
+            after_fills.columns[name] = pd.Series(values, name=name)
+            if missed_in_training:
+                after_fills.indicators[fill.indicator] = missing.astype(np.float64)
+            else:
+                fill = replace(fill, indicator=None)
+        after_fills.filled[missing] = True
+        after_fills.fills.append(fill)
+    return after_fills
+
+
+def _with_indicators(predictor_sets: dict[str, list[str]],
+                     fills: list[Fill]) -> dict[str, list[str]]:
+    """Each list of Predictors with each fill's indicator right after its Predictor, in
+    every list holding it."""
+    indicators = {fill.column: fill.indicator for fill in fills if fill.indicator is not None}
+    with_indicators = {}
+    for set_name, predictors in predictor_sets.items():
+        listed = []
+        for name in predictors:
+            listed.append(name)
+            if name in indicators:
+                listed.append(indicators[name])
+        with_indicators[set_name] = listed
+    return with_indicators
+
+
 def _counts_of(part_codes: np.ndarray, complete: np.ndarray,
                marked: np.ndarray) -> pd.DataFrame:
     """Each part's rows, the complete rows the models read, and the rows left out: in all
@@ -610,23 +722,61 @@ def pooling_lineage_of(rows: ModelRows, artifact_id: str) -> list[LineageEntry]:
     return entries
 
 
+def fill_lineage_of(rows: ModelRows, artifact_id: str) -> list[LineageEntry]:
+    """A Lineage entry for each Predictor a fill gave a value on a row the models read,
+    citing `artifact_id`, the Artifact of the fills (`fills_table_of`): what it was filled
+    with, on how many rows, and the indicator marking them. A fill is for the models alone;
+    the Clean dataset keeps its missing values."""
+    return [LineageEntry(column=fill.column, step=STEP,
+                         reason=(f"For the models only, "
+                                 f"{fill_lineage_sentence(fill, rows.fill_rows[fill.column])}. "
+                                 "The Clean dataset keeps its missing values."),
+                         raw_columns=[fill.column], artifact_id=artifact_id)
+            for fill in rows.fills if rows.fill_rows[fill.column] > 0]
+
+
+def fills_table_of(rows: ModelRows) -> pd.DataFrame:
+    """Each fill the models read: its Predictor, its fill, the value it gives (as text, every
+    digit kept), its indicator ("" where none is read) and the rows the models read that hold
+    its value."""
+    table = []
+    for fill in rows.fills:
+        indicator = ""
+        if fill.indicator is not None:
+            indicator = fill.indicator
+        table.append({"predictor": fill.column, "fill": fill.how, "value": str(fill.value),
+                      "indicator": indicator, "rows": rows.fill_rows[fill.column]})
+    return pd.DataFrame(table, columns=["predictor", "fill", "value", "indicator", "rows"])
+
+
 def complete_rows_sentence(rows: ModelRows) -> str:
-    """What the models read, in a sentence a Report shows beside them: the complete rows of
-    the Training and Validation parts, out of each part's rows."""
+    """What the models read, in a sentence a Report shows beside them: the rows of the
+    Training and Validation parts holding every value, out of each part's rows, what was
+    filled to keep rows, and what was left out."""
     counts = rows.counts.set_index("part")
     part_counts = [f"{number_text(counts.at[part, 'complete'])} of "
                    f"{number_text(counts.at[part, 'rows'])} {part} rows"
                    for part in ("training", "validation")]
-    read = (f"The models read only rows with {rows.target}, every Predictor of every list and "
-            f"the Unit key present, so each list's models read the same rows: "
-            f"{part_counts[0]} and {part_counts[1]}.")
+    present_words = "present"
+    if rows.fills:
+        present_words = "present or filled"
+    read = (f"The models read only rows with {rows.target} and the Unit key present and "
+            f"every Predictor of every list {present_words}, so each list's models read the "
+            f"same rows: {part_counts[0]} and {part_counts[1]}.")
+    if rows.fills:
+        filled_columns = [fill.column for fill in rows.fills]
+        verb = "was"
+        if len(filled_columns) > 1:
+            verb = "were"
+        read += (f" Where {_first_five_listed(filled_columns)} {verb} missing, a fill worked "
+                 "out on the Training part gave a value, for the models alone.")
     both_parts = counts.loc["training"] + counts.loc["validation"]
     marked = int(both_parts["marked_left_out"])
     if marked == 0:
-        return f"{read} The rest were left out, not filled in."
+        return f"{read} The rest were left out."
     return (f"{read} The rest were left out: {count_of(marked, 'row')} marked in "
             f"{rows.left_out_column}, and {count_of(int(both_parts['incomplete']), 'row')} "
-            f"missing a value, which weren't filled in.")
+            f"missing a value.")
 
 
 def _first_five_listed(names: list[str], joining: str = "and") -> str:
