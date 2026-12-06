@@ -14,11 +14,13 @@ straight boundary misses.
 ## When the Toolbox runs or proposes it
 
 Never: it is out of the suite. Naming it in the Run file's suite is refused, with what to run
-instead. Its fit compares every row with every other, so its time grows with the square of the
-rows or faster, and the table of those comparisons at a million rows is far past the 1 GB
-(2 GB at peak) the Toolbox is built to stay within, so the fit could only work through it a
-piece at a time. Gradient boosting, which always runs, follows bent shapes in memory that grows
-with the rows, not their square, and the linear SVM runs when named.
+instead. Its fit compares every row with every other, so its time grows with the square of the rows
+or faster, and the table of those comparisons at a million rows is far past the 1 GB (2 GB at peak)
+the Toolbox is built to stay within, so the fit could only work through it a piece at a time. The
+approximate kernel SVM (`"add": ["approximate_kernel_svm"]`) runs when named in its place: it bends
+its boundary or line the same way, comparing each row with a few hundred rows picked at random
+rather than with every other, in memory that grows with the rows, not their square. Gradient
+boosting, which always runs, also follows bent shapes.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -39,7 +41,8 @@ folds and can disagree with its own class calls.
 The kernel trick lets the SVM work as if the rows were mapped into many more columns, through the
 table of every two rows' likeness: n rows make n² entries, a million million at a million rows, 8
 TB at 8 bytes each. scikit-learn's solver holds a part of it in a cache (200 MB by default) and
-works out the rest as it goes, in time between n² and n³ times the columns.
+works out the rest as it goes, in time between n² and n³ times the columns. The approximate
+kernel SVM's entry shows how a few hundred rows picked at random stand in for the full table.
 
 ## Sources
 

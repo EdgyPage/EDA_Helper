@@ -240,6 +240,8 @@
     "qda",
     "knn",
     "linear_svm",
+    "linear_svr",
+    "approximate_kernel_svm",
     "kernel_svm",
     "uncapped_random_forest",
     "hierarchical_clustering",
@@ -714,6 +716,21 @@
      "knn_rows"
     ]
    },
+   "kernel_rows": {
+    "meaning": "the most Training rows the approximate kernel SVM reads",
+    "default": 50000
+   },
+   "m_s": {
+    "meaning": "rows the approximate kernel SVM reads",
+    "least_of": [
+     "n_tr",
+     "kernel_rows"
+    ]
+   },
+   "kernel_components": {
+    "meaning": "kernel columns the approximate kernel SVM makes",
+    "default": 300
+   },
    "cluster_rows": {
     "meaning": "the most Validation rows the clusters are fit on",
     "default": 100000
@@ -774,7 +791,7 @@
     "default": 1000
    },
    "svm_iterations": {
-    "meaning": "the most steps of the linear SVM",
+    "meaning": "the most steps of the linear SVM or the linear SVR",
     "default": 1000
    },
    "fit_iterations": {
@@ -901,6 +918,14 @@
     "meaning": "times the run fits linear_svm: once for each Target it fits, on each list of Predictors",
     "default": 0
    },
+   "linear_svr_fits": {
+    "meaning": "times the run fits linear_svr: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
+   "approximate_kernel_svm_fits": {
+    "meaning": "times the run fits approximate_kernel_svm: once for each Target it fits, on each list of Predictors",
+    "default": 0
+   },
    "models_fit": {
     "meaning": "models fit, over every Target",
     "sum_of": [
@@ -924,7 +949,9 @@
      "lda_fits",
      "qda_fits",
      "knn_fits",
-     "linear_svm_fits"
+     "linear_svm_fits",
+     "linear_svr_fits",
+     "approximate_kernel_svm_fits"
     ]
    }
   },
@@ -1716,6 +1743,75 @@
      }
     ],
     "source": "scikit-learn 1.5 LinearSVC (liblinear's sparse copy of the data) in CalibratedClassifierCV, three folds; own count"
+   },
+   "linear_svr": {
+    "big_o": "O(svm_iterations·m·q)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "svm_iterations": 1,
+       "m": 1,
+       "q": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     }
+    ],
+    "source": "scikit-learn 1.5 LinearSVR (liblinear's sparse copy of the data); own count"
+   },
+   "approximate_kernel_svm": {
+    "big_o": "O(m_s·kernel_components·q + kernel_components³ + 3·K·svm_iterations·m_s·kernel_components)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "m_s": 1,
+       "kernel_components": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "kernel_components": 3
+      }
+     },
+     {
+      "coefficient": 3,
+      "powers": {
+       "K": 1,
+       "svm_iterations": 1,
+       "m_s": 1,
+       "kernel_components": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "m_s": 1,
+       "kernel_components": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "K": 1,
+       "m_s": 1,
+       "kernel_components": 1
+      }
+     }
+    ],
+    "source": "scikit-learn 1.5 Nystroem (the kernel columns, n × m) fed to LinearSVR, or to LinearSVC in CalibratedClassifierCV on three folds: the kernel columns, liblinear's sparse copy of them (16 bytes a cell), and the working copies the fit makes, about one per class (the kernel's chunks for a number, each fold's rows for classes); own count, the traced peak 1.25 (number) and 2.1 (yes/no) times the kernel columns"
    },
    "kernel_svm": {
     "big_o": "none: never run",
@@ -3289,6 +3385,20 @@
       }
      },
      {
+      "method": "linear_svr",
+      "coefficient": 1,
+      "powers": {
+       "linear_svr_fits": 1
+      }
+     },
+     {
+      "method": "approximate_kernel_svm",
+      "coefficient": 1,
+      "powers": {
+       "approximate_kernel_svm_fits": 1
+      }
+     },
+     {
       "method": "predictions",
       "coefficient": 1,
       "powers": {
@@ -4031,6 +4141,66 @@
      }
     },
     "guide_entry": "linear-svm"
+   },
+   {
+    "name": "linear_svr",
+    "title": "The linear SVR (support vector regression)",
+    "purpose": "A straight line through a number Target, each miss counted by its size, not its square.",
+    "target_types": [
+     "numeric",
+     "integer"
+    ],
+    "tier": "run when named",
+    "family": "support vector machines",
+    "settings": {
+     "C": {
+      "default": 1.0,
+      "range": [
+       0.01,
+       100
+      ]
+     },
+     "epsilon": {
+      "default": 0,
+      "range_from_data": "0 to the Target's standard deviation"
+     }
+    },
+    "guide_entry": "linear-svr"
+   },
+   {
+    "name": "approximate_kernel_svm",
+    "title": "The approximate kernel SVM",
+    "purpose": "Bent boundaries or curves, as a kernel SVM draws, from how alike each row is to a few hundred rows picked at random.",
+    "target_types": [
+     "numeric",
+     "integer",
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "run when named",
+    "family": "support vector machines",
+    "settings": {
+     "components": {
+      "default": 300,
+      "range": [
+       100,
+       1000
+      ]
+     },
+     "rows": {
+      "default": 50000,
+      "range": [
+       10000,
+       200000
+      ]
+     },
+     "gamma": {
+      "default": "scale",
+      "range_from_data": "set from the data: about 1 over the number of design columns, since each is scaled"
+     }
+    },
+    "guide_entry": "approximate-kernel-svm"
    },
    {
     "name": "kernel_svm",

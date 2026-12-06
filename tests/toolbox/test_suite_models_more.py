@@ -34,7 +34,8 @@ ROWS = 2000
 SETS = {"full": ["x1", "x2", "site"]}
 PROPOSED = ["gamma_regression", "log_ols", "negative_binomial_regression", "robust_regression",
             "elastic_net", "random_forest"]
-NAMED = ["naive_bayes", "lda", "qda", "knn", "linear_svm"]
+NAMED = ["naive_bayes", "lda", "qda", "knn", "linear_svm", "linear_svr",
+         "approximate_kernel_svm"]
 # The Box–Cox λ of a Target whose λ interval lies below 1 but within 0.9 to 1.1 (0.2 ticket
 # 19, Q14).
 NEAR_ONE_LAMBDA = 0.95

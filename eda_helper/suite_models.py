@@ -57,7 +57,8 @@ The other three tiers, each a row of the same shape:
   model. `model_checks_of` makes the checks' table, the Artifact, after the Validation scores;
   `model_proposals_of` turns each check that fires into a Proposal citing it;
 - **run when named** in the Run file's `suite`, which only adds: naive Bayes,
-  LDA, QDA, kNN and the linear SVM, each on a stated sample but naive Bayes, which streams;
+  LDA, QDA, kNN, the linear SVM, the linear SVR and the approximate kernel SVM, each on a
+  stated sample but naive Bayes, which streams;
 - **out**, never run, kept as rows so the Statistics guide says why: a kernel SVM, an
   uncapped random forest, hierarchical clustering on rows and deep learning.
 
@@ -87,13 +88,14 @@ from sklearn.discriminant_analysis import (LinearDiscriminantAnalysis,
                                            QuadraticDiscriminantAnalysis)
 from sklearn.ensemble import (HistGradientBoostingClassifier, HistGradientBoostingRegressor,
                               RandomForestClassifier, RandomForestRegressor)
+from sklearn.kernel_approximation import Nystroem
 from sklearn.linear_model import ElasticNetCV
 from sklearn.model_selection import GroupKFold
 from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.svm import LinearSVC
+from sklearn.svm import LinearSVC, LinearSVR
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from statsmodels.discrete.discrete_model import MultinomialResults
 from statsmodels.miscmodels.ordinal_model import OrderedModel, OrderedResults
@@ -133,20 +135,43 @@ MODEL_DATA: list[dict[str, object]] = RULES["models"]["rows"]
 @dataclass(frozen=True, kw_only=True)
 class ModelSetting:
     """One vetted setting of a model: its `name`, as the Run file's `suite.settings` names it,
-    its `default`, and the least (`low`) and most (`high`) it may be set to."""
+    its `default`, and the least (`low`) and most (`high`) it may be set to. A setting whose
+    range the data sets, such as the linear SVR's epsilon, which runs up to the Target's
+    standard deviation, has no `low` or `high`: `range_from_data` says its range in words."""
 
     name: str
-    default: int | float
-    low: int | float
-    high: int | float
+    default: int | float | str
+    low: int | float | None = None
+    high: int | float | None = None
+    range_from_data: str | None = None
+
+    @property
+    def default_text(self) -> str:
+        """The default as a page writes it: a number as `number_text` writes it, text in
+        quotes, as the Run file names it."""
+        if isinstance(self.default, str):
+            return f'"{self.default}"'
+        return number_text(self.default)
+
+    @property
+    def range_text(self) -> str:
+        """The range as a page writes it: "0.01 to 100", or the words of a range the data
+        sets."""
+        if self.range_from_data is not None:
+            return self.range_from_data
+        return f"{number_text(self.low)} to {number_text(self.high)}"
 
 
 def _settings_of(data: dict[str, object]) -> dict[str, ModelSetting]:
     """The vetted settings of one row of the shared rule data, by name: each setting's default
-    and range, read into a ModelSetting."""
-    return {name: ModelSetting(name=name, default=held["default"], low=held["range"][0],
-                               high=held["range"][1])
-            for name, held in data.get("settings", {}).items()}
+    and its range, fixed (`range`) or set by the data (`range_from_data`), read into a
+    ModelSetting."""
+    settings = {}
+    for name, held in data.get("settings", {}).items():
+        low, high = held.get("range", (None, None))
+        settings[name] = ModelSetting(name=name, default=held["default"], low=low, high=high,
+                                      range_from_data=held.get("range_from_data"))
+    return settings
 
 
 # Each row's vetted settings, by the row's name, then by the setting's.
@@ -246,6 +271,17 @@ HUBER_TOLERANCE = 1e-8
 # The linear SVM gives no chances itself: they are calibrated, by Platt's sigmoid, on this
 # many folds of its stated sample.
 SVM_FOLDS = 3
+# The linear SVR's penalty on misses and the miss it ignores, by default.
+SVR_C = SETTINGS["linear_svr"]["C"].default
+SVR_EPSILON = SETTINGS["linear_svr"]["epsilon"].default
+# The approximate kernel SVM's kernel columns and the most Training rows it reads; the rows
+# its kernel columns are made for at once, and the least of its columns whose spread is
+# measured at once (at least 2, so each column's sums run in the same order as over all of
+# them, and the spread is the very one scikit-learn's scaler gives).
+KERNEL_COMPONENTS = SETTINGS["approximate_kernel_svm"]["components"].default
+KERNEL_ROWS = SETTINGS["approximate_kernel_svm"]["rows"].default
+KERNEL_CHUNK_ROWS = 1000
+KERNEL_SCALE_COLUMNS = 10
 # The model checks' table, the Artifact the proposed models cite: one row per proposed model
 # a Target's type can take, with the measure its check read and why it was or wasn't proposed.
 CHECK_COLUMNS = ("target", "model", "check", "measure", "estimate", "interval_low",
@@ -310,7 +346,7 @@ class FittedModel:
     sample: Sample | None
     rows_used: int
     estimator: (StreamedFit | np.ndarray | MultinomialResults | OrderedResults
-                | BaseEstimator | _ShallowTree | _LogOls | _HuberFit)
+                | BaseEstimator | _ShallowTree | _LogOls | _HuberFit | _KernelSvm)
     coefficients: pd.DataFrame | None = None
     tree: pd.DataFrame | None = None
     split_pairs: list[tuple[str, str]] = field(default_factory=list)
@@ -759,13 +795,15 @@ def _coefficients_table_of(fit: StreamedFit) -> pd.DataFrame:
 
 def _sampled_model(row: str, rows: ModelRows, set_name: str,
                    estimator: (MultinomialResults | OrderedResults | np.ndarray
-                               | BaseEstimator | _HuberFit),
-                   coefficients: pd.DataFrame | None = None) -> FittedModel:
-    """A model fitted on the stated sample of Training rows."""
+                               | BaseEstimator | _HuberFit | _KernelSvm),
+                   coefficients: pd.DataFrame | None = None,
+                   sample: Sample | None = None) -> FittedModel:
+    """A model fitted on a stated sample of Training rows: the stated sample, or a smaller
+    `sample` of its own."""
+    sample = rows.sample if sample is None else sample
     return FittedModel(name=model_name_of(row, set_name), row=row, predictor_set=set_name,
-                       predictors=rows.predictor_sets[set_name], sample=rows.sample,
-                       rows_used=rows.sample.size, estimator=estimator,
-                       coefficients=coefficients)
+                       predictors=rows.predictor_sets[set_name], sample=sample,
+                       rows_used=sample.size, estimator=estimator, coefficients=coefficients)
 
 
 def fit_baseline(rows: ModelRows, set_name: str) -> FittedModel:
@@ -1340,9 +1378,7 @@ def fit_elastic_net(rows: ModelRows, set_name: str) -> FittedModel:
                           "coefficient": np.concatenate([[constant], slopes]),
                           "standard_error": no_interval, "p_value": no_interval,
                           "interval_low": no_interval, "interval_high": no_interval})
-    return FittedModel(name=model_name_of("elastic_net", set_name), row="elastic_net",
-                       predictor_set=set_name, predictors=predictors, sample=sample,
-                       rows_used=sample.size, estimator=model, coefficients=table)
+    return _sampled_model("elastic_net", rows, set_name, model, table, sample=sample)
 
 
 def _smaller_sample_of(rows: ModelRows, size: int) -> tuple[Sample, np.ndarray]:
@@ -1450,9 +1486,13 @@ def fit_linear_svm(rows: ModelRows, set_name: str) -> FittedModel:
     """The linear SVM (support vector machine) of a Target of classes, on the stated sample:
     each design column scaled to the same spread, its chances calibrated by Platt's sigmoid on
     SVM_FOLDS folds, since an SVM gives none itself."""
-    model = make_pipeline(StandardScaler(), CalibratedClassifierCV(
-        LinearSVC(random_state=rows.seed), cv=SVM_FOLDS))
+    model = make_pipeline(StandardScaler(), _calibrated_linear_svm(rows.seed))
     return _classifier_on_design("linear_svm", model, rows, set_name)
+
+
+def _calibrated_linear_svm(seed: int) -> CalibratedClassifierCV:
+    """The linear SVM, its chances calibrated by Platt's sigmoid on SVM_FOLDS folds."""
+    return CalibratedClassifierCV(LinearSVC(random_state=seed), cv=SVM_FOLDS)
 
 
 def _classifier_on_design(row: str, model: BaseEstimator, rows: ModelRows,
@@ -1478,15 +1518,127 @@ def fit_knn(rows: ModelRows, set_name: str) -> FittedModel:
         neighbours = KNeighborsClassifier(n_neighbors=KNN_NEIGHBOURS)
     model = make_pipeline(StandardScaler(), neighbours)
     model.fit(_design_of(rows, predictors, positions, constant=False), rows.values[positions])
-    return FittedModel(name=model_name_of("knn", set_name), row="knn", predictor_set=set_name,
-                       predictors=predictors, sample=sample, rows_used=sample.size,
-                       estimator=model)
+    return _sampled_model("knn", rows, set_name, model, sample=sample)
 
 
 def predict_knn(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> np.ndarray:
     """kNN's value or chances, its distances worked out within KNN_WORKING_MEGABYTES at once."""
     with config_context(working_memory=KNN_WORKING_MEGABYTES):
         return predict_on_design(fit, rows, positions)
+
+
+def fit_linear_svr(rows: ModelRows, set_name: str) -> FittedModel:
+    """The linear SVR (support vector regression) of a number Target, on the stated sample:
+    each design column scaled to the same spread, then the straight line that makes least the
+    sum of its misses beyond SVR_EPSILON, each counted by its size, plus a penalty on its
+    coefficients' size, SVR_C weighing the misses against the penalty."""
+    predictors = rows.predictor_sets[set_name]
+    positions = _sample_positions_of(rows)
+    model = make_pipeline(StandardScaler(), _linear_svr(rows.seed))
+    model.fit(_design_of(rows, predictors, positions, constant=False), rows.values[positions])
+    return _sampled_model("linear_svr", rows, set_name, model)
+
+
+def _linear_svr(seed: int) -> LinearSVR:
+    """The linear SVR at its default settings."""
+    return LinearSVR(C=SVR_C, epsilon=SVR_EPSILON, random_state=seed)
+
+
+@dataclass(frozen=True, kw_only=True)
+class _KernelColumns:
+    """How the approximate kernel SVM makes its kernel columns, each part fitted in turn: the
+    design's `design_scaler`, the Nystroem `kernel`, and each kernel column's mean
+    (`column_mean`) and spread (`column_spread`) as scikit-learn's scaler measures them."""
+
+    design_scaler: StandardScaler
+    kernel: Nystroem
+    column_mean: np.ndarray
+    column_spread: np.ndarray
+
+    def of(self, design: np.ndarray) -> np.ndarray:
+        """The scaled kernel columns of the rows of `design`, scaled where they lie."""
+        columns = self.kernel.transform(self.design_scaler.transform(design))
+        columns -= self.column_mean
+        columns /= self.column_spread
+        return columns
+
+
+@dataclass(frozen=True, kw_only=True)
+class _KernelSvm:
+    """The approximate kernel SVM: how it makes its kernel `columns`, and the linear SVR or the
+    linear SVM (`model`) fitted on them."""
+
+    columns: _KernelColumns
+    model: BaseEstimator
+
+
+def fit_approximate_kernel_svm(rows: ModelRows, set_name: str) -> FittedModel:
+    """The approximate kernel SVM on its own stated sample of KERNEL_ROWS Training rows: its
+    scaled kernel columns (`_kernel_columns_fitted_on`) fed to the linear SVR for a number
+    Target or to the linear SVM for classes."""
+    predictors = rows.predictor_sets[set_name]
+    sample, positions = _smaller_sample_of(rows, KERNEL_ROWS)
+    if rows.target_type in NUMBER_TYPES:
+        target = rows.values[positions]
+        model = _linear_svr(rows.seed)
+    else:
+        target = _class_codes_of(rows, positions)
+        model = _calibrated_linear_svm(rows.seed)
+    kernel, columns = _kernel_columns_fitted_on(
+        _design_of(rows, predictors, positions, constant=False), rows.seed)
+    model.fit(columns, target)
+    return _sampled_model("approximate_kernel_svm", rows, set_name,
+                          _KernelSvm(columns=kernel, model=model), sample=sample)
+
+
+def _kernel_columns_fitted_on(design: np.ndarray,
+                              seed: int) -> tuple[_KernelColumns, np.ndarray]:
+    """How to make the kernel columns, fitted on `design`, and its rows' scaled kernel columns:
+    each design column scaled to the same spread, then KERNEL_COMPONENTS columns approximating
+    the RBF kernel, each row's likeness to that many rows picked from `design` (Nystroem's
+    method), its width gamma "scale" (1 over the product of the design columns' count and
+    their variance), and these columns scaled as well.
+    The kernel columns, the rows by KERNEL_COMPONENTS, are the most the model holds: they are
+    made KERNEL_CHUNK_ROWS rows at a time, their spread measured KERNEL_SCALE_COLUMNS columns
+    at a time, and scaled where they lie."""
+    design_scaler = StandardScaler().fit(design)
+    scaled = design_scaler.transform(design)
+    kernel = Nystroem(kernel="rbf", gamma=1.0 / (scaled.shape[1] * scaled.var()),
+                      n_components=KERNEL_COMPONENTS, random_state=seed).fit(scaled)
+    columns = np.empty((len(scaled), kernel.components_.shape[0]))
+    for start in range(0, len(scaled), KERNEL_CHUNK_ROWS):
+        columns[start:start + KERNEL_CHUNK_ROWS] = kernel.transform(
+            scaled[start:start + KERNEL_CHUNK_ROWS])
+    column_mean, column_spread = _column_spreads_of(columns)
+    columns -= column_mean
+    columns /= column_spread
+    return _KernelColumns(design_scaler=design_scaler, kernel=kernel, column_mean=column_mean,
+                          column_spread=column_spread), columns
+
+
+def _column_spreads_of(columns: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each column's mean and spread, as scikit-learn's scaler measures them, measured on
+    blocks of at least KERNEL_SCALE_COLUMNS columns, so the scaler's working copy is a block's,
+    not every column's."""
+    width = columns.shape[1]
+    edges = np.linspace(0, width, max(1, width // KERNEL_SCALE_COLUMNS) + 1).astype(int)
+    scalers = [StandardScaler().fit(columns[:, low:high])
+               for low, high in zip(edges[:-1], edges[1:], strict=True)]
+    return (np.concatenate([scaler.mean_ for scaler in scalers]),
+            np.concatenate([scaler.scale_ for scaler in scalers]))
+
+
+def predict_approximate_kernel_svm(fit: FittedModel, rows: ModelRows,
+                                   positions: np.ndarray) -> np.ndarray:
+    """The approximate kernel SVM's value or chances, its kernel columns made KERNEL_CHUNK_ROWS
+    rows at a time."""
+    parts = fit.estimator
+    predicted = []
+    for start in range(0, len(positions), KERNEL_CHUNK_ROWS):
+        design = _design_of(rows, fit.predictors, positions[start:start + KERNEL_CHUNK_ROWS],
+                            constant=False)
+        predicted.append(_predicted_by(parts.model, rows, parts.columns.of(design)))
+    return np.concatenate(predicted)
 
 
 # --- The out models ---------------------------------------------------------------------------
@@ -2405,12 +2557,24 @@ MODEL_CODE: dict[str, ModelCode] = {
             "if a class had no row in the sample, merge it with a class like "
             "it; the Logit, which always runs, draws the same kind of straight "
             "boundary with chances of its own.")),
+    "linear_svr": ModelCode(
+        fit=fit_linear_svr, predict=predict_on_design,
+        alternative=(
+            "read OLS and quantile regression at the median, which always run "
+            "and draw the same kind of straight line.")),
+    "approximate_kernel_svm": ModelCode(
+        fit=fit_approximate_kernel_svm, predict=predict_approximate_kernel_svm,
+        alternative=(
+            "for a Target of classes, if a class had no row in the sample, "
+            "merge it with a class like it; for any Target, gradient boosting, "
+            "which always runs, also reads bent shapes.")),
     "kernel_svm": ModelCode(
         fit=fit_kernel_svm, predict=predict_out_row,
         alternative=(
             "gradient boosting, which always runs and reads bent shapes in "
             "memory that grows with the rows, not with their square; or the "
-            "linear SVM, which runs when named.")),
+            "approximate kernel SVM, which runs when the Run file's suite names "
+            "it: \"add\": [\"approximate_kernel_svm\"].")),
     "uncapped_random_forest": ModelCode(
         fit=fit_uncapped_random_forest, predict=predict_out_row,
         alternative=(

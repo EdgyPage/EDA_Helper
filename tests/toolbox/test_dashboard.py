@@ -512,8 +512,8 @@ NODE_NEW_KEYS_PROBLEMS = [
     '"quantile_median", "quantile_p90", "gamma_regression", "log_ols", '
     '"negative_binomial_regression", "robust_regression", "elastic_net", "random_forest", '
     '"naive_bayes", "lda", "qda", '
-    '"knn", "linear_svm", "kernel_svm", "uncapped_random_forest", "hierarchical_clustering" '
-    'and "deep_learning".',
+    '"knn", "linear_svm", "linear_svr", "approximate_kernel_svm", "kernel_svm", '
+    '"uncapped_random_forest", "hierarchical_clustering" and "deep_learning".',
     'suite.settings.ols: needs an object of that model\'s settings, such as '
     '{"iterations": 300}, not 3.',
     'suite.settings.gradient_boosting.iterations: needs a number, text in quotes, or true or '
