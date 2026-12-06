@@ -84,7 +84,7 @@ import numpy as np
 import pandas as pd
 
 from .artifacts import CHECK_METHOD, artifact_id_of, packet_files_of
-from .cache import DATE_TYPES, MEASURE_TYPES, read_column_index
+from .cache import DATE_TYPES, MEASURE_TYPES, is_column_folder, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, UNIT_KEY_PREFIX, is_identifier
 from .graph import read_causal_graph
@@ -321,15 +321,15 @@ def model_library_of(run_file: dict[str, object], study_folder: Path) -> dict[st
     run (`sizes_of`, with the Target's own Predictors `p`, design terms `q` and classes `K`),
     and the work and memory of each model the Library offers that fits the Target's type, at
     its default settings (`costs.model_cost_of`); and the seconds per operation of the models
-    step in the Workflow's latest finished run, or None before one. No Target where the Run
-    file names no Clean dataset."""
+    step in the Workflow's latest finished run, or None before one. A Clean dataset the Study
+    doesn't hold is passed over, as the take-away's own list of them does."""
     rates = earlier_rates(study_folder, run_file["workflow"], 1)
     rate = rates[-1].get("models") if rates else None
     library: dict[str, object] = {"targets": [], "seconds_per_operation":
                                   rate if rate is not None and np.isfinite(rate) else None}
     roles = _roles_of(run_file)
     held = [_columns_and_types(study_folder, name, roles.derived_sets)[:2]
-            for name in roles.clean_datasets]
+            for name in roles.clean_datasets if is_column_folder(study_folder / name)]
     sizes = sizes_of(run_file, dataset_sizes_of(run_file, study_folder))
     for target, predictors in roles.predictors.items():
         holding = [(columns, types) for columns, types in held if target in columns]
