@@ -35,8 +35,8 @@ file runs on one pytest-xdist worker (`--dist loadscope`), and is the suite's lo
 is the prepare runs' plus the longest of the three it makes at once, which must fit within
 CI's budget for a job, `JOB_MINUTES`, 30 minutes (0.2 D09 Q8), as dev.yml gives each job.
 It took 15 to 18 minutes of one worker on every job, so, as the scaling tests do, it carries
-the `memory` mark and runs on one of CI's four jobs, Python 3.13 at the floor (the user's
-call, 2026-12-06).
+the `memory` mark and runs on one of CI's four jobs (the user's call, 2026-12-06): Python 3.12
+at the floor, since with the scaling tests on one job the two passed 30 minutes.
 """
 
 from __future__ import annotations

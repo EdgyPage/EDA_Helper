@@ -82,8 +82,8 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers", "scaling: times or traces a job's growth as its size doubles; CI runs these "
         "on one of its four jobs (.github/workflows/dev.yml)")
     config.addinivalue_line(
-        "markers", "memory: the million-row memory test; CI runs it on the same one job as the "
-        "scaling tests (.github/workflows/dev.yml)")
+        "markers", "memory: the million-row memory test; CI runs it on one of its four jobs, "
+        "not the scaling tests' (.github/workflows/dev.yml)")
 
 
 def pytest_report_header(config: pytest.Config) -> str | None:
