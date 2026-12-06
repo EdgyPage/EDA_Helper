@@ -42,10 +42,10 @@ log beside it (each has its own entry).
 
 ## Its effect size, and how to read it
 
-Each coefficient, in business units, with its 95% interval: "each extra staff member goes with
-$2.10 more revenue a day (95% interval $1.40 to $2.80, n = 61,000 Training rows), the other
-Predictors held fixed". The p-value is shown, never used to choose between the full and pruned
-fits: they are compared by how far they miss on the Validation part.
+Each coefficient, in business units, with its interval at the run's confidence level: "each extra
+staff member goes with $2.10 more revenue a day (95% interval $1.40 to $2.80, n = 61,000 Training
+rows), the other Predictors held fixed". The p-value is shown, never used to choose between the full
+and pruned fits: they are compared by how far they miss on the Validation part.
 
 ## What it can't tell you
 
@@ -62,14 +62,13 @@ fixes a coefficient alone, and the Toolbox refuses HC3 there.
 
 ## Sources
 
-- Wikipedia, "Ordinary least squares", en.wikipedia.org/wiki/Ordinary_least_squares: lead, the
-  fit that makes the sum of squared misses smallest.
+- Wikipedia, "Ordinary least squares", en.wikipedia.org/wiki/Ordinary_least_squares: lead, the fit
+  that makes the sum of squared misses smallest.
 - Wikipedia, "Heteroskedasticity-consistent standard errors",
   en.wikipedia.org/wiki/Heteroskedasticity-consistent_standard_errors: sections "Problem" and
-  "Solution", White's sandwich for misses of different spread but independent rows, HC0 to HC3,
-  HC3 the one that works best in small samples, and clustered standard errors as a separate
-  extension.
+  "Solution", White's sandwich for misses of different spread but independent rows, HC0 to HC3, HC3
+  the one that works best in small samples, and clustered standard errors as a separate extension.
 - statsmodels' documentation, "statsmodels.regression.linear_model.RegressionResults.HC3_se",
   www.statsmodels.org/stable/generated/statsmodels.regression.linear_model.RegressionResults.HC3_se.html:
-  HC3 as (XᵀX)⁻¹ Xᵀ diag(eᵢ² / (1 − hᵢᵢ)²) X (XᵀX)⁻¹, hᵢᵢ the row's leverage, which the
-  Toolbox's streamed fit matches.
+  HC3 as (XᵀX)⁻¹ Xᵀ diag(eᵢ² / (1 − hᵢᵢ)²) X (XᵀX)⁻¹, hᵢᵢ the row's leverage, which the Toolbox's
+  streamed fit matches.

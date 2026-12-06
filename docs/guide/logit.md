@@ -39,10 +39,10 @@ small-sample refinement made for least squares; for Logit and Poisson the librar
 
 ## Its effect size, and how to read it
 
-Each coefficient, with its 95% interval, is on the log-odds scale: exp(coefficient) is its odds
-ratio, read in business terms as a change in chance at typical values: "at the south site the
-odds of a late order are 1.8 times the north site's (95% interval 1.5 to 2.2), about 12% late
-against 7%".
+Each coefficient, with its interval at the run's confidence level, is on the log-odds scale:
+exp(coefficient) is its odds ratio, read in business terms as a change in chance at typical values:
+"at the south site the odds of a late order are 1.8 times the north site's (95% interval 1.5 to
+2.2), about 12% late against 7%".
 
 ## What it can't tell you
 

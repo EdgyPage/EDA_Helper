@@ -23,18 +23,19 @@ at most 200,000 Training rows, stated with the fit.
 
 ## What it assumes, and how the Toolbox checks
 
-A straight line in each Predictor for the percentile modelled; nothing about the shape of the
-spread around it, which is why it suits skewed business data. Its standard errors are
-statsmodels' default for quantile regression, which allow the spread to change from row to row.
-On the Validation part each is scored like the other models, and also by the share of rows at or
-below its prediction, weighted like every overall score by the Split's stratum weights: near 0.5 for the median model and 0.9 for the 90th-percentile model when
-they fit. The 90th-percentile model aims above the middle on purpose, so its median miss is
-never compared with the others' to choose a best model.
+A straight line in each Predictor for the percentile modelled; nothing about the shape of the spread
+around it, which is why it suits skewed business data. Its standard errors are statsmodels' default
+for quantile regression, which allow the spread to change from row to row. On the Validation part
+each is scored like the other models, and also by the share of rows at or below its prediction,
+weighted like every overall score by the Split's stratum weights: near 0.5 for the median model and
+0.9 for the 90th-percentile model when they fit. The 90th-percentile model aims above the middle on
+purpose, so its median miss is never compared with the others' to choose a best model.
 
 ## Its effect size, and how to read it
 
-Each coefficient, in the Target's units, with its 95% interval: "each extra 10 km goes with 6
-more minutes at the median (95% interval 5 to 7) and 15 more at the 90th percentile (12 to 18)".
+Each coefficient, in the Target's units, with its interval at the run's confidence level: "each
+extra 10 km goes with 6 more minutes at the median (95% interval 5 to 7) and 15 more at the 90th
+percentile (12 to 18)".
 
 ## What it can't tell you
 

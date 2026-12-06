@@ -31,7 +31,8 @@ the stated, seeded sample of at most 200,000 Training rows; a category Predictor
 ## Its effect size, and how to read it
 
 No coefficients with intervals. Read its Validation scores beside the Logit's and gradient
-boosting's: AUC, calibration and skill against the baseline, each with its 95% interval.
+boosting's: AUC, calibration and skill against the baseline, each with its interval at the run's
+confidence level.
 
 ## What it can't tell you
 

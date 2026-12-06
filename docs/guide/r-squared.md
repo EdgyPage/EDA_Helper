@@ -22,11 +22,11 @@ error and the root mean squared error.
 
 ## What it assumes, and how the Toolbox checks
 
-Nothing about the misses' shape; but it weighs misses squared, so a few large misses move it
-a great deal, and the medians lead the scores for that reason (see the entry on mean absolute
-error and root mean squared error). It has a 95% interval resampling whole Units, from the same
-resamples as the model's other measures, and each row is weighted by the Split's stratum weight
-(`split_stratum_weight`), as is the mean it compares against.
+Nothing about the misses' shape; but it weighs misses squared, so a few large misses move it a great
+deal, and the medians lead the scores for that reason (see the entry on mean absolute error and root
+mean squared error). It has an interval at the run's confidence level, made by resampling whole
+Units, from the same resamples as the model's other measures, and each row is weighted by the
+Split's stratum weight (`split_stratum_weight`), as is the mean it compares against.
 
 ## Its effect size, and how to read it
 

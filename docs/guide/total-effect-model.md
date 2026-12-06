@@ -12,13 +12,12 @@ much would the Target move with it, counting every route by which the change rea
 Target? That is the Node's total effect. The column the run moves is called an exposure; a
 Node may list several, each estimated on its own.
 
-The Toolbox fits one model for each exposure, holding fixed only that exposure's adjustment set
-(the columns the graph says to hold fixed; see the entry on adjustment sets). It uses the
-O-set: of the valid sets, the one that gives the smallest variance in large samples where
-relations are straight lines with independent noise (see the adjustment sets entry). It never fits one
-model with every Node in it and reads each coefficient as that Node's estimate: there, each
-coefficient holds fixed the wrong things for it, such as the later Nodes through which part of
-the change travels.
+The Toolbox fits one model for each exposure, holding fixed only that exposure's adjustment set (the
+columns the graph says to hold fixed; see the entry on adjustment sets). It uses the O-set: of the
+valid sets, the one that gives the smallest variance in large samples where relations are straight
+lines with independent noise (see the adjustment sets entry). It never fits one model with every
+Node in it and reads each coefficient as that Node's estimate: there, each coefficient holds fixed
+the wrong things for it, such as the later Nodes through which part of the change travels.
 
 ## When the Toolbox runs or proposes it
 
@@ -68,20 +67,20 @@ estimated either: give a yes/no column for each of its levels.
 
 ## Its effect size, and how to read it
 
-The Target's change across the contrast, in the Target's own units, with its 95% interval and
-n, inside the clause every effects claim sits in: "If the drawn graph is right and complete,
-moving pick hours from 4.331 to 6.222 (its 25th to 75th percentile), with distance and site
-held fixed, changes delivery days by 0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)." The figures
+The Target's change across the contrast, in the Target's own units, with its interval at the run's
+confidence level and n, inside the clause every effects claim sits in: "If the drawn graph is right
+and complete, moving pick hours from 4.331 to 6.222 (its 25th to 75th percentile), with distance and
+site held fixed, changes delivery days by 0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)." The figures
 are rounded so the interval's width shows two figures.
 
-For a yes/no Target the change is in the share of Units with the Target yes, in percentage
-points: "changes the share of Units where on time is yes by −21.5 percentage points (95% CI
-−24.9 to −18.1; n = 4,000 Units)". For an exposure of a Node with no Unit key the claim speaks
-of days, not of any one Unit: "for Units passing on days with staff at 10.62 rather than 8.318 (its 75th
-and 25th percentiles), with nothing held fixed, delivery days changes by −0.41 (95% CI −0.57
-to −0.25; n = 800 Units on 20 days, standard errors clustered by day)", and, with under 30
-days, the warning that its standard errors may run too small. Its p-value, and that
-p-value adjusted across the Target's family, come next.
+For a yes/no Target the change is in the share of Units with the Target yes, in percentage points:
+"changes the share of Units where on time is yes by −21.5 percentage points (95% CI −24.9 to −18.1;
+n = 4,000 Units)". For an exposure of a Node with no Unit key the claim speaks of days, not of any
+one Unit: "for Units passing on days with staff at 10.62 rather than 8.318 (its 75th and 25th
+percentiles), with nothing held fixed, delivery days changes by −0.41 (95% CI −0.57 to −0.25; n =
+800 Units on 20 days, standard errors clustered by day)", and, with under 30 days, the warning that
+its standard errors may run too small. Its p-value, and that p-value adjusted across the Target's
+family, come next.
 
 Where the graph draws no path from the exposure's Node to the Target, the graph says the Target
 would stay as it is, and the estimate is a check of the graph: "If the drawn graph is right and
@@ -134,16 +133,17 @@ share's change, as a function of the coefficients, is drawn straight near the fi
 variance is read from the coefficients' covariance. The p-value comes from the same standard
 error, and the family's are adjusted by Benjamini-Hochberg.
 
-The comparison of the two estimates reads each estimate's standard error off its own 95%
-interval (its half-width over 1.96, or over the t distribution's 97.5th percentile on the days
-less one where clustered by day), and takes the two as independent, since the Confirmation
-part's Units are not the others': the difference's standard error is the square root of the sum
-of their squares. The difference's interval then reaches 1.96 of those standard errors either
-side, even where both estimates were clustered by day, so with few days it runs a little too
-narrow, and a few too many estimates read "not consistent with the earlier estimate". It doesn't
-ask whether the Confirmation estimate falls inside the earlier interval: the Confirmation part
-is smaller, so its estimate varies more, and a steady estimate would fall outside the earlier
-interval far more often than 1 time in 20. Where a Node has no Unit key and the parts share
+The comparison of the two estimates reads each estimate's standard error off its own interval at the
+run's confidence level (its half-width over the normal's matching point, 1.96 at 95%, or over the t
+distribution's matching percentile, the 97.5th at 95%, on the days less one where clustered by day),
+and takes the two as independent, since the Confirmation part's Units are not the others': the
+difference's standard error is the square root of the sum of their squares. The difference's
+interval then reaches the normal's matching point (1.96 at 95%) of those standard errors either
+side, even where both estimates were clustered by day, so with few days it runs a little too narrow,
+and a few too many estimates read "not consistent with the earlier estimate". It doesn't ask whether
+the Confirmation estimate falls inside the earlier interval: the Confirmation part is smaller, so
+its estimate varies more, and a steady estimate would fall outside the earlier interval far more
+often than the level allows (1 time in 20 at 95%). Where a Node has no Unit key and the parts share
 days, the two estimates aren't fully independent: they move together, so their difference varies
 less than the formula allows, its interval runs too wide, and a few too many estimates read
 "consistent with the earlier estimate".

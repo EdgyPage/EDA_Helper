@@ -17,11 +17,11 @@ it far less.
 
 explore proposes it for a decimal-number Target when such rows seem to pull OLS: on the stated
 sample of Training rows, robust regression and OLS are both fitted on the full list of Predictors,
-and if any coefficient of the robust fit lies outside OLS's 95% interval on the same rows, that is
-a sign a few rows with large misses, or misses spread more on one side, pull OLS. It is a Proposal
-citing the model checks' table, never a silent switch: once a Decision accepts it, it is fitted
-beside OLS on the full and pruned lists, and the Validation part scores both. It is fitted on the
-stated, seeded sample of at most 200,000 Training rows.
+and if any coefficient of the robust fit lies outside OLS's interval at the run's confidence level
+on the same rows, that is a sign a few rows with large misses, or misses spread more on one side,
+pull OLS. It is a Proposal citing the model checks' table, never a silent switch: once a Decision
+accepts it, it is fitted beside OLS on the full and pruned lists, and the Validation part scores
+both. It is fitted on the stated, seeded sample of at most 200,000 Training rows.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -33,9 +33,10 @@ stated, seeded sample of at most 200,000 Training rows.
 
 ## Its effect size, and how to read it
 
-Each coefficient in business units with its 95% interval, as OLS's: "each extra staff member goes
-with $2.05 more revenue a day (95% interval $1.70 to $2.40)". Set beside OLS's: where they part,
-the check's row names the term and how far apart they are in OLS's standard errors.
+Each coefficient in business units with its interval at the run's confidence level, as OLS's: "each
+extra staff member goes with $2.05 more revenue a day (95% interval $1.70 to $2.40)". Set beside
+OLS's: where they part, the check's row names the term and how far apart they are in OLS's standard
+errors.
 
 ## What it can't tell you
 

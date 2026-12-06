@@ -74,7 +74,7 @@ from .steps_explore import SCORE_DETAIL_IDS, WEIGHTS_SENTENCE
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_tests import STANDARD_TESTS, TESTS
 from .text import number_text
-from .wording import count_of, joined_as_list, unusual_point_sentence
+from .wording import count_of, joined_as_list, level_words, unusual_point_sentence
 
 TITLE = "explore's Report"
 # explore's steps, by their functions' names, whose results the Report reads.
@@ -670,7 +670,8 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
              "Predictor a declared "
              "hypothesis names is ranked apart, with Holm's adjustment across the declared "
              "hypotheses; the rest take Benjamini-Hochberg's across them. Each Predictor below "
-             "opens to its claim: its tests, the assumptions checked and its 95% interval. "
+             "opens to its claim: its tests, the assumptions checked and its "
+             f"{level_words(links.level, 'interval')}. "
              f"{odds_interval}{_guide_links(entries, links)}</p>"]
     effects = _effects_figure(inputs, links, rankings, profile)
     if effects:
@@ -705,7 +706,7 @@ def _ranked_claims_html(inputs: StepInputs, profile: dict[str, object], ranking:
         matched = [claim for claim in claims if test is not None and test.id in claim.citations]
         if matched:
             claim = report.claim_html(matched[0], links)
-            shown.append(page.collapsed(_ranked_line(row, points), claim))
+            shown.append(page.collapsed(_ranked_line(row, points, links.level), claim))
     return shown
 
 
@@ -721,10 +722,10 @@ def _test_of(inputs: StepInputs, target: str, row: dict[str, object]) -> Artifac
     return None
 
 
-def _ranked_line(row: dict[str, object], points: bool) -> str:
+def _ranked_line(row: dict[str, object], points: bool, level: float) -> str:
     """A ranked Predictor's line, as text: its rank, its name and its effect, in the Target's
-    units first, then standardized, each with its 95% interval. `points` says the Target is a
-    yes/no, whose effect in its units is a share, written in percentage points."""
+    units first, then standardized, each with its CI at confidence `level`. `points` says the
+    Target is a yes/no, whose effect in its units is a share, written in percentage points."""
     scale, unit = 1.0, ""
     if points:
         scale, unit = 100.0, " percentage points"
@@ -736,7 +737,8 @@ def _ranked_line(row: dict[str, object], points: bool) -> str:
         if _is_number(row[estimate]):
             value, lowest, highest = (_number_of(row[key] * times)
                                       for key in (estimate, low, high))
-            effects.append(f"{row[measure]} {value}{after} (95% CI {lowest} to {highest})")
+            effects.append(f"{row[measure]} {value}{after} ({level_words(level, 'CI')} "
+                           f"{lowest} to {highest})")
     disagreement = _disagreement_text(row)
     if disagreement:
         effects.append(disagreement)
@@ -931,7 +933,8 @@ def _models_opening_html(profile: dict[str, object], links: report.ReportLinks) 
                     "actual less predicted, are shown whole too: their percentiles, and a "
                     "histogram for each model chosen on the Validation part.")
     return ("<p>Every model is fitted on the Training part and scored on the Validation part, "
-            "each measure with a 95% interval resampling whole Units, all of a model's "
+            f"each measure with a {level_words(links.level, 'interval')} resampling whole "
+            "Units, all of a model's "
             f"measures read from the same resamples. {measures} Skill is measured against the "
             "baseline model. Full and pruned models are both shown, never picked between by a "
             f"p-value. {_guide_links(entries, links)}</p>")

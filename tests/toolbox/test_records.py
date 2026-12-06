@@ -52,8 +52,8 @@ FIELDS = {
     "RunSummaryRow": ["step", "piece", "sitting", "start", "end", "seconds", "memory_peak_mib",
                       "rows", "columns", "big_o", "operations"],
     "GraphRequest": ["kind", "y", "x", "group", "parts", "table", "artifact_id"],
-    "SourceLine": ["run", "datasets", "columns", "rows_drawn", "rows_left_out", "made_by",
-                   "artifact_id"],
+    "SourceLine": ["run", "datasets", "columns", "rows_drawn", "rows_noun", "rows_left_out",
+                   "left_out_because", "made_by", "artifact_id"],
 }
 
 
@@ -119,7 +119,8 @@ def source_line(**changes: object) -> records.SourceLine:
     """A box plot's Source line, from an explore run, with `changes` made to it."""
     line = records.SourceLine(
         run="run-explore-orders-2", datasets=["clean-orders-3", "periods-weekly-2"],
-        columns=["delivery_days", "site"], rows_drawn=196_400, rows_left_out=1_200,
+        columns=["delivery_days", "site"], rows_drawn=196_400, rows_noun="rows",
+        rows_left_out=1_200, left_out_because="missing delivery_days or site",
         made_by="distributions", artifact_id="graph:box-delivery_days-by-site")
     return dataclasses.replace(line, **changes)
 
@@ -127,8 +128,8 @@ def source_line(**changes: object) -> records.SourceLine:
 def test_a_source_line_says_where_its_graph_came_from_in_one_line() -> None:
     assert records.source_line_text(source_line()) == (
         "Source: run-explore-orders-2; data: clean-orders-3, periods-weekly-2; columns: "
-        "delivery_days, site; rows drawn: 196,400, left out: 1,200; drawn by the "
-        "distributions step; Artifact graph:box-delivery_days-by-site.")
+        "delivery_days, site; drawn from 196,400 rows; 1,200 left out (missing delivery_days "
+        "or site); drawn by the distributions step; Artifact graph:box-delivery_days-by-site.")
 
 
 def test_a_source_line_names_a_graph_request() -> None:
@@ -136,8 +137,8 @@ def test_a_source_line_names_a_graph_request() -> None:
         datasets=["clean-orders-3"], columns=["delivery_days"], rows_drawn=1, rows_left_out=0,
         made_by=records.GRAPH_REQUEST, artifact_id="graph:histogram-delivery_days"))
     assert text == ("Source: run-explore-orders-2; data: clean-orders-3; columns: "
-                    "delivery_days; rows drawn: 1, left out: 0; drawn for your Graph request; "
-                    "Artifact graph:histogram-delivery_days.")
+                    "delivery_days; drawn from 1 row; none left out; drawn for your Graph "
+                    "request; Artifact graph:histogram-delivery_days.")
 
 
 def test_a_step_that_finds_nothing_returns_an_empty_result_whose_lists_are_its_own() -> None:

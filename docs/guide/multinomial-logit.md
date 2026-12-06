@@ -34,9 +34,10 @@ A fit that stops before it settles is kept with a warning to read its coefficien
 
 ## Its effect size, and how to read it
 
-Each coefficient, with its 95% interval, is on the log-odds scale: exp(coefficient) is its odds
-ratio against the first class. On the Validation part, each class is scored against the rest, as
-a yes/no Target is: its AUC and its calibration, with a calibration curve.
+Each coefficient, with its interval at the run's confidence level, is on the log-odds scale:
+exp(coefficient) is its odds ratio against the first class. On the Validation part, each class is
+scored against the rest, as a yes/no Target is: its AUC and its calibration, with a calibration
+curve.
 
 ## What it can't tell you
 

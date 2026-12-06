@@ -5,7 +5,8 @@ as the graphs of distributions are (`charts_distributions`):
   Segments' gaps (`segment_gaps_chart`), each model's error spread on the part scored
   (`model_errors_chart`), each Node's effect under each Causal graph side by side
   (`effects_chart`, in business units) and the effect sizes of each Predictor
-  (`effect_sizes_chart`). Each dot is an estimate and its line a 95% interval.
+  (`effect_sizes_chart`). Each dot is an estimate and its line an interval at the run's
+  confidence level.
 - **Calibration curves** for a yes/no Target's models (`calibration_chart`).
 - **Control charts** with their limits and the points beyond them (`control_chart`):
   unusual against the process's own spread, never a defect.
@@ -95,7 +96,7 @@ from .suite_control_charts import (
     ChartPanel,
     ControlChart,
 )
-from .wording import joined_as_list, count_of, graph_conditional_sentence
+from .wording import joined_as_list, count_of, graph_conditional_sentence, level_words
 
 # A dots graph's row, in px, and the least width of one measure's column of rows.
 DOT_ROW_HEIGHT = 22
@@ -166,7 +167,7 @@ SEGMENT_MEASURES = {
 
 # --- The CSS pieces -------------------------------------------------------------------------
 
-# Dots with intervals: a filled dot for an estimate, hollow where it isn't ranked, its 95%
+# Dots with intervals: a filled dot for an estimate, hollow where it isn't ranked, its
 # interval a line through it, and a dashed reference line (the overall value, the baseline,
 # or zero). Drawn at its own width, as wide as its columns need, never stretched.
 DOTS_CSS = """\
@@ -228,7 +229,7 @@ CSS = [FRAME_CSS, DOTS_CSS, CALIBRATION_CSS, CONTROL_CHART_CSS, PERIOD_TIMELINE_
 @dataclass(frozen=True, kw_only=True)
 class _DotPanel:
     """One column of a dots graph: its heading, the name a tooltip gives it and its axis
-    title; each row's estimate and 95% interval (NaN where it has none) and what its tooltip
+    title; each row's estimate and interval (NaN where it has none) and what its tooltip
     adds; and the value its dashed reference line marks, with that line's name (NaN for no
     line)."""
 
@@ -258,7 +259,7 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
                        part: str = "Validation") -> Chart:
     """The Segments' gaps: `table` is one model's Segment table (`segments.segment_table_of`),
     and each of `measures` (its columns, such as "p90_error") is drawn side by side, each
-    Segment a dot at its estimate with its 95% interval resampling whole Units, from the columns
+    Segment a dot at its estimate with its interval resampling whole Units, from the columns
     `<measure>`, `<measure>_low` and `<measure>_high`. The overall row is each column's dashed
     reference line; the Segments keep the table's order, the largest gap first. A Segment that
     isn't ranked (under the floors, or one found by grouping rows with similar Predictor values)
@@ -276,8 +277,9 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
                       hollow=[not ranked for ranked in shown["ranked"]], panels=panels)
     title = f"{_as_a_heading(_headings_text(panels))} of {target} by Segment"
     source = source_line_of(drawn_for, [target], int(overall["rows"]), 0, artifact_id)
-    caption = (f"Each dot is one Segment's {_headings_text(panels)}, and its line the 95% "
-               "interval from resampling whole Units; the dashed line is the overall value, "
+    caption = (f"Each dot is one Segment's {_headings_text(panels)}, and its line the "
+               f"{level_words(drawn_for.level, 'interval')} from resampling whole Units; the "
+               "dashed line is the overall value, "
                f"over every {part} row. A hollow dot is a Segment that isn't ranked: under "
                f"the floors of {FLOOR_ROWS} rows and {FLOOR_UNITS} Units, or a Segment found "
                "by grouping rows with similar Predictor values, not by how the models miss "
@@ -296,7 +298,8 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=int(overall["rows"]), data=data,
                             svg=_dots_svg("segment-gaps", artifact_id, (title, source),
-                                          [block], shared_axis=False, y_title="Segment"))
+                                          drawn_for.level, [block], shared_axis=False,
+                                          y_title="Segment"))
     return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
                  css=[FRAME_CSS, DOTS_CSS], x_title=_axis_titles_text(panels),
                  y_title="Segment", series=[target], legend=[], source_line=source)
@@ -308,7 +311,7 @@ def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: s
     """Each model's misses on the part scored, `part` ("Validation" or "Confirmation"), by its
     spread and never one mean score: `tables` holds each model's Segment table by the model's
     name (`segments.segment_table_of`; only its overall row is read), and each model is a row
-    with its median and its 90th-percentile miss side by side, each a dot with its 95% interval
+    with its median and its 90th-percentile miss side by side, each a dot with its interval
     resampling whole Units. The model named `baseline` is each column's dashed reference line.
     For a `yes_no` Target, the columns are AUC and calibration. Name the full and the pruned
     model apart, such as "OLS, full" and "OLS, pruned", and both are shown."""
@@ -329,7 +332,8 @@ def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: s
     title = f"{_as_a_heading(_headings_text(panels))} of {target} by model, on the {part} part"
     source = source_line_of(drawn_for, [target], int(base["rows"]), 0, artifact_id)
     caption = (f"Each dot is one model's {_headings_text(panels)} on the {part} part, and "
-               "its line the 95% interval from resampling whole Units; the dashed line is "
+               f"its line the {level_words(drawn_for.level, 'interval')} from resampling "
+               "whole Units; the dashed line is "
                f"the baseline's ({baseline}). Each model is read by both together, never by "
                "one mean score. Each measure has its own axis.")
     columns = ["model", "rows", "units"]
@@ -339,7 +343,8 @@ def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: s
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=int(base["rows"]), data=data,
                             svg=_dots_svg("model-errors", artifact_id, (title, source),
-                                          [block], shared_axis=False, y_title="model"))
+                                          drawn_for.level, [block], shared_axis=False,
+                                          y_title="model"))
     return Chart(artifact=artifact, method=f"Scored on the {part} part; intervals "
                                           "resample whole Units",
                  data_table=page.data_table(data), css=[FRAME_CSS, DOTS_CSS],
@@ -393,7 +398,7 @@ def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: st
     units: `effects` has a row per graph, Node and exposure,
     with the columns `graph` (its version), `node`, `exposure`, `contrast` (how the exposure
     moves, such as "from 8 to 14 staff, its 25th to 75th percentile"), `estimate`, `low` and
-    `high` (the Target's change across the contrast, in `unit`, and its 95% interval), `n`
+    `high` (the Target's change across the contrast, in `unit`, and its interval), `n`
     (the rows the model was fitted on), and optionally `note` (such as why an effect couldn't
     be estimated, its estimate NaN). Each graph is a column and every column takes one axis,
     so each exposure's estimate compares across the graphs; a dashed line marks 0."""
@@ -412,7 +417,7 @@ def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: st
                             artifact_id)
     claim = (f"each dot is how much {target} would change, in {unit}, as a Node's exposure "
              "moves across its contrast (for a number, from its 25th to its 75th "
-             "percentile), and its line is the 95% interval")
+             f"percentile), and its line is the {level_words(drawn_for.level, 'interval')}")
     caption = (f"{graph_conditional_sentence(claim)} Each Causal graph is a column, all on "
                "one axis, so each exposure's estimate under each graph sits side by side. The "
                "dashed line marks 0. A row with no dot wasn't estimated under that graph, and "
@@ -420,8 +425,9 @@ def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: st
     data = effects.reset_index(drop=True)
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=int(effects["n"].max()), data=data,
-                            svg=_dots_svg("effects", artifact_id, (title, source), [block],
-                                          shared_axis=True, y_title=EXPOSURE_AXIS))
+                            svg=_dots_svg("effects", artifact_id, (title, source),
+                                          drawn_for.level, [block], shared_axis=True,
+                                          y_title=EXPOSURE_AXIS))
     return Chart(artifact=artifact, method=f"One model for each exposure under each graph; "
                                            f"one axis, in {unit}",
                  data_table=page.data_table(data), css=[FRAME_CSS, DOTS_CSS],
@@ -468,7 +474,7 @@ def _effect_note(row: dict[str, object], unit: str) -> str:
 
 def effect_sizes_chart(predictors: list[str], effects: list[Effect], unit: str,
                        artifact_id: str, *, drawn_for: DrawnFor) -> Chart:
-    """Each Predictor's effect size on a Target with its 95% interval: `effects`
+    """Each Predictor's effect size on a Target with its interval: `effects`
     holds each of `predictors`' (`effect_sizes`' functions give them). Effects of one measure
     share an axis, those in the Target's own units, `unit`, first (business units first,
     standardized second; a Target with no units, such as an ordered category, has only
@@ -498,14 +504,16 @@ def effect_sizes_chart(predictors: list[str], effects: list[Effect], unit: str,
     if not all(effect.standardized for effect in effects):
         units_text = (f"Measures in the Target's own units ({unit}) come first, then those "
                       "free of units")
-    caption = ("Each dot is one Predictor's effect size, and its line the 95% interval. "
+    caption = ("Each dot is one Predictor's effect size, and its line the "
+               f"{level_words(drawn_for.level, 'interval')}. "
                f"{units_text}; each measure has its own axis, its Predictors largest first. "
                "The dashed line is where the groups would match: 0 for a difference, 1 for a "
                "ratio.")
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=most, data=data,
-                            svg=_dots_svg("effect-sizes", artifact_id, (title, source), blocks,
-                                          shared_axis=False, y_title="Predictor"))
+                            svg=_dots_svg("effect-sizes", artifact_id, (title, source),
+                                          drawn_for.level, blocks, shared_axis=False,
+                                          y_title="Predictor"))
     panels = []
     for block in blocks:
         panels += block.panels
@@ -585,10 +593,11 @@ def _axis_titles_text(panels: list[_DotPanel]) -> str:
     return "; ".join(dict.fromkeys(panel.axis_title for panel in panels))
 
 
-def _dots_svg(kind: str, artifact_id: str, heading: tuple[str, str], blocks: list[_DotBlock],
-              *, shared_axis: bool, y_title: str) -> str:
+def _dots_svg(kind: str, artifact_id: str, heading: tuple[str, str], level: float,
+              blocks: list[_DotBlock], *, shared_axis: bool, y_title: str) -> str:
     """A dots graph's SVG, under `heading`, its title and Source line: its blocks one under
-    another, each row's label on the left of its block's panels, and what the rows are,
+    another, each row's label on the left of its block's panels, its tooltips naming each
+    interval at the run's confidence `level`, and what the rows are,
     `y_title`, up the left side. With `shared_axis` every panel takes one axis, so dots
     compare across panels; otherwise each its own."""
     labels, panels = [], []
@@ -606,7 +615,7 @@ def _dots_svg(kind: str, artifact_id: str, heading: tuple[str, str], blocks: lis
     parts = []
     top = 0.0
     for block in blocks:
-        parts += _dot_block_marks(block, left, top, panel_width, shared)
+        parts += _dot_block_marks(block, left, top, panel_width, shared, level)
         top += 36 + DOT_ROW_HEIGHT * len(block.labels) + 52
     title, source = heading
     start = svg_start(f"dots {kind}", width, top, artifact_id, title, source)
@@ -627,9 +636,11 @@ def _range_of(panels: list[_DotPanel]) -> tuple[float, float]:
 
 
 def _dot_block_marks(block: _DotBlock, left: float, top: float, panel_width: float,
-                     shared: tuple[float, float, list[float]] | None) -> list[str]:
+                     shared: tuple[float, float, list[float]] | None,
+                     level: float) -> list[str]:
     """One block of a dots graph from `top`: each row's label, then each panel, on the
-    `shared` axis where one is given (its low, high and ticks)."""
+    `shared` axis where one is given (its low, high and ticks), its intervals at confidence
+    `level`."""
     plot_top = top + 36
     parts = []
     for position, label in enumerate(block.labels):
@@ -643,14 +654,14 @@ def _dot_block_marks(block: _DotBlock, left: float, top: float, panel_width: flo
         frame = Frame(left=left + position * (panel_width + PANEL_GAP), top=plot_top,
                        width=panel_width, height=DOT_ROW_HEIGHT * len(block.labels),
                        x_low=low, x_high=high)
-        parts += _dot_panel_marks(panel, frame, ticks, block)
+        parts += _dot_panel_marks(panel, frame, ticks, block, level)
     return parts
 
 
 def _dot_panel_marks(panel: _DotPanel, frame: Frame, ticks: list[float],
-                     block: _DotBlock) -> list[str]:
+                     block: _DotBlock, level: float) -> list[str]:
     """One panel of a dots graph: its heading, grid, reference line, a row for each of the
-    block's labels, and its axis."""
+    block's labels, its intervals at confidence `level`, and its axis."""
     parts = [text_mark(frame.left, frame.top - 22,
                    cut_text(panel.heading, int(frame.width / CHARACTER_WIDTH)), "heading")]
     parts += x_grid(frame, ticks)
@@ -663,7 +674,7 @@ def _dot_panel_marks(panel: _DotPanel, frame: Frame, ticks: list[float],
     for position, label in enumerate(block.labels):
         middle = frame.top + (position + 0.5) * DOT_ROW_HEIGHT
         parts.append(_dot_row(panel, position, frame, middle, f"{label}: {panel.name} ",
-                              block.hollow[position]))
+                              block.hollow[position], level))
     parts += x_axis(frame, _thinned(ticks, frame.width), panel.axis_title)
     return parts
 
@@ -678,9 +689,10 @@ def _thinned(ticks: list[float], width: float) -> list[float]:
 
 
 def _dot_row(panel: _DotPanel, position: int, frame: Frame, middle: float, opening: str,
-             hollow: bool) -> str:
+             hollow: bool, level: float) -> str:
     """One row of a panel at the height `middle`: a group holding its tooltip, its interval
-    line where it has one, and its dot; or, where it has no estimate, "no value"."""
+    at confidence `level` and its line where it has one, and its dot; or, where it has no
+    estimate, "no value"."""
     estimate = panel.estimates[position]
     low, high = panel.lows[position], panel.highs[position]
     note = panel.notes[position]
@@ -693,7 +705,8 @@ def _dot_row(panel: _DotPanel, position: int, frame: Frame, middle: float, openi
     if math.isnan(low) or math.isnan(high):
         words += " (no interval: rows of one Unit)"
     else:
-        words += f" (95% interval {number_text(low)} to {number_text(high)})"
+        words += (f" ({level_words(level, 'interval')} {number_text(low)} to "
+                  f"{number_text(high)})")
         marks.append(line_mark("interval", x_of(frame, low), middle, x_of(frame, high), middle))
     dot_class = "dot"
     if hollow:
@@ -715,8 +728,8 @@ def calibration_chart(actual: np.ndarray, chances: dict[str, np.ndarray], target
     `chances` each model's chance of a yes for those rows, by the model's name. Each model
     has its own square panel: its rows cut into `CALIBRATION_BINS` bins of about equal rows
     at the exact quantiles of its chances, each bin a dot at its mean chance across and its
-    share of yes up, with the share's 95% Wilson interval, and the dashed diagonal where the
-    two would match."""
+    share of yes up, with the share's Wilson interval at the run's confidence level, and the
+    dashed diagonal where the two would match."""
     actual = np.asarray(actual, dtype=np.float64)
     if not np.isin(actual, (0.0, 1.0)).all():
         raise ValueError("A calibration curve's Target is yes or no: each row 0 or 1.")
@@ -726,32 +739,33 @@ def calibration_chart(actual: np.ndarray, chances: dict[str, np.ndarray], target
         if chance.shape != actual.shape or not ((chance >= 0) & (chance <= 1)).all():
             raise ValueError(f"{model}'s chances must be one for each row, each between 0 "
                              "and 1.")
-        rows += _calibration_rows(model, actual, chance)
+        rows += _calibration_rows(model, actual, chance, drawn_for.level)
     data = pd.DataFrame(rows)
     title = f"Share of yes in {target} by chance of a yes, by model"
     source = source_line_of(drawn_for, [target], len(actual), 0, artifact_id)
     caption = ("In each model's panel, its Validation rows are cut into bins of about equal "
                "rows by the model's chance of a yes. Each dot is a bin's mean chance, across, "
-               "against its share of yes, up, and its line that share's 95% interval. Dots on "
-               "the dashed diagonal mean the chances match how often yes happens; dots below "
-               "it, that the chances run too high there, and above it, too low.")
+               "against its share of yes, up, and its line that share's "
+               f"{level_words(drawn_for.level, 'interval')}. Dots on the dashed diagonal "
+               "mean the chances match how often yes happens; dots below it, that the "
+               "chances run too high there, and above it, too low.")
     method = (f"{CALIBRATION_BINS} bins of about equal rows, cut at the exact quantiles of "
               "each model's chances; Wilson score intervals, which treat the rows as "
               "independent, so they may be narrower than intervals resampling whole Units")
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
                             n=len(actual), data=data,
                             svg=_calibration_svg(data, list(chances), artifact_id, title,
-                                                 source))
+                                                 source, drawn_for.level))
     return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
                  css=[FRAME_CSS, CALIBRATION_CSS], x_title="chance of a yes",
                  y_title="share of yes", series=[target], legend=[], source_line=source)
 
 
-def _calibration_rows(model: str, actual: np.ndarray, chance: np.ndarray
+def _calibration_rows(model: str, actual: np.ndarray, chance: np.ndarray, level: float
                       ) -> list[dict[str, object]]:
     """One model's bins: each bin's range of chances, rows, mean chance, share of yes and
-    that share's 95% Wilson interval. A bin runs up to its upper edge, and the first takes
-    its lower edge too."""
+    that share's Wilson interval at confidence `level`. A bin runs up to its upper edge, and
+    the first takes its lower edge too."""
     probabilities = np.linspace(0, 1, CALIBRATION_BINS + 1).tolist()
     edges = np.unique(exact_quantiles(chance, probabilities))
     bin_of_row = np.searchsorted(edges[1:-1], chance, side="left")
@@ -760,7 +774,7 @@ def _calibration_rows(model: str, actual: np.ndarray, chance: np.ndarray
         inside = bin_of_row == position
         size = int(inside.sum())
         yes = int(actual[inside].sum())
-        interval = stats.binomtest(yes, size).proportion_ci(confidence_level=0.95,
+        interval = stats.binomtest(yes, size).proportion_ci(confidence_level=level,
                                                              method="wilson")
         rows.append({"model": model, "chance from": float(edges[position]),
                      "chance to": float(edges[min(position + 1, len(edges) - 1)]),
@@ -771,8 +785,9 @@ def _calibration_rows(model: str, actual: np.ndarray, chance: np.ndarray
 
 
 def _calibration_svg(data: pd.DataFrame, models: list[str], artifact_id: str,
-                     title: str, source: str) -> str:
-    """The calibration curves' SVG: a square panel for each model, two to a row."""
+                     title: str, source: str, level: float) -> str:
+    """The calibration curves' SVG: a square panel for each model, two to a row, each bin's
+    interval at confidence `level`."""
     side = CALIBRATION_SIDE
     across = side + 96
     down = side + 88
@@ -790,15 +805,16 @@ def _calibration_svg(data: pd.DataFrame, models: list[str], artifact_id: str,
         parts += y_axis(frame, ticks, "share of yes")
         parts.append(line_mark("identity", x_of(frame, 0.0), y_of(frame, 0.0), x_of(frame, 1.0),
                            y_of(frame, 1.0)))
-        parts += _calibration_marks(bins, frame, model)
+        parts += _calibration_marks(bins, frame, model, level)
         parts += x_axis(frame, ticks, "chance of a yes")
     parts.append("</svg>")
     return "".join(parts)
 
 
-def _calibration_marks(bins: pd.DataFrame, frame: Frame, model: str) -> list[str]:
-    """One model's curve: a line through its bins' dots, and each bin's dot and interval with
-    its tooltip."""
+def _calibration_marks(bins: pd.DataFrame, frame: Frame, model: str,
+                       level: float) -> list[str]:
+    """One model's curve: a line through its bins' dots, and each bin's dot and interval at
+    confidence `level` with its tooltip."""
     points = " ".join(f"{px(x_of(frame, chance))},{px(y_of(frame, share))}"
                       for chance, share in zip(bins["mean chance"], bins["share of yes"],
                                                strict=True))
@@ -808,7 +824,7 @@ def _calibration_marks(bins: pd.DataFrame, frame: Frame, model: str) -> list[str
         words = (f"{model}, chances {number_text(row['chance from'])} to "
                  f"{number_text(row['chance to'])}: {number_text(row['rows'])} rows, mean "
                  f"chance {number_text(row['mean chance'])}, share of yes "
-                 f"{number_text(row['share of yes'])} (95% interval "
+                 f"{number_text(row['share of yes'])} ({level_words(level, 'interval')} "
                  f"{number_text(row['low'])} "
                  f"to {number_text(row['high'])})")
         interval = line_mark("interval", across, y_of(frame, row["low"]), across,

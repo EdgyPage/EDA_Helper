@@ -52,14 +52,15 @@ from .text import number_text
 from .artifacts import CHECK_METHOD, packet_path_of
 from .charts_distributions import Chart, DrawnFor
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
+from .intervals import confidence_of
 from .lineage import decision_in, lineage_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Claim, Decision, LedgerEntry, LineageEntry, Proposal
 from .records import StepInputs, StepResult
-from .run_file import target_units_of
+from .run_file import LATER_KEYS, target_units_of
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import operations_text, sizes_named, software_versions
-from .wording import count_of, sample_size_text
+from .wording import count_of, level_words, sample_size_text
 
 # What the runner names, which run.py imports from here: its own record among the results,
 # and that record's Artifact of each opening of the Confirmation part; its other Artifact is
@@ -140,7 +141,8 @@ class ReportLinks:
     each step's title, by its function's name; and each Statistics guide entry's title, by
     its name. What every graph's Source line and axes say comes with them: the run's folder
     name, `run`; the data it read, `datasets`, by name; each Target's units the Objective
-    names, by its column; and the step that made each Artifact, by its id, `made_by`."""
+    names, by its column; and the step that made each Artifact, by its id, `made_by`. The
+    run's confidence level, `level`, is the one every interval the page names is at."""
 
     artifacts: dict[str, ArtifactData]
     predictors: list[str]
@@ -150,6 +152,7 @@ class ReportLinks:
     datasets: list[str]
     units: dict[str, str]
     made_by: dict[str, str]
+    level: float
     # Each graph the Report's parts drew, by its id, kept as `add_figure` shows it, for
     # `report_page` to hand the runner, which writes each into the Data packet.
     drawn: dict[str, Chart] = field(default_factory=dict)
@@ -165,11 +168,17 @@ class ReportPage:
     charts: list[Chart]
 
 
+# The confidence level of a Report not handed the Objective (a prepare run's), whose page
+# names no interval of its own: the Run file's default.
+DEFAULT_LEVEL = LATER_KEYS["section_keys"]["objective"]["confidence"]
+
+
 def links_of(inputs: StepInputs, predictors: list[str]) -> ReportLinks:
     """What the Report's parts link to, from `inputs`, as a Report function is given them:
     every Artifact of every result, the runner's record included; `predictors`, each of which
     the page gives a Lineage; the step titles the runner's record holds; and the titles of
-    the Statistics guide's entries; and what each graph's Source line names (`drawn_from`)."""
+    the Statistics guide's entries; what each graph's Source line names (`drawn_from`); and
+    the run's confidence level, where the Objective is handed over."""
     artifacts = {}
     made_by = {}
     for step, result in inputs.earlier.items():
@@ -183,12 +192,14 @@ def links_of(inputs: StepInputs, predictors: list[str]) -> ReportLinks:
     shown = PAGE.read_text(encoding="utf-8")
     guide_titles = dict(GUIDE_HEADING.findall(shown))
     units = {}
+    level = DEFAULT_LEVEL
     if "objective" in inputs.run_file:
         units = target_units_of(inputs.run_file["objective"])
+        level = confidence_of(inputs.run_file)
     return ReportLinks(artifacts=artifacts, predictors=list(predictors),
                        step_titles=step_titles, guide_titles=guide_titles,
                        run=run_name_of(inputs), datasets=_datasets_read(inputs), units=units,
-                       made_by=made_by)
+                       made_by=made_by, level=level)
 
 
 def run_name_of(inputs: StepInputs) -> str:
@@ -209,13 +220,14 @@ def _datasets_read(inputs: StepInputs) -> list[str]:
 
 def drawn_from(links: ReportLinks, source_id: str) -> DrawnFor:
     """What a graph drawn from the step Artifact `source_id` is drawn for: this run, the data
-    it read, its Targets' units, and the step that made `source_id`. An id no step made is a
+    it read, its Targets' units, the step that made `source_id` and the run's confidence
+    level. An id no step made is a
     ValueError, a bug in the Report that asked."""
     if source_id not in links.made_by:
         raise ValueError(f"No step made the Artifact {source_id}, so no Source line can name "
                          "the step a graph of it was drawn by.")
     return DrawnFor(run=links.run, datasets=links.datasets, made_by=links.made_by[source_id],
-                    units=links.units)
+                    units=links.units, level=links.level)
 
 
 # --- What the results hold, in step order ----------------------------------------------------
@@ -333,9 +345,9 @@ def citation_chips(citations: list[str], links: ReportLinks) -> str:
 def claim_html(claim: Claim, links: ReportLinks) -> str:
     """One claim, as the Summary and the section of its evidence both show it: its badge
     (Primary, Exploratory, or Checked on Confirmation) and text; its effect in business
-    units, then standardized, with its 95% interval and n; each assumption checked and
-    whether it held; why it is greyed, where no test's assumptions hold; its methods' guide
-    links and its Citation chips."""
+    units, then standardized, with its interval at the run's level and n; each assumption
+    checked and whether it held; why it is greyed, where no test's assumptions hold; its
+    methods' guide links and its Citation chips."""
     badge = '<span class="badge exploratory">Exploratory</span>'
     kind = "exploratory"
     if claim.checked_on_confirmation:
@@ -356,16 +368,16 @@ def claim_html(claim: Claim, links: ReportLinks) -> str:
         methods = ", ".join(guide_link(entry, links) for entry in claim.guide_entries)
     return (f'<div class="{" ".join(classes)}">'
             f'<p class="claim-text">{badge}{page.escaped_text(claim.text)}</p>'
-            f'<p class="claim-numbers">{_claim_numbers(claim)}</p>'
+            f'<p class="claim-numbers">{_claim_numbers(claim, links.level)}</p>'
             f"{_assumptions_html(claim.assumptions)}{greyed}"
             f'<p class="claim-links"><span class="method">Method: {methods}</span>. '
             f"Evidence: {citation_chips(claim.citations, links)}</p></div>")
 
 
-def _claim_numbers(claim: Claim) -> str:
+def _claim_numbers(claim: Claim, level: float) -> str:
     """A claim's numbers: its effect in business units first, then standardized, its
-    estimate only where it is neither, its 95% interval beside whichever shows the estimate,
-    then its n."""
+    estimate only where it is neither, its CI at confidence `level` beside whichever shows the
+    estimate, then its n."""
     parts = []
     estimate_part = None
     if claim.effect_in_units is not None:
@@ -382,7 +394,8 @@ def _claim_numbers(claim: Claim) -> str:
         estimate_part = len(parts) - 1
     if claim.interval is not None and estimate_part is not None:
         low, high = claim.interval
-        parts[estimate_part] += f" (95% CI {number_text(low)} to {number_text(high)})"
+        parts[estimate_part] += (f" ({level_words(level, 'CI')} {number_text(low)} to "
+                                 f"{number_text(high)})")
     shown = page.escaped_text("; ".join(parts))
     n_text = f'<span class="n">n = {number_text(claim.n)}</span>'
     if not shown:
@@ -729,7 +742,8 @@ def _listed(name: str | None) -> list[str]:
 
 def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str) -> str:
     """The Summary: the Objective's question, what the badges mean where there is a claim,
-    `opening`, which Proposals are still open, whether the Confirmation part was opened more
+    the run's confidence level where the Objective is handed over, beside `opening`, which
+    Proposals are still open, whether the Confirmation part was opened more
     than once, and every claim, or that the run makes none."""
     question = inputs.run_file.get("objective", {}).get("question", "")
     shown = ""
@@ -749,8 +763,17 @@ def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str) -> str:
                   "Confirmation</span> claim is a chosen model's score on the Confirmation "
                   "part: a fair score, since no choosing saw those rows, but exploratory, "
                   "since the run chose that model itself on the Validation part.</p>")
+    if "objective" in inputs.run_file:
+        shown += f"<p>{page.escaped_text(_level_sentence(links.level))}</p>"
     return (shown + opening + _open_proposals_notice(inputs) + _reopened_notice(links)
             + claims_html(claims, links))
+
+
+def _level_sentence(level: float) -> str:
+    """The Summary's one sentence of the run's confidence `level`: "Every interval here is a
+    99% interval; a claim is judged at 1%."."""
+    return (f"Every interval here is a {level_words(level, 'interval')}; a claim is "
+            f"{level_words(level, 'judged')}.")
 
 
 def _open_proposals_notice(inputs: StepInputs) -> str:
@@ -1024,7 +1047,8 @@ def _ledger_row(entry: LedgerEntry, links: ReportLinks, method_entries: dict[str
             "Method": _ledger_method_cell(entry.method, links, method_entries),
             "Columns": page.HtmlCell(html=_columns_html(entry.columns, links)),
             "n": n_cell,
-            "Estimate (95% CI)": page.HtmlCell(html=page.escaped_text(estimate)),
+            f"Estimate ({level_words(links.level, 'CI')})": page.HtmlCell(
+                html=page.escaped_text(estimate)),
             "p": page.HtmlCell(html=_p_text(entry.p_value)),
             "p, adjusted": page.HtmlCell(html=_adjusted_p_html(entry)),
             "In the Report": page.HtmlCell(html=shown),

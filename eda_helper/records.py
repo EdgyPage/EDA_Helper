@@ -366,8 +366,9 @@ class SourceLine:
     `run` is the run's folder, such as `run-explore-orders-2`. `datasets` are the data it
     read, each by its version: the Clean dataset and any Derived sets (`clean-orders-3`,
     `periods-weekly-2`), or, for a prepare run, its Raw data sources. `columns` are the
-    columns it draws; `rows_drawn` the rows behind it, and `rows_left_out` those it left out
-    (a missing value, a part not drawn). `made_by` is the step that drew it, by name, such as
+    columns it draws; `rows_drawn` the rows behind it, counted as `rows_noun`, plural, such as
+    "rows" or "orders"; `rows_left_out` those it left out, and `left_out_because` why, such as
+    "missing order_value". `made_by` is the step that drew it, by name, such as
     `distributions`, or `GRAPH_REQUEST` for a graph a person asked for. `artifact_id` is the
     graph's Artifact id.
     """
@@ -376,19 +377,25 @@ class SourceLine:
     datasets: list[str]
     columns: list[str]
     rows_drawn: int
+    rows_noun: str
     rows_left_out: int
+    left_out_because: str
     made_by: str
     artifact_id: str
 
 
 def source_line_text(line: SourceLine) -> str:
     """`line` as the one line written under its graph, such as "Source: run-explore-orders-2;
-    data: clean-orders-3; columns: delivery_days, site; rows drawn: 196,400, left out: 1,200;
-    drawn by the distributions step; Artifact graph:box-delivery_days-by-site." The one
-    function that writes a Source line."""
+    data: clean-orders-3; columns: delivery_days, site; drawn from 196,400 rows; 1,200 left
+    out (missing delivery_days or site); drawn by the distributions step; Artifact
+    graph:box-delivery_days-by-site." The one function that writes a Source line."""
     made_by = f"drawn by the {line.made_by} step"
     if line.made_by == GRAPH_REQUEST:
         made_by = "drawn for your Graph request"
+    noun = line.rows_noun.removesuffix("s") if line.rows_drawn == 1 else line.rows_noun
+    left_out = "none left out"
+    if line.rows_left_out:
+        left_out = f"{number_text(line.rows_left_out)} left out ({line.left_out_because})"
     return (f"Source: {line.run}; data: {', '.join(line.datasets)}; columns: "
-            f"{', '.join(line.columns)}; rows drawn: {number_text(line.rows_drawn)}, left out: "
-            f"{number_text(line.rows_left_out)}; {made_by}; Artifact {line.artifact_id}.")
+            f"{', '.join(line.columns)}; drawn from {number_text(line.rows_drawn)} {noun}; "
+            f"{left_out}; {made_by}; Artifact {line.artifact_id}.")

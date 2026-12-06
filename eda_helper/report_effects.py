@@ -84,7 +84,7 @@ from .steps_effects import (
 from .suite_models import model_row
 from .text import number_text
 from .units import EDGES_ARTIFACT_ID, NODES_ARTIFACT_ID, REACHED_THE_END
-from .wording import banned_phrases_in, count_of, graph_conditional_sentence
+from .wording import banned_phrases_in, count_of, graph_conditional_sentence, level_words
 
 # The Workflow's own sections, by anchor and heading, in the page's order.
 RUN_PLAN = ("run-plan", "The Run plan")
@@ -696,19 +696,19 @@ def _consistency_html(rows: pd.DataFrame, target: str, links: ReportLinks) -> st
                 "made again with an earlier estimate to compare, "
                 f"{number_text(consistent)} are consistent with the earlier estimate on the "
                 f"Confirmation part and {number_text(len(effects) - consistent)} are not. An "
-                "estimate is consistent with the earlier estimate where the 95% interval of "
-                "the difference (the Confirmation estimate less the earlier one) holds 0: "
-                "over the same step of the exposure, the two differ by no more than chance "
-                "alone gives with this many Units in each part. Consistent says the two don't "
-                "differ measurably, not that the Confirmation part shows the estimate on its "
-                "own "
+                "estimate is consistent with the earlier estimate where the "
+                f"{level_words(links.level, 'interval')} of the difference (the "
+                "Confirmation estimate less the earlier one) holds 0: over the same step of "
+                "the exposure, the two differ by no more than chance alone gives with this "
+                "many Units in each part. Consistent says the two don't differ measurably, "
+                "not that the Confirmation part shows the estimate on its own "
                 f"({guide_link(EFFECT_ENTRY, links)}).")
     if len(checks):
         unchanged = int((checks["verdict"] == CONSISTENT).sum())
         sentence += (f" Of the {count_of(len(checks), 'check')} of a graph made again, "
                      f"{number_text(unchanged)} show no measurable change from their "
-                     "estimates on the Training and Validation parts, by the same 95% "
-                     "interval of the difference.")
+                     "estimates on the Training and Validation parts, by the same "
+                     f"{level_words(links.level, 'interval')} of the difference.")
     return f"<p>{sentence}</p>"
 
 

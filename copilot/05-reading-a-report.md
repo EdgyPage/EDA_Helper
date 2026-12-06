@@ -31,8 +31,8 @@ Artifact ids. Load this file alone in a new chat.
 
 ## A Report's sections
 
-- Every Report: the Summary (the Objective's question, each claim with its badge, n, 95% CI
-  and Citation chips), the Workflow's own sections, each Predictor's Lineage, what the run
+- Every Report: the Summary (the Objective's question, each claim with its badge, n, CI and
+  Citation chips), the Workflow's own sections, each Predictor's Lineage, what the run
   read, dropped and decided, run times, the Test ledger and the Methods appendix.
 - prepare: The Raw data, Each column, The Types form, The transforms, The Split.
 - explore: the Run plan, then per Target: what explore read, Distributions, ranked
@@ -71,7 +71,7 @@ shown with a hyphen added, so this file passes the same check.
 
 - **R1** Copy every number exactly as the Report writes it, with its unit. Write no number of
   your own: no rounding, sum, difference, ratio, share or percentage, and nothing from what
-  you know. Write "95%" only where the Report writes it.
+  you know. Quote a level only where and as the Report does.
 - **R2** Put the Artifact id the Report gives beside each number you quote, in brackets, as
   `(table:types-form)`. Cite only ids in the pasted text, each exactly as written.
 - **R3** Keep each claim's badge, Primary, Exploratory or Checked on Confirmation, and the n

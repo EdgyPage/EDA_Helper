@@ -7,21 +7,22 @@ Source checked: yes
 
 ## What it is
 
-An interval made by resampling the data itself rather than from a formula. The Toolbox draws a
-new sample of the same size from the rows, with replacement, measures the effect size on it, and does
-that 2,000 times; the middle 95% of those 2,000 measures is the interval. It needs no formula
-for the measure's spread, so it works for measures that have none, such as a difference in
-medians.
+An interval made by resampling the data itself rather than from a formula. The Toolbox draws a new
+sample of the same size from the rows, with replacement, measures the effect size on it, and does
+that 2,000 times or more (see "The confidence level"). The interval is the middle of those measures,
+as wide a share of them as the run's confidence level: the middle 95%, unless the Objective sets
+another level. It needs no formula for the measure's spread, so it works for measures that have
+none, such as a difference in medians.
 
 ## When the Toolbox runs or proposes it
 
 For every effect size with no analytic interval (the difference in medians, epsilon squared,
 Cramer's V for Mood's median), and in place of an analytic interval that leans on the mean being
-close to normal (the difference in means, Cohen's d, Hedges' g, eta and omega squared) when a
-group has fewer than 30 rows or is too skewed for its size: Cochran's rule asks for more than 25
-times the skew squared in rows, so that a 95% interval for a mean holds the truth at least 94
-times in 100. The Report says beside each interval that it is a bootstrap one, with its 2,000
-resamples, its seed and why.
+close to normal (the difference in means, Cohen's d, Hedges' g, eta and omega squared) when a group
+has fewer than 30 rows or is too skewed for its size: Cochran's rule asks for more than 25 times the
+skew squared in rows, so that a 95% interval for a mean holds the truth at least 94 times in 100.
+The Report says beside each interval that it is a bootstrap one, with its count of resamples, its
+seed and why.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -43,7 +44,7 @@ hold values the sample never saw.
 
 ## Going further
 
-This is the percentile interval: the 2.5th and 97.5th percentiles of the resampled measures
+This is the percentile interval: at 95%, the 2.5th and 97.5th percentiles of the resampled measures
 (Efron and Tibshirani 1993, ch. 13). The bias-corrected and accelerated (BCa) interval is more
 accurate, but its acceleration is estimated by a jackknife, the measure recomputed once with
 each row left out, too slow on large groups. The Toolbox's own software checks hold its

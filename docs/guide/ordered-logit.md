@@ -30,10 +30,10 @@ requires.
 
 ## Its effect size, and how to read it
 
-Each coefficient, with its 95% interval, is on the log-odds scale: exp(coefficient) is its odds
-ratio of being above any cut point: "each extra staff member goes with 1.3 times the odds of a
-higher rating (95% interval 1.2 to 1.4)". On the Validation part each level is scored against
-the rest by AUC and calibration.
+Each coefficient, with its interval at the run's confidence level, is on the log-odds scale:
+exp(coefficient) is its odds ratio of being above any cut point: "each extra staff member goes with
+1.3 times the odds of a higher rating (95% interval 1.2 to 1.4)". On the Validation part each level
+is scored against the rest by AUC and calibration.
 
 ## What it can't tell you
 
@@ -48,11 +48,11 @@ difference between neighbouring cut points' chances.
 ## Sources
 
 - Wikipedia, "Ordered logit", en.wikipedia.org/wiki/Ordered_logit: section "The model and the
-  proportional odds assumption", a hidden score with logistic misses cut into levels at cut
-  points, and the same step in log-odds at every cut point.
+  proportional odds assumption", a hidden score with logistic misses cut into levels at cut points,
+  and the same step in log-odds at every cut point.
 - statsmodels' documentation, "statsmodels.miscmodels.ordinal_model.OrderedModel",
-  www.statsmodels.org/stable/generated/statsmodels.miscmodels.ordinal_model.OrderedModel.html:
-  the hidden score X × β + u, each level's chance as the difference of F(cut − x × β) at neighbouring
+  www.statsmodels.org/stable/generated/statsmodels.miscmodels.ordinal_model.OrderedModel.html: the
+  hidden score X × β + u, each level's chance as the difference of F(cut − x × β) at neighbouring
   cut points, and no constant, since it only shifts every cut point.
 - UCLA Statistical Methods and Data Analytics, "Ordinal Logistic Regression | R Data Analysis
   Examples", stats.oarc.ucla.edu/r/dae/ordinal-logistic-regression/: exp(coefficient) as the

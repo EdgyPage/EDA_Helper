@@ -76,7 +76,18 @@ def name_the_run(content: dict[str, object]) -> None:
 def finished(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finished]:
     """One effects run over the Study with its three graphs, its Report and the inputs the
     Report was built from."""
-    base = tmp_path_factory.mktemp("effects-report")
+    yield from finished_run(tmp_path_factory.mktemp("effects-report"), 0.95)
+
+
+@pytest.fixture(scope="module")
+def finished_at_99(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finished]:
+    """The same effects run at the confidence level 0.99."""
+    yield from finished_run(tmp_path_factory.mktemp("effects-report-99"), 0.99)
+
+
+def finished_run(base: Path, confidence: float) -> Iterator[Finished]:
+    """One effects run in `base` over the Study with its three graphs, at the confidence level
+    `confidence`: its Report and the inputs the Report was built from."""
     folder = effects_study.make_study(base / "study")
     nodes = effects_study.nodes_of()
     nodes.insert(1, Node(name="weather", can_be_measured=False))
@@ -99,6 +110,11 @@ def finished(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Finished]:
         effects_run = eh.open_study(folder).new_run("effects", "delivery")
         run_folder = folder / "run-effects-delivery-1"
         effects_study.edit_run_file(run_folder, name_the_run)
+
+        def set_the_level(content: dict[str, object]) -> None:
+            content["objective"]["confidence"] = confidence
+
+        effects_study.edit_run_file(run_folder, set_the_level)
         effects_study.printed_by(effects_run.go)
         effects_run.decide("run-plan", "accept", reason=effects_study.PLAN_REASON)
         effects_study.printed_by(effects_run.go)
@@ -429,3 +445,14 @@ def test_an_estimate_in_the_target_s_units_names_the_units_the_run_file_gives(
     assert "the units of delivery_days" not in html.unescape(figure[figure.rindex("<svg"):])
     late = shown_text(section_of(finished.text, report.target_anchor_of("late")))
     assert "percentage points" in late and " days (95% CI" not in late
+
+
+# --- The run's confidence level ---------------------------------------------------------------
+
+
+def test_a_run_at_99_writes_its_level_and_never_95(finished_at_99: Finished) -> None:
+    shown = shown_text(finished_at_99.text)
+    assert "Every interval here is a 99% interval; a claim is judged at 1%." in shown
+    # The Methods appendix's guide entries keep their worked examples' own "95%".
+    assert "95%" not in report_checks.text_outside_methods_of(finished_at_99.text)
+    assert "99% CI" in shown or "99% interval" in shown

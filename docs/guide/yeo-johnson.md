@@ -16,10 +16,10 @@ zeros, be made less skewed without adding an arbitrary 1 before taking its log?"
 
 prepare's transform step proposes it for a number Predictor with a zero or a negative and a skew
 beyond ±1 (see the "Skew and the Q–Q correlation" entry), when λ 1, which changes nothing, lies
-outside λ's 95% interval and the transform straightens the column's normal Q–Q plot. It reads
-that Predictor alone, never a Target. Accepted, it makes `<column>_yeo_johnson` beside the old
-column, which stays. Your Decision may change λ or reject the Proposal; the Lineage records
-either.
+outside λ's interval at the run's confidence level and the transform straightens the column's normal
+Q–Q plot. It reads that Predictor alone, never a Target. Accepted, it makes `<column>_yeo_johnson`
+beside the old column, which stays. Your Decision may change λ or reject the Proposal; the Lineage
+records either.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -35,11 +35,11 @@ seed.
 
 ## Its effect size, and how to read it
 
-The Proposal gives λ's best value and its 95% interval, which it proposes as it is (never
-rounded, since λ 0 would be log(1 + value) for the values at or above zero), and the skew and
-Q–Q correlation before and after: "refunds has zeros or negatives, so Yeo–Johnson is used ...
-Its best λ is 0.21 (95% interval 0.18 to 0.24), which is proposed: the transform brings the skew to
-0.40".
+The Proposal gives λ's best value and its interval at the run's confidence level, which it proposes
+as it is (never rounded, since λ 0 would be log(1 + value) for the values at or above zero), and the
+skew and Q–Q correlation before and after: "refunds has zeros or negatives, so Yeo–Johnson is used
+... Its best λ is 0.21 (95% interval 0.18 to 0.24), which is proposed: the transform brings the skew
+to 0.40".
 
 ## What it can't tell you
 
@@ -49,12 +49,13 @@ for an easy reading, keep the raw column, or name a better-behaved one yourself.
 
 ## Going further
 
-For a value at or above zero it is `((value + 1)^λ - 1) / λ` (or `log(value + 1)` when λ is 0);
-for a negative value it is `-((1 - value)^(2 - λ) - 1) / (2 - λ)` (or `-log(1 - value)` when λ
-is 2). SciPy gives λ's best value by maximum likelihood but no interval, so the Toolbox writes
-its own: every λ whose log-likelihood is within 1.92 (half the 95% point of chi-squared on 1
-degree of freedom) of the best, found each side by a root search. A test in the Toolbox checks
-that this interval holds the true λ about 95 times in 100 on samples drawn with a known λ.
+For a value at or above zero it is `((value + 1)^λ - 1) / λ` (or `log(value + 1)` when λ is 0); for
+a negative value it is `-((1 - value)^(2 - λ) - 1) / (2 - λ)` (or `-log(1 - value)` when λ is 2).
+SciPy gives λ's best value by maximum likelihood but no interval, so the Toolbox writes its own:
+every λ whose log-likelihood comes within a set gap of the best, half the chi-squared point on 1
+degree of freedom at the run's confidence level (1.92 at 95%), found each side by a root search. A
+test in the Toolbox checks that this interval holds the true λ about 95 times in 100 on samples
+drawn with a known λ.
 
 ## Sources
 

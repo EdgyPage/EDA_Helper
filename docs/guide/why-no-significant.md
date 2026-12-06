@@ -7,14 +7,14 @@ Source checked: yes
 
 ## What it is
 
-A Report never calls a result "significant" or "statistically significant". It gives what the
-word hides instead: the estimate in business units, its 95% interval, the effect size, the exact
-p-value, the degrees of freedom and n. The word mixes up two questions. "Is there a difference
-the data can detect?" is what a p-value below 0.05 answers. "Is the difference big enough to
-matter?" is what the estimate and its interval answer. At the sizes the Toolbox works at,
-hundreds of thousands of rows, the first answer is almost always yes: a gap of a few cents in
-order value gives a p-value far below 0.05. So the word would be true of nearly everything, and
-say nothing about what matters.
+A Report never calls a result "significant" or "statistically significant". It gives what the word
+hides instead: the estimate in business units, its interval at the run's confidence level (95%
+unless the Objective sets another), the effect size, the exact p-value, the degrees of freedom and
+n. The word mixes up two questions. "Is there a difference the data can detect?" is what a p-value
+below 1 minus the level (0.05 at 95%) answers. "Is the difference big enough to matter?" is what the
+estimate and its interval answer. At the sizes the Toolbox works at, hundreds of thousands of rows,
+the first answer is almost always yes: a gap of a few cents in order value gives a p-value far below
+0.05. So the word would be true of nearly everything, and say nothing about what matters.
 
 ## When the Toolbox runs or proposes it
 
@@ -36,12 +36,12 @@ helps in three ways:
 
 ## Its effect size, and how to read it
 
-Read the interval against the size that would matter to the business, which only you know.
-"Delivery takes 0.2 days longer from the north site (95% interval 0.1 to 0.3 days, n =
-240,000; p < 0.001)": the p-value says the gap is detected; the interval says it is
-likely no more than 0.3 days, which may not matter at all. "Not detected: a difference in returns between the two
-carriers. The estimate is 0.4 points (95% CI -0.9 to 1.7 points, n = 3,100)": the data fit a
-gap anywhere from 0.9 points one way to 1.7 the other, so a gap of 1.5 points is not ruled out.
+Read the interval against the size that would matter to the business, which only you know. "Delivery
+takes 0.2 days longer from the north site (95% interval 0.1 to 0.3 days, n = 240,000; p < 0.001)":
+the p-value says the gap is detected; the interval says it is likely no more than 0.3 days, which
+may not matter at all. "Not detected: a difference in returns between the two carriers. The estimate
+is 0.4 points (95% CI -0.9 to 1.7 points, n = 3,100)": the data fit a gap anywhere from 0.9 points
+one way to 1.7 the other, so a gap of 1.5 points is not ruled out.
 
 ## What it can't tell you
 

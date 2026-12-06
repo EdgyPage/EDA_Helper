@@ -312,7 +312,7 @@ def graph_search(inputs: StepInputs) -> StepResult:
               "largest_set_tested": found.largest_set_tested, "tests": found.tests,
               "seconds": round(found.seconds, 3), "time_limit_seconds": limit,
               "sentences": list(found.sentences),
-              "found_edges": [_found_edge_text(link) for link in found.node_links],
+              "found_edges": [_found_edge_text(link, level) for link in found.node_links],
               "not_supported": not_supported}
     artifacts = [ArtifactData(
         id=GRAPH_SEARCH_ID, kind="test result", title="The graph the search found",
@@ -1057,7 +1057,7 @@ def _not_supported_sentences(graph: CausalGraph, edges: list[tuple[str, str]],
             sentence = unsupported_edge_sentence(
                 cause, effect, number_text(measured.strength),
                 (number_text(measured.low), number_text(measured.high)), others,
-                number_text(measured.threshold))
+                number_text(measured.threshold), level=validation.level)
             sentences.append(f"{sentence} Measured "
                              f"{graph_data.measured_on_text(measured)}.")
         elif search_ran:
@@ -1069,12 +1069,13 @@ def _not_supported_sentences(graph: CausalGraph, edges: list[tuple[str, str]],
     return sentences
 
 
-def _found_edge_text(link: graph_data.NodeLink) -> str:
-    """A link the search found, in the fixed sentence, with its strength measured again on
-    the Validation part."""
+def _found_edge_text(link: graph_data.NodeLink, level: float) -> str:
+    """A link the search found, in the fixed sentence at confidence `level`, with its strength
+    measured again on the Validation part."""
     weakest = link.strongest.weakest
     sentence = found_edge_sentence(link.cause, link.effect, number_text(weakest.strength),
-                                   (number_text(weakest.low), number_text(weakest.high)))
+                                   (number_text(weakest.low), number_text(weakest.high)),
+                                   level=level)
     again = link.strongest.validation
     return (f"{sentence} Measured again on the Validation part, the "
             f"{graph_data.strength_text(again)}.")

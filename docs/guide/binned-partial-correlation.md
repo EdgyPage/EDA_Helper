@@ -54,16 +54,16 @@ The strength is the partial correlation of the two columns' normal scores, or wh
 is tested, the largest correlation any mix of its levels reaches (the largest canonical
 correlation). It comes with:
 
-- its **95% interval**, from Fisher's z: about 1.96 / sqrt(n - k - 3) either side on Fisher's
-  scale, where k counts the columns held steady (each bin's yes/no column and each straight
-  line);
-- the **noise floor**, the strength chance alone would reach at this many rows: about
-  (sqrt(a) + sqrt(b)) / sqrt(n - k), where a and b count the columns on each side (so about
-  2 / sqrt(n) for two single columns);
-- the **threshold** it is judged against: 0.02, or twice the noise floor where that is higher.
-  0.02 is a chosen floor, not a law: a correlation of 0.02 shares 0.04% of the variation, and
-  at that threshold the synthetic graphs the Toolbox was designed on were found with no false
-  links, where 0.05 missed a sixth of the real ones.
+- its **interval** at the run's confidence level, from Fisher's z: about c / sqrt(n - k - 3)
+  either side on Fisher's scale, where c is the normal's critical value at that level (1.96 at
+  95%) and k counts the columns held steady (each bin's yes/no column and each straight line);
+- the **noise floor**, the strength chance alone would reach at this many rows: about (sqrt(a) +
+  sqrt(b)) / sqrt(n - k), where a and b count the columns on each side (so about 2 / sqrt(n) for two
+  single columns);
+- the **threshold** it is judged against: 0.02, or twice the noise floor where that is higher. 0.02
+  is a chosen floor, not a law: a correlation of 0.02 shares 0.04% of the variation, and at that
+  threshold the synthetic graphs the Toolbox was designed on were found with no false links, where
+  0.05 missed a sixth of the real ones.
 
 For example: "Pick and Pack stay related given Order: strength 0.120 (95% interval 0.114 to
 0.126), among the 118,000 Units of the Training part that reached Pack, at or above the
