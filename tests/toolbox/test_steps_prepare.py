@@ -929,6 +929,34 @@ def test_a_rejected_duplicates_proposal_keeps_every_copy(tmp_path: Path) -> None
     assert len(columns["part"]) == len(with_copies)
 
 
+def test_the_split_keeps_each_kept_copy_in_one_part_with_its_row(tmp_path: Path) -> None:
+    # Twenty rows with no Unit key, each copied: drawn row by row, each copy would land in
+    # another part than its row about half the time, but for the duplicates kept together.
+    raw = small_orders()
+    copied = list(range(10, 30))
+    raw.loc[copied, "order_id"] = ""
+    with_copies = pd.concat([raw, raw.iloc[copied]], ignore_index=True)
+    run = quality_run(tmp_path, with_copies, [])
+    edit_run_file(run._folder, lambda content: content["split"].update(date_column=None))
+
+    def keep_the_copies(run: Run) -> None:
+        content = read_content(run._folder)
+        proposed = {proposal["id"] for proposal in content["proposals"]}
+        answers = {"duplicate_rows": "reject", "split": "accept"}
+        for proposal_id, answer in answers.items():
+            decision = content["decisions"].get(proposal_id)
+            if proposal_id in proposed and (decision is None or decision["answer"] != answer):
+                printed_by(lambda: run.decide(
+                    proposal_id, answer,
+                    reason="Each copy is a real repeat order, and time doesn't matter here."))
+
+    go_to_the_end(run, keep_the_copies)
+    parts = open_clean_dataset(clean_folder_of(tmp_path / "study"))["part"].astype(str)
+    copies = np.arange(len(raw), len(with_copies))
+    assert len(parts) == len(with_copies)
+    assert (parts.to_numpy()[copies] == parts.to_numpy()[np.asarray(copied)]).all()
+
+
 def test_a_repeated_unit_key_warns_and_waits_for_a_decision_with_a_reason(
         tmp_path: Path) -> None:
     raw = small_orders()

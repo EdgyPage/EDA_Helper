@@ -104,9 +104,10 @@ def decide_billing_date(run: Run) -> None:
         run.decide("split", "accept", reason=SPLIT_REASON)
 
 
-def written_to_the_end(run: Run, decide: Callable[[Run], None] | None = None) -> Written:
-    """Call `go`, and after each stop `accept_all` (and `decide`, where given), until the run
-    writes its Report; return it."""
+def written_to_the_end(run: Run, decide: Callable[[Run], None] | None = None, *,
+                       decide_first: Callable[[Run], None] | None = None) -> Written:
+    """Call `go`, and after each stop `decide_first` (where given), `accept_all` (and
+    `decide`, where given), until the run writes its Report; return it."""
     kept: list[StepInputs] = []
     with inputs_kept(kept):
         for _ in range(8):
@@ -115,6 +116,8 @@ def written_to_the_end(run: Run, decide: Callable[[Run], None] | None = None) ->
                 return Written(report_file=report_file,
                                text=report_file.read_text(encoding="utf-8"),
                                inputs=kept[-1])
+            if decide_first is not None:
+                printed_by(functools.partial(decide_first, run))
             printed_by(run.accept_all)
             if decide is not None:
                 printed_by(functools.partial(decide, run))
@@ -161,11 +164,13 @@ def small_orders(rows: int = 2_190) -> pd.DataFrame:
                          "staff": staff, "revenue": revenue, "late": late}, dtype=object)
 
 
-def small_run(tmp_path: Path, change: Callable[[dict[str, object]], None]) -> Run:
-    """A prepare run in a new Study whose Raw data is `small_orders()`, its Run file changed
-    by `change`."""
+def small_run(tmp_path: Path, change: Callable[[dict[str, object]], None],
+              raw: pd.DataFrame | None = None) -> Run:
+    """A prepare run in a new Study whose Raw data is `raw`, `small_orders()` where not
+    given, its Run file changed by `change`."""
     study = eh.new_study(tmp_path / "study")
-    raw = small_orders()
+    if raw is None:
+        raw = small_orders()
     (tmp_path / "study" / "raw" / "orders.csv").write_text(
         raw.to_csv(index=False, lineterminator="\n"), encoding="utf-8")
     run = None
@@ -631,3 +636,39 @@ def test_the_example_s_data_quality_section_is_there_with_no_rule_written(
     section = section_of(example.text, "data-quality")
     assert "Data quality" in section
     assert "quality_rules" in section
+
+
+# --- Duplicate rows kept: the Split keeps each in one part -----------------------------------
+
+
+def keep_the_duplicates(run: Run) -> None:
+    """Reject leaving the exact duplicate rows out, so every copy stays in the Clean
+    dataset."""
+    content = run_file.read_run_file(run._folder / "run.json")
+    proposed = [proposal["id"] for proposal in content["proposals"]]
+    if "duplicate_rows" in proposed and "duplicate_rows" not in content["decisions"]:
+        run.decide("duplicate_rows", "reject", reason="Each line is a real order here.")
+
+
+def sentences_of(fragment: str) -> list[str]:
+    """The sentences of a fragment of a Report's HTML, as its reader reads them."""
+    return [sentence.strip() for sentence in re.split(r"(?<=[.!?])\s+", text_of(fragment))]
+
+
+def test_duplicates_kept_in_the_clean_dataset_are_counted_and_warned_at_the_split(
+        tmp_path: Path) -> None:
+    raw = small_orders()
+    raw = pd.concat([raw, raw.iloc[[5, 6, 7]]], ignore_index=True)
+    run = small_run(tmp_path, left_as_it_is, raw)
+    written = written_to_the_end(run, decide_the_split_without_dates,
+                                 decide_first=keep_the_duplicates)
+    warned = [sentence for sentence in sentences_of(section_of(written.text, "split"))
+              if "duplicate" in sentence]
+    assert warned, "No sentence of the Split section names the duplicate rows."
+    assert any(re.search(r"\b3\b", sentence) and "one part" in sentence
+               for sentence in warned), warned
+    assert report_checks.problems_in_report(written.report_file, is_effects=False) == []
+
+
+def test_duplicates_left_out_need_no_warning_at_the_split(planted: Written) -> None:
+    assert "duplicate" not in text_of(section_of(planted.text, "split"))

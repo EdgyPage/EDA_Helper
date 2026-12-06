@@ -39,6 +39,15 @@ Derived set a periods run wrote); a column the named Clean datasets don't hold. 
 Decision needs a reason: a number column used as a Grouping column; one with more than 50
 levels; groups below the floors; one level holding over 95% of the rows.
 
+**The leakage audit** (`leakage.py`), on the Predictors that give their Target away. An effects
+plan refuses a date Predictor later than the Run file's `effects.outcome_time_column` on any
+Training row of a dataset holding both, and a Predictor measured by a child of the Target's
+Node in a Causal graph the Run file names. An explore plan fits each Predictor alone on the
+Training part, scored on the Validation part, in the first dataset holding its Target, and
+proposes leaving out, as well as the Run plan's own Proposal, each column too good to be true
+(with a warning, so its Decision needs a reason) and each identifier that predicts: one
+Proposal each, `leave_out:<Target>:<column>`.
+
 **Shared by the steps.** `add_result` gathers the `StepResult`s of the steps that follow the
 plan, in every Workflow it starts; `artifacts.artifact_of` reads an earlier step's Artifact.
 
@@ -62,6 +71,10 @@ from .artifacts import CHECK_METHOD
 from .cache import DATE_TYPES, MEASURE_TYPES, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, is_identifier
+from .graph import read_causal_graph
+from .intervals import confidence_of
+from .leakage import (TOO_GOOD, Finding, after_outcome_findings, child_of_target_findings,
+                      one_column_findings)
 from .lineage import raw_columns_of, read_lineage
 from .paths import RUN_FILE
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
@@ -94,6 +107,13 @@ EARLIER_RUNS = 3
 FLOOR_ROWS = 100
 FLOOR_UNITS = 5
 FLOOR_PART = "validation"
+# The part the leakage audit fits on, beside FLOOR_PART, where it scores.
+TRAINING_PART = "training"
+# The start of each leakage Proposal's id, `leave_out:revenue:revenue_echo`, and the Workflows
+# whose plan proposes leaving a Predictor out, or refuses one, for giving its Target away.
+LEAVE_OUT_PREFIX = "leave_out:"
+LEAVE_OUT_WORKFLOWS = ("explore",)
+LEAKAGE_REFUSAL_WORKFLOWS = ("effects",)
 # Past this share of the rows, one level leaves every other group small beside it.
 LARGEST_LEVEL_SHARE = 0.95
 # The kind of Derived set a periods run writes, its name's first word: `periods-weekly-2`.
@@ -144,7 +164,7 @@ class _Dataset:
     from it that the Run file names; each column's type; the columns of its Period sets; its
     Unit keys, as prepare marked them; its Lineage; each row's Unit as a code (-1 missing),
     with how many Units there are, or None with no Unit key; and which rows are in the
-    Validation part."""
+    Training part and which in the Validation part."""
 
     name: str
     rows: int
@@ -155,6 +175,7 @@ class _Dataset:
     lineage: list[LineageEntry]
     unit_codes: np.ndarray | None
     unit_count: int
+    in_training: np.ndarray
     in_validation: np.ndarray
 
 
@@ -192,7 +213,15 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
     datasets = [_opened_dataset(inputs.study_folder, name, roles.derived_sets)
                 for name in roles.clean_datasets]
     estimate = _estimate_artifact(inputs.run_file, inputs.study_folder, workflow)
-    return _counted_plan(roles, datasets, workflow, estimate)
+    leakage_refusals = []
+    if workflow in LEAKAGE_REFUSAL_WORKFLOWS:
+        leakage_refusals = _leakage_refusals(inputs.run_file, inputs.study_folder, roles,
+                                             datasets)
+    result = _counted_plan(roles, datasets, workflow, estimate, leakage_refusals)
+    if workflow in LEAVE_OUT_WORKFLOWS:
+        level = confidence_of(inputs.run_file)
+        result.proposals.extend(_leave_out_proposals(roles, datasets, level))
+    return result
 
 
 def check_run_plan_decision(proposal: Proposal, decision: Decision) -> None:
@@ -390,6 +419,7 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
                     period_set_columns=period_set_columns, unit_keys=unit_keys,
                     lineage=read_lineage(folder)[0], unit_codes=unit_codes,
                     unit_count=unit_count,
+                    in_training=(columns[PART_COLUMN] == TRAINING_PART).to_numpy(),
                     in_validation=(columns[PART_COLUMN] == FLOOR_PART).to_numpy())
 
 
@@ -425,10 +455,10 @@ def add_result(result: StepResult, other: StepResult) -> None:
 
 
 def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
-                  estimate: ArtifactData) -> StepResult:
+                  estimate: ArtifactData, leakage_refusals: list[str]) -> StepResult:
     """The plan once Clean datasets are named: each section counted in each dataset that holds
     its columns, each Grouping column's groups, the time estimate `estimate`, and every
-    check."""
+    check, the leakage audit's refusals `leakage_refusals` among them."""
     sections = _sections_of(roles, workflow)
     rows = []
     for dataset in datasets:
@@ -436,6 +466,7 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
             if _holds_section(dataset, section):
                 rows.append(_counted_section_row(section, dataset, roles, workflow))
     refusals, warnings = _counted_checks(roles, datasets, workflow)
+    refusals += leakage_refusals
     total_rows = sum(dataset.rows for dataset in datasets)
     plan = _plan_artifact(rows, total_rows, counted_caption(workflow))
     artifacts = [plan]
@@ -1024,6 +1055,71 @@ def _floors_warning(column: str, dataset: _Dataset, groups: _Groups,
         uses = "it uses the overall model rather than models of its own"
     return (f"{column} has {count_of(int(numbers.size), 'group')} in {dataset.name} below "
             f"the floors of {floors}, so {uses}: {'; '.join(named)}.")
+
+
+# The leakage audit
+
+
+def _leakage_refusals(run_file: dict[str, object], study_folder: Path, roles: _Roles,
+                      datasets: list[_Dataset]) -> list[str]:
+    """The refusals of Predictors that give their Target away, each once: a date later than
+    the Run file's `effects.outcome_time_column` on a Training row of a dataset holding both,
+    and a column measured by a child of the Target's Node in each Causal graph the Run file
+    names."""
+    outcome_time_column = run_file["effects"]["outcome_time_column"]
+    graphs = [read_causal_graph(study_folder, version)
+              for version in run_file["inputs"]["causal_graphs"]]
+    findings: list[Finding] = []
+    for target, predictors in roles.predictors.items():
+        if outcome_time_column is not None:
+            for dataset in _holding(datasets, outcome_time_column):
+                findings += after_outcome_findings(
+                    dataset.columns, dataset.types, target=target,
+                    predictors=_predictors_held(dataset, target, predictors),
+                    outcome_time_column=outcome_time_column, in_training=dataset.in_training)
+        for drawn in graphs:
+            findings += child_of_target_findings(drawn, target=target, predictors=predictors)
+    return list(dict.fromkeys(finding.sentence for finding in findings))
+
+
+def _leave_out_proposals(roles: _Roles, datasets: list[_Dataset],
+                         level: float) -> list[Proposal]:
+    """A Proposal to leave out each Predictor that, alone, predicts its Target too well to be
+    true, and each identifier that predicts it, fitted in the first dataset holding the
+    Target, each identifier's interval at confidence `level`."""
+    proposals = []
+    for target, predictors in roles.predictors.items():
+        for dataset in _holding(datasets, target)[:1]:
+            findings = one_column_findings(
+                dataset.columns, dataset.types, target=target,
+                predictors=_predictors_held(dataset, target, predictors),
+                in_training=dataset.in_training, in_validation=dataset.in_validation,
+                unit_codes=dataset.unit_codes, level=level)
+            proposals += [_leave_out_proposal(finding) for finding in findings]
+    return proposals
+
+
+def _predictors_held(dataset: _Dataset, target: str, predictors: list[str]) -> list[str]:
+    """The `predictors` of `target` the dataset holds, `target` itself never among them."""
+    return [column for column in predictors if column in dataset.columns and column != target]
+
+
+def _leave_out_proposal(finding: Finding) -> Proposal:
+    """The Proposal to leave the finding's column out of its Target's Predictors: with a
+    warning where it is too good to be true, so its Decision takes a reason."""
+    column, target = finding.column, finding.target
+    proposal_id = f"{LEAVE_OUT_PREFIX}{target}:{column}"
+    warn = []
+    if finding.problem == TOO_GOOD:
+        warn = [f"{column} predicts {target} almost alone, which is more often a leak than a "
+                f"real signal. Decide it with your reason: accept to leave {column} out, or "
+                f"keep it by rejecting, saying why {column} is known before {target} is: "
+                f'run.decide("{proposal_id}", "reject", reason="...").']
+    return Proposal(id=proposal_id, step=STEP, columns=[column],
+                    change={"target": target, "leave_out": column},
+                    evidence=(f"{finding.sentence} Accepting leaves {column} out of {target}'s "
+                              "Predictors in this run."),
+                    warn=warn)
 
 
 # Plain sentences

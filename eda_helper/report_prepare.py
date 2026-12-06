@@ -57,6 +57,7 @@ from .steps_prepare import (
     CONFIRMATION_SENTENCE_KEY,
     DATA_QUALITY_ID,
     DATE_COLUMNS_ID,
+    DUPLICATES_ID,
     GOING_AHEAD,
     HISTOGRAMS_ID,
     LEFT_OUT_COLUMN,
@@ -662,8 +663,9 @@ def _transforms_html(inputs: StepInputs, links: report.ReportLinks) -> str:
 
 def _split_html(inputs: StepInputs, links: report.ReportLinks) -> str:
     """The Split: what its Confirmation score will mean, its Proposal (each part's rows, the
-    rows its buffers and held-out Units cost, and its Decision), each part's rows and Units
-    by stratum, how alike the parts are, and the strata merged."""
+    rows its buffers and held-out Units cost, and its Decision), the warning on the duplicate
+    rows the Clean dataset kept, each part's rows and Units by stratum, how alike the parts
+    are, and the strata merged."""
     (proposal,) = [proposal for proposal in _result(inputs, "split_proposal").proposals
                    if proposal.id == SPLIT_PROPOSAL_ID]
     guide = ", ".join(report.guide_link(entry, links) for entry in SPLIT_ENTRIES)
@@ -681,10 +683,28 @@ def _split_html(inputs: StepInputs, links: report.ReportLinks) -> str:
              "rows are kept out of the parts its Unit isn't in. "
              f'<span class="method">The Statistics guide explains it: {guide}</span>.</p>',
              report.proposal_html(_without_the_sentence(proposal),
-                                  report.decision_of(proposal.id, inputs), links)]
+                                  report.decision_of(proposal.id, inputs), links),
+             _kept_duplicates_html(inputs, links)]
     for artifact_id in (SPLIT_COVERAGE_ID, SPLIT_CHECKS_ID, SPLIT_MERGES_ID):
         shown.append(_split_table_html(links, artifact_id))
     return "\n".join(shown)
+
+
+def _kept_duplicates_html(inputs: StepInputs, links: report.ReportLinks) -> str:
+    """The warning on the exact duplicate rows the data quality step found, where its
+    Proposal to leave them out wasn't accepted, so the Clean dataset kept them: the Split
+    keeps each with the row it repeats, in one part. Empty where none was kept."""
+    duplicates = links.artifacts[DATA_QUALITY_ID].data["duplicate_rows"]
+    decision = report.decision_of(DUPLICATES_ID, inputs)
+    if duplicates == 0 or (decision is not None and decision.answer in GOING_AHEAD):
+        return ""
+    kept = count_of(duplicates, "duplicate row")
+    return (f"<p><b>Warning:</b> The Clean dataset kept {kept}: the Proposal "
+            f"<code>{DUPLICATES_ID}</code> to leave them out wasn't accepted. The Split keeps "
+            f"each of the {kept} in one part with the row it repeats, so no model is scored on "
+            "a copy of a row it was fitted on. Within that part, each copy still counts as "
+            "one more row in the fits and scores. Evidence: "
+            f"{report.citation_chips([DATA_QUALITY_ID], links)}</p>")
 
 
 def _without_the_sentence(proposal: Proposal) -> Proposal:

@@ -17,7 +17,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import artifacts, cache, clean_dataset, run_file, run_plan, run_summary, wording
+from eda_helper import (artifacts, cache, clean_dataset, graph, run_file, run_plan, run_summary,
+                        steps_explore, wording, workflows)
 from eda_helper.costs import COSTS
 from eda_helper.paths import PACKET_FOLDER, RUN_FILE
 from eda_helper.records import (ArtifactData, Claim, Decision, LineageEntry, Proposal,
@@ -752,3 +753,149 @@ def test_a_step_with_no_earlier_rate_takes_the_median_over_the_workflow_s_steps(
     total = float(np.nansum(table["operations"]))
     assert table.loc[largest, "seconds"] == pytest.approx(
         table.loc[largest, "operations"] * 1500 / total)
+
+
+# --- The leakage checks -----------------------------------------------------------------------
+
+
+def leaky_table() -> pd.DataFrame:
+    """Orders whose revenue each Unit's own level moves, with planted columns beside them:
+    `revenue_echo`, revenue's own value nearly; `ticket`, an identifier on one row each;
+    `outcome_date`, ten days after each order; `billing_date`, five days after each order,
+    but three days after the outcome on three Training rows; and `review_score`. Every other
+    row is in the Validation part, the first in the Training part."""
+    table = orders_table({"north": 600, "south": 400})
+    rng = np.random.default_rng(5)
+    units = table["unit_id"].str[1:].astype(int).to_numpy()
+    level = rng.normal(0, 10, 100)
+    revenue = 50 + level[units] + rng.normal(0, 8, len(table))
+    table["revenue"] = [f"{value:.2f}" for value in revenue]
+    echo = revenue + rng.normal(0, 0.5, len(table))
+    table["revenue_echo"] = [f"{value:.2f}" for value in echo]
+    table["ticket"] = [f"T{row:05d}" for row in range(len(table))]
+    ordered = pd.to_datetime(table["order_date"])
+    outcome = ordered + pd.Timedelta(days=10)
+    billing = ordered + pd.Timedelta(days=5)
+    billing[[0, 2, 4]] = outcome[[0, 2, 4]] + pd.Timedelta(days=3)
+    table["outcome_date"] = outcome.dt.strftime("%Y-%m-%d")
+    table["billing_date"] = billing.dt.strftime("%Y-%m-%d")
+    table["review_score"] = [str(value) for value in rng.integers(1, 6, len(table))]
+    return table
+
+
+LEAKY_TYPES = TYPES | {"revenue_echo": {"type": "numeric"}, "ticket": {"type": "identifier"},
+                       "outcome_date": {"type": "date"}, "billing_date": {"type": "date"},
+                       "review_score": {"type": "integer"}}
+
+
+def leaky_plan(study: Path, predictors: list[str], workflow: str = "explore",
+               change: dict[str, object] | None = None) -> StepResult:
+    """The Run plan of a run with revenue as its Target and `predictors`, over the leaky
+    orders written into `study`, its Run file's effects section updated by `change`."""
+    write_clean_dataset(study, leaky_table(), LEAKY_TYPES)
+    content = explore_run_file(targets={"revenue": predictors}, grouping=[], periods=[],
+                               clean_datasets=[CLEAN])
+    content["effects"].update(change or {})
+    return plan_of(study, content, workflow)
+
+
+def left_out_proposals(result: StepResult, column: str) -> list[Proposal]:
+    """The plan's Proposals, beside the Run plan's own, to leave `column` out."""
+    return [proposal for proposal in result.proposals
+            if proposal.id != run_plan.PROPOSAL_ID and proposal.columns == [column]]
+
+
+def test_a_too_good_predictor_is_proposed_out_with_a_warning(tmp_path: Path) -> None:
+    result = leaky_plan(tmp_path, ["staff", "revenue_echo"])
+    (proposal,) = left_out_proposals(result, "revenue_echo")
+    assert proposal.warn and all("revenue_echo" in warning for warning in proposal.warn)
+    assert "revenue_echo" in proposal.evidence and "revenue" in proposal.evidence
+    assert left_out_proposals(result, "staff") == []
+    assert result.proposals[0].id == run_plan.PROPOSAL_ID
+
+
+def leave_out_decided(answer: str) -> dict[str, object]:
+    """A Decision with `answer` on a `leave_out:` Proposal, as the Run file keeps it."""
+    return {"answer": answer, "reason": "", "new_value": None, "made_in_bulk": False,
+            "stale": False}
+
+
+def test_explore_reads_a_predictor_an_accepted_leave_out_names_no_further(
+        tmp_path: Path) -> None:
+    result = leaky_plan(tmp_path, ["staff", "revenue_echo"])
+    (proposal,) = left_out_proposals(result, "revenue_echo")
+    content = explore_run_file(targets={"revenue": ["staff", "revenue_echo"]}, grouping=[],
+                               periods=[], clean_datasets=[CLEAN])
+    content["decisions"] = {proposal.id: leave_out_decided("accept"),
+                            "leave_out:revenue:staff": leave_out_decided("reject")}
+    step = next(step for step in workflows.EXPLORE.steps
+                if step.function is steps_explore.clean_dataset_and_objective)
+    # The step sees only the leave_out: Decisions, so a later one keeps it.
+    content["decisions"]["prune:revenue:1"] = leave_out_decided("accept")
+    sections = workflows.run_file_sections(step.reads, content)
+    assert sorted(sections["decisions"]) == [proposal.id, "leave_out:revenue:staff"]
+    explored = step.function(StepInputs(run_file=sections, study_folder=tmp_path))
+    (profile,) = [artifact.data for artifact in explored.artifacts
+                  if artifact.data.get("target") == "revenue" and "predictors" in artifact.data]
+    assert profile["predictors"] == ["staff"]
+
+
+def test_a_hypothesis_naming_a_predictor_left_out_is_refused_naming_it(tmp_path: Path) -> None:
+    leaky_plan(tmp_path, ["staff", "revenue_echo"])
+    content = explore_run_file(targets={"revenue": ["staff", "revenue_echo"]}, grouping=[],
+                               periods=[], clean_datasets=[CLEAN])
+    content["objective"]["hypotheses"] = [
+        {"claim": "The echo moves revenue", "target": "revenue",
+         "predictors": ["revenue_echo"], "direction": "greater", "notes": ""}]
+    content["decisions"] = {"leave_out:revenue:revenue_echo": leave_out_decided("accept")}
+    with pytest.raises(Refused, match="revenue_echo.*left out"):
+        steps_explore.clean_dataset_and_objective(
+            StepInputs(run_file=content, study_folder=tmp_path))
+
+
+def test_an_identifier_that_predicts_is_proposed_out(tmp_path: Path) -> None:
+    result = leaky_plan(tmp_path, ["staff", "unit_id", "ticket"])
+    (proposal,) = left_out_proposals(result, "unit_id")
+    assert proposal.warn == [] and proposal.refuse == []
+    assert "unit_id" in proposal.evidence
+    # An identifier on one row each predicts nothing in the Validation part.
+    assert left_out_proposals(result, "ticket") == []
+
+
+def test_a_plan_whose_predictors_all_pass_proposes_leaving_none_out(tmp_path: Path) -> None:
+    result = leaky_plan(tmp_path, ["staff", "review_score"])
+    assert [proposal.id for proposal in result.proposals] == [run_plan.PROPOSAL_ID]
+
+
+def test_a_date_recorded_after_the_outcome_is_refused_in_effects(tmp_path: Path) -> None:
+    result = leaky_plan(tmp_path, ["staff", "order_date", "billing_date"], "effects",
+                        {"outcome_time_column": "outcome_date"})
+    refusals = result.proposals[0].refuse
+    (refusal,) = [sentence for sentence in refusals if "billing_date" in sentence]
+    assert "outcome_date" in refusal and "revenue" in refusal
+    # order_date is always before the outcome.
+    assert not any("order_date" in sentence for sentence in refusals)
+
+
+def test_a_child_of_the_target_in_the_drawn_causal_graph_is_refused_as_a_predictor(
+        tmp_path: Path) -> None:
+    def node(name: str, columns: list[str]) -> graph.Node:
+        return graph.Node(name=name, datasets=[
+            graph.AttachedDataset(dataset=CLEAN, columns=columns, unit_key="unit_id")])
+
+    drawn = graph.CausalGraph(
+        version="causal-graph-1",
+        nodes=[node("Staffing", ["staff"]), node("Revenue", ["revenue"]),
+               node("Review", ["review_score", "billing_date"])],
+        edges=[("Staffing", "Revenue"), ("Revenue", "Review"), ("Staffing", "Review")])
+    graph.write_causal_graph(drawn, tmp_path)
+    write_clean_dataset(tmp_path, leaky_table(), LEAKY_TYPES)
+    content = explore_run_file(targets={"revenue": ["staff", "review_score"]}, grouping=[],
+                               periods=[], clean_datasets=[CLEAN])
+    content["inputs"]["causal_graphs"] = ["causal-graph-1"]
+    refusals = plan_of(tmp_path, content, "effects").proposals[0].refuse
+    (refusal,) = [sentence for sentence in refusals if "review_score" in sentence]
+    for words in ("revenue", "Review", "causal-graph-1"):
+        assert words in refusal
+    # Staffing causes Revenue: a parent, not a child.
+    assert not any(re.search(r"\bstaff\b", sentence) for sentence in refusals)

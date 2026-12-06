@@ -1141,8 +1141,20 @@ def _split_of_typed_columns(inputs: StepInputs, folder: Path
     columns = open_clean_dataset(folder, named)
     split = split_of(columns, options, grouping_columns=_grouping_columns_of(inputs),
                      check_columns=strata,
-                     name=f"split-{_clean_name_of(inputs).removeprefix('clean-')}")
+                     name=f"split-{_clean_name_of(inputs).removeprefix('clean-')}",
+                     duplicate_groups=_kept_duplicate_groups(inputs, folder))
     return split, options, named
+
+
+def _kept_duplicate_groups(inputs: StepInputs, folder: Path) -> np.ndarray | None:
+    """Each row's group of exact duplicate rows in the typed columns in `folder`, where the
+    data quality step proposed leaving duplicate rows out and no Decision accepted it, so
+    they were kept and the Split keeps each group in one part; None where none was kept."""
+    proposed = any(proposal.id == DUPLICATES_ID
+                   for proposal in inputs.earlier["data_quality"].proposals)
+    if not proposed or _is_going_ahead(DUPLICATES_ID, inputs.run_file["decisions"]):
+        return None
+    return quality.duplicate_groups(open_clean_dataset(folder))
 
 
 def _split_evidence(split: Split, counts: pd.Series, named: list[str], block: str) -> str:

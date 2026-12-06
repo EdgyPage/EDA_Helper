@@ -93,7 +93,13 @@ from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, Proposal, S
 from .records import StepInputs, StepResult
 from .refusals import refuse
 from .run_file import read_run_file, target_units_of
-from .run_plan import add_result, column_types_of, run_plan_result, unit_keys_of
+from .run_plan import (
+    LEAVE_OUT_PREFIX,
+    add_result,
+    column_types_of,
+    run_plan_result,
+    unit_keys_of,
+)
 from .run_summary import gathered_sizes, model_sizes_of, segment_sizes_of, weeks_of
 from .segments import (
     Segment,
@@ -253,7 +259,7 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
     result = StepResult()
     for target in _targets_of(inputs):
         profile = _profile_of_target(inputs, target)
-        _check_hypotheses(inputs.run_file["objective"], target, profile["predictors"])
+        _check_hypotheses(inputs.run_file, target, profile["predictors"])
         result.artifacts.append(ArtifactData(
             id=artifact_id_of(PROFILE, target), kind="test result",
             title=f"What explore reads for {target}",
@@ -374,11 +380,22 @@ def _targets_of(inputs: StepInputs) -> list[str]:
     return [entry["target"] for entry in inputs.run_file["objective"]["targets"]]
 
 
-def _predictors_named(objective: dict[str, object], target: str) -> list[str]:
-    """The Predictors the Objective offers `target`."""
-    for entry in objective["targets"]:
+def _left_out_of(run_file: dict[str, object], target: str) -> set[str]:
+    """The Predictors of `target` a Decision on the Run plan's `leave_out:<Target>:<column>`
+    Proposal accepted leaving out."""
+    prefix = f"{LEAVE_OUT_PREFIX}{target}:"
+    return {proposal_id.removeprefix(prefix)
+            for proposal_id, decision in run_file.get("decisions", {}).items()
+            if proposal_id.startswith(prefix) and decision["answer"] in GOING_AHEAD
+            and not decision["stale"]}
+
+
+def _predictors_named(run_file: dict[str, object], target: str) -> list[str]:
+    """The Predictors the Objective offers `target`, less each one a Decision left out."""
+    left_out = _left_out_of(run_file, target)
+    for entry in run_file["objective"]["targets"]:
         if entry["target"] == target:
-            return list(entry["predictors"])
+            return [name for name in entry["predictors"] if name not in left_out]
     refuse(f"The Objective has no Target named {target!r}. Check the Target's name in the Run "
            "file's objective.targets.")
 
@@ -389,7 +406,7 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
     columns, its rows by part, its years of history, and the units the Objective names for it
     ("" for none); refused where no dataset holds them all, or where a column's type can't
     take its role."""
-    predictors = _predictors_named(inputs.run_file["objective"], target)
+    predictors = _predictors_named(inputs.run_file, target)
     names = [target, *predictors]
     named = inputs.run_file["inputs"]
     for dataset in named["clean_datasets"]:
@@ -553,14 +570,22 @@ def _top_levels_entries(profile: dict[str, object]) -> list[LineageEntry]:
     return entries
 
 
-def _check_hypotheses(objective: dict[str, object], target: str,
+def _check_hypotheses(run_file: dict[str, object], target: str,
                       predictors: list[str]) -> None:
-    """Refuse a declared hypothesis on `target` naming a Predictor it isn't offered, and two
-    declared hypotheses naming one Predictor in different directions."""
+    """Refuse a declared hypothesis on `target` naming a Predictor a Decision left out or it
+    isn't offered, and two declared hypotheses naming one Predictor in different directions."""
     directions: dict[str, set[str]] = {}
-    for hypothesis in objective["hypotheses"]:
+    left_out = _left_out_of(run_file, target)
+    for hypothesis in run_file["objective"]["hypotheses"]:
         if hypothesis["target"] != target:
             continue
+        dropped = [name for name in hypothesis["predictors"] if name in left_out]
+        if dropped:
+            refuse(f"The declared hypothesis \"{hypothesis['claim']}\" names "
+                   f"{', '.join(dropped)}, which a Decision on the Run plan left out of "
+                   f"{target}'s Predictors. Take {', '.join(dropped)} out of the hypothesis, "
+                   f"or keep it by rejecting the Proposal "
+                   f"{LEAVE_OUT_PREFIX}{target}:{dropped[0]}, and call run.go() again.")
         absent = [name for name in hypothesis["predictors"] if name not in predictors]
         if absent:
             refuse(f"The declared hypothesis \"{hypothesis['claim']}\" names Predictors "

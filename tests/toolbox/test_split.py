@@ -1,7 +1,8 @@
 """The Split, `eda_helper/split.py`: the shape `auto` picks, whole weeks and whole Units, the
 buffers and their cost, the floors, the redraw rule and its count, the merges of small strata,
-the match checks, the weights, a forward Split extended by a new year, and that no Target is
-ever read; on synthetic panels this file makes."""
+the match checks, the weights, a forward Split extended by a new year, each group of exact
+duplicate rows kept in one part, and that no Target is ever read; on synthetic panels this file
+makes."""
 
 from __future__ import annotations
 
@@ -601,6 +602,63 @@ def test_each_shape_says_what_its_confirmation_score_means(
     assert "new Units" in by_units.sentence
     by_rows = split_of(two_years, options_with(seed=1))
     assert "at random" in by_rows.sentence
+
+
+# --- Duplicate rows in one part -------------------------------------------------------------
+
+
+def with_duplicates(unit_key_missing: bool = False
+                    ) -> tuple[dict[str, pd.Series], np.ndarray]:
+    """Orders with no date, two rows to an order, and 400 exact duplicate rows among them,
+    copies of 300 rows, 100 of them copied twice; and each row's duplicate group, the row it
+    copies (its own row number where it copies none). With `unit_key_missing`, every copied
+    row, its copies with it, has no Unit key, so each is a Unit of its own."""
+    rng = np.random.default_rng(11)
+    rows = 3_000
+    columns = pd.DataFrame({
+        "site": pd.Categorical(rng.choice(SITES, p=SITE_SHARES, size=rows)),
+        "order_id": pd.Categorical([f"O{number:05d}" for number in np.arange(rows) // 2]),
+        "staff": rng.poisson(8, rows).astype(float),
+        "weight": rng.normal(10, 2, rows)})
+    copied = rng.choice(rows, 300, replace=False)
+    if unit_key_missing:
+        columns.loc[copied, "order_id"] = np.nan
+    copies = np.concatenate([copied, copied[:100]])
+    whole = pd.concat([columns, columns.iloc[copies]], ignore_index=True)
+    groups = np.concatenate([np.arange(rows), copies])
+    return {name: whole[name] for name in whole}, groups
+
+
+def groups_cut(split: split_module.Split, groups: np.ndarray) -> int:
+    """How many duplicate groups have rows in more than one part."""
+    parts = pd.DataFrame({"group": groups, "part": split.part.to_numpy()})
+    return int((parts.groupby("group")["part"].nunique() > 1).sum())
+
+
+def test_a_split_drawn_by_rows_keeps_each_duplicate_group_in_one_part() -> None:
+    columns, groups = with_duplicates()
+    options = options_with(seed=3)
+    unkept = split_of(columns, options)
+    assert unkept.method == "stratified_random"
+    # Drawn row by row, many duplicates would sit in another part than the row they copy.
+    assert groups_cut(unkept, groups) > 0
+    split = split_module.split_of(columns, options, grouping_columns=["site"],
+                                  check_columns=CHECKS, name="split-orders-1",
+                                  duplicate_groups=groups)
+    assert groups_cut(split, groups) == 0
+    shares = split.part.value_counts(normalize=True)
+    assert shares["training"] == pytest.approx(0.6, abs=0.05)
+
+
+def test_duplicates_with_no_unit_key_are_kept_in_one_part_by_units_too() -> None:
+    columns, groups = with_duplicates(unit_key_missing=True)
+    options = options_with(unit_key="order_id", seed=3)
+    assert groups_cut(split_of(columns, options), groups) > 0
+    split = split_module.split_of(columns, options, grouping_columns=["site"],
+                                  check_columns=CHECKS, name="split-orders-1",
+                                  duplicate_groups=groups)
+    assert split.method == "units_within_segments"
+    assert groups_cut(split, groups) == 0
 
 
 # --- A new year extends a forward Split ---------------------------------------------------
