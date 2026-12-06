@@ -96,3 +96,42 @@ settled in its ticket's Comments. A reader's report is at `reports/<ticket>-begi
 - The guide's effect size with no gap between winner and runner-up, what to do when
   Confirmation disagrees, "fair", and the by-chance claim (stops 13, 14).
 - Define "family" and "chosen model" in `CONTEXT.md` (stops 4, 7)?
+
+## 30 suite.only and "best"
+
+- The Run plan names the earlier run and its models only when handed the whole Run file; in a
+  real run it doesn't, and the Report's opening names them instead (reading `suite.only` in step
+  1 would rerun from step 1). Keep it so?
+- `suite.add` and accepted model Proposals still add models beside a `suite.only` list, and the
+  opening credits `suite.only` with them (reader stop 6). The baseline is always fit.
+- The opening's count is over all Targets; each Lead's is per Target (stop 1).
+- Reader stops 2 ("best" reading the run's own earlier pass), 4 (the Dashboard's "Fitting fewer
+  makes a rerun quicker"), 7 (the Poisson warning's type words), 11 (a Lead's "every model" with
+  1 or 2 models fit) and 15 (narrowing a run reopens Confirmation).
+- "best" ranks on point estimates, not intervals.
+
+## 34 describe Report
+
+- Rank r, rho, V and eta together in one list of pairs (stop 1)?
+- Which pairs become questions: today an interval that leaves out 0 on both Training and
+  Confirmation; judge by effect size, or by holding on Confirmation, instead (stop 2)? The pair's
+  number column is the question's Target.
+- Cluster questions: a column's own log, the split flag, and overlapping columns as Predictors
+  (stop 3); split columns read as data (stop 4); an eta below its own interval (stop 5).
+- Questions pasted into an explore run on the same data become Primary, and the notebook says
+  nothing (stop 9); the build added a warning that an explore run on the same Clean dataset
+  isn't a fresh test. Row groups get no question.
+- Guide entries worded for explore, such as segment clusters (stop 14).
+
+## 36 Graph requests
+
+- The links notice says "MiB", like the size warning; the spec says "5 MB". The budget is
+  5 MiB. Keep "MiB"?
+- With one part drawn, the Source line and caption say "none left out" (stop 1).
+- The past-50 warning counts duplicates and says "by name" (stop 3).
+- A misfit or missing-column refusal doesn't name its request, and a bad request refuses the
+  whole Report after every step ran (stop 9). Warn and skip it instead, per "don't refuse ever"?
+- Copilot file 02 says to leave `graphs` as `[]`, and nothing explains how to write a Graph
+  request (stop 10).
+- Confirm: requests sample with a fixed seed (0); a request for a run table no step wrote is
+  refused, listing the run's tables; duplicate warnings come from the Run file check.
