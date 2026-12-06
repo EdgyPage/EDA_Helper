@@ -16,6 +16,7 @@ any item is open.
 - [x] D4 | 8b0ac30 | glossary | the confidence level (`objective.confidence`, the level every interval and test of a run is judged at, 0.95 unless the Objective sets another; Run file key, refusal and Report wording, `docs/guide/confidence-level.md`) is a new domain word with no entry in `CONTEXT.md` (no "confidence" anywhere in it). Add a **Confidence level** entry, with an Avoid line for "alpha" and "significance level" if the guide entry says so. - closed by 98691c2
 - [x] D5 | eb4dbf8 | glossary | `CONTEXT.md`'s **Run plan** entry (line 346) says the Run plan is the list of what a run will make with the checks on each column's role, and never says it also gives the time estimate (about N minutes, or each step's share of the work, from the last 3 finished runs); `docs/main-readme.md` step 17's "You get" (line 598) likewise lists only the sections and checks, though the Proposal's evidence now carries the estimate before "Every check passed.". Add the time estimate to both. - closed by 52ea465
 - [x] D6 | 29ca036 | copilot | `copilot/05-reading-a-report.md` line 36 lists prepare's sections as "The Raw data, Each column, The Types form, The transforms, The Split", but the prepare Report now has a "Data quality" section too (`report_prepare.py`); and line 34's "Every Report" list lacks the "Compared with <run>" section 16d7ea0 adds where the Run file's `compare_with` names an earlier run. Add both. - closed by 52ea465
+- [x] D7 | 12277a5 | glossary | "leakage" (the leakage audit, a Predictor that gives its Target away, the `leave_out:<Target>:<column>` Proposal, refusals naming a leak) is a new domain word in `eda_helper/leakage.py`, messages and `docs/guide/leakage-audit.md`, with no entry in `CONTEXT.md` (no "leakage" or "leave out" anywhere in it). Add a **Leakage** (or **Leakage audit**) entry saying what it finds and that explore proposes leaving a Predictor out, effects refuses it. - closed by a4d09c2
 
 ## Reviewed commits
 
@@ -214,3 +215,6 @@ any item is open.
 - 9394311: clean
 - 96cd98a: clean
 - b5f13ec: clean
+- 12277a5: D7
+- f7ac83c: clean
+- 52ea465: clean
