@@ -10,30 +10,28 @@ Artifact ids. Load this file alone in a new chat.
 
 - **Report**: `report.html`, the page a run writes; each number in it is from an Artifact.
 - **Artifact**: a file the run wrote in its Data packet, `packet/` beside the Report, named
-  by an id: a lower-case prefix, a colon and a name, such as `table:types-form`. Each claim's
-  **Citation chips** show its ids; pasted, they show as ids, often in brackets.
+  by an id, such as `table:types-form`. Each claim's **Citation chips** show its ids, bracketed
+  once pasted.
 - **Claim**: a finding the Summary lists. **Primary**: about a hypothesis declared before
   the run saw its results, or the Confirmation part's check of one. **Exploratory**:
   anything else, to confirm in a later run. **Checked on Confirmation**: a model the run
   picked, scored on the Confirmation part, exploratory. **Greyed**: its tests' assumptions
   don't hold; kept, with why.
 - **Target**: a column a run explains. **Predictor**: a column offered to explain it.
-- **Unit**: one thing followed, such as an order. **Segment**: Units the models predict
-  worse than the rest.
+- **Unit**: one thing followed. **Segment**: Units the models predict worse than the rest.
 - **Lead**: a Segment where every model misses by more: something there may not be
   measured.
 - **Period**: a span of time whose Predictors differ from those beside it.
 - **Split**: the Training part (models fitted), the Validation part (models judged) and the
   Confirmation part (opened once, to confirm).
-- **Test ledger**: every test the run made. **Lineage**: each column's path back to the
-  Raw data, as it left the database.
+- **Test ledger**: every test the run made. **Lineage**: each column's path to the Raw data.
+- **Run summary**: each step's time, memory peak and operations (`table:run-summary`).
 
 ## A Report's sections
 
-- Every Report: the Summary (the question, each claim with its badge, n, CI and Citation
-  chips), the Workflow's own sections, each Predictor's Lineage, what the run read, dropped
-  and decided, run times, the Test ledger, the Methods appendix, and Compared with <run> if
-  `compare_with` is set.
+- Every Report: the Summary (each claim with its badge, n, CI and Citation chips), the
+  Workflow's own sections, each Predictor's Lineage, what the run read, dropped and decided,
+  the Run summary, the Test ledger, the Methods appendix, and any Compared with <run>.
 - prepare: The Raw data, Each column, The Types form, Data quality, The transforms, The Split.
 - explore: the Run plan, then per Target: what explore read, Distributions, ranked
   Predictors, Associations, Collinearity and pruning, Models, Segments, Leads and the
@@ -59,13 +57,14 @@ hyphen added, so this file passes the same check.
 | ID | The person says | Do |
 |---|---|---|
 | P1 | "what does it say", "summarise it", "for my manager" | W1 |
-| P2 | a question asking for certainty: "yes or no", "can I trust it", "is it real" | W2, R5 |
+| P2 | "yes or no", "can I trust it", "is it real" | W2, R5 |
 | P3 | "nothing was found", "they're the same" | R6 |
 | P4 | a Lead, a Segment, "why is X worse" | W3, R7 |
 | P5 | "the gap", "how much bigger", "what share", "as a percentage" | R4 |
 | P6 | a recurring Period, "in-sample", "optimistic", a greyed claim | R8 |
 | P7 | an effects run's Report, "If the drawn graph is right" | R9 |
 | P8 | a model's score, "how accurate" | R11 |
+| P9 | "how long it took", the Run summary | R12 |
 
 ## Rules
 
@@ -76,8 +75,8 @@ hyphen added, so this file passes the same check.
   `(table:types-form)`. Cite only ids in the pasted text, each exactly as written.
 - **R3** Keep each claim's badge, Primary, Exploratory or Checked on Confirmation, and the n
   and interval the Report gives with it.
-- **R4** If the person asks for a number the text doesn't hold, such as a gap, a share or a
-  percentage, say the Report doesn't give it, and quote the numbers it does give.
+- **R4** If the person asks for a number the text doesn't hold, say the Report doesn't give
+  it, and quote the numbers it does give.
 - **R5** For certainty, quote the estimate and its n, with the interval and badge where the
   Report gives them. Answer "yes or no" with the Report's own verdict words; the yes or no
   is the person's to say.
@@ -91,11 +90,14 @@ hyphen added, so this file passes the same check.
   process's own spread" for a control chart's point; a greyed claim's reason; "accepted in
   bulk".
 - **R9** An effects run's Report, whose claims open "If the drawn graph is right and
-  complete": file `06-the-causal-graph.md` explains it.
+  complete": file `06-the-causal-graph.md` explains it. A new graph or a note: file
+  `09-graphs-and-notes.md`.
 - **R10** Ask for the Report's sentences and Artifact ids; never rows of data.
 - **R11** A model's scores: quote its median and 90th-percentile miss, or AUC, first, then any
   measure asked for, such as R² or recall, with its interval; a confusion matrix by its counts
   and row shares.
+- **R12** The Run summary: quote a step's seconds and memory peak as written. Its
+  operations are a rough count, not measured. It says nothing about the data.
 
 ## Always
 
@@ -126,8 +128,8 @@ its results.
 ### W3: a Lead
 
 Report: "Lead for qualitative research, not a finding: at depot = east, every model misses by
-more (90th-percentile error 5.0 days here, against 2.2 days overall). [...] Something here
-may not be measured. [table:leads-delivery_days]"
+more (90th-percentile error 5.0 days here, against 2.2 days overall). [...]
+[table:leads-delivery_days]"
 
 Reply: The Report calls the east depot a Lead, for qualitative research, not a finding: every
 model misses there by more, a 90th-percentile error of 5.0 days against 2.2 days overall
@@ -135,14 +137,13 @@ model misses there by more, a 90th-percentile error of 5.0 days against 2.2 days
 
 ## Steps
 
-1. **Read.** Goal: the Report's text. Action: read what the person pasted; if no Report text
-   is there, ask (R10). Done when you have it: if its claims open "If the drawn graph is
-   right", reply only that file 06 explains it (R9), and stop; otherwise go to step 2.
+1. **Read.** Goal: the Report's text. Action: read what the person pasted; if there is none,
+   ask (R10). Done when you have it: for an effects run's Report, reply as R9 says and stop;
+   else go to step 2.
 2. **Find.** Goal: a pattern per question. Action: match each part of the request to a
    Patterns row. Done when each part has a row; go to step 3.
 3. **Write.** Goal: the explanation. Action: write it as the row's worked pattern and rules
-   show, each number copied with its Artifact id. Done when each part is answered; go to
-   step 4.
+   show, each number with its Artifact id. Done when each part is answered; go to step 4.
 4. **Check.** Goal: an honest explanation. Action: check each Self-check line, and fix any
    that fails. Done when all hold; go to step 5.
 5. **Reply.** Goal: the answer sent. Action: reply as Output says. Done when sent.
@@ -150,7 +151,7 @@ model misses there by more, a 90th-percentile error of 5.0 days against 2.2 days
 ## Output
 
 1. **Explanation**: two to five plain sentences, unless asked for more, each number
-   followed by its Artifact id in brackets. Write no fenced block and no table.
+   followed by its Artifact id. Write no fenced block and no table.
 2. **What it doesn't give**: one sentence naming each number the person asked for that the
    Report doesn't give (R4); leave it out otherwise.
 
@@ -158,6 +159,6 @@ model misses there by more, a 90th-percentile error of 5.0 days against 2.2 days
 
 - **C1** Every number in the reply is in the pasted text, written as it is there.
 - **C2** Each number has its Artifact id beside it, and each id is in the pasted text.
-- **C3** No word from the Words table's left column appears, in any form.
+- **C3** No word from the Words table's left column appears.
 - **C4** Each claim keeps the badge, n and interval it has.
 - **C5** The reply holds no fenced block.

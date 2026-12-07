@@ -10,6 +10,12 @@ keys, and every JSON block in it is sections the Run file check takes; every Pyt
 file 03 is a Cleaning script the Toolbox's own loader runs on synthetic Raw data; every other
 Python block calls only public names. Every sentence passes the banned wording, and every file
 has its evaluation tasks, dev and held-out, in `tools/copilot_tasks/`.
+
+For 0.2 (build ticket 45; 0.2-43 Q1 to Q4), file 00 names the twelve files, gives index
+lines P8 to P11 and rules R10 to R13, keeps every id it gave, and its Terms hold the 0.2
+words; each old file points to a new one; 01 teaches `run.model` and the take-away
+Dashboard, 05 the Run summary, and 07 a warning in the run's output; and their task sets
+hold the new routing, Run summary and warning tasks.
 """
 
 from __future__ import annotations
@@ -24,8 +30,10 @@ import pytest
 import copilot_eval
 from eda_helper import paths
 from eda_helper.cleaning import cleaning_script_records
+from eda_helper.run import Run, take_away_name
 from eda_helper.run_file import SECTION_KEYS, SECTIONS, WORKFLOWS, problems_in_run_file
 from eda_helper.run_file import starting_run_file
+from eda_helper.run_summary import ARTIFACT_ID as RUN_SUMMARY_ARTIFACT
 from eda_helper.wording import banned_phrases_in
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,9 +49,12 @@ PLANNED = ("00-start-here.md", "01-studies-and-runs.md", "02-writing-a-run-file.
 # The four files 0.2 adds (0.2-43 Q1): 08 is ticket 41's, 09 and 11 ticket 43's, 10 ticket 46's.
 ADDED_IN_0_2 = ("08-choosing-models.md", "09-graphs-and-notes.md",
                 "10-a-run-s-models-afterwards.md", "11-describe-and-comparing-runs.md")
+START_HERE = COPILOT / "00-start-here.md"
 STUDIES_AND_RUNS = COPILOT / "01-studies-and-runs.md"
 RUN_FILE = COPILOT / "02-writing-a-run-file.md"
 CLEANING_SCRIPT = COPILOT / "03-a-cleaning-script.md"
+READING_A_REPORT = COPILOT / "05-reading-a-report.md"
+FIXING_A_REFUSAL = COPILOT / "07-fixing-a-refusal.md"
 # The file whose text is an effects run's, where causal words may sit inside "If the drawn
 # graph is right" (ticket 51's file 06).
 EFFECTS_FILE = "06-the-causal-graph.md"
@@ -94,10 +105,12 @@ def test_the_folder_holds_files_00_to_03_and_each_file_is_one_of_the_planned() -
     assert set(names) <= {*PLANNED, *ADDED_IN_0_2}
 
 
-def test_start_here_names_each_of_the_eight_files() -> None:
-    text = text_of(COPILOT / "00-start-here.md")
-    for name in PLANNED[1:]:
-        assert name in text, name
+def test_start_here_names_each_of_the_twelve_files() -> None:
+    text = text_of(START_HERE)
+    assert "twelve files" in " ".join(text.split())
+    assert "eight files" not in " ".join(text.split())
+    for name in [*PLANNED[1:], *ADDED_IN_0_2]:
+        assert f"`{name}`" in text, name
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda path: path.name)
@@ -235,3 +248,116 @@ def test_writing_a_run_file_shows_the_confidence_level_and_a_hypothesis_s_direct
     assert '"direction"' in text
     for value in ("two-sided", "greater", "less"):
         assert f'"{value}"' in text, value
+
+
+# --- The 0.2 rewrite of 00 and the pointers (build ticket 45; 0.2-43 Q1 to Q4) -------------
+
+# An Index row of file 00: `| P8 | "words", ... | 08 |`, its id and the file it loads.
+INDEX_ROW = re.compile(r"^\| (P\d+) \|.*\| (\d\d) \|[ \t]*$", re.MULTILINE)
+# The ids 00 gave in 0.1, which keep their meaning (0.2-43 Q2).
+GIVEN_IN_0_1 = ("P1", "P2", "P3", "P4", "P5", "P6", "P7", "R1", "R2", "R3", "R4", "R5", "R6",
+                "R7", "R8", "R9", "A1", "A2", "C1", "C2", "C3", "C4")
+# The rules 0.2 adds to 00, each with the files it names (0.2-43 Q2).
+RULES_ADDED = {"R10": ("08", "02"), "R11": ("09", "05"), "R12": ("10",), "R13": ("11",)}
+# The 0.2 words (CONTEXT.md) 00's Terms define, one for each thing the new files and the
+# pointers teach.
+WORDS_ADDED = ("Model library", "Model card", "Graph request", "Analyst note", "Run summary",
+               "Take-away Dashboard")
+
+
+def section_of(text: str, heading: str) -> str:
+    """The text under a file's `## heading`, up to the next heading of its level."""
+    return text.split(f"\n## {heading}", 1)[1].split("\n## ", 1)[0]
+
+
+def rule_text(text: str, rule_id: str) -> str:
+    """The text of the bullet `- **<rule_id>**`, its wrapped lines joined."""
+    found = re.search(rf"^- \*\*{rule_id}\*\*(.*?)(?=^- \*\*|^#|\Z)", text,
+                      re.MULTILINE | re.DOTALL)
+    assert found, rule_id
+    return " ".join(found.group(1).split())
+
+
+def tasks_of(stem: str) -> list[copilot_eval.Task]:
+    task_file = ROOT / copilot_eval.TASKS / f"{stem}.toml"
+    return copilot_eval.tasks_from_text(task_file.read_text(encoding="utf-8"), task_file.name)
+
+
+def test_start_here_s_index_gives_a_line_to_each_new_file_and_keeps_the_old_lines() -> None:
+    rows = dict(INDEX_ROW.findall(section_of(text_of(START_HERE), "Index")))
+    assert sorted(rows, key=lambda row_id: int(row_id[1:])) == [f"P{n}" for n in range(1, 12)]
+    for number in range(1, 12):
+        assert rows[f"P{number}"] == f"{number:02d}", number
+
+
+def test_start_here_gives_the_rules_for_the_new_files() -> None:
+    text = text_of(START_HERE)
+    for rule_id, numbers in RULES_ADDED.items():
+        rule = rule_text(text, rule_id)
+        for number in numbers:
+            assert re.search(rf"\b{number}\b", rule), (rule_id, number, rule)
+
+
+def test_start_here_keeps_every_id_it_gave() -> None:
+    given = set(GIVEN_ID.findall(text_of(START_HERE)))
+    assert set(GIVEN_IN_0_1) <= given, sorted(set(GIVEN_IN_0_1) - given)
+    # R1 still sends a refusal to 07.
+    assert "07" in rule_text(text_of(START_HERE), "R1")
+
+
+def test_start_here_s_terms_define_the_0_2_words() -> None:
+    terms = section_of(text_of(START_HERE), "Terms")
+    glossary = (ROOT / "CONTEXT.md").read_text(encoding="utf-8")
+    for word in WORDS_ADDED:
+        assert f"**{word}**:" in glossary, word
+        assert f"**{word}**" in terms, word
+
+
+@pytest.mark.parametrize("path", [COPILOT / name for name in PLANNED[1:]],
+                         ids=lambda path: path.name)
+def test_each_old_file_points_to_a_new_file(path: Path) -> None:
+    text = text_of(path)
+    assert any(f"`{name}`" in text for name in ADDED_IN_0_2), path.name
+
+
+def test_studies_and_runs_teaches_run_model() -> None:
+    assert copilot_eval.PUBLIC_CALLS.get("model") is Run.model
+    assert plain_signature("model") in text_of(STUDIES_AND_RUNS)
+
+
+def test_studies_and_runs_teaches_the_take_away_dashboard() -> None:
+    text = " ".join(text_of(STUDIES_AND_RUNS).split())
+    assert "take-away Dashboard" in text
+    assert f"`{take_away_name('<run folder>')}`" in text
+
+
+def test_reading_a_report_teaches_the_run_summary() -> None:
+    text = " ".join(text_of(READING_A_REPORT).split())
+    assert "Run summary" in text
+    assert f"`{RUN_SUMMARY_ARTIFACT}`" in text
+
+
+def test_fixing_a_refusal_keeps_its_job_and_gains_a_warning_step() -> None:
+    text = text_of(FIXING_A_REFUSAL)
+    assert "Fixing a refusal" in text.splitlines()[0]
+    steps = " ".join(section_of(text, "Steps").split())
+    assert "A warning in the run's output" in steps
+    assert "`Warning:`" in text
+
+
+def test_start_here_s_tasks_route_to_the_new_files_by_the_new_rules() -> None:
+    routes = [task.routes_to for task in tasks_of("00-start-here")
+              if task.kind == "routing"]
+    # One each for R10, R11 and R13; R12's routing is plain.
+    for number in ("08", "09", "11"):
+        assert any(number in route for route in routes), number
+
+
+def test_reading_a_report_s_tasks_explain_a_run_summary() -> None:
+    assert any(task.kind == "report_explanation" and RUN_SUMMARY_ARTIFACT in task.report
+               for task in tasks_of("05-reading-a-report"))
+
+
+def test_fixing_a_refusal_s_tasks_include_a_warning() -> None:
+    tasks = tasks_of("07-fixing-a-refusal")
+    assert any("Warning:" in task.prompt and "Refused:" not in task.prompt for task in tasks)

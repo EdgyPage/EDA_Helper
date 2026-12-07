@@ -141,9 +141,9 @@ PUBLIC_CALLS: dict[str, Callable[..., object]] = {
     "example_study": example_study, "guide": guide, "new_study": new_study,
     "open_study": open_study, "to_csv": to_csv, "new_run": Study.new_run,
     "open_run": Study.open_run, "apply_edit": Run.apply_edit, "go": Run.go,
-    "decide": Run.decide, "accept_all": Run.accept_all,
+    "decide": Run.decide, "accept_all": Run.accept_all, "model": Run.model,
 }
-PUBLIC_METHODS = ("new_run", "open_run", "apply_edit", "go", "decide", "accept_all")
+PUBLIC_METHODS = ("new_run", "open_run", "apply_edit", "go", "decide", "accept_all", "model")
 # The other calls notebook code may make, and the modules it may import besides eda_helper.
 PLAIN_CALLS = ("print", "Path", "str", "int", "float", "len", "list", "sorted")
 NOTEBOOK_MODULES = ("eda_helper", "pathlib")

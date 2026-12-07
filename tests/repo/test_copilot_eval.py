@@ -9,6 +9,7 @@ since the last export. Every test builds its own repo root in a temporary folder
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -340,6 +341,18 @@ def test_notebook_code_that_calls_a_public_name_wrongly_fails() -> None:
     assert "decide" in score.note
 
 
+def test_notebook_code_that_loads_a_run_s_model_passes() -> None:
+    task = copilot_eval.Task(id="T0101", file="01-studies-and-runs.md", split="dev",
+                             kind="notebook_code", prompt="", good_answer="")
+    code = ('import eda_helper as eh\nstudy = eh.open_study("studies/late")\n'
+            'run = study.open_run("run-explore-first-look-1")\n'
+            'fitted = run.model("delivery_days", "ols", predictors="full")\n')
+    assert copilot_eval.notebook_code_problems(task, python_block(code)) == []
+    wrong = code.replace('predictors="full"', 'kind="full"')
+    problems = copilot_eval.notebook_code_problems(task, python_block(wrong))
+    assert any("model" in problem for problem in problems), problems
+
+
 def test_notebook_code_that_misses_the_request_fails() -> None:
     task = task_of(NOTEBOOK_TASK, "01-studies-and-runs.toml", "T0101")
     only_opens = python_block('import eda_helper as eh\nstudy = eh.open_study("studies/late")')
@@ -350,9 +363,8 @@ def test_notebook_code_that_misses_the_request_fails() -> None:
     assert not copilot_eval.score_reply(task, "Call open_study.", "C").passed
 
 
-# Public names the Copilot files don't teach yet: `Run.model` refuses until the build saves each
-# model, and the Copilot files gain it with their 0.2 rewrite, which empties this.
-NOT_TAUGHT_YET = ("model",)
+# Public names the Copilot files don't teach yet: none, since file 01 teaches `run.model`.
+NOT_TAUGHT_YET: tuple[str, ...] = ()
 
 
 def test_the_public_calls_are_the_toolbox_s_public_names() -> None:
@@ -681,3 +693,19 @@ def test_the_command_line_checks_and_records_an_export(tmp_path: Path,
     assert copilot_eval.main(["export-record"], dev) == 0
     exports = (dev / ".eval-local" / "copilot" / "exports.csv").read_text(encoding="utf-8")
     assert exports.count("\n") == 3
+
+
+# --- The guide to the evaluation ------------------------------------------------------------
+
+
+def test_the_guide_gives_the_task_counts_the_repo_holds() -> None:
+    # docs/copilot-eval.md gives the number of tasks in all and in each task file.
+    text = (ROOT / "docs" / "copilot-eval.md").read_text(encoding="utf-8")
+    folder = ROOT / "tools" / "copilot_tasks"
+    assert f"{len(copilot_eval.tasks_in(folder))} tasks" in " ".join(text.split())
+    for task_file in sorted(folder.glob("*.toml")):
+        count = len(copilot_eval.tasks_from_text(task_file.read_text(encoding="utf-8"),
+                                                 task_file.name))
+        lines = [line for line in text.splitlines() if task_file.stem in line]
+        assert any(re.search(rf"(?<![\w.]){count}(?![\w.])", line) for line in lines), (
+            task_file.name, count)

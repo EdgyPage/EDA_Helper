@@ -3,22 +3,22 @@
 **Follow the steps below in order, as written, and add nothing to them.** Find the request in
 Patterns, follow what it names, then check the Self-check.
 
-Objective: tell the person how to draw, save and version a Causal graph in the Dashboard (a
-page in the Study's folder, opened in a browser), and explain an effects run's Report,
-every estimate inside "If the drawn graph is right and complete". Load this file alone, in a
-new chat.
+Objective: tell the person how to draw, save and version a Causal graph in the Dashboard,
+and explain an effects run's Report, every estimate inside "If the drawn graph is right and
+complete". Load this file alone, in a new chat.
 
 ## Terms
 
 - **Causal graph**: the person's drawing of which business quantities affect which, saved in
   the Study's folder as `causal-graph-<n>.json`, its version, such as `causal-graph-2`. A
-  saved version is never changed: a change is saved as the next version.
+  saved version is never changed: a change is saved as the next version. A chart added to a
+  Report is a Graph request: file `09-graphs-and-notes.md`.
 - **Node**: one business quantity, such as Staffing, with the columns that measure it.
   Nodes stand left to right in time order; the last Node holds the Target, the column the
   run explains.
 - **Edge**: an arrow from one Node to another, saying the first affects the second.
-- **Clean dataset**: the typed data a prepare run writes, such as `clean-orders-3`, its
-  columns listed in its `columns.json`.
+- **Clean dataset**: the typed data a prepare run writes, its columns listed in its
+  `columns.json`.
 - **Unit key**: the column naming each Unit, one thing followed, such as an order.
 - **Exposure**: a Node's column whose influence on the Target the run estimates, one at a
   time; the Dashboard calls them "Columns to estimate the influence of". Its "Columns

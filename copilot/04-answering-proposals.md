@@ -25,8 +25,7 @@ the person's Decisions. Load this file alone, in a new chat.
   the Validation part (models judged) and the Confirmation part (opened once, to confirm).
 - **Artifact**: a file in the run's Data packet, `packet/`, named by an id such as
   `table:types-form`.
-- **Dashboard**: `dashboard.html` in the Study's folder, a page opened in a browser that
-  edits a Run file.
+- **Dashboard**: `dashboard.html` in the Study's folder, a page that edits a Run file.
 
 ## What the run prints when it stops
 
@@ -79,7 +78,8 @@ Under a Proposal, a line may start:
   - `transform:`: a power transform's power, λ, as a number such as `0.5`; or the keys of
     its change to replace, as an object, such as `{"transform": "yeo_johnson"}`.
   - `split`, `run-plan` and `period_column:`: accept or reject only. To change one, change
-    the Run file (file `02-writing-a-run-file.md`), and `run.go()` proposes it again.
+    the Run file (file `02-writing-a-run-file.md`; for a Run plan's models,
+    `08-choosing-models.md`), and `run.go()` proposes it again.
   - Any other id: accept or reject.
 - **R4** A Proposal with a warning needs `reason="..."`, in the person's words, whatever the
   answer; `run.accept_all()` leaves it for `run.decide`. If the person gave no reason, ask
@@ -87,8 +87,7 @@ Under a Proposal, a line may start:
 - **R5** A refused Proposal can't be accepted or changed. Reject it with `run.decide`, or
   change what the refusal names in the Run file (file 02), and `run.go()` proposes it again.
 - **R6** A stale Decision no longer counts: its Proposal changed since it was answered.
-  `run.go()` lists it again as open, and the Dashboard marks it "Asked again". Answer it
-  again, as a new one.
+  Answer it again: `run.go()` lists it as open, and the Dashboard marks it "Asked again".
 - **R7** To explain a Proposal, quote its evidence and the change it proposes, and say what
   accepting and rejecting do, as its evidence says. The Decision is the person's: if asked
   which to choose, say what each answer does, and ask which they choose.

@@ -20,7 +20,6 @@ Load this file alone, in a new chat.
   such as an order.
 - **Period**: a span of time whose Predictors differ from those beside it. **Derived set**:
   a column a run made, such as a Period column, kept for later runs.
-- **Cleaning script**: a Python file in `cleaning/` that fixes a source.
 - **Dashboard**: the page that edits a Run file and draws a **Causal graph**.
 
 ## Patterns: when the person says X, write Y
@@ -66,7 +65,7 @@ Load this file alone, in a new chat.
   second) take exactly two columns; `"sum"` and `"product"` two or more. Write it in
   prepare, which proposes the column; a later run lists its `name` as a Predictor.
 - **R11** `suite.add` adds to explore's defaults: a model such as `"naive_bayes"`, or
-  `"control_chart:<column>"`.
+  `"control_chart:<column>"`. Choosing models, or their settings: file `08-choosing-models.md`.
 - **R12** `effects` holds `outcome_time_column` (when each Unit's outcome is recorded, or
   `null`), `follow_up_days` (or `null`), `keyless_lag_days` (0 or more),
   `search_time_limit_minutes` and `notes`. Drawing a graph: file `06-the-causal-graph.md`.

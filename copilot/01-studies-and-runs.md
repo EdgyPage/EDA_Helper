@@ -10,8 +10,7 @@ and write a Clean dataset out as a CSV file. Load this file alone, in a new chat
 
 - **Toolbox**: the folder `eda_helper/`, imported as `import eda_helper as eh`.
 - **Study**: the folder for one business problem, holding its data and every run.
-- **Raw data**: the data as it left the database, every value a string, in CSV files or zips
-  of them, in the Study's `raw/` folder.
+- **Raw data**: the data as it left the database, in the Study's `raw/` folder.
 - **Workflow**: an ordered list of steps to one end goal: `"prepare"`, `"explore"`,
   `"effects"`, `"periods"` or `"describe"`. A **run** is one run of a Workflow, in a folder
   of its own.
@@ -19,14 +18,9 @@ and write a Clean dataset out as a CSV file. Load this file alone, in a new chat
 - **Workflow notebook**: the Jupyter notebook in a run's folder that the run is run from.
 - **Dashboard**: a page, opened in a browser, that edits a Run file.
 - **Proposal**: a change the Toolbox offers, with its evidence; a **Decision** answers it.
-- **Clean dataset**: the typed data a prepare run writes, named for its Raw data.
-- **Cleaning script**: a Python file of the person's that fixes Raw data before prepare.
-- **Report**: `report.html`, the page a run writes once it is done.
-- **Statistics guide**: the page explaining each method a Report uses.
+- **Clean dataset**: the typed data a prepare run writes.
 
-## The eleven public names, with their arguments
-
-Every cell calls these and nothing else from the Toolbox.
+## The twelve public names, with their arguments
 
 - `eh.new_study(folder)`: makes a Study in a new or empty folder.
 - `eh.open_study(folder)`: opens a Study made before.
@@ -37,6 +31,8 @@ Every cell calls these and nothing else from the Toolbox.
 - `run.go()`: runs the Workflow until a Proposal needs a Decision or the run is done.
 - `run.decide(proposal_id, answer, *, reason="")`: gives one Decision.
 - `run.accept_all()`: accepts each open Proposal that carries no warning.
+- `run.model(target, model, predictors="full")`: loads a model the run fitted (file
+  `10-a-run-s-models-afterwards.md`).
 - `eh.to_csv(clean_folder, csv_path)`: writes a Clean dataset out as one CSV file.
 - `eh.guide()`: prints where the Statistics guide is.
 
@@ -46,7 +42,8 @@ Every cell calls these and nothing else from the Toolbox.
 - `cleaning/`: Cleaning scripts, and the template, `cleaning_template.py`.
 - `dashboard.html`: the Dashboard. `overview.html`: every run and what it read.
 - `run-<workflow>-<name>-<n>/`: one run, such as `run-explore-first-look-1/`, holding
-  `run.json`, its Workflow notebook `<run folder>.ipynb`, and once done `report.html`.
+  `run.json`, its Workflow notebook `<run folder>.ipynb`, its take-away Dashboard
+  `dashboard-<run folder>.html` (R11), and once done `report.html`.
 - `clean-<name>-<n>/`: a Clean dataset, such as `clean-orders-1/` from `orders.zip`.
 
 ## Patterns: when the person says X, do Y
@@ -61,13 +58,13 @@ Every cell calls these and nothing else from the Toolbox.
 | P6 | "as a CSV file", "for a colleague" | `eh.to_csv` | W5 |
 | P7 | "where is the Statistics guide" | `eh.guide()` | W5 |
 | P8 | "what next?", "which Workflow?" | the order in R5 | R5 |
+| P9 | "on another computer" | the take-away Dashboard | R11 |
 
 ## Rules
 
 - **R1** The person's own notebook sits in the folder that holds `eda_helper/`, with each
-  Study beside it. Its first cell starts `import eda_helper as eh`, before numpy or pandas,
-  so the Toolbox caps the memory numpy's threads take. If Python says there is no module
-  named `eda_helper`, move the notebook into that folder.
+  Study beside it. Its first cell starts `import eda_helper as eh`, before numpy or pandas.
+  If Python says there is no module named `eda_helper`, move the notebook into that folder.
 - **R2** Write each folder as a path from the notebook's folder, with forward slashes:
   `"q3-review"`, or `"studies/q3-review"` for a Study in a subfolder (R6).
 - **R3** `workflow` is exactly `"prepare"`, `"explore"`, `"effects"`, `"periods"` or
@@ -93,10 +90,13 @@ Every cell calls these and nothing else from the Toolbox.
   the Study, as `run.go()` printed its name after `Wrote the Clean dataset`; `csv_path` is a
   file that doesn't exist yet.
 - **R10** Ask for the names of folders, runs and Raw data files; never for rows of data.
+- **R11** The take-away Dashboard is the run's own Dashboard, with its Run file and no data.
+  To edit the run on a computer whose browser runs scripts, the person copies it there, saves
+  `run.edit.json` from it, brings that back and applies it (W3).
 
 ## Always
 
-- **A1** Write only notebook cells that call the eleven public names. Never write Toolbox
+- **A1** Write only notebook cells that call the twelve public names. Never write Toolbox
   code, never import pandas or numpy, and never read the Raw data: prepare reads it.
 - **A2** Never compute or invent a number. Write only the names and values the person gave.
 
@@ -175,7 +175,7 @@ eh.guide()
 
 ## Self-check
 
-- **C1** Every Toolbox call is one of the eleven names, with the arguments listed above.
+- **C1** Every Toolbox call is one of the twelve names, with the arguments listed above.
 - **C2** The first cell starts `import eda_helper as eh`.
 - **C3** Each `workflow` is one of the five; each run name is lowercase, with hyphens, and
   doesn't end in a hyphen and a number.
