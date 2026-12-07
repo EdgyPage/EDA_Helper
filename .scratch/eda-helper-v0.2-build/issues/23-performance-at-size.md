@@ -1,7 +1,7 @@
 # Performance at size: the budget and CI
 
 Type: task
-Status: claimed
+Status: resolved
 Blocked by: 15, 16, 17, 18, 19, G9
 
 ## What to build
@@ -409,6 +409,24 @@ four CI jobs' times.
   columns, Workflow steps and settings, and 1 GiB per-Step and 2 GiB process ceilings.
   The 250,000-to-500,000-row growth checks and the separate million-row stress results still
   supply evidence at those larger sizes.
+
+### Passing dev matrix
+
+- All four jobs passed on `ac293f4` in [run 47911170414](https://github.com/EdgyPage/EDA_Helper/actions/runs/47911170414).
+  Runner observations were 14m 12s for Python 3.12 at the library floor, 20m 12s for Python
+  3.12 with newest libraries, 17m 37s for Python 3.13 at the floor, and 20m 39s for Python
+  3.13 with newest libraries. The local floor suite passed 5,457 tests with one expected skip.
+- The Linux memory job passed with 100,326 orders and 40 Raw columns. It includes all five
+  Workflows across six runs, including Prepare for orders and staffing. Its 1 GiB traced
+  allocation and 2 GiB resident memory checks apply to that hosted fixture.
+- On the [Linux scaling job](https://github.com/EdgyPage/EDA_Helper/actions/runs/47911170414/job/146948713619),
+  the rank interval took 2.21 times as long when rows doubled from 250,000 to 500,000 and
+  1.80 times as long when resamples doubled from 32 to 64. Mixed Describe pairs took 1.32
+  times as long for the same row doubling with the interval sample cap binding at both
+  sizes, and 2.16 times as long when candidate pairs doubled from three to six.
+- G9's at-size record remains the observed lower bound. At 2,000 resamples, the default
+  Explore sweep reached 30 minutes during Segments and Leads before Confirmation. The
+  paired reduced-resample profiles record the separate cost of accepting additions.
 
 ### For CHANGES.md
 
