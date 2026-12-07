@@ -8,7 +8,7 @@
 # a job that runs longer is stopped and fails. With the scaling tests on all four, the newest
 # libraries' jobs passed 30 minutes, so, as D09 Q7 settles, the scaling tests (marked
 # `scaling`) run on one job, Python 3.13 at the floor, and the other three leave them out.
-# The memory test (marked `memory`) uses a roughly 250,000-row, 40-column workload on the
+# The memory test (marked `memory`) uses a roughly 100,000-row, 40-column workload on the
 # Python 3.12 minimum-library job. The Python 3.13 minimum-library job shows measured
 # growth ratios in the captured output for passing tests (`-rP`).
 # `--durations=20` lists the slowest tests, so a job near its budget shows where the time goes.

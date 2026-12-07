@@ -179,6 +179,15 @@ def epsilon_squared(groups: list[np.ndarray], seed: int, level: float) -> Effect
     the ranks' spread that lies between the groups (Tomczak and Tomczak 2014), with the
     bootstrap's interval at confidence `level`, since no analytic one exists."""
     _check_groups(groups)
+    if any(group.dtype.kind == "O" for group in groups):
+        # Dense ranks preserve ties and order without rounding the original values to floats.
+        values = np.concatenate(groups)
+        observed = values == values  # A NaN compares unequal to itself.
+        _, codes = np.unique(values[observed], return_inverse=True)
+        ranks = np.full(len(values), np.nan)
+        ranks[observed] = codes
+        group_ends = np.cumsum([len(group) for group in groups])[:-1]
+        groups = np.split(ranks, group_ends)
     _check_spread_across(groups)
     return Effect(measure="epsilon squared (Kruskal-Wallis)",
                   estimate=_epsilon_squared_of(groups),

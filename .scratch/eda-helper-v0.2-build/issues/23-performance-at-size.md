@@ -372,6 +372,44 @@ four CI jobs' times.
 - The pre-commit pytest suite passed with 5,380 tests and one SciPy-floor skip. The focused
   checks after the final Run summary wording change passed 36 tests.
 
+### Matched runtime profiles
+
+- Both serial profiles passed at `f776ee6`, with the same 40 Raw columns, seeds, package
+  versions and 20 resamples. Each size was observed once. The default sweep baseline is the
+  six runs at 12,548 Raw rows, about 128 seconds on the measurement machine. The additions run
+  accepted four optional models and two fill choices at each size and wrote 24 Model cards
+  where the default run wrote 16.
+
+  | Raw rows | Default sweep / baseline | Explore with additions / default Explore | Stated Explore operations with additions / default Explore |
+  | ---: | ---: | ---: | ---: |
+  | 6,327 | 0.94× | 1.56× | 2.63× |
+  | 12,548 | 1.00× | 1.47× | 2.56× |
+  | 25,068 | 1.15× | 1.57× | 2.56× |
+
+- The stated operation counts use each Step's cost formula. The elapsed ratios include
+  reruns after the Model and fill Decisions. The smaller workloads use different fit routes
+  and one hundredth of the normal resample count. Keep their ratios with those workload
+  conditions when citing them. The 2,000-resample results at size remain lower bounds.
+- The two local profiles are `eda-runtime-default-f776ee6-20.json` (SHA-256
+  `daef3fba641bdb736700fa73e30a08ec5cd10bf632beb1ec3aa311779e62399f`) and
+  `eda-runtime-additions-f776ee6-20.json` (SHA-256
+  `ede38d0def9d09549227c7b9f55a604c548290823438b6f5ac7fea194e8b9a30`).
+
+### Newest-library compatibility
+
+- Both newest-library jobs in [the final sweep at `f776ee6`](https://github.com/EdgyPage/EDA_Helper/actions/runs/47904299545)
+  failed at the same Kruskal-Wallis call. SciPy 1.18.1 fails when given numeric object arrays.
+  Epsilon squared now encodes their observed ranks once as native numbers and preserves the
+  ties, group boundaries and NaN positions. The ordinary numeric-array path is unchanged.
+- The regression checks cover large integers beyond float precision and missing positions.
+  All 56 local floor effect-size checks and 180 checks with the exact newest-library pins
+  passed. The Standards and Spec follow-up reviews confirmed the conversion and seeded draws.
+- The Python 3.12 minimum-library job was canceled at its 30-minute runner limit with the
+  250,000-row hosted memory fixture. The retry uses about 100,000 rows with the same 40 Raw
+  columns, Workflow steps and settings, and 1 GiB per-Step and 2 GiB process ceilings.
+  The 250,000-to-500,000-row growth checks and the separate million-row stress results still
+  supply evidence at those larger sizes.
+
 ### For CHANGES.md
 
 - Describe calculates intervals only for the strongest associations it shows with intervals.

@@ -209,11 +209,23 @@ def test_epsilon_squared_interval_is_undefined_if_a_large_draw_is_all_tied(
     assert np.isnan(result.interval).all()
 
 
-def test_epsilon_squared_bootstrap_accepts_numeric_objects() -> None:
-    groups = [np.array([1, 2, 3], dtype=object), np.array([3, 4, 5], dtype=object)]
-    ones = [group.astype(float) for group in groups]
+@pytest.mark.parametrize("offset", [0, 2**60])
+def test_epsilon_squared_bootstrap_accepts_numeric_objects(offset: int) -> None:
+    values = ([1, 2, 3], [3, 4, 5])
+    groups = [np.array([offset + value for value in group], dtype=object) for group in values]
+    numeric = [np.array(group, dtype=float) for group in values]
     result = effect_sizes.epsilon_squared(groups, seed=12, level=0.95)
-    expected = effect_sizes.epsilon_squared(ones, seed=12, level=0.95)
+    expected = effect_sizes.epsilon_squared(numeric, seed=12, level=0.95)
+    assert result.estimate == expected.estimate
+    np.testing.assert_array_equal(result.interval, expected.interval)
+
+
+def test_epsilon_squared_keeps_missing_numeric_objects_in_their_groups() -> None:
+    numeric = [np.array([1., np.nan, 3.]), np.array([3., 4., 5.])]
+    groups = [group.astype(object) for group in numeric]
+    expected = effect_sizes.epsilon_squared(numeric, seed=12, level=0.95)
+    result = effect_sizes.epsilon_squared(groups, seed=12, level=0.95)
+    assert np.isnan(result.estimate)
     np.testing.assert_array_equal(result.interval, expected.interval)
 
 
