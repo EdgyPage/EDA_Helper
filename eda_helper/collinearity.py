@@ -130,10 +130,10 @@ def condition_indices(columns: dict[str, pd.Series], predictors: list[str]) -> p
     shares = vectors ** 2 / values
     proportions = shares / shares.sum(axis=1, keepdims=True)
     order = np.argsort(indices)
-    table = pd.DataFrame({"condition index": indices[order]})
-    for position, name in enumerate(["intercept"] + design.names):
-        table[name] = proportions[position, order]
-    shares_over_half = (proportions[:, order] > NEAR_DEPENDENCY_SHARE).sum(axis=0)
+    ordered_proportions = proportions[:, order]
+    by_term = dict(zip(["intercept", *design.names], ordered_proportions, strict=True))
+    table = pd.DataFrame({"condition index": indices[order], **by_term})
+    shares_over_half = (ordered_proportions > NEAR_DEPENDENCY_SHARE).sum(axis=0)
     table["near-dependency"] = ((table["condition index"] > NEAR_DEPENDENCY_INDEX)
                                 & (shares_over_half >= 2))
     return table

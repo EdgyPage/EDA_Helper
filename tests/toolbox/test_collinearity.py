@@ -189,6 +189,17 @@ def test_condition_indices_are_the_scaled_columns_singular_values() -> None:
             proportions[position, order].tolist(), abs=1e-7)
 
 
+def test_condition_indices_accept_a_wide_encoded_design() -> None:
+    rng = np.random.default_rng(8)
+    predictors = [f"predictor_{index}" for index in range(110)]
+    columns = {name: pd.Series(rng.normal(size=300)) for name in predictors}
+    table = collinearity.condition_indices(columns, predictors)
+    assert table.shape == (111, 113)
+    expected = ["condition index", "intercept", *predictors, "near-dependency"]
+    assert list(table.columns) == expected
+    np.testing.assert_allclose(table[predictors].sum(axis=0), 1.0)
+
+
 def test_a_near_dependency_needs_an_index_over_30_and_two_proportions_over_half() -> None:
     rng = np.random.default_rng(47)
     values = {"weight_kg": BASE + rng.normal(0.0, 0.01, ROWS),
