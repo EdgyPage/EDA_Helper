@@ -289,6 +289,15 @@ ALLOWED: tuple[Allowed, ...] = (
             "importlib.util.module_from_spec",
             "makes a module for that Cleaning script, never put in sys.modules, which "
             "exec_module then runs"),
+    # The user approved the loader in the model reuse decision and the writer at build time.
+    Allowed("eda_helper/predictions.py", "load_model_file", "dynamic code", "pickle",
+            "imports pickle for the hash-checked reads from the Study's own runs"),
+    Allowed("eda_helper/predictions.py", "load_model_file", "dynamic code", "pickle.loads",
+            "loads a model from the Study's own runs after checking its saved hash"),
+    Allowed("eda_helper/predictions.py", "write_model_file", "dynamic code", "pickle",
+            "imports pickle to save one fitted model in its own run, outside the Data packet"),
+    Allowed("eda_helper/predictions.py", "write_model_file", "dynamic code", "pickle.dump",
+            "saves one fitted model outside its run's Data packet, for later hash checking"),
 )
 
 

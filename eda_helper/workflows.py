@@ -33,6 +33,7 @@ judges an interval or a test reads the confidence level, `objective.confidence`.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -49,6 +50,7 @@ from . import (
     steps_prepare,
 )
 from .records import StepInputs, StepResult
+from .paths import RUN_PREFIX
 from .report import ReportPage
 
 
@@ -293,6 +295,9 @@ DESCRIBE = Workflow(
 # Every Workflow, by name, in the order the overview draws them.
 WORKFLOWS = {workflow.name: workflow
              for workflow in (PREPARE, EXPLORE, EFFECTS, PERIODS, DESCRIBE)}
+
+# A run's folder in its Study, with its Workflow name, run name and version.
+RUN_FOLDER_PATTERN = re.compile(f"{RUN_PREFIX}-({'|'.join(WORKFLOWS)})-(.+)-([1-9][0-9]*)")
 
 # The top of `docs/workflows.md`, above the Workflows.
 OVERVIEW_HEAD = """\

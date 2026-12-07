@@ -37,7 +37,6 @@ from eda_helper import (  # noqa: F401 - imported to show each one imports
     suite_distributions, suite_models, suite_tests, suite_transforms, text, units, wording,
     workflows)
 from eda_helper.predictions import FittedModel
-from eda_helper.refusals import Refused
 from eda_helper.run import Run
 from eda_helper.study import Study
 
@@ -116,15 +115,6 @@ def test_each_method_has_its_decided_signature(public_class: type,
                                                 methods: dict[str, str]) -> None:
     for name, signature in methods.items():
         assert str(inspect.signature(getattr(public_class, name))) == signature, name
-
-
-def test_until_it_is_built_a_fitted_model_refuses_to_predict_or_give_its_card(
-        tmp_path: Path) -> None:
-    fitted = FittedModel()
-    with pytest.raises(Refused, match="isn't built yet"):
-        fitted.predict(tmp_path / "new-orders.csv")
-    with pytest.raises(Refused, match="isn't built yet"):
-        print(fitted.card)
 
 
 @pytest.mark.parametrize("name", sorted(TOP_LEVEL))

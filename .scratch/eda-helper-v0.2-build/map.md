@@ -384,3 +384,7 @@ flowchart LR
 ## Decisions so far
 
 <!-- one line per resolved ticket, as the v1 build map keeps -->
+
+- [Saving each model, and `run.model`](issues/42-saving-models-and-run-model.md) saves and
+  verifies each fitted model and its Model card, and refits one verified model when its
+  saved file is unreadable by the installed libraries.

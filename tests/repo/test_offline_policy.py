@@ -312,3 +312,26 @@ def test_the_command_line_prints_each_finding_and_fails(
     harmless = tmp_path / "harmless.py"
     harmless.write_text("import json\n", encoding="utf-8")
     assert offline_policy.main(["offline_policy.py", str(harmless)]) == 0
+
+
+# --- The one model loader ---------------------------------------------------------------------
+
+LOADER_FILE = "eda_helper/predictions.py"
+LOADER = "load_model_file"
+PICKLE_LOADS = ("pickle.load", "pickle.loads", "pickle.Unpickler")
+
+
+def test_the_one_model_loader_is_the_toolbox_s_one_allowed_pickle_load() -> None:
+    loading = [entry for entry in offline_policy.ALLOWED
+               if any(entry.covers(name) for name in PICKLE_LOADS)]
+    assert [(entry.file, entry.function, entry.kind) for entry in loading] == [
+        (LOADER_FILE, LOADER, "dynamic code")]
+    [entry] = loading
+    assert "hash" in entry.reason
+    assert "runs" in entry.reason
+
+
+def test_loading_a_pickle_anywhere_but_the_one_loader_is_found() -> None:
+    loading = "import pickle\n\ndef {name}(handle):\n    return pickle.load(handle)\n"
+    assert "dynamic code" in kinds(loading.format(name="elsewhere"), LOADER_FILE)
+    assert "dynamic code" in kinds(loading.format(name=LOADER), "eda_helper/run.py")

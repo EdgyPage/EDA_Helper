@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import hashlib
 import io
 import json
 import re
@@ -1453,3 +1454,58 @@ def test_a_narrowed_run_s_cards_say_suite_only_chose_each_listed_model(
             chosen = card.data["model"] in NARROWED
             assert card.data["chosen_by_only"] is chosen, card.id
         assert any(card.data["chosen_by_only"] for card in cards.values()), target
+
+
+# --- Each fitted model saved: handed to the runner, written outside the Data packet -----------
+
+
+def saved_path_of(card: dict[str, object]) -> str:
+    """Where under the run's `models/` folder the model of `card` is saved:
+    `<target>/<model>-<predictors>.pkl`."""
+    return f"{card['target']}/{card['model']}-{card['predictor_set']}.pkl"
+
+
+def every_card_of(result: StepResult) -> list[dict[str, object]]:
+    """Every Model card a step's result holds, of every Target."""
+    return [card.data for target in TARGETS
+            for card in model_cards_in(result, target).values()]
+
+
+def test_every_fitted_model_is_saved_in_the_run_s_models_folder(explored: Explored) -> None:
+    models = explored.run_folder / "models"
+    saved = sorted(path.relative_to(models).as_posix() for path in models.rglob("*.pkl"))
+    expected = sorted(saved_path_of(card)
+                      for card in every_card_of(explored.results["models"]))
+    assert expected
+    assert saved == expected
+
+
+def test_no_saved_model_travels_in_the_data_packet(explored: Explored) -> None:
+    assert not [path for path in packet_files(explored.run_folder) if path.endswith(".pkl")]
+
+
+def test_each_saved_model_s_hash_is_kept_in_models_json_and_on_its_card(
+        explored: Explored) -> None:
+    models = explored.run_folder / "models"
+    recorded = json.loads((models / "models.json").read_text(encoding="utf-8"))
+    cards = every_card_of(explored.results["models"])
+    assert sorted(recorded) == sorted(saved_path_of(card) for card in cards)
+    for card in cards:
+        path = saved_path_of(card)
+        sha256 = hashlib.sha256((models / path).read_bytes()).hexdigest()
+        assert recorded[path] == sha256, path
+        assert card["sha256"] == sha256, path
+
+
+def test_the_models_step_hands_each_model_to_the_runner_and_writes_none(
+        explored: Explored) -> None:
+    models = explored.run_folder / "models"
+    before = {path: path.stat().st_mtime_ns for path in models.rglob("*")}
+    with fewer_resamples():
+        result = steps_explore.models(narrowed_inputs(explored, NARROWED))
+    assert {path: path.stat().st_mtime_ns for path in models.rglob("*")} == before
+    handed = [item for item in result.study_items
+              if isinstance(item, steps_explore.ModelToWrite)]
+    assert sorted((item.target, item.fit.row, item.fit.predictor_set) for item in handed) == (
+        sorted((card["target"], card["model"], card["predictor_set"])
+               for card in every_card_of(result)))

@@ -87,9 +87,8 @@ only a hypothesis the Objective declared before the run can be primary.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
-from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -114,7 +113,8 @@ from .missing_data import (
 )
 from .model_cards import model_card_of
 from .paths import RUN_FILE
-from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, Proposal, Sample
+from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, ModelToWrite, Proposal
+from .records import Sample
 from .records import StepInputs, StepResult
 from .refusals import refuse
 from .run_file import FILLS, read_run_file, target_units_of
@@ -391,9 +391,18 @@ def collinearity_and_pruning(inputs: StepInputs) -> StepResult:
 def models(inputs: StepInputs) -> StepResult:
     """The full and pruned models, scored on the Validation part: every default, or only
     those the Run file's `suite.only` chooses."""
+    result = StepResult()
+    for _, found in _model_results_of(inputs):
+        add_result(result, found)
+    return result
+
+
+def _model_results_of(inputs: StepInputs) -> Iterator[tuple[str, StepResult]]:
+    """Yield one Target's fits and scores at a time so the runner can release each fit."""
     _check_suite_names(inputs.run_file["suite"]["add"])
     only, best_from = _chosen_models_of(inputs)
-    return _for_each_target(inputs, partial(_models_of, only=only, best_from=best_from))
+    for target in _targets_of(inputs):
+        yield target, _models_of(inputs, target, only=only, best_from=best_from)
 
 
 def segments_and_leads(inputs: StepInputs) -> StepResult:
@@ -1283,9 +1292,7 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     settings = inputs.run_file["suite"]["settings"]
     columns = _model_columns_of(inputs.study_folder, profile, sets)
     fill_proposal = _fill_proposal_of(inputs.run_file, profile, sets, columns)
-    proposed_fill = None
-    if fill_proposal is not None:
-        proposed_fill = fill_proposal.proposal
+    proposed_fill = None if fill_proposal is None else fill_proposal.proposal
     fills, filled_by = _fills_of(inputs.run_file, proposed_fill)
     rows, fits = _rows_and_fits_of(columns, profile, sets, added,
                                    intervals.confidence_of(inputs.run_file), only=chosen,
@@ -1323,6 +1330,7 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     add_result(result, _fills_result(rows, fill_proposal, filled_by))
     result.artifacts.extend(_model_cards_of(inputs.study_folder, profile, rows, fits, chosen,
                                             result.lineage_entries))
+    result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in fits.fits)
     return result
 
 
@@ -1655,19 +1663,34 @@ def _rows_and_fits_of(columns: dict[str, pd.Series], profile: dict[str, object],
     fitted again. Every interval on the rows is at confidence `level`. Where `only` lists the
     models suite.only chose, only those, the models `added` and the baseline are kept. Each
     fit reads its settings from `settings`, the Run file's `suite.settings`."""
-    target = profile["target"]
-    left_out_column = _left_out_column_of(columns)
-    weight_column = None
-    if WEIGHT_COLUMN in columns:
-        weight_column = WEIGHT_COLUMN
-    rows = model_rows_of(columns, target, profile["target_type"], sets,
-                         unit_key=profile["unit_key"], seed=SEED, level=level,
-                         left_out=left_out_column, weights=weight_column, settings=settings,
-                         fills=fills)
+    rows = _model_rows_from(columns, profile, sets, level, settings, fills, seed=SEED)
     if only is None:
         return rows, fitted_models_of(rows, added, quantile_coefficients)
     fits = fitted_models_of(rows, list(dict.fromkeys([*added, *only])), quantile_coefficients)
     return rows, _kept_fits(fits, {BASELINE_ROW, *added, *only}, rows.target_type)
+
+
+def _model_rows_from(columns: dict[str, pd.Series], profile: dict[str, object],
+                     sets: dict[str, list[str]], level: float, settings: dict[str, object],
+                     fills: dict[str, str], *, seed: int) -> ModelRows:
+    """Build the same model rows for the original fit and a later exact refit."""
+    left_out_column = _left_out_column_of(columns)
+    weight_column = None
+    if WEIGHT_COLUMN in columns:
+        weight_column = WEIGHT_COLUMN
+    return model_rows_of(columns, profile["target"], profile["target_type"], sets,
+                         unit_key=profile["unit_key"], seed=seed, level=level,
+                         left_out=left_out_column, weights=weight_column, settings=settings,
+                         fills=fills)
+
+
+def _model_rows_again_of(study_folder: Path, profile: dict[str, object],
+                         setup: dict[str, object], *, seed: int, level: float) -> ModelRows:
+    """The rows and original Predictor sets and settings of a saved model."""
+    sets = setup["predictor_sets"]
+    columns = _model_columns_of(study_folder, profile, sets)
+    return _model_rows_from(columns, profile, sets, level, setup["settings"], setup["fills"],
+                            seed=seed)
 
 
 def _kept_fits(fits: ModelFits, kept: set[str], target_type: str) -> ModelFits:

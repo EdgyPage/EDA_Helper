@@ -268,6 +268,18 @@ class DerivedSetToWrite:
 
 
 @dataclass(frozen=True, kw_only=True)
+class ModelToWrite:
+    """A fitted model the runner saves in its run, outside the Data packet.
+
+    The runner checks `fit` against the fitted-model type. This lower layer holds
+    the fit without needing to import the model suite.
+    """
+
+    target: str
+    fit: object
+
+
+@dataclass(frozen=True, kw_only=True)
 class StepInputs:
     """What a step reads: the columns it reads, by name; its Run file sections,
     by section name; the results of the steps before it, by step name; and the Study's folder,
@@ -285,7 +297,7 @@ class StepResult:
     """What a step returns, for the runner to write: its Proposals, its Artifacts
     as data, a change record for each column it adds or changes, its Lineage entries, its Test
     ledger entries, its claims, a record of each Cleaning script it ran, each sample it drew,
-    the Study items it made (a column cache, a Clean dataset, a Derived set), which the
+    the items it made (a column cache, Clean dataset, Derived set or fitted model), which the
     runner writes as the step finishes, and the sizes it met. A Checkpoint keeps every field
     but two: `study_items`, which are in the Study once the step is done, and `sizes`, which
     the Checkpoint's Run summary line already holds.
@@ -302,8 +314,9 @@ class StepResult:
     claims: list[Claim] = field(default_factory=list)
     cleaning_scripts: list[CleaningScriptRecord] = field(default_factory=list)
     samples: list[Sample] = field(default_factory=list)
-    study_items: list[ColumnCacheToWrite | CleanDatasetToWrite | DerivedSetToWrite] = field(
-        default_factory=list)
+    study_items: list[
+        ColumnCacheToWrite | CleanDatasetToWrite | DerivedSetToWrite | ModelToWrite
+    ] = field(default_factory=list)
     sizes: dict[str, float] = field(default_factory=dict)
 
 

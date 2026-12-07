@@ -11,14 +11,17 @@ from __future__ import annotations
 import ast
 import csv
 import dataclasses
+import hashlib
 import json
 import math
 import platform
 import re
 import time
-from collections.abc import Callable
+import weakref
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from scaling import check_peak_flat
@@ -27,6 +30,7 @@ from test_report import CLEAN, graph_request, write_orders_clean_dataset
 
 import eda_helper as eh
 from eda_helper import charts_distributions, graph, notes, report, run_file, workflows, wording
+from eda_helper import steps_explore, suite_models
 from eda_helper.report import ReportPage
 from eda_helper.records import (
     ArtifactData,
@@ -1242,9 +1246,9 @@ def test_the_progress_writes_its_seconds_and_memory_as_every_number_a_person_rea
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
 
-    def slow_call(step: Step, inputs: StepInputs) -> tuple[StepResult, float, float]:
+    def slow_call(call: Callable[[], StepResult]) -> tuple[StepResult, float, float]:
         """The step's result, as if it took 1,234.56 seconds and 2,048.3 MiB at its peak."""
-        return step.function(inputs), 1234.56, 2048.3
+        return call(), 1234.56, 2048.3
 
     put_in_place(monkeypatch, [Step(function=stub_step("look", Calls()), title="Look",
                                     reads=("objective",))])
@@ -1270,10 +1274,93 @@ def test_a_run_s_folder_is_a_record_in_the_one_spelling() -> None:
     assert all(field.kw_only for field in dataclasses.fields(RunFolder))
 
 
-def test_until_it_is_built_run_model_refuses(tmp_path: Path) -> None:
+def test_run_model_on_a_run_that_fitted_no_model_is_refused_saying_so(tmp_path: Path) -> None:
     run, _ = started_run(tmp_path)
-    with pytest.raises(Refused, match="isn't built yet"):
+    with pytest.raises(Refused, match="revenue") as refused:
         run.model("revenue", "ols")
+    assert "isn't built yet" not in str(refused.value)
+
+
+# --- Saving each model a step hands the runner ------------------------------------------------
+
+# How many floats each saved stub model holds: 8 MiB of them.
+STUB_MODEL_FLOATS = 2**20
+
+
+def stub_models(target: str, count: int) -> list[steps_explore.ModelToWrite]:
+    """`count` stub fitted models of `target`, each holding STUB_MODEL_FLOATS floats, as a
+    models step hands them to the runner to save."""
+    return [steps_explore.ModelToWrite(target=target, fit=suite_models.FittedModel(
+        name=f"model_{number} (full)", row=f"model_{number}", predictor_set="full",
+        predictors=["staff"], sample=None, rows_used=10,
+        estimator=np.full(STUB_MODEL_FLOATS, float(number))))
+        for number in range(count)]
+
+
+def put_models_step(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
+    """Put in place one models step whose piece hands the runner `count` stub models of
+    revenue to save, made before the run."""
+    models = stub_models("revenue", count)
+
+    def handing(inputs: StepInputs) -> StepResult:
+        return StepResult(study_items=list(models))
+
+    put_in_place(monkeypatch, [Step(function=stub_step("models", Calls(), handing),
+                                    title="Fit the models", reads=("objective",))])
+
+
+def test_the_runner_saves_each_model_a_step_hands_it_with_its_hash(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    put_models_step(monkeypatch, 2)
+    run, run_folder = started_run(tmp_path, [TARGETS[0]])
+    run.go()
+    models = run_folder / "models"
+    recorded = json.loads((models / "models.json").read_text(encoding="utf-8"))
+    assert sorted(recorded) == ["revenue/model_0-full.pkl", "revenue/model_1-full.pkl"]
+    for path, sha256 in recorded.items():
+        assert hashlib.sha256((models / path).read_bytes()).hexdigest() == sha256, path
+    packet = run_folder / "packet"
+    assert not list(packet.rglob("*.pkl"))
+
+
+def test_the_runner_releases_each_fit_before_saving_or_fitting_another(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    last_written: weakref.ReferenceType[suite_models.FittedModel] | None = None
+    original_write = run_module.write_model_file
+
+    def model_pieces(inputs: StepInputs) -> Iterator[tuple[str, StepResult]]:
+        for target_entry in inputs.run_file["objective"]["targets"]:
+            assert last_written is None or last_written() is None
+            target = target_entry["target"]
+            yield target, StepResult(study_items=stub_models(target, 2))
+
+    def write(path: Path, fit: suite_models.FittedModel) -> str:
+        nonlocal last_written
+        assert last_written is None or last_written() is None
+        last_written = weakref.ref(fit)
+        return original_write(path, fit)
+
+    monkeypatch.setattr(run_module, "_model_results_of", model_pieces)
+    monkeypatch.setattr(run_module, "write_model_file", write)
+    step = Step(function=steps_explore.models, title="Fit the models", reads=("objective",),
+                decision=True)
+    put_in_place(monkeypatch, [step])
+    run, run_folder = started_run(tmp_path, TARGETS)
+    run.go()
+    index = run_folder / "models" / "models.json"
+    assert len(json.loads(index.read_text(encoding="utf-8"))) == 4
+
+
+@pytest.mark.scaling
+def test_saving_the_models_holds_memory_flat_as_the_models_double(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+
+    def job_at(count: int) -> Callable[[], object]:
+        put_models_step(monkeypatch, count)
+        run, _ = started_run(tmp_path / f"{count}-models", [TARGETS[0]])
+        return run.go
+
+    check_peak_flat(job_at, (4, 8))
 
 
 # --- Graph requests: the Report rebuilt with no step run --------------------------------------

@@ -80,7 +80,9 @@ import tempfile
 import time
 import tracemalloc
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
@@ -112,11 +114,14 @@ from .lineage import (
     write_lineage,
 )
 from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FILE,
-                    RUN_PREFIX, TOOLBOX_FOLDER, next_version_name, toolbox_version)
-from .predictions import FittedModel
+                    TOOLBOX_FOLDER, next_version_name, toolbox_version)
+from .model_cards import card_id_of
+from .predictions import (MODELS_FOLDER, FittedModel, model_path_of, model_target_folder_of,
+                          open_saved_model, read_model_hashes, write_model_file,
+                          write_model_hashes)
 from .records import ArtifactData, ChangeRecord, Decision, LineageEntry, Proposal, StepInputs
 from .records import CleaningScriptRecord, CleanDatasetToWrite, ColumnCacheToWrite
-from .records import DerivedSetToWrite, LedgerEntry, RunSummaryRow, StepResult
+from .records import DerivedSetToWrite, LedgerEntry, ModelToWrite, RunSummaryRow, StepResult
 from .refusals import Refused, refuse
 from .run_summary import (dataset_sizes_of, run_summary_artifact, run_summary_row_of,
                           sizes_of)
@@ -133,9 +138,11 @@ from .run_file import (
     write_run_file,
 )
 from .steps_effects import GRAPH_VERSION_STEM
+from .steps_explore import _model_results_of, models as explore_models
+from .suite_models import FittedModel as ModelFit
 from .text import number_text
 from .wording import count_of, joined_as_list
-from .workflows import WORKFLOWS, Step, Workflow, run_file_sections
+from .workflows import RUN_FOLDER_PATTERN, WORKFLOWS, Step, Workflow, run_file_sections
 
 REPORT_FILE = "report.html"
 # The runner's own record of the run, in its folder: each piece's Run summary line, with its
@@ -151,8 +158,6 @@ PAGE_SCRIPT_START = "\n<script>\n"
 GOING_AHEAD = ("accept", "change")
 MEBIBYTE = 2**20
 
-# A run's folder in a Study: its Workflow, its name and its version.
-RUN_FOLDER_PATTERN = re.compile(f"{RUN_PREFIX}-({'|'.join(WORKFLOWS)})-(.+)-([1-9][0-9]*)")
 # The inputs of a Run file that a run may have made: the rest are the person's.
 MADE_BY_RUNS = ("clean_datasets", "derived_sets", "causal_graphs")
 # The overview's own CSS, after the page module's, and what it says above its table.
@@ -318,21 +323,25 @@ class Run:
 
         `target` is the Target the model predicts, such as "delivery_days". `model` is the
         model's name, such as "ols", as the Statistics guide's Model library page lists it.
-        `predictors` says which of its two fits to load: "full", fitted on every Predictor
-        offered, or "pruned", fitted on only the Predictors your pruning Decisions kept.
+        `predictors` names which of its two fits to load, its Predictor set (the card's
+        `predictor_set`): "full", fitted on every Predictor offered, or "pruned", fitted on
+        only the Predictors your pruning Decisions kept. The Leaderboard names a fit both
+        ways: its "ols (full)" is `model="ols"`, `predictors="full"`.
 
         It loads the model the run saved in its `models/` folder, when the file is the same as
         the run left it and the installed libraries can read it. If they can't read it, it
-        fits the model again, exactly, from the run's Run file, Clean dataset and seed. It
-        prints which it did. A saved file changed since the run is refused, and never fitted
-        again in its place without a word.
+        fits the model again from the run's settings, Clean dataset and seed. It
+        prints which it did. A saved file changed since the run is refused, saying so, and is
+        never fitted again in its place.
 
-        It returns the model: its `card` is its Model card, and its `predict(path)` predicts
-        on new Raw data. Print it to read its card in plain words.
+        The saved file of a kNN or baseline model holds Training rows, so the run's `models/`
+        folder is kept out of its Data packet: leave it out of whatever you share too.
+        A saved model can run code when loaded. Open models only from runs you trust.
+
+        It returns a fitted model whose `card` is its Model card. Print the fitted model to
+        read its card in plain words.
         """
-        refuse("Loading a run's fitted model isn't built yet in this version of the Toolbox. "
-               "Until it is, the run's Report shows each model's scores, and its Data packet "
-               "the tables behind them.")
+        return open_saved_model(self._folder, target, model, predictors)
 
 
 # --- go ---------------------------------------------------------------------------------------
@@ -422,6 +431,8 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
     merged = StepResult()
     for result in results:
         run_plan.add_result(merged, result)
+    if name == "models":
+        _keep_models_of_targets(run_folder, content)
     _write_study_items(run_folder, workflow, {**earlier, name: merged}, content, columns)
     _write_proposals(run_folder / RUN_FILE, name, merged.proposals)
     write_checkpoint(run_folder, name, fingerprint, merged, lines=lines)
@@ -436,13 +447,82 @@ def _take_piece_result(run_folder: Path, step: Step, inputs: StepInputs,
     `_measured_call` measures them."""
     name = step.function.__name__
     columns_before = dict(inputs.columns)
-    result, seconds, peak = _measured_call(step, inputs)
+    run_piece = partial(step.function, inputs)
+    if step.function is explore_models:
+        run_piece = partial(_fit_and_write_models, run_folder, inputs)
+    result, seconds, peak = _measured_call(run_piece)
     check_change_records(name, columns_before, inputs.columns, result.change_records)
     for record in result.change_records:
         _check_accepted(step, record, content)
+    if name == "models" and step.function is not explore_models:
+        _write_step_models(run_folder, result, _model_folders_of(inputs.run_file))
     for artifact in result.artifacts:
         write_artifact(artifact, run_folder / PACKET_FOLDER)
     return result, seconds, peak
+
+
+def _fit_and_write_models(run_folder: Path, inputs: StepInputs) -> StepResult:
+    """Save one Target's fit files at a time before gathering the all-Target Decision."""
+    result = StepResult()
+    for target, found in _model_results_of(inputs):
+        _write_step_models(run_folder, found, {model_target_folder_of(target)})
+        run_plan.add_result(result, found)
+    return result
+
+
+def _write_step_models(run_folder: Path, result: StepResult, replaced: set[Path]) -> None:
+    """Save a piece's model files one at a time and put each hash on its Model card.
+
+    Write the index before checkpointing the piece, so a resumed models step can keep
+    the files and cards of each piece it already finished.
+    """
+    hashes = read_model_hashes(run_folder)
+    kept = {path: sha256 for path, sha256 in hashes.items()
+            if Path(path).parent not in replaced}
+    other_items = []
+    result.study_items.reverse()
+    while result.study_items:
+        item = result.study_items.pop()
+        if isinstance(item, ModelToWrite):
+            _write_step_model(run_folder, item, result, kept)
+        else:
+            other_items.append(item)
+        del item
+    result.study_items.extend(other_items)
+    if kept != hashes:
+        write_model_hashes(run_folder, kept)
+
+
+def _write_step_model(run_folder: Path, item: ModelToWrite, result: StepResult,
+                      hashes: dict[str, str]) -> None:
+    """Write one model file and record its hash on the Model card and in the index."""
+    fit = item.fit
+    if not isinstance(fit, ModelFit):
+        raise ValueError("The models step handed the runner a value other than a fitted model.")
+    relative = model_path_of(item.target, fit.row, fit.predictor_set)
+    path = run_folder.resolve() / MODELS_FOLDER / relative
+    if path.resolve() != path:
+        refuse("The models folder must be inside this run. Move it back before saving.")
+    sha256 = write_model_file(path, fit)
+    hashes[relative.as_posix()] = sha256
+    card = artifact_of(result, card_id_of(item.target, fit.name), missing_ok=True)
+    if card is not None:
+        card.data["sha256"] = sha256
+
+
+def _model_folders_of(run_file: dict[str, object]) -> set[Path]:
+    """The folders under `models/` of the Targets named in the Run file."""
+    targets = run_file["objective"]["targets"]
+    return {model_target_folder_of(target["target"]) for target in targets}
+
+
+def _keep_models_of_targets(run_folder: Path, content: dict[str, object]) -> None:
+    """Keep the model index limited to this run's current Targets."""
+    old = read_model_hashes(run_folder)
+    targets = _model_folders_of(content)
+    kept = {path: sha256 for path, sha256 in old.items() if Path(path).parent in targets}
+    if kept != old:
+        write_model_hashes(run_folder, kept)
 
 
 def _record_piece(run_folder: Path, step: Step, line: RunSummaryRow) -> None:
@@ -473,9 +553,8 @@ def _sitting_of(record: dict[str, list[dict[str, object]]]) -> int:
     return max([line["sitting"] for line in record["step_times"]], default=0) + 1
 
 
-def _measured_call(step: Step, inputs: StepInputs) -> tuple[StepResult, float, float]:
-    """`step`'s result on `inputs`, the seconds it took, and the most memory, in MiB, that
-    Python had allocated while it ran (a column mapped from its file isn't counted)."""
+def _measured_call(call: Callable[[], StepResult]) -> tuple[StepResult, float, float]:
+    """The piece's result, its seconds and its peak Python allocations in MiB."""
     was_tracing = tracemalloc.is_tracing()
     if was_tracing:
         tracemalloc.reset_peak()
@@ -483,7 +562,7 @@ def _measured_call(step: Step, inputs: StepInputs) -> tuple[StepResult, float, f
         tracemalloc.start()
     started = time.perf_counter()
     try:
-        result = step.function(inputs)
+        result = call()
         seconds = time.perf_counter() - started
         peak = tracemalloc.get_traced_memory()[1] / MEBIBYTE
     finally:
