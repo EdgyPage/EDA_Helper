@@ -325,6 +325,15 @@ not the only thing that grows: so do the counts a step loops over (Predictors, T
 Segments, Periods), and a cost that multiplies by one of them stays hidden in a test that grows
 only the rows. Each of these is a finding:
 
+- **A fixed row count for loading data.** Stream Raw data through `read.raw_chunks`, which
+  sizes each chunk from sampled row width and available memory. When a chunk expands in
+  memory, bound the working batch too. Size it from the estimated working bytes per row
+  and a memory budget, as `predictions._prediction_chunks` does for encoded columns and
+  outputs. Keep any algorithm-specific caps and make the budget or chunk size injectable
+  where tests need to exercise different sizes. Check that chunk boundaries preserve row
+  order and results within the method's numerical tolerance. For performance changes,
+  report how work and peak memory grow with rows, width and any other relevant count.
+  State the assumptions when projecting to larger inputs.
 - **Many full-size items held at once.** A step that loops over pairs, models or Segments
   builds, uses and lets go of each before the next, keeping only what is small (counts,
   estimates, a table's rows). A list of every item's rows, built before any is used, is the
