@@ -9,12 +9,13 @@ Grouping column with its rows and Units, and `table:run-plan-estimate`, the time
 
 **The sections** follow the Report's own contents: each Target, then that Target by each
 Grouping column, by each Period column, and by each Grouping column within each Period column.
-A Workflow plans only the kinds of section `MAKES` names for it: explore's Segments read no
-Period column yet, so its plan has no section by a Period.
+A Workflow plans the kinds of section `MAKES` names for it. Explore's Segments read each
+named Period set column's levels separately, so its plan lists sections for those columns.
 Each row says what the section makes, and its counts: the rows and Units it reads, its groups,
 how many groups meet the floors, how many Predictor and Target pairs the test grid tests, and
-how many times each model is fitted (once on every row for a Target, and once for each group
-that meets the floors; a group below them uses the Target's overall model). The floors are
+how many times each model is fitted. The Target's rows take one fit, and a Grouping column's
+groups add one per group meeting the floors. Explore scores each Period level with the
+existing fits, so Period rows count zero new fits. The floors are
 100 rows and 5 Units in the Validation part, where models are ranked. With no Clean dataset
 named yet, the plan shows its sections from the Run file alone, every count empty: the column
 names a person tagged in the Dashboard (the Run file's `columns.kinds`) are all it knows of the
@@ -145,6 +146,8 @@ GOING_AHEAD = ("accept", "change")
 COUNTS = tuple(RUN_PLAN_RULES["counts"])
 # What each kind of section makes, by Workflow; a Workflow plans no other kind of section.
 MAKES: dict[str, dict[str, str]] = RUN_PLAN_RULES["makes"]
+PERIOD_FITS_CAPTION = (" The per-group fit counts apply to Grouping columns. A Period row "
+                       "scores the existing fits and counts zero new fits.")
 # The Workflows whose test grid tests each Predictor against each Target, and those that fit
 # models.
 TEST_GRID_WORKFLOWS = ("explore",)
@@ -454,21 +457,33 @@ def _roles_of(run_file: dict[str, object]) -> _Roles:
                   derived_sets=list(inputs["derived_sets"]), kinds=kinds)
 
 
-def _sections_of(roles: _Roles, workflow: str) -> list[_Section]:
+def _sections_of(roles: _Roles, workflow: str, dataset: _Dataset | None = None
+                 ) -> list[_Section]:
     """Every section of the Report of a run of `workflow`, in its order: each Target, then by
     each Grouping column, each Period column, and each Grouping column within each Period
     column; only the kinds of section MAKES names for the Workflow."""
+    periods = roles.period_columns
+    groupings = roles.grouping_columns
+    if workflow == "explore":
+        if dataset is not None:
+            periods = [name for name in periods if name in dataset.period_set_columns]
+        elif any(is_period_set(name) for name in roles.derived_sets):
+            periods = [name for name in periods if roles.kinds.get(name) != "date"]
+        else:
+            periods = []
+        groupings = [name for name in groupings if name not in periods]
     sections = []
     for target in roles.predictors:
         sections.append(_Section(target=target))
-        for grouping in roles.grouping_columns:
+        for grouping in groupings:
             sections.append(_Section(target=target, grouping_column=grouping))
-        for period in roles.period_columns:
+        for period in periods:
             sections.append(_Section(target=target, period_column=period))
-        for grouping in roles.grouping_columns:
-            for period in roles.period_columns:
-                sections.append(_Section(target=target, grouping_column=grouping,
-                                         period_column=period))
+        if "grouping and period" in MAKES[workflow]:
+            for grouping in groupings:
+                for period in periods:
+                    sections.append(_Section(target=target, grouping_column=grouping,
+                                             period_column=period))
     return [section for section in sections if _section_kind(section) in MAKES[workflow]]
 
 
@@ -603,9 +618,14 @@ def _columns_and_types(study_folder: Path, name: str, derived_sets: list[str]
         columns.update(derived_columns)
         types.update(column_types_of(derived_index))
         # A periods run's columns are its Period set's.
-        if derived_folder.name.split("-")[0] == PERIOD_SET_KIND:
+        if is_period_set(derived):
             period_set_columns.update(derived_columns)
     return columns, types, period_set_columns
+
+
+def is_period_set(name: str) -> bool:
+    """Whether `name` is a Derived set name of the kind a periods run writes."""
+    return name.startswith(f"{PERIOD_SET_KIND}-")
 
 
 def column_types_of(index: dict[str, object]) -> dict[str, str]:
@@ -646,17 +666,19 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
     its columns, each Grouping column's groups, the time estimate `estimate`, and every
     check, the leakage audit's refusals `leakage_refusals` and the fits' `memory_warnings`
     among them."""
-    sections = _sections_of(roles, workflow)
     rows = []
     for dataset in datasets:
-        for section in sections:
+        for section in _sections_of(roles, workflow, dataset):
             if _holds_section(dataset, section):
                 rows.append(_counted_section_row(section, dataset, roles, workflow))
     refusals, warnings = _counted_checks(roles, datasets, workflow)
     refusals += leakage_refusals
     warnings += memory_warnings
     total_rows = sum(dataset.rows for dataset in datasets)
-    plan = _plan_artifact(rows, total_rows, counted_caption(workflow))
+    caption = counted_caption(workflow)
+    if workflow == "explore" and any(row["period_column"] is not None for row in rows):
+        caption += PERIOD_FITS_CAPTION
+    plan = _plan_artifact(rows, total_rows, caption)
     artifacts = [plan]
     if roles.grouping_columns:
         artifacts.append(_groups_artifact(roles, datasets, total_rows, workflow))
@@ -840,6 +862,8 @@ def _counted_section_row(section: _Section, dataset: _Dataset, roles: _Roles,
         row["model_fits"] = _effects_model_fits(is_target_section, row["groups"])
     elif workflow == "periods" and is_target_section:
         row["model_fits"] = int(_fits_models_for_leads(dataset, roles, section.target))
+    elif workflow == "explore" and section.period_column is not None:
+        row["model_fits"] = 0
     else:
         row["model_fits"] = _model_fits(workflow, is_target_section,
                                         row["groups_meeting_floors"])

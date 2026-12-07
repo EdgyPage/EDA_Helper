@@ -45,11 +45,14 @@ overall row counted the same way.
 ## When the Toolbox runs or proposes it
 
 explore always runs it, in its Segments step, for every model and every Segment: the naive
-Segments of each Grouping column (and of each by month or by Period), the Segments the tree and
+Segments of each Grouping column (and of each by calendar month), the Segments the tree and
 the scan find where the large misses gather, and the clusters. One row per Segment, drawn as
 dots with intervals, never as bars. The ranked Segments come first, sorted by their gap: how
 much larger their 90th-percentile error is than the overall one (for a yes/no Target, how much
 lower their AUC is).
+
+Explore makes a Segment for each level of a selected column from a Period set saved by a
+periods run, such as `Period 1` or `outside` for rows without an assigned Period.
 
 A Segment is ranked only with at least 100 Validation rows from at least 5 Units. A smaller one
 is still shown, after the ranked ones, with its rows and Units, and the Report names the floor

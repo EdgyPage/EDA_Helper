@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -109,6 +109,59 @@ class SegmentCondition:
     missing: bool = False
 
 
+PeriodReader = Callable[[np.ndarray | None], pd.Series]
+
+
+class _PeriodColumnRows:
+    """Cache the sorted positions of one Period column during a traversal."""
+
+    def __init__(self, readers: Mapping[str, PeriodReader]) -> None:
+        self._readers = readers
+        self._held: tuple[str, np.ndarray] | None = None
+
+    def levels_of(self, name: str) -> tuple[np.ndarray, list[str]]:
+        period = self._readers[name](None)
+        return _with_missing_label(period.cat.codes.to_numpy(), list(period.cat.categories))
+
+    def matches_level(self, name: str, code: int, positions: np.ndarray) -> bool:
+        """Check only the given positions against a level in the saved column."""
+        period = self._readers[name](positions)
+        raw_code = -1 if code == len(period.cat.categories) else code
+        return bool(np.all(period.cat.codes.to_numpy() == raw_code))
+
+    def ordered(self, name: str) -> np.ndarray:
+        if self._held is not None and self._held[0] == name:
+            return self._held[1]
+        self._held = None
+        codes, _ = self.levels_of(name)
+        order = np.argsort(codes, kind="stable")
+        self._held = name, order
+        return order
+
+
+@dataclass(frozen=True, kw_only=True)
+class _PeriodRows:
+    """A Period level's slice of one column's sorted positions."""
+
+    source: _PeriodColumnRows
+    name: str
+    code: int
+    start: int
+    stop: int
+
+    def __len__(self) -> int:
+        return self.stop - self.start
+
+    def positions(self) -> np.ndarray:
+        return self.source.ordered(self.name)[self.start:self.stop]
+
+    def matches(self, positions: np.ndarray) -> bool:
+        """Whether the sorted, distinct positions cover exactly this level's rows."""
+        return (len(positions) == len(self) and positions[0] >= 0
+                and bool(np.all(positions[1:] > positions[:-1]))
+                and self.source.matches_level(self.name, self.code, positions))
+
+
 @dataclass(frozen=True, kw_only=True)
 class Segment:
     """A group of Validation rows analysed apart from the rest. `name` says which rows, in
@@ -117,15 +170,28 @@ class Segment:
     "scan" (one column's value, or two columns' values together) or "cluster" (rows alike in
     their Predictors, found by clustering, as description only); `columns` are the columns it
     is made from; and
-    `rows` are its row positions among the Validation rows. A tree's or scan's Segment also
-    keeps its rule as data, in `conditions`, one per column it tests (none for a tree that
-    never split): `rows_meeting` re-forms the Segment on other rows from them."""
+    `rows` holds its membership and `positions` gives its ordered row positions. A tree's or
+    scan's Segment also keeps its rule as data, in `conditions`, one per column it tests
+    (none for a tree that never split): `rows_meeting` re-forms it on other rows from them."""
 
     name: str
     kind: str
     columns: list[str]
-    rows: np.ndarray
+    rows: np.ndarray | _PeriodRows
     conditions: list[SegmentCondition] = field(default_factory=list)
+
+    @property
+    def positions(self) -> np.ndarray:
+        """The Segment's row positions in the part, in their original order."""
+        if isinstance(self.rows, _PeriodRows):
+            return self.rows.positions()
+        return self.rows
+
+    def has_positions(self, positions: np.ndarray) -> bool:
+        """Whether the positions match, with no need to sort a Period column again."""
+        if isinstance(self.rows, _PeriodRows):
+            return self.rows.matches(positions)
+        return np.array_equal(self.rows, positions)
 
 
 def rows_meeting(table: pd.DataFrame, conditions: list[SegmentCondition]) -> np.ndarray:
@@ -334,12 +400,16 @@ def p90_miss_of(misses: np.ndarray, weights: np.ndarray | None = None) -> float:
 
 
 def naive_segments_of(table: pd.DataFrame, grouping_columns: list[str],
-                      time_column: str | None) -> list[Segment]:
+                      time_column: str | None, *,
+                      period_columns: Mapping[str, PeriodReader] | None = None
+                      ) -> list[Segment]:
     """The naive Segments of the Validation rows in `table`: one for each value of each
     Grouping column, such as "site = harbour", and, with a `time_column`, one for each value
     by each span of time, such as "site = harbour and order_date in 2025-03". A date column's
     span is its calendar month; any other column's values are its spans, such as a Period
-    column's Periods. A missing value is its own value, "missing". Every group is a Segment,
+    column's Periods. Each `period_columns` reader supplies the column's values on the part
+    when given None, or only the positions it is given. Each level forms a separate Segment.
+    A missing value is its own value, "missing". Every group is a Segment,
     however small: `segment_table_of` shows each with its rows, Units and periods, and ranks
     only those meeting the floors."""
     found = []
@@ -359,6 +429,25 @@ def naive_segments_of(table: pd.DataFrame, grouping_columns: list[str],
             crossed_codes = codes * len(time_names) + time_codes
             found += _segments_by_codes(crossed_codes, crossed_names, [column, time_column],
                                         "naive")
+    if period_columns:
+        found += _period_segments_of(period_columns)
+    return found
+
+
+def _period_segments_of(readers: Mapping[str, PeriodReader]) -> list[Segment]:
+    """Count each Period level and keep the slice that will score it when needed."""
+    source = _PeriodColumnRows(readers)
+    found = []
+    for name in readers:
+        codes, labels = source.levels_of(name)
+        counts, starts = _code_slices_of(codes, len(labels))
+        del codes
+        for code in np.flatnonzero(counts):
+            rows = _PeriodRows(source=source, name=name, code=int(code),
+                               start=int(starts[code]),
+                               stop=int(starts[code] + counts[code]))
+            found.append(Segment(name=f"{name} = {labels[code]}", kind="naive",
+                                 columns=[name], rows=rows))
     return found
 
 
@@ -384,21 +473,31 @@ def _codes_and_labels_of(values: np.ndarray) -> tuple[np.ndarray, list[str]]:
     else:
         codes, values_found = pd.factorize(values, sort=True)
         labels = [str(value) for value in values_found]
-    if (codes == -1).any():
-        codes[codes == -1] = len(labels)
+    return _with_missing_label(codes, labels)
+
+
+def _with_missing_label(codes: np.ndarray, labels: list[str]) -> tuple[np.ndarray, list[str]]:
+    """Give a missing value the code after the present levels, where one occurs."""
+    missing = codes == -1
+    if missing.any():
+        codes = np.where(missing, len(labels), codes)
         labels.append(MISSING_LEVEL)
     return codes, labels
 
 
+def _code_slices_of(codes: np.ndarray, levels: int) -> tuple[np.ndarray, np.ndarray]:
+    """Each level's row count and where its slice of the sorted positions starts."""
+    counts = np.bincount(codes, minlength=levels)
+    return counts, np.cumsum(counts) - counts
+
+
 def _segments_by_codes(codes: np.ndarray, names: list[str], columns: list[str],
                        kind: str) -> list[Segment]:
-    """One Segment for each code found in `codes`, named by `names[code]`, holding the rows
-    with that code."""
+    """One Segment per observed code, with a slice of the shared sorted row positions."""
     order = np.argsort(codes, kind="stable")
-    counts = np.bincount(codes, minlength=len(names))
-    starts = np.cumsum(counts) - counts
+    counts, starts = _code_slices_of(codes, len(names))
     return [Segment(name=names[code], kind=kind, columns=list(columns),
-                    rows=np.sort(order[starts[code]:starts[code] + counts[code]]))
+                    rows=order[starts[code]:starts[code] + counts[code]])
             for code in np.flatnonzero(counts)]
 
 
@@ -471,17 +570,18 @@ def _table_row(segment: Segment, actual: np.ndarray, predicted: np.ndarray,
                yes_no: bool, seed: int, level: float, part: str) -> dict[str, object]:
     """One Segment's row of the Segment table, before its gap and ranks, each interval at
     confidence `level`."""
-    units_here = units[segment.rows]
+    positions = segment.positions
+    units_here = units[positions]
     unit_count = len(np.unique(units_here))
     periods = None
     if period_codes is not None:
-        periods = len(np.unique(period_codes[segment.rows]))
+        periods = len(np.unique(period_codes[positions]))
     row = {"segment": segment.name, "kind": segment.kind,
            "columns": ", ".join(segment.columns), "rows": len(segment.rows),
            "units": unit_count, "periods": periods,
            "ranked": _is_rankable(segment, unit_count),
            "note": _note_of(segment, unit_count, part)}
-    measures = error_measures_of(actual[segment.rows], predicted[segment.rows], units_here,
+    measures = error_measures_of(actual[positions], predicted[positions], units_here,
                                  seed, level=level, overall_p90=overall_p90, yes_no=yes_no)
     for name, (estimate, low, high) in measures.items():
         row[name] = estimate
@@ -555,8 +655,9 @@ def _add_gaps_and_ranks(table: pd.DataFrame, units: np.ndarray, actual: np.ndarr
     table["p_value"] = math.nan
     for position, segment in enumerate(segments, start=1):
         if table.at[position, "ranked"]:
+            positions = segment.positions
             table.at[position, "p_value"] = _large_miss_p_value(
-                is_large_miss[segment.rows], units[segment.rows], overall_share)
+                is_large_miss[positions], units[positions], overall_share)
     ranked = table["ranked"].to_numpy()
     tested = ranked & table["p_value"].notna().to_numpy()
     table["bh_adjusted_p_value"] = math.nan

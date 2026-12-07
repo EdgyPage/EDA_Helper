@@ -183,6 +183,37 @@ def test_segments_of_the_same_rows_give_one_lead() -> None:
     assert "site in {harbour}" not in two_years_of_leads()
 
 
+@pytest.mark.parametrize("duplicates", [False, True])
+def test_period_leads_read_columns_together_and_keep_the_ranked_order(duplicates: bool) -> None:
+    rows = np.arange(300)
+    levels = ["one", "two", "three"]
+    a = pd.Series(pd.Categorical.from_codes(rows % 3, categories=levels))
+    other_codes = rows % 3 if duplicates else rows // 100
+    b = pd.Series(pd.Categorical.from_codes(other_codes, categories=levels))
+    opened = []
+
+    def read(name: str, period: pd.Series, positions: np.ndarray | None = None) -> pd.Series:
+        if positions is not None:
+            return period.iloc[positions]
+        opened.append(name)
+        return period
+
+    validation = pd.DataFrame({"staff": rows % 7})
+    found = segments.naive_segments_of(
+        validation, [], None, period_columns={"a": lambda at=None: read("a", a, at),
+                                              "b": lambda at=None: read("b", b, at)})
+    opened.clear()
+    ranked = ["a = one", "b = two", "a = three", "b = one", "a = two", "b = three"]
+    scores = pd.DataFrame({"segment": ranked, "ranked": True, "gap": 1.0,
+                           "bh_adjusted_p_value": 0.001})
+    given = leads.leads_of(found, {"plain": scores, "other": scores}, validation,
+                           rows % 9, np.zeros(len(rows)), rows, ["staff"],
+                           years_of_history=2.0, later_tables=None, seed=1, level=0.95)
+    expected = ranked[:3] if duplicates else ranked
+    assert [lead.segment for lead in given] == expected
+    assert opened == ["a", "b", "a", "b"]
+
+
 def test_with_three_years_a_gap_that_persisted_makes_a_lead_that_passed_every_check() -> None:
     found = leads_found(3.0, later_tables(harbour_wide=True))
     assert found["site = harbour"].not_passed == []

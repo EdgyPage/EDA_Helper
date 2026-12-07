@@ -170,9 +170,7 @@ def test_from_the_header_alone_the_plan_shows_its_shape_with_no_counts() -> None
 
 
 @pytest.mark.parametrize("workflow", ["explore", "effects", "periods"])
-def test_only_explore_offers_no_period_sections(workflow: str) -> None:
-    # 0.2 ticket 19 Q5: explore's Segments read no Period column in v1, so its plan offers
-    # no section by a Period; effects and periods keep theirs.
+def test_only_explore_skips_date_period_sections(workflow: str) -> None:
     explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=["site"],
                                periods=["order_date"], clean_datasets=[],
                                kinds={"order_date": "date"})
@@ -182,7 +180,14 @@ def test_only_explore_offers_no_period_sections(workflow: str) -> None:
     else:
         assert sections == ["revenue", "revenue by site", "revenue by order_date",
                             "revenue by site within order_date"]
-    assert ("period" in run_plan.MAKES[workflow]) is (workflow != "explore")
+
+
+def test_a_named_period_set_offers_explore_a_period_section_before_counts() -> None:
+    explore = explore_run_file(targets={"revenue": ["staff"]}, grouping=["site", "period"],
+                               periods=["period", "order_date"], clean_datasets=[],
+                               derived_sets=["periods-weekly-1"], kinds={"order_date": "date"})
+    sections = section_table(plan_of(None, explore))
+    assert list(sections.index) == ["revenue", "revenue by site", "revenue by period"]
 
 
 def test_each_target_gets_its_own_sections_in_order() -> None:
@@ -288,6 +293,16 @@ def test_a_period_set_counts_its_periods_and_each_group_within_them(tmp_path: Pa
     # tiny's 10 Validation rows split in two are still below the floors; the four others
     # meet them.
     assert sections.loc["revenue by site within period", "groups_meeting_floors"] == 4
+    explore["columns"]["period_columns"].append("order_date")
+    explore["columns"]["grouping_columns"].append("period")
+    result = plan_of(tmp_path, explore)
+    sections = section_table(result)
+    assert result.proposals[0].refuse == []
+    assert list(sections.index) == ["revenue", "revenue by site", "revenue by period"]
+    assert sections.loc["revenue by period", "groups"] == 2
+    assert sections.loc["revenue by period", "model_fits"] == 0
+    assert "A Period row scores the existing fits and counts zero new fits" in (
+        result.artifacts[0].caption)
 
 
 def test_a_date_period_column_passes_and_its_periods_are_left_to_the_run(

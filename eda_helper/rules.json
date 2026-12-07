@@ -520,7 +520,8 @@
   "makes": {
    "explore": {
     "target": "each column's distribution; each Predictor tested against the Target; how much the Predictors overlap, and which to prune; the models, ranked on the Validation part; the Segments the models predict worse, and Leads; the best models scored once on the Confirmation part",
-    "grouping": "models ranked in each group; the gaps between groups, drawn as dots with intervals; Leads"
+    "grouping": "models ranked in each group; the gaps between groups, drawn as dots with intervals; Leads",
+    "period": "the fitted models scored in the Segments for this Period column; the gaps drawn as dots with intervals"
    },
    "effects": {
     "target": "each Causal graph checked against the data; a graph searched from the data; the columns each Node's estimate must hold fixed (its adjustment set); how much each Node affects the Target, if the drawn graph is right and complete; how strong a hidden influence on both would have to be to explain each estimate away; the estimates checked again on the Confirmation part",

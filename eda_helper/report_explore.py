@@ -82,7 +82,7 @@ from .run_plan import BASELINE_ROW, FITTED_MODEL_NAME, models_offered_for
 from .segments import (FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of, ranking_measures_of,
                        ranking_rule_of)
 from .steps_explore import (MISSINGNESS, MISSINGNESS_ENTRY, MODELS_PROFILE, SCORE_DETAIL_IDS,
-                            WEIGHTS_SENTENCE)
+                            SEGMENTS_PROFILE, WEIGHTS_SENTENCE)
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_models import NUMBER_TYPES, model_row
 from .suite_tests import STANDARD_TESTS, TESTS
@@ -1628,6 +1628,11 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object],
              f"{number_text(FLOOR_ROWS)} Validation rows and {number_text(FLOOR_UNITS)} "
              "Units. "
              f"{_guide_links(SEGMENT_ENTRIES, links)}</p>"]
+    roles = links.artifacts.get(artifact_id_of(SEGMENTS_PROFILE, target))
+    if roles is not None and roles.data.get("period_columns"):
+        shown.append("<p>Each level of a selected Period column is a separate Segment. "
+                     "The level named <code>outside</code> holds rows the saved Period "
+                     "set left without an assigned Period.</p>")
     for view in views:
         if view.label:
             shown.append(f"<h4>{page.escaped_text(view.whose)}, against the rest</h4>")

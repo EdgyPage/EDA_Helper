@@ -606,6 +606,34 @@ def test_segment_gaps_are_drawn_as_dots_for_every_view(example: Written) -> None
             assert 'class="dot' in graph
 
 
+
+def with_period_segment_columns(example: Written, columns: list[str]) -> StepInputs:
+    """The example Report's inputs with saved Segment roles for its number Target."""
+    earlier = dict(example.inputs.earlier)
+    step = earlier["segments_and_leads"]
+    artifacts = [dataclasses.replace(item, data=item.data | {"period_columns": columns})
+                 if item.id == "profile:segments-order_value" else item
+                 for item in step.artifacts]
+    earlier["segments_and_leads"] = dataclasses.replace(step, artifacts=artifacts)
+    return dataclasses.replace(example.inputs, earlier=earlier)
+
+
+def test_an_explore_report_without_period_segments_is_unchanged_byte_for_byte(
+        example: Written) -> None:
+    rendered = report_explore.explore_report(with_period_segment_columns(example, [])).text
+    assert rendered.encode("utf-8") == example.report_file.read_bytes()
+
+
+def test_the_segments_report_explains_the_period_set_s_outside_level(example: Written) -> None:
+    rendered = report_explore.explore_report(
+        with_period_segment_columns(example, ["period"])).text
+    section = part_of(rendered, "order_value", "segments")
+    assert "Each level of a selected Period column is a separate Segment." in section
+    assert "<code>outside</code> holds rows the saved Period set left without an assigned" in (
+        section)
+    assert "Each level of a selected Period column" not in part_of(rendered, "late", "segments")
+
+
 def test_segments_under_the_floors_are_named_as_using_the_overall_model(
         example: Written) -> None:
     segments = part_of(example.text, "order_value", "segments")

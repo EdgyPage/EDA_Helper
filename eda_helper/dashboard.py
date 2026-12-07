@@ -4236,30 +4236,42 @@ function planRolesOf(runFile) {
     }
   }
   const kinds = new Map(runFile.columns.kinds.map(tagged => [tagged.column, tagged.kind]));
+  const hasPeriodSet = runFile.inputs.derived_sets.some(
+    name => name.startsWith(`${PLAN.period_set_kind}-`));
   return {targets: targets, grouping: runFile.columns.grouping_columns,
-    periods: runFile.columns.period_columns, kinds: kinds};
+    periods: runFile.columns.period_columns, kinds: kinds, hasPeriodSet: hasPeriodSet};
 }
 
 // The sections of the Report of a run of `workflow`, in its order: each Target, then by each
 // Grouping column, each Period column, and each Grouping column within each Period column;
 // only the kinds of section run_plan.MAKES names for the Workflow.
 function planSectionsOf(roles, workflow) {
+  const makes = PLAN_RULES.makes[workflow];
+  let periods = roles.periods;
+  let groupings = roles.grouping;
+  if (workflow === 'explore') {
+    periods = roles.hasPeriodSet
+      ? periods.filter(name => roles.kinds.get(name) !== 'date') : [];
+    groupings = groupings.filter(name => !periods.includes(name));
+  }
   const sections = [];
   for (const target of roles.targets) {
     sections.push({target: target, grouping: null, period: null});
-    for (const grouping of roles.grouping) {
+    for (const grouping of groupings) {
       sections.push({target: target, grouping: grouping, period: null});
     }
-    for (const period of roles.periods) {
+    for (const period of periods) {
       sections.push({target: target, grouping: null, period: period});
     }
-    for (const grouping of roles.grouping) {
-      for (const period of roles.periods) {
-        sections.push({target: target, grouping: grouping, period: period});
+    if (hasKey(makes, 'grouping and period')) {
+      for (const grouping of groupings) {
+        for (const period of periods) {
+          sections.push({target: target, grouping: grouping, period: period});
+        }
       }
     }
   }
-  return sections.filter(section => hasKey(PLAN_RULES.makes[workflow], sectionKindOf(section)));
+  return sections.filter(section => hasKey(makes, sectionKindOf(section)));
 }
 
 // A section's name, as the Report's contents show it: "revenue", "revenue by site",
@@ -4559,6 +4571,11 @@ function madePlanTableElement(proposal) {
   const named = proposal.change.clean_datasets;
   if (Array.isArray(named) && named.length === 0) {
     caption = PLAN.shape_caption;
+  } else if (current.edited.workflow === 'explore') {
+    const period = PLAN.table_columns.indexOf('period_column');
+    if (madePlanTable.rows.some(row => row[period] !== '')) {
+      caption += PLAN.period_fits_caption;
+    }
   }
   const numbers = PLAN_RULES.counts.map(count => PLAN.table_columns.indexOf(count));
   return make('div', {}, [make('p', {}, [make('b', {}, ['The Run plan\'s table.']), ' ',
@@ -5444,6 +5461,8 @@ def run_plan_data() -> dict[str, object]:
             "table_columns": list(table.data.columns),
             "shape_caption": table.caption, "counted_captions": counted_captions,
             "identifier_name_patterns": IDENTIFIER_NAME_PATTERNS,
+            "period_set_kind": run_plan.PERIOD_SET_KIND,
+            "period_fits_caption": run_plan.PERIOD_FITS_CAPTION,
             "snippet_rows": SNIPPET_ROWS, "snippet_bytes": SNIPPET_BYTES}
 
 

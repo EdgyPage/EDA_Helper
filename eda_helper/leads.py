@@ -34,6 +34,7 @@ pass. For a yes/no Target a miss is how far each row's chance of a yes lies from
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 
 import numpy as np
@@ -121,19 +122,25 @@ def leads_of(segments_found: list[Segment], tables: dict[str, pd.DataFrame],
     by_name = {}
     for segment in segments_found:
         by_name.setdefault(segment.name, segment)
-    overall_p90 = p90_miss_of(actual - predicted)
-    missing = {column: validation[column].isna().to_numpy() for column in predictors}
-    repeated = _repeated_rows_of(validation, predictors, actual)
-    found = []
-    rows_of_leads = []
-    for name in _shared_gaps_of(tables, level):
+    ranked = _shared_gaps_of(tables, level)
+    for name in ranked:
         if name not in by_name:
             refuse(f"{name} is in the Segment tables but not among the Segments given: pass "
                    f"the same Segments the tables were made from.")
-        rows = by_name[name].rows
-        if _is_among(rows, rows_of_leads):
+    ranks = {name: rank for rank, name in enumerate(ranked)}
+    candidates = [segment for name, segment in by_name.items() if name in ranks]
+    distinct = _first_of_each_membership(candidates, ranks)
+    overall_p90 = p90_miss_of(actual - predicted)
+    missing = {column: validation[column].isna().to_numpy() for column in predictors}
+    repeated = _repeated_rows_of(validation, predictors, actual)
+    found = {}
+    # Candidate construction groups the levels of each Period column. Measure in that
+    # order so the column's shared positions stay open through every level visited.
+    for segment in candidates:
+        name = segment.name
+        if name not in distinct:
             continue
-        rows_of_leads.append(rows)
+        rows = segment.positions
         misses = actual[rows] - predicted[rows]
         closed = _gap_closed_by_columns(validation.iloc[rows][predictors], misses,
                                         units[rows], overall_p90, seed)
@@ -147,11 +154,30 @@ def leads_of(segments_found: list[Segment], tables: dict[str, pd.DataFrame],
             not_passed.append("not_persisted")
         if problems:
             not_passed.append("data_checks")
-        found.append(Lead(segment=name,
-                          error_here=p90_miss_of(misses),
-                          error_overall=overall_p90, gap_closed_by_columns=closed,
-                          not_passed=not_passed, data_problems=problems))
-    return found
+        found[name] = Lead(segment=name, error_here=p90_miss_of(misses),
+                           error_overall=overall_p90, gap_closed_by_columns=closed,
+                           not_passed=not_passed, data_problems=problems)
+    return [found[name] for name in ranked if name in found]
+
+
+def _first_of_each_membership(candidates: list[Segment], ranks: dict[str, int]) -> set[str]:
+    """The best-ranked name for each exact group of rows, found in column order."""
+    by_fingerprint: dict[bytes, list[Segment]] = {}
+    for segment in candidates:
+        rows = segment.positions
+        fingerprint = hashlib.sha256(np.ascontiguousarray(rows, dtype=np.intp)).digest()
+        same_fingerprint = by_fingerprint.setdefault(fingerprint, [])
+        for index, earlier in enumerate(same_fingerprint):
+            if earlier.has_positions(rows):
+                if ranks[segment.name] < ranks[earlier.name]:
+                    same_fingerprint[index] = segment
+                break
+        else:
+            same_fingerprint.append(segment)
+    names = set()
+    for matches in by_fingerprint.values():
+        names.update(segment.name for segment in matches)
+    return names
 
 
 def lead_sentence_of(lead: Lead, error_here: str, error_overall: str, *,
@@ -224,11 +250,6 @@ def _is_measurably_worse(row: pd.Series, level: float) -> bool:
     is never under it)."""
     return (bool(row["ranked"]) and row["gap"] > 0
             and row["bh_adjusted_p_value"] < significance_level_of(level))
-
-
-def _is_among(rows: np.ndarray, rows_of_leads: list[np.ndarray]) -> bool:
-    """Whether `rows` are the very rows of a Lead already found."""
-    return any(np.array_equal(rows, earlier) for earlier in rows_of_leads)
 
 
 def _gap_closed_by_columns(design: pd.DataFrame, misses: np.ndarray, units: np.ndarray,

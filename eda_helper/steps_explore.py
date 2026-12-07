@@ -89,6 +89,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -125,11 +126,13 @@ from .run_plan import (
     add_result,
     best_of_latest_run,
     column_types_of,
+    is_period_set,
     run_plan_result,
     unit_keys_of,
 )
 from .run_summary import gathered_sizes, model_sizes_of, segment_sizes_of, weeks_of
 from .segments import (
+    PeriodReader,
     Segment,
     best_models_of,
     cluster_segments_of,
@@ -1875,14 +1878,15 @@ class _View:
 class _PartRows:
     """One part's complete rows, as the Segments read them: `table` holds the Predictors, the
     Grouping columns and the date; `positions` are the rows' positions in the Clean dataset,
-    `units` each row's Unit, `periods` each row's date (or None), and `time_column` the date's
-    name."""
+    `units` each row's Unit, `periods` each row's date (or None), `time_column` the date's
+    name, and `period_columns` the readers of the named columns from Period sets."""
 
     table: pd.DataFrame
     positions: np.ndarray
     units: np.ndarray
     periods: np.ndarray | None
     time_column: str | None
+    period_columns: dict[str, PeriodReader]
 
 
 def _segments_of(inputs: StepInputs, target: str) -> StepResult:
@@ -1890,16 +1894,26 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
     and, with under three years of history, its Leads."""
     profile = _profile_of(inputs.earlier, target)
     rows, fits = _rows_and_fits_again_of(inputs, profile)
-    grouping = inputs.run_file["columns"]["grouping_columns"]
-    validation = _part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping)
+    columns = inputs.run_file["columns"]
+    period_columns = _named_period_columns_of(inputs.study_folder, profile,
+                                             columns["period_columns"])
+    grouping = [name for name in columns["grouping_columns"] if name not in period_columns]
+    validation = _part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
+                               period_columns)
     scores = artifact_of(inputs.earlier["models"],
                          artifact_id_of("table:model-scores", target)).data
+    segment_profile: dict[str, object] = {"target": target, "grouping": grouping}
+    title = f"The Grouping columns {target}'s Segments read"
+    caption = ("The Grouping columns the naive Segments were formed on, which the last step "
+               "reads to form them again.")
+    if period_columns:
+        segment_profile["period_columns"] = period_columns
+        title = f"The Grouping and Period columns {target}'s Segments read"
+        caption = ("The Grouping and Period columns that form the naive Segments. "
+                   "The last step reads them again to re-form the Segments it checks.")
     result = StepResult(artifacts=[ArtifactData(
         id=artifact_id_of(SEGMENTS_PROFILE, target), kind="test result",
-        title=f"The Grouping columns {target}'s Segments read",
-        caption="The Grouping columns the naive Segments were formed on, which the last step "
-                "reads to form them again.",
-        n=len(validation.positions), data={"target": target, "grouping": grouping})])
+        title=title, caption=caption, n=len(validation.positions), data=segment_profile)])
     met = [{"K": max(1, len(rows.classes))}]
     for view in _views_of(rows, fits, validation.positions):
         best = _best_overall_of(scores, view)
@@ -1966,8 +1980,21 @@ def _quantile_coefficients_of(models_result: StepResult, target: str,
     return tables
 
 
+def _named_period_columns_of(study_folder: Path, profile: dict[str, object],
+                            named: list[str]) -> dict[str, str]:
+    """The Period set that supplies each named Period column for this Target."""
+    if not named:
+        return {}
+    held = {}
+    for derived in profile["derived_sets"]:
+        if is_period_set(derived):
+            index = read_column_index(study_folder / derived)
+            held.update({entry["name"]: derived for entry in index["columns"]})
+    return {name: held[name] for name in named if name in held}
+
+
 def _part_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRows,
-                  part: str, grouping: list[str]) -> _PartRows:
+                  part: str, grouping: list[str], period_columns: dict[str, str]) -> _PartRows:
     """The complete rows of one part of the Split, with the columns the Segments read."""
     held = _dataset_columns_of(study_folder, profile)
     absent = [name for name in grouping if name not in held]
@@ -1981,6 +2008,8 @@ def _part_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRow
     if date is not None:
         names.append(date)
     table = pd.DataFrame(_columns_at(study_folder, profile, names, positions))
+    readers = {name: partial(_period_values_at, study_folder / derived, name, positions)
+               for name, derived in period_columns.items()}
     units = positions
     if rows.units is not None:
         units = rows.units[positions]
@@ -1988,7 +2017,15 @@ def _part_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRow
     if date is not None:
         periods = table[date].to_numpy()
     return _PartRows(table=table, positions=positions, units=units, periods=periods,
-                     time_column=date)
+                     time_column=date, period_columns=readers)
+
+
+def _period_values_at(folder: Path, name: str, positions: np.ndarray,
+                      selected: np.ndarray | None) -> pd.Series:
+    """Read the selected positions within a Split part, or the whole part when None."""
+    if selected is not None:
+        positions = positions[selected]
+    return open_clean_dataset(folder, [name])[name].iloc[positions]
 
 
 def _dataset_columns_of(study_folder: Path, profile: dict[str, object]) -> list[str]:
@@ -2044,10 +2081,13 @@ def _found_segments_of(validation: _PartRows, view: _View, best: str,
     scan's on the large misses of the model chosen best overall, then the clusters of the
     measured Predictors, with the sample they were found on."""
     is_large = large_misses_of(view.actual, view.predicted[best])
-    columns = list(dict.fromkeys([*profile["predictors"], *grouping]))
-    found = naive_segments_of(validation.table, grouping, validation.time_column)
-    found += tree_segments_of(validation.table, columns, is_large, SEED)
-    found += scan_segments_of(validation.table, columns, is_large, validation.units)
+    columns = [name for name in dict.fromkeys([*profile["predictors"], *grouping])
+               if name not in validation.period_columns]
+    found = naive_segments_of(validation.table, grouping, validation.time_column,
+                              period_columns=validation.period_columns)
+    if columns:
+        found += tree_segments_of(validation.table, columns, is_large, SEED)
+        found += scan_segments_of(validation.table, columns, is_large, validation.units)
     measured = [name for name in profile["predictors"]
                 if profile["types"][name] in MEASURE_TYPES]
     if not measured:
@@ -2153,9 +2193,13 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     scores = confirmation_scores_of(fits.fits, scored, rows, SEED)
     result = _confirmation_scores_result(target, rows, scores, chosen, persistence)
     met = [{"chosen_fits": len(scored), "K": max(1, len(rows.classes))}]
-    grouping = artifact_of(earlier, artifact_id_of(SEGMENTS_PROFILE, target)).data["grouping"]
-    parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping),
-             _part_rows_of(inputs.study_folder, profile, rows, CONFIRMATION, grouping))
+    segment_profile = artifact_of(earlier, artifact_id_of(SEGMENTS_PROFILE, target)).data
+    grouping = segment_profile["grouping"]
+    period_columns = segment_profile.get("period_columns", {})
+    parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
+                           period_columns),
+             _part_rows_of(inputs.study_folder, profile, rows, CONFIRMATION, grouping,
+                           period_columns))
     validation_scores = artifact_of(inputs.earlier["models"],
                                      artifact_id_of("table:model-scores", target)).data
     later_views = {view.label: view for view in _later_views_of(rows, scores)}
@@ -2327,8 +2371,8 @@ def _reformed_segments_of(found: list[Segment], names: set[str],
     can't be, and a Segment that holds no row of the Confirmation part (a month it doesn't
     hold) isn't."""
     later = parts[1]
-    naive = {segment.name: segment
-             for segment in naive_segments_of(later.table, grouping, later.time_column)}
+    naive = {segment.name: segment for segment in naive_segments_of(
+        later.table, grouping, later.time_column, period_columns=later.period_columns)}
     reformed = []
     seen = set()
     for segment in found:

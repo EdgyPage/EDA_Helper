@@ -1,7 +1,7 @@
 # Explore's Segments by Period
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 44, 46, 48
 
 ## What to build
@@ -50,3 +50,62 @@ G14 (the user, 2026-12-05); the whiteboard review's Q5, kept in 0.2.
 - The beginner reader has read the changed Report sentences and guide sentence, its report
   linked here.
 - Nothing that ships names a planning record or "the work computer".
+
+## Comments
+
+- Both review axes signed off after the follow-ups. The
+  [beginner reader](../reports/50-beginner-reader.md) checked the Run plan, Report and guide.
+- The final integrated run on dev with two workers passed 5,315 tests with one skip.
+  All seven focused slow scaling checks passed. The Period-only test uses a separate Study
+  so the tests for the latest finished Explore run keep their original fixture.
+
+- The saved Period levels use their labels from the Derived set, including `outside`.
+  The Validation table scores them separately. Confirmation re-forms the same Period
+  levels under the existing ranked and worst-looking Segment rules and uses them for
+  Lead persistence where the run has enough history. Ordinary Grouping by calendar
+  month remains available. A column named in both roles is treated as a Period column
+  for its Segment and appears once in the plan.
+- The Run plan offers a counted Period row only where the Target's dataset has that
+  named column from a Period set. The row reports the existing fits and counts zero new
+  fits. The Dashboard's shape from the Run file uses the named Period set and explicit
+  date hints. The Dashboard and the Run plan share the Period-row text in `rules.json`.
+  This required scoped edits to `rules.json`, `dashboard.py`, and the generated
+  `dashboard.html` outside the initial list.
+- A Period Segment stores its row count and slice. The step opens one saved column
+  at a time through the Clean dataset reader and keeps one sorted position array
+  per Split part. Each Period level reads a slice of that array. The supporting
+  `leads.py` edit uses those row positions on demand. It retains one digest per
+  candidate and compares the actual positions if digests agree, preserving duplicate
+  suppression without retaining all the read arrays.
+- The initial Plan and Validation tests failed because they had no Period rows. The
+  initial Report wording test failed because the outside caption was absent.
+  The focused Segments, Leads, Run plan, Dashboard and repository checks passed
+  (329 tests). Node 22 ran the generated Dashboard's Explore plan with both roles
+  assigned to one Period column, an explicit date, and a no-Period case.
+- The Standards follow-up traverses qualified Leads in the Segment construction order,
+  which keeps each Period column's levels together, then returns them in ranked order.
+  When row digests agree, the exact check reads only the matching candidate's positions
+  from the saved column. The two tests with interleaved rankings reproduced six and
+  seven full column reads before the fix. Each now uses two reads per column, with the
+  original rank deciding which duplicate name stays. The Dashboard parity fixture
+  also holds the Node 22 output for a named Period set, a duplicate role, and a date hint.
+- Both focused Explore tests passed, including a run with the Period column as its
+  only Predictor and no Grouping column. The baseline renderer from `8a00786`
+  and the candidate rendered the same no-Period example Study inputs, with the same
+  recorded timings. Their complete HTML matched byte for byte (3,753,762 bytes,
+  SHA-256 `2fb45cacc3152bbfe828e8085b5d4d574dfc12cad0a4a8a5fe179d649a9c42ea`).
+  Both Report regression checks passed on that fixture.
+- All five focused scaling checks passed. At four levels and one Period column,
+  250,000 to 500,000 rows took 1.96 times as long and allocated 2.154 to 4.300 MiB
+  at peak. At 250,000 rows, doubling the level count from four to eight took
+  0.99 times as long and allocated 2.154 to 2.155 MiB. Doubling Period columns
+  from two to four at four levels took 1.98 times as long and allocated
+  2.156 to 2.159 MiB. These checks build and traverse membership indices. Each
+  column adds one pass over its assessed rows; its levels partition that pass.
+  Model, Predictor and resample counts stayed fixed. Full-step peak memory is a
+  separate CI check, which needs Linux.
+
+### For CHANGES.md
+
+- Explore can score models in Segments for each level of a named Period column from a Period
+  set. A later Confirmation check can re-form the selected Segments on fresh rows.

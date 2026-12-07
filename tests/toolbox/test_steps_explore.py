@@ -36,7 +36,7 @@ from eda_helper import intervals, leads, report, run_file, segments
 from eda_helper import steps_explore, suite_models
 from eda_helper import wording, workflows
 from eda_helper.artifacts import artifact_id_of, id_name_of
-from eda_helper.clean_dataset import open_clean_dataset
+from eda_helper.clean_dataset import open_clean_dataset, write_derived_set
 from eda_helper.records import (ArtifactData, Claim, LedgerEntry, Proposal, StepInputs,
                                 StepResult)
 from eda_helper.refusals import Refused
@@ -809,6 +809,83 @@ def test_each_quantile_model_is_fitted_once_by_the_models_step_and_only_predicte
     assert quantiles == []
     for step, result in later.items():
         check_same_artifacts(result.artifacts, explored.results[step].artifacts)
+
+
+PERIOD_LEVELS = ("Period 1 (2025-01-06 to 2025-03-30)",
+                 "Period 2 (2025-03-31 to 2025-06-29)", "outside")
+PERIOD_SET_NAME = "periods-for-segments-1"
+
+
+@pytest.fixture(scope="module")
+def period_set(explored: Explored) -> str:
+    """A saved Period set with rows of every level on both parts of the Split."""
+    (clean,) = explored.study_folder.glob("clean-*")
+    dates = open_clean_dataset(clean, ["order_date"])["order_date"]
+    # Give the saved levels rows in both parts so this test can exercise re-forming
+    # without depending on which dates the example's Split happened to hold out.
+    values = np.resize(PERIOD_LEVELS, len(dates))
+    write_derived_set(explored.study_folder / PERIOD_SET_NAME, clean,
+                      {"period": pd.Series(pd.Categorical(values))}, lineage={})
+    return PERIOD_SET_NAME
+
+
+def test_explore_scores_period_levels_as_separate_segments(explored: Explored,
+                                                          period_set: str) -> None:
+    content = read_content(explored.run_folder)
+    content["inputs"]["derived_sets"] = [period_set]
+    content["columns"]["period_columns"] = ["period", "order_date"]
+    content["objective"]["targets"] = [
+        entry for entry in content["objective"]["targets"] if entry["target"] == "order_value"]
+    earlier = dict(explored.results)
+    inputs = StepInputs(run_file=content, earlier=earlier, study_folder=explored.study_folder)
+    earlier["clean_dataset_and_objective"] = steps_explore.clean_dataset_and_objective(inputs)
+    with fewer_resamples():
+        validation = steps_explore.segments_and_leads(inputs)
+    items = {item.id: item.data for item in validation.artifacts}
+    best = items["table:best-models-order_value"]
+    overall = best.loc[best["segment"] == "overall", "best_model"].item()
+    table = items[artifact_id_of("table:segments", "order_value", str(overall))]
+    period_rows = table[table["segment"].str.contains("period = ", regex=False)]
+    assert set(period_rows["segment"]) == {f"period = {name}" for name in PERIOD_LEVELS}
+    assert set(period_rows["columns"]) == {"period"}
+    assert "site = north" in set(table["segment"])
+    # Confirmation re-forms the ranked, worst-looking naive Segment. Choose one of the
+    # Period levels as that Segment so the test does not depend on the model's ranking.
+    chosen = table["segment"] == "period = outside"
+    assert table.loc[chosen, "ranked"].item()
+    table["worst_looking"] = chosen
+    earlier["segments_and_leads"] = validation
+    with fewer_resamples():
+        confirmation = steps_explore.confirmation(inputs)
+    (checked,) = [item for item in confirmation.artifacts
+                  if item.id == "table:segments-confirmation-order_value"]
+    assert "period = outside" in set(checked.data["segment"])
+
+
+def test_explore_forms_segments_when_the_only_predictor_is_a_period_column(
+        explored: Explored, period_set: str, tmp_path: Path) -> None:
+    study_folder = tmp_path / "study"
+    shutil.copytree(explored.study_folder, study_folder)
+    run = new_explore_run(study_folder, {"order_value": ["period"]}, slug="period-only")
+
+    def use_period(content: dict[str, object]) -> None:
+        content["inputs"]["derived_sets"] = [period_set]
+        content["columns"]["period_columns"] = ["period"]
+        content["suite"]["only"] = ["ols"]
+
+    edit_run_file(run._folder, use_period)
+    results = []
+    with stub_report_in_place(results), fewer_resamples():
+        go_to_the_end(run, decide_warned)
+    validation = results[-1]["segments_and_leads"]
+    (segments,) = [item.data for item in validation.artifacts
+                   if item.id == "table:segments-order_value-ols-full"]
+    assert set(segments["segment"]) == {"overall", *[f"period = {name}"
+                                                    for name in PERIOD_LEVELS]}
+    confirmation = results[-1]["confirmation"]
+    (checked,) = [item.data for item in confirmation.artifacts
+                  if item.id == "table:segments-confirmation-order_value"]
+    assert checked["segment"].str.startswith("period = ").any()
 
 
 def check_same_artifacts(made: list[ArtifactData], kept: list[ArtifactData]) -> None:

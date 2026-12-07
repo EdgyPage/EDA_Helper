@@ -21,6 +21,8 @@ from eda_helper import intervals, segments
 from eda_helper.refusals import Refused
 from eda_helper.wording import banned_phrases_in
 
+import scaling
+
 # Ten rows whose misses are hand-worked below: actual less predicted is
 # -4, -2, -1, 0, 1, 2, 3, 5, 8, 12.
 ACTUAL = np.array([6.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 15.0, 18.0, 22.0])
@@ -356,6 +358,19 @@ def test_a_period_label_column_is_time_as_it_is() -> None:
     rows["period"] = np.where(rows["order_date"] < np.datetime64("2025-07-01"), "P1", "P2")
     found = segments.naive_segments_of(rows, ["site"], "period")
     assert "site = north and period = P2" in [segment.name for segment in found]
+
+
+def test_a_saved_period_preserves_levels_and_membership_in_the_original_row_order() -> None:
+    span = "Period 1 (2025-01-06 to 2025-03-30)"
+    period = pd.Categorical(["outside", span, "outside", None, span],
+                            categories=[span, "outside", "Unused period"])
+    table = pd.DataFrame({"period": period, "site": ["one", "one", "two", "two", "one"]})
+    found = segments.naive_segments_of(
+        table, ["site"], None, period_columns={"period": lambda _: table["period"]})
+    rows = {segment.name: segment.positions.tolist() for segment in found}
+    assert rows == {"site = one": [0, 1, 4], "site = two": [2, 3],
+                    f"period = {span}": [1, 4], "period = outside": [0, 2],
+                    "period = missing": [3]}
 
 
 def test_the_segment_table_shows_rows_units_and_months_and_ranks_the_planted_site() -> None:
@@ -750,6 +765,59 @@ def test_finding_segments_holds_memory_flat_as_rows_grow(rows_per_site: int) -> 
     # Measured at about 110 bytes a row on 10,340 rows and 80 on 100,340: the same few
     # columns' copies however many rows, never a table that grows faster than the rows.
     assert peak / len(rows) < 200
+
+
+def period_segments_at(rows: int, levels: int, columns: int = 1) -> Callable[[], int]:
+    """Find and visit each Period level's row positions under the stated size."""
+    period = pd.Series(pd.Categorical.from_codes(
+        np.arange(rows) % levels, categories=[f"Period {n + 1}" for n in range(levels)]))
+    def read(positions: np.ndarray | None) -> pd.Series:
+        if positions is None:
+            return period.copy()
+        return period.iloc[positions]
+
+    readers = {f"period_{n}": read for n in range(columns)}
+    table = pd.DataFrame()
+
+    def visit() -> int:
+        found = segments.naive_segments_of(table, [], None, period_columns=readers)
+        return sum(len(segment.positions) for segment in found)
+
+    return visit
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_period_segment_construction_scales_as_rows_double() -> None:
+    scaling.check_time_scales(lambda rows: period_segments_at(rows, levels=4), scaling.ROWS)
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_period_segment_construction_scales_as_levels_double() -> None:
+    scaling.check_time_scales(lambda levels: period_segments_at(scaling.ROWS[0], levels),
+                              (4, 8))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_period_segment_construction_keeps_peak_flat_as_levels_double() -> None:
+    scaling.check_peak_flat(lambda levels: period_segments_at(scaling.ROWS[0], levels),
+                            (4, 8))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_period_segment_construction_scales_as_period_columns_double() -> None:
+    scaling.check_time_scales(
+        lambda columns: period_segments_at(scaling.ROWS[0], levels=4, columns=columns), (2, 4))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_period_segment_construction_keeps_peak_flat_as_period_columns_double() -> None:
+    scaling.check_peak_flat(
+        lambda columns: period_segments_at(scaling.ROWS[0], levels=4, columns=columns), (2, 4))
 
 
 def every_sentence_a_user_reads() -> list[str]:

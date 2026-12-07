@@ -526,6 +526,9 @@ def planned_run_file(targets: dict[str, list[str]], grouping: list[str],
 
 def plan_cases() -> list[tuple[str, dict[str, object]]]:
     """The Workflows and Run files the harness drew the plan's shape of."""
+    with_periods = planned_run_file({"revenue": ["staff", "site"]}, ["site", "period"],
+                                    ["period", "order_date"], {"order_date": "date"})
+    with_periods["inputs"]["derived_sets"] = ["periods-weekly-1"]
     return [
         ("explore", planned_run_file({"revenue": ["staff", "site"]}, ["site"], ["order_date"],
                                      {"order_date": "date", "site": "category"})),
@@ -537,12 +540,13 @@ def plan_cases() -> list[tuple[str, dict[str, object]]]:
             ["site", "when", "order_date"],
             {"staff": "number", "site": "category", "when": "number", "order_date": "date"})),
         ("explore", planned_run_file({}, ["site"], [], {})),
+        ("explore", with_periods),
     ]
 
 
 # What the page's `shapeOnlyPlan` drew for each of `plan_cases` in Node.js 22: each section's
-# name and what it makes, then the plan's refusals and warnings. An explore plan has no section
-# by a Period (0.2 ticket 19 Q5), though its Period columns are still checked.
+# name and what it makes, then the plan's refusals and warnings. Explore offers a section
+# for a named Period set's column, with dates and duplicate roles left out.
 PAGE_PLANS = [
     {
         'sections':
@@ -723,6 +727,29 @@ PAGE_PLANS = [
             ],
     },
     {'sections': [], 'refuse': [], 'warn': []},
+    {
+        'sections': [
+            [
+                'revenue',
+                ("each column's distribution; each Predictor tested against the Target; "
+                 'how much the Predictors overlap, and which to prune; the models, '
+                 'ranked on the Validation part; the Segments the models predict worse, '
+                 'and Leads; the best models scored once on the Confirmation part'),
+            ],
+            [
+                'revenue by site',
+                ('models ranked in each group; the gaps between groups, drawn as dots '
+                 'with intervals; Leads'),
+            ],
+            [
+                'revenue by period',
+                ('the fitted models scored in the Segments for this Period column; '
+                 'the gaps drawn as dots with intervals'),
+            ],
+        ],
+        'refuse': [],
+        'warn': [],
+    },
 ]
 
 
