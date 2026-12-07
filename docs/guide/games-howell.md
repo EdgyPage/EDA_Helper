@@ -27,7 +27,7 @@ checked there). It doesn't assume the groups vary alike.
 ## Its effect size, and how to read it
 
 Each pair's difference in means, in the Target's units, the second level less the first, with
-its interval. With three sites: "south less east: $14.20 (95% CI $6.10 to $22.30), p = 0.0001."
+its interval. With three sites: "south less east: $14.20 (95% CI $6.10 to $22.30), p < 0.001."
 The pair with the
 largest gap gives Welch's ANOVA its effect in business units. Each p-value is already allowed
 for every pair compared: don't adjust it again.

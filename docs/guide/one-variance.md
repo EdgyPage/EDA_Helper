@@ -28,7 +28,7 @@ before trusting it.
 The standard deviation less the standard, in the measure's units, then the ratio of the two,
 each with its chi-square interval. "Fill weight against a 2-gram standard: standard deviation
 less the standard 0.4 grams (95% CI 0.2 to 0.6); ratio 1.20 (1.11 to 1.30), n = 300. The
-chi-square test of one standard deviation: chi-square = 430, df = 299, p = 0.0000018."
+chi-square test of one standard deviation: chi-square = 430, df = 299, p < 0.001."
 
 ## What it can't tell you
 

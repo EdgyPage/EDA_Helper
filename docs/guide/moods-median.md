@@ -34,7 +34,7 @@ groups SciPy applies Yates' correction. Like the other rank tests, the Toolbox r
 
 Cramér's V of its 2-by-k table, from 0 to 1, with a bootstrap interval (see "Cramér's V of
 Mood's median table"). "Delivery days by site: Cramér's V 0.12 (95% CI 0.07 to 0.17). Mood's
-median test: chi-square = 17.2, df = 2, p = 0.0002, n = 1,200."
+median test: chi-square = 17.2, df = 2, p < 0.001, n = 1,200."
 
 ## What it can't tell you
 

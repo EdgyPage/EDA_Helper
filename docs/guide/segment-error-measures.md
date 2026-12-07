@@ -85,7 +85,7 @@ group searched, so its p-value is smaller than a fresh one would be, and its row
 The gap between a Segment and every row, in the Target's units: "At harbour, the
 90th-percentile error is 41 minutes against 14 overall (95% interval 36 to 47, resampling whole
 Units: 600 rows from 30 Units)." Then the share of large misses, a separate check: "31% of its
-rows are large misses, against 10% overall (p = 0.0004 after Benjamini-Hochberg over the 6
+rows are large misses, against 10% overall (p < 0.001 after Benjamini-Hochberg over the 6
 ranked site Segments)." A median error of 4 minutes with a bias of +3 says the model predicts
 too low here, by about 3 minutes on a typical row. A skill of 0.05 says the Predictors barely
 help inside this Segment.

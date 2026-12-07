@@ -36,7 +36,7 @@ between two levels' shares of yes, the highest less the lowest, with Newcombe's 
 bias-corrected, from 0 to 1, with its bootstrap interval (see "Cramér's V"). "Late orders by
 site: largest gap between two levels' shares of yes (south less east) 6.2 percentage points
 (95% CI 2.0 to 10.4); Cramér's V 0.07 (0.04 to 0.10). The chi-square test: chi-square = 19.1, df = 2,
-p = 0.00007, n = 3,400." A category Target has no units, so only V is given, and its
+p < 0.001, n = 3,400." A category Target has no units, so only V is given, and its
 Predictors are ranked by V.
 
 ## What it can't tell you

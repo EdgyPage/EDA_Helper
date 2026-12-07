@@ -3,6 +3,53 @@
 What changed in each version of the EDA Helper Toolbox, in plain words. The newest version
 comes first. The version is the one `eda_helper/version.txt` names.
 
+## Unreleased
+
+- **Describe.** Profile a Clean dataset without setting a Target. See distributions, missing
+  values, associations, groups of similar rows and weekly charts. Describe measures every
+  eligible pair and calculates intervals for the strongest associations.
+- **Run files and the Dashboard.** Set the confidence level and a declared hypothesis's
+  direction. Edit fills, data quality rules, Graph requests, run comparisons, and which models
+  to fit. Earlier Run files use defaults for the new fields. Update the renamed model
+  names listed below.
+- **Run summaries and estimates.** The Run summary shows each step's UTC start and end, observed
+  seconds, peak memory, and stated work. The Run plan can estimate time from earlier runs.
+  A measured runtime profile can preview a comparable Workflow or sweep as a multiple of a
+  baseline and flag when a model reaches a fit sample limit.
+- **Prepare.** Check each distinct value once and report when a wide-ranging column was
+  checked on a sample of its rows. Set rules for business data, check duplicate rows and
+  Unit keys, and see which columns tend to be missing together.
+- **Explore data checks.** The Run plan flags Predictors that may leak the answer. The
+  missingness checks show how the Target differs where a Predictor is missing. Model fills
+  are learned on Training rows, with an indicator for each filled numeric Predictor.
+- **Explore models.** The Model library shows the available models and settings, including
+  linear and approximate-kernel support vector models. The leaderboard shows the models
+  compared, each family's best and the models picked for Confirmation. Model cards describe
+  the fitting rows, settings, performance and Predictor importances.
+- **Model settings and names.** In a saved Run file, use `gamma_regression` for `gamma` and
+  `negative_binomial_regression` for `negative_binomial`. Valid settings outside the suggested
+  range stay in the Run file with a warning. The Model library explains incompatible models
+  that will be skipped and suggests settings to lower when a fit may use too much memory.
+- **Statistical tests.** An odds ratio uses Woolf's log interval when each group has at least
+  ten yes and ten no rows and the exact interval otherwise. The Report names the method.
+  Games–Howell evaluates its level pairs together.
+- **Winner checks and Segments.** Explore can compare models across levels of a named Period
+  column. Three packet graphs show how stable the winner is, where its lead comes from and
+  what it predicts. The Report can warn when a check finds a fragile lead.
+- **Saved models.** Use `run.model(target, model, predictors="full")` to open a model from a
+  saved run you trust. Its `card` describes the fit. Its `predict(path)` writes a CSV for a
+  Raw data file or Batch folder, with input warnings and reasons for blank predictions.
+- **Reports and graphs.** Draw graphs from the Graph menu and see the source of each graph.
+  Compare runs of the same Workflow, keep Analyst notes, or open the run's take-away
+  Dashboard. Reports use consistent number and p-value formatting. Values intended to be
+  copied into code or formulas use the keyboard minus sign.
+- **Performance.** Explore reuses the quantile fits during Segments and Confirmation, reuses
+  the order of values for rank resampling, and keeps the Models checkpoint when optional
+  model and fill Proposals are declined.
+- **Copilot files.** The Index points to help with model settings, graphs and notes, opening
+  saved models, Describe and comparing runs. The Run file instructions cover confidence
+  levels and one-sided hypotheses.
+
 ## 0.1.0
 
 The first version. Put a table of business data in, decide each change it proposes, and get

@@ -436,6 +436,18 @@ def test_each_pair_checked_on_confirmation_is_marked_so_never_primary(
         assert CAUSAL_WORDS.search(claim.text) is None, claim.text
 
 
+def test_confirmation_names_an_association_it_could_not_estimate() -> None:
+    claim = steps_describe._pair_claim(
+        {"first": "site", "second": "cost", "estimate": math.nan,
+         "measure": "correlation ratio eta", "low": math.nan, "high": math.nan, "n": 18,
+         "note": "Site has only one level on these rows."}, LEVEL, checked=True)
+    assert claim.checked_on_confirmation
+    assert claim.citations == ["table:associations-confirmation"]
+    assert "could not be estimated on 18 Confirmation rows" in claim.text
+    assert claim.greyed_reason == "Site has only one level on these rows."
+    assert claim.estimate is None and claim.interval is None
+
+
 # --- The pairs step on Clean datasets the tests write -------------------------------------
 
 

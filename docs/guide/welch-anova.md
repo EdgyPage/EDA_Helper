@@ -38,7 +38,7 @@ In the Target's units: the largest gap between two levels' means, the higher les
 with Games-Howell's interval, which allows for every pair compared. Then omega squared, the
 share of the Target's spread that lies between the levels. "Revenue by site: largest gap
 between two levels' means (south less east) $14.20 (95% CI $6.10 to $22.30); omega squared
-0.031 (0.012 to 0.058). Welch's ANOVA: F = 9.8, df = 2 and 640, p = 0.00006, n = 1,200."
+0.031 (0.012 to 0.058). Welch's ANOVA: F = 9.8, df = 2 and 640, p < 0.001, n = 1,200."
 
 ## What it can't tell you
 

@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models: linear_svr`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -53,8 +53,8 @@ that.
 With epsilon 0 it minimizes the sum of each row's absolute miss plus a penalty on the size of its
 coefficients, weighted by 1 over C: quantile regression at the median, with a penalty on the
 coefficients added. OLS instead squares each miss, with no penalty. A larger epsilon leaves a band
-around the line in which rows don't count, and the line is then set by the rows outside it, its
-support vectors. scikit-learn's LinearSVR, which the Toolbox runs, works through the rows a pass at
+around the line. Rows inside the band contribute no loss. The support vectors can lie on its edge
+or outside it. scikit-learn's LinearSVR, which the Toolbox runs, works through the rows a pass at
 a time, so its time grows with the rows times the design columns for each pass. The approximate
 kernel SVM feeds bent columns to the same fit.
 
@@ -67,5 +67,5 @@ kernel SVM feeds bent columns to the same fit.
   default, the epsilon-insensitive (absolute) loss by default, and the penalty on the
   coefficients' size.
 - scikit-learn's user guide, "Support Vector Machines" (section 1.4),
-  scikit-learn.org/stable/modules/svm.html: "Regression" (1.4.2), the fitted line set only by
-  the rows outside the epsilon band, and "Tips on Practical Use", scaling the columns first.
+  scikit-learn.org/stable/modules/svm.html: "Regression", support vectors and the
+  epsilon-insensitive loss, and "Tips on Practical Use", scaling the columns first.

@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `segments.leaderboard_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -66,8 +66,8 @@ model.
 
 ## Sources
 
-- Hastie, Tibshirani and Friedman, "The Elements of Statistical Learning", 2nd edition, section
-  7.2: a model's error on the rows used to choose it is optimistic, so rows kept apart from
+- Hastie, Tibshirani and Friedman, "The Elements of Statistical Learning", 2nd edition, sections
+  7.2 and 7.4: a model's error on the rows used to choose it is optimistic, so rows kept apart from
   the choosing score the chosen model.
 - Cawley and Talbot (2010), "On over-fitting in model selection and subsequent selection bias in
   performance evaluation", Journal of Machine Learning Research 11: choosing among many tuned

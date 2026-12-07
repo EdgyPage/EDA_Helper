@@ -32,7 +32,7 @@ too.
 
 Partial eta squared for each term: the share of the spread left after the other terms that the
 term takes. No interval is made for it, which the outcome says. "Revenue by site and weekend:
-site, partial eta squared 0.028; F = 17.1, df = 2 and 1,196, p = 0.00000005, n = 1,200." For the
+site, partial eta squared 0.028; F = 17.1, df = 2 and 1,196, p < 0.001, n = 1,200." For the
 size in dollars, read the one-way tests' gaps.
 
 ## What it can't tell you

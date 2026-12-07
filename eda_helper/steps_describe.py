@@ -464,14 +464,22 @@ def _pair_claim(row: dict[str, object], level: float, *, checked: bool) -> Claim
     part, citation, opening = "Training", ASSOCIATIONS_ID, ""
     if checked:
         part, citation, opening = "Confirmation", CONFIRMATION_ID, "Checked on Confirmation: "
+    estimate, n = float(row["estimate"]), int(row["n"])
+    if np.isfinite(estimate):
+        text = (f"{opening}{row['first']} and {row['second']} are associated: "
+                f"{row['measure']} {number_text(estimate)} "
+                f"({intervals.level_text(level)} interval {number_text(low)} to "
+                f"{number_text(high)}) on {number_text(n)} {part} rows. "
+                f"{EXPLORATORY_SENTENCE}")
+    else:
+        text = (f"{opening}{row['measure']} for {row['first']} and {row['second']} "
+                f"could not be estimated on {number_text(n)} {part} rows.")
+        return Claim(text=text, n=n, primary=False, citations=[citation],
+                     guide_entries=[MEASURE_ENTRIES[row["measure"]]],
+                     greyed_reason=row["note"], checked_on_confirmation=checked)
     return Claim(
-        text=(f"{opening}{row['first']} and {row['second']} are associated: "
-              f"{row['measure']} {number_text(row['estimate'])} "
-              f"({intervals.level_text(level)} interval {number_text(low)} to "
-              f"{number_text(high)}) on {number_text(int(row['n']))} {part} rows. "
-              f"{EXPLORATORY_SENTENCE}"),
-        n=int(row["n"]), primary=False, citations=[citation], estimate=float(row["estimate"]),
-        interval=(low, high), effect_standardized=float(row["estimate"]),
+        text=text, n=n, primary=False, citations=[citation], estimate=estimate,
+        interval=(low, high), effect_standardized=estimate,
         standardized_measure=row["measure"], guide_entries=[MEASURE_ENTRIES[row["measure"]]],
         checked_on_confirmation=checked)
 

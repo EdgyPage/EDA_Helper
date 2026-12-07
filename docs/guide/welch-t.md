@@ -45,7 +45,7 @@ for a failed assumption: where Welch's fails, read Mann-Whitney's.
 The difference in means first, in the Target's units, the second level less the first ("yes
 less no"), with Welch's interval; then Hedges' g. "Revenue on weekends is $18 higher a day (95%
 CI $9.50 to $26.50, n = 1,200); Hedges' g 0.24 (0.13 to 0.35). Welch's t-test: t = 4.2, df =
-1,050, p = 0.00004." Against a yes/no Target, the effect in its units is the change in its share
+1,050, p < 0.001." Against a yes/no Target, the effect in its units is the change in its share
 of yes as the Predictor goes from its 25th to its 75th percentile (see the percentile contrast
 entry).
 

@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `suite_models.permutation_importances_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -74,6 +74,6 @@ list can raise it.
   Predictor's importance as the rise in the misses when its values are shuffled.
 - Fisher, A., Rudin, C., & Dominici, F. (2019). All Models are Wrong, but Many are Useful.
   Journal of Machine Learning Research, 20(177), 1–81. Model reliance: the same measure on
-  held-out rows, and why near copies share it.
+  held-out rows after breaking a Predictor's association with the others.
 - Molnar, C. (2022). Interpretable Machine Learning (2nd ed.). Section 8.5: permutation importance,
   on held-out rows, and its limits with Predictors that overlap.

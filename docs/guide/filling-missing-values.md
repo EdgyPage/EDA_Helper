@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `missing_data.fitted_fill`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -75,8 +75,10 @@ differ in the Target.
 ## Sources
 
 - Little, R. J. A., & Rubin, D. B. (2019). Statistical Analysis with Missing Data (3rd ed.).
-  Wiley. Chapter 3: filling with the mean and why it understates a column's spread; the
-  missing indicator beside a filled value.
+  Wiley. Chapter 4: single imputation, including replacing missing values with the mean.
+- scikit-learn's user guide, "Imputation of missing values", scikit-learn.org/stable/modules/impute.html.
+  The simple imputer can use a mean, median, most frequent value or constant. A missing indicator
+  keeps track of which values were filled.
 - Hastie, T., Tibshirani, R., & Friedman, J. (2009). The Elements of Statistical Learning
   (2nd ed.). Springer. Section 9.6: missing values in prediction models, filling them, and a
   category's missing values read as a level of their own.

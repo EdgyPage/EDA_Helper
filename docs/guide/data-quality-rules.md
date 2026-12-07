@@ -4,7 +4,7 @@ Level: Green Belt
 Kind: Method
 Runs as: `data_quality.read_rule`, `data_quality.rule_failures`, `data_quality.duplicate_rows`,
 `data_quality.repeated_keys`
-Source checked: no
+Source checked: yes
 
 ## What it is
 

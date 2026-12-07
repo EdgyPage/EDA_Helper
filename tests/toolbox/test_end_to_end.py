@@ -1,4 +1,4 @@
-"""End to end (build ticket 54): the four Workflows run in order on one example Study
+"""End to end: all five Workflows run in order on one example Study
 (`eh.example_study`), as a person runs them, each through its real steps and its real Report.
 
 - **prepare**, twice: the orders (`orders.zip`), its Run file written through a Dashboard edit
@@ -7,6 +7,7 @@
   `clean-staffing-1`.
 - **explore** on `clean-orders-1`: two Targets, a number and a yes/no, a declared hypothesis,
   and site as the Grouping column.
+- **describe** on `clean-orders-1`: the columns, their associations and weekly charts.
 - **periods** on `clean-orders-1`, along `order_date`, site the Grouping column.
 - **effects** on both Clean datasets, under a Causal graph from staffing to orders, both
   Targets. The staffing names each order by its Unit key, so each order takes its own site's
@@ -14,8 +15,8 @@
 
 Each Report passes every check of `report_checks.py` (every Citation and every other packet
 link opening its file among them), stays under gap G9's 5 MB, and lists each step's run time
-and memory peak. A second effects run, stopped inside a step and run again, writes the same
-Report; a third takes a Dashboard edit that changes what its next `go` does.
+and memory peak. Each finished run rebuilds the same Report from its checkpoints. A second
+effects run also resumes inside a step, and a third takes a Dashboard edit.
 
 The example Study's Periods are never kept by the timeline's test (its blocks of neighbouring
 weeks are long), so periods proposes no Period column and writes no Derived set on it.
@@ -23,8 +24,8 @@ weeks are long), so periods proposes no Period column and writes no Derived set 
 Each run is made once for the file, and the whole file runs on one pytest-xdist worker
 (`--dist loadscope`, in `pyproject.toml`), so no run is built twice at once. The suite's
 bootstraps draw `RESAMPLES` resamples here rather than 2,000, as every example run of the suite
-does; the steps are the real ones. The memory budget at a million rows is
-`test_memory_budget.py`'s.
+does; the steps are the real ones. The wide Study's memory checks are in
+`test_memory_budget.py`.
 """
 
 from __future__ import annotations
@@ -42,18 +43,19 @@ from pathlib import Path
 import pytest
 
 import eda_helper as eh
+import eda_helper.run as runner
 import report_checks
 from eda_helper import intervals, run_file, workflows
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
-from eda_helper.run import Run
+from eda_helper.run import RECORD_FILE, Run
 from eda_helper.study import Study
 
 RESAMPLES = 20
 # G9: each Report of the example Study stays under this many bytes.
 MOST_BYTES = 5 * 1024 * 1024
 # The most memory, in MiB, any step's piece may peak at on the example's 50,000 orders: far
-# under the work computer's 1 GB, which the million rows of test_memory_budget.py measure.
+# under the 1 GB in-use budget, which test_memory_budget.py measures on the wide Study.
 MOST_MIB_ON_THE_EXAMPLE = 500
 # More stops than any run here makes: a run still waiting after these never ends.
 MOST_STOPS = 8
@@ -94,7 +96,7 @@ class Ran:
 
     @property
     def step_times(self) -> list[dict[str, object]]:
-        record = json.loads((self.folder / "run-record.json").read_text(encoding="utf-8"))
+        record = json.loads((self.folder / RECORD_FILE).read_text(encoding="utf-8"))
         return record["step_times"]
 
 
@@ -244,14 +246,14 @@ def prepared(study: Study) -> Ran:
     run = new_run(study, "prepare", "orders")
     applied = apply_dashboard_edit(run, name_the_orders)
     assert "raw_data_sources" in applied
-    return go_to_the_end(run, "prepare")
+    return go_after_report_interruption(run, "prepare")
 
 
 @pytest.fixture(scope="module")
 def staffing_prepared(study: Study, prepared: Ran) -> Ran:
     run = new_run(study, "prepare", "staffing")
     edit_run_file(run, name_the_staffing)
-    return go_to_the_end(run, "prepare")
+    return go_after_report_interruption(run, "prepare")
 
 
 @pytest.fixture(scope="module")
@@ -259,14 +261,29 @@ def explored(study: Study, prepared: Ran) -> Ran:
     run = new_run(study, "explore", "orders")
     edit_run_file(run, explore_the_orders)
     with fewer_resamples():
-        return go_to_the_end(run, "explore")
+        return go_after_report_interruption(run, "explore")
+
+
+def name_described_orders(content: dict[str, object]) -> None:
+    """Describe the Clean orders with the same Grouping column and date at each size."""
+    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
+    content["columns"]["grouping_columns"] = ["site"]
+    content["columns"]["period_columns"] = ["order_date"]
+
+
+@pytest.fixture(scope="module")
+def described(study: Study, prepared: Ran) -> Ran:
+    run = new_run(study, "describe", "orders")
+    edit_run_file(run, name_described_orders)
+    with fewer_resamples():
+        return go_after_report_interruption(run, "describe")
 
 
 @pytest.fixture(scope="module")
 def searched(study: Study, prepared: Ran) -> Ran:
     run = new_run(study, "periods", "busy-weeks")
     edit_run_file(run, search_the_orders)
-    return go_to_the_end(run, "periods")
+    return go_after_report_interruption(run, "periods")
 
 
 @pytest.fixture(scope="module")
@@ -274,10 +291,10 @@ def estimated(study: Study, prepared: Ran, staffing_prepared: Ran) -> Ran:
     write_causal_graph(staffing_graph(), study._folder)
     run = new_run(study, "effects", "staffing")
     edit_run_file(run, estimate_staffing)
-    return go_to_the_end(run, "effects")
+    return go_after_report_interruption(run, "effects")
 
 
-EVERY_RUN = ["prepared", "staffing_prepared", "explored", "searched", "estimated"]
+EVERY_RUN = ["prepared", "staffing_prepared", "described", "explored", "searched", "estimated"]
 
 
 def run_named(request: pytest.FixtureRequest, name: str) -> Ran:
@@ -389,6 +406,25 @@ class Stopped(Exception):
     """The kernel stopping mid-step, as a person's interrupt or a full memory stops it."""
 
 
+def go_after_report_interruption(run: Run, workflow: str) -> Ran:
+    """Stop after the last checkpoint, before the first Report is written, and resume."""
+    def stop_before_report(*args: object, **kwargs: object) -> None:
+        raise Stopped("before the Report")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(runner, "_write_report", stop_before_report)
+        with pytest.raises(Stopped, match="before the Report"):
+            go_to_the_end(run, workflow)
+    done = Ran(run=run, workflow=workflow, printed=[])
+    assert not done.report_file.exists()
+    record = done.folder / RECORD_FILE
+    saved = record.read_bytes()
+    resumed = go_to_the_end(run, workflow)
+    assert "Report rebuilt; no step ran." in resumed.printed[0]
+    assert record.read_bytes() == saved
+    return resumed
+
+
 @contextlib.contextmanager
 def stopped_at(workflow: str, step_name: str, target: str) -> Iterator[None]:
     """`workflow` with its step `step_name` stopping when it reaches `target`'s piece, for as
@@ -432,6 +468,18 @@ def comparable_text_of(done: Ran) -> str:
     text = ESTIMATE_TABLE.sub("<estimate table>", text)
     return re.sub(r'<section id="run-times-and-versions">.*?</section>', "", text,
                   flags=re.DOTALL)
+
+
+@pytest.mark.parametrize("name", EVERY_RUN)
+def test_each_report_rebuilds_from_checkpoints(
+        request: pytest.FixtureRequest, name: str) -> None:
+    done = run_named(request, name)
+    before = comparable_text_of(done)
+    record = done.folder / RECORD_FILE
+    previous_record = record.read_bytes()
+    assert "Report rebuilt; no step ran." in printed_by(done.run.go)
+    assert record.read_bytes() == previous_record
+    assert comparable_text_of(done) == before
 
 
 def test_a_run_stopped_inside_a_step_carries_on_and_writes_the_same_report(

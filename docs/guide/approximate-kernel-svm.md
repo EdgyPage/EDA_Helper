@@ -3,7 +3,7 @@
 Level: Beyond
 Kind: Method
 Runs as: `suite_models: approximate_kernel_svm`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -80,7 +80,7 @@ fits a straight boundary or line in the k columns.
   scikit-learn.org/stable/modules/generated/sklearn.kernel_approximation.Nystroem.html: the RBF
   kernel, n_components sampled rows, and the map through the inverse square root of their
   table.
-- scikit-learn's user guide, "Kernel Approximation" (section 6.7),
+- scikit-learn's user guide, "Kernel Approximation",
   scikit-learn.org/stable/modules/kernel_approximation.html: "Nystroem Method for Kernel
   Approximation", feeding the mapped columns to a linear model, in place of a kernel SVM, for
   large data.

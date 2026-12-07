@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `intervals.confidence_of`, `intervals.resamples_of`
-Source checked: no
+Source checked: yes
 
 ## What it is
 

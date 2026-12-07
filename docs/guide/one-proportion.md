@@ -26,7 +26,7 @@ or of one busy week, may move together.
 
 The share of yes less the standard, in percentage points, with the exact (Clopper-Pearson)
 interval. "Late orders against the 5% standard: share of yes less the standard 1.4 points (95%
-CI 0.6 to 2.3), n = 3,400. The one-proportion test: 218 yes, p = 0.0003."
+CI 0.6 to 2.3), n = 3,400. The one-proportion test: 218 yes, p < 0.001."
 
 ## What it can't tell you
 

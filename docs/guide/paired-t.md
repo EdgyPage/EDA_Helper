@@ -37,7 +37,7 @@ the Target and Predictor are shown as not tested, with the reason.
 The mean of the paired differences, in the Target's units, the second level less the first,
 with the paired t interval. "Handling minutes, after less before: mean of the paired
 differences 2.1 minutes (95% CI 1.2 to 3.0), 40 Units. The paired t-test: t = 4.7, df = 39,
-p = 0.00003." A standardized effect isn't given: read the minutes.
+p < 0.001." A standardized effect isn't given: read the minutes.
 
 ## What it can't tell you
 

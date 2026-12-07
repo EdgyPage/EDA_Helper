@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `suite_tests.outcomes_of`, `streamed_fits.one_sided_coefficient`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -40,7 +40,7 @@ the direction.
 ## What it assumes, and how the Toolbox checks
 
 That the direction was chosen before the run saw its results, as the Objective is. Choosing
-"greater" after seeing a difference that went up halves the p-value with nothing learned. The
+the direction after seeing the difference can make the p-value look smaller without new evidence. The
 Run file holds the direction beside the hypothesis, and the Toolbox takes it from there
 alone. Each test
 keeps its own assumptions, checked as for the two-sided test.
@@ -69,8 +69,8 @@ limit.
 ## Sources
 
 - Wikipedia, "One- and two-tailed tests", en.wikipedia.org/wiki/One-_and_two-tailed_tests: a
-  one-tailed test counting results in one direction only, its p-value half the two-tailed one
-  when the result leans the declared way, and the direction fixed before the data are seen.
+  one-tailed test counting results in one direction only. For a symmetric test that doubles
+  the smaller tail to get a two-sided p-value, the one-sided value in that tail is half as large.
 - SciPy's documentation of `scipy.stats.ttest_ind`, `mannwhitneyu`, `pearsonr` and
   `spearmanr`: the `alternative` argument, "two-sided", "greater" or "less", and the one-sided
   confidence interval's open end.

@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `charts_findings.weekly_line_chart`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -49,9 +49,8 @@ with few rows has a mean that moves more by chance, so read a lone spike next to
 
 ## Sources
 
-- William S. Cleveland, The Elements of Graphing Data, revised edition (Hobart Press, 1994).
-  Graphing a measure against time with points joined by lines, and keeping each point
-  visible.
-- Douglas C. Montgomery, Introduction to Statistical Quality Control, 8th edition (Wiley,
-  2019). The run chart: a measure plotted in time order to show its level and drift.
-- ISO 8601-1:2019, Date and time, part 1. A calendar week that starts on Monday.
+- NIST/SEMATECH e-Handbook of Statistical Methods, "Run-Sequence Plot",
+  itl.nist.gov/div898/handbook/eda/section3/runseqpl.htm. Plotting a measure in observation order
+  shows shifts in its level.
+- ISO 8601-1:2019, Date and time, part 1. Python's `datetime.date.isocalendar` documentation
+  describes the ISO week, which starts on Monday.

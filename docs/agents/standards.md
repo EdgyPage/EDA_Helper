@@ -98,7 +98,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A run's Run plan, the first step of explore, effects and periods | `run_plan.run_plan_result` (31) |
 | A Decision on the Run plan | `run_plan.check_run_plan_decision` (31) |
 | The next version name in a Study | `paths.next_version_name` (32; moved from `study` by 0.2's 01) |
-| A run's step fingerprints | `study.step_fingerprints_of` (32) |
+| A run's step fingerprints | `run.step_fingerprints_of` (0.2) |
 | A Segment's error measures | `segments.error_measures_of` (28) |
 | Which Validation rows are large misses | `segments.large_misses_of` (28) |
 | A 90th-percentile miss | `segments.p90_miss_of` (41) |
@@ -146,6 +146,85 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | Several statistics with their Unit-resampled intervals, all on the same resamples, each estimate from every Unit once | `intervals.estimates_with_unit_intervals_of` (62) |
 | A Segment's error measures on a batch of Unit resamples, for a caller that measures more on them | `segments.error_statistics_of` (62) |
 | Each row's predicted class, its most likely one | `suite_models.predicted_classes_of` (62) |
+| The Toolbox version read from version.txt | `paths.toolbox_version` (01) |
+| Each run folder in a Study | `run.runs_of` (01) |
+| Run file sections and keys read by a step or Report | `workflows.run_file_sections` (11) |
+| Warnings on a valid Run file | `run_file.warnings_in_run_file` (11) |
+| The Study's Causal graph files, in version order | `run._causal_graph_files` (22) |
+| The most common patterns of columns missing together, with their rows | `missing_data.missing_patterns` (28, 31) |
+| A Target's difference where each Predictor is missing, with its Unit-resampled interval and p-value | `missing_data.missing_differences` (28, 31) |
+| One missingness finding as a sentence | `missing_data.missing_difference_sentence` (28, 31) |
+| The latest finished run of a Workflow | `run_plan._latest_finished_run` (30) |
+| The best of each family from the latest finished Explore run, by Target | `run_plan.best_of_latest_run` (30) |
+| The models a Run file's suite.only chooses, by Target | `steps_explore._chosen_models_of` (30) |
+| The models the Toolbox offers for a set of Target types | `run_plan.models_offered_for` (30) |
+| A model's missing values filled, worked out on Training | `missing_data.fitted_fill` (35) |
+| A fill's indicator column name | `missing_data.indicator_name` (35) |
+| A filled Predictor's Lineage sentence | `missing_data.fill_lineage_sentence` (35) |
+| A model's n with its filled rows | `missing_data.filled_n_text` (35) |
+| The Training rows each Predictor costs the models | `missing_data.fill_costs_of` (35) |
+| The Training rows a fill is worked out on | `suite_models.fill_training_rows_of` (35) |
+| A Model card's Artifact id | `model_cards.card_id_of` (38) |
+| A Model card | `model_cards.model_card_of` (38) |
+| The shallow tree's rules | `suite_models.tree_rules_of` (38) |
+| Permutation importance | `suite_models.permutation_importances_of` (38) |
+| A row's log loss | `suite_models._log_losses_of` (38) |
+| The smearing factor for log-OLS | `suite_models.log_ols_smearing_of` (38) |
+| Reading Analyst notes from notes.md | `notes.read_notes` (39) |
+| Adding a run's missing Analyst note headings | `notes.add_note_headings` (39) |
+| Showing an Analyst note in a Report | `report._note_html` (39) |
+| A page's section ids as its contents rail links them | `report.section_ids_of` (39) |
+| A graph's Source line, from what it is drawn for | `charts_distributions.source_line_of` (03, 10) |
+| A column's axis title, with a Target's units | `charts_distributions.axis_title_of` (10) |
+| Any axis title in a column's units ("mean, in minutes") | `charts_distributions.in_units_of` (10) |
+| An axis title turned up a graph's side | `charts_distributions.side_title` (10) |
+| A graph's legend, one mark and its words a line | `charts_distributions.legend_marks` (10) |
+| What a graph drawn from a step's Artifact is drawn for | `report.drawn_from` (10) |
+| The run's name a Source line gives | `report.run_name_of` (10) |
+| A table cell given as HTML, with its class | `page.HtmlCell` (07, 10) |
+| The run's confidence level, from its Run file | `intervals.confidence_of` (13) |
+| An interval's two end shares at a level | `intervals.interval_ends_of` (13) |
+| A normal interval's reach in standard errors at a level | `intervals.normal_reach_of` (13) |
+| The p-value a claim is judged by at a level | `intervals.significance_level_of` (13) |
+| How many resamples a bootstrap draws at a level | `intervals.resamples_of` (13) |
+| A bootstrap's percentile interval from its replicates | `intervals.percentile_interval_of` (13) |
+| 1 minus a level as a chance in words ("1 in 20") | `period_tests.one_in_text` (13) |
+| Why a column's counts are of its first rows only, in a sentence | `column_types.sample_sentence` (17) |
+| The Types form's sentence naming the columns checked on their first rows | `column_types.sampled_columns_sentence` (17) |
+| Each step's count of operations at a run's sizes, before or after it runs | `run_summary.step_operations_of` (18) |
+| Each step's seconds per operation in a Workflow's last finished runs | `run_summary.earlier_rates` (18) |
+| The Run plan's time estimate in words ("about 25 minutes (15 to 40)") | `run_summary.estimate_text` (18) |
+| The Run plan's time estimate table | `run_plan._estimate_artifact` (18) |
+| The confidence level a one-sided bound's interval is made at (2L-1) | `effect_sizes.two_sided_level_of` (24) |
+| An effect's interval as a one-sided bound in a declared direction | `effect_sizes.one_sided_of` (24) |
+| The direction a one-sided interval looks, read from its open end | `effect_sizes.direction_of` (24) |
+| A one-sided interval's bound, its end and value, and as text ("95% lower bound 4") | `effect_sizes.bound_of`, `effect_sizes.bound_text` (24) |
+| A one-sided interval as a Report writes it, with its direction | `report.one_sided_text` (24) |
+| A single coefficient's one-sided p-value and bound | `streamed_fits.one_sided_coefficient` (24) |
+| Predictors that, alone, predict their Target too well, or identifiers that predict it | `leakage.one_column_findings` (25) |
+| Date Predictors recorded after the outcome | `leakage.after_outcome_findings` (25) |
+| Predictors measured by a child of the Target's Node | `leakage.child_of_target_findings` (25) |
+| A model's row of the Model library, from the shared rule data | `suite_models.MODELS` / `suite_models.model_row` (26) |
+| The Model library's table on the Statistics guide page | `build_guide.model_library_html` (26) |
+| The models a run may fit, from its Run file's `suite` | `run_file.models_fitted_by` (32) |
+| A model's vetted settings its fit reads, the Run file's or each default | `suite_models.settings_of` (32) |
+| A model's stated cost with the Run file's settings filled in | `costs.model_cost_of` (32) |
+| The settings that lower a model's stated memory most | `costs.settings_to_lower` (32) |
+| Whether a setting changes a model's stated cost | `costs.reads_setting` (32) |
+| The Run plan's warnings of each fit's memory | `run_plan.memory_warnings_of` (32) |
+| A category's levels grouped for a graph: the most rows, then "Other (k levels)" | `charts_distributions.groups_of` (23, 33) |
+| A graph with nothing to draw, saying so in its frame | `charts_distributions.no_values_chart` (23, 33) |
+| The key of a graph shaded by counts | `charts_distributions._count_key` (23, 33) |
+| The Wilson score interval of a share of yes | `charts_findings._wilson_interval` (24, 33) |
+| Drawing a Graph request of any kind of the menu | `graph_menu.graph_chart` (33) |
+| A view's leaderboard: every candidate best first, its ties with the winner, each family's best, and the ones the Confirmation part checks | `segments.leaderboard_of` (48) |
+| The measures a model is ranked by when choosing the best (the leading one, then its tie-breaker), and that rule in words | `segments.ranking_measures_of`, `segments.ranking_rule_of` (48) |
+| How many leaderboard slots the Run file's `suite.leaderboard` names | `segments.leaderboard_slots_of` (48) |
+| A level as a sentence writes it | `intervals.level_text` (13) |
+| A model's vetted settings with defaults and ranges | `run_file.SETTINGS` (26) |
+| A method's stated cost at a run's sizes | `costs.method_cost_of` (12) |
+| A Workflow step's stated cost at a run's sizes | `costs.step_cost_of` (12) |
+| A method's big O as text | `costs.big_o_of` (12) |
 
 A new recurring task gets a row here and its function in the Toolbox, in the same change.
 Before writing a helper, look here: "use the table's function" is a finding.

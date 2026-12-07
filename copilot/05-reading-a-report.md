@@ -1,22 +1,20 @@
 # Copilot file 05: Reading a Report (EDA Helper 0.1.0)
 
-**Follow the steps below in order, as written, and add nothing to them.** Explain only what
-the pasted Report text says, in its own numbers and words, then check the Self-check.
+**Follow the steps below in order, as written, and add nothing to them.** Explain only the
+pasted Report. Use its words and numbers, then check the reply.
 
 Objective: explain a prepare, explore or periods run's Report, quoting its numbers and
 Artifact ids. Load this file alone in a new chat.
 
 ## Terms
 
-- **Report**: `report.html`, the page a run writes; each number in it is from an Artifact.
-- **Artifact**: a file the run wrote in its Data packet, `packet/` beside the Report, named
-  by an id, such as `table:types-form`. Each claim's **Citation chips** show its ids, bracketed
-  once pasted.
-- **Claim**: a finding the Summary lists. **Primary**: about a hypothesis declared before
-  the run saw its results, or the Confirmation part's check of one. **Exploratory**:
-  anything else, to confirm in a later run. **Checked on Confirmation**: a model the run
-  picked, scored on the Confirmation part, exploratory. **Greyed**: its tests' assumptions
-  don't hold; kept, with why.
+- **Report**: `report.html`, with numbers from Artifacts.
+- **Artifact**: a file in `packet/`, with an id such as `table:types-form`. A claim's
+  **Citation chips** show its ids in brackets when pasted.
+- **Claim**: a finding in the Summary. **Primary**: about a hypothesis declared before the
+  run saw its results, or the Confirmation part's check of one. **Exploratory**: a finding
+  for a later run to confirm. **Checked on Confirmation**: an exploratory score for a model
+  the run chose. **Greyed**: kept with the reason a test's assumptions failed.
 - **Target**: a column a run explains. **Predictor**: a column offered to explain it.
 - **Unit**: one thing followed. **Segment**: Units the models predict worse than the rest.
 - **Lead**: a Segment where every model misses by more: something there may not be
@@ -83,8 +81,9 @@ hyphen added, so this file passes the same check.
 - **R6** A sentence that opens "Not detected": say not detected, with its estimate and
   interval, and that the data are consistent with any value in that interval.
 - **R7** A Lead: quote "for qualitative research, not a finding", its two errors and its
-  checks; it says where every model misses, not why. A "Partial Lead" names the checks it
-  didn't pass: quote them.
+  checks. If asked why, finish this part with "The Report shows where the models miss and
+  leaves the reason open." Leave out the question's causal wording, even in a denial.
+  A "Partial Lead" names the checks it didn't pass: quote them.
 - **R8** Keep these labels word for word: "optimistic" for in-sample Period effects; "seen in
   both years, not tested on a held-out year" for a recurring Period; "Unusual against this
   process's own spread" for a control chart's point; a greyed claim's reason; "accepted in

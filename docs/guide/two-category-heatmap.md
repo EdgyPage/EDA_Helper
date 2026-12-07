@@ -3,7 +3,7 @@
 Level: Green Belt
 Kind: Method
 Runs as: `charts_distributions.two_category_heatmap_chart`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -47,7 +47,8 @@ within a row from the counts in the table under the graph before calling a pair 
 
 ## Sources
 
-- Alan Agresti, An Introduction to Categorical Data Analysis, 3rd edition (Wiley, 2019). The
-  contingency table: the counts of rows at each pair of levels of two categories.
+- SciPy's documentation of `scipy.stats.contingency.crosstab`,
+  docs.scipy.org/doc/scipy/reference/generated/scipy.stats.contingency.crosstab.html.
+  A contingency table counts how often each combination of category levels occurs.
 - Leland Wilkinson and Michael Friendly, "The History of the Cluster Heat Map", The American
   Statistician 63(2), 2009. A table of numbers shown as a grid of shaded cells.

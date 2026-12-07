@@ -8,7 +8,8 @@ here apply to the measured workload. Call wide_runs with 20 to collect million-r
 stress measurements.
 
 Each prepare run precedes the next. Explore, periods and effects run in parallel after
-prepare, each in its own copy of the Study. Every run uses a fresh Python subprocess.
+prepare, each in its own copy of the Study. Describe follows them so its subprocess does
+not add to their simultaneous memory use. Every run uses a fresh Python subprocess.
 Each step's traced allocation peak must stay under 1 GiB, and each subprocess's Linux
 peak resident memory must stay under 2 GiB. The suite uses the end-to-end test's resample
 count. The Report checks cover step records and output size.
@@ -93,6 +94,7 @@ RUNS = {
     "explore": ("explore", "orders", explore_the_wide_orders),
     "periods": ("periods", "busy-weeks", search_the_wide_orders),
     "effects": ("effects", "staffing", end_to_end.estimate_staffing),
+    "describe": ("describe", "orders", end_to_end.name_described_orders),
 }
 # The runs that build what the others read, made one after another in the Study itself.
 PREPARE_RUNS = ["prepare-orders", "prepare-staffing"]
@@ -278,7 +280,8 @@ def wide_runs(folder: Path, scale: int) -> dict[str, FreshRun]:
 
     Each run is a fresh Python that measures only itself, so running three at once leaves each
     one's peaks measurable and lets the three overlap. Each
-    copy is a folder of the Study's own name, so nothing the runs write can meet."""
+    copy is a folder of the Study's own name, so nothing the runs write can meet. Describe
+    follows the three in its own Python process."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(example, "QUIET_DAY_ORDERS",
                       {site: scale * orders for site, orders in
@@ -293,6 +296,7 @@ def wide_runs(folder: Path, scale: int) -> dict[str, FreshRun]:
         running = {name: pool.submit(in_a_fresh_python, copy, name)
                    for name, copy in copies.items()}
         made.update({name: run.result() for name, run in running.items()})
+    made["describe"] = in_a_fresh_python(folder, "describe")
     return made
 
 

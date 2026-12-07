@@ -3,7 +3,7 @@
 Level: Black Belt
 Kind: Method
 Runs as: `missing_data.missing_differences`
-Source checked: no
+Source checked: yes
 
 ## What it is
 
@@ -35,9 +35,9 @@ where there is no Unit key, so rows of one customer stay together. It needs at l
 with fewer the finding has no interval. A Predictor missing on no row holding the Target, or on
 every one, isn't measured, as there is nothing to compare.
 
-Little's test, which asks whether values are missing completely at random, isn't run: none of
-the libraries the Toolbox may use has it, and at a million rows it rejects every time, since
-the slightest pattern is enough. The size of the gap, with its interval, says more.
+The Toolbox reports the size of the gap and its interval. Little's test is a separate check for
+whether values are missing completely at random. With many rows, a small departure from that assumption
+can give a small p-value.
 
 ## Its effect size, and how to read it
 

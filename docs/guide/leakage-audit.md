@@ -4,7 +4,7 @@ Level: Green Belt
 Kind: Method
 Runs as: `leakage.one_column_findings`, `leakage.after_outcome_findings`,
 `leakage.child_of_target_findings`
-Source checked: no
+Source checked: yes
 
 ## What it is
 

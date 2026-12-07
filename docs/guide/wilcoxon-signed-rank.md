@@ -31,7 +31,7 @@ whether their median does.
 The median of the paired differences, in the Target's units, with a percentile bootstrap
 interval (2,000 resamples, seeded). "Handling minutes, after less before: median of the paired
 differences 2.0 minutes (95% CI 1.0 to 3.0), 40 Units. Wilcoxon's signed-rank test: W = 150,
-p = 0.0003." A standardized effect isn't given.
+p < 0.001." A standardized effect isn't given.
 
 ## What it can't tell you
 

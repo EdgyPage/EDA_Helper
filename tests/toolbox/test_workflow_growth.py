@@ -33,14 +33,7 @@ from eda_helper.steps_explore import OPTIONAL_MODEL_PROPOSAL_PREFIXES
 WORKLOAD = "wide synthetic orders and staffing"
 
 
-def name_described_orders(content: dict[str, object]) -> None:
-    """Describe the Clean orders with the same Grouping column and date at each size."""
-    content["inputs"]["clean_datasets"] = ["clean-orders-1"]
-    content["columns"]["grouping_columns"] = ["site"]
-    content["columns"]["period_columns"] = ["order_date"]
-
-
-RUNS = wide.RUNS | {"describe": ("describe", "orders", name_described_orders)}
+RUNS = wide.RUNS
 RUN_ORDER = (*wide.PREPARE_RUNS, "describe", *wide.RUNS_AT_ONCE)
 SETTING_KEYS = ("inputs", "objective", "columns", "split", "suite", "effects", "periods",
                 "combinations", "cleaning_scripts", "graphs")
