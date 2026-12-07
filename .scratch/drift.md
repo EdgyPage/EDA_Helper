@@ -32,6 +32,12 @@ any item is open.
 - [x] D18 | 110db2b | statistics-guide | `docs/guide/tree-on-errors-and-scan.md` line 28 says Explore always runs both searches. `steps_explore._found_segments_of` now skips both when no Predictor or Grouping column remains after excluding the named Period set columns. State when those searches run. - closed by 7ff45eb
 - [x] D19 | 110db2b | copilot | `copilot/04-answering-proposals.md` lines 22–23 describe Explore’s Run plan as being by Target and Grouping column alone. It now also lists sections for selected columns from saved Period sets. Name those sections where they apply. - closed by 7ff45eb
 
+- [x] D20 | 1e9e61c | glossary | `docs/main-readme.md` line 804 and `eda_helper/runtime_growth.py` introduce the user-facing term Runtime profile, but `CONTEXT.md` has no entry. Define the saved measurements and baseline used to estimate a comparable Workflow or sweep before it runs. - closed by e4b354f
+- [x] D21 | 34f3b57 | docstring | `eda_helper/effect_sizes.py` lines 341–342 and `eda_helper/report.py` lines 485–488 and 1114–1116 quote the former whole-percentage renderings of bounds and the Summary sentence. Update the quoted examples to the one-decimal percentages returned by the formatters. - closed by e4b354f
+- [x] D22 | 34f3b57 | standing-docs | The `effect_sizes.bound_text` row at `docs/agents/standards.md` line 201 quotes "95% lower bound 4". It now writes "95.0% lower bound 4". - closed by e4b354f
+- [x] D23 | 34f3b57 | statistics-guide | `docs/guide/confidence-level.md` lines 23–25 and 33–34 quote the Report's interval labels and Summary sentence with whole percentages. The exact text now uses one decimal place, such as "Every interval here is a 99.0% interval; a claim is judged at 1.0%." - closed by e4b354f
+- [x] D24 | 306b94a | copilot | `copilot/05-reading-a-report.md` lines 16–17 again defines Checked on Confirmation only as a chosen model's score, restoring the model-only wording flagged in D12. Describe's pair measures also carry that badge. Widen the definition to a finding measured on the Confirmation part. - closed by e4b354f
+
 ## Reviewed commits
 
 <!-- one line per review: `- <commit>: <items opened>` or `- <commit>: clean` -->
@@ -312,3 +318,12 @@ any item is open.
 - 110db2b: D18, D19
 - 7ff45eb: clean
 - 710abac: clean
+- 715d717: clean
+- 1e9e61c: D20
+- 43f93a3: clean
+- ca7166f: clean
+- e06bd76: clean
+- e1bcb67: clean
+- 34f3b57: D21, D22, D23
+- 306b94a: D24
+- e4b354f: clean
