@@ -29,6 +29,7 @@ from eda_helper import run_file, run_plan, wording, workflows
 from eda_helper.paths import PACKET_FOLDER
 from eda_helper.records import ArtifactData
 from eda_helper.run import write_take_away
+from eda_helper.text import duration_text, number_text, percent_text
 
 BUILT = dashboard.dashboard_page()
 DATA_SCRIPT = re.compile(r'<script type="application/json" id="dashboard-data">(.*?)</script>',
@@ -65,6 +66,20 @@ def test_the_committed_page_is_what_dashboard_py_builds() -> None:
     committed = (Path(dashboard.__file__).parent / "dashboard.html").read_text(encoding="utf-8")
     assert committed == BUILT, ("eda_helper/dashboard.html is out of date: run "
                                 ".venv/Scripts/python -m eda_helper.dashboard")
+
+
+def test_number_formats_match_the_dashboard_script_at_rounding_boundaries() -> None:
+    # Read these results from the Dashboard's functions in Node.js 22.
+    seconds = (2.55, 1.05, 1.25, 1.75, 12.5, 423)
+    rendered = ["2.5 seconds", "1.1 seconds", "1.2 seconds", "1.8 seconds",
+                "12 seconds", "7 minutes"]
+    units = [duration_text(value) if value < 60 else duration_text(value / 60, "minute")
+             for value in seconds]
+    assert units == rendered
+    assert [percent_text(share) for share in (0.0625, 0.0675, 0.0255)] == [
+        "6.2%", "6.8%", "2.5%"]
+    assert [number_text(value) for value in (999.96, -999.96, 1e-8, -1e-8)] == [
+        "1,000", "−1,000", "below 0.001", "above −0.001"]
 
 
 def test_the_page_keeps_the_page_rules_and_loads_nothing_from_outside_it() -> None:

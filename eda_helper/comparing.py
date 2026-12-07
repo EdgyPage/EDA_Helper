@@ -38,7 +38,7 @@ from .paths import PACKET_FOLDER, RUN_FILE
 from .refusals import refuse
 from .run_file import changes_between, read_run_file
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
-from .text import number_text
+from .text import duration_text, number_text
 from .wording import count_of
 
 # The Run file sections the differences leave out: the Proposals, which the Toolbox writes and
@@ -268,7 +268,7 @@ def _seconds_text(seconds: float | None, run: _ComparedRun) -> str:
     """A step's seconds in the run `run`, and where; "not run" there where it ran no piece."""
     if seconds is None:
         return f"not run {run.where}"
-    return f"{number_text(seconds)} seconds {run.where}"
+    return f"{duration_text(seconds)} {run.where}"
 
 
 def _step_seconds_of(run_folder: Path) -> tuple[dict[str, float], dict[str, str]]:

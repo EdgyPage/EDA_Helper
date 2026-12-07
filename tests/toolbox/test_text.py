@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from eda_helper import page, text
 
 OKABE_ITO = {"#000000", "#e69f00", "#56b4e9", "#009e73", "#f0e442", "#0072b2", "#d55e00",
@@ -24,6 +26,67 @@ def test_a_number_is_written_as_every_report_number_is() -> None:
     assert text.number_text(float("nan")) == "no value"
     assert text.number_text(float("-inf")) == "endless"
     assert text.MINUS == "−"
+
+
+@pytest.mark.parametrize(("value", "shown"), [
+    (1.11e-15, "below 0.001"),
+    (-1.11e-15, "above \u22120.001"),
+    (0, "0"),
+    (0.001, "0.001"),
+    (-0.001, "\u22120.001"),
+])
+def test_prose_states_the_magnitude_of_tiny_numbers(value: float, shown: str) -> None:
+    assert text.number_text(value) == shown
+
+
+@pytest.mark.parametrize(("value", "shown"), [
+    (999.96, "1,000"),
+    (-999.96, "\u22121,000"),
+])
+def test_prose_groups_numbers_that_round_to_a_thousand(value: float, shown: str) -> None:
+    assert text.number_text(value) == shown
+
+
+@pytest.mark.parametrize(("value", "shown"), [
+    (-0.25, "-0.25"),
+    (-12_345, "-12345"),
+    (-1.11e-15, "-0.00000000000000111"),
+])
+def test_copyable_numbers_read_as_numeric_literals(value: float, shown: str) -> None:
+    assert text.number_text(value, pastable=True) == shown
+
+
+@pytest.mark.parametrize(("value", "shown"), [
+    (0.35, "p = 0.350"),
+    (0.001, "p = 0.001"),
+    (0.000999, "p < 0.001"),
+])
+def test_p_values_keep_three_decimals_and_state_the_cutoff(value: float, shown: str) -> None:
+    assert text.p_value_text(value) == shown
+
+
+@pytest.mark.parametrize(("proportion", "shown"), [
+    (0.17, "17.0%"),
+    (0.1756, "17.6%"),
+])
+def test_percentages_keep_one_decimal(proportion: float, shown: str) -> None:
+    assert text.percent_text(proportion) == shown
+
+
+@pytest.mark.parametrize(("value", "unit", "shown"), [
+    (1, "second", "1 second"),
+    (2.001, "year", "2 years"),
+    (1.49, "year", "1.5 years"),
+    (12.6, "minute", "13 minutes"),
+])
+def test_durations_use_only_the_precision_needed(value: float, unit: str, shown: str) -> None:
+    assert text.duration_text(value, unit) == shown
+
+
+def test_page_re_exports_the_public_numeric_formatters() -> None:
+    assert page.p_value_text is text.p_value_text
+    assert page.percent_text is text.percent_text
+    assert page.duration_text is text.duration_text
 
 
 def test_every_colour_is_a_hex_value_written_once_in_the_table() -> None:

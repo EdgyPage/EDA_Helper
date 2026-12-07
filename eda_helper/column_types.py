@@ -35,7 +35,7 @@ import pandas as pd
 
 from .cache import BOOLEAN_CODES
 from .records import Proposal
-from .text import number_text
+from .text import number_text, percent_text
 from .wording import count_of, joined_as_list
 
 # The patterns of a column name that ends in "id" as a word of its own, each with whether it
@@ -875,12 +875,6 @@ def _most_common(counts: dict[str, int], leave_out: dict[str, int],
 # The words a Proposal says
 
 
-def _percent(part: int, whole: int) -> str:
-    """`part` of `whole` as a percentage to one place, rounded down, so 98.95% reads 98.9%,
-    never the 99% it falls short of."""
-    return f"{number_text(part * 1000 // whole / 10)}%"
-
-
 def _quoted(counts: dict[str, int]) -> str:
     """Values with their counts, as "N/A" (30), "-" (2)."""
     return ", ".join(f'"{value}" ({number_text(count)})' for value, count in counts.items())
@@ -968,7 +962,7 @@ def _missing_words(profile: ColumnProfile) -> str:
 
 def _typed_reading_sentence(profile: ColumnProfile) -> str:
     """What share of the values read as the type proposed, and how."""
-    share = (f"{_percent(profile.parsed, profile.values)} of its "
+    share = (f"{percent_text(profile.parsed / profile.values, round_down=True)} of its "
              f"{number_text(profile.values)} values")
     if profile.missing > 0:
         share += f" ({_missing_words(profile)} aside)"
@@ -997,7 +991,7 @@ def _identifier_sentence(profile: ColumnProfile) -> str:
     if profile.distinct_is_exact:
         return f"Nearly every value is different: {_distinct_words(profile)}."
     return (f"Nearly every value is different: {_distinct_words(profile)}, and at least "
-            f"{number_text(round(100 * NEARLY_UNIQUE_SHARE))}% different within each batch of "
+            f"{percent_text(NEARLY_UNIQUE_SHARE)} different within each batch of "
             "rows read at once.")
 
 
@@ -1045,7 +1039,7 @@ def _closest_warning(profile: ColumnProfile, change: dict[str, object], parsed: 
     """The warning for a column the type of `change` nearly reads: how near, which values it
     doesn't read, and how to choose it."""
     not_read = profile.values - parsed
-    return (f"{_percent(parsed, profile.values)} of its values read as "
+    return (f"{percent_text(parsed / profile.values, round_down=True)} of its values read as "
             f"{_reading_words(change)}, short of the {PARSE_PERCENT}% a type needs, so it is "
             f"proposed as {profile.proposed_type} and offered in no other role. The "
             f"{number_text(not_read)} that don't read include "
@@ -1101,7 +1095,8 @@ def _top_levels_evidence(profile: ColumnProfile) -> str:
     if not profile.distinct_is_exact:
         counted = f"of its values, counting the first {number_text(DISTINCT_CAP)} levels seen"
     evidence = (f"For models, its {len(profile.top_levels)} most common levels, which hold "
-                f"{_percent(held, profile.values)} {counted}, are kept, and every other level "
+                f"{percent_text(held / profile.values, round_down=True)} {counted}, are kept, "
+                "and every other level "
                 'is grouped as "other", holding the rest. This is a Decision of its own, '
                 f"apart from grouping:{profile.column}.")
     if held * 2 < profile.values:

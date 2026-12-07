@@ -54,14 +54,15 @@ from .charts_findings import (
 from .lineage import read_lineage, run_lineage_of
 from .paths import LINEAGE_FILE
 from .period_search import SHORTEST_WEEKS, PeriodSearch, TimelinePeriods, TimeTable
-from .period_search import id_name_of_parts, searches_of
-from .period_tests import HELD_OUT, IN_SAMPLE
+from .period_search import id_name_of_parts, percentile_column_of, searches_of
+from .period_tests import HELD_OUT, IN_SAMPLE, TARGET_QUANTILES
 from .records import ArtifactData, Claim, LineageEntry, StepInputs
 from .run_plan import PROPOSAL_ID as RUN_PLAN_ID
 from .run_plan import STEP as RUN_PLAN_STEP
-from .steps_periods import DATED_DATA_ID, PERIOD_COLUMNS_ID, PROPOSAL_STEP, SEARCHES_ID
+from .steps_periods import (BAND_QUANTILES, DATED_DATA_ID, PERIOD_COLUMNS_ID, PROPOSAL_STEP,
+                            SEARCHES_ID)
 from .suite_control_charts import CHARTS, ChartPanel, ControlChart
-from .text import number_text
+from .text import number_text, percent_text
 from .wording import count_of
 
 TITLE = "periods' Report"
@@ -446,7 +447,8 @@ def _bands_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
                 "too large to open. The file has no Period column: each Period's first "
                 f"{table.grain} is in the table of every count tried, above. "
                 f"Evidence: {report.citation_chips([bands.id], links)}</p>")
-    data = bands.data.copy()
+    data = bands.data.rename(columns=_shown_percentile_columns(
+        tuple(f"{name} " for name in table.quantiles), BAND_QUANTILES))
     labels = list(test.data["periods"])
     if not labels:
         labels = [ONE_PERIOD]
@@ -457,6 +459,17 @@ def _bands_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
     summary = (f"Each Predictor's bands, {count_of(len(data), table.grain)}, with the Period "
                "of each: open to read")
     return f"{gloss}{page.collapsed(summary, report.artifact_table_html(shown))}"
+
+
+def _shown_percentile_columns(prefixes: tuple[str, ...],
+                              probabilities: tuple[float, ...]) -> dict[str, str]:
+    """The displayed headings for the Data packet's percentile columns."""
+    headings = {}
+    for prefix in prefixes:
+        for probability in probabilities:
+            column = prefix + percentile_column_of(probability)
+            headings[column] = prefix + percent_text(probability)
+    return headings
 
 
 def _recurring_html(links: report.ReportLinks, search: PeriodSearch) -> str:
@@ -512,8 +525,11 @@ def _period_columns_html(inputs: StepInputs, links: report.ReportLinks,
         column = str(proposal.change["column"])
         targets = _artifact(links, artifact_id_of("table:targets-by-period", column))
         if targets is not None:
+            headings = _shown_percentile_columns(("",), TARGET_QUANTILES)
+            data = targets.data.rename(columns=headings)
+            shown_targets = replace(targets, data=data)
             shown.append(f"<p>Accepted: its Lineage, {report.predictor_link(column)}.</p>"
-                         f"{report.artifact_table_html(targets)}")
+                         f"{report.artifact_table_html(shown_targets)}")
     return "\n".join(shown)
 
 

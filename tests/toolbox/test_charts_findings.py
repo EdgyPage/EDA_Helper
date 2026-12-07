@@ -435,6 +435,14 @@ def test_effects_sit_side_by_side_per_graph_on_one_axis_in_business_units() -> N
     check_no_bars(chart)
 
 
+def test_effects_chart_formats_p_values_in_its_table_and_keeps_packet_numbers() -> None:
+    effects = effects_table().assign(p_value=0.0008, adjusted_p_value=0.35)
+    chart = charts.effects_chart(effects, "minutes", "minutes", "graph:effects",
+                                 drawn_for=DRAWN_FOR)
+    assert '<td class="num">&lt; 0.001</td><td class="num">0.350</td>' in chart.data_table
+    pd.testing.assert_frame_equal(chart.artifact.data, effects)
+
+
 def test_an_effect_that_can_t_be_estimated_says_why_in_its_row() -> None:
     chart = charts.effects_chart(effects_table(), "minutes", "minutes", "graph:effects",
                                  drawn_for=DRAWN_FOR)
@@ -1041,8 +1049,8 @@ def test_each_graph_with_intervals_names_the_run_s_level_and_no_other() -> None:
     for chart in charts_at_99():
         written = " ".join([chart.artifact.caption, chart.artifact.svg or "", chart.method,
                             chart.data_table])
-        assert "99% interval" in chart.artifact.caption, chart.artifact.id
-        assert "95%" not in written, chart.artifact.id
+        assert "99.0% interval" in chart.artifact.caption, chart.artifact.id
+        assert "95.0%" not in written, chart.artifact.id
 
 
 def test_each_bin_s_wilson_interval_is_at_the_run_s_level() -> None:

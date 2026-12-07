@@ -77,7 +77,7 @@ from .intervals import (benjamini_hochberg_adjusted, bootstrap_interval, interva
 from .records import ArtifactData, Claim, LedgerEntry, StepResult
 from .refusals import refuse
 from .suite_transforms import numbers_of
-from .text import number_text
+from .text import number_text, p_value_text
 
 # The fewest expected counts a chi-square p-value wants in each cell (SciPy's chi2_contingency).
 FEWEST_EXPECTED = 5
@@ -1146,11 +1146,11 @@ def _spreads_note(groups: list[np.ndarray], test: str, level: float) -> str:
     beside a Welch test, which allows them to differ and runs either way."""
     p_value = float(stats.levene(*groups, center="median").pvalue)
     if p_value < significance_level_of(level):
-        return (f"Brown-Forsythe's test detected a difference in the groups' spreads (p = "
-                f"{number_text(p_value)}), so {test}, which allows for one, runs as it always "
-                "does.")
+        return (f"Brown-Forsythe's test detected a difference in the groups' spreads "
+                f"({p_value_text(p_value)}), so {test}, which allows for one, "
+                "runs as it always does.")
     return (f"{test} allows the groups' spreads to differ, and runs whether they do or not "
-            f"(Brown-Forsythe p = {number_text(p_value)}).")
+            f"(Brown-Forsythe {p_value_text(p_value)}).")
 
 
 def _spread_df(groups: list[np.ndarray]) -> tuple[int, int]:
@@ -1607,9 +1607,9 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str], target_units:
         if _is_disagreeing(main, [outcome], level):
             sentences.append(
                 f"{_row_of(main.test).title} and {_row_of(outcome.test).title} disagree at "
-                f"the {level_text(significance_level_of(level))} level (p = "
-                f"{number_text(main.p_value)} and p = "
-                f"{number_text(outcome.p_value)}): they ask different questions of the same "
+                f"the {level_text(significance_level_of(level))} level "
+                f"({p_value_text(main.p_value)} and {p_value_text(outcome.p_value)}): "
+                "they ask different questions of the same "
                 "rows, so read this result with care.")
     if not all(assumption.held for assumption in main.assumptions):
         sentences.append(main.note)
@@ -1741,7 +1741,7 @@ def _test_sentence(outcome: Outcome) -> str:
         degrees = f", df = {' and '.join(number_text(df) for df in outcome.df)}"
     title = row.title[:1].upper() + row.title[1:]
     return (f"{title}: {row.statistic} = {number_text(outcome.statistic)}{degrees}, "
-            f"p = {number_text(outcome.p_value)}, n = {number_text(outcome.n)}")
+            f"{p_value_text(outcome.p_value)}, n = {number_text(outcome.n)}")
 
 
 def _measure_of(effect: Effect | None) -> str:

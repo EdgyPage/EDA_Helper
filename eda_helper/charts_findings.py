@@ -443,7 +443,8 @@ def effects_chart(effects: pd.DataFrame, target: str, unit: str, artifact_id: st
                                           y_title=EXPOSURE_AXIS))
     return Chart(artifact=artifact, method=f"One model for each exposure under each graph; "
                                            f"one axis, in {unit}",
-                 data_table=page.data_table(data), css=[FRAME_CSS, DOTS_CSS],
+                 data_table=page.data_table(data, p_value_columns=page.P_VALUE_COLUMNS),
+                 css=[FRAME_CSS, DOTS_CSS],
                  x_title=_axis_titles_text(panels), y_title=EXPOSURE_AXIS, series=[target],
                  legend=[], source_line=source)
 

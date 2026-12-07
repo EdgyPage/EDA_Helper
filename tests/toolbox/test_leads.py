@@ -159,15 +159,15 @@ def test_a_segment_with_missing_values_gathered_there_names_its_data_check() -> 
     quay = two_years_of_leads()["site = quay"]
     assert quay.not_passed == ["persistence_not_testable", "data_checks"]
     assert len(quay.data_problems) == 1
-    assert quay.data_problems[0].startswith("staff is missing in 33% of the Validation rows "
-                                            "here, against 0% elsewhere")
+    assert quay.data_problems[0].startswith("staff is missing in 33.2% of the Validation rows "
+                                            "here, against 0.0% elsewhere")
 
 
 def test_a_segment_with_repeated_rows_gathered_there_names_its_data_check() -> None:
     pier = two_years_of_leads()["site = pier"]
     assert pier.not_passed == ["persistence_not_testable", "data_checks"]
     assert len(pier.data_problems) == 1
-    assert pier.data_problems[0].startswith("33% of the Validation rows here repeat an "
+    assert pier.data_problems[0].startswith("33.2% of the Validation rows here repeat an "
                                              "earlier row")
 
 

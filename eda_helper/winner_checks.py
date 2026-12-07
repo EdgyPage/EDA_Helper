@@ -17,7 +17,7 @@ from .intervals import (
 )
 from .rules import RULES
 from .suite_models import NUMBER_TYPES, prediction_ranking_of, ranking_keys_of, row_losses_of
-from .text import number_text
+from .text import number_text, percent_text
 
 
 LEAD_COLUMNS = ("group", "bin", "rows", "lead", "low", "high", "share")
@@ -253,8 +253,8 @@ def warnings_of(facts: WarningFacts, lead: pd.DataFrame, suite: dict[str, object
     for part, share in (("Validation", facts.validation_share),
                         ("Confirmation", facts.confirmation_share)):
         if share is not None and share < threshold:
-            percent = number_text(share * 100)
-            warnings.append(f"{winner} ranks first by {criterion} in {percent}% of the "
+            percent = percent_text(share)
+            warnings.append(f"{winner} ranks first by {criterion} in {percent} of the "
                             f"Unit resamples on the {part} part.")
     if winner != later_winner:
         warnings.append(f"{winner} comes first by {criterion} on the Validation part, and "
@@ -263,8 +263,8 @@ def warnings_of(facts: WarningFacts, lead: pd.DataFrame, suite: dict[str, object
     concentrated = lead[small & (lead["share"] > limits["winner_max_lead_share"])]
     if not concentrated.empty:
         bin_row = concentrated.loc[concentrated["share"].idxmax()]
-        percent = number_text(bin_row["share"] * 100)
-        warnings.append(f"{bin_row['group']} {bin_row['bin']} accounts for {percent}% of "
+        percent = percent_text(bin_row["share"])
+        warnings.append(f"{bin_row['group']} {bin_row['bin']} accounts for {percent} of "
                         f"{winner}'s lead over {facts.runner_up} by mean row loss "
                         "on the Confirmation part.")
     if facts.target_type in NUMBER_TYPES:

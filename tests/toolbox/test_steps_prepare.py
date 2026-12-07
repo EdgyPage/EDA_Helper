@@ -846,7 +846,7 @@ def test_a_was_missing_proposal_writes_its_counts_and_share_as_every_number_a_pe
     values = [None] * 1234 + [str(number % 7) for number in range(12345 - 1234)]
     (profile,) = column_profiles([pd.DataFrame({"weight": values})])
     (proposal,) = steps_prepare._was_missing_proposals(profile, {"type": "numeric"})
-    assert proposal.evidence.startswith("1,234 of weight's 12,345 rows (9.996%, 1% or more)")
+    assert proposal.evidence.startswith("1,234 of weight's 12,345 rows (10.0%, 1% or more)")
 
 
 def test_a_column_checked_on_a_sample_counts_its_missing_rows_among_the_rows_checked(
@@ -865,7 +865,7 @@ def test_a_column_checked_on_a_sample_counts_its_missing_rows_among_the_rows_che
         "first 2,223 of 6,000 rows were checked: the rows up to its 2,000th value present, the "
         "top of the data rather than a random sample. The counts that follow are of those "
         "rows; a value in a later row that doesn't read as the type accepted becomes missing, "
-        "and the Lineage records how many. 223 of the 2,223 rows checked (10.03%, 1% or "
+        "and the Lineage records how many. 223 of the 2,223 rows checked (10.0%, 1% or "
         "more)")
     summary = steps_prepare._column_summary([profile], {"weight": {"type": "numeric"}})
     assert summary.to_dict("records") == [

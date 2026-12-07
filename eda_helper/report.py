@@ -102,7 +102,7 @@ from .run_file import LATER_KEYS, MOST_GRAPHS, target_units_of
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .rules import sentence_of
 from .run_summary import operations_text, sizes_named, software_versions
-from .text import number_text
+from .text import duration_text, number_text, p_value_text
 from .wording import count_of, joined_as_list, level_words, sample_size_text
 
 # What the runner names, which run.py imports from here: its own record among the results,
@@ -648,10 +648,11 @@ def artifact_table_html(artifact: ArtifactData) -> str:
     data_file = packet_path_of(artifact, PACKET_FOLDER)[0]
     link = (f'<a href="{page.packet_link(data_file)}">'
             f"{page.escaped_text(data_file.rsplit('/', 1)[-1])}</a>")
+    table = page.data_table(artifact.data, p_value_columns=page.P_VALUE_COLUMNS)
     return (f'<div class="artifact-table numbers"><p><b>{page.escaped_text(artifact.id)}</b> '
             f"{page.escaped_text(artifact.title)}. {page.escaped_text(artifact.caption)} "
             f'<span class="n">n = {number_text(artifact.n)}</span>. Data packet: {link}</p>'
-            f'<div class="table-scroll">{page.data_table(artifact.data)}</div></div>')
+            f'<div class="table-scroll">{table}</div></div>')
 
 
 def chart_notes_of(table: pd.DataFrame) -> tuple[int, list[str]]:
@@ -1333,7 +1334,9 @@ def _run_summary_cells(line: dict[str, object]) -> dict[str, object]:
         size = f"{number_text(line['rows'])} × {number_text(line['columns'])}"
     return {"Step": line["title"], "Piece": line["piece"],
             "Sitting": f"sitting {line['sitting']}", "Start (UTC)": line["start"],
-            "End (UTC)": line["end"], "Seconds": line["seconds"],
+            "End (UTC)": line["end"],
+            "Seconds": page.HtmlCell(html=duration_text(line["seconds"], None),
+                                     css_class="num"),
             "Memory peak (MiB)": line["memory_peak_mib"], "Rows × columns": size,
             "Stated cost": line["big_o"], "Operations": operations_text(line["operations"])}
 
@@ -1413,18 +1416,17 @@ def _ledger_method_cell(method: str, links: ReportLinks, method_entries: dict[st
 
 
 def _p_text(p_value: float | None) -> str:
-    """A p-value as the ledger writes it, to four significant figures as number_text writes
-    any number; empty where there is none."""
+    """An escaped p-value in a ledger cell, empty where there is none."""
     if p_value is None:
         return ""
-    return number_text(p_value)
+    return page.escaped_text(p_value_text(p_value, label=False))
 
 
 def _adjusted_p_html(entry: LedgerEntry) -> str:
     """The adjusted p-value, linking the guide entry of its family's adjustment."""
     if entry.adjusted_p_value is None:
         return ""
-    shown = number_text(entry.adjusted_p_value)
+    shown = _p_text(entry.adjusted_p_value)
     if entry.family not in ADJUSTMENTS:
         return shown
     name, words = ADJUSTMENTS[entry.family]

@@ -33,7 +33,7 @@ from .charts_distributions import (
 )
 from .records import ArtifactData
 from .suite_models import calibration_curve_of, predicted_classes_of
-from .text import number_text
+from .text import number_text, percent_text
 from .winner_checks import NUMBER_TYPES, PartPredictions, WinnerChecks
 
 
@@ -170,7 +170,7 @@ def _bin_marks(bins: pd.DataFrame, name: str, frame: Frame, drawing: _Drawing) -
         down = frame.top + (index + 0.55) * ROW_HEIGHT
         label = str(row["bin"])
         if np.isfinite(row["share"]):
-            label = f"{label} ({number_text(row['share'] * 100)}%)"
+            label = f"{label} ({percent_text(row['share'])})"
         marks.append(row_label(label, frame.left - 8, down + 4))
         if np.isfinite(row["low"]) and np.isfinite(row["high"]):
             marks.append(line_mark("axis", x_of(frame, row["low"]), down,
@@ -196,7 +196,7 @@ def _stability_chart(stability: pd.DataFrame, drawing: _Drawing, target_type: st
             share = table.loc[name].get(part, np.nan)
             if np.isfinite(share):
                 marks.append(_bar(frame.left, down + 4 + offset * 8, frame.width * share,
-                                  style, f"{number_text(share * 100)}%"))
+                                  style, percent_text(share)))
     marks += x_axis(frame, [0.0, 0.25, 0.5, 0.75, 1.0], drawing.x_title)
     if target_type in NUMBER_TYPES:
         rule = "Lower median absolute error ranks first, then lower 90th-percentile error."

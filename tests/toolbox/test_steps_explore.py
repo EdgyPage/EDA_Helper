@@ -472,7 +472,7 @@ def test_a_declared_direction_the_data_bear_out_is_claimed_one_sided(
         explored: Explored) -> None:
     text = _declared_claim(explored, GREATER).text
     assert "at least" in text and "higher" in text, text
-    assert "(95% lower bound, one-sided as declared; n = " in text, text
+    assert "(95.0% lower bound, one-sided as declared; n = " in text, text
 
 
 def test_an_estimate_the_other_way_from_the_declared_one_is_said_so(explored: Explored) -> None:
@@ -611,7 +611,7 @@ def test_a_target_s_named_units_are_written_where_its_misses_and_effects_are(
               if claim.target == "order_value" and claim.effect_in_units is not None]
     assert claims and all(claim.units == "dollars" for claim in claims)
     # A two-sided claim gives its interval; a one-sided one, its bound.
-    assert all(re.search(r" dollars (higher |lower )?\(95% (CI|lower bound|upper bound)",
+    assert all(re.search(r" dollars (higher |lower )?\(95\.0% (CI|lower bound|upper bound)",
                          claim.text) for claim in claims)
     late = [claim for claim in explored.results["predictors_against_targets"].claims
             if claim.target == "late"]

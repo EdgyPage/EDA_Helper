@@ -12,8 +12,7 @@ CAUSAL_GRAPH_CSS and CITATION_SCRIPT.
   a rainbow. CSS names each as `var(--name)`, so a palette change is an edit to COLOURS
   alone. Text takes only the `text` tokens, never a series or scale colour, and colour is
   never the only cue: a mark also differs by shape, line or label.
-- **Numbers:** `number_text`, with `MINUS`, also from `text.py` and re-exported here, writes
-  every number a page shows.
+- **Numbers:** the formatters from `text.py` are re-exported here for use on pages.
 - **The article's parts**, which every page may use: `article` (a sticky contents rail, one
   column below about 900 px),
   `collapsed` (a closed `<details>`), `figure` (a graph with its caption and data table) and
@@ -45,7 +44,9 @@ import pandas as pd
 from .records import ArtifactData
 # Re-exported: numbers and colour tokens live in text.py, below the statistics modules
 # that write numbers too.
-from .text import COLOURS, MINUS, number_text, tokens_css  # noqa: F401
+from .text import (  # noqa: F401
+    COLOURS, MINUS, duration_text, number_text, p_value_text, percent_text, tokens_css,
+)
 
 # The CSS every page starts with, after its tokens: the page, and the article's parts.
 BASE_CSS = """\
@@ -203,6 +204,9 @@ LEAVES_THE_FOLDER = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|[/\\]")
 
 # The column of a table that holds a draw's seed, which a table writes with no commas.
 SEED_COLUMN = "seed"
+# The test and adjustment column names in Report artifacts and Model cards.
+P_VALUE_COLUMNS = frozenset({"p_value", "adjusted_p_value", "bh_adjusted_p_value",
+                             "p-value", "adjusted p-value", "rank test p-value"})
 
 # What json_in_script writes in place of each character that could end a <script> or a line
 # of JavaScript.
@@ -285,16 +289,18 @@ class HtmlCell:
 
 
 def data_table(data: pd.DataFrame, note: str = "", *, row_classes: list[str] | None = None,
-               table_class: str = "") -> str:
+               table_class: str = "", p_value_columns: frozenset[str] = frozenset()) -> str:
     """The HTML table of `data`, the one function that writes a table a page shows: its column
     names as headers, its text escaped, its numbers right-aligned as `number_text` writes
     them, a missing value empty; a seed column's numbers as they are, since a seed names a
     draw and is no amount (20240101, not 20,240,101); an `HtmlCell` as its HTML, with its own
     class. `note`, where given, is its caption; `row_classes`, where given, each row's class,
     one for each row (empty for none), and `table_class` the table's own class. Row classes
-    of another count are a ValueError, a bug in the code that asked."""
+    of another count are a ValueError, a bug in the code that asked. `p_value_columns` marks
+    the names of columns that contain p-values."""
     head = "".join(f"<th>{escaped_text(str(name))}</th>" for name in data.columns)
     seeds = [str(name) == SEED_COLUMN for name in data.columns]
+    p_values = [name in p_value_columns for name in data.columns]
     if row_classes is None:
         row_classes = [""] * len(data)
     if len(row_classes) != len(data):
@@ -305,8 +311,8 @@ def data_table(data: pd.DataFrame, note: str = "", *, row_classes: list[str] | N
         caption = f"<caption>{escaped_text(note)}</caption>"
     rows = []
     for values, row_class in zip(data.itertuples(index=False), row_classes, strict=True):
-        cells = [_table_cell(value, is_seed)
-                 for value, is_seed in zip(values, seeds, strict=True)]
+        cells = [_table_cell(value, is_seed, is_p_value)
+                 for value, is_seed, is_p_value in zip(values, seeds, p_values, strict=True)]
         rows.append(f"<tr{_class_attribute(row_class)}>{''.join(cells)}</tr>")
     return (f"<table{_class_attribute(table_class)}>{caption}<thead><tr>{head}</tr></thead>"
             f"<tbody>{''.join(rows)}</tbody></table>")
@@ -319,7 +325,7 @@ def _class_attribute(css_class: str) -> str:
     return f' class="{escaped_text(css_class)}"'
 
 
-def _table_cell(value: object, is_seed: bool) -> str:
+def _table_cell(value: object, is_seed: bool, is_p_value: bool) -> str:
     """One cell of a data table: an `HtmlCell` as its HTML, with its class; a number
     right-aligned, a missing one empty, text escaped; a seed, `is_seed`, written whole with no
     commas."""
@@ -334,7 +340,8 @@ def _table_cell(value: object, is_seed: bool) -> str:
             return "<td></td>"
         if is_seed:
             return f'<td class="num">{round(number)}</td>'
-        return f'<td class="num">{number_text(number)}</td>'
+        shown = p_value_text(number, label=False) if is_p_value else number_text(number)
+        return f'<td class="num">{escaped_text(shown)}</td>'
     return f"<td>{escaped_text(str(value))}</td>"
 
 

@@ -219,6 +219,13 @@ def test_each_predictor_s_bands_are_shown_with_the_period_of_each_week(
     assert "Period 4 (2025-07-28" in shown_text(target)
 
 
+def test_a_band_heading_formats_only_the_named_predictor_percentile() -> None:
+    headings = report_periods._shown_percentile_columns(("minutes ",), (0.05,))
+    bands = pd.DataFrame({"minutes 5%": [20.0], "site share 5%": [0.12]})
+    assert bands.rename(columns=headings).columns.to_list() == ["minutes 5.0%", "site share 5%"]
+    assert bands.columns.to_list() == ["minutes 5%", "site share 5%"]
+
+
 def test_a_group_s_bands_are_cited_from_their_data_packet_file_not_laid_out_on_the_page(
         planted: Written) -> None:
     # Ticket 64: a bands table for each group of the Grouping column, a column for each
@@ -280,7 +287,10 @@ def test_a_two_year_recurring_period_is_seen_in_both_years_and_never_primary(
 
 def test_each_target_is_shown_per_period_once_its_column_is_accepted(planted: Written) -> None:
     target = planted.section("target-staffing")
-    assert "table:targets-by-period-period_staffing_site_north" in target
+    artifact = "table:targets-by-period-period_staffing_site_north"
+    assert artifact in target
+    assert "<th>5.0%</th>" in target
+    assert "5%" in planted.packet_rows(artifact)[0]
     assert "Shown only once the column was accepted" in shown_text(target)
 
 

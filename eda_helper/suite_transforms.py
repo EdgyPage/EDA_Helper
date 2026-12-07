@@ -135,7 +135,7 @@ def yeo_johnson_lambda(values: np.ndarray, level: float) -> PowerLambda:
     estimate = float(stats.yeojohnson_normmax(values))
     interval = _profile_interval(partial(stats.yeojohnson_llf, data=values), estimate, level)
     return PowerLambda(estimate=estimate, interval=interval, proposed=estimate,
-                       proposed_as=f"Yeo–Johnson λ {number_text(estimate)}",
+                       proposed_as=f"Yeo–Johnson λ {number_text(estimate, pastable=True)}",
                        standard_inside=False)
 
 
@@ -284,8 +284,8 @@ def box_cox(columns: dict[str, pd.Series], proposal: Proposal, change: dict[str,
     else:
         made = special.boxcox(values, lam)
     suffix = BOX_COX_SUFFIXES.get(lam, "box_cox")
-    reason = (f"{raw} by Box–Cox with λ {number_text(lam)} ({_power_text(lam)}), so its long "
-              "tail pulls less on a straight-line fit.")
+    reason = (f"{raw} by Box–Cox with λ {number_text(lam, pastable=True)} "
+              f"({_power_text(lam)}), so its long tail pulls less on a straight-line fit.")
     return _new_column(columns, f"{raw}_{suffix}", made, proposal, artifact_id, reason)
 
 
@@ -301,8 +301,9 @@ def yeo_johnson(columns: dict[str, pd.Series], proposal: Proposal, change: dict[
     present = ~np.isnan(values)
     made = np.full(len(values), np.nan)
     made[present] = stats.yeojohnson(values[present], lmbda=lam)
-    reason = (f"{raw} by Yeo–Johnson with λ {number_text(lam)}, since it has zeros or "
-              "negatives, so its long tail pulls less on a straight-line fit.")
+    reason = (f"{raw} by Yeo–Johnson with λ {number_text(lam, pastable=True)}, "
+              "since it has zeros or negatives, so its long tail pulls less on a straight-line "
+              "fit.")
     return _new_column(columns, f"{raw}_yeo_johnson", made, proposal, artifact_id, reason)
 
 
@@ -507,7 +508,8 @@ def _power_transform_row(name: str, values: np.ndarray, seed: int,
     reason = reason_not_proposed
     if reason_not_proposed is None:
         reason = (f"Its skew is beyond ±{number_text(SKEW_LIMIT)}, and λ "
-                  f"{number_text(power.proposed)} straightens its Q–Q plot: proposed.")
+                  f"{number_text(power.proposed, pastable=True)} straightens its Q–Q plot: "
+                  "proposed.")
     return {"predictor": name, "rows": len(present), "rows_sampled": sample.size,
             "seed": seed, "skew": skew, "qq_correlation": qq, "transform": transform,
             "lambda_estimate": power.estimate, "interval_low": power.interval[0],
@@ -565,9 +567,10 @@ def _power_evidence(row: dict[str, object], level: float) -> str:
     """A power transform Proposal's evidence, in plain sentences, from its table row, its
     λ's interval at confidence `level`."""
     name = row["predictor"]
-    interval = (f"{number_text(row['lambda_estimate'])} ({level_text(level)} interval "
+    estimated = number_text(row["lambda_estimate"], pastable=True)
+    interval = (f"{estimated} ({level_text(level)} interval "
                 f"{number_text(row['interval_low'])} to {number_text(row['interval_high'])})")
-    proposed = number_text(row["lambda_proposed"])
+    proposed = number_text(row["lambda_proposed"], pastable=True)
     if row["transform"] == "yeo_johnson":
         how = (f"It has zeros or negatives, so Yeo–Johnson is used rather than log(1 + x), "
                "whose added 1 is arbitrary, so its results swing with the column's units; "
@@ -581,7 +584,7 @@ def _power_evidence(row: dict[str, object], level: float) -> str:
         how = (f"A Box–Cox transform raises each value to a power, λ, to draw the tail in; "
                f"the best λ is {interval}, and no standard λ lies inside that interval, so "
                f"the nearest, λ {proposed}, the {row['proposed_as']}, is proposed; your "
-               f"Decision may use λ {number_text(row['lambda_estimate'])} itself")
+               f"Decision may use λ {estimated} itself")
     return (f"{name} is skewed: its skew is {number_text(row['skew'])}, and the correlation of "
             f"its normal Q–Q plot is {number_text(row['qq_correlation'])}, where 1 is a "
             "straight line. A long tail lets a few extreme values pull hard on a straight-line "
@@ -699,7 +702,8 @@ def _power_text(lam: float) -> str:
         return "its square root"
     if lam == -1.0:
         return "its reciprocal, 1 / x, which turns its order round"
-    return f"(x^{number_text(lam)} - 1) / {number_text(lam)}"
+    power = number_text(lam, pastable=True)
+    return f"(x^{power} - 1) / {power}"
 
 
 # The table: a transform is added with one function, one row, one Statistics guide

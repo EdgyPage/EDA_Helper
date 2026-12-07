@@ -82,7 +82,7 @@ from .suite_transforms import (
     power_transform_table,
     transform_row,
 )
-from .text import number_text
+from .text import number_text, percent_text
 from .wording import count_of, joined_as_list
 
 RAW_PROFILE_ID = "profile:raw-data"
@@ -979,7 +979,7 @@ def _was_missing_proposals(profile: ColumnProfile,
     return [Proposal(
         id=f"was_missing:{column}", step="column_proposals", columns=[column],
         change={"new_column": f"{column}_was_missing"},
-        evidence=f"{opening} ({number_text(100 * missing / rows)}%, 1% or more) are missing "
+        evidence=f"{opening} ({percent_text(missing / rows)}, 1% or more) are missing "
                  "once its type is read: NULL or empty, a missing marker, or a value that "
                  "doesn't read as its type. Accepting makes a yes/no column beside it, "
                  f"{column}_was_missing, true where {column} is missing, so a model can "
@@ -1190,10 +1190,10 @@ def _split_evidence(split: Split, counts: pd.Series, named: list[str], block: st
                 f"with the seed {split.seed}.")
     left_out = int(split.left_out.sum())
     if left_out > 0:
-        share = number_text(100 * split.buffer_share_of_training)
+        share = percent_text(split.buffer_share_of_training)
         evidence += (f" {number_text(left_out)} rows keep their part but are left out of "
                      f"fitting and scoring, marked in {LEFT_OUT_COLUMN}: "
-                     f"{number_text(split.buffer_rows)} beside a held-out span ({share}% of "
+                     f"{number_text(split.buffer_rows)} beside a held-out span ({share} of "
                      f"the Training part's rows), and "
                      f"{number_text(split.rows_of_units_held_out)} whose Unit sits in another "
                      "part.")

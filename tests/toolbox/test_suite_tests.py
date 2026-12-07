@@ -28,7 +28,7 @@ from statsmodels.stats.oneway import anova_oneway
 from eda_helper import associations, effect_sizes, intervals, page, suite_tests
 from eda_helper.artifacts import ARTIFACT_ID, artifact_id_of
 from eda_helper.records import StepResult
-from eda_helper.text import number_text
+from eda_helper.text import number_text, p_value_text
 from eda_helper.wording import banned_phrases_in
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -586,7 +586,7 @@ def test_a_yes_no_target_s_claim_writes_its_share_gap_in_percentage_points() -> 
     effect = outcome.in_units
     low, high = effect.interval
     expected = (f"difference in shares of yes {page.number_text(effect.estimate * 100)} "
-                f"percentage points (95% CI {page.number_text(low * 100)} to "
+                f"percentage points (95.0% CI {page.number_text(low * 100)} to "
                 f"{page.number_text(high * 100)})")
     assert expected in claim.text
     assert f"odds ratio {page.number_text(outcome.standardized.estimate)} " in claim.text
@@ -605,7 +605,7 @@ def test_an_odds_ratio_s_claim_says_which_interval_it_uses(rows: int, interval: 
     claim = suite_tests.grid_of(columns, {"late": ["weekend"]}, seed=7, level=0.95).claims[0]
     odds = _outcome(_outcomes_of("late", "weekend", columns), "two_proportions").standardized
     low, high = odds.interval
-    assert (f"odds ratio {page.number_text(odds.estimate)} (95% CI {page.number_text(low)} "
+    assert (f"odds ratio {page.number_text(odds.estimate)} (95.0% CI {page.number_text(low)} "
             f"to {page.number_text(high)}, {interval})") in claim.text
     # Only the odds ratio, whose interval is of two kinds, names its own.
     assert "Newcombe" not in claim.text
@@ -617,7 +617,7 @@ def test_a_target_s_named_units_follow_its_effect_in_its_units() -> None:
     claim = suite_tests.grid_of(COLUMNS, {"revenue": ["weekend"]}, seed=7,
                                 units_of={"revenue": "dollars"}, level=0.95).claims[0]
     outcome = _outcome(_outcomes_of("revenue", "weekend"), "welch_t")
-    assert f"{page.number_text(outcome.in_units.estimate)} dollars (95% CI" in claim.text
+    assert f"{page.number_text(outcome.in_units.estimate)} dollars (95.0% CI" in claim.text
     assert claim.units == "dollars"
     standardized = page.number_text(outcome.standardized.estimate)
     assert f"{standardized} dollars" not in claim.text
@@ -824,8 +824,8 @@ def test_spreads_that_differ_are_said_with_brown_forsythe_s_p_value_and_welch_ru
 
     assert p_value < 0.05
     assert outcome.note.startswith(
-        f"Brown-Forsythe's test detected a difference in the groups' spreads (p = "
-        f"{number_text(p_value)}), so Welch's t-test")
+        f"Brown-Forsythe's test detected a difference in the groups' spreads "
+        f"({p_value_text(p_value)}), so Welch's t-test")
     assert banned_phrases_in(outcome.note, is_effects=False, inside_conditional=False) == []
 
 
@@ -949,7 +949,7 @@ def _two_groups_at_p_near_three_hundredths() -> dict[str, pd.Series]:
             "weekend": _yes_no([False] * 60 + [True] * 60, "weekend")}
 
 
-@pytest.mark.parametrize(("level", "written"), [(0.90, "90% CI"), (0.99, "99% CI")])
+@pytest.mark.parametrize(("level", "written"), [(0.90, "90.0% CI"), (0.99, "99.0% CI")])
 def test_an_interval_leaves_out_0_exactly_when_p_is_below_1_less_the_level(
         level: float, written: str) -> None:
     columns = _two_groups_at_p_near_three_hundredths()
@@ -964,7 +964,7 @@ def test_an_interval_leaves_out_0_exactly_when_p_is_below_1_less_the_level(
     assert (low > 0 or high < 0) == (welch.p_value < 1 - level)
     claim = suite_tests.grid_of(columns, {"revenue": ["weekend"]}, seed=7,
                                 level=level).claims[0]
-    assert written in claim.text and "95% CI" not in claim.text
+    assert written in claim.text and "95.0% CI" not in claim.text
 
 
 @pytest.mark.parametrize(("level", "disagree"), [(0.90, True), (0.95, True), (0.99, False)])
@@ -1115,13 +1115,13 @@ def test_no_number_here_is_written_by_a_format_spec() -> None:
     assert specs == []
 
 
-def test_a_test_s_caption_writes_its_p_value_and_rows_as_number_text_does(
+def test_a_test_s_caption_writes_its_p_value_and_rows_with_the_shared_formatters(
         grid: StepResult) -> None:
     captions = [(artifact.caption, artifact.data) for artifact in grid.artifacts
                 if artifact.kind == "test result" and artifact.data.get("p-value") is not None]
     assert captions
     for caption, data in captions:
-        assert f"p = {number_text(data['p-value'])}, n = {number_text(data['n'])}" in caption
+        assert f"{p_value_text(data['p-value'])}, n = {number_text(data['n'])}" in caption
 
 
 def test_a_target_s_ranking_table_takes_its_id_from_artifact_id_of() -> None:
@@ -1253,8 +1253,8 @@ def test_a_declared_greater_writes_its_lower_bound_and_one_sided_p_value() -> No
     (claim,) = tested.claims
     assert bound > 0
     assert f"at least {number_text(bound)} dollars higher" in claim.text
-    assert "(95% lower bound, one-sided as declared; n = 300)" in claim.text
-    assert f"p = {number_text(welch.pvalue)}" in claim.text
+    assert "(95.0% lower bound, one-sided as declared; n = 300)" in claim.text
+    assert p_value_text(welch.pvalue) in claim.text
     assert claim.interval == pytest.approx((bound, math.inf))
     (entry,) = [entry for entry in tested.ledger_entries if entry.method == "welch_t"]
     assert entry.p_value == pytest.approx(welch.pvalue)
@@ -1272,8 +1272,8 @@ def test_a_declared_less_writes_its_upper_bound() -> None:
     (claim,) = _declared_grid("less", flipped).claims
     assert bound < 0
     assert f"at least {number_text(-bound)} dollars lower" in claim.text
-    assert "(95% upper bound, one-sided as declared; n = 300)" in claim.text
-    assert f"p = {number_text(welch.pvalue)}" in claim.text
+    assert "(95.0% upper bound, one-sided as declared; n = 300)" in claim.text
+    assert p_value_text(welch.pvalue) in claim.text
     assert claim.interval == pytest.approx((-math.inf, bound))
 
 

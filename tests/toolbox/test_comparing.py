@@ -235,8 +235,8 @@ def test_each_shared_target_s_scores_show_side_by_side_each_with_its_own_interva
     for bound in (*here[1:], *there[1:]):
         assert number_text(bound) in shown(section)
     # Each interval at its own run's confidence level.
-    assert "90%" in shown(section)
-    assert "95%" in shown(section)
+    assert "90.0%" in shown(section)
+    assert "95.0%" in shown(section)
     # late is a Target of the newer run only: its scores have nothing to sit beside.
     assert number_text(SCORES_HERE["late"][0]) not in shown(section)
 
@@ -256,8 +256,8 @@ def test_the_section_shows_the_two_run_summaries_times_per_step(two_runs: TwoRun
         write_artifact(run_summary_artifact(lines, STEP_TITLES),
                        two_runs.study_folder / folder_name / PACKET_FOLDER)
     section = comparing.compared_with_html(two_runs.study_folder, NEWER, EARLIER)
-    assert lines_holding(section, STEP_TITLES["models"], "42.5", "31.25"), lines_of(section)
-    assert lines_holding(section, STEP_TITLES["read_data"], "1.5", "0.75"), lines_of(section)
+    assert lines_holding(section, STEP_TITLES["models"], "42 seconds", "31 seconds")
+    assert lines_holding(section, STEP_TITLES["read_data"], "1.5 seconds", "0.8 seconds")
 
 
 def test_the_section_describes_each_run_and_never_ranks_one_over_the_other(

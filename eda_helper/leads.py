@@ -47,7 +47,7 @@ from .cache import exact_quantiles
 from .intervals import significance_level_of
 from .refusals import refuse
 from .segments import Segment, p90_miss_of
-from .text import number_text
+from .text import duration_text, number_text, percent_text
 
 # The share of a Segment's gap that, closed by predicting its misses from the Predictors, means
 # a column checked may explain it: half.
@@ -220,7 +220,7 @@ def _check_inputs(tables: dict[str, pd.DataFrame], validation: pd.DataFrame,
     if years_of_history < YEARS_TO_TEST_PERSISTENCE:
         return
     if later_tables is None:
-        refuse(f"With {number_text(years_of_history)} years of history, whether a gap "
+        refuse(f"With {duration_text(years_of_history, 'year')} of history, whether a gap "
                "persisted is tested on the Confirmation part, the latest year: pass each "
                "model's segment_table_of on its rows, over the same Segments, as "
                "later_tables.")
@@ -342,14 +342,14 @@ def _data_problems_of(rows: np.ndarray, missing: dict[str, np.ndarray],
     for column, is_missing in missing.items():
         here, elsewhere = _shares_of(is_missing, rows)
         if here - elsewhere >= DATA_CHECK_MARGIN:
-            problems.append(f"{column} is missing in {number_text(round(100 * here))}% of "
+            problems.append(f"{column} is missing in {percent_text(here)} of "
                             "the Validation rows here, against "
-                            f"{number_text(round(100 * elsewhere))}% elsewhere.")
+                            f"{percent_text(elsewhere)} elsewhere.")
     here, elsewhere = _shares_of(repeated, rows)
     if here - elsewhere >= DATA_CHECK_MARGIN:
-        problems.append(f"{number_text(round(100 * here))}% of the Validation rows here "
+        problems.append(f"{percent_text(here)} of the Validation rows here "
                         "repeat an earlier row's Predictors and Target exactly, against "
-                        f"{number_text(round(100 * elsewhere))}% elsewhere.")
+                        f"{percent_text(elsewhere)} elsewhere.")
     return problems
 
 

@@ -77,7 +77,7 @@ from .intervals import unit_codes_of
 from .records import Sample
 from .refusals import refuse
 from .run_file import PARTS
-from .text import number_text
+from .text import number_text, percent_text
 from .wording import count_of
 
 # Each part's code in `Split.part`, in the order of PARTS.
@@ -994,11 +994,11 @@ def _rule_failures(rows: _Rows, drawn: _Drawn, options: dict[str, object]) -> li
             if gap > rule["max_share_gap"]:
                 failures.append(
                     f"the stratum {name} is "
-                    f"{number_text(round(100 * shares[part, stratum], 1))}% of the "
+                    f"{percent_text(shares[part, stratum])} of the "
                     f"{PARTS[part].capitalize()} part against "
-                    f"{number_text(round(100 * whole[stratum], 1))}% of all rows, a share gap "
-                    f"of {number_text(gap)}, above the rule's limit of "
-                    f"{number_text(rule['max_share_gap'])}")
+                    f"{percent_text(whole[stratum])} of all rows, a share gap "
+                    f"of {number_text(gap)}, above the rule's limit "
+                    f"({number_text(rule['max_share_gap'])})")
     for column, numbers in rows.numbers.items():
         for part in HELD_OUT:
             difference = abs(_standardized_mean_difference(numbers, drawn.part, kept, part))
@@ -1006,7 +1006,7 @@ def _rule_failures(rows: _Rows, drawn: _Drawn, options: dict[str, object]) -> li
                 failures.append(
                     f"the standardized mean difference of {column} between the Training "
                     f"and {PARTS[part].capitalize()} parts is {number_text(difference)}, "
-                    f"above the rule's limit of {number_text(rule['max_abs_smd'])}")
+                    f"above the rule's limit ({number_text(rule['max_abs_smd'])})")
     return failures
 
 

@@ -188,7 +188,7 @@ def test_report_applies_edited_winner_limits_to_the_same_confirmation_facts() ->
     warnings = report_explore._winner_warnings_of(profile, after_links, after["suite"])
 
     assert len(warnings) == 1
-    assert "in 60% of the Unit resamples on the Validation part" in warnings[0]
+    assert "in 60.0% of the Unit resamples on the Validation part" in warnings[0]
     assert len(before_links.drawn) == 3
     assert {key: chart.artifact.svg for key, chart in before_links.drawn.items()} == {
         key: chart.artifact.svg for key, chart in after_links.drawn.items()}
@@ -440,7 +440,7 @@ def test_the_predictors_are_ranked_by_effect_size_each_opening_to_its_claim(
     assert "Assumptions checked" in ranked
     late = part_of(example.text, "late", "ranked")
     assert "one_proportion" in late
-    assert re.search(r"<summary>1\. site: [^<]* 13\.\d+ percentage points \(95% CI", late), (
+    assert re.search(r"<summary>1\. site: [^<]* 13\.\d+ percentage points \(95\.0% CI", late), (
         "a yes/no Target's share is written in percentage points")
 
 
@@ -498,8 +498,8 @@ def test_a_ranked_line_says_where_its_test_and_the_rank_test_disagree(
         line = lines[f"{row['rank']}. {row['predictor']}"]
         assert line.endswith(
             f"; {titles[row['test']]} and {titles[row['rank test']]} disagree at the 5% level "
-            f"(p = {page.number_text(row['p-value'])} and p = "
-            f"{page.number_text(row['rank test p-value'])})"), line
+            f"({page.p_value_text(row['p-value'])} and "
+            f"{page.p_value_text(row['rank test p-value'])})"), line
     for row in agreeing.to_dict("records"):
         assert "disagree" not in lines[f"{row['rank']}. {row['predictor']}"]
     assert "the test and the rank test beside it disagree at the 5% level" in shown(ranked)
@@ -823,8 +823,8 @@ def test_what_explore_read_writes_its_years_and_rows_as_every_number_a_person_re
         example: Written) -> None:
     profile = artifact_of(example.inputs, artifact_id_of(steps_explore.PROFILE, "late")).data
     read = shown(part_of(example.text, "late", "read"))
-    years = text.number_text(float(profile["years_of_history"]))
-    assert f"over {years} years of history." in read
+    years = text.duration_text(float(profile["years_of_history"]), "year")
+    assert f"over {years} of history." in read
     training = text.number_text(profile["rows_by_part"]["training"])
     assert f"Training part ({training} rows)" in read
 
@@ -859,10 +859,10 @@ def example_at_99(tmp_path_factory: pytest.TempPathFactory) -> Written:
 @pytest.mark.slow
 def test_a_run_at_99_writes_its_level_and_never_95(example_at_99: Written) -> None:
     plain = shown(example_at_99.text)
-    assert "Every interval here is a 99% interval; a claim is judged at 1%." in plain
+    assert "Every interval here is a 99.0% interval; a claim is judged at 1.0%." in plain
     # The Methods appendix's guide entries keep their worked examples' own "95%".
-    assert "95%" not in report_checks.text_outside_methods_of(example_at_99.text)
-    assert "99% CI" in plain and "99% interval" in plain
+    assert "95.0%" not in report_checks.text_outside_methods_of(example_at_99.text)
+    assert "99.0% CI" in plain and "99.0% interval" in plain
 
 
 # --- A run narrowed by the Run file's suite.only ----------------------------------------------

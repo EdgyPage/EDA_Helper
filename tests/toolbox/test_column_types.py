@@ -147,8 +147,8 @@ def test_a_type_is_proposed_at_99_percent_with_every_failure_listed() -> None:
     assert at_99.failed == 10
     assert at_99.failures == dict.fromkeys(junk[:10], 1)
     evidence = proposals_of(at_99)["type:x"].evidence
-    # A share is written as every number a person reads is: 99%, never 99.0%.
-    assert "99% of its 1,000 values" in evidence
+    # A share has one decimal place, including when it is a whole percentage.
+    assert "99.0% of its 1,000 values" in evidence
     assert '"0kg" (1)' in evidence
     more_numbers = strings(RNG.integers(0, 100, 2000), "{}.5")
     over_ten = profile_of([*more_numbers, *junk, *junk[:2]])
@@ -473,7 +473,7 @@ def test_a_column_of_too_many_different_values_is_checked_on_its_first_rows(
         "top of the data rather than a random sample. The counts that follow are of those "
         "rows; a value in a later row that doesn't read as the type accepted becomes missing, "
         "and the Lineage records how many.")
-    assert "100% of its 2,000 values (300 of 2,300 rows NULL or empty aside)" in evidence
+    assert "100.0% of its 2,000 values (300 of 2,300 rows NULL or empty aside)" in evidence
     assert column_types.sampled_columns_sentence(["x"]) == (
         "x has more than 500 distinct values, so only its first rows were checked, the rows "
         "up to its 2,000th value present, the top of the data rather than a random sample, and "

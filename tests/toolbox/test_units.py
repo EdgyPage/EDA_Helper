@@ -329,7 +329,7 @@ def test_reached_the_end_is_a_second_target_proposed_with_the_share_that_dropped
     proposal = next(proposal for proposal in result.step_result.proposals
                     if proposal.columns == ["reached the end"])
     assert proposal.change == {"target": "reached the end"}
-    assert "25%" in proposal.evidence
+    assert "25.0%" in proposal.evidence
 
 
 # --- Refusals ---------------------------------------------------------------------------------

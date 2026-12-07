@@ -436,7 +436,7 @@ def test_with_no_unit_key_the_floors_count_rows_alone(tmp_path: Path) -> None:
 def test_one_level_holding_over_95_percent_of_rows_warns(tmp_path: Path) -> None:
     write_clean_dataset(tmp_path, orders_table({"north": 1960, "south": 40}), TYPES)
     warnings = counted_proposal(tmp_path, ["site"]).warn
-    assert any("north holds 98% of the rows" in warning for warning in warnings)
+    assert any("north holds 98.0% of the rows" in warning for warning in warnings)
 
 
 # The Decision on a plan
@@ -613,7 +613,7 @@ def test_a_folder_s_column_types_are_read_from_its_index(tmp_path: Path) -> None
 
 # The plan's estimate table: one row for each step it counts the operations of.
 ESTIMATE_COLUMNS = {"step", "operations", "share", "seconds", "low_seconds", "high_seconds"}
-SHARE = re.compile(r"([a-z_]+): (\d+)% of the work")
+SHARE = re.compile(r"([a-z_]+): (\d+\.\d)% of the work")
 RANGE = re.compile(r"about (\d+) minutes \((\d+) to (\d+)\)")
 
 
@@ -694,7 +694,8 @@ def test_with_no_finished_run_the_plan_shows_each_step_s_share_of_the_work(
     shares = SHARE.findall(evidence)
     assert shares, evidence
     for step, percent in shares:
-        assert int(percent) == round(100 * table.loc[step, "share"]), evidence
+        expected = 100 * table.loc[step, "share"]
+        assert float(percent) == pytest.approx(expected, abs=0.05), evidence
     assert "minute" not in evidence
 
 

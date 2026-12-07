@@ -67,7 +67,7 @@ from .cache import exact_quantiles
 from .intervals import level_text, normal_reach_of
 from .records import Proposal
 from .refusals import refuse
-from .text import number_text
+from .text import duration_text, number_text
 
 # The weakest strength a link may have and still be kept.
 THRESHOLD = 0.02
@@ -1042,8 +1042,8 @@ def _search_result(training: CrossProductTable, validation: CrossProductTable,
             "The search stopped after testing sets of up to "
             f"{number_text(rounds.largest_set_tested)} columns: sets of "
             f"{number_text(rounds.largest_set_tested + 1)} would need about "
-            f"{number_text(needed)} tests (about {_duration_text(estimate)}), past the time "
-            f"limit of {_duration_text(time_limit_seconds)}. Links kept were not tested "
+            f"{number_text(needed)} tests (about {_search_time_text(estimate)}), past the time "
+            f"limit of {_search_time_text(time_limit_seconds)}. Links kept were not tested "
             "against larger sets, so some may be weaker than shown. Links not kept are "
             "unaffected: each was dropped for a set that was tested.")
     sentences.append(
@@ -1210,19 +1210,19 @@ def _search_not_run(training: CrossProductTable, validation: CrossProductTable,
         largest_set_tested=None, tests=0, seconds=seconds, column_links=[], node_links=[],
         not_supported=not_supported,
         sentences=["The search was not run: its first round would need about "
-                   f"{number_text(needed)} tests (about {_duration_text(estimate)}), past the "
-                   f"time limit of {_duration_text(time_limit_seconds)}. Instead, each drawn "
-                   "link is tested given the drawn graph's other arrows into the Node it "
-                   "points into."],
+                   f"{number_text(needed)} tests (about {_search_time_text(estimate)}), "
+                   f"past the time limit of {_search_time_text(time_limit_seconds)}. "
+                   "Instead, each drawn link is tested given the drawn graph's other arrows "
+                   "into the Node it points into."],
         proposal=None)
 
 
-def _duration_text(seconds: float) -> str:
-    """A time in words: seconds under two minutes, minutes under two hours, else hours."""
+def _search_time_text(seconds: float) -> str:
+    """Choose seconds under two minutes, minutes under two hours, and hours beyond that."""
     if seconds < 1:
         return "under a second"
     if seconds < 120:
-        return f"{number_text(round(seconds))} seconds"
+        return duration_text(seconds)
     if seconds < 7200:
-        return f"{number_text(round(seconds / 60))} minutes"
-    return f"{number_text(round(seconds / 3600, 1))} hours"
+        return duration_text(seconds / 60, "minute")
+    return duration_text(seconds / 3600, "hour")

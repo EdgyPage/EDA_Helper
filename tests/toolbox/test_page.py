@@ -288,6 +288,14 @@ def test_a_table_writes_a_negative_number_with_a_true_minus() -> None:
     assert '<td class="num">−1.5</td>' in table
 
 
+def test_a_table_writes_and_escapes_the_p_values_in_designated_columns() -> None:
+    data = pd.DataFrame({"p-value": [0.0008, 0.35], "ordinary value": [0.0008, 0.35]})
+    table = page.data_table(data, p_value_columns=frozenset({"p-value"}))
+    assert '<td class="num">&lt; 0.001</td><td class="num">below 0.001</td>' in table
+    assert '<td class="num">0.350</td><td class="num">0.35</td>' in table
+    assert data["p-value"].tolist() == [0.0008, 0.35]
+
+
 def test_a_table_writes_an_html_cell_as_it_is_with_its_own_class() -> None:
     cells = pd.DataFrame({"method": [page.HtmlCell(html='<a href="#guide-ols">OLS</a>',
                                                    css_class="method"),

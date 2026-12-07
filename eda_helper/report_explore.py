@@ -88,7 +88,7 @@ from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_models import NUMBER_TYPES, model_row
 from .suite_tests import STANDARD_TESTS, TESTS
 from .suite_transforms import transform_row
-from .text import number_text
+from .text import duration_text, number_text, p_value_text
 from .winner_checks import WarningFacts, warnings_of
 from .wording import (count_of, joined_as_list, level_words, sample_size_text,
                       unusual_point_sentence)
@@ -511,7 +511,7 @@ def _read_html(links: report.ReportLinks, profile: dict[str, object]) -> str:
     dated = "It has no date, so no control chart is drawn."
     if profile["date_column"] is not None:
         dated = (f"Its date is <code>{page.escaped_text(str(profile['date_column']))}</code>, "
-                 f"over {number_text(float(profile['years_of_history']))} years of "
+                 f"over {duration_text(float(profile['years_of_history']), 'year')} of "
                  "history.")
     predictors = ", ".join(report.predictor_link(str(name)) for name in profile["predictors"])
     shown = [f"<p>{report.predictor_link(target)}, "
@@ -846,8 +846,8 @@ def _disagreement_text(row: dict[str, object]) -> str:
         return ""
     titles = {test.name: test.title for test in TESTS}
     return (f"{titles[str(row['test'])]} and {titles[str(row['rank test'])]} disagree at the "
-            f"5% level (p = {_number_of(row['p-value'])} and p = "
-            f"{_number_of(row['rank test p-value'])})")
+            f"5% level ({p_value_text(float(row['p-value']))} and "
+            f"{p_value_text(float(row['rank test p-value']))})")
 
 
 def _disagreements_sentence(rankings: list[ArtifactData]) -> str:
@@ -1556,7 +1556,7 @@ def _card_predictors_html(predictors: list[dict[str, object]],
         if transform is not None and "lambda" in transform:
             entry_name = transform_row(str(transform["transform"])).guide_entry
             notes.append(f"made by the {report.guide_link(entry_name, links)} with λ "
-                         f"{number_text(float(transform['lambda']))}")
+                         f"{number_text(float(transform['lambda']), pastable=True)}")
         elif transform is not None:
             notes.append("made by a transform prepare's Decision accepted")
         if entry["pooled"]:
@@ -1608,10 +1608,11 @@ def _card_formula_html(data: dict[str, object], links: report.ReportLinks) -> st
     table = pd.DataFrame(data["coefficients"]).rename(columns={
         "interval_low": f"{level} interval low", "interval_high": f"{level} interval high"})
     table["term"] = terms_text_of(table["term"])
+    shown = page.data_table(table, p_value_columns=page.P_VALUE_COLUMNS)
     return (f"<p>Its formula, which rebuilds each prediction by hand: "
             f"<code>{page.escaped_text(str(data['formula']))}</code>. "
             f"{' '.join(sentences)}</p>"
-            f'<div class="table-scroll">{page.data_table(table)}</div>')
+            f'<div class="table-scroll">{shown}</div>')
 
 
 def _card_importances_html(data: dict[str, object], target_type: str) -> str:

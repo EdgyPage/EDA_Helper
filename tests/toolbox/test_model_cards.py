@@ -286,7 +286,7 @@ def test_a_closed_form_card_writes_its_formula_out_with_every_coefficient(kind: 
     for name in fit.predictors:
         assert name in formula, name
     for entry in card["coefficients"]:
-        assert number_text(abs(entry["coefficient"])) in formula, entry["term"]
+        assert number_text(abs(entry["coefficient"]), pastable=True) in formula, entry["term"]
 
 
 @pytest.mark.parametrize("level", [0.90, 0.99])

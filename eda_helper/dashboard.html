@@ -355,7 +355,7 @@ function joinedAsList(items, joining) {
 
 // `value` as text.number_text writes it: a whole number with commas (12,345), one of 1,000 or
 // more rounded to a whole number with commas, any other to four significant figures, a
-// negative with a true minus sign.
+// negative with a true minus sign. Describe magnitudes below 0.001 in words.
 function numberText(value) {
   if (Number.isNaN(value)) {
     return 'no value';
@@ -363,11 +363,17 @@ function numberText(value) {
   if (!Number.isFinite(value)) {
     return 'endless';
   }
+  if (Math.abs(value) < 0.001 && value !== 0) {
+    return value > 0 ? 'below 0.001' : 'above \u22120.001';
+  }
   let text = '';
   if (Math.abs(value) >= 1000 || (value === Math.round(value) && Math.abs(value) < 1e15)) {
     text = roundedAsPython(value).toLocaleString('en-US');
   } else {
     text = fourFigures(value);
+    if (Math.abs(Number(text)) >= 1000) {
+      text = Number(text).toLocaleString('en-US');
+    }
   }
   return text.replace('-', '\u2212');
 }
@@ -379,6 +385,15 @@ function roundedAsPython(value) {
     return rounded - 1;
   }
   return rounded;
+}
+
+function roundedTenthAsPython(value) {
+  const fraction = Math.abs(value) % 1;
+  // toFixed rounds the binary value directly. Exact ties at .25 and .75 round to even.
+  if (fraction === 0.25 || fraction === 0.75) {
+    return roundedAsPython(10 * value) / 10;
+  }
+  return Number(value.toFixed(1));
 }
 
 // `value`, below 1,000 and not a whole number, to four significant figures as Python's
@@ -2613,11 +2628,11 @@ function costText(name, target, settings) {
   if (!(total > 0)) {
     return `: ${memory}`;
   }
-  const share = numberText(roundedAsPython(100 * cost.operations / total));
+  const share = roundedTenthAsPython(100 * (cost.operations / total)).toFixed(1);
   return `: about ${share}% of the work of the models fitted for ${target}, and ${memory}`;
 }
 
-// `seconds` in whole minutes, or in seconds below a minute: "21 minutes", "40 seconds".
+// `seconds` in minutes, or in seconds below a minute, with a decimal below ten units.
 function timeText(seconds) {
   let unit = 1;
   let noun = 'second';
@@ -2625,7 +2640,8 @@ function timeText(seconds) {
     unit = 60;
     noun = 'minute';
   }
-  const count = roundedAsPython(seconds / unit);
+  const amount = seconds / unit;
+  const count = amount < 10 ? roundedTenthAsPython(amount) : roundedAsPython(amount);
   if (count === 1) {
     return `1 ${noun}`;
   }

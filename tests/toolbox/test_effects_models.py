@@ -26,7 +26,7 @@ from eda_helper.charts_findings import effects_chart
 from eda_helper.graph import AttachedDataset, CausalGraph, Node, adjustment_set
 from eda_helper.intervals import benjamini_hochberg_adjusted
 from eda_helper.refusals import Refused
-from eda_helper.text import number_text
+from eda_helper.text import p_value_text
 from eda_helper.units import REACHED_THE_END
 
 # The planted effects: delivery days per pick hour, and for a rushed pick.
@@ -335,7 +335,7 @@ def test_a_yes_no_target_s_interval_is_at_the_run_s_level_as_statsmodels(level: 
 
     assert effect.interval == pytest.approx((100 * (difference - reach),
                                              100 * (difference + reach)), rel=1e-5)
-    assert f"{round(level * 100)}% CI" in effect.claim
+    assert f"{level:.1%} CI" in effect.claim
 
 
 def test_a_yes_no_target_s_interval_covers_the_planted_standardized_change() -> None:
@@ -575,7 +575,7 @@ def test_the_claim_says_the_change_in_business_units_its_interval_and_n() -> Non
     assert "(its 25th to 75th percentile)" in effect.claim
     assert "with distance and site held fixed" in effect.claim
     assert "changes delivery days by" in effect.claim
-    assert "95% CI" in effect.claim
+    assert "95.0% CI" in effect.claim
     assert "n = 4,000 Units" in effect.claim
     assert "percentage points" in on_time.claim
 
@@ -587,7 +587,7 @@ def test_the_share_of_units_that_dropped_out_is_said_but_not_for_reaching_the_en
                           dropped_out_share=0.25)
 
     def says_dropped_out(effect: effects_models.NodeEffect) -> bool:
-        return any(sentence.startswith("25% of the run's Units")
+        return any(sentence.startswith("25.0% of the run's Units")
                    for sentence in effect.sentences)
 
     assert says_dropped_out(effects[0])
@@ -676,7 +676,7 @@ def test_the_first_sentence_gives_the_p_value_and_its_adjusted_value() -> None:
     effects = _effects_of(_delivery_table(), [_true_graph(["pick hours", "rushed"])],
                           ["delivery days"])
 
-    assert effects[1].sentences[0].startswith("p = ")
+    assert effects[1].sentences[0].startswith(p_value_text(effects[1].p_value))
     assert "across the run's 2 estimates on delivery days (Benjamini-Hochberg)" in (
         effects[1].sentences[0])
 
@@ -684,7 +684,7 @@ def test_the_first_sentence_gives_the_p_value_and_its_adjusted_value() -> None:
 def test_the_claim_rounds_the_change_to_two_figures_of_its_interval_s_width() -> None:
     effect = _one(_effects_of(_delivery_table(), [_true_graph()], ["delivery days"]))
 
-    assert "changes delivery days by 0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)" in (
+    assert "changes delivery days by 0.96 (95.0% CI 0.90 to 1.02; n = 4,000 Units)" in (
         effect.claim)
 
 
@@ -692,10 +692,21 @@ def test_a_keyless_claim_says_nothing_is_held_fixed_where_nothing_is() -> None:
     assert "with nothing held fixed" in _staffing_effect(60).claim
 
 
+@pytest.mark.parametrize(("estimate", "interval", "shown"), [
+    (5.801, (0.02192, 11.58), "5.80 percentage points (95.0% CI 0.02 to 11.58"),
+    (-5.475, (-10.82, -0.1317), "−5.5 percentage points (95.0% CI −10.8 to −0.1"),
+])
+def test_a_compact_effect_interval_preserves_a_nonzero_bound(
+        estimate: float, interval: tuple[float, float], shown: str) -> None:
+    rendered = effects_models.estimate_text(estimate, interval, n=500, level=0.95,
+                                             units="percentage points")
+    assert rendered.startswith(shown)
+
+
 def test_a_target_s_only_estimate_says_adjusting_leaves_its_p_value_as_it_is() -> None:
     effect = _one(_effects_of(_delivery_table(), [_true_graph()], ["delivery days"]))
 
-    assert "it is the run's only estimate on delivery days" in effect.sentences[0]
+    assert "It is the run's only estimate on delivery days" in effect.sentences[0]
     assert effect.adjusted_p_value == pytest.approx(effect.p_value)
 
 
@@ -757,10 +768,10 @@ def test_an_estimate_under_a_graph_with_no_path_is_worded_as_a_check_of_the_grap
 
 def test_an_estimate_rounds_to_its_interval_and_never_shows_minus_zero() -> None:
     assert effects_models.estimate_text(-0.04, (-1.0, 0.9), n=500, level=0.95) == (
-        "0.0 (95% CI −1.0 to 0.9; n = 500 Units)")
+        "0.0 (95.0% CI −1.0 to 0.9; n = 500 Units)")
     assert effects_models.estimate_text(
         -3.14159, (-4.2, -2.1), n=1_200, units="percentage points", days=40, level=0.95) == (
-        "−3.1 percentage points (95% CI −4.2 to −2.1; n = 1,200 Units on 40 days, standard "
+        "−3.1 percentage points (95.0% CI −4.2 to −2.1; n = 1,200 Units on 40 days, standard "
         "errors clustered by day)")
 
 
@@ -769,7 +780,7 @@ def test_the_robustness_sentence_says_what_something_unmeasured_would_have_to_ex
 
     assert any(sentence.startswith(
         "To bring this estimate to zero, something not measured, beyond distance and site, "
-        f"would have to explain at least {number_text(round(100 * effect.sensitivity, 1))}% of "
+        f"would have to explain at least {effect.sensitivity:.1%} of "
         "what the model leaves "
         "unexplained in pick hours, and as much in delivery days (its robustness value).")
         for sentence in effect.sentences)
@@ -836,7 +847,7 @@ def test_a_difference_reads_and_makes_its_intervals_at_the_run_s_level(level: fl
 
 @pytest.mark.parametrize("level", [0.90, 0.99])
 def test_an_estimate_in_words_names_the_run_s_level(level: float) -> None:
-    assert f"({round(level * 100)}% CI −1.0 to 0.9; n = 500 Units)" in (
+    assert f"({level:.1%} CI −1.0 to 0.9; n = 500 Units)" in (
         effects_models.estimate_text(-0.04, (-1.0, 0.9), n=500, level=level))
 
 

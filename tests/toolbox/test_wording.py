@@ -141,7 +141,7 @@ def test_not_detected_names_the_estimate_its_interval_and_n() -> None:
         ("-0.2", "1.0 days"), 12400)
     assert sentence == (
         "Not detected: a difference in delivery days between north and south. The estimate is "
-        "0.4 days (95% CI -0.2 to 1.0 days, n = 12,400), and the data are consistent with "
+        "0.4 days (95.0% CI -0.2 to 1.0 days, n = 12,400), and the data are consistent with "
         "any value in that interval.")
 
 
@@ -220,14 +220,14 @@ def test_an_unsupported_edge_gives_its_strength_the_set_and_the_threshold() -> N
                                                  "0.02")
     assert sentence == (
         "Not supported by the data: the drawn edge from staffing to delay. Its strength, "
-        "0.011 (95% interval 0.004 to 0.018) given region and weekday, is below the threshold "
-        "of 0.02, the smallest strength the search keeps as a link.")
+        "0.011 (95.0% interval 0.004 to 0.018) given region and weekday, is below the "
+        "threshold of 0.02, the smallest strength the search keeps as a link.")
 
 
 def test_an_unsupported_edge_given_nothing_names_no_set() -> None:
     sentence = wording.unsupported_edge_sentence("staffing", "delay", "0.011",
                                                  ("0.004", "0.018"), [], "0.02")
-    assert "Its strength, 0.011 (95% interval 0.004 to 0.018), is below" in sentence
+    assert "Its strength, 0.011 (95.0% interval 0.004 to 0.018), is below" in sentence
 
 
 def test_a_set_of_three_is_listed_with_commas_and_a_last_and() -> None:
@@ -275,7 +275,7 @@ def test_a_graph_with_nothing_to_check_is_never_called_not_contradicted() -> Non
 def test_a_found_edge_may_affect_or_share_something_unmeasured() -> None:
     assert wording.found_edge_sentence("staffing", "delay", "0.05", ("0.04", "0.06")) == (
         "Found in the data: staffing may affect delay, or something unmeasured affects both "
-        "(strength 0.05, 95% CI 0.04 to 0.06, the weakest it fell to over every "
+        "(strength 0.05, 95.0% CI 0.04 to 0.06, the weakest it fell to over every "
         "set of other Nodes held fixed).")
 
 
@@ -355,11 +355,11 @@ def test_the_strings_a_module_writes_pass_the_banned_check(module: str) -> None:
 # The run's level as a sentence writes it: an interval's name, a CI's, and the bar a claim is
 # judged at, 1 minus the level.
 LEVEL_WORDS = [
-    (0.95, "interval", "95% interval"), (0.99, "interval", "99% interval"),
-    (0.90, "interval", "90% interval"), (0.999, "interval", "99.9% interval"),
-    (0.95, "CI", "95% CI"), (0.99, "CI", "99% CI"),
-    (0.95, "judged", "judged at 5%"), (0.99, "judged", "judged at 1%"),
-    (0.90, "judged", "judged at 10%"), (0.999, "judged", "judged at 0.1%"),
+    (0.95, "interval", "95.0% interval"), (0.99, "interval", "99.0% interval"),
+    (0.90, "interval", "90.0% interval"), (0.999, "interval", "99.9% interval"),
+    (0.95, "CI", "95.0% CI"), (0.99, "CI", "99.0% CI"),
+    (0.95, "judged", "judged at 5.0%"), (0.99, "judged", "judged at 1.0%"),
+    (0.90, "judged", "judged at 10.0%"), (0.999, "judged", "judged at 0.1%"),
 ]
 
 
@@ -377,8 +377,8 @@ def test_a_sentence_with_an_interval_writes_the_run_s_level() -> None:
                                           level=0.99),
         wording.found_edge_sentence("a", "b", "0.05", ("0.04", "0.06"), level=0.99),
     ]
-    assert "(99% CI -0.2 to 1.0, n = 100)" in sentences[0]
-    assert "0.01 (99% interval 0.0 to 0.02) given c" in sentences[1]
-    assert "strength 0.05, 99% CI 0.04 to 0.06" in sentences[2]
+    assert "(99.0% CI -0.2 to 1.0, n = 100)" in sentences[0]
+    assert "0.01 (99.0% interval 0.0 to 0.02) given c" in sentences[1]
+    assert "strength 0.05, 99.0% CI 0.04 to 0.06" in sentences[2]
     for sentence in sentences:
-        assert "95%" not in sentence, sentence
+        assert "95.0%" not in sentence, sentence

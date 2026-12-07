@@ -743,8 +743,19 @@ def test_the_graphs_write_numbers_and_minus_signs_as_the_page_does() -> None:
     # One format for every number a person reads, `text.number_text`, and its true minus: the
     # graphs keep no copy of their own, nor a formatter beside it.
     assert charts.number_text is number_text
-    assert charts.MINUS is MINUS
+    assert charts._measure_value_text(-0.4, signed=True) == f"{MINUS}0.4"
     assert not hasattr(charts, "_tick_text")
+
+
+def test_a_tiny_heatmap_effect_has_no_extra_sign_before_the_bound() -> None:
+    assert charts._measure_value_text(0.0008, signed=True) == "below 0.001"
+    assert charts._measure_value_text(-0.0008, signed=True) == "above −0.001"
+    matrix = pd.DataFrame([{"first": "time", "second": "cost", "measure": "Spearman rho",
+                            "estimate": -0.0008, "low": -0.1, "high": 0.1,
+                            "n": 100, "note": ""}])
+    chart = charts.association_heatmap_chart(matrix, "graph:associations", drawn_for=DRAWN_FOR)
+    for cell in marks(drawn(chart), "rect", "cell"):
+        assert "Spearman rho above −0.001" in tooltip(cell)
 
 
 # --- What a Source line counts ----------------------------------------------------------------
@@ -775,8 +786,8 @@ def test_a_heatmap_s_intervals_name_the_run_s_level_and_no_other() -> None:
     chart = charts.association_heatmap_chart(matrix, "graph:associations", drawn_for=at_99)
     written = " ".join([chart.artifact.caption, chart.artifact.svg or "", chart.method,
                         chart.data_table])
-    assert "99% interval" in written
-    assert "95%" not in written
+    assert "99.0% interval" in written
+    assert "95.0%" not in written
 
 
 # --- A heatmap of two categories --------------------------------------------------------------

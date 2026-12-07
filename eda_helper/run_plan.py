@@ -106,7 +106,7 @@ from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dat
                           earlier_rates, estimate_text, gathered_sizes, sizes_of,
                           step_operations_of)
 from .suite_models import CHANCE_TYPES, MODELS, MOST_LEVELS, model_row
-from .text import number_text
+from .text import number_text, percent_text
 from .units import REACHED_THE_END
 
 # The Run plan's rule data, from the shared rule data (`rules.py`), which the Dashboard's Run
@@ -745,7 +745,7 @@ def _estimate_sentence(estimate: pd.DataFrame) -> str:
         whose = (f"the {number_text(len(counted))} of this run's "
                  f"{count_of(len(estimate), 'step')} it can count")
     estimated = estimate_text(estimate)
-    shares = "; ".join(f"{step}: {number_text(round(100 * share))}% of the work"
+    shares = "; ".join(f"{step}: {percent_text(share)} of the work"
                        for step, share in zip(counted["step"], counted["share"]))
     by_cost = (f"By each step's rough count of operations at this run's sizes, the work of "
                f"{whose} is {shares}.")
@@ -1177,7 +1177,7 @@ def _identifier_refusal(column: str, dataset: _Dataset) -> str | None:
         return None
     return (f"{column} can't be a Grouping column: it has a different value on nearly every "
             f"row ({count_of(distinct, 'value')} in {count_of(values, 'row')} of "
-            f"{dataset.name}, at least {number_text(round(NEARLY_UNIQUE_SHARE * 100))}% "
+            f"{dataset.name}, at least {percent_text(NEARLY_UNIQUE_SHARE)} "
             "different), as an identifier does, so its groups would "
             "be a row or two each. Remove it from the Run file's grouping_columns; a column "
             "of a few dozen categories, such as a site or a region, groups well.")
@@ -1225,11 +1225,11 @@ def _grouping_warnings(column: str, dataset: _Dataset, workflow: str) -> list[st
     largest = int(np.argmax(groups.rows))
     if all_rows > 0 and groups.rows[largest] > LARGEST_LEVEL_SHARE * all_rows:
         share = groups.rows[largest] / all_rows
-        share_text = number_text(round(share * 100, 1))
-        rest_text = number_text(round((1 - LARGEST_LEVEL_SHARE) * 100))
-        warnings.append(f"{column}'s level {groups.names[largest]} holds {share_text}% of the "
+        share_text = percent_text(share)
+        rest_text = percent_text(1 - LARGEST_LEVEL_SHARE)
+        warnings.append(f"{column}'s level {groups.names[largest]} holds {share_text} of the "
                         f"rows in {dataset.name}, so the other groups together hold under "
-                        f"{rest_text}%, and comparisons between groups lean on the one large "
+                        f"{rest_text}, and comparisons between groups lean on the one large "
                         "group.")
     return warnings
 

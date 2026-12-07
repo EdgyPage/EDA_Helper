@@ -412,7 +412,7 @@ def test_the_normal_reach_and_the_significance_level_follow_the_level(level: flo
     assert intervals.significance_level_of(0.95) == 0.05
 
 
-@pytest.mark.parametrize(("level", "text"), [(0.95, "95%"), (0.90, "90%"), (0.99, "99%"),
+@pytest.mark.parametrize(("level", "text"), [(0.95, "95.0%"), (0.90, "90.0%"), (0.99, "99.0%"),
                                              (0.999, "99.9%"), (0.975, "97.5%")])
 def test_a_level_is_written_as_a_percent(level: float, text: str) -> None:
     assert intervals.level_text(level) == text

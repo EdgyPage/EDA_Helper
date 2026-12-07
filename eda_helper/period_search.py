@@ -115,6 +115,11 @@ def id_name_of_parts(*parts: str) -> str:
     return "-".join(id_name_of(part) for part in parts)
 
 
+def percentile_column_of(probability: float) -> str:
+    """The stable heading of a percentile field in the Data packet."""
+    return f"{number_text(probability * 100)}%"
+
+
 @dataclass(frozen=True, kw_only=True)
 class TimeTable:
     """Each Predictor's distribution in each week (or day, at day grain), in time order: what

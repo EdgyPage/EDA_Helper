@@ -399,8 +399,8 @@ def test_a_rule_no_draw_can_meet_stops_at_the_most_draws_and_says_so(
                            & (split.checks["compared"] == "training and validation"),
                            "standardized_mean_difference"].iloc[0]
     assert (f"the standardized mean difference of staff between the Training and Validation "
-            f"parts is {number_text(abs(smd))}, above the rule's limit of 1e\u221209") in (
-        split.rule_failures)  # the limit as every number a person reads, a true minus
+            f"parts is {number_text(abs(smd))}, above the rule's limit (below 0.001)") in (
+        split.rule_failures)
 
 
 def test_a_rule_met_or_not_set_lists_no_failure(blocked: split_module.Split,
@@ -417,7 +417,7 @@ def test_a_failed_share_gap_says_its_stratum_and_values() -> None:
                      check_columns=["staff"])
     assert split.rule_met is False
     assert len(split.rule_failures) > 0
-    assert all(failure.startswith("the stratum ") and "above the rule's limit of 1e\u221206"
+    assert all(failure.startswith("the stratum ") and "above the rule's limit (below 0.001)"
                in failure for failure in split.rule_failures)
     assert not any("share gap of 0," in failure for failure in split.rule_failures)
 

@@ -140,7 +140,7 @@ from .run_file import (
 from .steps_effects import GRAPH_VERSION_STEM
 from .steps_explore import _model_results_of, models as explore_models
 from .suite_models import FittedModel as ModelFit
-from .text import number_text
+from .text import duration_text, number_text
 from .wording import count_of, joined_as_list
 from .workflows import RUN_FOLDER_PATTERN, WORKFLOWS, Step, Workflow, run_file_sections
 
@@ -540,7 +540,7 @@ def _record_piece(run_folder: Path, step: Step, line: RunSummaryRow) -> None:
             {"step": line.step, "piece": line.piece,
              "date": datetime.date.today().isoformat()})
     _write_json(record_file, record)
-    print(f"  {line.piece}: done in {number_text(round(line.seconds, 1))} s, Python's memory "
+    print(f"  {line.piece}: done in {duration_text(line.seconds, None)} s, Python's memory "
           f"peak {number_text(round(line.memory_peak_mib))} MiB (columns read from their files "
           "not counted).")
     if line.step == CONFIRMATION_STEP:

@@ -561,7 +561,7 @@ def test_the_consistency_sentence_says_the_difference_and_whether_chance_gives_i
                                                    held, level=0.95)
     assert sentence == (
         "It is consistent with the earlier estimate on the Confirmation part: the two differ "
-        "by 0.15 (95% CI −0.07 to 0.37), within what chance alone gives with this many Units "
+        "by 0.15 (95.0% CI −0.07 to 0.37), within what chance alone gives with this many Units "
         "in each part.")
     apart = effects_models.difference_from_earlier_of(1.6, (1.4, 1.8), None,
                                                       earlier_estimate=1.0,
@@ -570,7 +570,7 @@ def test_the_consistency_sentence_says_the_difference_and_whether_chance_gives_i
     assert steps_effects._consistency_sentence(_confirmed(1.6, (1.4, 1.8)), earlier, apart,
                                                level=0.95) == (
         "It is not consistent with the earlier estimate on the Confirmation part: the two "
-        "differ by 0.60 (95% CI 0.38 to 0.82), more than chance alone gives with this many "
+        "differ by 0.60 (95.0% CI 0.38 to 0.82), more than chance alone gives with this many "
         "Units in each part.")
     check = steps_effects._consistency_sentence(
         _confirmed(1.6, (1.4, 1.8), reaches_target=False), earlier, apart, level=0.95)
@@ -599,7 +599,7 @@ def test_the_consistency_sentence_is_judged_at_the_run_s_level() -> None:
     assert held[1] == pytest.approx((0.15 - math.sqrt(0.1**2 + 0.2**2),
                                      0.15 + math.sqrt(0.1**2 + 0.2**2)))
     assert sentence.startswith("It is consistent with the earlier estimate on the "
-                               "Confirmation part: the two differ by 0.15 (90% CI ")
+                               "Confirmation part: the two differ by 0.15 (90.0% CI ")
 
 
 def test_a_consistent_estimate_that_holds_0_on_the_confirmation_part_says_so() -> None:

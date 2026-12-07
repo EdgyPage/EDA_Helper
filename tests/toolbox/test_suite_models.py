@@ -1919,7 +1919,7 @@ def test_no_sentence_a_user_reads_holds_banned_wording() -> None:
 
 def test_a_check_s_reason_writes_its_numbers_as_number_text_writes_them() -> None:
     check = suite_models.bend_check_of(model_rows("numeric"), numeric_scores())
-    assert (f"is {number_text(check['estimate'])} (95% interval "
+    assert (f"is {number_text(check['estimate'])} (95.0% interval "
             f"{number_text(check['interval_low'])} to {number_text(check['interval_high'])})"
             in check["reason"])
 

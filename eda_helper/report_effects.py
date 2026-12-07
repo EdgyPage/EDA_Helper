@@ -82,7 +82,7 @@ from .steps_effects import (
     GRAPH_VERSION_STEM,
 )
 from .suite_models import model_row
-from .text import number_text
+from .text import number_text, percent_text
 from .units import EDGES_ARTIFACT_ID, NODES_ARTIFACT_ID, REACHED_THE_END
 from .wording import banned_phrases_in, count_of, graph_conditional_sentence, level_words
 
@@ -330,7 +330,7 @@ def _units_html(read: _Read, links: ReportLinks) -> str:
     units = int(record["units"])
     last = read.graphs[0].nodes[-1].name
     shown = [f"<p>The run followed {count_of(units, 'Unit')} across the Nodes. "
-             f"{number_text(100 * record['dropped_out_share'])}% of the "
+             f"{percent_text(record['dropped_out_share'])} of the "
              f"{number_text(units)} Units hadn't reached "
              f"{page.escaped_text(last)}, the last Node, by the data's last time, so they have "
              f"no Target value: each estimate on a Target holds for the Units that reached it, "
@@ -356,7 +356,7 @@ def _edges_against_html(edge_orders: pd.DataFrame) -> str:
     of each edge against the times."""
     against = edge_orders[edge_orders[EDGE_AGAINST] > 0]
     sentences = [f"{count_of(int(row[EDGE_AGAINST]), 'Unit')} "
-                 f"({number_text(100 * row[EDGE_AGAINST_SHARE])}% of those with a time at "
+                 f"({percent_text(row[EDGE_AGAINST_SHARE])} of those with a time at "
                  "both) were at "
                  f"{page.escaped_text(row['to'])} first, before "
                  f"{page.escaped_text(row['from'])}, beyond the leeway: their times run "

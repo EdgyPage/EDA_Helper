@@ -60,7 +60,7 @@ import pandas as pd
 from scipy import special, stats
 
 from .cache import exact_quantiles
-from .text import MINUS, number_text
+from .text import TINY_NUMBER, number_text, p_value_text, percent_text
 from .effect_sizes import percentile_contrast
 from .graph import (
     AdjustmentSet,
@@ -402,9 +402,10 @@ def _effect_adjusted(effect: NodeEffect, adjusted_p_value: float,
 def _p_value_sentence(effect: NodeEffect, family_size: int) -> str:
     """The effect's p-value, and its value once adjusted across its Target's family."""
     if family_size == 1:
-        return (f"p = {number_text(effect.p_value)}; it is the run's only estimate on "
+        return (f"{p_value_text(effect.p_value)}. It is the run's only estimate on "
                 f"{effect.target}, so adjusting for many estimates leaves it as it is.")
-    return (f"p = {number_text(effect.p_value)}, or {number_text(effect.adjusted_p_value)} "
+    return (f"{p_value_text(effect.p_value)}, or "
+            f"{p_value_text(effect.adjusted_p_value, label=False)} "
             f"once adjusted across the run's {number_text(family_size)} estimates on "
             f"{effect.target} (Benjamini-Hochberg).")
 
@@ -786,10 +787,9 @@ def _target_text(effect: NodeEffect) -> str:
 
 def estimate_text(estimate: float, interval: tuple[float, float], *, n: int, level: float,
                   units: str = "", days: int | None = None) -> str:
-    """An estimate in words, rounded as finely as its interval's width warrants (two
-    significant figures of the width), in `units` where given, with its interval at
-    confidence `level` and n: at 0.95, "0.96 (95% CI 0.90 to 1.02; n = 4,000 Units)", or
-    "−3.1 percentage points (95% CI …)", with the days for standard errors clustered by day
+    """An estimate in words, rounded to two significant figures of its interval's width
+    or finely enough to preserve the bounds' signs, with its units, interval and n.
+    At 0.95, "0.96 (95.0% CI 0.90 to 1.02; n = 4,000 Units)", with the clustering of errors
     where `days` is given."""
     n_text = f"n = {number_text(n)} Units"
     if days is not None:
@@ -810,12 +810,12 @@ def _with_interval_text(value: float, interval: tuple[float, float], units: str,
     """`value` rounded to two significant figures of its interval's width, in `units` where
     given, then its interval at confidence `level` in brackets, with `after` (such as its n)
     where given."""
-    decimals = _decimals_for(interval[1] - interval[0])
-    amount = _rounded_text(value, decimals)
+    decimals = _decimals_for(interval)
+    amount = number_text(value, decimals=decimals)
     if units:
         amount = f"{amount} {units}"
-    inside = (f"{level_text(level)} CI {_rounded_text(interval[0], decimals)} to "
-              f"{_rounded_text(interval[1], decimals)}")
+    inside = (f"{level_text(level)} CI {number_text(interval[0], decimals=decimals)} to "
+              f"{number_text(interval[1], decimals=decimals)}")
     if after:
         inside += f"; {after}"
     return f"{amount} ({inside})"
@@ -853,17 +853,13 @@ def _standard_error_from(interval: tuple[float, float], days: int | None,
     return (interval[1] - interval[0]) / 2 / distribution.ppf(interval_ends_of(level)[1])
 
 
-def _decimals_for(width: float) -> int:
-    """The decimal places that give an interval `width` two significant figures."""
-    return max(0, 1 - math.floor(math.log10(width)))
-
-
-def _rounded_text(value: float, decimals: int) -> str:
-    """`value` to `decimals` places, with thousands separators and a true minus sign, and no
-    minus sign on a value that rounds to 0."""
-    if round(value, decimals) == 0:
-        value = 0.0
-    return f"{value:,.{decimals}f}".replace("-", MINUS)
+def _decimals_for(interval: tuple[float, float]) -> int:
+    """The interval-width precision, increased only to keep a displayed bound off zero."""
+    width = interval[1] - interval[0]
+    decimals = max(0, 1 - math.floor(math.log10(width)))
+    while any(abs(bound) >= TINY_NUMBER and round(bound, decimals) == 0 for bound in interval):
+        decimals += 1
+    return decimals
 
 
 def _sensitivity_sentences(effect: NodeEffect, level: float) -> list[str]:
@@ -876,7 +872,7 @@ def _sensitivity_sentences(effect: NodeEffect, level: float) -> list[str]:
         return _e_value_sentences(effect, beyond, level)
     sentences = [
         f"To bring this estimate to zero, something not measured{beyond} would have to explain "
-        f"at least {number_text(round(100 * effect.sensitivity, 1))}% of what the model "
+        f"at least {percent_text(effect.sensitivity)} of what the model "
         f"leaves unexplained in {effect.exposure}, and as much in {effect.target} (its "
         "robustness value)."]
     if effect.days is not None:
@@ -934,7 +930,7 @@ def _dropped_out_sentences(target: str, dropped_out_share: float) -> list[str]:
     Target leaves out; none for "reached the end" itself, which every Unit has."""
     if target == REACHED_THE_END or dropped_out_share == 0.0:
         return []
-    return [f"{number_text(round(100 * dropped_out_share, 1))}% of the run's Units hadn't "
+    return [f"{percent_text(dropped_out_share)} of the run's Units hadn't "
             "reached the end, so they aren't in this estimate, which holds for the Units that "
             "did."]
 

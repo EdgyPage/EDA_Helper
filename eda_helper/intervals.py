@@ -31,7 +31,7 @@ from scipy import stats
 from statsmodels.stats.multitest import multipletests
 
 from .refusals import refuse
-from .text import number_text
+from .text import number_text, percent_text
 
 # How many resamples a bootstrap draws, which the Report states with the seed: enough that
 # each end of the interval rests on at least 25 resamples, so the count follows the level.
@@ -89,9 +89,8 @@ def significance_level_of(level: float) -> float:
 
 
 def level_text(level: float) -> str:
-    """Confidence `level` as a sentence writes it, such as "95%" before "interval" or "CI",
-    or "5%" in "at the 5% level" when given 1 minus it: "95%", "99.9%"."""
-    return f"{number_text(round(level * 100, LEVEL_PLACES))}%"
+    """Confidence `level` as a sentence writes it, such as "95.0%" before "interval"."""
+    return percent_text(level)
 
 
 def resamples_of(level: float) -> int:

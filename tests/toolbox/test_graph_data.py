@@ -265,7 +265,7 @@ def test_the_strength_s_interval_is_at_the_run_s_level(level: float) -> None:
     assert measured.low > 0.0
     assert (measured.low, measured.high) == pytest.approx((np.tanh(z - reach),
                                                            np.tanh(z + reach)))
-    assert f"({round(level * 100)}% interval " in graph_data.strength_text(measured)
+    assert f"({level:.1%} interval " in graph_data.strength_text(measured)
 
 
 
@@ -319,8 +319,8 @@ def test_a_strength_in_words_writes_its_numbers_as_a_report_does() -> None:
         level=0.95, noise_floor=0.01, threshold=0.02, rows=1234, rows_are="Units",
         part="Training", among_units_that_reached=None, adjusted_in={})
     assert graph_data.strength_text(measured) == (
-        "strength 0.1235 (95% interval 0.0001234 to 0.2) given nothing else, on 1,234 Units "
-        "of the Training part")
+        "strength 0.1235 (95.0% interval below 0.001 to 0.2) given nothing else, "
+        "on 1,234 Units of the Training part")
 
 
 # --- Later Nodes, and keyless Nodes -------------------------------------------------------
@@ -547,7 +547,7 @@ def test_a_drawn_link_the_data_does_not_support_is_listed_in_the_tickets_words(
     cause, effect = missing[0]
     assert sentences[0].startswith(
         f"{cause} → {effect} is not supported by the data: strength ")
-    assert re.search(r": strength 0\.\d+ \(95% interval 0\.?\d* to 0\.\d+\) given .+, "
+    assert re.search(r": strength 0\.\d+ \(95\.0% interval 0\.?\d* to 0\.\d+\) given .+, "
                      r"below the threshold 0\.02, on 120,000 Units of the Training part\.$",
                      sentences[0])
 

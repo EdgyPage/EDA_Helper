@@ -105,6 +105,10 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | A statistic with its Unit-resampled interval, the estimate alone with one Unit | `intervals.estimate_with_unit_interval_of` (41) |
 | The Unit keys a Clean dataset's prepare run marked | `run_plan.unit_keys_of` (31, 41) |
 | Writing a number in text a person reads (a page, a caption, a message) | `text.number_text` (45; moved from `page` by 0.2's 01) |
+| Writing a numeric literal a person can copy into code or a formula | `text.number_text(value, pastable=True)` |
+| Writing a p-value | `text.p_value_text`. Use `label=False` where the heading or adjacent text names it. |
+| Writing a percentage from a proportion | `text.percent_text` |
+| Writing a duration with its unit | `text.duration_text(value, unit)`. Choose the unit before formatting. |
 | An Artifact id's name, from a column's or a dataset's name | `artifacts.id_name_of` (06, 40) |
 | An explore Artifact's id, from its prefix and the names in it | `artifacts.artifact_id_of` (41, 45) |
 | A number as an Artifact's JSON holds it (None where missing or endless) | `artifacts.json_number_of` (16, 41) |
@@ -166,7 +170,7 @@ only a reader can judge. The HTML part has the rows for pages.
 | Writing a record | `@dataclass(frozen=True, kw_only=True)`, imported as `from dataclasses import dataclass`. Frozen, so a record isn't changed after it is made; `kw_only`, so a field without a default may follow one with a default, and every record is built by name. | Test |
 | A record or a dict | A record, as above. A plain `dict` only where JSON is read or written: a Run file's section, a saved checkpoint, an Artifact's JSON. | Reviewer |
 | An error | `refusals.refuse(...)` for anything a person can fix, its message saying what to change; `raise ValueError(...)` only for a bug in the code, which no person's input can reach. No other `raise`, but the one `raise Refused` inside `refuse` and a bare `raise` that re-raises after cleaning up. | Test: `raise` only through `refuse` or `ValueError`. Reviewer: which of the two. |
-| A number in text a person reads | `text.number_text`, in a page, a caption, a Proposal, a refusal message or a Report sentence; never an f-string format spec such as `{x:,.2f}` there. | Reviewer |
+| A number in text a person reads | The appropriate formatter in the one-function table above, for pages, captions, Proposals, refusal messages and Report sentences. | Reviewer |
 | A path | `pathlib`. The Toolbox's own folder, the Study's folder names and the fixed file names (`run.json`, `lineage.json`, `packet`, `version.txt`) are written only in `paths.py`, and every other file uses its names. | Test: `__file__` and each name `paths.py` holds (but `RUN_PREFIX`, the word "run") as a whole string, only in `paths.py`. |
 | A text file | `path.read_text(encoding="utf-8")` and `path.write_text(text, encoding="utf-8", newline="\n")`. | Reviewer |
 | A JSON file | Written as `path.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")`, read as `json.loads(path.read_text(encoding="utf-8"))`; never `json.dump` or `json.load` on an open file. JSON that isn't a file (a hash's input, JSON in a page's script) leaves out `indent`. | Reviewer |

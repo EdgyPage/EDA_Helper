@@ -160,18 +160,18 @@ def _formula_json(fit: FittedModel, rows: ModelRows) -> dict[str, object]:
 
 def _right_side_of(table: pd.DataFrame) -> str:
     """A coefficients table as the right side of its formula: the constant, then each term's
-    coefficient times its term, "+" or "−" between them; a category's level as "[site =
+    coefficient times its term, "+" or "-" between them; a category's level as "[site =
     south]", which is 1 on its rows and 0 on the rest."""
     right_side = ""
     for row in table.assign(text=terms_text_of(table["term"])).to_dict("records"):
         coefficient = float(row["coefficient"])
-        size = number_text(abs(coefficient))
+        size = number_text(abs(coefficient), pastable=True)
         if row["term"] != "constant":
             size = f"{size} × {row['text']}"
         if not right_side:
-            right_side = size if coefficient >= 0 else f"−{size}"
+            right_side = size if coefficient >= 0 else f"-{size}"
         else:
-            right_side += f" + {size}" if coefficient >= 0 else f" − {size}"
+            right_side += f" + {size}" if coefficient >= 0 else f" - {size}"
     return right_side
 
 

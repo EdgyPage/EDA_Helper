@@ -10,6 +10,7 @@ statistics importing pages.
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 
 # Every colour a page uses, by its name: the one place a colour is written. The CSS names each
 # as var(--name). Two names may hold the same colour, each for its own job.
@@ -69,6 +70,7 @@ COLOURS: dict[str, str] = {
 
 # The minus sign written before a negative number: a true minus, not a hyphen.
 MINUS = "\u2212"
+TINY_NUMBER = 0.001
 
 
 def tokens_css() -> str:
@@ -76,22 +78,68 @@ def tokens_css() -> str:
     return ":root{" + ";".join(f"--{name}:{value}" for name, value in COLOURS.items()) + "}"
 
 
-def number_text(value: float) -> str:
-    """`value` as a page's tables write it, the format of every number a Report shows: a
-    whole number with commas (12,345), one of 1,000 or more rounded to a whole number with
-    commas, any other to four significant figures (0.2500 is 0.25), a negative with a true
-    minus sign (U+2212), "no value" for NaN and "endless" for infinity. It is the one
-    function for writing a number a person reads: the graphs' labels and tooltips, the
-    Report's claims and its Test ledger call it too. The Data packet's files keep every
-    digit."""
+def number_text(value: float, *, pastable: bool = False, decimals: int | None = None) -> str:
+    """Write a number for a person.
+
+    Prose groups thousands, uses a true minus and describes tiny nonzero magnitudes.
+    `pastable` writes a decimal literal with a plain minus and no thousands separators.
+    By default use four significant figures below 1,000 and whole numbers above.
+    Give `decimals` when a measure and its limits need a shared precision.
+    """
     if math.isnan(value):
         return "no value"
     if math.isinf(value):
         return "endless"
-    if value == round(value) and abs(value) < 1e15:
+    if not pastable and 0 < abs(value) < TINY_NUMBER:
+        return "below 0.001" if value > 0 else f"above {MINUS}0.001"
+    if decimals is not None:
+        if round(value, decimals) == 0:
+            value = 0.0
+        text = f"{value:,.{decimals}f}"
+    elif abs(value) >= 1000 or value == round(value):
         text = f"{round(value):,}"
-    elif abs(value) >= 1000:
-        text = f"{value:,.0f}"
     else:
         text = f"{value:.4g}"
+        if text in ("1000", "-1000"):
+            text = f"{round(value):,}"
+    if pastable:
+        if "e" in text:
+            return format(Decimal(text), "f")
+        return text.replace(",", "")
     return text.replace("-", MINUS)
+
+
+def p_value_text(value: float, *, label: bool = True) -> str:
+    """Write a p-value to three decimal places and show the cutoff below 0.001."""
+    if not math.isfinite(value):
+        return number_text(value)
+    if value < 0.001:
+        return "p < 0.001" if label else "< 0.001"
+    shown = number_text(value, decimals=3)
+    return f"p = {shown}" if label else shown
+
+
+def percent_text(proportion: float, *, round_down: bool = False) -> str:
+    """Write a proportion with one decimal percentage place.
+
+    Use `round_down` where the displayed share must stay at or below the given value.
+    """
+    if not math.isfinite(proportion):
+        return number_text(proportion)
+    if round_down:
+        proportion = math.floor(math.nextafter(proportion * 1000, math.inf)) / 1000
+    return f"{100 * proportion:.1f}%".replace("-", MINUS)
+
+
+def duration_text(value: float, unit: str | None = "second") -> str:
+    """Write a duration in its given singular unit, with one decimal place under ten.
+
+    Use `unit=None` where the heading or adjacent value already names the unit.
+    """
+    if not math.isfinite(value):
+        return number_text(value)
+    shown = round(value, 1) if abs(value) < 10 else round(value)
+    if unit is None:
+        return number_text(shown)
+    units = unit if abs(shown) == 1 else f"{unit}s"
+    return f"{number_text(shown)} {units}"

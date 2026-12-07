@@ -16,7 +16,7 @@ import pytest
 from eda_helper import intervals, period_search, period_tests, wording
 from eda_helper.cache import exact_quantiles
 from eda_helper.refusals import Refused
-from eda_helper.text import number_text
+from eda_helper.text import p_value_text, percent_text
 
 # A Monday, and the first day of ISO year 2024.
 FIRST_MONDAY = "2024-01-01"
@@ -171,13 +171,13 @@ def test_the_sentence_says_what_was_shuffled_and_what_was_kept(
     median = np.median(tested.shuffled_shares)
     assert tested.sentence == (
         f"With the 5 Periods found, the weeks' mean distance to the weeks of their own Period "
-        f"is {number_text(round(100 * tested.share_removed))}% less than to all the weeks "
+        f"is {percent_text(tested.share_removed)} less than to all the weeks "
         f"(distance: how differently their Predictors are distributed). Shuffled in "
         f"blocks of {blocks} (how long neighbouring weeks stay alike in these rows, so the "
         f"length can differ from one search or Segment to another) and searched again, "
         f"{as_clear} of 199 shuffles did as well (the shuffles' median: "
-        f"{number_text(round(100 * median))}% less; "
-        f"p = {number_text(tested.p_value)}, seed 7), so the 5 Periods are kept.")
+        f"{percent_text(median)} less; "
+        f"{p_value_text(tested.p_value)}, seed 7), so the 5 Periods are kept.")
 
 
 def test_periods_not_kept_say_the_data_are_one_period() -> None:
@@ -201,9 +201,9 @@ def test_a_level_the_shuffles_cannot_reach_says_so_and_never_claims_the_shuffles
     assert not tested.kept
     assert "more often than" not in tested.sentence
     assert tested.sentence.endswith(
-        "but 20 shuffles can't show anything rarer than 1 in 21, so at the run's 99% "
+        "but 20 shuffles can't show anything rarer than 1 in 21, so at the run's 99.0% "
         "confidence level no Period can be kept, however clear: set the Objective's confidence "
-        "to 95.24% or less to test them. The data are taken as one Period, and the 5 Periods "
+        "to 95.2% or less to test them. The data are taken as one Period, and the 5 Periods "
         "found are not kept.")
 
 
@@ -265,7 +265,7 @@ def test_three_years_find_on_two_and_test_the_frozen_boundaries_on_the_third() -
     assert tested.sentences[0].startswith(
         "Found on 2024 and 2025, the 3 recurring Periods held on 2026, a year they were not "
         "found on: there, the weeks' mean distance to the weeks of their own Period is "
-        f"{number_text(round(100 * tested.share_removed))}% less than to all of 2026's weeks "
+        f"{percent_text(tested.share_removed)} less than to all of 2026's weeks "
         "(distance: how differently their Predictors are distributed), and ")
     # Plain Python values, as an Artifact's JSON holds them.
     flags = [tested.tested, tested.proposed, tested.exploratory_only]
@@ -346,7 +346,7 @@ def test_a_weekend_group_found_on_earlier_weeks_holds_on_the_later_weeks() -> No
     assert tested.sentence.startswith(
         "Found on the earlier 10 weeks, the day-of-week groups Mon, Tue, Wed, Thu, Fri against "
         "Sat, Sun held on the later 10 weeks: there, the days' mean distance to the days of "
-        f"their own group is {number_text(round(100 * tested.share_removed))}% less than to "
+        f"their own group is {percent_text(tested.share_removed)} less than to "
         "all the days (distance: how differently their Predictors are distributed), and ")
 
 

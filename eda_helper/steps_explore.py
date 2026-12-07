@@ -188,7 +188,7 @@ from .suite_models import (
 )
 from .suite_tests import STANDARD_TESTS, TESTS, Outcome, grid_of, two_way_anova
 from .suite_transforms import numbers_of
-from .text import number_text
+from .text import number_text, p_value_text
 from .winner_checks import PartPredictions, checks_of
 from .wording import count_of, joined_as_list, sample_size_text
 
@@ -1236,8 +1236,8 @@ def _named_test_result(outcome: Outcome, read: list[str], level: float) -> StepR
         between = (f"{intervals.level_text(level)} interval {number_text(interval[0])} to "
                    f"{number_text(interval[1])}")
     text = (f"{outcome.test} of {outcome.target} against {outcome.predictor}: "
-            f"{effect.measure} {number_text(effect.estimate)} ({between}), p-value "
-            f"{number_text(outcome.p_value)}, over {count_of(outcome.n, 'row')}. {note}")
+            f"{effect.measure} {number_text(effect.estimate)} ({between}), "
+            f"{p_value_text(outcome.p_value)}, over {count_of(outcome.n, 'row')}. {note}")
     return StepResult(
         artifacts=[ArtifactData(id=artifact_id, kind="test result",
                                 title=f"{outcome.test}: {outcome.target}, {outcome.predictor}",

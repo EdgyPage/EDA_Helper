@@ -50,7 +50,7 @@ from . import page
 from .page import caption_id_of, escaped_text
 from .records import ArtifactData, Sample, SourceLine, source_line_text
 from .suite_distributions import QQ_PROBABILITIES, Fit
-from .text import MINUS, number_text
+from .text import TINY_NUMBER, number_text, percent_text
 from .wording import count_of, level_words
 
 # Every graph is drawn this wide, in px: the page shows it at most this wide, so its text
@@ -438,7 +438,7 @@ def _level_rows_svg(names: list[str], rows: list[int], artifact_id: str, title: 
         parts.append(f'<rect class="bar" x="{px(frame.left)}" y="{px(top + 4)}" '
                      f'width="{px(width)}" height="{row_height - 8}"><title>'
                      f"{escaped_text(name)}: {count_of(count, 'row')} "
-                     f"({number_text(round(100 * count / total, 1))}%)</title>"
+                     f"({percent_text(count / total)})</title>"
                      "</rect>")
         parts.append(text_mark(frame.left + width + 4, top + row_height / 2 + 4,
                                number_text(count)))
@@ -1019,9 +1019,9 @@ def qq_chart(fit: Fit, sample: Sample, column: str, artifact_id: str, *,
     parts.append(line_mark("identity", x_of(frame, low), y_of(frame, low), x_of(frame, high),
                        y_of(frame, high)))
     for probability, fitted, observed in data.itertuples(index=False):
-        percent = number_text(round(100 * probability, 1))
+        percent = percent_text(probability)
         parts.append(f'<circle class="point" cx="{px(x_of(frame, fitted))}" '
-                     f'cy="{px(y_of(frame, observed))}" r="3"><title>at {percent}%: '
+                     f'cy="{px(y_of(frame, observed))}" r="3"><title>at {percent}: '
                      f"fitted {number_text(fitted)}, observed "
                      f"{number_text(observed)}</title>"
                      "</circle>")
@@ -1159,7 +1159,9 @@ def _heatmap_cell(row: dict[str, object] | None, first: str, second: str, left: 
         shade = scale_class_of(step)
         value = _measure_value_text(estimate, measure in SIGNED_MEASURES)
         # The tooltip gives the estimate as precisely as its interval, so it reads inside it.
-        tooltip = (f"{name} = {number_text(estimate)}, {level_words(level, 'interval')} "
+        relation = "" if 0 < abs(estimate) < TINY_NUMBER else "= "
+        tooltip = (f"{name} {relation}{number_text(estimate)}, "
+                   f"{level_words(level, 'interval')} "
                    f"{number_text(float(row['low']))} to "
                    f"{number_text(float(row['high']))}, "
                    f"n = {number_text(int(row['n']))}")
@@ -1178,13 +1180,14 @@ def _measure_value_text(estimate: float, signed: bool) -> str:
     """A measure's value rounded to two decimals and written as any number is, with its sign
     where the measure has one: "+0.42", "−0.4", or "0.42" for one with no sign, such as
     Cramér's V."""
+    if 0 < abs(estimate) < TINY_NUMBER:
+        return number_text(estimate if signed else abs(estimate))
     size = round(abs(estimate), 2)
-    text = number_text(size)
     if not signed or size == 0:
-        return text
+        return number_text(size)
     if estimate < 0:
-        return f"{MINUS}{text}"
-    return f"+{text}"
+        return number_text(-size)
+    return f"+{number_text(size)}"
 
 
 def _heatmap_key(left: float, top: float, key_lines: list[str]) -> list[str]:

@@ -57,8 +57,7 @@ from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
 from .segments import Segment
 from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
-from .text import number_text
-from .wording import count_of
+from .text import duration_text, number_text
 
 ARTIFACT_ID = "table:run-summary"
 # A time as a line holds it: UTC, to the second.
@@ -384,17 +383,17 @@ def estimate_text(estimate: pd.DataFrame) -> str | None:
     if high > MOST_RATE_SPREAD * low:
         return CANT_ESTIMATE
     unit = _unit_of(middle)
-    return (f"about {_time_text(middle, unit)} ({number_text(round(low / unit))} to "
-            f"{number_text(round(high / unit))})")
+    return (f"about {_time_text(middle, unit)} ({duration_text(low / unit, None)} to "
+            f"{duration_text(high / unit, None)})")
 
 
 def _time_text(seconds: float, unit: int | None = None) -> str:
-    """`seconds` in whole minutes, or in seconds below a minute, unless `unit` (1 or 60)
+    """`seconds` in minutes, or in seconds below a minute, unless `unit` (1 or 60)
     says which: "21 minutes", "40 seconds"."""
     if unit is None:
         unit = _unit_of(seconds)
     noun = "minute" if unit == SECONDS_IN_A_MINUTE else "second"
-    return count_of(round(seconds / unit), noun)
+    return duration_text(seconds / unit, noun)
 
 
 def _unit_of(seconds: float) -> int:

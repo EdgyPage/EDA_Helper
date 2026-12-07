@@ -128,7 +128,7 @@ from .run_file import ALWAYS_RUN, MODEL_DATA, OUT, SAMPLE_ROWS_SETTING, SETTINGS
 from .segments import error_statistics_of, ranking_measures_of, ranking_values_of
 from .streamed_fits import StreamedFit, glm_fit, ols_fit
 from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
-from .text import number_text
+from .text import number_text, percent_text
 from .wording import count_of, joined_as_list
 
 # The step a Lineage entry of pooled levels names.
@@ -1283,7 +1283,7 @@ def _node_prediction_of(value: np.ndarray, rows: ModelRows) -> str:
         return number_text(value[0])
     shares = value / value.sum()
     likeliest = int(np.argmax(shares))
-    return f"{rows.classes[likeliest]} ({number_text(100 * shares[likeliest])}%)"
+    return f"{rows.classes[likeliest]} ({percent_text(shares[likeliest])})"
 
 
 def _split_pairs_of(tree: DecisionTreeRegressor | DecisionTreeClassifier,
@@ -1437,11 +1437,11 @@ def _leaf_rule_of(fit: FittedModel, rows: ModelRows, node: int,
         prediction = {name: float(chance) for name, chance in zip(rows.classes, chances,
                                                                    strict=True)}
         likeliest = int(np.argmax(chances))
-        predicted = (f"{rows.classes[likeliest]}, a {number_text(100 * chances[likeliest])}% "
+        predicted = (f"{rows.classes[likeliest]}, a {percent_text(chances[likeliest])} "
                      "chance")
         if rows.target_type == "boolean":
             prediction = float(chances[1])
-            predicted = f"a {number_text(100 * prediction)}% chance of {rows.classes[1]}"
+            predicted = f"a {percent_text(prediction)} chance of {rows.classes[1]}"
     columns = [condition["column"] for condition in conditions]
     # A column's lower bound is written before its upper one: "items > 1.5 and items ≤ 2.5".
     in_order = sorted(conditions, key=lambda condition: (columns.index(condition["column"]),

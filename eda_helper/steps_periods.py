@@ -64,8 +64,8 @@ from .run_plan import run_plan_result, unit_keys_of
 from .run_summary import MODEL_FITS, gathered_sizes, model_sizes_of, segment_sizes_of
 from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_control_charts import CHARTS, ControlChart, charts_for, i_mr_chart_of_means
-from .period_search import PeriodSearch, id_name_of_parts, searches_of
-from .text import number_text
+from .period_search import PeriodSearch, id_name_of_parts, percentile_column_of, searches_of
+from .text import duration_text, number_text
 from .wording import count_of
 
 # The seed of every test and model fit periods makes, stated wherever it is used.
@@ -674,7 +674,7 @@ def _no_lead_sentence(years: float) -> str:
     and effects' confirmation step opens."""
     if years < leads.YEARS_TO_TEST_PERSISTENCE:
         return ""
-    return (f"With {number_text(years)} years of history, a Lead's gap must be shown to "
+    return (f"With {duration_text(years, 'year')} of history, a Lead's gap must be shown to "
             "persist on the Confirmation part, which a periods run never opens (only the "
             "confirmation step of explore does), so no Lead is raised here: the groups' "
             "misses are shown, and explore raises the Leads.")
@@ -785,7 +785,7 @@ def _bands_artifact(search: PeriodSearch, table: period_search.TimeTable) -> Art
         if name in table.quantiles:
             quantiles = table.quantiles[name] * table.scales[name]
             for probability in BAND_QUANTILES:
-                data[f"{name} {number_text(probability * 100)}%"] = [
+                data[f"{name} {percentile_column_of(probability)}"] = [
                     np.interp(probability, period_search.QUANTILE_PROBABILITIES, row)
                     for row in quantiles]
         else:
@@ -1277,7 +1277,7 @@ def _targets_artifact(study_folder: Path, search: PeriodSearch,
     for in_period in shown[target]:
         row = {"target": target, "period": in_period.period, "rows": in_period.rows}
         for probability, value in (in_period.quantiles or {}).items():
-            row[f"{number_text(probability * 100)}%"] = value
+            row[percentile_column_of(probability)] = value
         for level, share in (in_period.shares or {}).items():
             row[f"share {level}"] = share
         rows.append(row)

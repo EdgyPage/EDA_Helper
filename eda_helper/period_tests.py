@@ -46,7 +46,7 @@ from .intervals import (benjamini_hochberg_adjusted, block_bootstrap_interval,
 from .period_search import (DAY_NAMES, DayGroups, RecurringPeriods, TimelinePeriods, TimeTable,
                             cost_of_groups, iso_years_and_weeks, mondays_of, weekday_of)
 from .refusals import refuse
-from .text import number_text
+from .text import number_text, p_value_text, percent_text
 from .suite_transforms import is_number_dtype
 from .wording import count_of, joined_as_list, recurring_period_sentence
 
@@ -297,7 +297,8 @@ def _not_rare_text(shuffles: _Shuffles, level: float, cannot_be: str, then: str)
     return (f"but {number_text(count)} shuffles can't show anything rarer than 1 in "
             f"{number_text(count + 1)}, so at the run's {level_text(level)} confidence level "
             f"{cannot_be}, however clear: set the Objective's confidence to "
-            f"{level_text(1 - rarest)} or less to test them. {then[0].upper()}{then[1:]}")
+            f"{percent_text(1 - rarest, round_down=True)} or less to test them. "
+            f"{then[0].upper()}{then[1:]}")
 
 
 def _block_permutation(size: int, length: int, rng: np.random.Generator) -> np.ndarray:
@@ -317,8 +318,8 @@ def _shuffles_text(shuffles: _Shuffles, shuffled_how: str) -> str:
     median = exact_quantiles(shuffles.shuffled, [0.5])[0]
     return (f"{number_text(as_clear)} of {number_text(len(shuffles.shuffled))} "
             f"{shuffled_how} did as well (the shuffles' median: "
-            f"{number_text(round(100 * median))}% less; p = "
-            f"{number_text(_p_value_of(shuffles))}, seed {shuffles.seed})")
+            f"{percent_text(median)} less; "
+            f"{p_value_text(_p_value_of(shuffles))}, seed {shuffles.seed})")
 
 
 def _closer_text(share: float, step: str, group: str, steps_compared: str) -> str:
@@ -326,7 +327,7 @@ def _closer_text(share: float, step: str, group: str, steps_compared: str) -> st
     to the `step`s of their own `group` is than to all of `steps_compared`, which is the share
     of one Period's cost they take off."""
     return (f"the {step}s' mean distance to the {step}s of their own {group} is "
-            f"{number_text(round(100 * share))}% less than to all {steps_compared} (distance: "
+            f"{percent_text(share)} less than to all {steps_compared} (distance: "
             "how differently their Predictors are distributed)")
 
 

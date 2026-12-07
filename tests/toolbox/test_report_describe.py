@@ -39,7 +39,7 @@ from test_steps_explore import edit_run_file, fewer_resamples, prepared_study, p
 
 # The run's confidence level: not the default, so a level of 95% shows.
 LEVEL = 0.9
-LEVEL_TEXT = "90%"
+LEVEL_TEXT = "90.0%"
 # The example Study's Report stays under this many bytes.
 MOST_BYTES = 5 * 1024 * 1024
 # The pairs ranked first, shown with intervals and measured again on the Confirmation part.

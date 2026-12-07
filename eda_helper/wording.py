@@ -44,7 +44,7 @@ from __future__ import annotations
 import re
 
 from .records import Sample
-from .text import number_text
+from .text import number_text, percent_text
 
 # The banned wording everywhere, each a pattern matched whatever its case (see the module's
 # docstring for what to write instead).
@@ -118,21 +118,17 @@ def _phrases_in_order(sentence: str, patterns: list[str]) -> list[str]:
 
 # The forms `level_words` writes a confidence level in, each a format of the level's
 # percentage, and whether it writes the level or 1 minus it (the bar a claim is judged at).
-LEVEL_FORMS = {"interval": ("{}% interval", False), "CI": ("{}% CI", False),
-               "judged": ("judged at {}%", True)}
-
-# The decimal places a level is rounded to before it is written, so 0.95 reads 95, not
-# 94.99999999999999.
-LEVEL_PLACES = 12
+LEVEL_FORMS = {"interval": ("{} interval", False), "CI": ("{} CI", False),
+               "judged": ("judged at {}", True)}
 
 
 def level_words(level: float, form: str) -> str:
-    """The run's confidence `level` as a sentence writes it, in `form`: "interval" ("95%
-    interval", "99.9% interval"), "CI" ("99% CI") or "judged", 1 minus it ("judged at 1%").
+    """The run's confidence `level` as a sentence writes it, in `form`: "interval" ("95.0%
+    interval"), "CI" ("99.0% CI") or "judged", 1 minus it ("judged at 1.0%").
     The one function that writes a level in words."""
     words, judged = LEVEL_FORMS[form]
     share = 1 - level if judged else level
-    return words.format(number_text(round(share * 100, LEVEL_PLACES)))
+    return words.format(percent_text(share))
 
 
 def not_detected_sentence(looked_for: str, estimate: str, interval: tuple[str, str],

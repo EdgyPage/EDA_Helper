@@ -37,7 +37,7 @@ import pandas as pd
 from .records import ArtifactData, ChangeRecord, Proposal, StepResult
 from .wording import count_of
 from .refusals import refuse
-from .text import number_text
+from .text import duration_text, number_text, percent_text
 
 # The effects step whose work this is (as `workflows` names the steps).
 STEP = "graphs_and_units"
@@ -564,7 +564,7 @@ def _add_targets(parts: _UnitTableParts, target: _KeyedNode, targets: list[str],
     if outcomes.follow_up_days is not None:
         by_when = f"within {count_of(outcomes.follow_up_days, 'day')} of their first event"
     reason = (f"{number_text(followed - reached)} of the {number_text(followed)} Units "
-              f"({number_text(round(100 * dropped_out_share))}%) hadn't reached {name} "
+              f"({percent_text(dropped_out_share)}) hadn't reached {name} "
               f"{by_when}, so estimates for {', '.join(targets)} use only the "
               f"{number_text(reached)} that had.")
     proposal_id = f"units:{REACHED_THE_END}"
@@ -704,7 +704,7 @@ def _add_edge_warnings(parts: _UnitTableParts, edge: EdgeOrder,
     from_name, into_name = edge.from_node, edge.into_node
     if edge.share_against is not None and edge.share_against > SHARE_AGAINST_WARNED:
         parts.warnings.append(
-            f"{number_text(round(100 * edge.share_against, 1))}% of Units "
+            f"{percent_text(edge.share_against)} of Units "
             f"({number_text(edge.units_against)} of {number_text(edge.units_with_both_times)}) "
             f"were first at {into_name} more than "
             f"{_tolerance_text(tolerance)} before they were first at {from_name}, against the "
@@ -811,6 +811,4 @@ def _day_read_text(lag_days: int) -> str:
 def _tolerance_text(tolerance: pd.Timedelta) -> str:
     """The tolerance in hours: "1 hour", "3 hours", "0.5 hours"."""
     hours = tolerance / pd.Timedelta(hours=1)
-    if hours == 1:
-        return "1 hour"
-    return f"{number_text(hours)} hours"
+    return duration_text(hours, "hour")

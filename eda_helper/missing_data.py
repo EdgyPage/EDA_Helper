@@ -46,7 +46,7 @@ from . import intervals
 from .records import Proposal
 from .refusals import refuse
 from .suite_transforms import numbers_of
-from .text import number_text
+from .text import number_text, percent_text
 from .wording import count_of, joined_as_list
 
 # The most patterns of columns missing together a table keeps.
@@ -325,8 +325,8 @@ def fill_proposal_of(columns: Mapping[str, pd.Series], target: str, predictors: 
                 f"{count_of(dropped_rows, 'row')} of the "
                 f"{number_text(training_rows)} Training rows a model of {target} would read "
                 "if no Predictor were missing "
-                f"({number_text(100 * dropped_rows / training_rows)}%), more than "
-                f"{number_text(100 * MOST_DROPPED_SHARE)}%. Most first, the rows each "
+                f"({percent_text(dropped_rows / training_rows)}), more than "
+                f"{percent_text(MOST_DROPPED_SHARE)}. Most first, the rows each "
                 f"Predictor is missing on (a row can miss more than one): {each}. Filling "
                 "each with its Training median, which a long tail doesn't pull as it pulls "
                 f"the mean, beside a column marking the filled rows ({indicators}), keeps "

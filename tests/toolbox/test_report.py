@@ -466,7 +466,7 @@ def test_a_claim_gives_its_effect_in_units_first_then_standardized(run_folder: P
     shown = report.claim_html(_claims()[0], links)
     plain = html.unescape(re.sub(r"<[^>]+>", "", shown))
     assert plain.index("1.8 minutes") < plain.index("Hedges' g 0.24")
-    assert "95% CI 0.9 to 2.7" in plain
+    assert "95.0% CI 0.9 to 2.7" in plain
     assert "the two groups vary alike (did not hold)" in plain
     assert "each group has 30 rows or more (held)" in plain
 
@@ -601,7 +601,7 @@ def test_always_shown_rows_dropped_decisions_samples_openings_and_versions(
     for library in ("Python", "numpy", "pandas", "scipy", "statsmodels", "scikit-learn"):
         assert library in versions
     assert paths.toolbox_version() in versions
-    assert "12.5" in versions and "310" in versions
+    assert '<td class="num">12</td>' in versions and '<td class="num">310</td>' in versions
 
 
 def test_the_run_summary_shows_every_line_collapsed_never_trimmed(report_text: str) -> None:
@@ -615,7 +615,7 @@ def test_the_run_summary_shows_every_line_collapsed_never_trimmed(report_text: s
     # Each line: its step, piece and sitting, its times in UTC, its seconds and memory peak,
     # its rows by columns, its stated cost and its count of work in words.
     for shown in ("Distributions", "minutes", "sitting 1", "sitting 2",
-                  "2026-12-05T14:03:22Z", "2026-12-06T09:00:12Z", "1.25", "40.5",
+                  "2026-12-05T14:03:22Z", "2026-12-06T09:00:12Z", "1.2", "40.5",
                   "196,400 × 12", "O(n·c), n = 196,400, c = 12", "2.4 billion",
                   "no Clean dataset read", "not known: n_tr, q", "not counted"):
         assert html.escape(shown, quote=False) in table, shown
@@ -824,8 +824,8 @@ def test_the_lineage_section_is_headed_by_what_it_lists(run_folder: Path) -> Non
 
 
 @pytest.mark.parametrize(("confidence", "sentence"), [
-    (0.95, "Every interval here is a 95% interval; a claim is judged at 5%."),
-    (0.99, "Every interval here is a 99% interval; a claim is judged at 1%."),
+    (0.95, "Every interval here is a 95.0% interval; a claim is judged at 5.0%."),
+    (0.99, "Every interval here is a 99.0% interval; a claim is judged at 1.0%."),
 ])
 def test_the_summary_states_the_run_s_level_once(run_folder: Path, confidence: float,
                                                  sentence: str) -> None:
@@ -841,9 +841,9 @@ def test_a_report_at_99_writes_no_95_anywhere(run_folder: Path) -> None:
     # own "95%"; every sentence of the Report's own is read.
     text = _report_text(run_folder, confidence=0.99)
     plain = " ".join(report_checks.text_outside_methods_of(text).split())
-    assert "95%" not in plain
-    assert "99% CI 0.9 to 2.7" in plain
-    assert "Estimate (99% CI)" in plain
+    assert "95.0%" not in plain
+    assert "99.0% CI 0.9 to 2.7" in plain
+    assert "Estimate (99.0% CI)" in plain
 
 
 # --- A one-sided result, as a declared direction gives it -------------------------------------
@@ -856,7 +856,7 @@ def test_a_one_sided_claim_s_numbers_give_its_bound_never_an_endless_end(
     claim = dataclasses.replace(_claims()[0], interval=interval)
     shown = report.claim_html(claim, report.links_of(_inputs(run_folder), PREDICTORS))
     numbers = re.search(r'<p class="claim-numbers">(.*?)</p>', shown).group(1)
-    assert f"95% {bound}" in numbers
+    assert f"95.0% {bound}" in numbers
     for end in ("inf", "endless"):
         assert not re.search(rf"\b{end}\b", numbers), (end, numbers)
 

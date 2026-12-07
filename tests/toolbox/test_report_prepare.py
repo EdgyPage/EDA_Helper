@@ -490,7 +490,7 @@ def test_the_split_says_what_its_confirmation_score_means(example: Written) -> N
     assert sentence.count(". ") == 0
     assert sentence.endswith(".")
     assert "8,456 rows keep their part but are left out" in section
-    assert "29.24% of the Training part&#x27;s rows" in section
+    assert "29.2% of the Training part&#x27;s rows" in section
     for artifact_id in ("table:split-coverage", "table:split-checks"):
         assert f"<b>{artifact_id}</b>" in section
     # 150 strata in 3 parts: the coverage's 450 rows are collapsed, not cut.
