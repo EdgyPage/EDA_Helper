@@ -26,16 +26,18 @@ import toolbox_registry
 # Every Python file of the Toolbox, imported here so a file that doesn't import fails (guide.py
 # is imported by eda_helper itself, whose `guide` is the function).
 from eda_helper import (  # noqa: F401 - imported to show each one imports
-    artifacts, associations, cache, charts_distributions, charts_findings, checkpoints,
-    clean_dataset, cleaning, cleaning_template, collinearity, column_types, comparing, costs,
-    dashboard, data_quality, effect_sizes, effects_models, example, graph, graph_data,
-    graph_menu, intervals, leads, leakage, lineage, missing_data, model_cards, notebooks, notes,
-    page, paths, period_search, period_tests, predictions, read, records, refusals, report,
+    artifacts, associations, augmentation, bayesian_network, cache, charts_distributions,
+    charts_findings, charts_models, checkpoints, clean_dataset, cleaning, cleaning_template,
+    collinearity, column_types, comparing, conformal, costs, dashboard, data_quality, drift,
+    effect_sizes, effects_models, encodings, error_costs, example, features, graph, graph_data,
+    graph_menu, graphical_models, group_features, halving, interactions, intervals, leads,
+    leakage, lineage, missing_data, model_cards, notebooks, notes, outliers, page, paths,
+    period_search, period_tests, predictions, read, records, reduction, refusals, report,
     report_describe, report_effects, report_explore, report_periods, report_prepare, rules, run,
-    run_file, run_plan, run_summary, segments, split, steps_describe, steps_effects,
-    steps_explore, steps_periods, steps_prepare, streamed_fits, study, suite_control_charts,
-    suite_distributions, suite_models, suite_tests, suite_transforms, text, units, wording,
-    workflows)
+    run_file, run_plan, run_summary, runtime_growth, search, segments, split, steps_describe,
+    steps_effects, steps_explore, steps_periods, steps_prepare, streamed_fits, study,
+    suite_control_charts, suite_distributions, suite_models, suite_tests, suite_transforms,
+    text, understanding, units, wording, workflows)
 from eda_helper.predictions import FittedModel
 from eda_helper.run import Run
 from eda_helper.study import Study

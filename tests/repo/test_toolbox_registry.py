@@ -38,6 +38,19 @@ def test_each_toolbox_file_imports_only_what_the_registry_allows_it() -> None:
     assert toolbox_registry.imports_outside(ROOT / toolbox_registry.FOLDER) == []
 
 
+def test_the_registry_has_the_new_analysis_and_chart_modules_in_their_layers() -> None:
+    analysis = {
+        "features", "encodings", "group_features", "augmentation", "reduction",
+        "graphical_models", "bayesian_network", "interactions", "search", "halving",
+        "outliers", "drift", "understanding", "conformal", "error_costs",
+    }
+    charts = {"charts_models"}
+    expected_layers = {"L2 statistics": analysis, "L3 pages and graphs": charts}
+    for layer, modules in expected_layers.items():
+        assert modules <= set(dict(toolbox_registry.LAYERS)[layer])
+    assert {f"{name}.py" for name in analysis | charts} <= set(toolbox_registry.FILES)
+
+
 def test_python_s_cache_is_not_a_toolbox_file(tmp_path: Path) -> None:
     folder = planted(tmp_path, {})
     (folder / "__pycache__").mkdir()

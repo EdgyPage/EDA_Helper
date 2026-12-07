@@ -1,7 +1,7 @@
 # Every 0.3 registry row, and a stub of each new file
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: v02b-47, G6
 
 0.2's build must be finished first (the map's "When it starts").
@@ -74,3 +74,22 @@ to Q12, D32 Q13 to Q15, D33 Q17 and D34 Q20 fix.
 ## Comments
 
 - **The user's gap answers** (2026-12-05, the map's "Gaps" section) overrule this ticket's text where they differ: `suite.budget` in minutes only, spent as an allowance of operations by stated cost, with relative costs shown and no clock estimates (G3); no "overnight" word or `suite.search` value for it, so its additions join the search as the allowance covers them (G4); no new glossary word for D34's costs (G6); the default budget keeps explore within 30 minutes (G15).
+- Tests phase: the public registry tables must put the 15 analysis modules in L2 and the model chart module in L3, with all 16 files registered. The focused suite had one expected failure because the rows are missing. The existing tests still check the disk inventory, layer uniqueness, upward imports and cycles.
+- Implementation phase: registered all 16 stubs with their decided constants. The guided
+  search keeps the 60-fit fallback for a first run without timing evidence and has no
+  named longer budget. Its allowance may include the 25-interaction branch. The isolation
+  forest uses 100 trees of 256 rows. The existing missing-indicator threshold stays in
+  Prepare until the feature wiring can share it without an upward import. The existing
+  Model card importance stays live until the ticket that switches to the new function.
+- Standards review: the group-feature docstring calls its outputs rolling-window Predictors,
+  and the model curve's line limit is named `INDIVIDUAL_PREDICTION_LINES`.
+- Spec review: the drift docstring covers drift across years and compares Training with
+  Validation and Confirmation. The isolation forest keeps 100 trees of 256 rows, as D31 Q9
+  and this ticket specify. Map reading R4 uses 200 trees as an example.
+- Suite fix: added the 16 registered stubs and the already-registered `runtime_growth` to the
+  import inventory in `tests/toolbox/test_public_names.py` so it also passes in isolation.
+- Finish checks: the default suite reached 100% with no test failures displayed, then exited
+  with a cache permission error during pytest teardown. With the cache provider disabled, the
+  same suite finished with 5,489 passed, 1 skipped and 1 failure. The unchanged quadratic
+  timing canary in `test_scaling.py` measured 1.98x against its 2.5x bound. It passed in isolation
+  at 3.87x. The integrated stage's `--full` run is the next whole-suite check.

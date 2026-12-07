@@ -92,6 +92,23 @@ FILES: tuple[str, ...] = (
     "predictions.py",                                   # 03, 42, 44 a run's models
     "winner_checks.py", "charts_winner.py",              # 53 the winner's checks and graphs
     "runtime_growth.py",                                # 54 baseline-relative runtime
+    # 0.3's rows, each with the ticket that writes it (`.scratch/eda-helper-v0.3-build/`).
+    "features.py",                                      # 07 date and number features
+    "encodings.py",                                     # 08 category encodings
+    "group_features.py",                                # 09 group features
+    "augmentation.py",                                  # 11 class balance and calibration
+    "reduction.py",                                     # 24 dimensionality reduction
+    "graphical_models.py",                              # 12 blankets and undirected graphs
+    "bayesian_network.py",                              # 18, 31 the Bayesian network
+    "interactions.py",                                  # 13, 21 interaction features
+    "search.py",                                        # 17, 36 stages and their budget
+    "halving.py",                                       # 23 successive halving
+    "outliers.py",                                      # 19 finding unusual rows
+    "drift.py",                                         # 20 measuring drift
+    "understanding.py",                                 # 14 model importance and curves
+    "conformal.py",                                     # 25 prediction intervals and sets
+    "error_costs.py",                                   # 26 decisions from costs
+    "charts_models.py",                                 # 06, 10 graphs of models
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -109,10 +126,13 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "graph_data", "streamed_fits", "suite_distributions", "suite_control_charts",
         "suite_transforms", "suite_tests", "suite_models", "split", "segments",
         "period_search", "period_tests", "effects_models", "leads", "run_summary",
-        "missing_data", "data_quality", "leakage", "model_cards", "winner_checks")),
+        "missing_data", "data_quality", "leakage", "model_cards", "winner_checks",
+        "features", "encodings", "group_features", "augmentation", "reduction",
+        "graphical_models", "bayesian_network", "interactions", "search", "halving",
+        "outliers", "drift", "understanding", "conformal", "error_costs")),
     ("L3 pages and graphs", (
         "page", "charts_distributions", "charts_findings", "report", "graph_menu",
-        "comparing", "charts_winner")),
+        "comparing", "charts_winner", "charts_models")),
     ("L4 steps", (
         "run_plan", "steps_prepare", "steps_explore", "steps_periods", "steps_effects",
         "steps_describe")),
