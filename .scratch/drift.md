@@ -24,6 +24,7 @@ any item is open.
 - [x] D12 | f57e79d | copilot | `copilot/05-reading-a-report.md` lines 17-18 define "Checked on Confirmation" as "a chosen model's score on the Confirmation part"; it is now also describe's strongest pairs and explore's best model of each family. Widen it; `docs/main-readme.md` lines 679-681 and 690 ("the chosen models scored once") say the same of the badge and the explore "The Confirmation part" section and need the same widening. - closed by 5028399
 - [x] D13 | 3cb0d0a | statistics-guide | `docs/guide/leads.md` line 18 says "Every Lead is worded the same way" with one fixed sentence, and line 35 says a Lead needs "every model" to share the gap; in a run whose `suite.only` narrowed the models, `leads.lead_sentence_of` now words the Segment "..., among the N models fit", so the wording differs and "every model" means every model fit. Say so after the example sentence. - closed by 1d9c0ef
 - [x] D14 | 7f42695 | standing-docs | `tests/repo/test_requirements.py` lines 150-151 say the other three jobs run "all but those marked `scaling`"; they now leave out `scaling` and `memory` (PYTEST_STEP below it). Name both marks. - closed by 6a4894f
+- [x] D15 | e228e69 | statistics-guide | `docs/guide/pooled-rare-levels.md` lines 13-15 say a row missing any Predictor "is left out of every model. Nothing is filled in.", and line 26 "the models describe the complete rows alone"; the models now fill a category's missing values as their own level by default and a number Predictor named in `columns.fills` (or by an accepted `fill:<target>` Proposal) with its Training mean, median or mode (`suite_models.model_rows_of`, `docs/guide/filling-missing-values.md`). Change the Complete rows bullet to say only rows missing the Target, the Unit key or an unfilled number Predictor are left out, and point to the filling entry. (`model_rows_of`'s docstring opens "Only complete rows are read" the same way.) - closed by dda1441
 
 ## Reviewed commits
 
@@ -262,3 +263,31 @@ any item is open.
 - ccf43b2: clean
 - 1d9c0ef: clean (the D13 fix and the guide page rebuilt from it)
 - 7f42695: D14
+- a3b9563: clean
+- 4c6848d: clean
+- e4db6c8: clean
+- 16fd19e: clean
+- 9689c33: clean
+- 25ac5fd: clean
+- 83d0aa8: clean
+- ece2109: clean
+- 2bf077f: clean
+- bf6008e: clean
+- e14db45: clean
+- 006b27b: clean
+- 5458e3c: clean
+- a7379d6: clean
+- c724d92: clean
+- f7a9a85: clean
+- 9f66ca7: clean
+- 98e483f: clean
+- fc5dc1b: clean
+- 43e3937: clean
+- d7927eb: clean
+- f69cdb8: clean
+- f6e4545: clean
+- e228e69: D15
+- c1dd530: clean
+- 89deccd: clean
+- 800399b: clean (only the usage log)
+- dda1441: clean (fixes D15)
