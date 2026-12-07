@@ -1,6 +1,7 @@
 # The Copilot evaluation's tasks for copilot/00-start-here.md: which file a request needs.
 # The format: tools/copilot_eval.py's Task; the steps: docs/copilot-eval.md.
-# Ticket 49 wrote T0001; ticket 50 wrote the rest, the held-out ones before tuning the file.
+# Ticket 49 wrote T0001; ticket 50 wrote T0002 to T0010, the held-out ones before tuning the file; ticket 45 wrote
+# T0011 to T0013, one for each of 0.2's rules R10, R11 and R13.
 
 [[task]]
 id = "T0001"
@@ -118,3 +119,38 @@ items, so later runs can offer it as a Predictor. How do I ask for it?
 """
 routes_to = ["02"]
 good_answer = "02-writing-a-run-file.md"
+
+[[task]]
+id = "T0011"
+split = "held_out"
+kind = "routing"
+prompt = """
+My explore run's Run plan says it will fit every model in the Model library, and the last run
+took most of the afternoon. I only want the linear models and a random forest with fewer
+trees. What do I change in my Run file?
+"""
+routes_to = ["08"]
+good_answer = "08-choosing-models.md"
+
+[[task]]
+id = "T0012"
+split = "dev"
+kind = "routing"
+prompt = """
+My explore run is done. I'd like its Report to also show a scatter of delivery_days against
+distance_km, coloured by site, and I want to write under the Models section what I make of the
+results. How do I do both?
+"""
+routes_to = ["09"]
+good_answer = "09-graphs-and-notes.md"
+
+[[task]]
+id = "T0013"
+split = "held_out"
+kind = "routing"
+prompt = """
+I have a new Clean dataset but no Target in mind yet: I just want to see what is in it before I
+pick one. Later I'd like to set that run beside last month's to see what changed. Which file?
+"""
+routes_to = ["11"]
+good_answer = "11-describe-and-comparing-runs.md"

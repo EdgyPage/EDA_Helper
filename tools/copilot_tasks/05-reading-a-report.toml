@@ -164,3 +164,30 @@ rejects, it is outside the c chart's limits of 12 to 33 (table:control-chart-rej
 limits come from the data itself, not from specification limits, so the Report says the week
 stands out from the process's usual spread, not that it was bad.
 """
+
+# Ticket 45 wrote T0509, a Run summary (0.2-43 Q3).
+
+[[task]]
+id = "T0509"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+My explore run took nearly half an hour. Which step took the time, and does it mean something
+is wrong with my data?
+"""
+report = """
+Run summary. When each step of this run started and ended, how long it took and Python's memory
+peak while it ran: one line for each piece of each step, 9 lines in 1 sitting. The operations
+are a rough count, not measured. [table:run-summary]
+Models, delivery_days, sitting 1: 1,412.6 seconds, memory peak 388.1 MiB, rows × columns
+196,400 × 38, stated cost O(n·p²), operations 283.6 million.
+Associations, delivery_days, sitting 1: 21.4 seconds, memory peak 142.0 MiB, rows × columns
+196,400 × 38, stated cost O(n·p), operations 7.5 million.
+"""
+must_cite = ["table:run-summary"]
+good_answer = """
+The Run summary gives the Models step for delivery_days 1,412.6 seconds, with a memory peak of
+388.1 MiB, against 21.4 seconds for Associations (table:run-summary). Its operations, 283.6
+million for Models, are a rough count, not measured. The Run summary is about the run, so it
+says nothing about whether anything is wrong with your data.
+"""

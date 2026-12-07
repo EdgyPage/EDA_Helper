@@ -70,7 +70,8 @@ file alone, in a new chat.
   such as `€` to the brackets of W4's pattern.
 - **R11** A change that needs rows from more than one chunk, such as dropping repeated rows,
   filling a value down, sorting or a total, stays out of the script: say so, and write
-  nothing for it.
+  nothing for it. Filling missing values for an explore run's models: file
+  `08-choosing-models.md` (`columns.fills`).
 - **R12** Ask for the source's file name, its column names and the values to fix as written,
   and the column's Types form row once prepare has written one; never rows of data.
 

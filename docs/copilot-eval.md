@@ -118,6 +118,22 @@ To check by hand, give a folder holding main's tree:
 
 ## Writing tasks
 
+The repo holds 83 tasks, by task file (keep these counts as tasks are added):
+
+| Task file | Tasks |
+|---|---|
+| `00-start-here` | 13 |
+| `01-studies-and-runs` | 7 |
+| `02-writing-a-run-file` | 8 |
+| `03-a-cleaning-script` | 6 |
+| `04-answering-proposals` | 7 |
+| `05-reading-a-report` | 9 |
+| `06-the-causal-graph` | 5 |
+| `07-fixing-a-refusal` | 10 |
+| `08-choosing-models` | 6 |
+| `09-graphs-and-notes` | 6 |
+| `11-describe-and-comparing-runs` | 6 |
+
 - Put a task in the task file of the Copilot file it measures; its id is `T`, that file's two
   digits and two of its own (`T0203`).
 - Give every task a `good_answer`, a reply that passes: a test runs every task's good answer
