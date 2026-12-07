@@ -397,3 +397,5 @@ flowchart LR
   saved file is unreadable by the installed libraries.
 - [Predicting on new data](issues/44-predicting-on-new-data.md) streams a prediction CSV
   from Raw data after replaying the fitted preparation and flags uncertain inputs.
+- [Copilot file 10](issues/46-copilot-file-10.md) teaches saved models, predictions and Model
+  cards. The approved proxy passed all six tasks with the file.

@@ -184,3 +184,29 @@ four CI jobs' times.
   (3.024, 112.3) and (3.648, 112.3), distributions (38.160, 639.4) and
   (25.804, 571.8), Predictor tests (1,132.982, 441.3) and (692.164, 386.9), and
   collinearity and pruning (4.650, 223.5), followed by the models record above.
+
+### Explore follow-up under G9
+
+- The user kept the 30-minute requirement. A synthetic numeric Segment exercised the
+  existing interval kernel with three rows per Unit and unchanged statistics. At 100
+  resamples, growing from 4,000 to 8,000 to 16,000 rows moved 1.2, 2.4 and 4.8 million
+  row-weight cells through the three quantile calls. At 16,000 rows, doubling to 200
+  resamples processed 9.6 million cells. Median elapsed ratios for these doublings were
+  1.97×, 2.22× and 2.00×. The widest individual quantile batch stayed within 1,048,576
+  row-weight cells. The count describes one intermediate array in the larger process.
+- At the measured Explore run's largest 184,337-row Validation part and 2,000 resamples,
+  a numeric model's overall row alone would process about 1.11 billion row-weight cells
+  through those three quantile calls. Each Segment adds work proportional to its own rows,
+  including rows shared by different Segments. Every compared model needs its own table.
+  The instrumented kernel measures this part of the cost. A whole-run forecast needs work
+  measurements across the other steps too.
+- Two candidates preserve the analysis defaults. Reuse each statistic's stable sort order
+  across its resample batches, and investigate reusing verified saved fits in later Explore
+  steps that currently refit models. Compare the same predictions and interval endpoints
+  before measuring the whole Workflow again. Reusing the sorts leaves the row-weight scans
+  in place. Reusing fits leaves the Predictor tests and Segment scoring in place.
+- A local sort-reuse prototype reproduced all five intervals exactly on
+  tied synthetic values at 16,000 and 64,000 rows with 200 resamples each. It removed the
+  per-batch sorts by doing three stable sorts per Segment and model. The measured speedup
+  was about 1.00× and 1.15× respectively, including the three sorts. The prototype ran in
+  an isolated harness. The remaining row-weight work still scales with rows times resamples.

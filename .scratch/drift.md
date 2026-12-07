@@ -26,6 +26,9 @@ any item is open.
 - [x] D14 | 7f42695 | standing-docs | `tests/repo/test_requirements.py` lines 150-151 say the other three jobs run "all but those marked `scaling`"; they now leave out `scaling` and `memory` (PYTEST_STEP below it). Name both marks. - closed by 6a4894f
 - [x] D15 | e228e69 | statistics-guide | `docs/guide/pooled-rare-levels.md` lines 13-15 say a row missing any Predictor "is left out of every model. Nothing is filled in.", and line 26 "the models describe the complete rows alone"; the models now fill a category's missing values as their own level by default and a number Predictor named in `columns.fills` (or by an accepted `fill:<target>` Proposal) with its Training mean, median or mode (`suite_models.model_rows_of`, `docs/guide/filling-missing-values.md`). Change the Complete rows bullet to say only rows missing the Target, the Unit key or an unfilled number Predictor are left out, and point to the filling entry. (`model_rows_of`'s docstring opens "Only complete rows are read" the same way.) - closed by dda1441
 
+- [x] D16 | 1774a6d | docstring | `eda_helper/run.py`'s `_take_piece_result` says checks happen "before anything is written". Explore now writes each Target's saved models and their index during the measured call, before those checks. State what is written during the call and what waits for the checks. - closed by b6d0646
+- [x] D17 | cff2f82 | docstring | `eda_helper/run_file.py`'s `SAMPLE_ROWS_SETTING.trades` tells users that more rows give "every sampled model a steadier fit". Raising `sample_rows` from 50,000 to 200,000 gives median and p90 quantile fits exactly the same sample. Describe the shared upper bound and the quantile cap in the setting's explanation, the Run file and `suite_models.model_rows_of` docstrings, and the matching setting help in `run_file.py` and `dashboard.py`. - closed by b6d0646
+
 ## Reviewed commits
 
 <!-- one line per review: `- <commit>: <items opened>` or `- <commit>: clean` -->
@@ -291,3 +294,13 @@ any item is open.
 - 89deccd: clean
 - 800399b: clean (only the usage log)
 - dda1441: clean (fixes D15)
+- 791cd45: clean
+- 1774a6d: D16
+- cff2f82: D17
+- ceeffbb: clean
+- 3c4cb37: clean
+- 9575b22: clean
+- e5bae4e: clean
+- 019f7b9: clean
+- 8a00786: clean
+- b6d0646: clean

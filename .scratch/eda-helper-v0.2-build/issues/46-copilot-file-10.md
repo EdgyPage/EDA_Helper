@@ -1,7 +1,7 @@
 # Copilot file 10, a run's models afterwards
 
 Type: task
-Status: claimed
+Status: resolved
 Blocked by: 44
 
 ## What to build
@@ -54,9 +54,13 @@ D43 Q1 (file 10), Q3 (its six tasks); D18 Q8, D20 as taught.
   `docs/copilot-eval.md` records the six added cases and the actual total of 89: the prior
   59, 24 across the four new files, and six additions across existing files from ticket 45.
   No cases were removed for this ticket.
-- The proxy rounds and their scores are pending. The local checks score the task fixtures'
-  expected replies. The explanation scorer checks the cited Artifact ids, numbers and
+- The user approved GPT-6 Luna as the proxy. With file 10, all six tasks passed (three
+  development and three held-out). Without the file, none passed. Both rounds asked all
+  six tasks afresh. The explanation scorer checks the cited Artifact ids, numbers and
   wording. The Spec and reader reviews check the substance of the example explanation.
+- The separate GPT-6 Luna v1 held-out baseline at `c227831` passed 22 of 31 in arm C
+  and 28 of 31 in arm R, all answered afresh. The v1 file 02 replies omitted the required
+  JSON fences. Keep the measured counts for the like-for-like release comparison.
 - The evaluation, Copilot files and planning-reference suites passed after the code reviews
   (257 tests). The Copilot files and planning-reference suites passed again after the reader's
   wording fixes (210 tests). File 10 is 8,951 characters with Windows line endings.
