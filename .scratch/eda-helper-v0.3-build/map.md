@@ -318,6 +318,17 @@ checks. Ticket 15 owns the comparison and Proposal in Explore. Ticket 38 admits 
 within the search's allowance and charges them by stated cost. Cover row and candidate-count
 growth and retain the workload conditions with the measurements.
 
+### Target encoding and Training sample coverage
+
+The user chose leave-one-Unit-out target encoding on 2026-12-07 after comparing it with fixed
+and Validation-chosen folds. This replaces the fold policy for target encoding in D24 and
+ticket 08. An encoding uses only eligible Training Targets from other Units. Collect distinct
+supporting Unit counts and fallback evidence alongside it. Ticket 08 supplies the calculation
+and evidence. Tickets 15 and 38 pass the Split's canonical Unit identity and expose the
+evidence with the model choice. Ticket 04 prices the observed Unit and level pairs and keeps
+preprocessing separate from model fitting. The existing model-sample policy stays in use.
+Coverage-aware sampling was measured separately and is outside this build decision.
+
 ### Stages: which tickets can run at the same time
 
 A ticket starts when everything it is blocked by is resolved; a module ticket placed late (24,
@@ -453,3 +464,8 @@ flowchart LR
 ## Decisions so far
 
 <!-- one line per resolved ticket, as the 0.2 build map keeps -->
+
+- Stage 1 was checked on dev at `2605e3f`. The non-scaling full partition had 5,672 passes,
+  two skips and one failure in the fixed-time graph-search check under parallel load. The
+  unchanged check passed in isolation. The serial scaling partition passed 79 checks, with one
+  expected failure. The Linux process-peak check belongs to hosted CI.
