@@ -332,6 +332,8 @@ def notebook_findings(text: str, path: str) -> list[Finding]:
 def config_findings(root: Path, text: str, path: str) -> list[Finding]:
     """Each finding in a config file that runs or fetches code."""
     name = path.rsplit("/", 1)[-1]
+    if path == ".codex/hooks.json":
+        return codex_hook_findings(root, text, path)
     if path.startswith(".claude/") and SETTINGS_FILE.fullmatch(name):
         return hook_findings(root, text, path)
     if path.startswith(".github/workflows/") and name.endswith((".yml", ".yaml")):
@@ -341,6 +343,23 @@ def config_findings(root: Path, text: str, path: str) -> list[Finding]:
     if REQUIREMENTS_FILE.fullmatch(name):
         return requirements_findings(text, path)
     return []
+
+
+def codex_hook_findings(root: Path, text: str, path: str) -> list[Finding]:
+    """Both platform commands must invoke the reviewed hook from the main checkout."""
+    prefix = '"$(git rev-parse --path-format=absolute --git-common-dir)/../'
+    script = prefix + '.claude/hooks/codex_hook.py"'
+    handler = {"type": "command", "command": f"python3 {script}",
+               "commandWindows": f'& {prefix}.venv/Scripts/python.exe" {script}'}
+    group = {"matcher": "^(Bash|PowerShell|apply_patch)$", "hooks": [handler]}
+    try:
+        settings = json.loads(text)
+    except ValueError:
+        settings = None
+    if (settings == {"hooks": {"PreToolUse": [group]}}
+            and (root / ".claude/hooks/codex_hook.py").is_file()):
+        return []
+    return [Finding(path, 0, "config", "expected the reviewed Codex PreToolUse hook")]
 
 
 def hook_findings(root: Path, text: str, path: str) -> list[Finding]:

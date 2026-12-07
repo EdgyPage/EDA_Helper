@@ -1,0 +1,5 @@
+name = "review-standards"
+description = "Review the complete change against repository standards."
+developer_instructions = """
+Read .claude/agents/review-standards.md in the EDA Helper checkout and follow its role and output instructions. Apply the Codex conventions in AGENTS.md.
+"""

@@ -1,0 +1,5 @@
+name = "builder"
+description = "Build one assigned phase of a build-map ticket in its prepared worktree."
+developer_instructions = """
+Read .claude/agents/builder.md in the EDA Helper checkout and follow its role and output instructions. Apply the Codex conventions in AGENTS.md.
+"""

@@ -1,0 +1,5 @@
+name = "beginner-reader"
+description = "Read user-facing changes as a first-time Green Belt analyst and report stops."
+developer_instructions = """
+Read .claude/agents/beginner-reader.md in the EDA Helper checkout and follow its role and output instructions. Apply the Codex conventions in AGENTS.md.
+"""

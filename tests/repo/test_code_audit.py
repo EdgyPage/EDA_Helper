@@ -106,6 +106,8 @@ def test_an_ordinary_environment_read_is_not_found(tmp_path: Path) -> None:
     ("pyproject.toml", "[tool.pytest.ini_options]\naddopts = [\n  \"-q\",\n  \"-pevil\",\n]\n"),
     (".github/workflows/ci.yml", "jobs:\n  a:\n    steps:\n      - run: pytest\n"),
     ("pyproject.toml", "[build-system]\nrequires = [\"x\"]\n"),
+    (".codex/hooks.json", json.dumps({"hooks": {"PreToolUse": [{"hooks": [
+        {"type": "command", "commandWindows": "unreviewed-command"}]}]}})),
     ("requirements.txt", "pandas==2.2.3\n--extra-index-url http://x\n"),
     ("requirements-dev.txt", "pandas>=2\n"),
     ("requirements.txt", "-e git+https://x#egg=y\n"),

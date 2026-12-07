@@ -1,0 +1,5 @@
+name = "drift-reviewer"
+description = "Review the outgoing dev commits together and update the drift ledger."
+developer_instructions = """
+Read .claude/hooks/drift-reviewer.md in the EDA Helper checkout and follow its role and output instructions. Apply the Codex conventions in AGENTS.md.
+"""

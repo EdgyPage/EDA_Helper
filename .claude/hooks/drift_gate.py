@@ -59,7 +59,7 @@ def refusal(commits: list[str], items: list[str]) -> str | None:
                      "a watched path)")
         reasons.append(
             f"Before this push, run one drift review over the {len(commits)} commit(s) it "
-            f"sends that touch watched paths: one subagent on Sonnet (model \"sonnet\") with "
+            f"sends that touch watched paths: one drift reviewer as AGENTS.md specifies with "
             f"the prompt \"Read {REVIEWER_BRIEF.as_posix()} and follow it for commits "
             f"{named}.\" Fix any item it opens as your next commits, then push.")
     if items:
@@ -76,17 +76,21 @@ def refusal(commits: list[str], items: list[str]) -> str | None:
 def main() -> None:
     hook = read_hook_input()
     command = text_field(tool_input_of(hook), "command")
-    if not PUSHES.search(command) or SKIP in command:
-        return
-    cwd = cwd_of(hook)
-    repo = git(cwd, "rev-parse", "--show-toplevel")
-    if not repo or git(repo, "rev-parse", "--abbrev-ref", "HEAD") != "dev":
-        return
-    drift_file = Path(repo) / DRIFT_LIST
-    drift_text = drift_file.read_text(encoding="utf-8") if drift_file.exists() else ""
-    why = refusal(unreviewed(repo, drift_text), [item for item, _ in open_items(drift_text)])
+    why = command_refusal(command, cwd_of(hook))
     if why:
         deny(why)
+
+
+def command_refusal(command: str, cwd: str) -> str | None:
+    """Check the outgoing dev commits before a push."""
+    if not PUSHES.search(command) or SKIP in command:
+        return None
+    if git(cwd, "rev-parse", "--abbrev-ref", "HEAD") != "dev":
+        return None
+    repo = Path(git(cwd, "rev-parse", "--show-toplevel"))
+    drift_file = repo / DRIFT_LIST
+    drift_text = drift_file.read_text(encoding="utf-8") if drift_file.exists() else ""
+    return refusal(unreviewed(repo, drift_text), [item for item, _ in open_items(drift_text)])
 
 
 if __name__ == "__main__":

@@ -9,8 +9,11 @@ the user's step. A hook refuses commits and file edits while `main` is checked o
 the Clean dataset's word, never the branch's.
 
 Every agent works from this file: Codex reads it as `AGENTS.md`, and Claude Code through
-`CLAUDE.md`, which imports it. The hooks, subagents and workflow under `.claude/` run only in
-Claude Code; the tests hold the same rules for any agent, so run them before each commit.
+`CLAUDE.md`, which imports it. Claude Code registers its hooks in `.claude/settings.json`.
+Local Codex registers its hooks in `.codex/hooks.json` and its roles in `.codex/agents/`.
+Review and trust the project hooks in Codex before relying on live refusals. Use the file
+edit tool for repository changes and run the tests before each commit. A passing test suite
+checks the tree. The pre-push drift review checks the outgoing commits.
 
 EDA Helper v1 is charted through the wayfinder map at `.scratch/eda-helper-v1/map.md`; read
 its Notes before working any of its tickets. The rules here are ported from the sibling repo
@@ -41,7 +44,7 @@ one run); a failure there is fixed first in the next stage. Dev runs in a virtua
 (git-ignored): make it with `py -3.13 -m venv .venv`, then
 `.venv/Scripts/python -m pip install -r requirements-dev.txt`, which pins what dev tests
 on. Run every Python command of the repo, its tools and tests, with `.venv/Scripts/python`,
-never a bare `python` (the hooks, which Claude Code runs, are the exception).
+never a bare `python` (the client-launched hooks are the exception).
 `requirements.txt` is what a user installs: the same pins, which a test holds to
 `requirements-dev.txt` and to the libraries `tools/toolbox_registry.py` lets the Toolbox import.
 
@@ -150,9 +153,29 @@ A `task` ticket that changes code is done when:
   Copilot when the Copilot files are measured. The evaluation that spawns it is
   `tools/copilot_eval.py`, described in `docs/copilot-eval.md`; the export runs its check.
 
-Each names its model by alias (`sonnet`, `opus`, `haiku`), which always means the newest of that
-class. The skills come from `mattpocock/skills`. Tests are written with the `tdd` skill, and the
+The model aliases above apply in Claude Code. Codex uses the same role briefs with its
+session model. For a measured Haiku Copilot evaluation, use Claude Code and the specified
+model. Preserve the proxy's message-only input and record the actual model.
+The skills come from `mattpocock/skills`. Tests are written with the `tdd` skill, and the
 glossary is kept with `domain-modeling`.
+
+### Building and reviewing in Codex
+
+- For a build-map ticket, use the phase order and handoffs in
+  `.claude/workflows/phased-build.js`. Dispatch fresh builders for tests, implementation,
+  fixes and finish. Give each the worktree, base commit, ticket, map and venv interpreter.
+  Give shell tools the worktree as their working directory. Adapt Bash examples to the
+  active shell. Attribute commits to the actual contributors.
+- For review, dispatch the Standards and Spec roles independently. Give both the complete
+  ticket diff (include working-tree changes and new files when reviewing before commit).
+  Give Spec the ticket, map, later Comments and the tests-phase diff. Answer each finding.
+  Run the reader on user-facing changes, save its report and link it in the ticket. A
+  missing report or failed required check leaves the ticket open.
+- If the client exposes generic subagents, pass each agent the corresponding brief from
+  `.claude/agents/` or, for drift, `.claude/hooks/drift-reviewer.md`. Claude tool names
+  describe the permitted actions. Use Codex tools within those same role limits.
+- Before pushing dev, follow the Drift and Claude usage sections above. The usage report
+  reads Claude transcripts. Keep Codex activity out of Claude's token and cost totals.
 
 ## Agent skills
 

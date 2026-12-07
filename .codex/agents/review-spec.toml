@@ -1,0 +1,5 @@
+name = "review-spec"
+description = "Review the complete ticket change against its spec, map and later decisions."
+developer_instructions = """
+Read .claude/agents/review-spec.md in the EDA Helper checkout and follow its role and output instructions. Apply the Codex conventions in AGENTS.md.
+"""
