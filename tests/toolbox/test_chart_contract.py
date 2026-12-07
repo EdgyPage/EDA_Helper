@@ -38,6 +38,7 @@ from test_charts_findings import (
     predictor_effects,
     segment_table,
 )
+from test_charts_models import MODEL_GRAPHS
 from test_graph_menu import KINDS, chart_of_kind
 
 DRAWN_FOR = charts.DrawnFor(run="run-explore-orders-2", datasets=["clean-orders-3"],
@@ -212,6 +213,7 @@ FIXED_GRAPHS: dict[str, Callable[[], charts.Chart]] = {
     "periods: the timeline": _timeline,
     "periods: the distance heatmap": _distances,
     "effects: the Causal graph": _causal_graph,
+    **MODEL_GRAPHS,
 }
 
 
@@ -232,6 +234,18 @@ def test_every_fixed_graph_s_source_line_names_where_it_came_from(name: str) -> 
     for part in ("Source: run-explore-orders-2; data: clean-orders-3", "; columns: ",
                  "drawn by the distributions step", f"Artifact {chart.artifact.id}."):
         assert part in chart.source_line, part
+
+
+@pytest.mark.parametrize("name", MODEL_GRAPHS)
+def test_every_fixed_model_graph_has_a_source_line_under_it_and_keeps_the_palette(
+        name: str) -> None:
+    chart = MODEL_GRAPHS[name]()
+    figure = report.add_figure(chart, links())
+    assert report_contract_problems_in(figure) == []
+    source_line = page.escaped_text(chart.source_line)
+    assert f'<span class="figure-source">{source_line}</span>' in figure
+    document = page.page("Model graphs", figure, "".join(chart.css), [])
+    assert page.problems_in_page(document) == []
 
 
 # --- Every kind of the Graph menu ------------------------------------------------------------

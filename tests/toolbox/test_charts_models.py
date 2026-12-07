@@ -1,0 +1,186 @@
+"""The fixed model graphs draw the values from their shared records."""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ElementTree
+from collections.abc import Callable
+from functools import partial
+
+import numpy as np
+import pytest
+
+from eda_helper import charts_models
+from eda_helper.charts_distributions import Chart, DrawnFor
+from eda_helper.records import CostCurve, LearningCurve, ModelCurve, SearchPath
+from scaling import ROWS, check_time_scales
+from test_charts_findings import assert_a_straight_line_map, drawn, marks
+
+DRAWN_FOR = DrawnFor(run="run-explore-orders-2", datasets=["clean-orders-3"],
+                    made_by="distributions", units={"delivery": "days", "distance": "km"},
+                    level=0.95)
+AVERAGE_PREDICTIONS = np.linspace(1, 3, 20) ** 2
+MODEL = ModelCurve(
+    model="OLS", predictor="distance",
+    values=np.linspace(5, 95, 20).tolist(),
+    average_predictions=AVERAGE_PREDICTIONS.tolist(),
+    individual_predictions=[(AVERAGE_PREDICTIONS + 1 + index / 20).tolist()
+                            for index in range(50)],
+)
+LEARNING = LearningCurve(
+    model="OLS", training_rows=[12_500, 25_000, 50_000, 100_000, 200_000],
+    validation_scores=[9, 7, 6, 4, 3], validation_intervals=[(7, 10), (6, 9), (4, 7),
+                                                           (3, 6), (2, 5)],
+)
+COST = CostCurve(
+    thresholds=[0.05, 0.23, 0.5, 0.8], expected_costs=[56, 41, 58, 69],
+    intervals=[(48, 63), (36, 47), (49, 65), (57, 73)], chosen_threshold=0.23, units="dollars",
+)
+SEARCH = SearchPath(fits_spent=[1, 3, 4, 8], best_validation_scores=[0.61, 0.74, 0.74, 0.79])
+
+
+def model_curve(*, population: int = 250_000) -> Chart:
+    return charts_models.model_curve_chart(
+        MODEL, "delivery", "graph:delivery-by-distance", drawn_for=DRAWN_FOR,
+        rows_drawn=2_000, rows_left_out=population - 2_000)
+
+
+def learning_curve() -> Chart:
+    return charts_models.learning_curve_chart(LEARNING, "graph:learning", drawn_for=DRAWN_FOR)
+
+
+def cost_curve() -> Chart:
+    return charts_models.cost_curve_chart(COST, "graph:cost", drawn_for=DRAWN_FOR)
+
+
+def search_path() -> Chart:
+    return charts_models.search_path_chart(SEARCH, "graph:search-path", drawn_for=DRAWN_FOR)
+
+
+MODEL_GRAPHS: dict[str, Callable[[], Chart]] = {
+    "explore: the model curve": model_curve,
+    "explore: the learning curve": learning_curve,
+    "explore: the cost curve": cost_curve,
+    "explore: the search's path": search_path,
+}
+
+
+def coordinates(line: ElementTree.Element) -> tuple[list[float], list[float]]:
+    points = [tuple(map(float, pair.split(","))) for pair in line.attrib["points"].split()]
+    x, y = zip(*points, strict=True)
+    return list(x), list(y)
+
+
+def assert_curve(
+    line: ElementTree.Element, x_values: list[float], y_values: list[float],
+) -> None:
+    x, y = coordinates(line)
+    assert_a_straight_line_map(x, x_values)
+    assert_a_straight_line_map(y, y_values)
+    assert x[0] < x[-1]
+    assert (y[-1] - y[0]) * (y_values[-1] - y_values[0]) < 0
+
+
+def test_model_curve_draws_the_average_in_front_of_fifty_individual_lines() -> None:
+    chart = model_curve()
+    lines = list(drawn(chart).iter("polyline"))
+    assert len(lines) == 51
+    assert_curve(lines[-1], MODEL.values, MODEL.average_predictions)
+    average_x, average_y = coordinates(lines[-1])
+    all_y = average_y.copy()
+    all_predictions = MODEL.average_predictions.copy()
+    for line, predictions in zip(lines[:-1], MODEL.individual_predictions, strict=True):
+        line_x, line_y = coordinates(line)
+        assert line_x == pytest.approx(average_x, abs=0.06)
+        assert all(individual < average for individual, average in zip(line_y, average_y,
+                                                                     strict=True))
+        all_y.extend(line_y)
+        all_predictions.extend(predictions)
+    assert_a_straight_line_map(all_y, all_predictions)
+    assert len(chart.series) >= 2
+    assert len(chart.legend) >= 2
+    assert "km" in chart.x_title and "days" in chart.y_title
+    assert "2,000 rows" in chart.source_line and "248,000" in chart.source_line
+    assert "sample" in chart.source_line.lower()
+    caption = chart.artifact.caption.lower()
+    assert all(word in caption for word in ("model", "world", "move together"))
+
+
+def test_model_curve_rendering_work_stays_fixed_at_twice_the_source_population() -> None:
+    # Rendering receives the same bounded record and the source row counts at both sizes.
+    # Sampling and prediction on the source rows are the record producer's work.
+    smaller = model_curve(population=250_000)
+    larger = model_curve(population=500_000)
+    assert "498,000" in larger.source_line
+    smaller_tree, larger_tree = drawn(smaller), drawn(larger)
+    assert len(list(smaller_tree.iter())) == len(list(larger_tree.iter()))
+    smaller_lines = [coordinates(line) for line in smaller_tree.iter("polyline")]
+    larger_lines = [coordinates(line) for line in larger_tree.iter("polyline")]
+    assert len(larger_lines) == 51
+    assert smaller_lines == larger_lines
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_model_curve_rendering_time_at_twice_the_source_population() -> None:
+    check_time_scales(lambda rows: partial(model_curve, population=rows), ROWS)
+
+
+def test_learning_curve_draws_each_training_size_with_its_validation_interval() -> None:
+    chart = learning_curve()
+    tree = drawn(chart)
+    line, = tree.iter("polyline")
+    assert_curve(line, LEARNING.training_rows, LEARNING.validation_scores)
+    intervals = marks(tree, "line", "interval")
+    x, y = coordinates(line)
+    interval_x = [float(interval.attrib["x1"]) for interval in intervals]
+    assert interval_x == pytest.approx(x, abs=0.06)
+    y_ends = [end for interval in intervals
+              for end in sorted((float(interval.attrib["y1"]), float(interval.attrib["y2"])),
+                                reverse=True)]
+    bounds = [end for interval in LEARNING.validation_intervals for end in interval]
+    assert_a_straight_line_map(y + y_ends, LEARNING.validation_scores + bounds)
+    assert "Training" in chart.x_title
+    assert "Validation" in chart.y_title
+
+
+def test_cost_curve_draws_the_interval_band_and_marks_both_thresholds() -> None:
+    chart = cost_curve()
+    tree = drawn(chart)
+    line, = tree.iter("polyline")
+    assert_curve(line, COST.thresholds, COST.expected_costs)
+    assert any("band" in element.get("class", "").split() for element in tree.iter()
+               if element.tag in {"path", "polygon", "rect"})
+    x, _ = coordinates(line)
+    vertical_lines = [float(mark.attrib["x1"]) for mark in tree.iter("line")
+                      if mark.get("x1") == mark.get("x2") and mark.get("y1") != mark.get("y2")]
+    for threshold in (COST.chosen_threshold, 0.5):
+        threshold_x = x[COST.thresholds.index(threshold)]
+        assert any(position == pytest.approx(threshold_x, abs=0.06)
+                   for position in vertical_lines)
+    assert "threshold" in chart.x_title.lower()
+    assert "cost per row" in chart.y_title.lower() and "dollars" in chart.y_title
+
+
+def test_search_path_draws_the_best_validation_score_at_each_recorded_fit_count() -> None:
+    chart = search_path()
+    line, = drawn(chart).iter("polyline")
+    assert_curve(line, SEARCH.fits_spent, SEARCH.best_validation_scores)
+    assert "fits" in chart.x_title.lower()
+    assert "Validation" in chart.y_title and "best" in chart.y_title.lower()
+
+
+def test_validation_curves_label_the_score_and_its_units_in_the_svg() -> None:
+    learning = charts_models.learning_curve_chart(
+        LEARNING, "graph:learning", drawn_for=DRAWN_FOR, score_title="Median miss",
+        score_units="days")
+    search = charts_models.search_path_chart(
+        SEARCH, "graph:search-path", drawn_for=DRAWN_FOR, score_title="median miss",
+        score_units="days")
+
+    for chart, expected in ((learning, "Median miss, in days"),
+                            (search, "Best median miss so far, in days")):
+        tree = drawn(chart)
+        y_axis_title, _ = marks(tree, "text", "axis-title")
+        assert y_axis_title.findtext("title", default=y_axis_title.text) == expected
+        assert all(expected in point.findtext("title", default="")
+                   for point in marks(tree, "circle", "point"))
