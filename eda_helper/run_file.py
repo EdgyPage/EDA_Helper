@@ -153,6 +153,8 @@ INPUT_KEYS = tuple(KEYS["input"])
 COLUMNS_KEYS = SECTION_KEYS["columns"]
 SPLIT_KEYS = SECTION_KEYS["split"]
 SUITE_KEYS = SECTION_KEYS["suite"]
+WINNER_SHARES = ("winner_min_first_share", "winner_max_lead_share", "winner_small_bin_share")
+WINNER_COUNTS = ("winner_min_distinct",)
 EFFECTS_KEYS = SECTION_KEYS["effects"]
 PERIODS_KEYS = SECTION_KEYS["periods"]
 # The keys of each object inside a section, in their fixed order.
@@ -795,6 +797,9 @@ def warnings_in_run_file(run_file: object) -> list[str]:
     suite = run_file["suite"]
     warnings += _outside_range_warnings("suite.leaderboard", suite["leaderboard"],
                                         "leaderboard_outside")
+    for key in (*WINNER_SHARES, *WINNER_COUNTS):
+        warnings += _outside_range_warnings(f"suite.{key}", suite[key],
+                                            "winner_threshold_outside")
     if isinstance(suite["only"], list):
         warnings += [_sentence("only_and_add", name=name) for name in suite["only"]
                      if name in suite["add"]]
@@ -807,7 +812,8 @@ def _outside_range_warnings(label: str, value: float, name: str) -> list[str]:
     low, high = RANGES[label]
     if low <= value <= high:
         return []
-    return [_sentence(name, value=_json_of(value), low=_json_of(low), high=_json_of(high))]
+    return [_sentence(name, label=label, value=_json_of(value), low=_json_of(low),
+                      high=_json_of(high))]
 
 
 def _graphs_warnings(graphs: list[dict[str, object]]) -> list[str]:
@@ -1138,8 +1144,13 @@ def _suite_problems(suite: object) -> list[str]:
     problems = _names_problems("suite.add", suite["add"], EXAMPLES["suite.add"])
     problems += _only_problems(suite["only"])
     problems += _settings_problems(suite["settings"])
-    return problems + _whole_number_problems("suite.leaderboard", suite["leaderboard"],
-                                             LEAST["suite.leaderboard"])
+    for key in WINNER_SHARES:
+        if not _is_json_number(suite[key]):
+            problems.append(_sentence("winner_threshold_number", label=f"suite.{key}",
+                                      value=_json_of(suite[key])))
+    for key in ("leaderboard", *WINNER_COUNTS):
+        problems += _whole_number_problems(f"suite.{key}", suite[key], LEAST[f"suite.{key}"])
+    return problems
 
 
 def _only_problems(only: object) -> list[str]:

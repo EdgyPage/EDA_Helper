@@ -317,8 +317,8 @@ def edited_run_file() -> dict[str, object]:
 # What the page's script printed in Node 22 for `opened_run_file` and its edit: the hash it
 # computed of the opened Run file, the hash of the Run file it saved, and the Decision its
 # `decisionOf` wrote for "change" to a date read as day first, on 2026-12-03.
-NODE_BASE_HASH = "8de410c1272d7253882cb3dcd008f100410fb21aa22912def1573244dacfa693"
-NODE_PROPOSED_HASH = "5d601b92382e4e890ab64baa98e7e84d45844eafd4972af41f2e79c95c55cb5d"
+NODE_BASE_HASH = "b1a23208119f907b87273278b5b6cc047977f22a0ba1132a5a439a7cbdc97fb0"
+NODE_PROPOSED_HASH = "70dfec4f656fae686b6cc64f790ce5c3b30e3568957c7b3a9135712fc6474515"
 NODE_DECISION = {"answer": "change", "reason": "The site writes days first.",
                  "date": "2026-12-03", "new_value": {"type": "date", "format": "%d/%m/%Y"},
                  "made_in_bulk": False, "stale": False}
@@ -345,7 +345,7 @@ def test_an_edit_the_page_saves_applies_with_its_base_hash(tmp_path: Path) -> No
 
 # What the page's script printed in Node 22 for `edited_run_file` with its Target's units,
 # "dollars", named (its keys given out of order), and for units of 7 (0.2 ticket 19 Q16).
-NODE_UNITS_HASH = "af6a3e0ce6bc2b0de07ddc724fe1758d270d92bf607995b43ef310d2b537750f"
+NODE_UNITS_HASH = "d27fea44f2605f543e55e3d41f523f483e6bf068b13085803a3f10ccfb36410c"
 NODE_UNITS_PROBLEMS = [
     "objective.targets item 1.units: needs the Target's units in words, such as \"dollars\" "
     "or \"minutes\", not 7; leave units out where it has none."]
@@ -505,8 +505,8 @@ def with_new_keys_set() -> dict[str, object]:
 # `with_new_keys_set`, every problem it named in `with_new_keys_broken`, every problem it named
 # in a prepare Run file holding a fill and a Graph request (and an earlier run to compare with,
 # which any Workflow may name), and every warning it gave on `with_warnings`.
-NODE_EARLIER_HASH = "5d601b92382e4e890ab64baa98e7e84d45844eafd4972af41f2e79c95c55cb5d"
-NODE_NEW_KEYS_HASH = "f073c04603696a3fccb969dc4adee0c5000c5b1dbf681dc8f2103921c5434e5b"
+NODE_EARLIER_HASH = "70dfec4f656fae686b6cc64f790ce5c3b30e3568957c7b3a9135712fc6474515"
+NODE_NEW_KEYS_HASH = "3291c5767448edfcfef606fcfeb3000891e51671ffea9ff00d320e039bf5cdf9"
 NODE_NEW_KEYS_PROBLEMS = [
     'objective.hypotheses item 1.direction: "up" isn\'t one of "two-sided", "greater" or '
     '"less".',
@@ -856,7 +856,7 @@ def test_a_take_away_carries_the_run_plan_s_counts(take_aways: TakeAways) -> Non
 # move first; the hash the page's script must print for it in Node 22, as the Toolbox does (the
 # script of 2026-12-05, before the take-away, printed
 # 5a26f2325b5b5f3d910e0b3242e3a5b7d211b80fd015dbc44176193b7cbe856d, the keys reordered).
-NODE_DIGITS_KEY_HASH = "12fab648e7eb3cd0369718efd3333e17ed6f33a4871361186d508ff9522a362c"
+NODE_DIGITS_KEY_HASH = "2c5b930f059a5515a01f9e2a6d03c4cb1ae77ffff45e0b7a518eda607e5b1009"
 
 
 def with_a_digits_key() -> dict[str, object]:

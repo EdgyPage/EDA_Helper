@@ -66,6 +66,10 @@
     "only",
     "settings",
     "leaderboard",
+    "winner_min_first_share",
+    "winner_max_lead_share",
+    "winner_small_bin_share",
+    "winner_min_distinct",
     "notes"
    ],
    "effects": [
@@ -261,7 +265,8 @@
    "split.cluster_strata.k": 2,
    "effects.follow_up_days": 1,
    "effects.keyless_lag_days": 0,
-   "suite.leaderboard": 1
+   "suite.leaderboard": 1,
+   "suite.winner_min_distinct": 1
   },
   "ranges": {
    "objective.confidence": [
@@ -271,9 +276,31 @@
    "suite.leaderboard": [
     5,
     50
+   ],
+   "suite.winner_min_first_share": [
+    0,
+    1
+   ],
+   "suite.winner_max_lead_share": [
+    0,
+    1
+   ],
+   "suite.winner_small_bin_share": [
+    0,
+    1
+   ],
+   "suite.winner_min_distinct": [
+    1,
+    100
    ]
   },
   "most_graphs": 50,
+  "winner_check_help": {
+   "winner_min_first_share": "Warn when the winner ranks first in fewer than this share of Unit resamples on either part.",
+   "winner_max_lead_share": "Warn when one small bin contributes more than this share of the winner's lead.",
+   "winner_small_bin_share": "Count a bin as small when it holds less than this share of the Confirmation rows.",
+   "winner_min_distinct": "Warn when a model for a number Target gives fewer than this many different predictions."
+  },
   "later_keys": {
    "sections": {
     "quality_rules": [],
@@ -290,7 +317,11 @@
     "suite": {
      "only": null,
      "settings": {},
-     "leaderboard": 10
+     "leaderboard": 10,
+     "winner_min_first_share": 0.5,
+     "winner_max_lead_share": 0.5,
+     "winner_small_bin_share": 0.2,
+     "winner_min_distinct": 5
     }
    },
    "hypothesis": {
@@ -423,6 +454,8 @@
    "model_settings": "{label}: needs an object of that model's settings, such as {{\"iterations\": 300}}, not {value}.",
    "setting_value": "{label}: needs a number, text in quotes, or true or false, not {value}.",
    "leaderboard_outside": "suite.leaderboard: {value} is outside {low} to {high}, where a leaderboard reads well: fewer rows can hide a family of models behind the winner, and more make a long table. The run uses it as written.",
+   "winner_threshold_number": "{label}: needs a finite number, not {value}.",
+   "winner_threshold_outside": "{label}: {value} is outside {low} to {high}. The run uses it as written.",
    "graph_kind": "{label}.kind: needs the name of a kind of graph from the Graph menu, such as \"box\", not {value}.",
    "graph_table": "{label}.table: needs the id of a table in the run's Data packet, such as \"table:model-scores\", or null to draw from the Clean dataset's columns, not {value}.",
    "no_part": "{label}.parts: names no part; draw \"training\", \"validation\" or both.",

@@ -344,6 +344,14 @@ SUITE_FIELD = field("suite", "The suite", "object", fields=[
     field("leaderboard", "Rows of the leaderboard", "whole",
           "How many models the leaderboard lists, best first: 10 unless you change it, and "
           "5 to 50 read well."),
+    field("winner_min_first_share", "Smallest first-place share before a warning", "number",
+          run_file.RUN_FILE_RULES["winner_check_help"]["winner_min_first_share"]),
+    field("winner_max_lead_share", "Largest share of the lead in a small bin", "number",
+          run_file.RUN_FILE_RULES["winner_check_help"]["winner_max_lead_share"]),
+    field("winner_small_bin_share", "Share of rows that makes a bin small", "number",
+          run_file.RUN_FILE_RULES["winner_check_help"]["winner_small_bin_share"]),
+    field("winner_min_distinct", "Fewest different predictions before a warning", "whole",
+          run_file.RUN_FILE_RULES["winner_check_help"]["winner_min_distinct"]),
     notes_field(),
 ])
 
@@ -1064,6 +1072,10 @@ function warningsInRunFile(runFile) {
   const suite = filled.suite;
   warnings.push(...outsideRangeWarnings('suite.leaderboard', suite.leaderboard,
     'leaderboard_outside'));
+  for (const key of WINNER_THRESHOLDS) {
+    warnings.push(...outsideRangeWarnings(`suite.${key}`, suite[key],
+      'winner_threshold_outside'));
+  }
   if (Array.isArray(suite.only)) {
     warnings.push(...suite.only.filter(name => suite.add.includes(name)).map(
       name => checkSentence('only_and_add', {name})));
@@ -1078,7 +1090,8 @@ function outsideRangeWarnings(label, value, name) {
   if (low <= value && value <= high) {
     return [];
   }
-  return [checkSentence(name, {value: jsonOf(value), low: jsonOf(low), high: jsonOf(high)})];
+  return [checkSentence(name,
+    {label, value: jsonOf(value), low: jsonOf(low), high: jsonOf(high)})];
 }
 
 // A warning for each Graph request that asks for the same graph as an earlier one (its parts
@@ -1426,14 +1439,28 @@ function splitMethodProblems(split) {
   return problems;
 }
 
+const WINNER_SHARES = ['winner_min_first_share', 'winner_max_lead_share',
+  'winner_small_bin_share'];
+const WINNER_THRESHOLDS = [...WINNER_SHARES, 'winner_min_distinct'];
+
 function suiteProblems(suite) {
   const problems = objectProblems('suite', suite, ORDERS.section_keys.suite);
   if (problems.length > 0) {
     return problems;
   }
-  return [...namesProblems('suite.add', suite.add, EXAMPLES['suite.add']),
-    ...onlyProblems(suite.only), ...settingsProblems(suite.settings),
-    ...wholeNumberProblems('suite.leaderboard', suite.leaderboard, LEAST['suite.leaderboard'])];
+  problems.push(...namesProblems('suite.add', suite.add, EXAMPLES['suite.add']),
+    ...onlyProblems(suite.only), ...settingsProblems(suite.settings));
+  for (const key of WINNER_SHARES) {
+    if (!isNumber(suite[key])) {
+      problems.push(checkSentence('winner_threshold_number', {
+        label: `suite.${key}`, value: jsonOf(suite[key])
+      }));
+    }
+  }
+  for (const key of ['leaderboard', 'winner_min_distinct']) {
+    problems.push(...wholeNumberProblems(`suite.${key}`, suite[key], LEAST[`suite.${key}`]));
+  }
+  return problems;
 }
 
 function onlyProblems(only) {

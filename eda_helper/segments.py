@@ -1086,14 +1086,18 @@ def ranking_rule_of(yes_no: bool) -> str:
     return "the smallest median error, then the smallest 90th-percentile error"
 
 
+def ranking_values_of(leading: float | np.ndarray, breaker: float | np.ndarray, *,
+                      yes_no: bool) -> tuple[float | np.ndarray, float | np.ndarray]:
+    """Convert scalar or batched score measures into smaller-is-better ranking values."""
+    if yes_no:
+        # An undefined AUC ranks last, with calibration still breaking ties.
+        return -np.fmax(leading, -np.inf), abs(breaker)
+    return leading, breaker
+
+
 def _ranking_key_of(row: pd.Series | dict[str, object],
                     yes_no: bool) -> tuple[float, float]:
     """How one model's row of a Segment table, or of a leaderboard's candidates, sorts when
     choosing the best by `ranking_rule_of`: the smaller, the better."""
     leading, breaker = ranking_measures_of(yes_no)
-    if not yes_no:
-        return (row[leading], row[breaker])
-    auc = row[leading]
-    if math.isnan(auc):
-        auc = -math.inf
-    return (-auc, abs(row[breaker]))
+    return ranking_values_of(row[leading], row[breaker], yes_no=yes_no)

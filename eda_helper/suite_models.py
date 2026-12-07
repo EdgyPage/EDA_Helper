@@ -86,6 +86,7 @@ import math
 import warnings
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import NoReturn
 
 import numpy as np
@@ -124,7 +125,7 @@ from .missing_data import (MISSING_LEVEL, MISSING_LEVEL_FILL, Fill, fill_lineage
 from .records import LineageEntry, Proposal, Sample
 from .refusals import Refused, refuse
 from .run_file import ALWAYS_RUN, MODEL_DATA, OUT, SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
-from .segments import error_statistics_of
+from .segments import error_statistics_of, ranking_measures_of, ranking_values_of
 from .streamed_fits import StreamedFit, glm_fit, ols_fit
 from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
 from .text import number_text
@@ -346,7 +347,8 @@ class ModelScores:
     Segments' tables; `calibration` each chance model's calibration curve, and `confusion`
     each such model's confusion matrix (`confusion_matrix_of`), by model; for a number Target,
     `error_percentiles` and `error_bins` hold each model's error distribution
-    (`error_distribution_of`), empty for a Target of classes."""
+    (`error_distribution_of`), empty for a Target of classes. When requested,
+    `ranking_draws` holds each model's two ranking keys per Unit resample."""
 
     part: str
     table: pd.DataFrame
@@ -356,6 +358,7 @@ class ModelScores:
     confusion: dict[str, pd.DataFrame]
     error_percentiles: pd.DataFrame
     error_bins: pd.DataFrame
+    ranking_draws: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1505,10 +1508,14 @@ def _loss_of(rows: ModelRows, actual: np.ndarray, predicted: np.ndarray,
     """A model's loss on rows whose Target is `actual`: the mean absolute miss of a number
     Target, else the log loss of the chances given each row's own class, each chance held
     LOG_LOSS_EPSILON from 0 and 1 (`_log_losses_of`); weighted by `weights` where given."""
-    if rows.target_type in NUMBER_TYPES:
-        return _weighted_mean_of(np.abs(actual - predicted), weights)
-    chances = _chances_of(predicted, rows.target_type)
-    return _weighted_mean_of(_log_losses_of(chances, actual.astype(np.int64)), weights)
+    return _weighted_mean_of(row_losses_of(actual, predicted, rows.target_type), weights)
+
+
+def row_losses_of(actual: np.ndarray, predicted: np.ndarray, target_type: str) -> np.ndarray:
+    """The absolute miss or log loss of each scored row."""
+    if target_type in NUMBER_TYPES:
+        return np.abs(actual - predicted)
+    return _log_losses_of(_chances_of(predicted, target_type), actual.astype(np.int64))
 
 
 def _log_losses_of(chances: np.ndarray, codes: np.ndarray) -> np.ndarray:
@@ -2015,7 +2022,8 @@ def _refuse_out_row(name: str) -> NoReturn:
 # --- Scores -----------------------------------------------------------------------------------
 
 
-def validation_scores_of(fits: list[FittedModel], rows: ModelRows, seed: int) -> ModelScores:
+def validation_scores_of(fits: list[FittedModel], rows: ModelRows, seed: int, *,
+                         keep_ranking_draws: bool = False) -> ModelScores:
     """Each model scored on the complete rows of the Validation part, which models are
     judged on, the baseline among them: a Segment's error measures over every Validation row
     (`segments.error_measures_of`) and the skill against the baseline, each with an interval
@@ -2025,19 +2033,21 @@ def validation_scores_of(fits: list[FittedModel], rows: ModelRows, seed: int) ->
     the error measures, the skill, the share at or below a quantile model and the calibration
     curves alike, and each resample keeps its rows' weights: a score over a part whose floors
     over-drew a small stratum then estimates the real mix, not the part's. Without weights,
-    every row counts once."""
-    return _scores_of(fits, rows, VALIDATION, seed)
+    every row counts once. `keep_ranking_draws` retains each model's ranking keys on these same
+    resamples for the winning model checks."""
+    return _scores_of(fits, rows, VALIDATION, seed, keep_ranking_draws=keep_ranking_draws)
 
 
 def confirmation_scores_of(fits: list[FittedModel], chosen: list[str], rows: ModelRows,
-                           seed: int) -> ModelScores:
+                           seed: int, *, keep_ranking_draws: bool = False) -> ModelScores:
     """The `chosen` models, by name (the best overall and the best in each Segment, from
     `segments.best_models_of`), scored together, once, on the complete rows of the
     Confirmation part, with the baseline for their skill. The one function that reads the
     Confirmation part: a model is never praised on the data it was chosen on. Each call is
     one opening of the Confirmation part, which the runner counts for the Report when the
     confirmation step runs. Scores are weighted by `rows.weights` where given, as
-    `validation_scores_of`'s are."""
+    `validation_scores_of`'s are. `keep_ranking_draws` retains each model's ranking keys
+    on these same resamples for the winning model checks."""
     by_name = {fit.name: fit for fit in fits}
     for name in chosen:
         if name not in by_name:
@@ -2047,7 +2057,7 @@ def confirmation_scores_of(fits: list[FittedModel], chosen: list[str], rows: Mod
     for name in chosen:
         if by_name[name] not in scored:
             scored.append(by_name[name])
-    return _scores_of(scored, rows, CONFIRMATION, seed)
+    return _scores_of(scored, rows, CONFIRMATION, seed, keep_ranking_draws=keep_ranking_draws)
 
 
 def _baseline_in(fits: list[FittedModel]) -> FittedModel:
@@ -2059,33 +2069,37 @@ def _baseline_in(fits: list[FittedModel]) -> FittedModel:
            "it. Score them with the baseline fitted beside them.")
 
 
-def _scores_of(fits: list[FittedModel], rows: ModelRows, part: int, seed: int) -> ModelScores:
+def _scores_of(fits: list[FittedModel], rows: ModelRows, part: int, seed: int, *,
+               keep_ranking_draws: bool) -> ModelScores:
     """`fits` scored on the complete rows of one part of the Split."""
     positions = np.flatnonzero(rows.part == part)
     if len(positions) == 0:
         refuse(f"The {PARTS[part]} part has no complete row to score the models on.")
     actual = rows.values[positions]
-    units = positions
-    if rows.units is not None:
-        units = rows.units[positions]
-    weights = None
-    if rows.weights is not None:
-        weights = rows.weights[positions]
-    baseline = predictions_of(_baseline_in(fits), rows, positions)
+    units = rows.units[positions] if rows.units is not None else positions
+    weights = rows.weights[positions] if rows.weights is not None else None
+    baseline_fit = _baseline_in(fits)
+    baseline = predictions_of(baseline_fit, rows, positions)
+    unit_count = len(np.unique(units))
     table = []
     predictions = {}
     calibration = {}
     confusion = {}
     percentiles = []
     bins = []
+    ranking_batches: dict[str, list[np.ndarray]] = {}
     for fit in fits:
-        predicted = predictions_of(fit, rows, positions)
+        predicted = baseline if fit is baseline_fit else predictions_of(fit, rows, positions)
         predictions[fit.name] = predicted
+        observe = None
+        if keep_ranking_draws:
+            observe = partial(_append_ranking_draws, ranking_batches.setdefault(fit.name, []),
+                              rows.target_type)
         for measured in _measured_rows_of(fit, rows, (actual, predicted, baseline), units,
-                                          seed, weights):
+                                          seed, weights, observe=observe):
             table.append({"model": fit.name, "row": fit.row, "predictor_set": fit.predictor_set,
                           "class": measured.pop("class"), "rows": len(positions),
-                          "units": len(np.unique(units))} | measured)
+                          "units": unit_count} | measured)
         if rows.target_type in NUMBER_TYPES:
             found_percentiles, found_bins = error_distribution_of(fit.name, actual - predicted,
                                                                   weights)
@@ -2099,14 +2113,49 @@ def _scores_of(fits: list[FittedModel], rows: ModelRows, part: int, seed: int) -
         confusion[fit.name] = confusion_matrix_of(
             actual.astype(np.int64), predicted_classes_of(predicted, rows.target_type),
             _class_names_of(rows))
-    error_bins = pd.DataFrame(columns=ERROR_BIN_COLUMNS)
-    if bins:
-        error_bins = pd.concat(bins, ignore_index=True)
+    error_bins = (pd.concat(bins, ignore_index=True) if bins
+                  else pd.DataFrame(columns=ERROR_BIN_COLUMNS))
+    ranking_draws = {name: np.concatenate(batches) if batches else np.empty((0, 2))
+                     for name, batches in ranking_batches.items()}
     return ModelScores(part=PARTS[part], table=pd.DataFrame(table), positions=positions,
                        predictions=predictions, calibration=calibration, confusion=confusion,
                        error_percentiles=pd.DataFrame(percentiles,
                                                       columns=ERROR_PERCENTILE_COLUMNS),
-                       error_bins=error_bins)
+                       error_bins=error_bins, ranking_draws=ranking_draws)
+
+
+def ranking_keys_of(measured: dict[str, np.ndarray], target_type: str) -> np.ndarray:
+    """Smaller-is-better ranking keys for a batch of scored draws.
+
+    Number and yes/no keys follow the leaderboards. A whole Target of classes uses log loss,
+    since its existing leaderboards rank one class against the rest.
+    """
+    yes_no = target_type == "boolean"
+    if target_type in NUMBER_TYPES or yes_no:
+        leading, breaker = ranking_measures_of(yes_no)
+        return np.column_stack(ranking_values_of(measured[leading], measured[breaker],
+                                                 yes_no=yes_no))
+    loss = measured["log_loss"]
+    return np.column_stack((loss, np.zeros_like(loss)))
+
+
+def _append_ranking_draws(batches: list[np.ndarray], target_type: str,
+                          measured: dict[str, np.ndarray]) -> None:
+    """Keep only the ranking keys from the batch already used for scoring."""
+    batches.append(ranking_keys_of(measured, target_type))
+
+
+def prediction_ranking_of(actual: np.ndarray, predicted: np.ndarray, units: np.ndarray,
+                          target_type: str, weights: np.ndarray | None
+                          ) -> Callable[[np.ndarray], dict[str, np.ndarray]]:
+    """Rebuild the scoring measures needed for ranking an older checkpoint."""
+    if target_type in NUMBER_TYPES:
+        return error_statistics_of(actual, predicted, units, weights=weights)
+    chances = _chances_of(predicted, target_type)
+    code = int(target_type == "boolean")
+    return class_statistics_of(actual.astype(np.int64), chances,
+                               predicted_classes_of(predicted, target_type), code,
+                               chances[:, code], units, weights=weights)
 
 
 def _scored_columns_of(rows: ModelRows, actual: np.ndarray, predicted: np.ndarray,
@@ -2138,7 +2187,9 @@ def _class_names_of(rows: ModelRows) -> list[str]:
 
 def _measured_rows_of(fit: FittedModel, rows: ModelRows,
                       scored: tuple[np.ndarray, np.ndarray, np.ndarray], units: np.ndarray,
-                      seed: int, weights: np.ndarray | None) -> list[dict[str, object]]:
+                      seed: int, weights: np.ndarray | None, *,
+                      observe: Callable[[dict[str, np.ndarray]], None] | None
+                      ) -> list[dict[str, object]]:
     """One model's measures over `scored`, its rows' (actual, predicted, baseline), each with
     its interval at the rows' confidence level resampling whole Units, every measure of a row
     measured on the same resamples, weighted by `weights` where given: one row for a number or a
@@ -2149,7 +2200,8 @@ def _measured_rows_of(fit: FittedModel, rows: ModelRows,
         statistics = number_statistics_of(
             actual, predicted, baseline, units, weights=weights,
             quantile_row=fit.row in QUANTILE_ROWS)
-        measures = estimates_with_unit_intervals_of(statistics, units, seed, rows.level)
+        measures = estimates_with_unit_intervals_of(statistics, units, seed, rows.level,
+                                                    observe=observe)
         return [{"class": ""} | _measure_columns_of(measures)]
     codes = actual.astype(np.int64)
     chances = _chances_of(predicted, rows.target_type)
@@ -2162,8 +2214,11 @@ def _measured_rows_of(fit: FittedModel, rows: ModelRows,
     for code, class_name in scored_classes:
         statistics = class_statistics_of(codes, chances, predicted_classes, code,
                                          baselines[:, code], units, weights=weights)
-        measures = estimates_with_unit_intervals_of(statistics, units, seed, rows.level)
+        measures = estimates_with_unit_intervals_of(statistics, units, seed, rows.level,
+                                                    observe=observe)
         measured.append({"class": class_name} | _measure_columns_of(measures))
+        # The log loss ranks the whole Target, so the first class already measured it.
+        observe = None
     return measured
 
 

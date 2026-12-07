@@ -32,7 +32,7 @@ import pytest
 from statsmodels.regression.quantile_regression import QuantReg
 
 import eda_helper as eh
-from eda_helper import intervals, leads, report, run_file, segments
+from eda_helper import intervals, leads, report, report_explore, run_file, segments
 from eda_helper import steps_explore, suite_models
 from eda_helper import wording, workflows
 from eda_helper.artifacts import artifact_id_of, id_name_of
@@ -40,7 +40,7 @@ from eda_helper.clean_dataset import open_clean_dataset, write_derived_set
 from eda_helper.records import (ArtifactData, Claim, LedgerEntry, Proposal, StepInputs,
                                 StepResult)
 from eda_helper.refusals import Refused
-from eda_helper.run import Run
+from eda_helper.run import Run, step_fingerprints_of
 
 import scaling
 from test_run_summary import recorded_lines, stated_work_not_counted
@@ -88,13 +88,20 @@ def fewer_resamples() -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def stub_report_in_place(results: list[dict[str, StepResult]]) -> Iterator[None]:
+def stub_report_in_place(results: list[dict[str, StepResult]], *,
+                         winner_charts: bool = False) -> Iterator[None]:
     """The prepare and explore Workflows with a stub Report, which keeps the results it is
-    given in `results`, for as long as the block runs."""
+    given in `results`. When requested, it registers just the winner graphs in the packet."""
 
     def stub_report(inputs: StepInputs) -> report.ReportPage:
         results.append(inputs.earlier)
-        return report.ReportPage(text=STUB_REPORT, charts=[])
+        charts = []
+        if winner_charts and "confirmation" in inputs.earlier:
+            links = report.links_of(inputs, [])
+            for profile in report_explore._profiles_of(inputs):
+                report_explore._winner_warnings_of(profile, links, inputs.run_file["suite"])
+            charts = list(links.drawn.values())
+        return report.ReportPage(text=STUB_REPORT, charts=charts)
 
     with pytest.MonkeyPatch.context() as patch:
         for name, workflow in (("prepare", workflows.PREPARE), ("explore", workflows.EXPLORE)):
@@ -259,11 +266,12 @@ def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
     scored_there = steps_explore.confirmation_scores_of
 
     def counted(fits: list[suite_models.FittedModel], chosen: list[str],
-                rows: suite_models.ModelRows, seed: int) -> suite_models.ModelScores:
+                rows: suite_models.ModelRows, seed: int, *, keep_ranking_draws: bool = False
+                ) -> suite_models.ModelScores:
         confirmed.setdefault(rows.target, []).append(list(chosen))
-        return scored_there(fits, chosen, rows, seed)
+        return scored_there(fits, chosen, rows, seed, keep_ranking_draws=keep_ranking_draws)
 
-    with (stub_report_in_place(results), fewer_resamples(),
+    with (stub_report_in_place(results, winner_charts=True), fewer_resamples(),
           pytest.MonkeyPatch.context() as patch):
         patch.setattr(steps_explore, "confirmation_scores_of", counted)
         for _ in range(8):
@@ -717,6 +725,97 @@ def test_confirmation_scores_its_candidates_together_in_one_call_per_target(
                 if claim.text.startswith(f"On the Confirmation part, {model} predicts")]
         assert here, model
         assert all(claim.checked_on_confirmation and not claim.primary for claim in here)
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_confirmation_writes_three_winner_graphs_per_target(explored: Explored,
+                                                            target: str) -> None:
+    files = set(packet_files(explored.run_folder))
+    for name in ("winner-lead", "winner-stability", "winner-predictions"):
+        assert f"graph/{name}-{target}.svg" in files
+        assert f"graph/{name}-{target}.csv" in files
+
+
+def test_changing_winner_thresholds_preserves_every_step(tmp_path: Path) -> None:
+    original = run_file.starting_run_file("explore")
+    changed = original | {"suite": original["suite"] | {
+        "winner_min_first_share": 0.6, "winner_max_lead_share": 0.7,
+        "winner_small_bin_share": 0.3, "winner_min_distinct": 6}}
+    fingerprints = step_fingerprints_of(tmp_path, original)
+    later = step_fingerprints_of(tmp_path, changed)
+    assert later == fingerprints
+    reads = workflows.WORKFLOWS["explore"].report_reads
+    assert workflows.run_file_sections(reads, changed)["suite"] == changed["suite"]
+
+
+def test_checkpoint_keeps_mapped_ranking_draws_and_reads_older_profiles() -> None:
+    votes = np.array([[0.6, 0.3], [np.nan, 0.1]])
+    scores = suite_models.ModelScores(
+        part="validation", table=pd.DataFrame(), positions=np.empty(0, dtype=np.intp),
+        predictions={}, calibration={}, confusion={}, error_percentiles=pd.DataFrame(),
+        error_bins=pd.DataFrame(), ranking_draws={
+            "mapped": votes, "single Unit": np.empty((0, 2)), "extra": votes})
+    saved = steps_explore._saved_ranking_draws(scores, {"mapped", "single Unit"})
+    assert saved == {"mapped": [[0.6, 0.3], [None, 0.1]], "single Unit": []}
+    restored = steps_explore._ranking_draws_of({"ranking_draws": saved})
+    np.testing.assert_array_equal(restored["mapped"], votes)
+    assert restored["single Unit"].shape == (0, 2)
+    assert steps_explore._ranking_draws_of({"predictor_sets": {"full": ["x1"]}}) is None
+
+
+def test_multiclass_uses_the_whole_target_winner_to_read_the_top_predictors() -> None:
+    rows = suite_models.model_rows_of(million_row_columns(40), "target", "numeric", MODEL_SETS,
+                                      seed=3, level=0.95)
+    rows = dataclasses.replace(rows, target_type="categorical")
+    validation = pd.DataFrame({"model": ["baseline", "chosen", "baseline", "chosen"],
+                               "log_loss": [0.7, 0.2, 0.7, 0.2]})
+    later = validation.assign(log_loss=[0.1, 0.8, 0.1, 0.8])
+    scores = suite_models.ModelScores(
+        part="confirmation", table=later, positions=np.empty(0, dtype=np.intp),
+        predictions={}, calibration={}, confusion={}, error_percentiles=pd.DataFrame(),
+        error_bins=pd.DataFrame())
+    winner, runner_up, confirmation_winner = steps_explore._ranked_pair_of(
+        rows, validation, scores, [], {"chosen", "baseline"})
+    assert (winner, runner_up, confirmation_winner) == ("chosen", "baseline", "baseline")
+    names = [f"predictor {index}" for index in range(6)]
+    importances = [{"predictor": name, "importance": value}
+                   for name, value in zip(names, [0.2, 0.4, None, 0.3, 0.4, 0.9])]
+    card = ArtifactData(id=steps_explore.card_id_of(rows.target, winner), kind="test result",
+                        title="Model card", caption="", n=0,
+                        data={"predictors": [{"name": name} for name in names],
+                              "importances": {"table": importances}})
+    inputs = StepInputs(earlier={"models": StepResult(artifacts=[card])})
+    assert steps_explore._lead_predictors_of(inputs, rows, winner) == [
+        names[index] for index in [5, 1, 4, 3, 0]]
+    assert steps_explore._lead_predictors_of(inputs, rows, "missing card") == MODEL_SETS["full"]
+
+
+def test_winner_segment_rules_reform_overlapping_memberships_on_demand(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    positions = np.arange(6)
+    later = steps_explore._PartRows(
+        table=pd.DataFrame({"x": positions}), positions=positions,
+        units=positions, periods=None, time_column=None, period_columns={})
+    rules = {name: segments.Segment(name=name, kind=kind, columns=["x"],
+                                   rows=np.empty(0, dtype=np.intp),
+                                   conditions=[segments.SegmentCondition(column="x", low=low)])
+             for name, kind, low in (("tree", "tree", 1), ("scan", "scan", 2),
+                                     ("cluster", "cluster", 0))}
+    tested = []
+    actual_rows_meeting = segments.rows_meeting
+
+    def counted(table: pd.DataFrame, conditions: list[segments.SegmentCondition]) -> np.ndarray:
+        tested.append(conditions[0].low)
+        return actual_rows_meeting(table, conditions)
+
+    monkeypatch.setattr(steps_explore, "rows_meeting", counted)
+    reformed = steps_explore._winner_reformed_segments_of(later, rules, [])
+    assert tested == []
+    assert next(reformed).positions.tolist() == [2, 3, 4, 5]
+    assert tested == [1]
+    assert next(reformed).positions.tolist() == [3, 4, 5]
+    assert tested == [1, 2]
+    assert list(reformed) == []
 
 
 def test_each_model_of_classes_gets_a_confusion_matrix_on_both_parts(
@@ -1380,6 +1479,34 @@ def test_confirmation_s_scoring_at_most_2_5_times_as_long_doubling_the_candidate
 def test_confirmation_s_scoring_holds_memory_flat_as_the_candidates_double() -> None:
     with fewer_resamples():
         scaling.check_peak_flat(confirmation_scoring_at, CANDIDATES)
+
+
+def winner_reformation_at(count: int) -> Callable[[], int]:
+    """Visit overlapping Confirmation Segments while their number varies at fixed rows."""
+    positions = np.arange(scaling.ROWS[0])
+    later = steps_explore._PartRows(
+        table=pd.DataFrame({"x": positions}), positions=positions, units=positions,
+        periods=None, time_column=None, period_columns={})
+    no_positions = np.empty(0, dtype=np.intp)
+    rules = {str(index): segments.Segment(
+        name=str(index), kind="scan", columns=["x"], rows=no_positions,
+        conditions=[segments.SegmentCondition(column="x", low=index)])
+        for index in range(count)}
+    return lambda: sum(
+        len(segment.positions)
+        for segment in steps_explore._winner_reformed_segments_of(later, rules, []))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_winner_reformation_at_most_2_5_times_as_long_doubling_segments() -> None:
+    scaling.check_time_scales(winner_reformation_at, (4, 8))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_winner_reformation_holds_memory_flat_as_segments_double() -> None:
+    scaling.check_peak_flat(winner_reformation_at, (4, 8))
 
 
 def artifact_ids(explored: Explored) -> set[str]:

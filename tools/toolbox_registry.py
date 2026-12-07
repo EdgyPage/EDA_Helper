@@ -90,6 +90,7 @@ FILES: tuple[str, ...] = (
     "model_cards.py",                                   # 38 Model cards
     "notes.py",                                         # 39 Analyst notes
     "predictions.py",                                   # 03, 42, 44 a run's models
+    "winner_checks.py", "charts_winner.py",              # 53 the winner's checks and graphs
     "runtime_growth.py",                                # 54 baseline-relative runtime
 )
 
@@ -108,10 +109,10 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "graph_data", "streamed_fits", "suite_distributions", "suite_control_charts",
         "suite_transforms", "suite_tests", "suite_models", "split", "segments",
         "period_search", "period_tests", "effects_models", "leads", "run_summary",
-        "missing_data", "data_quality", "leakage", "model_cards")),
+        "missing_data", "data_quality", "leakage", "model_cards", "winner_checks")),
     ("L3 pages and graphs", (
         "page", "charts_distributions", "charts_findings", "report", "graph_menu",
-        "comparing")),
+        "comparing", "charts_winner")),
     ("L4 steps", (
         "run_plan", "steps_prepare", "steps_explore", "steps_periods", "steps_effects",
         "steps_describe")),

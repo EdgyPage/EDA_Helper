@@ -1,0 +1,107 @@
+"""The winner's three fixed graphs in the Data packet, on synthetic predictions."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from xml.etree import ElementTree
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from eda_helper import charts_winner, intervals, page, report
+from eda_helper.charts_distributions import DrawnFor
+from test_chart_contract import contract_problems_of, links
+from test_winner_checks import looked_at, predicted_part
+
+
+DRAWN_FOR = DrawnFor(run="run-explore-orders-1", datasets=["clean-orders-1"],
+                     made_by="confirmation", units={"order_value": "dollars"}, level=0.95)
+
+
+@pytest.mark.parametrize("target_type", ["numeric", "boolean"])
+def test_each_winner_graph_has_axes_a_source_line_and_a_legend_where_needed(
+        target_type: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 20)
+    actual = np.arange(40, dtype=float)
+    winner, runner = actual + 1, actual + 2
+    if target_type == "boolean":
+        actual = actual % 2
+        winner, runner = np.where(actual, 0.9, 0.1), np.where(actual, 0.6, 0.4)
+    scored = predicted_part(actual, winner, runner)
+    checks = looked_at(scored, scored, [("Predictor", "low", np.arange(20)),
+                                          ("Period", "January", np.arange(20, 40))],
+                       target_type=target_type)
+
+    drawn = charts_winner.charts_of(checks, scored, "order_value", target_type=target_type,
+                                  drawn_for=DRAWN_FOR)
+
+    assert [chart.artifact.id for chart in drawn] == [
+        "graph:winner-lead-order_value", "graph:winner-stability-order_value",
+        "graph:winner-predictions-order_value",
+    ]
+    for chart in drawn:
+        assert contract_problems_of(chart) == []
+        assert "run-explore-orders-1" in chart.source_line
+        assert "clean-orders-1" in chart.source_line
+    assert "Validation" in drawn[1].legend and "Confirmation" in drawn[1].legend
+    lead_text = svg_text_of(drawn[0].artifact.svg)
+    assert lead_text.count("0") == 2
+    assert "Negative differences favor the winner." in " ".join(lead_text)
+    stability_text = " ".join(svg_text_of(drawn[1].artifact.svg))
+    if target_type == "numeric":
+        assert "dollars" in drawn[2].x_title and "dollars" in drawn[2].y_title
+        assert "Lower median absolute error ranks first" in stability_text
+    else:
+        assert "Higher AUC ranks first" in stability_text
+        words = " ".join([drawn[2].artifact.title, drawn[2].x_title, drawn[2].y_title,
+                          drawn[2].method]).lower()
+        assert "chance" in words
+
+
+def svg_text_of(svg: str) -> list[str]:
+    """The chart's visible text nodes, separate from tooltips and its Source line."""
+    return [mark.text or "" for mark in ElementTree.fromstring(svg).iter("text")]
+
+
+def test_multiclass_chart_has_named_ticks_and_labeled_packet_rows(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 20)
+    actual = np.tile(np.arange(3), 8)
+    chances = 0.1 + 0.7 * np.eye(3)[actual]
+    scored = predicted_part(actual, chances, np.roll(chances, 1, axis=1))
+    checks = looked_at(scored, scored, [], target_type="categorical")
+    classes = ["gold", "silver", "bronze"]
+    lead, stability, prediction = charts_winner.charts_of(
+        checks, scored, "order_value", target_type="categorical", drawn_for=DRAWN_FOR,
+        classes=classes)
+
+    graph_text = svg_text_of(prediction.artifact.svg)
+    assert set(classes) <= set(graph_text)
+    assert set(prediction.artifact.data["actual_class"]) == set(classes)
+    assert set(prediction.artifact.data["predicted_class"]) == set(classes)
+    assert "Lower log loss across all classes" in " ".join(svg_text_of(stability.artifact.svg))
+    assert contract_problems_of(lead) + contract_problems_of(prediction) == []
+
+
+def test_packet_registration_checks_the_chart_without_rendering_figure(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    def unexpected_figure(*args, **kwargs) -> None:
+        pytest.fail("The packet chart needs no embedded HTML figure.")
+
+    monkeypatch.setattr(page, "figure", unexpected_figure)
+    monkeypatch.setattr(page, "data_table", unexpected_figure)
+    lead = pd.DataFrame(columns=["group", "lead", "low", "high"])
+    stability = pd.DataFrame(columns=["model", "part", "share"])
+    points = pd.DataFrame(columns=["model", "actual", "predicted", "rows", "distinct"])
+    drawn = charts_winner.charts_from_tables(lead, stability, points, "order_value",
+                                            target_type="numeric", rows=0, drawn_for=DRAWN_FOR)
+    packet = links()
+    chart = drawn[0]
+    report.add_packet_figure(chart, packet)
+    assert packet.drawn[chart.artifact.id] is chart
+    with pytest.raises(ValueError, match="Source line"):
+        report.add_packet_figure(replace(chart, source_line=""), packet)
+    other = replace(chart.artifact, svg=f"{chart.artifact.svg}<!-- changed -->")
+    with pytest.raises(ValueError, match="two different graphs"):
+        report.add_packet_figure(replace(chart, artifact=other), packet)

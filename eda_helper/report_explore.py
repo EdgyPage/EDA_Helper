@@ -71,6 +71,7 @@ from .charts_findings import (
     model_errors_chart,
     segment_gaps_chart,
 )
+from .charts_winner import charts_from_tables
 from .costs import reads_setting
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .lineage import add_lineage_entry, read_lineage
@@ -88,6 +89,7 @@ from .suite_models import NUMBER_TYPES, model_row
 from .suite_tests import STANDARD_TESTS, TESTS
 from .suite_transforms import transform_row
 from .text import number_text
+from .winner_checks import WarningFacts, warnings_of
 from .wording import (count_of, joined_as_list, level_words, sample_size_text,
                       unusual_point_sentence)
 
@@ -1006,8 +1008,34 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         shown.append(_table_html(pooled))
     shown += _fills_html(inputs, links, target)
     shown += _checks_html(inputs, links, profile)
+    shown += _winner_warnings_of(profile, links, inputs.run_file.get("suite", {}))
     shown += _fit_details_html(inputs, target)
     return "\n".join(shown)
+
+
+def _winner_warnings_of(profile: dict[str, object], links: report.ReportLinks,
+                        suite: dict[str, object]) -> list[str]:
+    """Put the winner's graphs in the packet and its warning sentences in the Report."""
+    target = str(profile["target"])
+    lead = links.artifacts.get(artifact_id_of("table:winner-lead", target))
+    if lead is None:
+        return []
+    stability = links.artifacts[artifact_id_of("table:winner-stability", target)]
+    prediction = links.artifacts[artifact_id_of("table:winner-predictions", target)]
+    for chart in charts_from_tables(lead.data, stability.data, prediction.data, target,
+                                    target_type=profile["target_type"], rows=lead.n,
+                                    drawn_for=report.drawn_from(links, lead.id)):
+        report.add_packet_figure(chart, links)
+    observed = links.artifacts.get(artifact_id_of("test:winner-check-facts", target))
+    if observed is None:
+        return []
+    facts = WarningFacts(**observed.data)
+    sentences = [page.escaped_text(sentence)
+                 for sentence in warnings_of(facts, lead.data, suite)]
+    guide = "checking-the-winner"
+    if sentences and guide in links.guide_titles:
+        sentences[-1] += f" {report.guide_link(guide, links)}"
+    return [f'<p class="warning">{sentence}</p>' for sentence in sentences]
 
 
 # The lead-in to the lines of the settings a Run file changes, atop a Target's models part.

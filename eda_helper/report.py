@@ -612,28 +612,34 @@ def add_figure(chart: Chart, links: ReportLinks, *, sources: list[ArtifactData] 
     different drawing under the same id is a ValueError, as its files would be one. So is a
     chart with no Source line, or with two series or more and no legend: a graph can't be
     shown without them."""
-    if chart.source_line.strip() == "":
-        raise ValueError(f"The graph {chart.artifact.id} has no Source line: build it with "
-                         "charts_distributions.source_line_of.")
-    if len(chart.series) >= 2 and not chart.legend:
-        raise ValueError(f"The graph {chart.artifact.id} draws {len(chart.series)} series and "
-                         "has no legend to name them.")
     artifact = chart.artifact
     if caption != "":
         artifact = replace(artifact, caption=" ".join(caption.split()))
         chart = replace(chart, artifact=artifact)
     if method == "":
         method = chart.method
-    earlier = links.drawn.get(artifact.id)
-    if earlier is not None and earlier.artifact.svg != artifact.svg:
-        raise ValueError(f"The Report drew two different graphs under the id {artifact.id}, "
-                         "so one would overwrite the other's files in the Data packet.")
-    links.drawn[artifact.id] = chart
+    add_packet_figure(chart, links)
     files = packet_path_of(artifact, PACKET_FOLDER)
     if sources is not None:
         for source in sources:
             files += packet_path_of(source, PACKET_FOLDER)
     return page.figure(artifact, method, files, chart.data_table, chart.source_line)
+
+
+def add_packet_figure(chart: Chart, links: ReportLinks) -> None:
+    """Register a chart for the Data packet, with its Source line, legend and unique drawing."""
+    artifact = chart.artifact
+    if chart.source_line.strip() == "":
+        raise ValueError(f"The graph {artifact.id} has no Source line: build it with "
+                         "charts_distributions.source_line_of.")
+    if len(chart.series) >= 2 and not chart.legend:
+        raise ValueError(f"The graph {artifact.id} draws {len(chart.series)} series and "
+                         "has no legend to name them.")
+    earlier = links.drawn.get(artifact.id)
+    if earlier is not None and earlier.artifact.svg != artifact.svg:
+        raise ValueError(f"The Report drew two different graphs under the id {artifact.id}, "
+                         "so one would overwrite the other's files in the Data packet.")
+    links.drawn[artifact.id] = chart
 
 
 def artifact_table_html(artifact: ArtifactData) -> str:

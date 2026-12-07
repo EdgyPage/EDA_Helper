@@ -113,7 +113,7 @@ flowchart TD
 | 3 | Show each Predictor's whole distribution, with fits before and after its transform | `steps_explore.distributions` | objective, suite.add |  |
 | 4 | Test each Predictor against each Target, with its effect size | `steps_explore.predictors_against_targets` | objective, suite.add |  |
 | 5 | Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF) | `steps_explore.collinearity_and_pruning` | objective | ◆ |
-| 6 | Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part, and propose models beyond those always run (such as the Gamma model or log-OLS) where the model checks find a reason | `steps_explore.models` | objective, columns.fills, suite, combinations, decisions | ◆ |
+| 6 | Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part, and propose models beyond those always run (such as the Gamma model or log-OLS) where the model checks find a reason | `steps_explore.models` | objective, columns.fills, suite.add, suite.only, suite.settings, suite.leaderboard, combinations, decisions | ◆ |
 | 7 | Find the Segments, groups of Units the models predict worse than the rest, and the Leads: Segments where every model does, pointing to something the data doesn't measure | `steps_explore.segments_and_leads` | objective, columns |  |
 | 8 | Score the best models, chosen on the Validation part, once on the Confirmation part | `steps_explore.confirmation` | objective |  |
 | 9 | Write the Report | `report_explore.explore_report` | objective, inputs, suite, graphs, compare_with, decisions |  |

@@ -143,7 +143,13 @@ def test_explore_s_model_choices_are_read_from_its_models_step_on() -> None:
     for name in ("distributions", "predictors_against_targets"):
         assert "suite" not in steps[name].reads
         assert "suite.add" in steps[name].reads
-    assert "suite" in steps["models"].reads
+    assert {"suite.add", "suite.only", "suite.settings", "suite.leaderboard"} <= set(
+        steps["models"].reads)
+    assert "suite" not in steps["models"].reads
+    thresholds = {"suite.winner_min_first_share", "suite.winner_max_lead_share",
+                  "suite.winner_small_bin_share", "suite.winner_min_distinct"}
+    assert all(thresholds.isdisjoint(step.reads) for step in steps.values())
+    assert "suite" in workflows.WORKFLOWS["explore"].report_reads
     assert "columns.fills" in steps["models"].reads
     before = list(steps)[:list(steps).index("models")]
     for name in before:

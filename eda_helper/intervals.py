@@ -238,7 +238,9 @@ def unit_resampled_interval(values: np.ndarray, units: np.ndarray,
 
 def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.ndarray]],
                                 units: np.ndarray, seed: int,
-                                level: float) -> dict[str, tuple[float, float]]:
+                                level: float, *,
+                                observe: Callable[[dict[str, np.ndarray]], None] | None = None
+                                ) -> dict[str, tuple[float, float]]:
     """The interval at confidence `level` of each statistic `statistics` gives, by name,
     resampling whole Units, each row's Unit given in `units`, seeded: the same resamples
     `unit_resampled_interval` draws with the same seed and level, each taken as how many
@@ -252,7 +254,8 @@ def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.
     batch holds at most `WEIGHT_CELLS` resamples times rows (always at least one resample),
     so memory stays flat however many resamples the level calls for. Each interval is the
     percentile one of `resamples_of(level)` resamples, and is `(nan, nan)` when its statistic
-    gives no finite value on some resample. Refused with fewer than 2 Units."""
+    gives no finite value on some resample. Refused with fewer than 2 Units. If given,
+    `observe` receives each batch of measured statistics before the intervals are formed."""
     unit_codes = unit_codes_of(units)
     _check_two_units(unit_codes)
     unit_count = int(unit_codes.max()) + 1
@@ -264,7 +267,10 @@ def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.
         resamples = min(batch_size, every_resample - first)
         unit_counts = np.array([np.bincount(_units_drawn(rng, unit_count), minlength=unit_count)
                                 for _ in range(resamples)], dtype=np.int32)
-        for name, values in statistics(unit_counts).items():
+        measured = statistics(unit_counts)
+        if observe is not None:
+            observe(measured)
+        for name, values in measured.items():
             replicates.setdefault(name, []).append(values)
     return {name: percentile_interval_of(np.concatenate(batches), level)
             for name, batches in replicates.items()}
@@ -420,20 +426,23 @@ def estimate_with_unit_interval_of(values: np.ndarray, units: np.ndarray,
 
 def estimates_with_unit_intervals_of(
         statistics: Callable[[np.ndarray], dict[str, np.ndarray]], units: np.ndarray,
-        seed: int, level: float) -> dict[str, tuple[float, float, float]]:
+        seed: int, level: float, *,
+        observe: Callable[[dict[str, np.ndarray]], None] | None = None
+        ) -> dict[str, tuple[float, float, float]]:
     """Each statistic `statistics` gives, by name, as its estimate and its interval at
     confidence `level` resampling whole Units, every statistic measured on the same resamples
     (`unit_resampled_intervals_of`, seeded by `seed`): the one function for several
     statistics with their Unit-resampled intervals. `statistics` takes a batch of resamples'
     Unit counts, as `unit_resampled_intervals_of` gives them. Each estimate is its statistic
     on the rows as they are, each Unit counted once. With one Unit, which can't be
-    resampled, each estimate alone, `(estimate, nan, nan)`."""
+    resampled, each estimate alone, `(estimate, nan, nan)`. If given, `observe` receives
+    measured resamples only."""
     unit_count = int(unit_codes_of(units).max()) + 1
     every_unit_once = np.ones((1, unit_count), dtype=np.int32)
     estimates = {name: float(values[0]) for name, values in statistics(every_unit_once).items()}
     if unit_count < 2:
         return {name: (estimate, math.nan, math.nan) for name, estimate in estimates.items()}
-    found = unit_resampled_intervals_of(statistics, units, seed, level)
+    found = unit_resampled_intervals_of(statistics, units, seed, level, observe=observe)
     return {name: (estimate, *found[name]) for name, estimate in estimates.items()}
 
 

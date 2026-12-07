@@ -34,7 +34,7 @@ from eda_helper import (intervals, page, report, report_explore, run_file, segme
 from eda_helper import workflows
 from eda_helper.artifacts import artifact_id_of, packet_files_of, write_artifact
 from eda_helper.paths import PACKET_FOLDER
-from eda_helper.records import Decision, StepInputs
+from eda_helper.records import ArtifactData, Decision, StepInputs, StepResult
 from eda_helper.run_plan import warning_ledger_entries
 from test_segments import LONE_WINNER, number_candidates
 from test_steps_explore import (
@@ -132,6 +132,66 @@ def part_of(text: str, target: str, key: str) -> str:
     if following is None:
         return after
     return after[:len(anchor) + following.start()]
+
+
+def test_a_winner_warning_is_written_once_in_its_targets_model_section(
+        example: Written) -> None:
+    sentence = ("Winner <priority> comes first by the leaderboard on the Validation part, "
+                "and runner comes first on the Confirmation part.")
+    warning = ArtifactData(
+        id="test:winner-check-facts-order_value", kind="test result", title="Winner checks",
+        caption="", n=100, data={"winner": "Winner <priority>", "runner_up": "runner",
+                                "confirmation_winner": "runner", "validation_share": 1.0,
+                                "confirmation_share": 1.0, "rows": 100,
+                                "target_type": "numeric", "distinct_predictions": {}})
+    earlier = dict(example.inputs.earlier)
+    confirmation = earlier["confirmation"]
+    earlier["confirmation"] = dataclasses.replace(
+        confirmation, artifacts=[item for item in confirmation.artifacts
+                                 if item.id != warning.id] + [warning])
+    inputs = dataclasses.replace(example.inputs, earlier=earlier)
+
+    text = written_again(example, inputs, "winner-warning.html").text
+
+    models = part_of(text, "order_value", "models")
+    assert html.unescape(models).count(sentence) == 1
+    assert "<priority>" not in models
+    assert sentence not in html.unescape(part_of(text, "late", "models"))
+
+
+def test_report_applies_edited_winner_limits_to_the_same_confirmation_facts() -> None:
+    target = "order_value"
+    facts = {"winner": "winner", "runner_up": "runner", "confirmation_winner": "winner",
+             "validation_share": 0.6, "confirmation_share": 1.0, "rows": 100,
+             "target_type": "numeric", "distinct_predictions": {"winner": 100}}
+    observed = ArtifactData(id=f"test:winner-check-facts-{target}", kind="test result",
+                            title="Winner checks", caption="", n=100, data=facts)
+    tables = [("lead", ["group", "lead", "low", "high", "rows", "share"]),
+              ("stability", ["model", "part", "share"]),
+              ("predictions", ["model", "actual", "predicted", "rows", "distinct"])]
+    artifacts = [observed] + [
+        ArtifactData(id=f"table:winner-{name}-{target}", kind="table", title=name,
+                     caption="", n=100, data=pd.DataFrame(columns=columns))
+        for name, columns in tables]
+    original = run_file.starting_run_file("explore")
+    edited = original | {"suite": original["suite"] | {"winner_min_first_share": 0.7}}
+    reads = workflows.WORKFLOWS["explore"].report_reads
+    before = workflows.run_file_sections(reads, original)
+    after = workflows.run_file_sections(reads, edited)
+    inputs = StepInputs(run_file=before,
+                        earlier={"confirmation": StepResult(artifacts=artifacts)})
+    profile = {"target": target, "target_type": "numeric"}
+    before_links = report.links_of(inputs, [])
+    after_links = report.links_of(dataclasses.replace(inputs, run_file=after), [])
+
+    assert report_explore._winner_warnings_of(profile, before_links, before["suite"]) == []
+    warnings = report_explore._winner_warnings_of(profile, after_links, after["suite"])
+
+    assert len(warnings) == 1
+    assert "in 60% of the Unit resamples on the Validation part" in warnings[0]
+    assert len(before_links.drawn) == 3
+    assert {key: chart.artifact.svg for key, chart in before_links.drawn.items()} == {
+        key: chart.artifact.svg for key, chart in after_links.drawn.items()}
 
 
 def artifact_of(inputs: StepInputs, artifact_id: str) -> object:

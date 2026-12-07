@@ -69,7 +69,9 @@ SECTION_KEYS = {
               "buffer_days", "held_out_run", "unit_key", "hold_out_units", "strata",
               "cluster_strata", "min_stratum_blocks", "floors", "seed", "rebalance",
               "partition_column", "partition_map", "notes"],
-    "suite": ["add", "only", "settings", "leaderboard", "notes"],
+    "suite": ["add", "only", "settings", "leaderboard", "winner_min_first_share",
+              "winner_max_lead_share", "winner_small_bin_share", "winner_min_distinct",
+              "notes"],
     "effects": ["outcome_time_column", "follow_up_days", "keyless_lag_days",
                 "search_time_limit_minutes", "notes"],
     "periods": ["grain", "notes"],
@@ -695,7 +697,8 @@ def test_a_list_of_names_is_said_with_and_a_choice_with_or() -> None:
     written["suite"] = {"add": [], "notes": "", "skip": ["ols"], "drop": []}
     assert run_file.problems_in_run_file(written)[0] == (
         'suite: "skip" and "drop" aren\'t part of it; it holds only "add", "only", '
-        '"settings", "leaderboard" and "notes".')
+        '"settings", "leaderboard", "winner_min_first_share", "winner_max_lead_share", '
+        '"winner_small_bin_share", "winner_min_distinct" and "notes".')
 
 
 # --- The keys a Run file gained later, each read at its default --------------------------
@@ -1077,6 +1080,31 @@ def test_warnings_are_said_for_a_valid_run_file_only() -> None:
     written["objective"]["confidence"] = 0.5
     written["suite"]["leaderboard"] = "ten"
     assert run_file.warnings_in_run_file(written) == []
+
+
+@pytest.mark.parametrize(("name", "default", "changed"), [
+    ("winner_min_first_share", 0.5, 0.7),
+    ("winner_max_lead_share", 0.5, 0.8),
+    ("winner_small_bin_share", 0.2, 0.25),
+    ("winner_min_distinct", 5, 6),
+])
+def test_winner_check_thresholds_have_defaults_and_take_changes(
+        name: str, default: float, changed: float) -> None:
+    written = a_run_file()
+    assert written["suite"][name] == default
+    written["suite"][name] = changed
+    assert run_file.problems_in_run_file(written) == []
+    assert all(f"suite.{name}" not in warning
+               for warning in run_file.warnings_in_run_file(written))
+
+
+@pytest.mark.parametrize("name", ["winner_min_first_share", "winner_max_lead_share",
+                                  "winner_small_bin_share"])
+def test_a_winner_share_threshold_outside_zero_to_one_warns_without_stopping(name: str) -> None:
+    written = a_run_file()
+    written["suite"][name] = 1.1
+    assert run_file.problems_in_run_file(written) == []
+    assert any(f"suite.{name}" in warning for warning in run_file.warnings_in_run_file(written))
 
 
 # --- Each model's settings, checked against the models table ---------------------------------

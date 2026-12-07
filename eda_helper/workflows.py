@@ -165,7 +165,8 @@ EXPLORE = Workflow(
              title="Fit the models on every Predictor offered and on those kept after pruning, "
                    "scored on the Validation part, and propose models beyond those always run "
                    "(such as the Gamma model or log-OLS) where the model checks find a reason",
-             reads=("objective", "columns.fills", "suite", "combinations", "decisions"),
+             reads=("objective", "columns.fills", "suite.add", "suite.only", "suite.settings",
+                    "suite.leaderboard", "combinations", "decisions"),
              decision=True, reuse_on_rejection=steps_explore.OPTIONAL_MODEL_PROPOSAL_PREFIXES),
         Step(function=steps_explore.segments_and_leads,
              title="Find the Segments, groups of Units the models predict worse than the "

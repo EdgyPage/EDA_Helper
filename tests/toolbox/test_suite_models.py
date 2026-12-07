@@ -1045,6 +1045,70 @@ def test_the_chosen_models_are_scored_once_together_on_the_confirmation_part() -
                                            "gradient_boosting (full)"]
 
 
+@pytest.mark.parametrize("target_type", ["numeric", "boolean", "categorical"])
+def test_ranking_keys_come_from_the_existing_scoring_draws(
+        target_type: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 20)
+    rows = model_rows(target_type)
+    baseline = suite_models.fit_baseline(rows, "full")
+    draws = intervals._units_drawn
+    count = []
+
+    def count_draw(rng: np.random.Generator, unit_count: int) -> np.ndarray:
+        count.append(unit_count)
+        return draws(rng, unit_count)
+
+    monkeypatch.setattr(intervals, "_units_drawn", count_draw)
+    plain = suite_models.validation_scores_of([baseline], rows, seed=11)
+    drawn = count.copy()
+    count.clear()
+    captured = suite_models.validation_scores_of([baseline], rows, seed=11,
+                                                 keep_ranking_draws=True)
+
+    assert plain.ranking_draws == {}
+    assert count == drawn
+    pd.testing.assert_frame_equal(captured.table, plain.table)
+    keys = captured.ranking_draws[baseline.name]
+    assert keys.shape == (20, 2)
+
+    positions = captured.positions
+    units = rows.units[positions]
+    statistics = suite_models.prediction_ranking_of(
+        rows.values[positions], captured.predictions[baseline.name], units, target_type, None)
+    replayed = []
+
+    def keep_keys(result: dict[str, np.ndarray]) -> None:
+        replayed.append(suite_models.ranking_keys_of(result, target_type))
+
+    intervals.unit_resampled_intervals_of(
+        statistics, units, 11, rows.level, observe=keep_keys)
+    np.testing.assert_array_equal(keys, np.concatenate(replayed))
+
+
+@pytest.mark.parametrize(
+    ("target_type", "leading", "breaker", "expected"),
+    [
+        ("numeric", [4, 3, 3, 3, 5], [6, 5, 4, 4, 5], [2, 3, 1, 0, 4]),
+        ("boolean", [np.nan, 0.8, 0.8, 0.8, np.nan], [0.1, -0.3, -0.2, 0.2, 0.02],
+         [2, 3, 1, 4, 0]),
+    ],
+)
+def test_draw_ranking_matches_leaderboard_order(
+        target_type: str, leading: list[float], breaker: list[float],
+        expected: list[int]) -> None:
+    yes_no = target_type == "boolean"
+    first, second = segments.ranking_measures_of(yes_no)
+    measured = {first: np.array(leading), second: np.array(breaker)}
+    names = list(range(len(leading)))
+    scores = pd.DataFrame({"model": names, "family": names, **measured,
+                           f"{first}_low": leading, f"{first}_high": leading})
+    board = segments.leaderboard_of(scores, size=len(names), yes_no=yes_no)
+    keys = suite_models.ranking_keys_of(measured, target_type)
+
+    assert board["model"].tolist() == expected
+    assert sorted(names, key=lambda index: tuple(keys[index])) == expected
+
+
 def test_a_number_unit_key_s_units_are_numbered_as_unit_codes_of_numbers_them() -> None:
     # The runner counts each opening of the Confirmation part (test_steps_explore.py); the rows
     # hold no count of their own, so they are never changed once made.
