@@ -232,9 +232,10 @@ def test_prepare_proposes_transforms_and_the_split_without_reading_the_objective
 
 
 def test_no_step_can_be_switched_off() -> None:
-    # A Workflow always runs its full list (v1-23 Q26): a step holds nothing that could skip it.
+    # A Workflow always runs its full list (v1-23 Q26). A rejected no-op Decision may
+    # preserve a completed checkpoint, but it cannot skip a step that has yet to run.
     fields = [field.name for field in dataclasses.fields(workflows.Step)]
-    assert fields == ["function", "title", "reads", "decision"]
+    assert fields == ["function", "title", "reads", "decision", "reuse_on_rejection"]
 
 
 def test_each_decision_and_only_a_decision_is_marked_in_the_overview() -> None:

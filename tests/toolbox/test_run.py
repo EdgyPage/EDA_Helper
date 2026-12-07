@@ -1604,3 +1604,21 @@ def test_the_report_is_handed_the_notes_whatever_sections_its_workflow_reads(
     write_note(run_folder, report.SUMMARY[0], NOTE)
     run.go()
     assert handed[-1][report.NOTES_SECTION] == {report.SUMMARY[0]: NOTE}
+
+
+
+def test_rejecting_optional_explore_work_preserves_checkpoints(tmp_path: Path) -> None:
+    content = run_file.starting_run_file("explore")
+    before = run_module.step_fingerprints_of(tmp_path, content)
+    content["decisions"] = {
+        "model:order_value:random_forest": {"answer": "reject"},
+        "fill:order_value": {"answer": "reject"},
+    }
+
+    assert run_module.step_fingerprints_of(tmp_path, content) == before
+
+    content["decisions"]["fill:order_value"]["answer"] = "accept"
+    accepted = run_module.step_fingerprints_of(tmp_path, content)
+    assert accepted["collinearity_and_pruning"] == before["collinearity_and_pruning"]
+    assert accepted["models"] != before["models"]
+    assert accepted["confirmation"] != before["confirmation"]

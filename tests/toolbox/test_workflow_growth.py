@@ -26,7 +26,9 @@ import test_memory_budget as wide
 from eda_helper import example, intervals, model_cards, run_file, run_summary, workflows
 from eda_helper.graph import write_causal_graph
 from eda_helper.paths import PACKET_FOLDER, RAW_FOLDER, RUN_FILE
+from eda_helper.run import Run
 from eda_helper.runtime_growth import compare_rows
+from eda_helper.steps_explore import OPTIONAL_MODEL_PROPOSAL_PREFIXES
 
 WORKLOAD = "wide synthetic orders and staffing"
 
@@ -124,7 +126,52 @@ def test_records_realized_choices_and_fit_samples(tmp_path: Path) -> None:
         | {"predictor_names": ["items"]}]
 
 
-def _run_named(study: eh.Study, name: str) -> dict[str, object]:
+def _answer_default_explore(run: Run) -> None:
+    """Close optional Model proposals with the default fits and fills."""
+    content = run_file.read_run_file(run._folder / RUN_FILE)
+    for proposal in content["proposals"]:
+        proposal_id = proposal["id"]
+        if (proposal["step"] == "models"
+                and proposal_id.startswith(OPTIONAL_MODEL_PROPOSAL_PREFIXES)
+                and proposal_id not in content["decisions"]):
+            run.decide(proposal_id, "reject", reason="Measure the default model sweep.")
+    end_to_end.answer_what_waits(run)
+
+
+def test_default_profile_closes_optional_explore_work_first(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = Run()
+    run._folder = tmp_path
+    actions = []
+    content = {
+        "proposals": [{"step": "models", "id": "model:cost:random_forest"},
+                      {"step": "models", "id": "fill:cost"},
+                      {"step": "models", "id": "model:cost:ols"},
+                      {"step": "run_plan_proposal", "id": "run-plan"}],
+        "decisions": {"model:cost:ols": {"answer": "reject"}},
+    }
+
+    def read_run_file(path: Path) -> dict[str, object]:
+        return content
+
+    def record_decision(proposal_id: str, answer: str, *, reason: str) -> None:
+        actions.append((proposal_id, answer))
+
+    def answer_remaining(opened: Run) -> None:
+        actions.append("answer remaining")
+
+    monkeypatch.setattr(run_file, "read_run_file", read_run_file)
+    monkeypatch.setattr(run, "decide", record_decision)
+    monkeypatch.setattr(end_to_end, "answer_what_waits", answer_remaining)
+
+    _answer_default_explore(run)
+
+    assert actions == [("model:cost:random_forest", "reject"), ("fill:cost", "reject"),
+                       "answer remaining"]
+
+
+def _run_named(study: eh.Study, name: str, *,
+               accept_explore_additions: bool = False) -> dict[str, object]:
     """Time one Workflow run, including Report generation and automatic test Decisions."""
     workflow, slug, change = RUNS[name]
     if workflow == "effects":
@@ -139,7 +186,10 @@ def _run_named(study: eh.Study, name: str) -> dict[str, object]:
     end_to_end.edit_run_file(run, configure)
     content = run_file.read_run_file(run._folder / RUN_FILE)
     started = time.perf_counter()
-    done = end_to_end.go_to_the_end(run, workflow)
+    answer = end_to_end.answer_what_waits
+    if workflow == "explore" and not accept_explore_additions:
+        answer = _answer_default_explore
+    done = end_to_end.go_to_the_end(run, workflow, answer=answer)
     seconds = time.perf_counter() - started
     print(f"  {name} completed", flush=True)
     settings = {key: content[key] for key in SETTING_KEYS if key in content}
@@ -150,14 +200,16 @@ def _run_named(study: eh.Study, name: str) -> dict[str, object]:
             "pieces": _step_work(done), **_execution_evidence(done.folder)}
 
 
-def _sample_at(folder: Path, scale: float) -> dict[str, object]:
+def _sample_at(folder: Path, scale: float, *,
+               accept_explore_additions: bool) -> dict[str, object]:
     """Measure the same run order at one size and keep the serial Workflow totals."""
     study, archive = _study_at(folder, scale)
     rows, columns = raw_order_size(archive)
     assert rows > 0
     assert len(columns) == 40
     print(f"Measuring {rows:,} orders with {len(columns)} Raw columns", flush=True)
-    observations = [_run_named(study, name) for name in RUN_ORDER]
+    observations = [_run_named(study, name, accept_explore_additions=accept_explore_additions)
+                    for name in RUN_ORDER]
     seconds = dict.fromkeys(workflows.WORKFLOWS, 0.0)
     for observation in observations:
         seconds[observation["workflow"]] += observation["seconds"]
@@ -166,11 +218,12 @@ def _sample_at(folder: Path, scale: float) -> dict[str, object]:
             "seconds": seconds, "runs": observations}
 
 
-def _measure_points(folder: Path, scales: tuple[float, ...],
-                    resamples: int | None) -> list[dict[str, object]]:
+def _measure_points(folder: Path, scales: tuple[float, ...], resamples: int | None, *,
+                    accept_explore_additions: bool = False) -> list[dict[str, object]]:
     """Measure every size with normal settings or the requested verification count."""
     def measure() -> list[dict[str, object]]:
-        return [_sample_at(folder / f"study-{index}", scale)
+        return [_sample_at(folder / f"study-{index}", scale,
+                           accept_explore_additions=accept_explore_additions)
                 for index, scale in enumerate(scales)]
 
     if resamples is None:
@@ -182,7 +235,8 @@ def _measure_points(folder: Path, scales: tuple[float, ...],
 
 def test_verification_resamples_apply_to_each_point_and_then_reset(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def sample(folder: Path, scale: float) -> dict[str, object]:
+    def sample(folder: Path, scale: float, *,
+               accept_explore_additions: bool) -> dict[str, object]:
         return {"resamples": intervals.resamples_of(0.95)}
 
     monkeypatch.setattr(sys.modules[__name__], "_sample_at", sample)
@@ -261,14 +315,18 @@ def test_serial_workflow_growth(tmp_path: Path, pytestconfig: pytest.Config) -> 
     scales = (scale, 2 * scale, 4 * scale)
     assert scale > 0 and math.isfinite(scales[-1]), "Pass a finite positive order scale."
     resamples = pytestconfig.getoption("--workflow-growth-resamples")
+    accept_additions = pytestconfig.getoption("--workflow-growth-accept-model-additions")
     default_resamples = intervals.resamples_of(0.95)
-    workload = WORKLOAD
+    explore_policy = ("accepted Explore additions" if accept_additions
+                      else "default Explore models")
+    workload = f"{WORKLOAD} ({explore_policy})"
     if resamples is not None:
         assert 2 <= resamples < default_resamples, (
             f"Pass a resample count from 2 to {default_resamples - 1}.")
-        workload = f"{WORKLOAD} (verification with {resamples:,} resamples)"
+        workload += f" (verification with {resamples:,} resamples)"
     bounds = _growth_bounds(pytestconfig.getoption("--workflow-growth-bound"))
-    measured = _measure_points(tmp_path, scales, resamples)
+    measured = _measure_points(tmp_path, scales, resamples,
+                               accept_explore_additions=accept_additions)
     baseline = measured[1]
     counts = [point["rows"] for point in measured]
     assert len(set(counts)) == len(scales) and counts == sorted(counts)
@@ -277,9 +335,8 @@ def test_serial_workflow_growth(tmp_path: Path, pytestconfig: pytest.Config) -> 
                == [run["settings"] for run in baseline["runs"]] for point in measured)
     samples = {point["rows"]: point["seconds"] for point in measured}
     doublings = _measured_doublings(samples)
-    work_note = "stated operation estimates from Run summaries"
-    if resamples is not None:
-        work_note += ". The estimates can still use the product default resample count."
+    work_note = ("stated operation estimates from Run summaries using the run's resample "
+                 "count unless a step records its own count")
     profile = {
         "version": 1,
         "workload": workload,
@@ -288,6 +345,7 @@ def test_serial_workflow_growth(tmp_path: Path, pytestconfig: pytest.Config) -> 
         "source": {"reported_revision": revision, "tracked_changes": None},
         "seeds": {"example": example.SEED, "wide_columns": wide.WIDE_SEED},
         "run_order": RUN_ORDER,
+        "explore_model_policy": explore_policy,
         "base_order_rate_scale": scale,
         "baseline_rows": baseline["rows"],
         "column_count": len(baseline["columns"]),

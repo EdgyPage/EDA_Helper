@@ -59,12 +59,14 @@ class Step:
     """One step of a Workflow: the function that does it, its title as the Report and the
     Workflow notebook show it, the Run file sections it reads, each by its name or as one of
     its keys (`section.key`), and whether it is a Decision, whose Proposals the run waits on
-    before the next step runs."""
+    before the next step runs. A rejected Decision whose id begins with a prefix in
+    `reuse_on_rejection` leaves this step's computed inputs as they were."""
 
     function: Callable[[StepInputs], StepResult]
     title: str
     reads: tuple[str, ...]
     decision: bool = False
+    reuse_on_rejection: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -164,7 +166,7 @@ EXPLORE = Workflow(
                    "scored on the Validation part, and propose models beyond those always run "
                    "(such as the Gamma model or log-OLS) where the model checks find a reason",
              reads=("objective", "columns.fills", "suite", "combinations", "decisions"),
-             decision=True),
+             decision=True, reuse_on_rejection=steps_explore.OPTIONAL_MODEL_PROPOSAL_PREFIXES),
         Step(function=steps_explore.segments_and_leads,
              title="Find the Segments, groups of Units the models predict worse than the "
                    "rest, and the Leads: Segments where every model does, pointing to "

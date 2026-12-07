@@ -220,6 +220,9 @@ D23 Q22 (`suite.fit_weights: "stratum"`, only when named). The readings R1 to R9
   advance. *Recommended:* 23 measures, applies Q2's lever if explore is over, and if it is
   still over, reports each step's measured time to the user and stops; no other lever without
   a decision.
+  **Decision, 2026-12-07:** the 30-minute target covers the default model sweep. The Workflows
+  still offer optional models and fills, and the work from accepting them gets its own
+  estimate. The default benchmark closes those Proposals by rejecting them.
 - **G10. The take-away page's name** (blocks 03, 22). D18 Q12 and D42 call
   `dashboard-<run>.html` "the packet", which collides with the **Data packet**.
   *Recommended:* the **take-away Dashboard**: the run's own Dashboard with its inputs inside,

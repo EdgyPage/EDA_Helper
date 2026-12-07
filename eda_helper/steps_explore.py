@@ -105,6 +105,7 @@ from .collinearity import condition_indices, pruning_proposals, vif_table
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .lineage import decision_in, lineage_of, raw_columns_of, read_lineage
 from .missing_data import (
+    FILL_PROPOSAL_PREFIX,
     MissingDifference,
     fill_costs_of,
     fill_proposal_of,
@@ -159,6 +160,7 @@ from .suite_distributions import (
 )
 from .suite_models import (
     CLASS_TYPES,
+    MODEL_PROPOSAL_PREFIX,
     MODELS,
     NUMBER_TYPES,
     QUANTILE_ROWS,
@@ -192,6 +194,7 @@ from .wording import count_of, joined_as_list, sample_size_text
 SEED = 41
 STEP_TWO = "clean_dataset_and_objective"
 PRUNING_STEP = "collinearity_and_pruning"
+OPTIONAL_MODEL_PROPOSAL_PREFIXES = (MODEL_PROPOSAL_PREFIX, FILL_PROPOSAL_PREFIX)
 # A Target's profile, which step 2 writes and every later step reads.
 PROFILE = "profile:explore"
 # A Target's lists of Predictors, the models added and those suite.only chose, which step 6
@@ -1644,7 +1647,7 @@ def _added_models_of(run_file: dict[str, object], target: str) -> list[str]:
     Proposal of this Target a Decision accepted."""
     names = [row.name for row in MODELS]
     added = [name for name in run_file["suite"]["add"] if name in names]
-    prefix = f"model:{target}:"
+    prefix = f"{MODEL_PROPOSAL_PREFIX}{target}:"
     for proposal_id, decision in run_file["decisions"].items():
         if proposal_id.startswith(prefix) and decision["answer"] == "accept" and not (
                 decision["stale"]):

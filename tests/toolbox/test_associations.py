@@ -89,6 +89,23 @@ def test_the_correlation_ratio_is_the_root_of_the_anova_s_r_squared() -> None:
     assert association.interval_method == share.interval_method
 
 
+def test_the_correlation_ratio_can_skip_the_bootstrap_and_keep_the_estimate(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    site = pd.Series(pd.Categorical(["north"] * 4 + ["south"] * 4 + ["east"]), name="site")
+    spend = pd.Series([1.0, 2.0, 3.0, 20.0, 5.0, 6.0, 7.0, 30.0, 10.0], name="spend")
+    with_interval = associations.correlation_ratio(site, spend, seed=3, level=0.95)
+    assert with_interval.interval_method.startswith("percentile bootstrap")
+    assert all(math.isfinite(bound) for bound in with_interval.interval)
+
+    monkeypatch.setattr(effect_sizes, "bootstrap_interval",
+                        lambda *_: pytest.fail("An estimate alone needs no bootstrap"))
+    estimate_only = associations.correlation_ratio(site, spend, seed=3, level=None)
+    assert all(math.isnan(bound) for bound in estimate_only.interval)
+    assert estimate_only.interval_method == ""
+    assert dataclasses.replace(estimate_only, interval=with_interval.interval,
+                               interval_method=with_interval.interval_method) == with_interval
+
+
 def test_cramer_s_v_takes_bergsma_s_correction_worked_by_hand() -> None:
     # 100 rows: expected counts 20, 20, 10 in each row, so chi-squared is 4 x 10^2 / 20 = 20
     # and phi squared 0.2. Bergsma's correction: 0.2 - (2 x 1) / 99 = 0.179798; the rows

@@ -24,6 +24,7 @@ from eda_helper import (
     rules,
     segments,
     split,
+    steps_describe,
     streamed_fits,
     suite_distributions,
     suite_models,
@@ -98,11 +99,23 @@ def test_the_validation_scores_resample_every_validation_row() -> None:
     assert 2.4e9 < cost.operations < 2.5e9
 
 
-def test_kruskal_wallis_s_bootstrap_ranks_every_row_each_resample() -> None:
+def test_kruskal_wallis_s_bootstrap_reuses_the_value_order() -> None:
     cost = costs.method_cost_of("many_group_tests", {**AT_A_MILLION_ROWS, "k": 3})
-    expected = 2_000 * 800_000 * math.log2(800_000) + 2 * 2_000 * 800_000 + 2 * 3**2
+    expected = 3 * 800_000 * math.log2(800_000) + 3 * 2_000 * 800_000 + 2 * 3**2
     assert cost.operations == pytest.approx(expected)
-    assert 3e10 < cost.operations < 4e10
+    assert cost.memory_bytes == 96 * 800_000 + 8 * 2_000
+
+
+def test_describe_association_intervals_count_selected_pairs_on_the_sample() -> None:
+    sizes = {**AT_A_MILLION_ROWS, "k": 12, "interval_pairs": 7}
+    result = costs.step_cost_of("describe", "associations", sizes)
+    pairs = 39**2
+    n, sample, bootstraps = 600_000, 200_000, 2_000
+    work = pairs * (n * math.log2(n) + 12**2 + math.log2(pairs))
+    work += 7 * (sample * math.log2(sample) + bootstraps * (sample + 12**2))
+    assert result.operations == pytest.approx(work)
+    assert result.sizes["m_a"] == sample
+    assert result.sizes["interval_pairs"] == 7
 
 
 def test_log_ols_keeps_every_training_row_s_residual() -> None:
@@ -313,6 +326,8 @@ CODE_SIZES = {
     "P": period_tests.PERMUTATIONS,
     "F": suite_tests.FISHER_TABLES,
     "sample_rows": streamed_fits.SAMPLE_ROWS,
+    "association_interval_cap": steps_describe.INTERVAL_ROWS,
+    "interval_pairs": steps_describe.TOP_PAIRS,
     "quantile_rows": suite_models.QUANTILE_SAMPLE_ROWS,
     "distribution_rows": suite_distributions.MOST_ROWS,
     "elastic_net_rows": suite_models.ELASTIC_NET_ROWS,

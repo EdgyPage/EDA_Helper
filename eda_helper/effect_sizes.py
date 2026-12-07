@@ -135,19 +135,23 @@ def hedges_g(first: np.ndarray, second: np.ndarray, seed: int, level: float) -> 
                   standardized=True, n=_rows_in(groups))
 
 
-def eta_squared(groups: list[np.ndarray], seed: int, level: float) -> Effect:
+def eta_squared(groups: list[np.ndarray], seed: int, level: float | None) -> Effect:
     """Eta squared: the share of the Target's sum of squares that lies between the groups,
     with Steiger's (2004) noncentral F interval at confidence `level` for the population's
-    share, or the bootstrap's when a group is small or skewed for its size."""
+    share, or the bootstrap's when a group is small or skewed for its size. With
+    `level=None`, both interval bounds are NaN and `interval_method` is empty."""
     _check_groups(groups)
     _check_spread_within(groups)
-    if is_small_or_skewed(groups):
+    if level is not None and is_small_or_skewed(groups):
         return _effect_with_bootstrap_interval("eta squared", groups, _eta_squared_of, seed,
                                                level, standardized=True,
                                                reason=SMALL_OR_SKEWED)
+    interval, method = (math.nan, math.nan), ""
+    if level is not None:
+        interval = _noncentral_f_interval(groups, level)
+        method = "noncentral F (Steiger 2004)"
     return Effect(measure="eta squared", estimate=_eta_squared_of(groups),
-                  interval=_noncentral_f_interval(groups, level),
-                  interval_method="noncentral F (Steiger 2004)", standardized=True,
+                  interval=interval, interval_method=method, standardized=True,
                   n=_rows_in(groups))
 
 
@@ -176,9 +180,11 @@ def epsilon_squared(groups: list[np.ndarray], seed: int, level: float) -> Effect
     bootstrap's interval at confidence `level`, since no analytic one exists."""
     _check_groups(groups)
     _check_spread_across(groups)
-    return _effect_with_bootstrap_interval(
-        "epsilon squared (Kruskal-Wallis)", groups, _epsilon_squared_of, seed, level,
-        standardized=True)
+    return Effect(measure="epsilon squared (Kruskal-Wallis)",
+                  estimate=_epsilon_squared_of(groups),
+                  interval=_epsilon_squared_interval(groups, seed, level),
+                  interval_method=_bootstrap_method_of(seed, level, NO_ANALYTIC),
+                  standardized=True, n=_rows_in(groups))
 
 
 def rank_biserial(first: np.ndarray, second: np.ndarray, level: float) -> Effect:
@@ -346,9 +352,14 @@ def _effect_with_bootstrap_interval(measure: str, groups: list[np.ndarray],
     `level`, seeded, and the `reason` it is a bootstrap one."""
     return Effect(measure=measure, estimate=statistic(groups),
                   interval=bootstrap_interval(groups, statistic, seed, level),
-                  interval_method=(f"percentile bootstrap, {number_text(resamples_of(level))} "
-                                   f"resamples, seed {seed}, {reason}"),
+                  interval_method=_bootstrap_method_of(seed, level, reason),
                   standardized=standardized, n=_rows_in(groups))
+
+
+def _bootstrap_method_of(seed: int, level: float, reason: str) -> str:
+    """The percentile bootstrap's resample count, seed and reason in the Report."""
+    return (f"percentile bootstrap, {number_text(resamples_of(level))} resamples, "
+            f"seed {seed}, {reason}")
 
 
 def _rows_in(groups: list[np.ndarray]) -> int:
@@ -497,6 +508,39 @@ def _noncentrality_where(f_value: float, between_df: int, within_df: int,
     while gap(upper) > 0:
         upper *= 2
     return float(optimize.brentq(gap, 0.0, upper))
+
+
+def _epsilon_squared_interval(groups: list[np.ndarray], seed: int,
+                              level: float) -> tuple[float, float]:
+    """Bootstrap the same group draws with ranks calculated from value counts."""
+    joined = np.concatenate(groups)
+    if joined.dtype.kind not in "biuf" or not np.isfinite(joined).all():
+        return bootstrap_interval(groups, _epsilon_squared_of, seed, level)
+    values, codes = np.unique(joined, return_inverse=True)
+    n = len(codes)
+    size = np.float64(n)
+    tie_denominator = size ** 3 - size
+    rank_factor = 12.0 / (n * (n + 1))
+    groups_by_value = np.split(codes, np.cumsum([len(group) for group in groups])[:-1])
+    value_count = len(values)
+    del joined, values
+
+    def estimate(drawn: list[np.ndarray]) -> float:
+        frequencies = np.bincount(np.concatenate(drawn), minlength=value_count).astype(float)
+        # Every drawn value in a tie has the mean of the ranks that tie occupies.
+        midranks = frequencies.cumsum() - (frequencies - 1) / 2
+        represented = frequencies[frequencies > 0]
+        if len(represented) == 1:
+            return math.nan
+        # Match SciPy's arithmetic order so a limit near zero stays on the same side.
+        tie_correction = 1 - np.sum(represented ** 3 - represented) / tie_denominator
+        rank_sums = [midranks[group].sum() for group in drawn]
+        rank_squares = sum(float(total) * total / len(group)
+                           for total, group in zip(rank_sums, drawn, strict=True))
+        h = rank_factor * rank_squares - 3 * (n + 1)
+        return float(h / tie_correction / (n - 1))
+
+    return bootstrap_interval(groups_by_value, estimate, seed, level)
 
 
 def _epsilon_squared_of(groups: list[np.ndarray]) -> float:

@@ -81,6 +81,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
                      help="multiply example order rates by SCALE, then double twice")
     parser.addoption("--workflow-growth-resamples", type=int, metavar="COUNT",
                      help="use a reduced resample count for a verification profile")
+    parser.addoption("--workflow-growth-accept-model-additions", action="store_true",
+                     help="measure Explore with accepted model and fill proposals")
     parser.addoption("--workflow-growth-bound", action="append", default=[],
                      metavar="WORKFLOW=RATIO", help="assert an expected doubling bound")
 

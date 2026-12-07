@@ -169,6 +169,86 @@ def test_epsilon_squared_s_bootstrap_interval_holds_its_estimate() -> None:
     assert effect.interval[0] < effect.estimate < effect.interval[1]
 
 
+@pytest.mark.parametrize("rounded", [False, True])
+def test_epsilon_squared_reuses_the_value_order_across_seeded_resamples(
+        rounded: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    groups = _three_normal_groups(29, seed=9)
+    groups[0] = groups[0][:-4]
+    if rounded:
+        groups = [np.round(group, 0) for group in groups]
+    kruskal = stats.kruskal
+    n = sum(map(len, groups))
+    expected = intervals.bootstrap_interval(
+        groups, lambda draw: kruskal(*draw).statistic / (n - 1), 12, 0.95)
+    calls = []
+
+    def run_kruskal(*values: np.ndarray) -> object:
+        calls.append(len(values))
+        return kruskal(*values)
+
+    monkeypatch.setattr(stats, "kruskal", run_kruskal)
+    outcome = effect_sizes.epsilon_squared(groups, seed=12, level=0.95)
+    np.testing.assert_allclose(outcome.interval, expected, rtol=1e-11, atol=1e-13)
+    assert calls == [len(groups)]
+
+def test_epsilon_squared_preserves_a_tied_bootstrap_limit_just_above_zero() -> None:
+    groups = [np.repeat([0.0, 1.0], 10), np.repeat([0.0, 1.0], 10)]
+    expected = intervals.bootstrap_interval(
+        groups, lambda draw: stats.kruskal(*draw).statistic / 39, 12, 0.95)
+    assert expected[0] > 0
+    result = effect_sizes.epsilon_squared(groups, seed=12, level=0.95)
+    np.testing.assert_array_equal(result.interval, expected)
+
+
+def test_epsilon_squared_interval_is_undefined_if_a_large_draw_is_all_tied(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "resamples_of", lambda _level: 12)
+    groups = [np.zeros(150_000), np.zeros(266_134)]
+    groups[1][-1] = 1.0
+    result = effect_sizes.epsilon_squared(groups, seed=12, level=0.95)
+    assert np.isnan(result.interval).all()
+
+
+def test_epsilon_squared_bootstrap_accepts_numeric_objects() -> None:
+    groups = [np.array([1, 2, 3], dtype=object), np.array([3, 4, 5], dtype=object)]
+    ones = [group.astype(float) for group in groups]
+    result = effect_sizes.epsilon_squared(groups, seed=12, level=0.95)
+    expected = effect_sizes.epsilon_squared(ones, seed=12, level=0.95)
+    np.testing.assert_array_equal(result.interval, expected.interval)
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_epsilon_squared_scales_when_rows_double(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "resamples_of", lambda _level: 32)
+
+    def job_at(rows: int) -> Callable[[], effect_sizes.Effect]:
+        rng = np.random.default_rng(19)
+        groups = list(np.array_split(rng.normal(size=rows), 4))
+        return lambda: effect_sizes.epsilon_squared(groups, seed=12, level=0.95)
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_epsilon_squared_scales_and_keeps_peak_flat_when_draws_double(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    rng = np.random.default_rng(19)
+    groups = list(np.array_split(rng.normal(size=scaling.ROWS[0]), 4))
+
+    def job_at(draws: int) -> Callable[[], effect_sizes.Effect]:
+        return lambda: measure(draws)
+
+    def measure(draws: int) -> effect_sizes.Effect:
+        with monkeypatch.context() as patch:
+            patch.setattr(intervals, "resamples_of", lambda _level: draws)
+            return effect_sizes.epsilon_squared(groups, seed=12, level=0.95)
+
+    scaling.check_time_scales(job_at, (32, 64))
+    scaling.check_peak_flat(job_at, (32, 64))
+
+
 def test_the_rank_biserial_correlation_counts_the_pairs_each_way() -> None:
     # Kerby (2014): the share of pairs where the first group is larger, less the share where
     # it is smaller. Of the 9 pairs here, 3 favour the first group and 6 the second.

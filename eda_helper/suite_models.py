@@ -132,6 +132,7 @@ from .wording import count_of, joined_as_list
 
 # The step a Lineage entry of pooled levels names.
 STEP = "models"
+MODEL_PROPOSAL_PREFIX = "model:"
 # The Target types the models read (`column_types`' type names): numbers, whole-number counts,
 # yes/no, categories and ordered categories.
 TARGET_TYPES = ("numeric", "integer", "boolean", "categorical", "ordinal")
@@ -2739,7 +2740,7 @@ def model_proposals_of(checks: pd.DataFrame, artifact_id: str) -> list[Proposal]
     for check in checks.to_dict("records"):
         if check["proposed"]:
             proposals.append(Proposal(
-                id=f"model:{check['target']}:{check['model']}", step=STEP,
+                id=f"{MODEL_PROPOSAL_PREFIX}{check['target']}:{check['model']}", step=STEP,
                 columns=[check["target"]], change={"add_model": check["model"]},
                 evidence=check["reason"], artifact_ids=[artifact_id]))
     return proposals

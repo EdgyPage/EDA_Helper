@@ -3,7 +3,9 @@
 Measured 2026-12-07 on the wide synthetic orders and staffing Study at product revision
 `0d1d6a5cbc4d73d9790f66f0662fa6c9d585b615` with local benchmark changes and Python 3.13.16.
 The portable profile is `eda-runtime-profile-54-verified.json` (SHA-256
-`de0be3f5593b43d591cf4a28ed810a090e826139d0b8932fff5753a6fec1af7d`). It uses 40 Raw columns, 20 resamples, fixed seeds and serial Workflow execution.
+`de0be3f5593b43d591cf4a28ed810a090e826139d0b8932fff5753a6fec1af7d`). It uses 40 Raw columns,
+20 resamples, fixed seeds and serial Workflow execution. The verifier accepted optional
+Explore model and fill proposals that appeared in the run.
 Prepare includes both orders and staffing. Each point is one measured sweep.
 
 | Workflow | 6,327 → 12,548 rows | 12,548 → 25,068 rows |

@@ -172,14 +172,16 @@ def associations(inputs: StepInputs) -> StepResult:
     rows = _part_rows(dataset.folder, TRAINING)
     paired = [name for name in _names_of(dataset, PAIRED_TYPES)
               if name not in dataset.transformed]
-    estimates = _matrices_as_one([_pair_matrix(dataset.folder, rows, pair, level)
+    estimates = _matrices_as_one([_pair_matrix(dataset.folder, rows, pair, level=None)
                                   for pair in itertools.combinations(paired, 2)])
     order = np.argsort(-estimates["estimate"].abs().to_numpy(dtype=float), kind="stable")
     estimates = estimates.iloc[order].drop(columns=INTERVAL_COLUMNS)
     sample = stated_sample(len(rows), INTERVAL_ROWS, SEED)
+    strongest = _strongest_rows(estimates)
+    sampled_rows = rows[sample.rows]
     measured = _matrices_as_one([
-        _pair_matrix(dataset.folder, rows[sample.rows], (row["first"], row["second"]), level)
-        for row in _strongest_rows(estimates).to_dict("records")])
+        _pair_matrix(dataset.folder, sampled_rows, (row["first"], row["second"]), level)
+        for row in strongest.to_dict("records")])
     table = estimates.merge(measured[[*PAIR_KEYS, *INTERVAL_COLUMNS]], on=PAIR_KEYS,
                             how="left")[MATRIX_COLUMNS]
     table["interval method"] = table["interval method"].fillna("")
@@ -199,7 +201,8 @@ def associations(inputs: StepInputs) -> StepResult:
             n=len(rows), data=table)],
         claims=[_pair_claim(row, level, checked=False)
                 for row in _strongest_rows(table).to_dict("records")],
-        samples=[sample], sizes={"p": sizes["p"], "k": sizes["k"]})
+        samples=[sample], sizes={"p": len(paired), "k": sizes["k"],
+                                 "interval_pairs": len(strongest), "m_a": sample.size})
 
 
 def collinearity(inputs: StepInputs) -> StepResult:
@@ -429,10 +432,10 @@ def _levels_artifact(folder: Path, rows: np.ndarray, categories: list[str]) -> A
 
 
 def _pair_matrix(folder: Path, rows: np.ndarray, pair: tuple[str, str],
-                 level: float) -> pd.DataFrame:
+                 level: float | None) -> pd.DataFrame:
     """The association matrix of one pair of the Clean dataset's columns in `folder`, on the
-    rows at positions `rows`, each measure's interval at confidence `level`: the two columns
-    held, and let go once it is measured."""
+    rows at positions `rows`, with intervals when `level` is given. Only the pair's two columns
+    are held while it is measured."""
     first, second = pair
     return association_matrix({first: _column_at(folder, first, rows),
                                second: _column_at(folder, second, rows)}, SEED, level)

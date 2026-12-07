@@ -4,8 +4,8 @@ On dev, run the serial benchmark on an otherwise idle machine. It generates thre
 Studies from the same seeds, doubles the order rate between points, and runs Prepare for orders
 and staffing, followed by Describe, Explore, Periods and Effects. The middle point is the
 baseline. The measured sweep includes Workflow execution and Report generation. The test
-creates its synthetic inputs before timing. The profile records the actual Raw row counts, Run file settings, software versions,
-per-step stated operation estimates, final Decisions,
+creates its synthetic inputs before timing. The profile records the actual Raw row counts,
+Run file settings, software versions, per-step stated operation estimates, final Decisions,
 model fit routes, and the observed times used to compute ratios.
 
 ```powershell
@@ -20,12 +20,19 @@ starting order-rate scale produces about 6,250, 12,500 and 25,000 Raw orders. Us
 range near the proposed workload, especially when larger fits cross a sample cap or select a
 different algorithm.
 
+The standard benchmark declines optional Explore model and fill proposals at all three row
+counts. To estimate the work from accepting them, generate a second profile with
+`--workflow-growth-accept-model-additions` and a fresh output filename. Compare the recorded
+Explore seconds at matching row counts on the same machine. Divide those seconds by the
+default profile's Explore seconds at that row count for the workload ratio. Each preview
+uses its own middle point as its baseline. Each profile records which choices were taken.
+
 The benchmark uses the normal resample policy by default. Use `--workflow-growth-resamples 20`
 for a shorter check that every Workflow and the preview can finish. The resulting profile
 describes that resample count. Use a profile measured with the settings for the sweep you want
 to estimate.
-For a reduced-resample profile, Run summary operation estimates can still use the product
-default resample count. The profile records the actual verification count beside them.
+Run summary operation estimates use the run's resample count. If a step records its own
+count, that count takes precedence for the step's estimate.
 
 The profile reports the observed Workflow and serial sweep ratios for adjacent row counts,
 which are roughly double. To turn a known growth

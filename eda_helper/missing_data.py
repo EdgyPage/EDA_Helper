@@ -68,6 +68,7 @@ MOST_DROPPED_SHARE = 0.10
 FILL_COST_COLUMNS = ["predictor", "rows"]
 # The step whose Proposal fills a Target's missing values, and whose models read the fills.
 FILL_STEP = "models"
+FILL_PROPOSAL_PREFIX = "fill:"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -332,7 +333,7 @@ def fill_proposal_of(columns: Mapping[str, pd.Series], target: str, predictors: 
                 "those rows for the models alone; the Clean dataset keeps its missing values. "
                 "To fill with the mean or the mode instead, answer with each column's fill, "
                 f'such as {{"{names[0]}": "mean"}}.')
-    return Proposal(id=f"fill:{target}", step=FILL_STEP, columns=names,
+    return Proposal(id=f"{FILL_PROPOSAL_PREFIX}{target}", step=FILL_STEP, columns=names,
                     change={"fills": dict.fromkeys(names, "median")}, evidence=evidence,
                     artifact_ids=[artifact_id])
 

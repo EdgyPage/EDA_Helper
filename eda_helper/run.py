@@ -1184,6 +1184,12 @@ def step_fingerprints_of(study_folder: Path, run_file: dict[str, object]) -> dic
             data_versions += [_cleaning_script_version(study_folder, script)
                               for script in run_file["cleaning_scripts"]]
         sections = run_file_sections(step.reads, run_file)
+        if step.reuse_on_rejection:
+            sections["decisions"] = {
+                name: decision for name, decision in sections["decisions"].items()
+                if (decision["answer"] != "reject"
+                    or not name.startswith(step.reuse_on_rejection))
+            }
         fingerprint = fingerprint_of(step.function.__name__, data_versions, sections,
                                      version, earlier_fingerprint=earlier_fingerprint)
         fingerprints[step.function.__name__] = fingerprint

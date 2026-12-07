@@ -153,14 +153,15 @@ def answer_what_waits(run: Run) -> None:
                                                             reason=WARNED_REASON))
 
 
-def go_to_the_end(run: Run, workflow: str) -> Ran:
-    """Call `go`, and after each stop answer what waits, until the run is done."""
+def go_to_the_end(run: Run, workflow: str, *,
+                  answer: Callable[[Run], None] = answer_what_waits) -> Ran:
+    """Call `go`, then use `answer` at each stop until the run is done."""
     printed = []
     for _ in range(MOST_STOPS):
         printed.append(printed_by(run.go))
         if "The run is done" in printed[-1]:
             return Ran(run=run, workflow=workflow, printed=printed)
-        answer_what_waits(run)
+        answer(run)
     raise AssertionError("The run never finished:\n" + "\n".join(printed))
 
 

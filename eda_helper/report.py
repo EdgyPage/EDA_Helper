@@ -1302,9 +1302,8 @@ def _run_summary_html(links: ReportLinks) -> str:
             f"memory peak while it ran: one line for each piece of each step, {line_count} in "
             f"{sittings}. Each line also shows the step's stated cost, the Toolbox's own big O "
             "formula for its work, filled in with this run's sizes, and the operations that "
-            "formula comes to: a rough count, not measured. Read the operations beside the "
-            "seconds: a step that took long for few operations was slow for its size, and one "
-            "with many operations is where a larger dataset will cost most. A step whose "
+            "formula estimates. The seconds show what happened in this run. For a larger "
+            "run, use the sizes in each formula to see how its work changes. A step whose "
             "formula needs a size the Toolbox couldn't read names that size as not known, and "
             f"its operations aren't counted.</p>{opened}")
         if sizes:

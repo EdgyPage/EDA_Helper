@@ -19,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from eda_helper import run_plan, run_summary, suite_models, wording
+from eda_helper import intervals, run_plan, run_summary, suite_models, wording
 from eda_helper.costs import COSTS
 from eda_helper.records import RunSummaryRow
 
@@ -326,3 +326,15 @@ def test_the_third_run_s_summary_shows_its_plan_s_estimate(tmp_path: Path) -> No
     assert "21 minutes" in artifact.caption
     assert wording.banned_phrases_in(artifact.caption, is_effects=False,
                                      inside_conditional=False) == []
+
+
+
+def test_stated_resamples_follow_the_runs_confidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    datasets = run_summary.DatasetSizes(sizes={}, column_types={})
+    run_file = {"objective": {"targets": [], "confidence": 0.99}}
+    assert run_summary.sizes_of(run_file, datasets)["B"] == 5_000
+
+    monkeypatch.setattr(intervals, "RESAMPLES", 20)
+    run_file["objective"]["confidence"] = 0.95
+    assert run_summary.sizes_of(run_file, datasets)["B"] == 20
+    assert run_summary.sizes_of(run_file, datasets, step_sizes={"B": 40})["B"] == 40

@@ -23,7 +23,9 @@ import pytest
 from scipy import stats
 
 import eda_helper as eh
-from eda_helper import cache, clean_dataset, report, run_file, steps_describe, workflows
+from eda_helper import (
+    associations, cache, clean_dataset, intervals, report, run_file, steps_describe, workflows,
+)
 from eda_helper.artifacts import artifact_id_of
 from eda_helper.checkpoints import CHECKPOINTS_FOLDER
 from eda_helper.clean_dataset import PART_COLUMN, open_clean_dataset
@@ -437,15 +439,20 @@ def test_each_pair_checked_on_confirmation_is_marked_so_never_primary(
 # --- The pairs step on Clean datasets the tests write -------------------------------------
 
 
-def write_numbers(folder: Path, rows: int, measures: int, seed: int = 31) -> StepInputs:
-    """A Clean dataset of `rows` rows in `folder`: an identifier and `measures` number columns,
-    the first two closely associated; 18 rows in 20 Training, one Validation and one
-    Confirmation. Return the inputs of describe's pairs step reading it."""
+def write_numbers(folder: Path, rows: int, measures: int, seed: int = 31, *,
+                  categories: int = 0) -> StepInputs:
+    """Write associated number columns and optional categorical columns. Of every 20 rows,
+    18 are Training, one Validation and one Confirmation. Return the pairs step's inputs."""
     folder.mkdir(parents=True)
     cache_folder = folder / "typed-columns-numbers"
-    cache.write_column_cache([pd.DataFrame({"row_id": np.arange(rows).astype(str)})],
-                             {"row_id": {"type": "identifier"}}, cache_folder)
     generator = np.random.default_rng(seed)
+    cached = {"row_id": np.arange(rows).astype(str)}
+    types = {"row_id": {"type": "identifier"}}
+    for position in range(categories):
+        name = f"category{position}"
+        cached[name] = generator.choice(["east", "north", "west"], size=rows)
+        types[name] = {"type": "categorical"}
+    cache.write_column_cache([pd.DataFrame(cached)], types, cache_folder)
     base = generator.normal(size=rows)
     numbers = {"x0": pd.Series(base)}
     for position in range(1, measures):
@@ -457,7 +464,7 @@ def write_numbers(folder: Path, rows: int, measures: int, seed: int = 31) -> Ste
     prepare_path = folder / "prepare.json"
     run_file.write_run_file(run_file.starting_run_file("prepare"), prepare_path)
     clean_dataset.write_clean_dataset(
-        folder / "clean-numbers-1", cache_folder=cache_folder, cached_columns=["row_id"],
+        folder / "clean-numbers-1", cache_folder=cache_folder, cached_columns=list(cached),
         new_columns=numbers, part=pd.Series(part),
         lineage={"entries": [], "cleaning_scripts": []}, profile={}, run_file=prepare_path)
     content = run_file.starting_run_file("describe")
@@ -478,6 +485,54 @@ def test_the_strongest_pairs_intervals_are_made_on_a_stated_sample_of_200_000_ro
     table = artifact_in(result, "table:associations").data
     # The estimates still read every Training row.
     assert set(table["n"]) == {training}
+
+
+def test_categorical_pair_bootstraps_run_only_on_the_reported_sample(
+        described: Described, monkeypatch: pytest.MonkeyPatch) -> None:
+    sample_size = 300
+    seed = 41
+    population = training_rows(described)
+    expected_sample = cache.stated_sample(population, sample_size, seed)
+    content = run_file.read_run_file(described.run_folder / "run.json")
+    inputs = StepInputs(run_file=content, study_folder=described.study_folder)
+    bootstrapped_rows = []
+    table_bootstrap = associations._table_bootstrap_interval
+
+    def record_bootstrap(table: np.ndarray, seed: int, level: float) -> tuple[float, float]:
+        bootstrapped_rows.append(int(table.sum()))
+        return table_bootstrap(table, seed, level)
+
+    with monkeypatch.context() as patch, fewer_resamples():
+        patch.setattr(steps_describe, "INTERVAL_ROWS", sample_size)
+        patch.setattr(associations, "_table_bootstrap_interval", record_bootstrap)
+        result = steps_describe.associations(inputs)
+
+    (sample,) = result.samples
+    assert (sample.population, sample.size, sample.method, sample.seed) == (
+        population, sample_size, expected_sample.method, seed)
+    np.testing.assert_array_equal(sample.rows, expected_sample.rows)
+    table = artifact_in(result, "table:associations").data
+    baseline = associations_table(described)
+    ranking = ["first", "second", "measure", "estimate", "n", "note"]
+    pd.testing.assert_frame_equal(table[ranking], baseline[ranking])
+
+    table_interval = baseline["interval method"].str.startswith(
+        "percentile bootstrap of the table")
+    shown = table[table_interval]
+    assert not shown.empty
+    names = sorted(set(shown["first"]) | set(shown["second"]))
+    training = part_columns(described, names, "training")
+    expected_rows = []
+    with fewer_resamples():
+        for row in shown.to_dict("records"):
+            first, second = (training[row[name]].iloc[expected_sample.rows]
+                             for name in ("first", "second"))
+            expected = associations.cramers_v(first, second, seed, LEVEL)
+            assert (row["low"], row["high"]) == pytest.approx(expected.interval)
+            assert row["interval method"] == expected.interval_method
+            expected_rows.append(expected.n)
+
+    assert sorted(bootstrapped_rows) == sorted(expected_rows)
 
 
 def pairs_job_at(folder: Path, rows_of: Callable[[int], int],
@@ -519,3 +574,34 @@ def test_the_pairs_step_holds_its_memory_flat_as_the_pairs_double(tmp_path: Path
     scaling.check_peak_flat(
         pairs_job_at(tmp_path, lambda pairs: scaling.ROWS[0],
                      lambda pairs: MEASURES_FOR_PAIRS[pairs]), (3, 6))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_the_mixed_pairs_step_scales_when_rows_double(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "resamples_of", lambda _level: 32)
+
+    def job_at(rows: int) -> Callable[[], StepResult]:
+        inputs = write_numbers(tmp_path / f"mixed-{rows}", rows, 2, categories=2)
+        return lambda: steps_describe.associations(inputs)
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_the_mixed_pairs_step_scales_and_keeps_peak_flat_when_pairs_double(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "resamples_of", lambda _level: 32)
+
+    def jobs_in(folder: Path) -> Callable[[int], Callable[[], StepResult]]:
+        def job_at(pairs: int) -> Callable[[], StepResult]:
+            categories = MEASURES_FOR_PAIRS[pairs] - 1
+            inputs = write_numbers(folder / f"mixed-{pairs}", scaling.ROWS[0], 1,
+                                   categories=categories)
+            return lambda: steps_describe.associations(inputs)
+        return job_at
+
+    scaling.check_time_scales(jobs_in(tmp_path / "time"), (3, 6))
+    scaling.check_peak_flat(jobs_in(tmp_path / "peak"), (3, 6))

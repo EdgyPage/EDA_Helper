@@ -965,6 +965,21 @@
      "linear_svr_fits",
      "approximate_kernel_svm_fits"
     ]
+   },
+   "association_interval_cap": {
+    "meaning": "the most Training rows Describe uses for association intervals",
+    "default": 200000
+   },
+   "m_a": {
+    "meaning": "Training rows in Describe's association interval sample",
+    "least_of": [
+     "n_tr",
+     "association_interval_cap"
+    ]
+   },
+   "interval_pairs": {
+    "meaning": "the strongest pairs whose association intervals Describe measures",
+    "default": 30
    }
   },
   "methods": {
@@ -2021,18 +2036,17 @@
     "source": "Welch's t, Mann–Whitney and their effect sizes, the difference in medians bootstrapped, and the bootstraps a small or skewed group or an outer fence calls for, each counted, so this is a bound; own count"
    },
    "many_group_tests": {
-    "big_o": "O(B·n_tv·log n_tv) + O(2·B·n_tv) + O(2·k²)",
+    "big_o": "O(3·n_tv·log n_tv) + O(3·B·n_tv) + O(2·k²)",
     "time": [
      {
-      "coefficient": 1,
+      "coefficient": 3,
       "powers": {
-       "B": 1,
        "n_tv": 1
       },
       "log": "n_tv"
      },
      {
-      "coefficient": 2,
+      "coefficient": 3,
       "powers": {
        "B": 1,
        "n_tv": 1
@@ -2047,13 +2061,19 @@
     ],
     "memory": [
      {
-      "coefficient": 16,
+      "coefficient": 96,
       "powers": {
        "n_tv": 1
       }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "B": 1
+      }
      }
     ],
-    "source": "Kruskal–Wallis with its effect size bootstrapped (scipy 1.14.1 ranks every row each resample), Welch's ANOVA, Mood's median, and Games–Howell twice over every pair of levels, each pair's studentized range counted as one operation, though scipy states no cost for it; each bootstrap counted, so this is a bound; own count"
+    "source": "Kruskal-Wallis ranks the observed rows and reuses value order for its seeded effect-size draws on finite numeric data. The counted terms include Welch's ANOVA, Mood's median, the row-linear bootstraps and Games-Howell over every pair of levels. Each studentized range counts as one operation. The generic bootstrap for other input types can sort each draw; own count."
    },
    "table_tests": {
     "big_o": "O(n_tv) + O(F·k²)",
@@ -3094,6 +3114,84 @@
      }
     ],
     "source": "each pair's association again on the Confirmation part, bootstrapped; own count"
+   },
+   "describe_associations": {
+    "big_o": "O(p²·n_tr·log n_tr) + O(p²·k²) + O(p²·log p) + O(interval_pairs·m_a·log m_a) + O(B·interval_pairs·m_a) + O(B·interval_pairs·k²)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "p": 2,
+       "n_tr": 1
+      },
+      "log": "n_tr"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "p": 2,
+       "k": 2
+      }
+     },
+     {
+      "coefficient": 2,
+      "powers": {
+       "p": 2
+      },
+      "log": "p"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "interval_pairs": 1,
+       "m_a": 1
+      },
+      "log": "m_a"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "B": 1,
+       "interval_pairs": 1,
+       "m_a": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "B": 1,
+       "interval_pairs": 1,
+       "k": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 16,
+      "powers": {
+       "k": 2
+      }
+     },
+     {
+      "coefficient": 64,
+      "powers": {
+       "p": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "B": 1
+      }
+     }
+    ],
+    "source": "Full Training point estimates with rank sorts and contingency tables, and a sort of the retained pairs. Intervals use the stated sample for selected pairs. Memory counts row and table buffers and bootstrap replicates for one pair, plus numeric fields retained for all pairs; own count."
    }
   },
   "steps": {
@@ -3742,7 +3840,7 @@
     ],
     "associations": [
      {
-      "method": "associations",
+      "method": "describe_associations",
       "coefficient": 1,
       "powers": {}
      }

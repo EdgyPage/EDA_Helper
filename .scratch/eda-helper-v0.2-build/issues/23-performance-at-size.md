@@ -21,6 +21,18 @@ Blocked by: 15, 16, 17, 18, 19, G9
 - `tests/toolbox/test_memory_budget.py` (only what D09 Q8 still needs)
 - `eda_helper/suite_models.py` and `tests/toolbox/test_suite_models.py` (only if D09 Q2's
   sample is taken)
+- `eda_helper/associations.py`, `effect_sizes.py` and `steps_describe.py` for the measured
+  association and rank work, with `test_associations.py`, `test_effect_sizes.py` and
+  `test_steps_describe.py` under `tests/toolbox/`
+- `eda_helper/rules.json`, generated `eda_helper/dashboard.html`, `eda_helper/run_summary.py`,
+  and `eda_helper/report.py` for the explanation of how work estimates scale,
+  and `tests/toolbox/test_costs.py` and `test_run_summary.py` for work estimates
+- `eda_helper/run.py`, `workflows.py`, `missing_data.py`, `steps_explore.py`, and the Proposal
+  prefix in `suite_models.py`, with `tests/toolbox/test_run.py` and `test_workflows.py`, for
+  preserving the completed default Models checkpoint when an optional choice is declined
+- `tests/conftest.py`, `tests/toolbox/test_end_to_end.py` and `test_workflow_growth.py`,
+  `docs/runtime-growth.md`, and `reports/54-runtime-profile.md` for separately measuring
+  optional Models work. The build map records the user's G9 decision.
 
 ## Implements
 
@@ -254,3 +266,115 @@ four CI jobs' times.
   growth-first direction. The final hosted memory fixture uses 250,467 Raw rows at the
   same 40-column width and the same ceilings. The separate tests retain their row-doubling
   range. The final sweep will verify the Linux peak memory check.
+
+### Describe follow-up
+
+- Tests phase: `test_categorical_pair_bootstraps_run_only_on_the_reported_sample` exercises the Describe associations step on the example Study, checks the full-Training ranks and seeded sampled intervals, and fails because it bootstraps 40 extra tables before ranking the five displayed categorical pairs.
+- Implement phase: Describe ranks the full-Training pair estimates, then computes intervals for
+  up to 30 selected pairs on the same seeded sample, capped at 200,000 Training rows. A pair of
+  numeric columns may get two intervals. This removes the resampling multiplier from the
+  ranking pass. Cramér's V resamples table cells, and eta resamples rows when its interval
+  requires a bootstrap. The ranking still evaluates up to `p(p-1)/2` pairs for `p` columns.
+  A pair that ranks values or sorts them into groups takes up to `O(N log N)` point work for
+  `N` Training rows. Peak memory is `O(N + p² + c1*c2)` for one live pair and the results
+  table, where `c1` and `c2` count the category levels in a dense contingency table.
+- Review fixes: Documented the estimates-only return values for the association measures and
+  eta squared. Added a focused regression in `tests/toolbox/test_associations.py` for a small,
+  skewed pair with a singleton level. It checks that skipping the eta bootstrap preserves
+  the point fields and that requesting a numeric confidence level still computes the interval.
+
+### Describe at the default size
+
+- The estimate-first association candidate completed a synthetic Study with 1,000,899 Raw
+  orders by 40 columns and 2,000 resamples. The Clean data included 69 columns after
+  prepare. The seven measured steps took 374.938 seconds, with a 2,841,739-byte Report and
+  a maximum traced step peak of 444.0 MiB. The run satisfies the 10-minute Describe budget.
+- Associations used 183.535 seconds and 87.9 MiB. They ranked all eligible pairs from 52
+  columns and 657,354 Training rows, then computed intervals for 30 pairs at up to 200,000
+  sampled rows. The earlier associations measurement was 755.601 seconds and 88.1 MiB.
+  The earlier run had no weekly chart output; the new run includes 68 weeks, so the
+  whole-run times and Report sizes describe different chart workloads.
+- This replaces interval work over all eligible pairs with interval work over the selected
+  pairs. The point-estimate pass still scales with the number of eligible pairs and their
+  row counts. Bootstrap work scales with the selected count, the capped rows and resamples.
+  Parity checks compare returned estimates and intervals on finite, tied and missing data.
+
+- The reduced-resample verification profile in ticket 54 exposed a separate estimate defect:
+  the shared Run summary could use 2,000 resamples in its cost formula even when the
+  Workflow ran at another configured confidence. The Run plan and recorded summaries now
+  take the count from the same confidence-to-resamples function as the analysis. A step's
+  explicit count still takes precedence. The focused Run summary and registry checks passed,
+  including 99% confidence and the 20-resample verification setting.
+
+### Winner checks work in ticket 53
+
+- Ranking stability in the current 53 candidate retains two ranking values for each
+  mapped model and Unit draw from the scoring that was already required. Ranking work
+  grows with mapped models times resamples. The original fit and Unit draw stream supply
+  both values for a newly scored run. Older checkpoints can replay a missing rank series.
+- Lead intervals reuse the same seeded Unit sample and batch the bins within a working
+  bound. The replay work grows with resamples times both the number of distinct Units
+  per batch and the sum of the Units in each bin. Overlapping Segments count in each bin
+  they belong to. At 159,208 distinct Confirmation Units and 2,000 draws, one replay can
+  generate 318,416,000 sampled Units before bin calculations. Storage holds one bounded
+  batch at a time. Growth in the bin and model counts is checked
+  separately from the wall time of a full Explore.
+
+### Explore with rank reuse and the normal resample count
+
+- The 1,000,899-row, 40-Raw-column Study ran with 2,000 resamples and the approved
+  50,000-row quantile fit cap. The Predictor pieces took 341.236 and 464.065 seconds
+  (805.301 total, 0.44 times the earlier 1,825.146-second combined observation).
+  The earlier measurement overlapped other work. Paired rank and Predictor-grid checks
+  verified the same seeded endpoints and ledgers before this whole-run measurement.
+- The completed steps before Models recorded Run plan 4.288 seconds (139.2 MiB traced),
+  inputs 1.809 and 1.868 seconds (112.3 MiB each), distributions 23.580 and 17.098
+  seconds (639.4 and 571.8 MiB), and collinearity 4.191 seconds (223.4 MiB).
+  The Predictor pieces peaked at 441.3 and 386.9 MiB.
+- The first Models pass finished in 372.476 seconds at 213.0 MiB. The benchmark accepted
+  six additional model proposals and two fill Decisions. A second Models pass was
+  still running at the 30-minute limit. It left no completed Report, Segments or
+  Confirmation measurement. The attempted second pass used the rest of the budget, about
+  566 seconds, without completing. That is a lower bound for the added-model and fill
+  workload on this fixture, about 1.5 times the first Models pass on its own. A completed
+  estimate needs a separate measurement for the accepted models and fills.
+- The user set G9's budget scope to the default model sweep on 2026-12-07. Accepted
+  model additions and fills are estimated separately. On a copy of the existing benchmark
+  Study, all eight optional Proposals were rejected. The fingerprint checks confirm that
+  rejecting an optional model or fill preserves the Models checkpoint, while accepting a
+  fill changes that checkpoint. The copied run retains its completed default Models pass
+  and all earlier steps. The earlier run used 1,234 seconds through Models. The continuation
+  reached the remaining limit of 566 seconds while Segments and Leads was still running,
+  with no completed Segments checkpoint or Report. Confirmation was not reached. The
+  default sweep exceeds the 30-minute budget with the approved quantile cap. This is a
+  checkpoint-resumed lower bound, with unchanged model and resample defaults.
+
+### Growth checks and review
+
+- At 32 resamples, the many-group rank interval grew 2.11 times from 250,000 to 500,000
+  rows. Doubling from 32 to 64 resamples at 250,000 rows took 1.87 times as long and stayed
+  within the flat-peak bound. Reusing order removes the sort from each draw. The value counts
+  and midranks still take a pass over the rows and distinct values on every draw.
+- The Describe pairs step with numeric and categorical columns grew 1.35 times from 250,000
+  to 500,000 rows, with the interval sample cap binding at both sizes. Doubling the number
+  of candidate pairs from three to six at a fixed row count took 2.05 times as long and
+  stayed within the flat-peak bound. These checks use 32 resamples to measure growth of the
+  same work; the million-row measurements use the default 2,000.
+- Standards and Spec reviews found the confidence reader, retained-pair sort and bootstrap
+  buffers, repeated Proposal prefixes, missing mixed-pair and rank growth checks, and scope
+  documentation. The active confidence and shared Proposal prefixes now feed the actual
+  operations and estimates, the cost includes the sort and buffers, and the new growth
+  checks passed. The remaining hosted memory result belongs to the planned final CI sweep.
+- The [beginner reader](../reports/23-beginner-reader.md) read the real million-row Describe
+  Report, its notebook, the cost wording and the profiling guide. The guide now explains how
+  to compare matched Explore measurements and the Report describes what its work counts can
+  tell a reader about growth. The release check carries the older Describe wording findings.
+- The pre-commit pytest suite passed with 5,380 tests and one SciPy-floor skip. The focused
+  checks after the final Run summary wording change passed 36 tests.
+
+### For CHANGES.md
+
+- Describe calculates intervals only for the strongest associations it shows with intervals.
+  Explore reuses the observed value order for seeded rank resamples and keeps the Models
+  checkpoint when optional model and fill Proposals are declined. Run summaries use the
+  run's resample count in their work estimates.

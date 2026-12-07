@@ -17,6 +17,7 @@ are not on one scale and each cell names its own:
   rho, which reads the ordered column's levels in their order.
 
 Each interval is made at the confidence `level` the function is given (0.95 for a 95% interval).
+A `level` of None requests only the estimate.
 Each pair reads only the rows where both columns have a value, two whole columns in memory at a
 time (8 bytes a row each, and a few such copies while Spearman's rho ranks them). Each measure's
 Statistics guide entry names its source and how its interval is made. Cramér's V as the effect
@@ -52,11 +53,11 @@ NO_INTERVAL = (math.nan, math.nan)
 
 @dataclass(frozen=True, kw_only=True)
 class Association:
-    """How strongly two columns go together, by one measure, with its interval at the run's
-    confidence level. `measure` names it, such as "Pearson r"; `interval_method` says how the
-    interval was made, as the Report states it; `n` is the rows it was measured on: those where
-    both columns have a value, less any the note says were left out. When the measure can't be
-    taken, its estimate and interval are NaN and `note` says why."""
+    """How strongly two columns go together, by one measure, with an optional interval.
+    `measure` names it, such as "Pearson r". `interval_method` says how the interval was made,
+    as the Report states it. `n` counts rows with values in both columns, less any the note
+    says were left out. With `level=None`, both interval bounds are NaN and `interval_method`
+    is empty. When the measure can't be taken, its estimate is also NaN and `note` says why."""
 
     first: str
     second: str
@@ -68,30 +69,34 @@ class Association:
     note: str = ""
 
 
-def pearson(first: pd.Series, second: pd.Series, level: float) -> Association:
+def pearson(first: pd.Series, second: pd.Series, level: float | None) -> Association:
     """Pearson's r between two number columns, with Fisher's z interval (SciPy's) at
-    confidence `level`."""
+    confidence `level`. Use `level=None` for the estimate alone."""
     return _pearson_as("Pearson r", first, second, level)
 
 
-def spearman(first: pd.Series, second: pd.Series, level: float) -> Association:
+def spearman(first: pd.Series, second: pd.Series, level: float | None) -> Association:
     """Spearman's rho between two number or ordered columns (an ordered column by its
     levels' order), with Fisher's z interval at confidence `level`, at Fieller, Hartley and
-    Pearson's (1957) variance, 1.06 / (n - 3)."""
+    Pearson's (1957) variance, 1.06 / (n - 3). Use `level=None` for the estimate alone."""
     x, y = _values_both_have(first, second)
     reason = _why_unmeasurable(first.name, x, second.name, y)
     if reason is not None:
         return _unmeasurable_association(first, second, "Spearman rho", len(x), reason)
     rho = float(stats.spearmanr(x, y).statistic)
-    margin = normal_reach_of(level) * math.sqrt(SPEARMAN_VARIANCE / (len(x) - 3))
+    interval, method = NO_INTERVAL, ""
+    if level is not None:
+        margin = normal_reach_of(level) * math.sqrt(SPEARMAN_VARIANCE / (len(x) - 3))
+        interval = _fisher_z_interval(rho, margin)
+        method = "Fisher's z, variance 1.06 / (n - 3)"
     return Association(first=first.name, second=second.name, measure="Spearman rho",
-                       estimate=rho, interval=_fisher_z_interval(rho, margin),
-                       interval_method="Fisher's z, variance 1.06 / (n - 3)", n=len(x))
+                       estimate=rho, interval=interval, interval_method=method, n=len(x))
 
 
-def point_biserial(yes_no: pd.Series, number: pd.Series, level: float) -> Association:
+def point_biserial(yes_no: pd.Series, number: pd.Series, level: float | None) -> Association:
     """The point-biserial r between a yes/no column and a number column: Pearson's r with no
-    as 0 and yes as 1, with Fisher's z interval (SciPy's) at confidence `level`."""
+    as 0 and yes as 1, with Fisher's z interval (SciPy's) at confidence `level`.
+    Use `level=None` for the estimate alone."""
     if kind_of(yes_no) != "yes/no":
         refuse(f"The point-biserial r reads a yes/no column first, and {yes_no.name} isn't "
                "one.")
@@ -99,12 +104,12 @@ def point_biserial(yes_no: pd.Series, number: pd.Series, level: float) -> Associ
 
 
 def correlation_ratio(category: pd.Series, number: pd.Series, seed: int,
-                      level: float) -> Association:
+                      level: float | None) -> Association:
     """The correlation ratio eta between a category column and a number column: the square
     root of eta squared, the share of the number's sum of squares that lies between the
     category's levels. Its interval is the square root of eta squared's at confidence `level`
-    (`effect_sizes.eta_squared`), seeded for when that is a bootstrap one. A level with one
-    row is left out, and the note says so."""
+    (`effect_sizes.eta_squared`), seeded for when that is a bootstrap one. Use `level=None`
+    for the estimate alone. A category level with one row is left out, and the note says so."""
     codes, values = _values_both_have(category, number)
     reason = _why_unmeasurable(category.name, codes, number.name, values)
     if reason is not None:
@@ -128,10 +133,11 @@ def correlation_ratio(category: pd.Series, number: pd.Series, seed: int,
                        interval_method=share.interval_method, n=share.n, note=note)
 
 
-def cramers_v(first: pd.Series, second: pd.Series, seed: int, level: float) -> Association:
+def cramers_v(first: pd.Series, second: pd.Series, seed: int,
+              level: float | None) -> Association:
     """Cramér's V between two category columns, with Bergsma's (2013) correction for the
     association chance alone puts in, and a percentile bootstrap interval at confidence
-    `level`, seeded.
+    `level`, seeded. Use `level=None` for the estimate alone.
 
     Each resample draws as many rows as the table holds, each falling in a cell with the
     cell's share: the same as resampling the rows, at the cost of the table's cells rather
@@ -142,22 +148,24 @@ def cramers_v(first: pd.Series, second: pd.Series, seed: int, level: float) -> A
         return _unmeasurable_association(first, second, "Cramér's V, bias-corrected", len(x),
                                          reason)
     table = _table_of(x.astype(np.int64), y.astype(np.int64))
+    interval, method = NO_INTERVAL, ""
+    if level is not None:
+        interval = _table_bootstrap_interval(table, seed, level)
+        method = ("percentile bootstrap of the table, "
+                  f"{number_text(resamples_of(level))} resamples, "
+                  f"seed {seed}, since no analytic interval exists")
     return Association(first=first.name, second=second.name,
                        measure="Cramér's V, bias-corrected",
-                       estimate=_corrected_v_of(table),
-                       interval=_table_bootstrap_interval(table, seed, level),
-                       interval_method=("percentile bootstrap of the table, "
-                                        f"{number_text(resamples_of(level))} resamples, "
-                                        f"seed {seed}, since no analytic interval exists"),
-                       n=len(x))
+                       estimate=_corrected_v_of(table), interval=interval,
+                       interval_method=method, n=len(x))
 
 
 def association_matrix(columns: dict[str, pd.Series], seed: int,
-                       level: float) -> pd.DataFrame:
+                       level: float | None) -> pd.DataFrame:
     """Every pair of `columns`, each measured as its two types call for (see the module's
     docstring), as one table: a row per pair and measure, the pair in the order given, with
     its measure, estimate, interval at confidence `level`, how the interval was made, its
-    rows and any note.
+    rows and any note. A `level` of None gives the same estimates without intervals.
     Two number columns get two rows, Pearson's r then Spearman's rho. The bootstrap
     intervals are seeded with `seed`. A date or any column that isn't a number, a category,
     an ordered category or a yes/no column is refused."""
@@ -198,7 +206,7 @@ def kind_of(series: pd.Series) -> str:
 
 
 def _associations_of_pair(first: pd.Series, second: pd.Series, seed: int,
-                          level: float) -> list[Association]:
+                          level: float | None) -> list[Association]:
     """The association measures of one pair of columns, as their two types call for, each
     with its interval at confidence `level`."""
     kinds = (kind_of(first), kind_of(second))
@@ -215,7 +223,7 @@ def _associations_of_pair(first: pd.Series, second: pd.Series, seed: int,
 
 
 def _association_with_number(other: pd.Series, number: pd.Series, seed: int,
-                             level: float) -> Association:
+                             level: float | None) -> Association:
     """The measure of a number column against a column that isn't one, with its interval
     at confidence `level`."""
     kind = kind_of(other)
@@ -227,7 +235,7 @@ def _association_with_number(other: pd.Series, number: pd.Series, seed: int,
 
 
 def _pearson_as(measure: str, first: pd.Series, second: pd.Series,
-                level: float) -> Association:
+                level: float | None) -> Association:
     """Pearson's r between two columns, named `measure`, with Fisher's z interval (SciPy's)
     at confidence `level`."""
     x, y = _values_both_have(first, second)
@@ -235,11 +243,14 @@ def _pearson_as(measure: str, first: pd.Series, second: pd.Series,
     if reason is not None:
         return _unmeasurable_association(first, second, measure, len(x), reason)
     result = stats.pearsonr(x, y)
-    interval = result.confidence_interval(level)
+    interval, method = NO_INTERVAL, ""
+    if level is not None:
+        bounds = result.confidence_interval(level)
+        interval = (float(bounds.low), float(bounds.high))
+        method = "Fisher's z"
     return Association(first=first.name, second=second.name, measure=measure,
-                       estimate=float(result.statistic),
-                       interval=(float(interval.low), float(interval.high)),
-                       interval_method="Fisher's z", n=len(x))
+                       estimate=float(result.statistic), interval=interval,
+                       interval_method=method, n=len(x))
 
 
 def _values_both_have(first: pd.Series, second: pd.Series) -> tuple[np.ndarray, np.ndarray]:

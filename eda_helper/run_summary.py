@@ -51,6 +51,7 @@ from .artifacts import packet_files_of
 from .cache import MEASURE_TYPES, is_column_folder, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .costs import COSTS, StatedCost, big_o_of, step_cost_of
+from .intervals import confidence_of, resamples_of
 from .paths import PACKET_FOLDER, RUN_PREFIX, toolbox_version
 from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
@@ -236,13 +237,17 @@ def sizes_of(run_file: dict[str, object], datasets: DatasetSizes, *,
     """The sizes of a piece whose Run file is `run_file`, its Targets narrowed to the
     piece's, by their names in the stated costs. The runner reads the sizes of the Clean
     datasets it reads, `datasets`; its Targets, the most Predictors of one Target (`p`) and,
-    where the datasets give their types, the most measures among them (`p_m`); its Grouping
+    where the datasets give their types, the most measures among them (`p_m`); the resample
+    count (`B`) at its confidence level, when given; its Grouping
     columns (`g`) and its Causal graphs. Then the sizes the step met, `step_sizes`
     (`StepResult.sizes`), each used in place of the runner's, since the step counted what it
     ran. A size neither gives is left out."""
     sizes = dict(datasets.sizes)
     if "objective" in run_file:
-        targets = run_file["objective"]["targets"]
+        objective = run_file["objective"]
+        if "confidence" in objective:
+            sizes["B"] = resamples_of(confidence_of(run_file))
+        targets = objective["targets"]
         predictors = [target["predictors"] for target in targets]
         sizes["targets"] = len(targets)
         sizes["p"] = max([len(names) for names in predictors], default=0)
