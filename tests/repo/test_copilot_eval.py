@@ -252,6 +252,28 @@ def test_a_run_file_edit_with_no_json_fails() -> None:
     assert not copilot_eval.score_reply(task, json_block("{not json"), "C").passed
 
 
+def test_a_repair_task_shows_the_broken_run_file_and_checks_the_whole_edit() -> None:
+    path = ROOT / "tools" / "copilot_tasks" / "07-fixing-a-refusal.toml"
+    task = task_of(path.read_text(encoding="utf-8"), path.name, "T0705")
+    request = copilot_eval.request_text(task, "C")
+    assert '"naive-bayes"' in copilot_eval.code_blocks(request, ("json",))[0]
+
+    changes = {
+        task.good_answer.replace("naive_bayes", "naive-bayes"): "needs to be a model",
+        task.good_answer.replace("naive_bayes", "lda"): "suite.add is",
+        task.good_answer.replace('"suite":', '"workflow": "describe", "suite":'):
+            "changes workflow",
+        task.good_answer.replace('"suite":', '"proposals": [{"id": "change", "step": "models", '
+                                 '"columns": [], "evidence": "", "change": {}, '
+                                 '"artifact_ids": [], "refuse": [], "warn": []}], "suite":'):
+            "changes proposals",
+    }
+    for reply, expected in changes.items():
+        score = copilot_eval.score_reply(task, reply, "C")
+        assert not score.passed
+        assert expected in score.note
+
+
 # --- Scoring a Cleaning script --------------------------------------------------------------
 
 

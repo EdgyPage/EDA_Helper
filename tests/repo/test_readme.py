@@ -86,9 +86,9 @@ QUOTED_PRINTS = [
     "Wrote the Clean dataset clean-orders-1",
     RUN_IS_DONE,
     "Applied.",
-    "Step 1 of 8: Propose the Run plan",
-    "Step 5 of 8: Measure how much the Predictors overlap",
-    "Step 6 of 8: Fit the models",
+    "Step 1 of 9: Propose the Run plan",
+    "Step 6 of 9: Measure how much the Predictors overlap",
+    "Step 7 of 9: Fit the models",
     "Every check passed.",
     "No Proposal waits for a Decision now",
 ]

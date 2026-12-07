@@ -317,6 +317,12 @@ def test_the_text_keeps_the_instruction_rules_shape(workflow: str) -> None:
     assert text.count("run.decide(") >= 3
 
 
+@pytest.mark.parametrize("workflow", ["explore", "describe"])
+def test_the_notebook_lists_unusual_rows_and_drift_as_a_workflow_step(workflow: str) -> None:
+    published = "\n".join(cell_texts(notebook_of(workflow), "markdown"))
+    assert "Find unusual rows and measure drift" in published
+
+
 def glossary_terms() -> list[str]:
     """Every term `CONTEXT.md` defines."""
     return re.findall(r"^\*\*(.+?)\*\*:$", CONTEXT.read_text(encoding="utf-8"),

@@ -39,6 +39,7 @@ from scipy import integrate, special
 
 from .period_search import mondays_of
 from .refusals import refuse
+from .run_file import RUN_RULE_NAMES
 from .suite_transforms import numbers_of
 from .text import number_text
 
@@ -639,17 +640,18 @@ CHARTS = [
              predictor_types=DATE_TYPES, tier="always", guide="u-chart"),
 ]
 
+WESTERN_ELECTRIC_1, WESTERN_ELECTRIC_2, WESTERN_ELECTRIC_3, WESTERN_ELECTRIC_4 = RUN_RULE_NAMES
 RUN_RULES = [
-    RunRuleRow(name="western_electric_1", function=beyond_three_sigma,
+    RunRuleRow(name=WESTERN_ELECTRIC_1, function=beyond_three_sigma,
                looks_for="a point beyond its limits", tier="always",
                guide="western-electric-rules"),
-    RunRuleRow(name="western_electric_2", function=two_of_three_beyond_two_sigma,
+    RunRuleRow(name=WESTERN_ELECTRIC_2, function=two_of_three_beyond_two_sigma,
                looks_for="2 of 3 points in a row beyond 2 sigma on the same side",
                tier="named", guide="western-electric-rules"),
-    RunRuleRow(name="western_electric_3", function=four_of_five_beyond_one_sigma,
+    RunRuleRow(name=WESTERN_ELECTRIC_3, function=four_of_five_beyond_one_sigma,
                looks_for="4 of 5 points in a row beyond 1 sigma on the same side",
                tier="named", guide="western-electric-rules"),
-    RunRuleRow(name="western_electric_4", function=eight_on_one_side,
+    RunRuleRow(name=WESTERN_ELECTRIC_4, function=eight_on_one_side,
                looks_for="8 points in a row on the same side of the centre line",
                tier="named", guide="western-electric-rules"),
 ]

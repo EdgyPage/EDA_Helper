@@ -35,6 +35,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from dataclasses import asdict, dataclass, replace
+from itertools import chain
 
 import numpy as np
 import pandas as pd
@@ -73,6 +74,7 @@ from .records import (
     StepResult,
 )
 from .refusals import refuse
+from .run_file import TRAINING_OPERATIONS
 from .split import Split, method_text, split_of
 from .suite_transforms import MOST_ROWS as TRANSFORM_SAMPLE_ROWS
 from .suite_transforms import (
@@ -342,10 +344,9 @@ def transform_proposals(inputs: StepInputs) -> StepResult:
     predictors = _predictors_of(decided, inputs.run_file["decisions"])
     numbers = [name for name in predictors if decided[name]["type"] in MEASURE_TYPES]
     dates = [name for name in predictors if decided[name]["type"] in DATE_TYPES]
-    combinations = inputs.run_file["combinations"]
-    combined = []
-    for named in combinations:
-        combined += named["columns"]
+    combinations = [item for item in inputs.run_file["combinations"]
+                    if item["operation"] not in TRAINING_OPERATIONS]
+    combined = list(chain.from_iterable(item["columns"] for item in combinations))
     columns = open_clean_dataset(folder, numbers + dates + combined)
     rows = read_column_index(folder)["rows"]
     table = power_transform_table(columns, numbers, _picked_seed(folder.name), level)

@@ -19,7 +19,7 @@ import json
 import re
 
 from .wording import count_of
-from .workflows import REPORT_TITLE, WORKFLOWS, Workflow
+from .workflows import REPORT_TITLE, UNUSUAL_ROWS_AND_DRIFT_NOTE, WORKFLOWS, Workflow
 
 # The edit the Dashboard saves, as the first cell applies it once moved into the run's folder.
 EDIT_FILE = "run.edit.json"
@@ -140,6 +140,15 @@ RUN_FILE_LINES = {
         '- `objective.hypotheses`: each Declared hypothesis, such as `[{"target": "late", '
         '"predictors": ["distance_km"], "claim": "Longer trips are late more often.", '
         '"notes": ""}]`; `[]` for none.',
+        '- `suite.search`: `"default"` asks for a search that tries and scores model choices '
+        'on the Validation part. `"off"` asks for only the plain fit, using the Run file '
+        'and accepted Proposals. Give `suite.budget` in minutes, such as `"90 minutes"`, '
+        'or use `null` for the default. The search spends this allowance on work to try. '
+        'The amount sets no clock deadline.',
+        '- `objective.costs`: give the costs of decisions for a class Target, by actual '
+        'class and then by decided class. Example: `{"units": "$", "late": {"yes": '
+        '{"no": 400}, "no": {"yes": 50}}}`. Deciding no when an order is actually late '
+        'costs $400. Enter a gain as a negative cost. A missing cell costs 0.',
     ],
     "effects": [
         QUESTION.format(question="How much do items and staff change delivery days?"),
@@ -155,6 +164,9 @@ RUN_FILE_LINES = {
         "folder.",
         '- `inputs.clean_datasets`: every Clean dataset the graphs attach to their Nodes, '
         'such as `["clean-orders-1", "clean-staffing-1"]`.',
+        '- `effects.what_if`: request an Effects estimate for a scenario, such as '
+        '`[{"node": "staffing", "value": 12}]` to imagine staffing at 12 for every Unit. '
+        'The Clean dataset stays as it is. Leave it as `[]` for no questions.',
         GROUPING,
     ],
     "periods": [
@@ -288,8 +300,10 @@ def _workflow_text(workflow: Workflow) -> str:
         if step.decision:
             mark = " ◆"
         lines.append(f"- `Step {number} of {steps}`: {step.title}{mark}")
-    lines += [f"- Then: {REPORT_TITLE}", "",
-              f"Its end goal: {workflow.end_goal}.", "", "## What the run writes", "",
+    lines += [f"- Then: {REPORT_TITLE}", ""]
+    if workflow.name in ("explore", "describe"):
+        lines += [UNUSUAL_ROWS_AND_DRIFT_NOTE, ""]
+    lines += [f"Its end goal: {workflow.end_goal}.", "", "## What the run writes", "",
               "- `run.json`, the Run file: each Proposal, and your Decision on it with its "
               "date.",
               "- `report.html`, the Report, once every step is done, and `packet/`, the Data "

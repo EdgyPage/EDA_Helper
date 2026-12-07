@@ -574,12 +574,12 @@ def _measured_call(call: Callable[[], StepResult]) -> tuple[StepResult, float, f
 def _pieces_of(step: Step, content: dict[str, object]
                ) -> list[tuple[tuple[str, ...], dict[str, object]]]:
     """Each piece `step` is called on, by its name, with the Run file narrowed to it: one per
-    Target when it reads the Objective, times one per Batch folder when it reads the inputs.
+    Target when it reads the Target list, times one per Batch folder when it reads the inputs.
     A Decision step, or a list that is empty, makes one piece of everything."""
     pieces = [((), content)]
     if step.decision:
         return pieces
-    if "objective" in step.reads:
+    if "objective" in step.reads or "objective.targets" in step.reads:
         by_target = []
         for piece, piece_content in pieces:
             for target in piece_content["objective"]["targets"]:

@@ -32,6 +32,7 @@ def a_run_file() -> dict[str, object]:
                         "claim": "Sites with more staff have higher revenue.",
                         "direction": "two-sided", "notes": ""}],
         "confidence": 0.95,
+        "costs": {},
         "notes": "Asked by the operations team.",
     }
     written["inputs"]["clean_datasets"] = ["clean-orders-3"]
@@ -96,7 +97,238 @@ def test_a_starting_run_file_holds_every_section_in_order_and_is_valid(workflow:
 def test_every_section_an_answer_names_has_its_keys_in_order() -> None:
     starting = run_file.starting_run_file("explore")
     for section, keys in SECTION_KEYS.items():
-        assert list(starting[section]) == keys, section
+        assert [key for key in starting[section] if key in keys] == keys, section
+        assert set(starting[section]) == set(keys) | ADDED_DEFAULTS.get(section, {}).keys()
+        assert list(starting[section])[-1] == "notes", section
+
+
+ADDED_DEFAULTS = {
+    "objective": {"costs": {}},
+    "columns": {"features": {}},
+    "suite": {"search": "default", "pin": {}, "budget": None, "fit_weights": None,
+              "interactions": 10, "coverage": 0.9},
+    "effects": {"what_if": []},
+}
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS)
+def test_a_run_file_without_the_new_keys_reads_with_their_defaults(
+        workflow: str, tmp_path: Path) -> None:
+    starting = run_file.starting_run_file(workflow)
+    earlier = json.loads(json.dumps(starting))
+    for section, defaults in ADDED_DEFAULTS.items():
+        for key in defaults:
+            earlier[section].pop(key, None)
+    assert run_file.problems_in_run_file(earlier) == []
+    path = tmp_path / "run.json"
+    path.write_text(json.dumps(earlier), encoding="utf-8")
+    read = run_file.read_run_file(path)
+    for section, defaults in ADDED_DEFAULTS.items():
+        assert {key: read[section].get(key) for key in defaults} == defaults
+        assert list(read[section]) == list(starting[section])
+    assert run_file.hash_of(earlier) == run_file.hash_of(starting)
+
+
+def test_explore_accepts_named_techniques_feature_requests_and_costs() -> None:
+    written = a_run_file()
+    written["objective"]["targets"][0]["target"] = "late"
+    written["objective"]["hypotheses"] = []
+    written["objective"]["costs"] = {
+        "late": {"yes": {"yes": -5, "no": "revenue"}, "no": {"yes": 50, "no": 0}},
+        "units": "$",
+    }
+    written["columns"]["features"] = {
+        "date_pairs": [["ordered", "shipped"]], "holidays": "holidays.csv", "lags": ["revenue"],
+    }
+    written["suite"].update({
+        "search": "off", "pin": {"logit": {"weights": "balanced", "predictors": "pruned",
+                                         "reduction": "none"}},
+        "budget": "90 minutes", "fit_weights": "stratum", "interactions": 0, "coverage": 0.99,
+        "add": ["random_oversampling", "smote", "smote_nc", "mahalanobis",
+                "without_unusual_rows", "without_years:2019,2020", "learning_curve:logit"],
+    })
+    written["graphs"] = [{"kind": "model_curve", "y": "late", "x": "staff", "group": None,
+                          "parts": ["validation"], "table": None, "model": "logit"}]
+    assert run_file.problems_in_run_file(written) == []
+
+
+@pytest.mark.parametrize(("section", "key", "value", "label", "allowed"), [
+    ("suite", "search", "overnight", "suite.search", "default"),
+    ("suite", "pin", {"invented": {"weights": "balanced"}}, "suite.pin", "logit"),
+    ("suite", "pin", {"logit": {"invented": "balanced"}}, "suite.pin", "weights"),
+    ("suite", "pin", {"logit": {"weights": "invented"}}, "suite.pin", "balanced"),
+    ("suite", "budget", "1.5 hours", "suite.budget", "minutes"),
+    ("suite", "budget", "overnight", "suite.budget", "minutes"),
+    ("suite", "fit_weights", True, "suite.fit_weights", "stratum"),
+    ("suite", "interactions", 1.5, "suite.interactions", "whole number"),
+    ("suite", "coverage", "90%", "suite.coverage", "number"),
+    ("suite", "add", ["learning_curve:invented"], "suite.add", "model"),
+    ("columns", "features", {"date_pairs": [["ordered"]]}, "columns.features", "date"),
+    ("columns", "features", {"lags": "revenue"}, "columns.features", "list"),
+    ("columns", "features", {"invented": ["revenue"]}, "columns.features", "features"),
+    ("objective", "costs", {"late": {"yes": {"no": []}}}, "objective.costs", "number"),
+])
+def test_the_run_file_names_the_invalid_key_and_what_it_accepts(
+        section: str, key: str, value: object, label: str, allowed: str) -> None:
+    written = a_run_file()
+    written["objective"]["hypotheses"] = []
+    written["objective"]["targets"][0]["target"] = "late"
+    written[section][key] = value
+    problems = run_file.problems_in_run_file(written)
+    assert any(label in problem and allowed in problem for problem in problems), problems
+
+
+def test_a_number_outside_the_interactions_or_coverage_range_warns() -> None:
+    written = a_run_file()
+    written["suite"].update({"interactions": 51, "coverage": 0.75})
+    assert run_file.problems_in_run_file(written) == []
+    warnings = run_file.warnings_in_run_file(written)
+    assert any("suite.interactions" in warning and "50" in warning for warning in warnings)
+    assert any("suite.coverage" in warning and "0.8" in warning and "0.99" in warning
+               for warning in warnings)
+
+
+def test_more_than_twenty_five_interactions_warns_about_memory() -> None:
+    written = a_run_file()
+    written["suite"]["interactions"] = 26
+    assert run_file.problems_in_run_file(written) == []
+    assert any("suite.interactions" in warning and "memory" in warning.lower()
+               for warning in run_file.warnings_in_run_file(written))
+
+
+@pytest.mark.parametrize("key", ["only", "add"])
+def test_naming_an_out_model_warns_with_its_reason(key: str) -> None:
+    written = a_run_file()
+    written["suite"][key] = ["deep_learning"]
+    assert run_file.problems_in_run_file(written) == []
+    warnings = run_file.warnings_in_run_file(written)
+    assert any("deep_learning" in warning and "software beyond the five" in warning
+               for warning in warnings), warnings
+
+
+def test_a_missing_cost_cell_warns_that_it_is_zero() -> None:
+    written = a_run_file()
+    written["objective"]["hypotheses"] = []
+    written["objective"]["targets"][0]["target"] = "late"
+    written["objective"]["costs"] = {"late": {"yes": {"no": 400}, "no": {}}, "units": "$"}
+    assert run_file.problems_in_run_file(written) == []
+    assert any("objective.costs" in warning and "0" in warning
+               for warning in run_file.warnings_in_run_file(written))
+
+
+def test_the_suite_add_check_keeps_legacy_selectors_and_refuses_typos() -> None:
+    written = a_run_file()
+    written["suite"]["add"] = [
+        "ols", "western_electric_1", "western_electric_4", "control_chart:staff",
+        "one_proportion:late:+.25", "one_variance:revenue:1_000e-2",
+        "two_way_anova:staff:site", "two_way_anova:staff:site:interaction",
+    ]
+    assert run_file.problems_in_run_file(written) == []
+    for name in ("smoet", "learning_curv:ols", "one_variance:revenue:inf",
+                 "two_way_anova:staff:site:invalid", "control_chart:"):
+        written["suite"]["add"] = [name]
+        [problem] = run_file.problems_in_run_file(written)
+        assert all(word in problem for word in ("suite.add", name, "without_years:<years>",
+                                                "two_way_anova:<first>:<second>[:interaction]"))
+
+
+def test_an_interaction_count_written_with_a_decimal_point_reads_as_an_integer(
+        tmp_path: Path) -> None:
+    written = a_run_file()
+    written["suite"]["interactions"] = 10.0
+    path = tmp_path / "run.json"
+    path.write_text(json.dumps(written), encoding="utf-8")
+    interactions = run_file.read_run_file(path)["suite"]["interactions"]
+    assert type(interactions) is int
+    assert interactions == 10
+    written["suite"]["interactions"] = True
+    problems = run_file.problems_in_run_file(written)
+    assert any("suite.interactions" in problem for problem in problems)
+
+
+@pytest.mark.parametrize(("value", "accepted"), [
+    (9007199254740991.0, True), (9007199254740992.0, False),
+    (-9007199254740992.0, False), (1.01e21, True),
+])
+def test_numeric_run_file_fields_use_the_dashboard_integer_boundary(
+        value: float, accepted: bool, tmp_path: Path) -> None:
+    explore = a_run_file()
+    explore["suite"]["coverage"] = value
+    explore["objective"]["costs"] = {"revenue": {"late": {"late": value}}}
+    effects = run_file.starting_run_file("effects")
+    effects["effects"]["what_if"] = [{"node": "staffing", "value": value}]
+    for written in (explore, effects):
+        problems = run_file.problems_in_run_file(written)
+        if accepted:
+            assert problems == []
+            path = tmp_path / f'{written["workflow"]}.json'
+            run_file.write_run_file(written, path)
+            assert run_file.read_run_file(path) == written
+        else:
+            spots = (["suite.coverage", "objective.costs"] if written is explore
+                     else ["effects.what_if"])
+            assert len(problems) == len(spots)
+            assert all(any(spot in problem for problem in problems) for spot in spots)
+
+
+def test_a_diagonal_cost_matrix_gives_one_warning_with_its_missing_cell_count() -> None:
+    written = a_run_file()
+    names = [f"class-{i}" for i in range(400)]
+    written["objective"]["costs"] = {"revenue": {name: {name: 0} for name in names}}
+    assert run_file.problems_in_run_file(written) == []
+    [warning] = run_file.warnings_in_run_file(written)
+    assert warning == ("objective.costs.revenue: The run uses 0 for each of the 159600 "
+                       "missing cells, including class-0.class-1, class-0.class-2 and "
+                       "class-0.class-3.")
+
+
+def test_a_model_curve_is_a_duplicate_only_when_it_names_the_same_model() -> None:
+    written = a_run_file()
+    curve = {"kind": "model_curve", "y": "revenue", "x": "staff", "group": None,
+             "parts": ["training", "validation"], "table": None, "model": "ols"}
+    written["graphs"] = [curve, {**curve, "model": "robust_regression"},
+                         {**curve, "parts": ["validation", "training"]}]
+    assert run_file.problems_in_run_file(written) == []
+    assert run_file.warnings_in_run_file(written) == [
+        "graphs: items 1 and 3 ask for the same graph, and the run draws it once; remove one."]
+
+
+def test_effects_accepts_named_what_if_questions_and_refuses_a_non_list() -> None:
+    written = run_file.starting_run_file("effects")
+    question = {"node": "staffing", "value": 12}
+    written["effects"]["what_if"] = [question]
+    assert run_file.problems_in_run_file(written) == []
+    written["effects"]["what_if"] = question
+    assert any("effects.what_if" in problem and "list" in problem
+               for problem in run_file.problems_in_run_file(written))
+
+
+@pytest.mark.parametrize(("kind", "model"), [("model_curve", None), ("box", "logit")])
+def test_only_a_model_curve_request_names_a_model(kind: str, model: str | None) -> None:
+    written = a_run_file()
+    written["graphs"] = [{"kind": kind, "y": "revenue", "x": "site", "group": None,
+                          "parts": ["validation"], "table": None, "model": model}]
+    assert any("graphs item 1" in problem and "model" in problem
+               for problem in run_file.problems_in_run_file(written))
+
+
+def test_a_model_curve_keeps_its_model_in_a_written_run_file(tmp_path: Path) -> None:
+    written = a_run_file()
+    written["graphs"] = [{"kind": "model_curve", "y": "revenue", "x": "staff", "group": None,
+                          "parts": ["validation"], "table": None, "model": "ols"}]
+    path = tmp_path / "run.json"
+    run_file.write_run_file(written, path)
+    assert run_file.read_run_file(path)["graphs"][0]["model"] == "ols"
+
+
+@pytest.mark.parametrize("operation", ["slope by level", "deviation from group", "combined"])
+def test_a_split_dependent_combination_in_prepare_warns_where_it_runs(operation: str) -> None:
+    written = run_file.starting_run_file("prepare")
+    written["combinations"] = [{"name": "by_site", "operation": operation,
+                                "columns": ["site", "revenue"], "notes": ""}]
+    assert run_file.problems_in_run_file(written) == []
+    assert any(operation in warning and "Analysis run" in warning
+               for warning in run_file.warnings_in_run_file(written))
 
 
 def test_every_input_is_a_list_even_of_one() -> None:
@@ -246,7 +478,7 @@ def test_a_run_file_holds_column_names_and_roles_never_rows_of_data() -> None:
     problems = run_file.problems_in_run_file(written)
     assert problems == [
         'columns: "rows" isn\'t part of it; it holds only "grouping_columns", '
-        '"period_columns", "kinds", "fills" and "notes".']
+        '"period_columns", "kinds", "fills", "features" and "notes".']
     del written["columns"]["rows"]
     assert run_file.problems_in_run_file(written) == [
         'columns.kinds item 1: "examples" isn\'t part of it; it holds only "column" and '
@@ -698,7 +930,8 @@ def test_a_list_of_names_is_said_with_and_a_choice_with_or() -> None:
     assert run_file.problems_in_run_file(written)[0] == (
         'suite: "skip" and "drop" aren\'t part of it; it holds only "add", "only", '
         '"settings", "leaderboard", "winner_min_first_share", "winner_max_lead_share", '
-        '"winner_small_bin_share", "winner_min_distinct" and "notes".')
+        '"winner_small_bin_share", "winner_min_distinct", "search", "pin", "budget", '
+        '"fit_weights", "interactions", "coverage" and "notes".')
 
 
 # --- The keys a Run file gained later, each read at its default --------------------------

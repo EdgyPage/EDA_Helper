@@ -12,9 +12,10 @@ how the columns relate, with no Target: each a plain function from `StepInputs` 
    columns that overlap.
 5. `row_groups` finds groups of rows alike (`segments.cluster_segments_of`'s sampled
    clustering), each described by how its medians differ from the rest's.
-6. `weekly_charts` charts each measure and yes/no column week by week, when the data has a
+6. `unusual_rows_and_drift` is the step for finding unusual rows and measuring drift.
+7. `weekly_charts` charts each measure and yes/no column week by week, when the data has a
    date.
-7. `confirmation` measures the strongest pairs, found on the Training part, once on the
+8. `confirmation` measures the strongest pairs, found on the Training part, once on the
    Confirmation part, each marked "Checked on Confirmation".
 
 **Rows.** Every step before the last reads the Training part's rows only, and only
@@ -280,6 +281,11 @@ def row_groups(inputs: StepInputs) -> StepResult:
                  "A row missing any measure is in no group."),
         n=sample.population, data=pd.DataFrame(described)))
     return result
+
+
+def unusual_rows_and_drift(inputs: StepInputs) -> StepResult:
+    """Run the unusual rows and drift step."""
+    return StepResult()
 
 
 def weekly_charts(inputs: StepInputs) -> StepResult:

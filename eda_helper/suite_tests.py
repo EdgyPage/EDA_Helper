@@ -76,6 +76,7 @@ from .intervals import (benjamini_hochberg_adjusted, bootstrap_interval, interva
                         unit_codes_of)
 from .records import ArtifactData, Claim, LedgerEntry, StepResult
 from .refusals import refuse
+from .run_file import STANDARD_TEST_NAMES
 from .suite_transforms import numbers_of
 from .text import number_text, p_value_text
 
@@ -1839,11 +1840,12 @@ CONDITIONS: dict[str, Callable[[Pair], bool]] = {
 }
 
 # The tests against a standard value the Run file names.
+ONE_PROPORTION, ONE_VARIANCE = STANDARD_TEST_NAMES
 STANDARD_TESTS = [
-    StandardRow(name="one_proportion", title="the one-proportion test",
+    StandardRow(name=ONE_PROPORTION, title="the one-proportion test",
                 function=one_proportion, column_kinds=("yes/no",), statistic="yes count",
                 tier="named", guide_entry="one-proportion"),
-    StandardRow(name="one_variance", title="the chi-square test of one standard deviation",
+    StandardRow(name=ONE_VARIANCE, title="the chi-square test of one standard deviation",
                 function=one_variance, column_kinds=("number",), statistic="chi-square",
                 tier="named", guide_entry="one-variance"),
 ]

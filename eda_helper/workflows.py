@@ -94,8 +94,16 @@ RUN_PLAN_TITLE = ("Propose the Run plan: what the run will make for each Target,
                   "before any of it runs")
 # What the Run plan reads: the Objective, the inputs and the columns' roles, never the fills,
 # which only a step that fits on the data reads.
-RUN_PLAN_READS = ("objective", "inputs", "columns.grouping_columns", "columns.period_columns",
-                  "columns.kinds")
+OBJECTIVE_READS = ("objective.question", "objective.targets", "objective.hypotheses",
+                   "objective.confidence", "objective.notes")
+RUN_PLAN_READS = (*OBJECTIVE_READS, "inputs", "columns.grouping_columns",
+                  "columns.period_columns", "columns.kinds")
+EFFECTS_READS = ("effects.outcome_time_column", "effects.follow_up_days",
+                 "effects.keyless_lag_days", "effects.search_time_limit_minutes",
+                 "effects.notes")
+UNUSUAL_ROWS_AND_DRIFT_TITLE = "Find unusual rows and measure drift"
+UNUSUAL_ROWS_AND_DRIFT_NOTE = (
+    f'"{UNUSUAL_ROWS_AND_DRIFT_TITLE}" is a placeholder and produces no results yet.')
 
 PREPARE = Workflow(
     name="prepare",
@@ -149,24 +157,29 @@ EXPLORE = Workflow(
              reads=RUN_PLAN_READS, decision=True),
         Step(function=steps_explore.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",
-             reads=("objective", "inputs", "decisions.leave_out:")),
+             reads=(*OBJECTIVE_READS, "inputs", "decisions.leave_out:")),
         Step(function=steps_explore.distributions,
              title="Show each Predictor's whole distribution, with fits before and after its "
                    "transform",
-             reads=("objective", "suite.add")),
+             reads=(*OBJECTIVE_READS, "suite.add")),
+        Step(function=steps_explore.unusual_rows_and_drift,
+             title=UNUSUAL_ROWS_AND_DRIFT_TITLE,
+             reads=("objective.confidence", "inputs", "suite.add")),
         Step(function=steps_explore.predictors_against_targets,
              title="Test each Predictor against each Target, with its effect size",
-             reads=("objective", "suite.add")),
+             reads=(*OBJECTIVE_READS, "suite.add")),
         Step(function=steps_explore.collinearity_and_pruning,
              title="Measure how much the Predictors overlap (collinearity), and propose which "
                    "to prune by their variance inflation factor (VIF)",
-             reads=("objective",), decision=True),
+             reads=OBJECTIVE_READS, decision=True),
         Step(function=steps_explore.models,
              title="Fit the models on every Predictor offered and on those kept after pruning, "
                    "scored on the Validation part, and propose models beyond those always run "
                    "(such as the Gamma model or log-OLS) where the model checks find a reason",
-             reads=("objective", "columns.fills", "suite.add", "suite.only", "suite.settings",
-                    "suite.leaderboard", "combinations", "decisions"),
+             reads=("objective", "columns.fills", "columns.features", "suite.add",
+                    "suite.only", "suite.settings", "suite.leaderboard", "suite.search",
+                    "suite.pin", "suite.budget", "suite.fit_weights", "suite.interactions",
+                    "suite.coverage", "combinations", "decisions"),
              decision=True, reuse_on_rejection=steps_explore.OPTIONAL_MODEL_PROPOSAL_PREFIXES),
         Step(function=steps_explore.segments_and_leads,
              title="Find the Segments, groups of Units the models predict worse than the "
@@ -195,16 +208,16 @@ EFFECTS = Workflow(
              reads=(*RUN_PLAN_READS, "effects.outcome_time_column"), decision=True),
         Step(function=steps_effects.graphs_and_units,
              title="Read the Causal graphs and their datasets, built into one row per Unit",
-             reads=("objective", "inputs", "columns.fills", "effects")),
+             reads=("objective", "inputs", "columns.fills", *EFFECTS_READS)),
         Step(function=steps_effects.graph_checks,
              title="Compare each graph with the data: time order, Unit keys, coverage, and "
                    "whether the pairs it leaves unjoined are unrelated once others are held "
                    "fixed",
-             reads=("objective.confidence", "effects")),
+             reads=("objective.confidence", *EFFECTS_READS)),
         Step(function=steps_effects.graph_search,
              title="Search the data for a graph, proposed as the next Causal graph version "
                    "for a later run",
-             reads=("objective.confidence", "effects")),
+             reads=("objective.confidence", *EFFECTS_READS)),
         Step(function=steps_effects.adjustment_sets,
              title="Find what each Node's effect must be adjusted for (its adjustment set), "
                    "or why it can't be estimated",
@@ -283,6 +296,9 @@ DESCRIBE = Workflow(
         Step(function=steps_describe.row_groups,
              title="Find groups of rows alike, each described by how it differs from the rest",
              reads=("columns.grouping_columns", "inputs")),
+        Step(function=steps_describe.unusual_rows_and_drift,
+             title=UNUSUAL_ROWS_AND_DRIFT_TITLE,
+             reads=("objective.confidence", "inputs", "suite.add")),
         Step(function=steps_describe.weekly_charts,
              title="Chart each column week by week (control charts), when the data has a date",
              reads=("columns.period_columns", "inputs")),
@@ -366,6 +382,8 @@ def _workflow_overview_lines(workflow: Workflow) -> list[str]:
     lines = [f"## {workflow.name}", "", "Starts from:", ""]
     lines += [f"- {material}" for material in workflow.start_materials]
     lines += ["", f"End goal: {workflow.end_goal}.", ""]
+    if workflow.name in ("explore", "describe"):
+        lines += [UNUSUAL_ROWS_AND_DRIFT_NOTE, ""]
     lines += _flowchart_lines(workflow)
     lines += [""]
     lines += _table_lines(workflow)

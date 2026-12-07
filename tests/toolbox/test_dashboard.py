@@ -134,10 +134,17 @@ def test_the_page_offers_the_values_the_check_allows() -> None:
         "workflows": run_file.WORKFLOWS, "split_methods": run_file.SPLIT_METHODS,
         "time_split_methods": run_file.TIME_SPLIT_METHODS, "cycles": run_file.CYCLES,
         "blocks": run_file.BLOCKS, "kinds": run_file.KINDS, "operations": run_file.OPERATIONS,
+        "training_operations": run_file.TRAINING_OPERATIONS,
         "two_column_operations": run_file.TWO_COLUMN_OPERATIONS, "grains": run_file.GRAINS,
         "answers": run_file.ANSWERS, "directions": run_file.DIRECTIONS,
         "fills": run_file.FILLS, "graph_parts": run_file.GRAPH_PARTS,
-        "if_failing": run_file.IF_FAILING, "models": run_file.MODELS}))
+        "if_failing": run_file.IF_FAILING, "models": run_file.MODELS,
+        "model_graph_kind": run_file.MODEL_GRAPH_KIND,
+        "named_techniques": run_file.NAMED_TECHNIQUES,
+        "run_rules": run_file.RUN_RULE_NAMES,
+        "suite_add_arguments": run_file.SUITE_ADD_ARGUMENTS,
+        "search": run_file.ALLOWED_VALUES["search"], "pin": run_file.ALLOWED_VALUES["pin"],
+        "fit_weights": run_file.ALLOWED_VALUES["fit_weights"]}))
 
 
 def test_the_page_checks_with_the_run_file_s_own_rules() -> None:
@@ -195,7 +202,7 @@ def test_every_one_of_field_names_a_list_of_allowed_values() -> None:
             one_of_fields.append(field)
     assert {field["key"] for field in one_of_fields} == {"method", "cycle", "block", "kind",
                                                          "operation", "grain", "direction",
-                                                         "if_failing"}
+                                                         "if_failing", "search", "fit_weights"}
     allowed_values = data["rules"]["run_file"]["allowed_values"]
     assert all(field["allowed"] in allowed_values for field in one_of_fields)
 
@@ -332,8 +339,8 @@ def edited_run_file() -> dict[str, object]:
 # What the page's script printed in Node 22 for `opened_run_file` and its edit: the hash it
 # computed of the opened Run file, the hash of the Run file it saved, and the Decision its
 # `decisionOf` wrote for "change" to a date read as day first, on 2026-12-03.
-NODE_BASE_HASH = "b1a23208119f907b87273278b5b6cc047977f22a0ba1132a5a439a7cbdc97fb0"
-NODE_PROPOSED_HASH = "70dfec4f656fae686b6cc64f790ce5c3b30e3568957c7b3a9135712fc6474515"
+NODE_BASE_HASH = "994acfdacca39029a953a0eb577e6f286ddb9371a435b8aa9665c0a34d00fd1c"
+NODE_PROPOSED_HASH = "d39c81567ae55752f1e8d6cb44d72d0ac8cf9909560601f5fdd36471ff36ef2f"
 NODE_DECISION = {"answer": "change", "reason": "The site writes days first.",
                  "date": "2026-12-03", "new_value": {"type": "date", "format": "%d/%m/%Y"},
                  "made_in_bulk": False, "stale": False}
@@ -360,7 +367,7 @@ def test_an_edit_the_page_saves_applies_with_its_base_hash(tmp_path: Path) -> No
 
 # What the page's script printed in Node 22 for `edited_run_file` with its Target's units,
 # "dollars", named (its keys given out of order), and for units of 7 (0.2 ticket 19 Q16).
-NODE_UNITS_HASH = "d27fea44f2605f543e55e3d41f523f483e6bf068b13085803a3f10ccfb36410c"
+NODE_UNITS_HASH = "1bf5244204f345933331c62f9c637b2c345159e15d25c916edbe956d02fe3f5b"
 NODE_UNITS_PROBLEMS = [
     "objective.targets item 1.units: needs the Target's units in words, such as \"dollars\" "
     "or \"minutes\", not 7; leave units out where it has none."]
@@ -520,8 +527,8 @@ def with_new_keys_set() -> dict[str, object]:
 # `with_new_keys_set`, every problem it named in `with_new_keys_broken`, every problem it named
 # in a prepare Run file holding a fill and a Graph request (and an earlier run to compare with,
 # which any Workflow may name), and every warning it gave on `with_warnings`.
-NODE_EARLIER_HASH = "70dfec4f656fae686b6cc64f790ce5c3b30e3568957c7b3a9135712fc6474515"
-NODE_NEW_KEYS_HASH = "3291c5767448edfcfef606fcfeb3000891e51671ffea9ff00d320e039bf5cdf9"
+NODE_EARLIER_HASH = "d39c81567ae55752f1e8d6cb44d72d0ac8cf9909560601f5fdd36471ff36ef2f"
+NODE_NEW_KEYS_HASH = "e2dd80fcc09614cff08a0d8ccdf3627c7d5e0fb0250d40a6d9b5da65141cf242"
 NODE_NEW_KEYS_PROBLEMS = [
     'objective.hypotheses item 1.direction: "up" isn\'t one of "two-sided", "greater" or '
     '"less".',
@@ -620,6 +627,32 @@ def test_the_fills_show_only_in_a_run_of_a_workflow_that_reads_them() -> None:
     fills = fields_by_key(panels_by_section()["columns"])["fills"]
     assert fills["workflows"] == run_file.READ_IN["columns.fills"]
     assert "prepare" not in fills["workflows"]
+
+
+@pytest.mark.parametrize(("section", "keys"), [
+    ("suite", ("search", "pin", "budget", "fit_weights", "interactions", "coverage")),
+    ("objective", ("costs",)),
+    ("columns", ("features",)),
+    ("effects", ("what_if",)),
+])
+def test_the_dashboard_has_fields_for_the_new_run_file_keys(
+        section: str, keys: tuple[str, ...]) -> None:
+    fields = fields_by_key(panels_by_section()[section])
+    assert set(keys) <= set(fields)
+
+
+def test_the_dashboard_can_start_a_graph_request_without_a_model() -> None:
+    graph = panels_by_section()["graphs"]["new"]
+    assert "model" in graph and graph["model"] is None
+
+
+def test_describe_edits_named_requests_without_explore_model_controls() -> None:
+    fields = fields_by_key(panels_by_section()["suite"])
+    describe_fields = {key for key, field in fields.items()
+                       if "describe" in field.get("workflows", ["describe"])}
+    assert "suite" in page_data()["sections_of_workflows"]["describe"]
+    assert describe_fields == {"add", "notes"}
+    assert "mahalanobis" in fields["add"]["describe_help"]
 
 
 # --- The take-away Dashboard ------------------------------------------------------------------
@@ -871,7 +904,7 @@ def test_a_take_away_carries_the_run_plan_s_counts(take_aways: TakeAways) -> Non
 # move first; the hash the page's script must print for it in Node 22, as the Toolbox does (the
 # script of 2026-12-05, before the take-away, printed
 # 5a26f2325b5b5f3d910e0b3242e3a5b7d211b80fd015dbc44176193b7cbe856d, the keys reordered).
-NODE_DIGITS_KEY_HASH = "2c5b930f059a5515a01f9e2a6d03c4cb1ae77ffff45e0b7a518eda607e5b1009"
+NODE_DIGITS_KEY_HASH = "14086746be548497a1d90f2d771429b64c46dc476df9788598b078a90ed00e26"
 
 
 def with_a_digits_key() -> dict[str, object]:
@@ -1211,7 +1244,8 @@ def graph_request(kind: str, y: str | None = None, x: str | None = None,
                   group: str | None = None, parts: tuple[str, ...] = ("training", "validation"),
                   table: str | None = None) -> dict[str, object]:
     """A Run file's `graphs` item, its keys in the Run file's order."""
-    return {"kind": kind, "y": y, "x": x, "group": group, "parts": list(parts), "table": table}
+    return {"kind": kind, "y": y, "x": x, "group": group, "parts": list(parts), "table": table,
+            "model": None}
 
 
 def example_column_types(take_aways: TakeAways) -> dict[str, str]:

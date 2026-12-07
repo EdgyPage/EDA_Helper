@@ -166,6 +166,14 @@ def row_of(table: pd.DataFrame, first: str, second: str, measure: str) -> pd.Ser
 # --- The run, its Checkpoints and its Run summary ------------------------------------------
 
 
+def test_the_unusual_rows_and_drift_stub_returns_a_result_without_opening_data() -> None:
+    (step,) = [step for step in workflows.WORKFLOWS["describe"].steps
+               if step.title == "Find unusual rows and measure drift"]
+    result = step.function(StepInputs())
+    assert isinstance(result, StepResult)
+    assert result.proposals == []
+
+
 def test_a_describe_run_with_no_target_runs_every_step_to_its_checkpoint(
         described: Described) -> None:
     content = run_file.read_run_file(described.run_folder / "run.json")

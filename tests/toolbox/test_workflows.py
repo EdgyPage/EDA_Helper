@@ -52,6 +52,7 @@ DECISION_STEPS = {
 # describe's steps, in order, as its decision names them (0.2 build ticket 11, D46 Q1 and Q2).
 DESCRIBE_STEPS = ["distributions", "missingness", "associations", "collinearity",
                   "row_groups", "weekly_charts", "confirmation"]
+UNUSUAL_ROWS_STEP = "Find unusual rows and measure drift"
 # The Workflows whose Report shows Graph requests (D15, D16 Q5, gap G8); every Workflow's
 # Report can compare with an earlier run (D44 Q18).
 REPORTS_WITH_GRAPHS = ["explore", "effects", "periods", "describe"]
@@ -91,8 +92,26 @@ def test_there_are_the_five_workflows_each_under_its_own_name() -> None:
 
 def test_describe_s_steps_are_named_in_order_and_none_waits_for_a_decision() -> None:
     steps = workflows.WORKFLOWS["describe"].steps
-    assert [step.function.__name__ for step in steps] == DESCRIBE_STEPS
+    named = [step.function.__name__ for step in steps if step.title != UNUSUAL_ROWS_STEP]
+    assert named == DESCRIBE_STEPS
     assert not any(step.decision for step in steps)
+
+
+@pytest.mark.parametrize(("workflow", "previous"), [
+    ("explore", "distributions"), ("describe", "row_groups"),
+])
+def test_unusual_rows_and_drift_has_one_non_decision_step_after_its_predecessor(
+        workflow: str, previous: str) -> None:
+    steps = workflows.WORKFLOWS[workflow].steps
+    (position,) = [index for index, step in enumerate(steps) if step.title == UNUSUAL_ROWS_STEP]
+    assert position > 0
+    assert steps[position - 1].function.__name__ == previous
+    assert not steps[position].decision
+
+
+@pytest.mark.parametrize("workflow", ["prepare", "effects", "periods"])
+def test_only_explore_and_describe_have_an_unusual_rows_and_drift_step(workflow: str) -> None:
+    assert all(step.title != UNUSUAL_ROWS_STEP for step in workflows.WORKFLOWS[workflow].steps)
 
 
 def test_no_describe_step_reads_a_target() -> None:
@@ -155,6 +174,26 @@ def test_explore_s_model_choices_are_read_from_its_models_step_on() -> None:
     for name in before:
         assert "columns.fills" not in steps[name].reads, name
         assert "suite" not in steps[name].reads, name
+
+
+@pytest.mark.parametrize(("workflow", "section", "key", "value", "first_step"), [
+    ("explore", "suite", "search", "off", "models"),
+    ("explore", "suite", "pin", {"logit": {"weights": "balanced"}}, "models"),
+    ("explore", "suite", "budget", "90 minutes", "models"),
+    ("explore", "suite", "fit_weights", "stratum", "models"),
+    ("explore", "suite", "interactions", 25, "models"),
+    ("explore", "suite", "coverage", 0.95, "models"),
+    ("explore", "objective", "costs", {"late": {"yes": {"no": 40}}, "units": "$"}, "models"),
+    ("effects", "effects", "what_if", [{"node": "staffing", "value": 12}], "node_effects"),
+])
+def test_each_new_key_restarts_at_the_first_step_that_needs_it(
+        workflow: str, section: str, key: str, value: object, first_step: str) -> None:
+    before = run_file.starting_run_file(workflow)
+    after = {**before, section: {**before[section], key: value}}
+    changed = [step.function.__name__ for step in workflows.WORKFLOWS[workflow].steps
+               if workflows.run_file_sections(step.reads, before)
+               != workflows.run_file_sections(step.reads, after)]
+    assert changed and changed[0] == first_step, changed
 
 
 @pytest.mark.parametrize("name", list(workflows.WORKFLOWS))

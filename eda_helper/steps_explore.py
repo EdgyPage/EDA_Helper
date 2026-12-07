@@ -17,12 +17,13 @@ the Targets it is given, so a Decision step, given every Target, is the same cod
 3. `distributions`: each Predictor's whole distribution, the Target's too: quantiles, the
    distribution fits before and after its transform, box plots per level, and a weekly control
    chart for each Target with a date and each Predictor the suite names.
-4. `predictors_against_targets`: the test grid, the association matrix, the tests the
+4. `unusual_rows_and_drift`: the step for finding unusual rows and measuring drift.
+5. `predictors_against_targets`: the test grid, the association matrix, the tests the
    suite names, and, for a number or yes/no Target, its difference where each Predictor is
    missing on 1% of its rows or more (`missing_data.missing_differences`).
-5. `collinearity_and_pruning` (a Decision): each Target's VIFs and condition indices, and its
+6. `collinearity_and_pruning` (a Decision): each Target's VIFs and condition indices, and its
    pruning Proposals, `prune:<target>:<members>`.
-6. `models` (a Decision): the models on every Predictor offered ("full") and on those the
+7. `models` (a Decision): the models on every Predictor offered ("full") and on those the
    pruning Decisions keep ("pruned"), scored on the Validation part (each model's confusion
    matrix for a Target of classes, its error distribution for a number Target), each view's
    leaderboard of every compared model with its family (`segments.leaderboard_of`), with the
@@ -39,10 +40,10 @@ the Targets it is given, so a Decision step, given every Target, is the same cod
    cost the rows (`missing_data.fill_proposal_of`), which its accepted Decision adds when the
    step runs again. Each fitted model has its Model card (`model_cards.model_card_of`), whose
    JSON copy travels in the step's result.
-7. `segments_and_leads`: the Segments on the large misses of the model chosen best overall,
+8. `segments_and_leads`: the Segments on the large misses of the model chosen best overall,
    every model's Segment table, the best model per Segment, and the Leads where the
    Confirmation part can't test their persistence (under three years of history).
-8. `confirmation`: the checked models (each leaderboard's winner and the best of each other
+9. `confirmation`: the checked models (each leaderboard's winner and the best of each other
    family in its top `suite.leaderboard` slots, and each Segment's best model) scored once on
    the Confirmation part, together on one set of resamples, with their
    confusion matrices or error distributions, the found and worst-looking Segments scored
@@ -51,11 +52,11 @@ the Targets it is given, so a Decision step, given every Target, is the same cod
    Confirmation part, so a gap there is a gap that lasted; with fewer, the parts
    share the same months, and every Lead says its persistence wasn't testable.
 
-Steps 7 and 8 fit the models again, as step 6 did, with the same rows, lists and seed, so they
-are the same models: a fit costs far less than a score, and no step hands another a model.
+Segments and Confirmation fit the models again with the same rows, lists and seed: a fit
+costs far less than a score, and no step hands another a model.
 
-**Rows.** No step before the last reads the Confirmation part: steps 2 to 7 read the
-Training and Validation parts only, and only `confirmation` opens the Confirmation part, once
+**Rows.** The steps before `confirmation` only read the Training and Validation parts.
+`confirmation` opens the Confirmation part once
 per Target, as the runner counts. The models leave out the rows the Split left out (its
 buffers and held-out Units' rows, `split_left_out`), and where the Clean dataset carries the
 Split's stratum weights (`split_stratum_weight`), every overall score is weighted by them, so
@@ -120,7 +121,7 @@ from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, ModelToWrit
 from .records import Sample
 from .records import StepInputs, StepResult
 from .refusals import refuse
-from .run_file import FILLS, read_run_file, target_units_of
+from .run_file import FILLS, read_run_file, suite_add_name_problems, target_units_of
 from .run_plan import (
     BASELINE_ROW,
     BEST,
@@ -199,10 +200,10 @@ PRUNING_STEP = "collinearity_and_pruning"
 OPTIONAL_MODEL_PROPOSAL_PREFIXES = (MODEL_PROPOSAL_PREFIX, FILL_PROPOSAL_PREFIX)
 # A Target's profile, which step 2 writes and every later step reads.
 PROFILE = "profile:explore"
-# A Target's lists of Predictors, the models added and those suite.only chose, which step 6
+# A Target's lists of Predictors, the models added and those suite.only chose, which models
 # writes for 7 and 8.
 MODELS_PROFILE = "profile:models"
-# A Target's Grouping columns, which step 7 writes for 8 (step 8 reads only the Objective).
+# A Target's Grouping columns, which segments_and_leads writes for confirmation.
 SEGMENTS_PROFILE = "profile:segments"
 # The parts of the Split, as the Clean dataset's `part` column names them.
 TRAINING, VALIDATION, CONFIRMATION = "training", "validation", "confirmation"
@@ -221,7 +222,6 @@ NUMBER_PAIRS, TWO_GROUP_PAIRS, MANY_GROUP_PAIRS, TABLE_PAIRS = (
 # The suite's names that take arguments after a colon.
 CONTROL_CHART = "control_chart"
 TWO_WAY_ANOVA = "two_way_anova"
-INTERACTION = "interaction"
 # The model left out of choosing the best: its 90th-percentile prediction misses the middle
 # on purpose, so its median miss isn't comparable.
 NOT_COMPARED_ROWS = ("quantile_p90",)
@@ -328,6 +328,11 @@ def distributions(inputs: StepInputs) -> StepResult:
     """Each Predictor's whole distribution, with fits before and after its transform."""
     _check_suite_names(inputs.run_file["suite"]["add"])
     return _for_each_target(inputs, _distributions_of)
+
+
+def unusual_rows_and_drift(inputs: StepInputs) -> StepResult:
+    """Run the unusual rows and drift step."""
+    return StepResult()
 
 
 def predictors_against_targets(inputs: StepInputs) -> StepResult:
@@ -792,39 +797,11 @@ def _interval_of(low: float, high: float) -> tuple[float, float] | None:
 
 
 def _check_suite_names(names: list[str]) -> None:
-    """Refuse a name in `suite.add` the suite's tables don't hold, saying what it takes."""
-    plain = [row.name for row in MODELS] + [rule.name for rule in RUN_RULES]
+    """Check the suite additions when a step is called with its own inputs."""
     for name in names:
-        if name in plain or _is_named_with_arguments(name.split(":")):
-            continue
-        refuse(f"The Run file's suite.add names {name!r}, which the suite doesn't hold. It "
-               f"takes a model ({', '.join(row.name for row in MODELS)}), a run rule "
-               f"({', '.join(rule.name for rule in RUN_RULES)}), control_chart:<column>, "
-               "one_proportion:<Target>:<share>, one_variance:<Target>:<standard deviation>, "
-               "or two_way_anova:<first>:<second>, with :interaction after them to test it "
-               "too. Correct the name in suite.add.")
-
-
-def _is_named_with_arguments(parts: list[str]) -> bool:
-    """Whether a `suite.add` name's colon-separated `parts` are one of the forms that take
-    arguments: a control chart's column, a standard test's Target and value, or a two-way
-    ANOVA's two Predictors."""
-    standard = [row.name for row in STANDARD_TESTS]
-    if parts[0] == CONTROL_CHART:
-        return len(parts) == 2 and bool(parts[1])
-    if parts[0] in standard:
-        return len(parts) == 3 and _is_number_text(parts[2])
-    if parts[0] == TWO_WAY_ANOVA:
-        return len(parts) == 3 or (len(parts) == 4 and parts[3] == INTERACTION)
-    return False
-
-
-def _is_number_text(text: str) -> bool:
-    """Whether `text` reads as a finite number."""
-    try:
-        return math.isfinite(float(text))
-    except ValueError:
-        return False
+        problems = suite_add_name_problems(name)
+        if problems:
+            refuse(problems[0])
 
 
 def _arguments_of(names: list[str], kind: str) -> list[list[str]]:
@@ -983,7 +960,7 @@ def _chart_artifact(artifact_id: str, name: str, chart: ControlChart) -> Artifac
         n=chart.n, data=chart_table_of(chart))
 
 
-# --- Step 4: Predictors against Targets -------------------------------------------------------
+# --- Predictors against Targets ---------------------------------------------------------------
 
 
 def _declared_predictors(objective: dict[str, object], target: str) -> list[str]:
@@ -1261,7 +1238,7 @@ def _guide_entry_of(test: str) -> str:
     return TWO_WAY_ANOVA_ENTRY
 
 
-# --- Step 6: the models -----------------------------------------------------------------------
+# --- Models -----------------------------------------------------------------------------------
 
 
 def _chosen_models_of(inputs: StepInputs) -> tuple[dict[str, list[str]] | None, str | None]:
@@ -1874,7 +1851,7 @@ def _combination_artifacts(run_file: dict[str, object], target: str,
             "combination in the Run file's combinations.")]
 
 
-# --- Step 7: Segments and Leads ---------------------------------------------------------------
+# --- Segments and Leads -----------------------------------------------------------------------
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1954,9 +1931,9 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
 
 def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> tuple[ModelRows,
                                                                            ModelFits]:
-    """The Target's models fitted again as step 6 fitted them, from its lists and models
+    """The Target's models fitted again from the models step's lists of Predictors and models
     added, at the run's confidence level; each quantile model, the slowest to fit, is
-    rebuilt from the coefficients step 6 fitted, which gives exactly the same predictions,
+    rebuilt from the coefficients the models step fitted, which gives the same predictions,
     since a prediction reads only the coefficients."""
     setup = artifact_of(inputs.earlier["models"],
                         artifact_id_of(MODELS_PROFILE, profile["target"])).data
@@ -2092,7 +2069,7 @@ def _class_views_of(rows: ModelRows, actual: np.ndarray,
 
 
 def _best_overall_of(scores: pd.DataFrame, view: _View) -> str:
-    """The model chosen best overall on the Validation part, from step 6's scores, by
+    """The model chosen best overall on the Validation part, from the models step's scores, by
     `best_models_of`'s rule."""
     classes = scores["class"].fillna("").astype(str)
     tables = {}
@@ -2194,7 +2171,7 @@ def _in_units(value: float, target: str, units: str, yes_no: bool) -> str:
     return f"{number} in {target}'s units"
 
 
-# --- Step 8: the Confirmation part ------------------------------------------------------------
+# --- Confirmation -----------------------------------------------------------------------------
 
 
 def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:

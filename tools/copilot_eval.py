@@ -329,10 +329,13 @@ def starting_file(task: Task) -> dict[str, object]:
 
 
 def run_file_text(run_file: dict[str, object]) -> str:
-    """A Run file's text, as the Toolbox writes `run.json`."""
+    """The text shown in the request, including a broken Run file the task asks to fix."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "run.json"
-        write_run_file(run_file, path)
+        try:
+            write_run_file(run_file, path)
+        except Refused:
+            return json.dumps(run_file, ensure_ascii=False, indent=2) + "\n"
         return path.read_text(encoding="utf-8")
 
 
@@ -754,8 +757,16 @@ def edited_run_file(start: dict[str, object], proposed: dict[str, object]) -> di
     with tempfile.TemporaryDirectory() as folder:
         run_path = Path(folder) / "run.json"
         edit_path = Path(folder) / "run.edit.json"
-        write_run_file(start, run_path)
-        edit_path.write_text(json.dumps({"base_hash": hash_of(start), "run_file": proposed}),
+        current = start
+        try:
+            write_run_file(current, run_path)
+        except Refused:
+            # A repair task can start with a file the Toolbox refuses. Use a valid
+            # baseline with the same Workflow and Proposals to check the whole repair.
+            current = {**starting_run_file(str(start["workflow"])),
+                       "proposals": start["proposals"]}
+            write_run_file(current, run_path)
+        edit_path.write_text(json.dumps({"base_hash": hash_of(current), "run_file": proposed}),
                              encoding="utf-8")
         return read_edit(edit_path, run_path)
 

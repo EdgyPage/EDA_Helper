@@ -19,7 +19,12 @@ newline, so the Dashboard computes the same hash from the same content.
   "two-sided" (either way, the default), "greater" or "less", the way it says the Predictor
   moves the Target; the `confidence` level every interval and test of the run is judged at,
   0.95 (from 0.8 to 0.999 it runs as written with no warning; outside them, with a
-  warning); and `notes`. A describe run needs no Target.
+  warning); and `costs` for decisions about class Targets in explore. Costs are given by
+  Target, actual class and then decided class, with the business `units` beside the Target
+  names. A cell is a number or a column name for a cost that varies by row. For a Target
+  named "late", a cost of 400 under actual "yes" and decided "no" means it costs 400 to
+  miss a late order. Enter a gain as a negative cost. A missing cell costs 0 and warns.
+  A describe run needs no Target.
 - `inputs`: what the run reads, each Study item by its exact version, such as
   "clean-orders-3", never "latest": `clean_datasets`, `raw_data_sources` (file names in
   `raw/`), `batch_folders` (the Batch folders, subfolders of `raw/`, each read as one
@@ -28,8 +33,11 @@ newline, so the Dashboard computes the same hash from the same content.
   column was tagged with in the Dashboard (category, number or date), a hint only, since
   prepare's Proposals make the final call; and `fills`, how each column's missing values are
   filled for a model, such as {"price": "median"}: "mean", "median", "mode" or
-  "missing_level", worked out on the Training part only, never in a prepare run. Column names
-  and roles only: never a row of data.
+  "missing_level", worked out on the Training part only, never in a prepare run.
+  `features` holds Explore requests. For example, `{"date_pairs": [["ordered", "shipped"]],
+  "holidays": "holidays.csv", "lags": ["order_value"]}` asks for days from order to shipment,
+  holiday flags from a CSV of dates in the Study's `holidays/` folder, and previous order
+  values and rolling summaries per Unit. Lags need a Unit key and date.
 - `split`, how the Split's three parts are made (Training, Validation, Confirmation):
   - `method`: "auto" picks one of the next three from the data: "forward_cycles" (whole
     years in time order, with 3 years or more), "blocked_season" (whole weeks held out
@@ -67,15 +75,30 @@ newline, so the Dashboard computes the same hash from the same content.
   also have a 50,000-row limit. For example, `{"gradient_boosting": {"iterations": 300},
   "sample_rows": 100000}` sets both. A model, setting or value outside the shared rule data
   is refused. A value outside its recommended range runs with a warning.
-  `leaderboard` is how many models a Report's
-  leaderboard shows, 10 (from 5 to 50 with no warning). A change to `only`, `settings` or
-  `leaderboard` reruns explore from its models step.
+  `leaderboard` is how many models a Report's leaderboard shows, 10 (from 5 to 50 with no
+  warning). `search` is "default" to ask for a guided search that tries and scores model
+  choices on the Validation part. "off" asks for only the plain fit, using the Run file
+  and accepted Proposals. `pin` fixes choices by model, such as
+  `{"logit": {"predictors": "pruned"}}`. A pinned model skips the search and uses the
+  plain fit's choices for anything omitted. The allowed stages and their choices are
+  in `rules.json`, under `run_file.allowed_values.pin`. A `budget` like "90 minutes" sets
+  an allowance that the search spends on work. The amount sets no clock deadline.
+  Use null for the default. `fit_weights` is null for a fit without the Split's weights,
+  or "stratum" to give each group defined by the Split its original share of influence
+  in the fit. `interactions` keeps 10 by default, with 0 to turn them off and a memory
+  warning above 25. `coverage` is the share of future outcomes a prediction interval
+  aims to cover, 0.9 by default, with a warning outside 0.8 to 0.99.
 - `combinations`: new Predictors, each a `name`, an `operation` ("ratio" or "difference" of
-  two columns, in order; "product" or "sum" of two or more) and its `columns`.
+  two columns in order, or "product" or "sum" of two or more) and its `columns`. Explore
+  also accepts requests for combinations fitted on Training rows. Order the number before
+  the category for "slope by level" (a separate slope per level) and "deviation from group"
+  (subtract the level's Training mean). "combined" joins categories in the listed order.
 - `effects`: the `outcome_time_column`, the time each Unit's outcome is recorded at;
   `follow_up_days`, how many days after a Unit starts its outcome is counted, null for no
   limit; `keyless_lag_days`, the days between a Unit passing a Node with no Unit key and
-  the day whose value it takes, 0; and `search_time_limit_minutes` for the graph search, 10.
+  the day whose value it takes, 0; `search_time_limit_minutes` for the graph search, 10;
+  and `what_if`, a list of scenarios to estimate in Effects. Each gives a `node` and the
+  `value` to imagine for every Unit, such as `[{"node": "staffing", "value": 12}]`.
 - `periods`: the `grain`, "week" (weeks starting Monday) or "day".
 - `cleaning_scripts`: the Cleaning scripts the run uses, by their file names in the Study's
   `cleaning/` folder: the Raw data source and the script's number, such as "orders-1.py".
@@ -83,11 +106,14 @@ newline, so the Dashboard computes the same hash from the same content.
 - `quality_rules`, prepare's only: each data quality rule, a `rule` comparing columns or
   numbers, such as "end_date >= start_date" or "0 <= discount <= 1", and `if_failing`:
   "leave_out" to leave a failing row out with a count, or "refuse" to stop the run.
-- `graphs`: the Graph requests, each a graph the Report draws from what the run read: its
+- `graphs`: the Graph requests. A request from the Graph menu draws from what the run read: its
   `kind` from the Graph menu, its columns `y`, `x` and `group` (null where it takes none) or
   a run `table` such as "table:model-scores", and the `parts` it draws, "training",
-  "validation" or both, never the Confirmation part. More than 50 warns. No step reads it,
-  so a request reruns no step.
+  "validation" or both, never the Confirmation part. The Run file also accepts the model
+  curve request form, with the Target in `y`, the Predictor in `x` and `model` naming a
+  model fitted for that Target. Model curves await Graph menu and Report support. More than
+  50 requests warns.
+  Changing a request reruns no step.
 - `compare_with`: the folder name of an earlier run to compare this run's Report with, or
   null. No step reads it either.
 - `proposals`: written by the Toolbox, never by hand: each Proposal's `id`, `step`,
@@ -163,6 +189,8 @@ TARGET_KEYS = tuple(KEYS["target"])
 OPTIONAL_TARGET_KEYS = tuple(KEYS["optional_target"])
 HYPOTHESIS_KEYS = tuple(KEYS["hypothesis"])
 GRAPH_REQUEST_KEYS = tuple(KEYS["graph_request"])
+FEATURE_KEYS = tuple(KEYS["features"])
+WHAT_IF_KEYS = tuple(KEYS["what_if"])
 QUALITY_RULE_KEYS = tuple(KEYS["quality_rule"])
 KIND_KEYS = tuple(KEYS["kind"])
 COMBINATION_KEYS = tuple(KEYS["combination"])
@@ -184,6 +212,13 @@ CYCLES = tuple(ALLOWED_VALUES["cycles"])
 BLOCKS = tuple(ALLOWED_VALUES["blocks"])
 KINDS = tuple(ALLOWED_VALUES["kinds"])
 OPERATIONS = tuple(ALLOWED_VALUES["operations"])
+TRAINING_OPERATIONS = tuple(ALLOWED_VALUES["training_operations"])
+NAMED_TECHNIQUES = tuple(ALLOWED_VALUES["named_techniques"])
+RUN_RULE_NAMES = tuple(ALLOWED_VALUES["run_rules"])
+SUITE_ADD_ARGUMENTS = ALLOWED_VALUES["suite_add_arguments"]
+STANDARD_TEST_NAMES = tuple(name for name, form in SUITE_ADD_ARGUMENTS.items()
+                            if "number" in form)
+MODEL_GRAPH_KIND = ALLOWED_VALUES["model_graph_kind"]
 # The operations that take exactly two columns, in order: the first divided by, or less,
 # the second.
 TWO_COLUMN_OPERATIONS = tuple(ALLOWED_VALUES["two_column_operations"])
@@ -208,6 +243,7 @@ TABLE_PREFIX = "table:"
 
 # The largest whole number JavaScript holds exactly; a larger one would change in the Dashboard.
 LARGEST_WHOLE_NUMBER = RUN_FILE_RULES["largest_whole_number"]
+EXPONENTIAL_INTEGER_FROM = RUN_FILE_RULES["exponential_integer_from"]
 # How far three shares may add up away from 1, for the rounding of decimals.
 SHARES_TOLERANCE = RUN_FILE_RULES["shares_tolerance"]
 # The least whole number each whole-number option takes, by the label the check names it by.
@@ -234,6 +270,9 @@ VERSION_NAMES = {key: (re.compile(pattern), example)
 CLEANING_SCRIPT_NAME = re.compile(RUN_FILE_RULES["cleaning_script_name"])
 # A day, written as 2026-12-03.
 DATE_PATTERN = re.compile(RUN_FILE_RULES["date_pattern"])
+BUDGET_PATTERN = re.compile(RUN_FILE_RULES["budget_pattern"])
+YEARS_PATTERN = re.compile(RUN_FILE_RULES["years_pattern"])
+HOLIDAY_FILE_PATTERN = re.compile(RUN_FILE_RULES["holiday_file_pattern"])
 HISTORY_FOLDER = "history"
 
 
@@ -273,8 +312,7 @@ def starting_run_file(workflow: str) -> dict[str, object]:
 def _with_later_keys(run_file: dict[str, object]) -> dict[str, object]:
     """A copy of `run_file` holding each key a Run file gained later (`LATER_KEYS`), at its
     default where it has none, so a Run file written before them reads as one that names
-    each at its default. A section or a hypothesis that isn't an object is left as it is, for
-    the check to say why."""
+    each at its default. The check handles sections and items of the wrong shape."""
     filled = copy.deepcopy(run_file)
     for section, default in LATER_KEYS["sections"].items():
         filled.setdefault(section, copy.deepcopy(default))
@@ -282,13 +320,26 @@ def _with_later_keys(run_file: dict[str, object]) -> dict[str, object]:
         if isinstance(filled.get(section), dict):
             for key, default in defaults.items():
                 filled[section].setdefault(key, copy.deepcopy(default))
+    suite = filled.get("suite")
+    if isinstance(suite, dict):
+        interactions = suite["interactions"]
+        if (isinstance(interactions, float) and interactions.is_integer()
+                and abs(interactions) <= LARGEST_WHOLE_NUMBER):
+            suite["interactions"] = int(interactions)
     objective = filled.get("objective")
-    if isinstance(objective, dict) and isinstance(objective.get("hypotheses"), list):
-        for hypothesis in objective["hypotheses"]:
-            if isinstance(hypothesis, dict):
-                for key, default in LATER_KEYS["hypothesis"].items():
-                    hypothesis.setdefault(key, default)
+    if isinstance(objective, dict):
+        _fill_item_defaults(objective.get("hypotheses"), LATER_KEYS["hypothesis"])
+    _fill_item_defaults(filled.get("graphs"), LATER_KEYS["graph_request"])
     return filled
+
+
+def _fill_item_defaults(items: object, defaults: dict[str, object]) -> None:
+    """Fill the later keys of each object in a list in place."""
+    if isinstance(items, list):
+        for item in items:
+            if isinstance(item, dict):
+                for key, default in defaults.items():
+                    item.setdefault(key, default)
 
 
 def _later_default(label: str) -> object:
@@ -668,6 +719,13 @@ def _in_fixed_order(run_file: dict[str, object]) -> dict[str, object]:
                                for hypothesis in objective["hypotheses"]]
     ordered["columns"]["kinds"] = [_keys_in_order(kind, KIND_KEYS)
                                    for kind in ordered["columns"]["kinds"]]
+    columns = ordered["columns"]
+    columns["features"] = _keys_in_order(columns["features"], FEATURE_KEYS)
+    ordered["effects"]["what_if"] = [_keys_in_order(item, WHAT_IF_KEYS)
+                                     for item in ordered["effects"]["what_if"]]
+    stages = tuple(ALLOWED_VALUES["pin"])
+    ordered["suite"]["pin"] = {model: _keys_in_order(choices, stages)
+                               for model, choices in ordered["suite"]["pin"].items()}
     ordered["combinations"] = [_keys_in_order(combination, COMBINATION_KEYS)
                                for combination in ordered["combinations"]]
     ordered["quality_rules"] = [_keys_in_order(rule, QUALITY_RULE_KEYS)
@@ -801,10 +859,75 @@ def warnings_in_run_file(run_file: object) -> list[str]:
         warnings += _outside_range_warnings(f"suite.{key}", suite[key],
                                             "winner_threshold_outside")
     if isinstance(suite["only"], list):
+        fitted = models_fitted_by(suite["add"], suite["only"])
         warnings += [_sentence("only_and_add", name=name) for name in suite["only"]
-                     if name in suite["add"]]
+                     if name in suite["add"] and name in fitted]
     warnings += _settings_warnings(suite)
+    warnings += _search_warnings(suite)
+    warnings += _costs_warnings(run_file["objective"]["costs"])
+    if run_file["workflow"] == "prepare":
+        warnings += [_sentence("training_combination", name=item["name"],
+                               operation=item["operation"]) for item in run_file["combinations"]
+                     if item["operation"] in TRAINING_OPERATIONS]
     return warnings + _graphs_warnings(run_file["graphs"])
+
+
+def _search_warnings(suite: dict[str, object]) -> list[str]:
+    """Warn about the search's ranges, its memory and named models that are out."""
+    interactions = suite["interactions"]
+    warnings = _outside_range_warnings("suite.interactions", interactions,
+                                       "suite_interactions_outside")
+    warnings += _outside_range_warnings("suite.coverage", suite["coverage"],
+                                        "suite_coverage_outside")
+    most = RUN_FILE_RULES["interaction_memory_threshold"]
+    if interactions > most:
+        warnings.append(_sentence("interactions_memory", value=interactions, most=most))
+    for key in ("only", "add"):
+        if isinstance(suite[key], list):
+            warnings += [_sentence("out_model", key=key, name=row["name"],
+                                   reason=row["out_reason"]) for row in MODEL_DATA
+                         if row["tier"] == OUT and row["name"] in suite[key]]
+    return warnings
+
+
+def _costs_warnings(costs: dict[str, object]) -> list[str]:
+    """Warn about unstated costs, showing at most a few cells for each Target."""
+    warnings = []
+    for target, matrix in costs.items():
+        if target == "units":
+            continue
+        classes = dict.fromkeys(matrix)
+        for row in matrix.values():
+            classes.update(dict.fromkeys(row))
+        count = len(classes) ** 2 - sum(map(len, matrix.values()))
+        if count == 0:
+            continue
+        label = f"objective.costs.{target}"
+        most = RUN_FILE_RULES["most_cost_examples"]
+        examples = _missing_cost_examples(matrix, classes, most)
+        if count <= most:
+            warnings.extend(_sentence("costs_missing", label=f"{label}.{cell}")
+                            for cell in examples)
+        else:
+            warnings.append(_sentence("costs_missing_summary", label=label, count=count,
+                                      examples=joined_as_list(examples, "and")))
+    return warnings
+
+
+def _missing_cost_examples(matrix: dict[str, dict[str, object]], classes: dict[str, None],
+                           most: int) -> list[str]:
+    """The first missing cells in order, skipping full rows and stopping at the limit."""
+    examples = []
+    for actual in classes:
+        row = matrix.get(actual, {})
+        if len(row) == len(classes):
+            continue
+        for decided in classes:
+            if decided not in row:
+                examples.append(f"{actual}.{decided}")
+                if len(examples) == most:
+                    return examples
+    return examples
 
 
 def _outside_range_warnings(label: str, value: float, name: str) -> list[str]:
@@ -823,7 +946,7 @@ def _graphs_warnings(graphs: list[dict[str, object]]) -> list[str]:
     first_asked = {}
     for number, request in enumerate(graphs, start=1):
         asked = json.dumps([request["kind"], request["y"], request["x"], request["group"],
-                            sorted(request["parts"]), request["table"]])
+                            sorted(request["parts"]), request["table"], request["model"]])
         if asked in first_asked:
             warnings.append(_sentence("graph_twice", first=first_asked[asked], second=number))
         else:
@@ -904,7 +1027,7 @@ def _objective_problems(objective: object) -> list[str]:
     for number, hypothesis in enumerate(objective["hypotheses"], start=1):
         problems += _hypothesis_problems(f"objective.hypotheses item {number}", hypothesis,
                                          offered)
-    return problems
+    return problems + _costs_problems(objective["costs"], list(offered))
 
 
 def _target_problems(label: str, target: object) -> list[str]:
@@ -922,6 +1045,43 @@ def _target_problems(label: str, target: object) -> list[str]:
         problems.append(_sentence("no_predictor", label=label, target=target["target"]))
     if not problems and target["target"] in target["predictors"]:
         problems.append(_sentence("predictor_of_itself", label=label, target=target["target"]))
+    return problems
+
+
+def _costs_problems(costs: object, targets: list[str]) -> list[str]:
+    """Why the costs aren't class-by-class matrices of the named Targets."""
+    if not isinstance(costs, dict):
+        return [_sentence("costs_row", label="objective.costs", value=_json_of(costs))]
+    problems = []
+    for target, matrix in costs.items():
+        label = f"objective.costs.{target}"
+        if target == "units":
+            if "units" in targets:
+                problems.append(_sentence("costs_reserved"))
+            if not _is_text(matrix):
+                problems.append(_sentence("costs_units", label=label, value=_json_of(matrix)))
+        elif target not in targets:
+            names = _quoted_list(targets, "and") if targets else "none"
+            problems.append(_sentence("costs_target", name=_json_of(target), targets=names))
+        else:
+            problems += _cost_matrix_problems(label, matrix)
+    return problems
+
+
+def _cost_matrix_problems(label: str, matrix: object) -> list[str]:
+    """Why an entry isn't a matrix of numbers and column names."""
+    if not isinstance(matrix, dict):
+        return [_sentence("costs_row", label=label, value=_json_of(matrix))]
+    problems = []
+    for actual, row in matrix.items():
+        row_label = f"{label}.{actual}"
+        if not isinstance(row, dict):
+            problems.append(_sentence("costs_row", label=row_label, value=_json_of(row)))
+            continue
+        for decided, value in row.items():
+            if not (_is_round_trip_number(value) or _is_text(value)):
+                problems.append(_sentence("costs_cell", label=f"{row_label}.{decided}",
+                                          value=_json_of(value)))
     return problems
 
 
@@ -984,7 +1144,34 @@ def _columns_problems(columns: object) -> list[str]:
         problems += found
     tagged = _values_under("column", columns["kinds"])
     problems += [_sentence("tagged_twice", name=name) for name in _repeated(tagged)]
-    return problems + _fills_problems(columns["fills"])
+    problems += _fills_problems(columns["fills"])
+    return problems + _features_problems(columns["features"])
+
+
+def _features_problems(features: object) -> list[str]:
+    """Why the request doesn't name date pairs, a holiday file or lag columns."""
+    label = "columns.features"
+    problems = _object_problems(label, features, FEATURE_KEYS, optional=FEATURE_KEYS)
+    if problems:
+        return problems
+    if "date_pairs" in features and not _is_date_pairs(features["date_pairs"]):
+        problems.append(_sentence("feature_date_pairs", value=_json_of(features["date_pairs"])))
+    if "holidays" in features:
+        holidays = features["holidays"]
+        if not (_is_text(holidays) and HOLIDAY_FILE_PATTERN.fullmatch(holidays)):
+            problems.append(_sentence("holiday_file", value=_json_of(holidays)))
+    if "lags" in features:
+        path = f"{label}.lags"
+        problems += _names_problems(path, features["lags"], EXAMPLES[path])
+    return problems
+
+
+def _is_date_pairs(value: object) -> bool:
+    """Whether the value lists pairs of date columns in order."""
+    if not isinstance(value, list):
+        return False
+    return all(isinstance(pair, list) and len(pair) == 2 and all(map(_is_text, pair))
+               for pair in value)
 
 
 def _fills_problems(fills: object) -> list[str]:
@@ -1150,7 +1337,120 @@ def _suite_problems(suite: object) -> list[str]:
                                       value=_json_of(suite[key])))
     for key in ("leaderboard", *WINNER_COUNTS):
         problems += _whole_number_problems(f"suite.{key}", suite[key], LEAST[f"suite.{key}"])
+    return problems + _search_problems(suite)
+
+
+def _search_problems(suite: dict[str, object]) -> list[str]:
+    """Why the settings for the search or the named techniques can't be read."""
+    problems = _one_of_problems("suite.search", suite["search"], ALLOWED_VALUES["search"])
+    problems += _pin_problems(suite["pin"])
+    budget = suite["budget"]
+    if budget is not None and not _is_budget(budget):
+        problems.append(_sentence("budget_minutes", value=_json_of(budget)))
+    if suite["fit_weights"] is not None:
+        problems += _one_of_problems("suite.fit_weights", suite["fit_weights"],
+                                    ALLOWED_VALUES["fit_weights"])
+    if not _is_whole_number(suite["interactions"]):
+        problems.append(_sentence("whole_number_type", label="suite.interactions",
+                                  value=_json_of(suite["interactions"])))
+    if not _is_round_trip_number(suite["coverage"]):
+        problems.append(_sentence("number", label="suite.coverage",
+                                  value=_json_of(suite["coverage"])))
+    if isinstance(suite["add"], list):
+        for name in suite["add"]:
+            if _is_text(name):
+                problems += suite_add_name_problems(name)
     return problems
+
+
+def _is_budget(value: object) -> bool:
+    """Whether the budget states a positive finite number of minutes."""
+    if not (isinstance(value, str) and BUDGET_PATTERN.fullmatch(value)):
+        return False
+    minutes = float(value.split()[0])
+    return math.isfinite(minutes) and minutes > 0
+
+
+def _pin_problems(pin: object) -> list[str]:
+    """Why the pins don't name models with allowed choices for their stages."""
+    choices = ALLOWED_VALUES["pin"]
+    stages = tuple(choices)
+    if not isinstance(pin, dict):
+        return [_sentence("needs_object", label="suite.pin", keys="model names",
+                          value=_json_of(pin))]
+    problems = []
+    for model, settings in pin.items():
+        label = f"suite.pin.{model}"
+        if model not in MODELS:
+            problems.append(_sentence("not_a_model", label=label, name=model,
+                                      models=_quoted_list(MODELS, "and")))
+            continue
+        found = _object_problems(label, settings, stages, optional=stages)
+        if not found:
+            found += _pin_choice_problems(label, settings)
+        problems += found
+    return problems
+
+
+def _pin_choice_problems(label: str, settings: dict[str, object]) -> list[str]:
+    """Why the choice for a named stage is invalid."""
+    problems = []
+    for stage, value in settings.items():
+        allowed = ALLOWED_VALUES["pin"][stage]
+        if isinstance(value, bool) or value not in allowed:
+            options = joined_as_list([_json_of(choice) for choice in allowed], "or")
+            problems.append(_sentence("pin_choice", label=f"{label}.{stage}", choices=options,
+                                      value=_json_of(value)))
+    return problems
+
+
+def suite_add_name_problems(name: str) -> list[str]:
+    """Why a name is not a model, run rule, technique or well-formed request."""
+    technique, _, argument = name.partition(":")
+    if name in (*MODELS, *RUN_RULE_NAMES, *NAMED_TECHNIQUES):
+        return []
+    if technique in NAMED_TECHNIQUES:
+        return [_sentence("named_technique_no_argument", name=_json_of(name),
+                          technique=_json_of(technique))]
+    if technique == "without_years":
+        return ([] if YEARS_PATTERN.fullmatch(argument)
+                else [_sentence("named_years", name=_json_of(name))])
+    if technique == "learning_curve":
+        return ([] if argument in MODELS
+                else [_sentence("learning_curve_model", name=_json_of(name),
+                                models=_quoted_list(MODELS, "and"))])
+    if (technique in SUITE_ADD_ARGUMENTS
+            and _takes_suite_arguments(argument.split(":"), SUITE_ADD_ARGUMENTS[technique])):
+        return []
+    requests = ["without_years:<years>", "learning_curve:<model>"]
+    for request, form in SUITE_ADD_ARGUMENTS.items():
+        request += "".join(f":<{column}>" for column in form["columns"])
+        if "number" in form:
+            request += f':<{form["number"]}>'
+        if "option" in form:
+            request += f'[:{form["option"]}]'
+        requests.append(request)
+    return [_sentence("suite_add_name", name=_json_of(name),
+                      models=_quoted_list(MODELS, "or"),
+                      run_rules=_quoted_list(RUN_RULE_NAMES, "or"),
+                      techniques=_quoted_list(NAMED_TECHNIQUES, "or"),
+                      requests=_quoted_list(requests, "or"))]
+
+
+def _takes_suite_arguments(parts: list[str], form: dict[str, object]) -> bool:
+    """Whether the request names its columns and any required number or optional choice."""
+    count = len(form["columns"])
+    columns, rest = parts[:count], parts[count:]
+    if len(columns) != count or not all(_is_text(column) for column in columns):
+        return False
+    if "number" in form:
+        if len(rest) != 1:
+            return False
+        try:
+            return math.isfinite(float(rest[0]))
+        except ValueError:
+            return False
+    return not rest or ("option" in form and rest == [form["option"]])
 
 
 def _only_problems(only: object) -> list[str]:
@@ -1334,6 +1634,26 @@ def _effects_problems(effects: object) -> list[str]:
     limit = effects["search_time_limit_minutes"]
     if not (_is_json_number(limit) and limit > 0):
         problems.append(_sentence("search_time_limit", value=_json_of(limit)))
+    return problems + _what_if_problems(effects["what_if"])
+
+
+def _what_if_problems(questions: object) -> list[str]:
+    """Why the questions don't give a Node and the value to set it to."""
+    label = "effects.what_if"
+    problems = _items_problems(label, questions, EXAMPLES[label])
+    if problems:
+        return problems
+    for number, question in enumerate(questions, start=1):
+        item = f"{label} item {number}"
+        found = _object_problems(item, question, WHAT_IF_KEYS)
+        if not found:
+            if not _is_text(question["node"]):
+                found.append(_sentence("what_if_node", label=item,
+                                       value=_json_of(question["node"])))
+            if not (_is_round_trip_number(question["value"]) or _is_text(question["value"])):
+                found.append(_sentence("what_if_value", label=item,
+                                       value=_json_of(question["value"])))
+        problems += found
     return problems
 
 
@@ -1405,6 +1725,14 @@ def _graph_request_problems(label: str, request: object) -> list[str]:
     table = request["table"]
     if not (table is None or (_is_text(table) and table.startswith(TABLE_PREFIX))):
         problems.append(_sentence("graph_table", label=label, value=_json_of(table)))
+    model = request["model"]
+    if request["kind"] == MODEL_GRAPH_KIND:
+        has_columns = _is_text(request["y"]) and _is_text(request["x"])
+        if model not in MODELS or not has_columns or request["group"] is not None or (
+                table is not None):
+            problems.append(_sentence("graph_model_fields", label=label))
+    elif model is not None:
+        problems.append(_sentence("graph_model_only", label=label))
     return problems + _graph_parts_problems(label, request["parts"])
 
 
@@ -1611,10 +1939,21 @@ def _is_whole_number(value: object) -> bool:
 
 
 def _is_json_number(value: object) -> bool:
-    """Whether `value` is a finite number JavaScript holds exactly (true and false are not)."""
+    """Whether `value` is a finite float or safe integer (true and false are not)."""
     if isinstance(value, float):
         return math.isfinite(value)
     return _is_whole_number(value)
+
+
+def _is_round_trip_number(value: object) -> bool:
+    """Whether the Dashboard's JSON spelling satisfies the same check when read back."""
+    if not _is_json_number(value):
+        return False
+    if not isinstance(value, float) or not value.is_integer():
+        return True
+    # An integral float in this gap is written as digits and parsed as an unsafe integer.
+    size = abs(value)
+    return size <= LARGEST_WHOLE_NUMBER or size >= EXPONENTIAL_INTEGER_FROM
 
 
 def _is_proposal_id(value: object) -> bool:
@@ -1662,6 +2001,8 @@ def _values_under(key: str, items: list[object]) -> list[object]:
 def _json_of(value: object) -> str:
     """`value` as JSON writes it, for a message; a value JSON can't write, as Python shows
     it."""
+    if isinstance(value, float) and math.isfinite(value):
+        return _number_text(value)
     try:
         return json.dumps(value, ensure_ascii=False)
     except (TypeError, ValueError):

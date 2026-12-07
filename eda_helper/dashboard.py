@@ -73,6 +73,7 @@ twice, here and in Python, and the parity tests hold the two alike. The element 
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from . import artifacts, cache, clean_dataset, column_types, costs, graph_menu, page
@@ -205,6 +206,12 @@ OBJECTIVE_FIELD = field("objective", "Objective", "object", fields=[
     field("confidence", "Confidence level", "number",
           "The level of every interval and test the run reports, such as 0.95, the usual "
           "one; 0.9 and 0.99 are the others in common use."),
+    field("costs", "Costs of decisions", "json",
+          'Write the business units and one matrix per Target. In {"units": "$", '
+          '"late": {"yes": {"no": 400}, "no": {"yes": 50}}}, deciding no when an order '
+          'is actually late costs $400. Enter gains as negative costs, such as -25 for a '
+          '$25 gain. Use a column name for a cost that varies by row. A missing cell costs 0.',
+          workflows=run_file.READ_IN["objective.costs"]),
     notes_field(),
 ])
 
@@ -244,6 +251,12 @@ COLUMNS_FIELD = field("columns", "Columns", "object", fields=[
           workflows=run_file.READ_IN["columns.fills"], allowed="fills",
           add_label="Fill a column", remove_label="Remove this fill", new_value="median",
           key_label="Column", value_label="Fill"),
+    field("features", "Feature requests", "json",
+          'Example: {"date_pairs": [["ordered", "shipped"]], "holidays": "holidays.csv", '
+          '"lags": ["order_value"]}. This requests days from order to shipment, holiday '
+          'flags from a CSV of holiday dates in the Study\'s holidays folder, and earlier '
+          'order values and rolling summaries for each Unit. Lags need a Unit key and a date.',
+          workflows=run_file.READ_IN["columns.features"]),
     notes_field(),
 ])
 
@@ -323,10 +336,12 @@ SPLIT_FIELD = field("split", "The Split", "object", fields=[
     notes_field(),
 ])
 
-SUITE_FIELD = field("suite", "The suite", "object", fields=[
-    field("add", "Tests and charts to add", "methods_to_add",
-          "By name, one per line. Naming one only adds it to the defaults; nothing here leaves "
-          "one out. Models are ticked in the Model library below."),
+INTERACTIONS_MIN, INTERACTIONS_MAX = run_file.RANGES["suite.interactions"]
+COVERAGE_MIN, COVERAGE_MAX = run_file.RANGES["suite.coverage"]
+SUITE_DEFAULTS = run_file.LATER_KEYS["section_keys"]["suite"]
+INTERACTION_MEMORY_THRESHOLD = run_file.RUN_FILE_RULES["interaction_memory_threshold"]
+
+SUITE_MODEL_FIELDS = [
     field("only", "The Model library", "model_library",
           "Which models the models step fits. Tick a model to fit it, and open its settings "
           "from its row. Fitting fewer makes a rerun quicker.",
@@ -352,6 +367,43 @@ SUITE_FIELD = field("suite", "The suite", "object", fields=[
           run_file.RUN_FILE_RULES["winner_check_help"]["winner_small_bin_share"]),
     field("winner_min_distinct", "Fewest different predictions before a warning", "whole",
           run_file.RUN_FILE_RULES["winner_check_help"]["winner_min_distinct"]),
+    field("search", "Guided search", "one_of",
+          '"default" asks for a search that tries and scores model choices on the Validation '
+          'part. "off" asks for only the plain fit, using the Run file and accepted Proposals.',
+          allowed="search"),
+    field("pin", "Fixed choices by model", "json",
+          'A pinned model skips the search and uses the plain fit\'s choices for anything '
+          'omitted. Copy a model name from the Model library. Example: '
+          '{"logit": {"weights": "balanced", "predictors": "pruned", "reduction": "none"}}. '
+          'Allowed choices by stage: '
+          + '; '.join(f"{stage} ({', '.join(map(json.dumps, choices))})"
+                      for stage, choices in run_file.ALLOWED_VALUES["pin"].items()) + '.'),
+    field("budget", "Search budget", "budget",
+          'Type 90 minutes and clear the field for the default. The search spends this '
+          'allowance on work to try. The amount sets no clock deadline.'),
+    field("fit_weights", "Weights used to fit", "one_of",
+          'Choose "stratum" to give the rows in each group defined by the Split their '
+          'original share of influence in the fit. Choose None to fit without those weights.',
+          allowed="fit_weights", nullable=True),
+    field("interactions", "Interactions to keep", "whole",
+          f'Keep {SUITE_DEFAULTS["interactions"]} by default. Use {INTERACTIONS_MIN} to turn '
+          f"them off. The range is {INTERACTIONS_MIN} to {INTERACTIONS_MAX}. A value "
+          f"outside that range gives a warning. More than "
+          f"{INTERACTION_MEMORY_THRESHOLD} can use more memory."),
+    field("coverage", "Prediction interval coverage", "number",
+          f'The default, {SUITE_DEFAULTS["coverage"]}, asks the interval to cover '
+          f'{SUITE_DEFAULTS["coverage"]:.0%} of future outcomes. Use a number from '
+          f"{COVERAGE_MIN} to {COVERAGE_MAX}."),
+]
+
+SUITE_FIELD = field("suite", "The suite", "object", fields=[
+    field("add", "Tests, charts and techniques to add", "methods_to_add",
+          "Enter one request per line. Use without_years:2019,2020 to request a separate "
+          "fit leaving out those years, or learning_curve:logit to request Logit's score "
+          f"as Training size grows. A rule such as {run_file.RUN_RULE_NAMES[1]} applies "
+          "to the run's control charts. Tick a model below to add it.",
+          describe_help="Enter one request per line, such as mahalanobis."),
+    *[{**option, "workflows": ["explore"]} for option in SUITE_MODEL_FIELDS],
     notes_field(),
 ])
 
@@ -363,8 +415,14 @@ COMBINATIONS_FIELD = field(
     fields=[field("name", "Name", "text",
                   "The new Predictor's name, such as revenue_per_order."),
             field("operation", "Operation", "one_of",
-                  '"ratio" and "difference" take two columns, in order: the first divided '
-                  'by, or less, the second. "product" and "sum" take two or more.',
+                  '"ratio" divides the first column by the second. "difference" subtracts '
+                  'the second from the first. "product" multiplies and "sum" adds two or '
+                  'more columns. For "slope by level" and "deviation from group", put the '
+                  'number column first and the category second. The slope option lets the '
+                  'number have a different slope for each category level. The deviation '
+                  'option subtracts that level\'s Training mean from each value. "combined" '
+                  'joins two or more category columns in the listed order, such as site '
+                  'and shift giving north | weekend. The last three are for Explore.',
                   allowed="operations"),
             field("columns", "Columns", "names", "One column name per line, in order."),
             notes_field()])
@@ -379,6 +437,10 @@ EFFECTS_FIELD = field("effects", "The effects Workflow", "object", fields=[
           "The days between a Unit passing such a Node and the day whose value it takes."),
     field("search_time_limit_minutes", "Time limit of the graph search, in minutes",
           "number", "How long the search of the data for a Causal graph may run."),
+    field("what_if", "What if questions", "json",
+          'Request an Effects estimate for a scenario, such as [{"node": "staffing", '
+          '"value": 12}] to estimate the outcome with staffing at 12 for every Unit. '
+          'The Clean dataset stays as it is.'),
     notes_field(),
 ])
 
@@ -414,7 +476,7 @@ GRAPHS_FIELD = field(
     "Report names its graph by that id, and an Analyst note on the graph goes under it.",
     add_label="Add", remove_label="Remove this graph",
     new={"kind": "", "y": None, "x": None, "group": None,
-         "parts": list(run_file.GRAPH_PARTS), "table": None})
+         "parts": list(run_file.GRAPH_PARTS), "table": None, "model": None})
 
 COMPARE_WITH_FIELD = field(
     "compare_with", "Compare with", "name_or_null",
@@ -442,11 +504,10 @@ PANELS: list[dict[str, object]] = [
               "and the third is opened only to confirm.",
      "field": SPLIT_FIELD},
     {"section": "suite", "title": "The suite",
-     "intro": "The models the run fits and their settings, the tests and charts it adds to "
-              "its defaults, and the leaderboard.",
+     "intro": "Which methods the run uses and what to add.",
      "field": SUITE_FIELD},
     {"section": "combinations", "title": "Combination Predictors",
-     "intro": "New Predictors, each a ratio, difference, product or sum of columns.",
+     "intro": "Make new Predictors from columns you name.",
      "field": COMBINATIONS_FIELD},
     {"section": "effects", "title": "The effects Workflow",
      "intro": "How the run follows each Unit to its outcome, and how long the search of the "
@@ -767,7 +828,8 @@ function isNumber(value) {
     return false;
   }
   const size = Math.abs(value);
-  return !Number.isInteger(value) || size <= RUN_FILE.largest_whole_number || size >= 1e21;
+  return !Number.isInteger(value) || size <= RUN_FILE.largest_whole_number
+    || size >= RUN_FILE.exponential_integer_from;
 }
 
 // Whether `value` is a Proposal id: text, never digits alone, which JavaScript would move to
@@ -1024,16 +1086,23 @@ function withLaterKeys(runFile) {
     }
   }
   const objective = filled.objective;
-  if (isObject(objective) && Array.isArray(objective.hypotheses)) {
-    for (const hypothesis of objective.hypotheses.filter(isObject)) {
-      for (const [key, value] of Object.entries(LATER_KEYS.hypothesis)) {
-        if (!hasKey(hypothesis, key)) {
-          hypothesis[key] = value;
+  if (isObject(objective)) {
+    fillItemDefaults(objective.hypotheses, LATER_KEYS.hypothesis);
+  }
+  fillItemDefaults(filled.graphs, LATER_KEYS.graph_request);
+  return filled;
+}
+
+function fillItemDefaults(items, defaults) {
+  if (Array.isArray(items)) {
+    for (const item of items.filter(isObject)) {
+      for (const [key, value] of Object.entries(defaults)) {
+        if (!hasKey(item, key)) {
+          item[key] = value;
         }
       }
     }
   }
-  return filled;
 }
 
 // The default of the later key `label` names, such as "graphs" or "columns.fills".
@@ -1092,11 +1161,101 @@ function warningsInRunFile(runFile) {
       'winner_threshold_outside'));
   }
   if (Array.isArray(suite.only)) {
-    warnings.push(...suite.only.filter(name => suite.add.includes(name)).map(
-      name => checkSentence('only_and_add', {name})));
+    const fitted = modelsFittedBy(suite.add, suite.only);
+    const inBoth = suite.only.filter(name => suite.add.includes(name) && fitted.includes(name));
+    warnings.push(...inBoth.map(name => checkSentence('only_and_add', {name})));
   }
   warnings.push(...settingsWarnings(suite));
+  warnings.push(...searchWarnings(suite));
+  for (const warning of costsWarnings(filled.objective.costs)) {
+    warnings.push(warning);
+  }
+  if (filled.workflow === 'prepare') {
+    for (const {name, operation} of filled.combinations) {
+      if (ALLOWED_VALUES.training_operations.includes(operation)) {
+        warnings.push(checkSentence('training_combination', {name, operation}));
+      }
+    }
+  }
   return [...warnings, ...graphsWarnings(filled.graphs)];
+}
+
+function searchWarnings(suite) {
+  const warnings = outsideRangeWarnings('suite.interactions', suite.interactions,
+    'suite_interactions_outside');
+  warnings.push(...outsideRangeWarnings('suite.coverage', suite.coverage,
+    'suite_coverage_outside'));
+  const most = RUN_FILE.interaction_memory_threshold;
+  if (suite.interactions > most) {
+    warnings.push(checkSentence('interactions_memory', {value: suite.interactions, most}));
+  }
+  for (const key of ['only', 'add']) {
+    if (Array.isArray(suite[key])) {
+      for (const row of RULES.models.rows) {
+        if (row.tier === 'out' && suite[key].includes(row.name)) {
+          warnings.push(checkSentence('out_model',
+            {key, name: row.name, reason: row.out_reason}));
+        }
+      }
+    }
+  }
+  return warnings;
+}
+
+function costsWarnings(costs) {
+  const warnings = [];
+  for (const [target, matrix] of Object.entries(costs)) {
+    if (target === 'units') {
+      continue;
+    }
+    const classes = new Set(Object.keys(matrix));
+    const rows = new Map();
+    let supplied = 0;
+    for (const [actual, row] of Object.entries(matrix)) {
+      const columns = Object.keys(row);
+      rows.set(actual, columns.length);
+      supplied += columns.length;
+      for (const decided of columns) {
+        classes.add(decided);
+      }
+    }
+    const count = classes.size ** 2 - supplied;
+    if (count === 0) {
+      continue;
+    }
+    const label = `objective.costs.${costClassName(target)}`;
+    const most = RUN_FILE.most_cost_examples;
+    const examples = missingCostExamples(matrix, classes, rows, most);
+    if (count <= most) {
+      for (const example of examples) {
+        warnings.push(checkSentence('costs_missing', {label: `${label}.${example}`}));
+      }
+    } else {
+      warnings.push(checkSentence('costs_missing_summary',
+        {label, count, examples: joinedAsList(examples, 'and')}));
+    }
+  }
+  return warnings;
+}
+
+// Collect the first few missing cells in order, skipping full rows.
+function missingCostExamples(matrix, classes, rows, most) {
+  const examples = [];
+  for (const actual of classes) {
+    if (rows.get(actual) === classes.size) {
+      continue;
+    }
+    const row = rows.has(actual) ? matrix[actual] : {};
+    for (const decided of classes) {
+      if (!hasKey(row, decided)) {
+        examples.push(`${costClassName(actual)}.${costClassName(decided)}`);
+        if (examples.length === most) {
+          return examples;
+        }
+      }
+    }
+  }
+  return examples;
 }
 
 // The warning `name` when `value`, the option `label`, is outside its range.
@@ -1116,7 +1275,7 @@ function graphsWarnings(graphs) {
   const firstAsked = new Map();
   graphs.forEach((request, index) => {
     const asked = JSON.stringify([request.kind, request.y, request.x, request.group,
-      [...request.parts].sort(), request.table]);
+      [...request.parts].sort(), request.table, request.model]);
     if (firstAsked.has(asked)) {
       warnings.push(checkSentence('graph_twice', {first: firstAsked.get(asked),
         second: index + 1}));
@@ -1195,7 +1354,58 @@ function objectiveProblems(objective) {
     problems.push(...hypothesisProblems(`objective.hypotheses item ${index + 1}`, hypothesis,
       offered));
   });
+  return [...problems, ...costsProblems(objective.costs, [...offered.keys()])];
+}
+
+function costsProblems(costs, targets) {
+  if (!isObject(costs)) {
+    return [checkSentence('costs_row', {label: 'objective.costs', value: jsonOf(costs)})];
+  }
+  const problems = [];
+  for (const [target, matrix] of Object.entries(costs)) {
+    const name = costClassName(target);
+    const label = `objective.costs.${name}`;
+    if (target === 'units') {
+      if (targets.includes('units')) {
+        problems.push(checkSentence('costs_reserved', {}));
+      }
+      if (!isText(matrix)) {
+        problems.push(checkSentence('costs_units', {label, value: jsonOf(matrix)}));
+      }
+    } else if (!targets.includes(name)) {
+      const names = targets.length > 0 ? listed(targets, 'and') : 'none';
+      problems.push(checkSentence('costs_target', {name: jsonOf(name), targets: names}));
+    } else {
+      problems.push(...costMatrixProblems(label, matrix));
+    }
+  }
   return problems;
+}
+
+function costMatrixProblems(label, matrix) {
+  if (!isObject(matrix)) {
+    return [checkSentence('costs_row', {label, value: jsonOf(matrix)})];
+  }
+  const problems = [];
+  for (const [actual, row] of Object.entries(matrix)) {
+    const rowLabel = `${label}.${costClassName(actual)}`;
+    if (!isObject(row)) {
+      problems.push(checkSentence('costs_row', {label: rowLabel, value: jsonOf(row)}));
+      continue;
+    }
+    for (const [decided, value] of Object.entries(row)) {
+      if (!(isNumber(value) || isText(value))) {
+        const cellLabel = `${rowLabel}.${costClassName(decided)}`;
+        problems.push(checkSentence('costs_cell', {label: cellLabel, value: jsonOf(value)}));
+      }
+    }
+  }
+  return problems;
+}
+
+function costClassName(name) {
+  const unmarked = name.slice(KEPT_PLACE.length);
+  return name.startsWith(KEPT_PLACE) && /^[0-9]+$/.test(unmarked) ? unmarked : name;
 }
 
 function targetProblems(label, target) {
@@ -1287,7 +1497,35 @@ function columnsProblems(columns) {
   });
   problems.push(...repeated(valuesUnder('column', columns.kinds)).map(
     name => checkSentence('tagged_twice', {name})));
-  return [...problems, ...fillsProblems(columns.fills)];
+  return [...problems, ...fillsProblems(columns.fills), ...featuresProblems(columns.features)];
+}
+
+function featuresProblems(features) {
+  const label = 'columns.features';
+  const problems = objectProblems(label, features, ORDERS.features, ORDERS.features);
+  if (problems.length > 0) {
+    return problems;
+  }
+  const pairs = features.date_pairs;
+  if (hasKey(features, 'date_pairs') && !isDatePairs(pairs)) {
+    problems.push(checkSentence('feature_date_pairs', {value: jsonOf(pairs)}));
+  }
+  if (hasKey(features, 'holidays')) {
+    const holidays = features.holidays;
+    if (!(isText(holidays) && matchesRunFilePattern(holidays, 'holiday_file_pattern'))) {
+      problems.push(checkSentence('holiday_file', {value: jsonOf(holidays)}));
+    }
+  }
+  if (hasKey(features, 'lags')) {
+    const path = `${label}.lags`;
+    problems.push(...namesProblems(path, features.lags, EXAMPLES[path]));
+  }
+  return problems;
+}
+
+function isDatePairs(value) {
+  return Array.isArray(value) && value.every(
+    pair => Array.isArray(pair) && pair.length === 2 && pair.every(isText));
 }
 
 function fillsProblems(fills) {
@@ -1475,7 +1713,154 @@ function suiteProblems(suite) {
   for (const key of ['leaderboard', 'winner_min_distinct']) {
     problems.push(...wholeNumberProblems(`suite.${key}`, suite[key], LEAST[`suite.${key}`]));
   }
+  return [...problems, ...searchProblems(suite)];
+}
+
+function searchProblems(suite) {
+  const problems = oneOfProblems('suite.search', suite.search, ALLOWED_VALUES.search);
+  problems.push(...pinProblems(suite.pin));
+  if (suite.budget !== null && !isBudget(suite.budget)) {
+    problems.push(checkSentence('budget_minutes', {value: jsonOf(suite.budget)}));
+  }
+  if (suite.fit_weights !== null) {
+    problems.push(...oneOfProblems('suite.fit_weights', suite.fit_weights,
+      ALLOWED_VALUES.fit_weights));
+  }
+  if (!isWholeNumber(suite.interactions)) {
+    problems.push(checkSentence('whole_number_type', {label: 'suite.interactions',
+      value: jsonOf(suite.interactions)}));
+  }
+  if (!isNumber(suite.coverage)) {
+    problems.push(checkSentence('number', {label: 'suite.coverage',
+      value: jsonOf(suite.coverage)}));
+  }
+  if (Array.isArray(suite.add)) {
+    for (const name of suite.add.filter(isText)) {
+      problems.push(...suiteAddNameProblems(name));
+    }
+  }
   return problems;
+}
+
+function matchesRunFilePattern(value, key) {
+  const matched = new RegExp(`^(?:${RUN_FILE[key]})$`).exec(value);
+  return matched !== null && matched[0] === value;
+}
+
+function isBudget(value) {
+  if (typeof value !== 'string' || !matchesRunFilePattern(value, 'budget_pattern')) {
+    return false;
+  }
+  const minutes = Number(value.split(' ')[0]);
+  return Number.isFinite(minutes) && minutes > 0;
+}
+
+function pinProblems(pin) {
+  if (!isObject(pin)) {
+    return [checkSentence('needs_object', {label: 'suite.pin', keys: 'model names',
+      value: jsonOf(pin)})];
+  }
+  const stages = Object.keys(ALLOWED_VALUES.pin);
+  const problems = [];
+  for (const [model, settings] of Object.entries(pin)) {
+    const label = `suite.pin.${model}`;
+    if (!ALLOWED_VALUES.models.includes(model)) {
+      problems.push(checkSentence('not_a_model', {label, name: model,
+        models: listed(ALLOWED_VALUES.models, 'and')}));
+      continue;
+    }
+    const found = objectProblems(label, settings, stages, stages);
+    problems.push(...found);
+    if (found.length === 0) {
+      problems.push(...pinChoiceProblems(label, settings));
+    }
+  }
+  return problems;
+}
+
+function pinChoiceProblems(label, settings) {
+  const problems = [];
+  for (const [stage, value] of Object.entries(settings)) {
+    const allowed = ALLOWED_VALUES.pin[stage];
+    if (!allowed.includes(value)) {
+      const choices = joinedAsList(allowed.map(choice => jsonOf(choice)), 'or');
+      problems.push(checkSentence('pin_choice', {label: `${label}.${stage}`, choices,
+        value: jsonOf(value)}));
+    }
+  }
+  return problems;
+}
+
+function suiteAddNameProblems(name) {
+  const [technique, ...parts] = name.split(':');
+  const argument = parts.join(':');
+  const models = ALLOWED_VALUES.models;
+  const runRules = ALLOWED_VALUES.run_rules;
+  const techniques = ALLOWED_VALUES.named_techniques;
+  const forms = ALLOWED_VALUES.suite_add_arguments;
+  if (models.includes(name) || runRules.includes(name) || techniques.includes(name)) {
+    return [];
+  }
+  if (techniques.includes(technique)) {
+    return [checkSentence('named_technique_no_argument', {name: jsonOf(name),
+      technique: jsonOf(technique)})];
+  }
+  if (technique === 'without_years') {
+    return matchesRunFilePattern(argument, 'years_pattern')
+      ? [] : [checkSentence('named_years', {name: jsonOf(name)})];
+  }
+  if (technique === 'learning_curve') {
+    return models.includes(argument) ? [] : [checkSentence('learning_curve_model',
+      {name: jsonOf(name), models: listed(models, 'and')})];
+  }
+  if (hasKey(forms, technique) && takesSuiteArguments(parts, forms[technique])) {
+    return [];
+  }
+  const requests = ['without_years:<years>', 'learning_curve:<model>'];
+  for (const [request, form] of Object.entries(forms)) {
+    let example = request + form.columns.map(column => `:<${column}>`).join('');
+    if (hasKey(form, 'number')) {
+      example += `:<${form.number}>`;
+    }
+    if (hasKey(form, 'option')) {
+      example += `[:${form.option}]`;
+    }
+    requests.push(example);
+  }
+  return [checkSentence('suite_add_name', {name: jsonOf(name), models: listed(models, 'or'),
+    run_rules: listed(runRules, 'or'), techniques: listed(techniques, 'or'),
+    requests: listed(requests, 'or')})];
+}
+
+function takesSuiteArguments(parts, form) {
+  const count = form.columns.length;
+  if (parts.length < count || !parts.slice(0, count).every(isText)) {
+    return false;
+  }
+  const rest = parts.slice(count);
+  if (hasKey(form, 'number')) {
+    return rest.length === 1 && isSuiteNumberText(rest[0]);
+  }
+  return rest.length === 0 || (rest.length === 1 && rest[0] === form.option);
+}
+
+// The finite decimal spellings Python's float() reads, including grouped and Unicode digits.
+function isSuiteNumberText(text) {
+  const normalized = text.trim().replace(/[^\x00-\x7f]/gu, character => {
+    if (!/\p{Nd}/u.test(character)) {
+      return character;
+    }
+    const point = character.codePointAt(0);
+    let start = point;
+    while (/\p{Nd}/u.test(String.fromCodePoint(start - 1))) {
+      start -= 1;
+    }
+    return String((point - start) % 10);
+  });
+  const digits = '[0-9](?:_?[0-9])*';
+  const decimal = new RegExp(`^[+-]?(?:${digits}(?:\\.(?:${digits})?)?|\\.${digits})`
+    + `(?:[eE][+-]?${digits})?$`);
+  return decimal.test(normalized) && Number.isFinite(Number(normalized.replaceAll('_', '')));
 }
 
 function onlyProblems(only) {
@@ -1704,6 +2089,29 @@ function effectsProblems(effects) {
   if (!(isNumber(limit) && limit > 0)) {
     problems.push(checkSentence('search_time_limit', {value: jsonOf(limit)}));
   }
+  return [...problems, ...whatIfProblems(effects.what_if)];
+}
+
+function whatIfProblems(questions) {
+  const label = 'effects.what_if';
+  const problems = itemsProblems(label, questions, EXAMPLES[label]);
+  if (problems.length > 0) {
+    return problems;
+  }
+  questions.forEach((question, index) => {
+    const item = `${label} item ${index + 1}`;
+    const found = objectProblems(item, question, ORDERS.what_if);
+    if (found.length === 0) {
+      if (!isText(question.node)) {
+        found.push(checkSentence('what_if_node', {label: item, value: jsonOf(question.node)}));
+      }
+      if (!(isNumber(question.value) || isText(question.value))) {
+        found.push(checkSentence('what_if_value',
+          {label: item, value: jsonOf(question.value)}));
+      }
+    }
+    problems.push(...found);
+  });
   return problems;
 }
 
@@ -1781,6 +2189,14 @@ function graphRequestProblems(label, request) {
   const table = request.table;
   if (!(table === null || (isText(table) && table.startsWith(DATA.patterns.table_prefix)))) {
     problems.push(checkSentence('graph_table', {label, value: jsonOf(table)}));
+  }
+  if (request.kind === ALLOWED_VALUES.model_graph_kind) {
+    if (!ALLOWED_VALUES.models.includes(request.model) || !isText(request.y)
+        || !isText(request.x) || request.group !== null || table !== null) {
+      problems.push(checkSentence('graph_model_fields', {label}));
+    }
+  } else if (request.model !== null) {
+    problems.push(checkSentence('graph_model_only', {label}));
   }
   return [...problems, ...graphPartsProblems(label, request.parts)];
 }
@@ -1919,6 +2335,12 @@ function inFixedOrder(runFile) {
   objective.hypotheses = objective.hypotheses.map(
     hypothesis => keysInOrder(hypothesis, ORDERS.hypothesis));
   ordered.columns.kinds = ordered.columns.kinds.map(kind => keysInOrder(kind, ORDERS.kind));
+  ordered.columns.features = keysInOrder(ordered.columns.features, ORDERS.features);
+  ordered.effects.what_if = ordered.effects.what_if.map(
+    item => keysInOrder(item, ORDERS.what_if));
+  const stages = Object.keys(ALLOWED_VALUES.pin);
+  ordered.suite.pin = Object.fromEntries(Object.entries(ordered.suite.pin).map(
+    ([model, choices]) => [model, keysInOrder(choices, stages)]));
   ordered.combinations = ordered.combinations.map(
     combination => keysInOrder(combination, ORDERS.combination));
   ordered.quality_rules = ordered.quality_rules.map(
@@ -2106,7 +2528,7 @@ const FIELD_ELEMENTS = {
   whole: textField, whole_or_null: textField, number: textField, pairs: pairsField,
   model_library: modelLibraryField, methods_to_add: methodsToAddField,
   library_settings: librarySettingsField, choices: choicesField,
-  graph_requests: graphRequestsField,
+  graph_requests: graphRequestsField, json: jsonField, budget: budgetField,
 };
 const NUMBER_TEXT = /^-?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$/;
 const ARTIFACT_ID = new RegExp(`^(?:${DATA.patterns.artifact_id})$`);
@@ -2223,6 +2645,45 @@ function notesField(holder, field, path) {
   return labelled(field, box, path);
 }
 
+// A small editable JSON value, with any typing error shown before the edit can be saved.
+function jsonField(holder, field, path) {
+  const shown = withoutKeptPlaceMarks(JSON.stringify(holder[field.key], null, 2));
+  const box = make('textarea', {rows: 4, value: shown}, []);
+  box.addEventListener('input', () => {
+    delete current.typingProblems[path];
+    try {
+      holder[field.key] = parsedKeepingKeyOrder(box.value);
+    } catch {
+      current.typingProblems[path] = `${path}: enter valid JSON, using the example above.`;
+    }
+    refreshProblems();
+  });
+  return labelled(field, box, path);
+}
+
+function budgetField(holder, field, path) {
+  const box = make('input', {type: 'text', value: shownText(holder[field.key])}, []);
+  const conversion = make('output', {className: 'help'}, []);
+  const showConversion = () => {
+    conversion.textContent = '';
+    if (isBudget(holder[field.key])) {
+      const hours = Number(holder[field.key].split(' ')[0]) / 60;
+      const words = hours.toLocaleString('en', {maximumSignificantDigits: 4});
+      conversion.textContent = ` (${words} ${hours === 1 ? 'hour' : 'hours'})`;
+    }
+  };
+  box.addEventListener('input', () => {
+    holder[field.key] = box.value.trim() === '' ? null : box.value.trim();
+    showConversion();
+    refreshProblems();
+  });
+  showConversion();
+  const block = labelled(field, box, path);
+  conversion.htmlFor = box.id;
+  block.append(conversion);
+  return block;
+}
+
 function namesField(holder, field, path) {
   const box = make('textarea', {rows: 3, value: holder[field.key].join('\n')}, []);
   box.addEventListener('input', () => {
@@ -2236,9 +2697,12 @@ function oneOfField(holder, field, path) {
   const options = ALLOWED_VALUES[field.allowed].map(
     value => make('option', {value: value, textContent: value}, []));
   const box = make('select', {}, options);
-  box.value = holder[field.key];
+  if (field.nullable) {
+    box.prepend(make('option', {value: '', textContent: 'None'}, []));
+  }
+  box.value = holder[field.key] ?? '';
   box.addEventListener('change', () => {
-    holder[field.key] = box.value;
+    holder[field.key] = field.nullable && box.value === '' ? null : box.value;
     refreshProblems();
   });
   return labelled(field, box, path);
@@ -3315,8 +3779,8 @@ function notOfferedList() {
     + 'runs, with why']), make('ul', {}, items)]);
 }
 
-// The tests and charts suite.add names, one per line. The models it names are ticked in the
-// Model library, which writes them after these.
+// The tests, charts and techniques suite.add names, one per line. The models it names are
+// ticked in the Model library, which writes them after these.
 function methodsToAddField(holder, field, path) {
   const box = make('textarea', {rows: 3,
     value: holder[field.key].filter(name => !isOfferedModel(name)).join('\n')}, []);
@@ -3324,7 +3788,8 @@ function methodsToAddField(holder, field, path) {
     holder[field.key] = [...namesOf(box.value), ...holder[field.key].filter(isOfferedModel)];
     refreshProblems();
   });
-  return labelled(field, box, path);
+  const help = current.edited.workflow === 'describe' ? field.describe_help : field.help;
+  return labelled({...field, help}, box, path);
 }
 
 // suite.settings beside the Model library's rows: the box of sample_rows, and each entry no
@@ -3391,7 +3856,7 @@ const GRAPH_REQUESTS = DATA.graph_requests;
 // The run tables a run's take-away Dashboard offers, each {id, title}: those of its Data packet
 // a Graph menu kind draws from, none before go() makes any; and what draws the panel again as
 // the Run file and the Clean datasets read change.
-const graphRequests = {runTables: [], refreshers: []};
+const graphRequests = {runTables: [], fittedModels: {}, refreshers: []};
 
 // The panel's own sentence `name`, filled from `values`.
 function graphRequestSentence(name, values) {
@@ -3490,6 +3955,9 @@ function pickedRequest(newRequest, pick) {
   }
   if (kind.group && pick.group !== '') {
     request.group = pick.group;
+  }
+  if (kind.name === ALLOWED_VALUES.model_graph_kind) {
+    request.model = pick.model;
   }
   return request;
 }
@@ -3593,7 +4061,11 @@ function columnsOffer(pick, choose) {
   if (pick.x !== '') {
     xType = typeOf.get(pick.x);
   }
-  const kinds = kindsThatFit(typeOf.get(pick.y), xType);
+  const models = hasKey(graphRequests.fittedModels, pick.y)
+    ? graphRequests.fittedModels[pick.y] : [];
+  const modelCurve = ALLOWED_VALUES.model_graph_kind;
+  const kinds = kindsThatFit(typeOf.get(pick.y), xType).filter(
+    name => name !== modelCurve || models.length > 0);
   keepKindAmong(pick, kinds);
   if (kinds.length === 0) {
     controls.push(make('p', {className: 'help'}, [sentenceOf('graph_menu', 'no_kind_fits'),
@@ -3612,6 +4084,13 @@ function columnsOffer(pick, choose) {
       controls.push(make('p', {className: 'help'}, [graphRequestSentence('top_and_other',
         {most: GRAPH_MENU.most_group_levels, top: GRAPH_MENU.most_group_levels - 1})]));
     }
+  }
+  if (pick.kind === modelCurve) {
+    if (!models.includes(pick.model)) {
+      pick.model = models[0];
+    }
+    controls.push(pickLabelled('Model fitted for this Target', pickSelect('model',
+      models.map(model => [model, model]), pick.model, choose('model'))));
   }
   return {kinds: kinds, controls: controls};
 }
@@ -3636,7 +4115,7 @@ function offerOf(pick, redraw) {
 // each with a warning.
 function graphRequestsField(holder, field, path) {
   const pick = {source: GRAPH_REQUESTS.sources[0][0], table: '', y: '', x: '', group: '',
-    kind: '', parts: [...field.new.parts]};
+    model: '', kind: '', parts: [...field.new.parts]};
   const list = make('ul', {}, []);
   const picker = make('div', {}, []);
   const said = make('ul', {className: 'warnings'}, []);
@@ -5404,6 +5883,7 @@ function openTakeAway() {
   const inputs = JSON.parse(text);
   library.run = inputs.model_library ?? null;
   graphRequests.runTables = inputs.run_tables ?? [];
+  graphRequests.fittedModels = inputs.fitted_models ?? {};
   for (const dataset of inputs.clean_datasets) {
     cleanDatasets.set(dataset.name, columnsShown(dataset.columns));
   }

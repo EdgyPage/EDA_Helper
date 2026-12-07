@@ -599,7 +599,7 @@ You get: one Proposal, `run-plan`, the run's **Run plan**: the list of what the 
 by Target, Grouping column and **Period** (a span of time whose Predictors are distributed
 differently from the spans beside it, which the periods Workflow finds), with the checks on
 each column's role and how long the run should take, once earlier runs have finished. It comes
-after `Step 1 of 8: Propose the Run plan`, and here it ends
+after `Step 1 of 9: Propose the Run plan`, and here it ends
 `Every check passed.`
 
 Done when it prints `the run waits here for your Decision`; go to step 18.
@@ -641,23 +641,23 @@ several minutes, longer on a smaller computer; it prints each step and each Targ
 run.go()
 ```
 
-You get: the Workflow's steps 2 to 8 for `order_value`, with two stops on the way, each
+You get: the Workflow's steps 2 to 9 for `order_value`, with two stops on the way, each
 answered by the notebook's step 4 cell:
 
-- `Step 5 of 8: Measure how much the Predictors overlap`. Here `distance_km`, `travel_minutes`
+- `Step 6 of 9: Measure how much the Predictors overlap`. Here `distance_km`, `travel_minutes`
   and `fuel_cost` say nearly the same thing, so it proposes to drop `distance_km` and
   `fuel_cost` and keep `travel_minutes`, by their variance inflation factor (VIF): the number
   of times the overlap multiplies the variance of each one's estimated effect. The step 4 cell
   accepts the Proposal.
-- `Step 6 of 8: Fit the models`. It fits the models it always runs, among them the
+- `Step 7 of 9: Fit the models`. It fits the models it always runs, among them the
   straight-line model, OLS, then checks how OLS misses. Here two checks find a reason for more
   models: OLS's misses grow with order value, so it proposes `model:order_value:gamma_regression` and
   `model:order_value:log_ols`; and a few large misses pull OLS, so it proposes
   `model:order_value:robust_regression`. Each carries its check's evidence. They carry no warning,
-  so the step 4 cell accepts all three, and when you run the step 3 cell again, step 6 runs
+  so the step 4 cell accepts all three, and when you run the step 3 cell again, step 7 runs
   again and fits them too.
 
-Only then do steps 7 and 8 run: the Segments, and the chosen models scored once on the
+Only then do steps 8 and 9 run: the Segments, and the chosen models scored once on the
 Confirmation part. Then `The run is done`.
 
 Done when the notebook's step 3 cell prints `The run is done`; go to step 20.
@@ -714,13 +714,13 @@ Action: in the Report's "Models" part, find the three Proposals step 19's second
 OLS misses found a reason for it, then find the model's scores beside OLS's on the Validation part.
 
 You get: each Proposal with its evidence and its Decision, `Accepted in bulk`, and each model
-scored beside OLS. The Workflow's step 6 waits for these Decisions, so every model was
+scored beside OLS. The Workflow's step 7 waits for these Decisions, so every model was
 chosen before the Confirmation part was opened: it was opened once, and no choice was made
 after seeing its scores.
 
 Done when you have read each model's evidence and scores; go to step 22.
 
-- If you would rather not fit a proposed model, decide it at the `Step 6 of 8` stop before
+- If you would rather not fit a proposed model, decide it at the `Step 7 of 9` stop before
   running the step 4 cell, which then accepts the others, such as
   `run.decide("model:order_value:gamma_regression", "reject", reason="OLS and the robust model are enough for this question.")`.
 - If you want such a model from the start of a later run, name it in that run's `suite.add`,

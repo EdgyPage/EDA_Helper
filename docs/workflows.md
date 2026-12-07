@@ -79,6 +79,8 @@ Starts from:
 
 End goal: what relates to each Target, and where the models of each Target predict worse, in a Report.
 
+"Find unusual rows and measure drift" is a placeholder and produces no results yet.
+
 ```mermaid
 flowchart TD
     m0(["a Clean dataset"])
@@ -86,12 +88,13 @@ flowchart TD
     s1{"1. Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs"}
     s2["2. Read the Clean dataset and the Objective"]
     s3["3. Show each Predictor's whole distribution, with fits before and after its transform"]
-    s4["4. Test each Predictor against each Target, with its effect size"]
-    s5{"5. Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF)"}
-    s6{"6. Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part, and propose models beyond those always run (such as the Gamma model or log-OLS) where the model checks find a reason"}
-    s7["7. Find the Segments, groups of Units the models predict worse than the rest, and the Leads: Segments where every model does, pointing to something the data doesn't measure"]
-    s8["8. Score the best models, chosen on the Validation part, once on the Confirmation part"]
-    s9["9. Write the Report"]
+    s4["4. Find unusual rows and measure drift"]
+    s5["5. Test each Predictor against each Target, with its effect size"]
+    s6{"6. Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF)"}
+    s7{"7. Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part, and propose models beyond those always run (such as the Gamma model or log-OLS) where the model checks find a reason"}
+    s8["8. Find the Segments, groups of Units the models predict worse than the rest, and the Leads: Segments where every model does, pointing to something the data doesn't measure"]
+    s9["9. Score the best models, chosen on the Validation part, once on the Confirmation part"]
+    s10["10. Write the Report"]
     goal(["what relates to each Target, and where the models of each Target predict worse, in a Report"])
     m0 --> s1
     m1 --> s1
@@ -103,20 +106,22 @@ flowchart TD
     s6 --> s7
     s7 --> s8
     s8 --> s9
-    s9 --> goal
+    s9 --> s10
+    s10 --> goal
 ```
 
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
-| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore.run_plan_proposal` | objective, inputs, columns.grouping_columns, columns.period_columns, columns.kinds | ◆ |
-| 2 | Read the Clean dataset and the Objective | `steps_explore.clean_dataset_and_objective` | objective, inputs, decisions.leave_out: |  |
-| 3 | Show each Predictor's whole distribution, with fits before and after its transform | `steps_explore.distributions` | objective, suite.add |  |
-| 4 | Test each Predictor against each Target, with its effect size | `steps_explore.predictors_against_targets` | objective, suite.add |  |
-| 5 | Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF) | `steps_explore.collinearity_and_pruning` | objective | ◆ |
-| 6 | Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part, and propose models beyond those always run (such as the Gamma model or log-OLS) where the model checks find a reason | `steps_explore.models` | objective, columns.fills, suite.add, suite.only, suite.settings, suite.leaderboard, combinations, decisions | ◆ |
-| 7 | Find the Segments, groups of Units the models predict worse than the rest, and the Leads: Segments where every model does, pointing to something the data doesn't measure | `steps_explore.segments_and_leads` | objective, columns |  |
-| 8 | Score the best models, chosen on the Validation part, once on the Confirmation part | `steps_explore.confirmation` | objective |  |
-| 9 | Write the Report | `report_explore.explore_report` | objective, inputs, suite, graphs, compare_with, decisions |  |
+| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore.run_plan_proposal` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns.grouping_columns, columns.period_columns, columns.kinds | ◆ |
+| 2 | Read the Clean dataset and the Objective | `steps_explore.clean_dataset_and_objective` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, decisions.leave_out: |  |
+| 3 | Show each Predictor's whole distribution, with fits before and after its transform | `steps_explore.distributions` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, suite.add |  |
+| 4 | Find unusual rows and measure drift | `steps_explore.unusual_rows_and_drift` | objective.confidence, inputs, suite.add |  |
+| 5 | Test each Predictor against each Target, with its effect size | `steps_explore.predictors_against_targets` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, suite.add |  |
+| 6 | Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF) | `steps_explore.collinearity_and_pruning` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes | ◆ |
+| 7 | Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part, and propose models beyond those always run (such as the Gamma model or log-OLS) where the model checks find a reason | `steps_explore.models` | objective, columns.fills, columns.features, suite.add, suite.only, suite.settings, suite.leaderboard, suite.search, suite.pin, suite.budget, suite.fit_weights, suite.interactions, suite.coverage, combinations, decisions | ◆ |
+| 8 | Find the Segments, groups of Units the models predict worse than the rest, and the Leads: Segments where every model does, pointing to something the data doesn't measure | `steps_explore.segments_and_leads` | objective, columns |  |
+| 9 | Score the best models, chosen on the Validation part, once on the Confirmation part | `steps_explore.confirmation` | objective |  |
+| 10 | Write the Report | `report_explore.explore_report` | objective, inputs, suite, graphs, compare_with, decisions |  |
 
 ## effects
 
@@ -159,10 +164,10 @@ flowchart TD
 
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
-| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_effects.run_plan_proposal` | objective, inputs, columns.grouping_columns, columns.period_columns, columns.kinds, effects.outcome_time_column | ◆ |
-| 2 | Read the Causal graphs and their datasets, built into one row per Unit | `steps_effects.graphs_and_units` | objective, inputs, columns.fills, effects |  |
-| 3 | Compare each graph with the data: time order, Unit keys, coverage, and whether the pairs it leaves unjoined are unrelated once others are held fixed | `steps_effects.graph_checks` | objective.confidence, effects |  |
-| 4 | Search the data for a graph, proposed as the next Causal graph version for a later run | `steps_effects.graph_search` | objective.confidence, effects |  |
+| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_effects.run_plan_proposal` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns.grouping_columns, columns.period_columns, columns.kinds, effects.outcome_time_column | ◆ |
+| 2 | Read the Causal graphs and their datasets, built into one row per Unit | `steps_effects.graphs_and_units` | objective, inputs, columns.fills, effects.outcome_time_column, effects.follow_up_days, effects.keyless_lag_days, effects.search_time_limit_minutes, effects.notes |  |
+| 3 | Compare each graph with the data: time order, Unit keys, coverage, and whether the pairs it leaves unjoined are unrelated once others are held fixed | `steps_effects.graph_checks` | objective.confidence, effects.outcome_time_column, effects.follow_up_days, effects.keyless_lag_days, effects.search_time_limit_minutes, effects.notes |  |
+| 4 | Search the data for a graph, proposed as the next Causal graph version for a later run | `steps_effects.graph_search` | objective.confidence, effects.outcome_time_column, effects.follow_up_days, effects.keyless_lag_days, effects.search_time_limit_minutes, effects.notes |  |
 | 5 | Find what each Node's effect must be adjusted for (its adjustment set), or why it can't be estimated | `steps_effects.adjustment_sets` | objective |  |
 | 6 | If the drawn graph is right, estimate how much each Node changes the Target in total, directly and through the Nodes after it: one model per Node | `steps_effects.node_effects` | objective, effects |  |
 | 7 | Measure how strong something unmeasured would have to be to explain each estimate away (its E-value or robustness value) | `steps_effects.robustness` | objective.confidence |  |
@@ -203,7 +208,7 @@ flowchart TD
 
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
-| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_periods.run_plan_proposal` | objective, inputs, columns.grouping_columns, columns.period_columns, columns.kinds | ◆ |
+| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_periods.run_plan_proposal` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns.grouping_columns, columns.period_columns, columns.kinds | ◆ |
 | 2 | Read a dated Clean dataset | `steps_periods.dated_clean_dataset` | objective, inputs, columns |  |
 | 3 | Measure how far apart the Predictors' distributions are, week by week (day by day when the Run file asks) | `steps_periods.weekly_distances` | objective, periods |  |
 | 4 | Find Periods: one-off spans along the timeline, spans that recur from year to year, and day-of-week patterns | `steps_periods.found_periods` | objective.confidence, periods |  |
@@ -219,6 +224,8 @@ Starts from:
 
 End goal: each column's shape and how the columns relate to each other, in a Report.
 
+"Find unusual rows and measure drift" is a placeholder and produces no results yet.
+
 ```mermaid
 flowchart TD
     m0(["a Clean dataset, with no Target needed"])
@@ -227,9 +234,10 @@ flowchart TD
     s3["3. Measure how strongly each pair of columns is associated, ranked by effect size, the strongest with intervals"]
     s4["4. Find clusters of columns that overlap (collinearity), with each column's variance inflation factor (VIF)"]
     s5["5. Find groups of rows alike, each described by how it differs from the rest"]
-    s6["6. Chart each column week by week (control charts), when the data has a date"]
-    s7["7. Measure the strongest pairs, found on the Training part, once on the Confirmation part"]
-    s8["8. Write the Report"]
+    s6["6. Find unusual rows and measure drift"]
+    s7["7. Chart each column week by week (control charts), when the data has a date"]
+    s8["8. Measure the strongest pairs, found on the Training part, once on the Confirmation part"]
+    s9["9. Write the Report"]
     goal(["each column's shape and how the columns relate to each other, in a Report"])
     m0 --> s1
     s1 --> s2
@@ -239,7 +247,8 @@ flowchart TD
     s5 --> s6
     s6 --> s7
     s7 --> s8
-    s8 --> goal
+    s8 --> s9
+    s9 --> goal
 ```
 
 | # | Step | Function | Reads from the Run file | Decision |
@@ -249,6 +258,7 @@ flowchart TD
 | 3 | Measure how strongly each pair of columns is associated, ranked by effect size, the strongest with intervals | `steps_describe.associations` | objective.confidence, columns.fills, inputs |  |
 | 4 | Find clusters of columns that overlap (collinearity), with each column's variance inflation factor (VIF) | `steps_describe.collinearity` | columns.fills, inputs |  |
 | 5 | Find groups of rows alike, each described by how it differs from the rest | `steps_describe.row_groups` | columns.grouping_columns, inputs |  |
-| 6 | Chart each column week by week (control charts), when the data has a date | `steps_describe.weekly_charts` | columns.period_columns, inputs |  |
-| 7 | Measure the strongest pairs, found on the Training part, once on the Confirmation part | `steps_describe.confirmation` | objective.confidence |  |
-| 8 | Write the Report | `report_describe.describe_report` | objective, inputs, graphs, compare_with |  |
+| 6 | Find unusual rows and measure drift | `steps_describe.unusual_rows_and_drift` | objective.confidence, inputs, suite.add |  |
+| 7 | Chart each column week by week (control charts), when the data has a date | `steps_describe.weekly_charts` | columns.period_columns, inputs |  |
+| 8 | Measure the strongest pairs, found on the Training part, once on the Confirmation part | `steps_describe.confirmation` | objective.confidence |  |
+| 9 | Write the Report | `report_describe.describe_report` | objective, inputs, graphs, compare_with |  |

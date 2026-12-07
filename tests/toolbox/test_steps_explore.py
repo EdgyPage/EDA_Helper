@@ -75,8 +75,8 @@ SUITE_ADD = ["western_electric_2", "two_way_anova:site:channel", "one_proportion
 # measured against the Target.
 MISSINGNESS_FOUND = {("order_value", "distance_km"), ("late", "distance_km_log")}
 # Each stop of the explore run, in order: the Run plan, then the pruning Proposals.
-STOPS = ["Step 1 of 8: Propose the Run plan", "Step 5 of 8: Measure how much the Predictors",
-         "Step 6 of 8: Fit the models"]
+STOPS = ["Step 1 of 9: Propose the Run plan", "Step 6 of 9: Measure how much the Predictors",
+         "Step 7 of 9: Fit the models"]
 
 
 @contextlib.contextmanager
@@ -289,15 +289,23 @@ def explored(tmp_path_factory: pytest.TempPathFactory) -> Explored:
 # --- The Run plan gates the suite, and the pruning waits on its Decision ----------------------
 
 
+def test_the_unusual_rows_and_drift_stub_returns_a_result_without_opening_data() -> None:
+    (step,) = [step for step in workflows.WORKFLOWS["explore"].steps
+               if step.title == "Find unusual rows and measure drift"]
+    result = step.function(StepInputs())
+    assert isinstance(result, StepResult)
+    assert result.proposals == []
+
+
 def test_go_stops_at_the_run_plan_then_at_pruning_then_at_the_models_then_runs_to_the_end(
         explored: Explored) -> None:
     assert len(explored.printed) == 4
     for printed, stop in zip(explored.printed, STOPS, strict=False):
         assert stop in printed
         assert "the run waits here for your Decision" in printed
-    assert "Step 2 of 8" not in explored.printed[0]
-    assert "Step 6 of 8" not in explored.printed[1]
-    assert "Step 7 of 8" not in explored.printed[2]
+    assert "Step 2 of 9" not in explored.printed[0]
+    assert "Step 7 of 9" not in explored.printed[1]
+    assert "Step 8 of 9" not in explored.printed[2]
     assert "The run is done" in explored.printed[3]
     assert (explored.run_folder / "report.html").read_text(encoding="utf-8") == STUB_REPORT
 
@@ -1168,11 +1176,11 @@ def test_changing_suite_only_reruns_from_the_models_step_on(explored: Explored,
         warnings.filterwarnings("ignore", "The Confirmation part has now been opened",
                                 UserWarning)
         lines = printed_by(run.go).splitlines()
-    for number in range(1, 6):
-        line = next(line for line in lines if line.startswith(f"Step {number} of 8: "))
+    for number in range(1, 7):
+        line = next(line for line in lines if line.startswith(f"Step {number} of 9: "))
         assert line.endswith("done before, kept from its Checkpoint."), line
-    step_six = next(line for line in lines if line.startswith("Step 6 of 8: "))
-    assert not step_six.endswith("kept from its Checkpoint."), "the models fit again"
+    models = next(line for line in lines if line.startswith("Step 7 of 9: "))
+    assert not models.endswith("kept from its Checkpoint."), "the models fit again"
 
 
 # --- Fills: a model's missing values given a value, on the Training part only ----------------
@@ -1330,7 +1338,7 @@ def test_a_stop_inside_a_step_resumes_at_the_target_it_stopped_on(explored: Expl
         with contextlib.redirect_stdout(printed), pytest.raises(RuntimeError, match="stop"):
             run.go()
     text = printed.getvalue()
-    step_three = text[text.index("Step 3 of 8"):text.index("Step 4 of 8")]
+    step_three = text[text.index("Step 3 of 9"):text.index("Step 4 of 9")]
     assert "order_value: done before, kept from its Checkpoint." in step_three
     assert "late: done in" in step_three
 
@@ -1340,17 +1348,11 @@ def stop_here(*args: object, **kwargs: object) -> StepResult:
     raise RuntimeError("stop")
 
 
-def test_a_name_the_suite_lacks_is_refused_with_the_names_it_takes(explored: Explored,
-                                                                  tmp_path: Path) -> None:
-    folder = tmp_path / "study"
-    shutil.copytree(explored.study_folder, folder)
-    run = new_explore_run(folder, {"order_value": ["site", "items"]}, slug="misnamed",
-                          suite_add=["western_electric_9"])
-    with stub_report_in_place([]), fewer_resamples():
-        printed_by(run.go)
-        printed_by(run.accept_all)
-        with pytest.raises(Refused, match="western_electric_9") as refused:
-            printed_by(run.go)
+def test_a_name_the_suite_lacks_is_refused_with_the_names_it_takes(tmp_path: Path) -> None:
+    content = run_file.starting_run_file("explore")
+    content["suite"]["add"] = ["western_electric_9"]
+    with pytest.raises(Refused, match="western_electric_9") as refused:
+        run_file.write_run_file(content, tmp_path / "run.json")
     assert "western_electric_2" in str(refused.value)
 
 

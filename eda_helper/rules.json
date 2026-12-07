@@ -23,6 +23,7 @@
     "targets",
     "hypotheses",
     "confidence",
+    "costs",
     "notes"
    ],
    "inputs": [
@@ -38,6 +39,7 @@
     "period_columns",
     "kinds",
     "fills",
+    "features",
     "notes"
    ],
    "split": [
@@ -70,6 +72,12 @@
     "winner_max_lead_share",
     "winner_small_bin_share",
     "winner_min_distinct",
+    "search",
+    "pin",
+    "budget",
+    "fit_weights",
+    "interactions",
+    "coverage",
     "notes"
    ],
    "effects": [
@@ -77,6 +85,7 @@
     "follow_up_days",
     "keyless_lag_days",
     "search_time_limit_minutes",
+    "what_if",
     "notes"
    ],
    "periods": [
@@ -143,7 +152,17 @@
     "x",
     "group",
     "parts",
-    "table"
+    "table",
+    "model"
+   ],
+   "features": [
+    "date_pairs",
+    "holidays",
+    "lags"
+   ],
+   "what_if": [
+    "node",
+    "value"
    ],
    "quality_rule": [
     "rule",
@@ -188,11 +207,21 @@
     "ratio",
     "product",
     "difference",
-    "sum"
+    "sum",
+    "slope by level",
+    "deviation from group",
+    "combined"
+   ],
+   "training_operations": [
+    "slope by level",
+    "deviation from group",
+    "combined"
    ],
    "two_column_operations": [
     "ratio",
-    "difference"
+    "difference",
+    "slope by level",
+    "deviation from group"
    ],
    "grains": [
     "week",
@@ -218,6 +247,99 @@
     "training",
     "validation"
    ],
+   "model_graph_kind": "model_curve",
+   "search": [
+    "off",
+    "default"
+   ],
+   "fit_weights": [
+    "stratum"
+   ],
+   "pin": {
+    "fills": [
+     "none",
+     "mean",
+     "median",
+     "mode",
+     "missing_level",
+     "iterative"
+    ],
+    "features": [
+     "off",
+     "on"
+    ],
+    "interactions": [
+     0,
+     10,
+     25
+    ],
+    "predictors": [
+     "full",
+     "pruned",
+     "elastic_net",
+     "blanket"
+    ],
+    "reduction": [
+     "none",
+     "cluster_means",
+     "pca",
+     "famd",
+     "pls",
+     "lda"
+    ],
+    "encoding": [
+     "none",
+     50,
+     10
+    ],
+    "weights": [
+     "none",
+     "balanced",
+     "rare_class_sample",
+     "random_oversampling",
+     "smote",
+     "smote_nc"
+    ]
+   },
+   "named_techniques": [
+    "smote",
+    "smote_nc",
+    "random_oversampling",
+    "mahalanobis",
+    "without_unusual_rows"
+   ],
+   "run_rules": [
+    "western_electric_1",
+    "western_electric_2",
+    "western_electric_3",
+    "western_electric_4"
+   ],
+   "suite_add_arguments": {
+    "control_chart": {
+     "columns": [
+      "column"
+     ]
+    },
+    "one_proportion": {
+     "columns": [
+      "Target"
+     ],
+     "number": "share"
+    },
+    "one_variance": {
+     "columns": [
+      "Target"
+     ],
+     "number": "standard deviation"
+    },
+    "two_way_anova": {
+     "columns": [
+      "first",
+      "second"
+     ],
+     "option": "interaction"
+    }
+   },
    "if_failing": [
     "leave_out",
     "refuse"
@@ -253,6 +375,7 @@
    ]
   },
   "largest_whole_number": 9007199254740991,
+  "exponential_integer_from": 1e+21,
   "shares_tolerance": 1e-09,
   "least": {
    "split.min_cycles_forward": 3,
@@ -269,6 +392,14 @@
    "suite.winner_min_distinct": 1
   },
   "ranges": {
+   "suite.interactions": [
+    0,
+    50
+   ],
+   "suite.coverage": [
+    0.8,
+    0.99
+   ],
    "objective.confidence": [
     0.8,
     0.999
@@ -295,6 +426,11 @@
    ]
   },
   "most_graphs": 50,
+  "interaction_memory_threshold": 25,
+  "most_cost_examples": 3,
+  "budget_pattern": "(?:[0-9]+(?:\\.[0-9]+)?) minutes",
+  "years_pattern": "[0-9]{4}(?:,[0-9]{4})*",
+  "holiday_file_pattern": "[^/\\\\:]+\\.csv",
   "winner_check_help": {
    "winner_min_first_share": "Warn when the winner ranks first in fewer than this share of Unit resamples on either part.",
    "winner_max_lead_share": "Warn when one small bin contributes more than this share of the winner's lead.",
@@ -309,10 +445,12 @@
    },
    "section_keys": {
     "objective": {
-     "confidence": 0.95
+     "confidence": 0.95,
+     "costs": {}
     },
     "columns": {
-     "fills": {}
+     "fills": {},
+     "features": {}
     },
     "suite": {
      "only": null,
@@ -321,14 +459,35 @@
      "winner_min_first_share": 0.5,
      "winner_max_lead_share": 0.5,
      "winner_small_bin_share": 0.2,
-     "winner_min_distinct": 5
+     "winner_min_distinct": 5,
+     "search": "default",
+     "pin": {},
+     "budget": null,
+     "fit_weights": null,
+     "interactions": 10,
+     "coverage": 0.9
+    },
+    "effects": {
+     "what_if": []
     }
+   },
+   "graph_request": {
+    "model": null
    },
    "hypothesis": {
     "direction": "two-sided"
    }
   },
   "read_in": {
+   "objective.costs": [
+    "explore"
+   ],
+   "columns.features": [
+    "explore"
+   ],
+   "effects.what_if": [
+    "effects"
+   ],
    "columns.fills": [
     "explore",
     "effects",
@@ -362,6 +521,8 @@
   "cleaning_script_name": "(.+)-[1-9][0-9]*\\.py",
   "date_pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}",
   "examples": {
+   "columns.features.lags": "[\"order_value\"]",
+   "effects.what_if": "[{\"node\": \"staffing\", \"value\": 12}]",
    "objective.targets": "[{\"target\": \"revenue\", \"predictors\": [\"site\"], \"notes\": \"\"}]",
    "objective.hypotheses": "[{\"target\": \"revenue\", \"predictors\": [\"site\"], \"claim\": \"...\", \"notes\": \"\"}]",
    "objective.targets.predictors": "[\"site\", \"staff\"]",
@@ -384,6 +545,32 @@
    "quality_rules": "[{\"rule\": \"end_date >= start_date\", \"if_failing\": \"leave_out\", \"notes\": \"\"}]"
   },
   "sentences": {
+   "budget_minutes": "suite.budget: use a positive number of minutes. In the Dashboard, type 90 minutes or clear the field for the default. In JSON, write \"90 minutes\" or use null for the default. Found {value}.",
+   "number": "{label}: needs a number, such as 0.9. Found {value}.",
+   "whole_number_type": "{label}: needs a whole number. Found {value}.",
+   "pin_choice": "{label}: choose one of {choices}. Found {value}.",
+   "named_years": "suite.add: {name} needs four-digit years separated by commas, as in \"without_years:2019,2020\".",
+   "named_technique_no_argument": "suite.add: use {technique} on its own. Found {name}.",
+   "learning_curve_model": "suite.add: {name} needs a model name after \"learning_curve:\", one of {models}.",
+   "suite_add_name": "suite.add: {name} needs to be a model ({models}), a run rule ({run_rules}), a technique ({techniques}), or a request of the form {requests}.",
+   "feature_date_pairs": "columns.features.date_pairs: use a list of pairs, each with two date column names, such as [[\"ordered\", \"shipped\"]]. Found {value}.",
+   "holiday_file": "columns.features.holidays: use a CSV file name, such as \"holidays.csv\", from the Study's holidays folder. Found {value}.",
+   "costs_units": "{label}: enter the business units in quotes, such as \"$\". Found {value}.",
+   "costs_target": "objective.costs: {name} must be a Target named in objective.targets. The Targets named there are {targets}.",
+   "costs_reserved": "objective.costs: the name \"units\" is for the business units. Use a different Target name to set its costs.",
+   "costs_row": "{label}: enter an object mapping class names to costs. Found {value}.",
+   "costs_cell": "{label}: enter a number or a column name in quotes for costs that vary by row. Found {value}.",
+   "costs_missing": "{label}: this cell is missing. The run uses 0.",
+   "costs_missing_summary": "{label}: The run uses 0 for each of the {count} missing cells, including {examples}.",
+   "what_if_node": "{label}.node: enter a Node name in quotes, such as \"staffing\". Found {value}.",
+   "what_if_value": "{label}.value: enter a number or a category value in quotes. Found {value}.",
+   "suite_interactions_outside": "{label}: {value} is outside {low} to {high}.",
+   "suite_coverage_outside": "{label}: {value} is outside the recommended range of {low} to {high}.",
+   "interactions_memory": "suite.interactions: {value} is more than {most}. Fitting these interactions can use more memory.",
+   "out_model": "suite.{key}: The run skips \"{name}\" because {reason}.",
+   "training_combination": "combinations: \"{name}\" uses \"{operation}\". This Prepare run skips it. Use Explore for the Analysis run that fits it on Training rows.",
+   "graph_model_fields": "{label}: a model curve needs the Target as y, the Predictor as x, and the name of a model fitted for that Target. Leave group and table null.",
+   "graph_model_only": "{label}.model: use null unless the graph kind is \"model_curve\".",
    "not_a_run_file": "The Run file needs to be a JSON object of sections, {{...}}, not {value}.",
    "section_missing": "{section}: missing. Every Run file holds every section, even when empty; copy it back from the run's history/ folder.",
    "not_a_section": "{key}: not a Run file section. The sections are {sections}.",
@@ -1016,6 +1203,12 @@
    }
   },
   "methods": {
+   "empty_step": {
+    "big_o": "O(1)",
+    "time": [],
+    "memory": [],
+    "source": "returns an empty result without reading data"
+   },
    "baseline": {
     "big_o": "O(n_tr)",
     "time": [
@@ -3319,6 +3512,13 @@
       }
      }
     ],
+    "unusual_rows_and_drift": [
+     {
+      "method": "empty_step",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
     "predictors_against_targets": [
      {
       "method": "number_pair_tests",
@@ -3893,6 +4093,13 @@
     "row_groups": [
      {
       "method": "cluster_segments",
+      "coefficient": 1,
+      "powers": {}
+     }
+    ],
+    "unusual_rows_and_drift": [
+     {
+      "method": "empty_step",
       "coefficient": 1,
       "powers": {}
      }

@@ -820,8 +820,7 @@ PAGE_SNIPPET = {
 # The Run file the page wrote, in Node.js 22, after reading SNIPPET into a new explore Run file
 # and ticking: revenue a Target; staff and site Predictors; site a Grouping column; order_date
 # a Period column; order_date tagged date and staff number. Then site's Predictor box
-# unticked, and ticked again. Its 0.2 keys at their defaults, as the page's runFileText wrote
-# it again in Node.js 22 (0.2 build ticket 11).
+# unticked, and ticked again. Its 0.3 keys are at their defaults.
 PAGE_RUN_FILE_TEXT = (
     '{\n'
     '  "workflow": "explore",\n'
@@ -839,6 +838,7 @@ PAGE_RUN_FILE_TEXT = (
     '    ],\n'
     '    "hypotheses": [],\n'
     '    "confidence": 0.95,\n'
+    '    "costs": {},\n'
     '    "notes": ""\n'
     '  },\n'
     '  "inputs": {\n'
@@ -867,6 +867,7 @@ PAGE_RUN_FILE_TEXT = (
     '      }\n'
     '    ],\n'
     '    "fills": {},\n'
+    '    "features": {},\n'
     '    "notes": ""\n'
     '  },\n'
     '  "split": {\n'
@@ -911,6 +912,12 @@ PAGE_RUN_FILE_TEXT = (
     '    "winner_max_lead_share": 0.5,\n'
     '    "winner_small_bin_share": 0.2,\n'
     '    "winner_min_distinct": 5,\n'
+    '    "search": "default",\n'
+    '    "pin": {},\n'
+    '    "budget": null,\n'
+    '    "fit_weights": null,\n'
+    '    "interactions": 10,\n'
+    '    "coverage": 0.9,\n'
     '    "notes": ""\n'
     '  },\n'
     '  "combinations": [],\n'
@@ -919,6 +926,7 @@ PAGE_RUN_FILE_TEXT = (
     '    "follow_up_days": null,\n'
     '    "keyless_lag_days": 0,\n'
     '    "search_time_limit_minutes": 10,\n'
+    '    "what_if": [],\n'
     '    "notes": ""\n'
     '  },\n'
     '  "periods": {\n'
