@@ -163,12 +163,11 @@ def _right_side_of(table: pd.DataFrame) -> str:
     coefficient times its term, "+" or "−" between them; a category's level as "[site =
     south]", which is 1 on its rows and 0 on the rest."""
     right_side = ""
-    for row in table.to_dict("records"):
+    for row in table.assign(text=terms_text_of(table["term"])).to_dict("records"):
         coefficient = float(row["coefficient"])
-        term = str(row["term"])
         size = number_text(abs(coefficient))
-        if term != "constant":
-            size = f"{size} × {term_text_of(term)}"
+        if row["term"] != "constant":
+            size = f"{size} × {row['text']}"
         if not right_side:
             right_side = size if coefficient >= 0 else f"−{size}"
         else:
@@ -176,8 +175,9 @@ def _right_side_of(table: pd.DataFrame) -> str:
     return right_side
 
 
-def term_text_of(term: str) -> str:
-    """A coefficients table's term as the formula writes it: a category's level, "site=south",
-    as "[site = south]", which is 1 on its rows and 0 on the rest; any other term as it is."""
-    column, equals, level = term.partition("=")
-    return f"[{column} = {level}]" if equals else term
+def terms_text_of(terms: pd.Series) -> pd.Series:
+    """A coefficients table's terms as the formula writes them: a category's level,
+    "site=south", as "[site = south]", which is 1 on its rows and 0 on the rest; any other
+    term as it is."""
+    parts = terms.astype(str).str.partition("=")
+    return parts[0].where(parts[1] == "", "[" + parts[0] + " = " + parts[2] + "]")

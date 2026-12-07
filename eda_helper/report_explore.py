@@ -74,7 +74,7 @@ from .charts_findings import (
 from .costs import reads_setting
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
 from .lineage import add_lineage_entry, read_lineage
-from .model_cards import card_id_of, term_text_of
+from .model_cards import card_id_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Claim, LineageEntry, Proposal, Sample, StepInputs
 from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
@@ -1579,7 +1579,7 @@ def _card_formula_html(data: dict[str, object], links: report.ReportLinks) -> st
     sentences.append(page.escaped_text(f"{bracket}."))
     table = pd.DataFrame(data["coefficients"]).rename(columns={
         "interval_low": f"{level} interval low", "interval_high": f"{level} interval high"})
-    table["term"] = table["term"].map(term_text_of)
+    table["term"] = terms_text_of(table["term"])
     return (f"<p>Its formula, which rebuilds each prediction by hand: "
             f"<code>{page.escaped_text(str(data['formula']))}</code>. "
             f"{' '.join(sentences)}</p>"
