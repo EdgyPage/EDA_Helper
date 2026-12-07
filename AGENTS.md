@@ -35,16 +35,19 @@ and the export to `main`.
 
 `pytest` holds every principle a test can hold, so run `.venv/Scripts/python -m pytest`, which
 tests the Toolbox and the repo's own checks, before you commit. A plain run leaves out the slow
-tests (the million-row memory test, the end-to-end runs and the timed scaling bounds:
+tests (the Workflow memory test, the end-to-end runs and the scaling bounds:
 `tests/conftest.py`'s `SLOW_FILES` and the `slow` mark); `pytest --full` runs everything,
 except the memory test where a process's peak memory can't be read (Windows), which leaves
-it to CI's Linux runs. CI runs `--full` on every push (the `scaling` tests on one of its four jobs, the `memory` test on another), and once a build stage's tickets are
+it to CI's Linux runs. CI runs `--full` on every push (the `scaling` tests on one job and the
+roughly 500,000-row `memory` test on another). Once a build stage's tickets are
 merged, one `--full` run on dev checks them together (a build map may pair small stages under
 one run); a failure there is fixed first in the next stage. Dev runs in a virtual environment on Python 3.13, in `.venv`
 (git-ignored): make it with `py -3.13 -m venv .venv`, then
 `.venv/Scripts/python -m pip install -r requirements-dev.txt`, which pins what dev tests
 on. Run every Python command of the repo, its tools and tests, with `.venv/Scripts/python`,
 never a bare `python` (the client-launched hooks are the exception).
+For performance and model-fit changes, follow the growth measurement rules under
+"No Python loop over rows" in `docs/agents/standards.md`.
 `requirements.txt` is what a user installs: the same pins, which a test holds to
 `requirements-dev.txt` and to the libraries `tools/toolbox_registry.py` lets the Toolbox import.
 

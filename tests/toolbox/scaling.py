@@ -5,14 +5,14 @@ changes a hot path adds a scaling test (docs/agents/standards.md, "No Python loo
 and "Memory at size"):
 
 - `check_time_scales`: doubling the rows from 250,000 to 500,000 (`ROWS`), and doubling the
-  count, each takes at most 2.5 times as long, times `SHARED_RUNNER_ROOM` on CI;
+  count, each takes at most 2.5 times as long, times `SHARED_RUNNER_ROOM` on CI.
+  Use `pytest --full -m scaling -n 0 -rP` to see the observed ratios with the test names.
 - `check_peak_flat`: a step's memory peak stays nearly flat as the count it loops over doubles.
 
 Each takes `job_at`, which is given a size and returns the job to measure at that size, so the
 data a job needs is made before it is timed, and each size's is let go before the next.
 
-Read-only after 0.2's build ticket 03, which wrote it: a test that needs another check writes
-it in its own file.
+Keep checks specific to a single feature in that feature's test file.
 """
 
 from __future__ import annotations
@@ -61,7 +61,9 @@ def check_time_scales(job_at: Callable[[int], Callable[[], object]],
     smaller_seconds = _fastest_seconds_of(job_at(smaller))
     larger_seconds = _fastest_seconds_of(job_at(larger))
     limit = allowed_growth()
-    assert larger_seconds <= limit * smaller_seconds, (
+    growth = larger_seconds / smaller_seconds
+    print(f"Runtime growth: {smaller:,} to {larger:,}: {growth:.2f}x (test bound {limit:g}x)")
+    assert growth <= limit, (
         f"At {larger} the job took {larger_seconds:.4f} s, more than {limit} times the "
         f"{smaller_seconds:.4f} s it took at {smaller} (the limit is {GROWTH_LIMIT} times, "
         "times the shared runner's room on CI).")

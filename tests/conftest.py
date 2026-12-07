@@ -48,9 +48,9 @@ MOST_WORKERS = 12
 # at a million rows), plain `pytest` leaves them out, and `pytest --full` runs everything, as
 # CI and the check after each build stage do (AGENTS.md, "Checks").
 SLOW_FILES = ("test_memory_budget.py", "test_end_to_end.py")
-# The million-row memory test runs only where a process's peak memory can be read: Linux, as on
+# The Workflow memory test runs only where a process's peak memory can be read: Linux, as on
 # CI. Elsewhere (Windows) its peak checks would skip, so even `--full` leaves the whole file out
-# rather than spend minutes on million-row runs it can't judge (the user, 2026-12-05).
+# because it cannot measure the whole process there (the user, 2026-12-05).
 MEMORY_FILE = "test_memory_budget.py"
 PEAK_READABLE = os.path.isfile("/proc/self/status")
 # The fixtures that each walk a whole example Study through several Workflows: a test using
@@ -82,7 +82,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers", "scaling: times or traces a job's growth as its size doubles; CI runs these "
         "on one of its four jobs (.github/workflows/dev.yml)")
     config.addinivalue_line(
-        "markers", "memory: the million-row memory test; CI runs it on one of its four jobs, "
+        "markers", "memory: the Workflow memory test; CI runs it on one of its four jobs, "
         "not the scaling tests' (.github/workflows/dev.yml)")
 
 

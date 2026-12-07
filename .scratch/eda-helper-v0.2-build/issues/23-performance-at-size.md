@@ -222,3 +222,28 @@ four CI jobs' times.
   per-batch sorts by doing three stable sorts per Segment and model. The measured speedup
   was about 1.00× and 1.15× respectively, including the three sorts. The prototype ran in
   an isolated harness. The remaining row-weight work still scales with rows times resamples.
+
+### Hosted workload and growth
+
+- The first bundled sweep on `0d1d6a5` passed both newest-library jobs and the
+  Python 3.13 minimum-library scaling job. The Python 3.12 minimum-library job
+  was cancelled at its 30-minute runner limit. Its memory result is unverified.
+- The user asked to reduce the hosted workload and validate growth independently.
+  The Linux Workflow memory fixture now uses roughly 500,000 rows and retains its
+  40-column workload, workflow settings, memory ceilings and Report checks. The
+  narrow row and count sweeps still include 250,000 to 500,000 rows where applicable.
+  The absolute memory ceilings are measured at the new fixture size. A direct
+  million-row stress measurement is still available through the same fixture builder.
+  Some Training fits may now fall below their 200,000-row sample cap. The focused
+  streamed-fit tests still cover the capped path.
+- The seeded generator produced 250,467, 500,785 and 1,000,899 orders at the three
+  checked scales, each with the same 4,386 site-days. The hosted Raw fixture has
+  exactly 40 columns.
+- The CI job still has a 30-minute runner limit. The memory fixture no longer makes
+  a second assertion on elapsed time for its combined subprocesses. The reduced
+  CI fixture is independent of the million-row product measurements under G9.
+- The scaling helper records measured ratios and the active bounds. A local
+  serial run of the seven Segment scaling checks passed. Period construction grew
+  1.94 times when rows doubled, 1.05 times when levels doubled, and 2.05 times when
+  Period columns doubled. The minimum-library scaling job shows these ratios in
+  pytest's passing output, with its own shared-runner allowance.

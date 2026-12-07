@@ -1,42 +1,20 @@
-"""The memory budget (build tickets 54 and 60; v1-17 Q80): each Workflow, run on a million
-orders, keeps to the work computer's memory, about 1 GB in use and 2 GB at its peak.
+"""Check the memory budget across the Workflows on roughly 500,000 orders and 40 columns.
 
-The Study is the example's (`eh.example_study`) with `SCALE` times its orders, about 1,000,000
-rows over the same two years and six sites, beside the same staffing files, its orders widened
-from the example's 14 columns to 40 (`wider_raw_orders`, ticket 64: 13 more numbers, 7
-categories, 3 dates and 3 yes/no columns, seeded, every value a string). Each Workflow runs as
-`test_end_to_end.py` runs it on the example, through its real steps and Report: prepare (the
-orders, then the staffing), then explore, periods and effects on its Clean datasets, each
-offered the new columns that keep CI's time in bounds (`WIDE_NUMBERS`, `WIDE_NODE_COLUMNS`):
-20 Predictors for order_value and 17 for late, which held every Pair of a Target at once would
-take past 1 GB. The categories of many levels and the yes/no Predictors of a yes/no Target,
-whose tests take minutes each at these rows, are in the Study for prepare but offered to no
-test.
+The Study multiplies the example's daily order rates by HOSTED_SCALE and keeps the same
+two years, six sites and staffing files. The added columns and the Run files exercise
+the same Workflow and Report steps as the million-row stress run. The separate scaling
+tests cover row and count growth, including 250,000 to 500,000 rows. The memory ceilings
+here apply to the measured workload. Call wide_runs with 20 to collect million-row
+stress measurements.
 
-Each run is made in a fresh Python of its own (`in_a_fresh_python`, 0.2 ticket 19's Q23), so
-nothing the test's Python holds counts: the two prepare runs one after the other, then explore,
-periods and effects at once, each in its own copy of the prepared Study (`million_runs`), as a
-fresh Python measures only itself. Two things are held:
+Each prepare run precedes the next. Explore, periods and effects run in parallel after
+prepare, each in its own copy of the Study. Every run uses a fresh Python subprocess.
+Each step's traced allocation peak must stay under 1 GiB, and each subprocess's Linux
+peak resident memory must stay under 2 GiB. The suite uses the end-to-end test's resample
+count. The Report checks cover step records and output size.
 
-- **Each step, under `IN_USE_MIB`, 1 GiB:** the runner's own record of each step's piece,
-  `memory_peak_mib`, the most memory Python allocated while the piece ran, counted from the
-  piece's start (the runner starts `tracemalloc` for it).
-- **The whole run, under `PEAK_MIB`, 2 GiB:** the fresh Python's peak resident memory, as
-  Linux counts it (`VmHWM` in `/proc/self/status`), which also counts what the record doesn't:
-  Python itself and its libraries, and the columns mapped from their files. Linux is what the
-  work computer and CI run. Windows' standard library can't read a process's peak, so there
-  this test is skipped, saying why.
-
-Each Report lists every step's run time and memory peak (v1-30 Q123). The suite's bootstraps
-draw `test_end_to_end.RESAMPLES` resamples here rather than 2,000: a bootstrap measures its
-resamples a batch at a time, within `intervals.WEIGHT_CELLS` cells, and at these rows a batch
-holds fewer resamples than that, so its memory is the same and only its time is shorter. The
-file runs on one pytest-xdist worker (`--dist loadscope`), and is the suite's longest: its time
-is the prepare runs' plus the longest of the three it makes at once, which must fit within
-CI's budget for a job, `JOB_MINUTES`, 30 minutes (0.2 D09 Q8), as dev.yml gives each job.
-It took 15 to 18 minutes of one worker on every job, so, as the scaling tests do, it carries
-the `memory` mark and runs on one of CI's four jobs (the user's call, 2026-12-06): Python 3.12
-at the floor, since with the scaling tests on one job the two passed 30 minutes.
+The memory mark puts these tests on the Python 3.12 minimum-library CI job. The workflow's
+job timeout is a runner limit. Separate scaling tests check how work grows with input size.
 """
 
 from __future__ import annotations
@@ -64,8 +42,9 @@ from eda_helper.graph import CausalGraph, write_causal_graph
 # CI runs this file on one of its four jobs (.github/workflows/dev.yml).
 pytestmark = pytest.mark.memory
 
-# How many times the example's orders the Study holds: about a million rows.
-SCALE = 20
+# Multiply the example's daily order rates to make about 500,000 rows.
+HOSTED_SCALE = 10
+HOSTED_ROW_RANGE = range(490_000, 510_001)
 # The seed of the 26 columns the Study's orders gain beyond the example's 14.
 WIDE_SEED = 808
 WIDE_LEVELS = {
@@ -85,7 +64,6 @@ WIDE_NUMBERS = ["weight_kg", "package_volume_l", "discount_pct", "customer_age",
 WIDE_NODE_COLUMNS = ["weight_kg", "discount_pct", "customer_age", "customer_tenure_days",
                      "loyalty_points", "region", "customer_segment", "payment_method",
                      "courier", "packaging"]
-MILLION = 1_000_000
 # The work computer's memory in use, in MiB: about 1 GB (v1-17 Q80).
 IN_USE_MIB = 1024
 # The most memory a whole run may hold at its peak, in MiB: about 2 GB (v1-17 Q80).
@@ -294,16 +272,16 @@ def in_a_fresh_python(folder: Path, name: str) -> FreshRun:
                     ended=ended)
 
 
-def million_runs(folder: Path) -> dict[str, FreshRun]:
-    """Make the million-row, 40-column Study in `folder` and its two prepare runs, in order;
+def wide_runs(folder: Path, scale: int) -> dict[str, FreshRun]:
+    """Multiply example order rates by `scale` for a 40-column Study in `folder`; prepare it,
     then explore, periods and effects at once, each in its own copy of the prepared Study.
 
     Each run is a fresh Python that measures only itself, so running three at once leaves each
-    one's peaks as they were, and CI waits for the longest of the three, not their sum. Each
+    one's peaks measurable and lets the three overlap. Each
     copy is a folder of the Study's own name, so nothing the runs write can meet."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(example, "QUIET_DAY_ORDERS",
-                      {site: SCALE * orders for site, orders in
+                      {site: scale * orders for site, orders in
                        example.QUIET_DAY_ORDERS.items()})
         patch.setattr(example, "_raw_orders", wider_raw_orders)
         eh.example_study(folder)
@@ -319,30 +297,30 @@ def million_runs(folder: Path) -> dict[str, FreshRun]:
 
 
 @pytest.fixture(scope="module")
-def million(tmp_path_factory: pytest.TempPathFactory) -> dict[str, FreshRun]:
-    return million_runs(tmp_path_factory.mktemp("memory-budget") / "million")
+def wide_study(tmp_path_factory: pytest.TempPathFactory) -> dict[str, FreshRun]:
+    return wide_runs(tmp_path_factory.mktemp("memory-budget") / "wide", HOSTED_SCALE)
 
 
-def test_the_study_holds_a_million_orders_of_forty_columns(
-        million: dict[str, FreshRun]) -> None:
-    clean = million["prepare-orders"].folder.parent / "clean-orders-1"
+def test_the_study_holds_about_half_a_million_wide_orders(
+        wide_study: dict[str, FreshRun]) -> None:
+    clean = wide_study["prepare-orders"].folder.parent / "clean-orders-1"
     index = cache.read_column_index(clean)
-    assert index["rows"] >= MILLION
+    assert index["rows"] in HOSTED_ROW_RANGE
     names = {entry["name"] for entry in index["columns"]}
     assert {*WIDE_NUMBERS, *WIDE_LEVELS, "ship_date", "first_order"} <= names
 
 
 @pytest.mark.parametrize("name", list(RUNS))
-def test_each_step_keeps_within_a_gigabyte_in_use(million: dict[str, FreshRun],
-                                                  name: str) -> None:
-    for entry in million[name].step_times:
+def test_each_step_keeps_within_a_gigabyte_in_use(wide_study: dict[str, FreshRun],
+                                                 name: str) -> None:
+    for entry in wide_study[name].step_times:
         assert entry["memory_peak_mib"] < IN_USE_MIB, entry
 
 
 @pytest.mark.parametrize("name", list(RUNS))
-def test_each_whole_run_keeps_within_two_gigabytes_at_its_peak(million: dict[str, FreshRun],
+def test_each_whole_run_keeps_within_two_gigabytes_at_its_peak(wide_study: dict[str, FreshRun],
                                                                name: str) -> None:
-    peak = million[name].peak_mib
+    peak = wide_study[name].peak_mib
     if peak is None:
         pytest.skip(NO_PEAK)
     assert peak < PEAK_MIB
@@ -350,8 +328,8 @@ def test_each_whole_run_keeps_within_two_gigabytes_at_its_peak(million: dict[str
 
 @pytest.mark.parametrize("name", list(RUNS))
 def test_each_report_lists_every_step_s_run_time_and_memory_peak(
-        million: dict[str, FreshRun], name: str) -> None:
-    done = million[name]
+        wide_study: dict[str, FreshRun], name: str) -> None:
+    done = wide_study[name]
     steps = [step.function.__name__ for step in workflows.WORKFLOWS[RUNS[name][0]].steps]
     step_times = done.folder / end_to_end.STEP_TIMES_FILE
     with step_times.open(encoding="utf-8", newline="") as file:
@@ -360,10 +338,10 @@ def test_each_report_lists_every_step_s_run_time_and_memory_peak(
 
 
 @pytest.mark.parametrize("name", list(RUNS))
-def test_each_report_stays_under_five_megabytes(million: dict[str, FreshRun],
+def test_each_report_stays_under_five_megabytes(wide_study: dict[str, FreshRun],
                                                 name: str) -> None:
     # Ticket 64: periods' Report weighed 6.88 MB at a million rows by 40 columns.
-    assert (million[name].folder / "report.html").stat().st_size < end_to_end.MOST_BYTES
+    assert (wide_study[name].folder / "report.html").stat().st_size < end_to_end.MOST_BYTES
 
 
 def test_ci_gives_each_job_its_thirty_minute_budget() -> None:
@@ -373,14 +351,8 @@ def test_ci_gives_each_job_its_thirty_minute_budget() -> None:
         f"dev.yml's timeout-minutes are {budgets}, not [{JOB_MINUTES}]")
 
 
-def test_the_runs_after_prepare_run_at_once(million: dict[str, FreshRun]) -> None:
-    at_once = [million[name] for name in RUNS_AT_ONCE]
+def test_the_runs_after_prepare_run_at_once(wide_study: dict[str, FreshRun]) -> None:
+    at_once = [wide_study[name] for name in RUNS_AT_ONCE]
     last_to_start = max(run.started for run in at_once)
     first_to_end = min(run.ended for run in at_once)
     assert last_to_start < first_to_end, "a run after prepare ended before another started"
-
-
-def test_every_run_of_the_file_fits_within_a_ci_job(million: dict[str, FreshRun]) -> None:
-    runs = million.values()
-    seconds = max(run.ended for run in runs) - min(run.started for run in runs)
-    assert seconds < JOB_MINUTES * 60, f"the runs took {seconds / 60:.1f} minutes"

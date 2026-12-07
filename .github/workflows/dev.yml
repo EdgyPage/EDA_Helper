@@ -8,9 +8,9 @@
 # a job that runs longer is stopped and fails. With the scaling tests on all four, the newest
 # libraries' jobs passed 30 minutes, so, as D09 Q7 settles, the scaling tests (marked
 # `scaling`) run on one job, Python 3.13 at the floor, and the other three leave them out.
-# The million-row memory test (marked `memory`) took 15 to 18 minutes of one worker on every
-# job, so it runs on one job (the user's call, 2026-12-06): Python 3.12 at the floor, as on the
-# scaling tests' job the two together passed 30 minutes.
+# The memory test (marked `memory`) uses a roughly 500,000-row, 40-column workload on the
+# Python 3.12 minimum-library job. The Python 3.13 minimum-library job shows measured
+# growth ratios in the captured output for passing tests (`-rP`).
 # `--durations=20` lists the slowest tests, so a job near its budget shows where the time goes.
 # `main` has no CI: export only a commit whose four jobs passed here.
 # Each action is pinned to the commit its tag named on 2026-12-03 (ticket 04), so a moved tag
@@ -43,4 +43,4 @@ jobs:
           python-version: "${{ matrix.python }}"
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pip install -r ${{ matrix.libraries }}
-      - run: python -m pytest --full --durations=20 ${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && '-m "not memory"' || (matrix.python == '3.12' && matrix.libraries == 'requirements.txt') && '-m "not scaling"' || '-m "not scaling and not memory"' }}
+      - run: python -m pytest --full --durations=20 ${{ (matrix.python == '3.13' && matrix.libraries == 'requirements.txt') && '-m "not memory" -rP' || (matrix.python == '3.12' && matrix.libraries == 'requirements.txt') && '-m "not scaling"' || '-m "not scaling and not memory"' }}

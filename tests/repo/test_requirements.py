@@ -151,7 +151,7 @@ def test_ci_runs_each_python_the_work_computer_may_run_at_the_floor_and_the_newe
 # scaling tests on Python 3.12 at the floor, and on the other two jobs all but both (dev.yml
 # says why).
 PYTEST_STEP = ("python -m pytest --full --durations=20 ${{ (matrix.python == '3.13' && "
-               "matrix.libraries == 'requirements.txt') && '-m \"not memory\"' || "
+               "matrix.libraries == 'requirements.txt') && '-m \"not memory\" -rP' || "
                "(matrix.python == '3.12' && matrix.libraries == 'requirements.txt') && "
                "'-m \"not scaling\"' || '-m \"not scaling and not memory\"' }}")
 

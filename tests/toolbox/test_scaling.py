@@ -75,6 +75,23 @@ def test_a_linear_job_passes_doubling_its_rows() -> None:
 
 
 @pytest.mark.usefixtures("off_ci")
+def test_the_growth_report_shows_the_sizes_ratio_and_bound(
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def measured_size(job: Callable[[], int]) -> float:
+        return float(job())
+
+    monkeypatch.setattr(scaling, "_fastest_seconds_of", measured_size)
+
+    def job_at(size: int) -> Callable[[], int]:
+        return lambda: size
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+
+    assert capsys.readouterr().out == (
+        "Runtime growth: 250,000 to 500,000: 2.00x (test bound 2.5x)\n")
+
+
+@pytest.mark.usefixtures("off_ci")
 def test_a_quadratic_job_fails_doubling_its_count() -> None:
     with pytest.raises(AssertionError, match="2.5 times"):
         scaling.check_time_scales(quadratic_job, (100, 200))
