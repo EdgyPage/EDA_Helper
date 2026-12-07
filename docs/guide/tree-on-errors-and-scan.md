@@ -25,11 +25,11 @@ ones but only one or two columns deep.
 
 ## When the Toolbox runs or proposes it
 
-explore always runs both, in its Segments step, on the Validation part's misses of the model
-chosen best overall, then scores every model on the Segments they find, with the measures in
-the guide's entry on how far the models miss in each Segment. Nothing needs naming in the Run
-file: they read the Predictors and Grouping columns the run already has. A scan Segment of one
-value, such as "site = harbour", is the naive Segment of the same name, and is shown once.
+In Explore’s Segments step, both searches use the Validation misses of the model chosen best
+overall. Each saved Period column supplies one Segment per level. The searches run when the
+run has a Predictor or Grouping column beyond those saved Period columns. The Report scores
+each model on the Segments with the guide’s measures of how far models miss. If the scan and
+the naive method both find "site = harbour", the Report shows it once.
 
 ## What it assumes, and how the Toolbox checks
 

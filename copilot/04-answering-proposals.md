@@ -19,8 +19,8 @@ the person's Decisions. Load this file alone, in a new chat.
 - **Decision step**: a step that stops the run until each of its Proposals has a Decision.
 - **Target**: a column a run explains. **Grouping column**: a category column each of whose
   values is analysed apart.
-- **Run plan**: the Proposal `run-plan`: what an explore, effects or periods run will make,
-  by Target and Grouping column, decided before anything else runs.
+- **Run plan**: `run-plan`, the sections by Target and Grouping column. Explore adds
+  named columns from saved Period sets. Decide it before analysis.
 - **Split**: the Proposal `split`, dividing the rows into the Training part (models fitted),
   the Validation part (models judged) and the Confirmation part (opened once, to confirm).
 - **Artifact**: a file in the run's Data packet, `packet/`, named by an id such as

@@ -11,3 +11,7 @@ Three phrases interrupted that reading, ranked by cost.
    names the periods run and gives `Period 1` as an example.
 
 The reader found no statistical overclaim in the new text.
+
+The drift follow-up reader clarified which columns the tree and scan search, how each saved
+Period level supplies a Segment, and when two matching Segments appear once. The Copilot Run
+plan definition now names the sections it can list for saved Period columns.
