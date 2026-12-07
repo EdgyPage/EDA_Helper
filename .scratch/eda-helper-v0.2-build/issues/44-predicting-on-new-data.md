@@ -85,6 +85,10 @@ D20 Q18; D18 Q9; D01 Q24; D28 Q15 (filled values in `uncertain_because`).
   incoming rows of orders, the fastest of three timings was 1.7909 s and 3.6114 s (2.02
   times), and Python's traced peak was 35.98 and 36.01 MiB (1.001 times). The focused scaling
   test passed.
+- Both newest-library CI jobs at `e45f081` reported a pandas warning when the Batch offered
+  an unassigned category. Prediction now removes values outside the fitted vocabulary
+  after it handles pooling and fills. The original level stays in the uncertainty reason.
+  The [beginner reader](../reports/44-beginner-reader.md) checked that wording.
 
 ### For CHANGES.md
 

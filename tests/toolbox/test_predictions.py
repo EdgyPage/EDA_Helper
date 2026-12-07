@@ -257,6 +257,7 @@ def test_a_prediction_batch_explains_new_levels_fills_and_extrapolation(
     assert output["row"].tolist() == ["1", "2", "3", "4"]
     unseen = output.iloc[0]["uncertain_because"]
     assert "level 'unseen site' of site not seen in Training" in unseen
+    assert "read as 'unseen site'" not in unseen
     assert "above the Training range" in output.iloc[1]["uncertain_because"]
     assert "items missing, filled with " in output.iloc[2]["uncertain_because"]
     unclear = output.iloc[3]["uncertain_because"]

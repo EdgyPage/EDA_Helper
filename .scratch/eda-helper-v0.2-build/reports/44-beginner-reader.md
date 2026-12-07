@@ -8,3 +8,10 @@ The DataFrame refusal gives a command I can use immediately. The examples make `
 4. **Line 104 — a moment.** “It prints how many rows each kind of reason marks.” The unknown-channel row can count toward both an unseen-level reason and a missing-value fill. A short note that one row can count more than once would explain why the counts need not add up to the number of flagged rows.
 
 The first three are the highest-cost stops. I found no statistical overclaim in a Report or guide sentence within this review’s scope.
+
+## Newest-library CI follow-up
+
+The unseen-site row now gives the original level and why it was unfamiliar. Its prediction
+is blank, and its reason gives no fitted category for that row. A pooled or filled row can
+still state the assigned level. The reader noted that “scored as” could clarify that phrase
+in a future wording pass.

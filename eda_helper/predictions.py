@@ -652,6 +652,7 @@ def _category_of(name: str, series: pd.Series, raw: pd.DataFrame, replay: _Repla
     levels = replay.rows.levels[name]
     if name in replay.pooled_levels:
         text = text.where(text.isna() | text.isin(levels), replay.pooled_levels[name])
+    text = text.where(text.isin(levels))
     if unseen.any():
         detail = "level '" + shown[unseen] + f"' of {name} not seen in Training"
         assigned = text[unseen]
