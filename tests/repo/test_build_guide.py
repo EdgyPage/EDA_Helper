@@ -739,6 +739,16 @@ def avoided_words() -> list[str]:
 
 def avoided_words_in(text: str) -> list[str]:
     """Each word the glossary avoids that `text` uses, as a whole word, in its case."""
+    # These guide entries cite exact Toolbox names, Run file fields and source addresses.
+    text = re.sub(
+        r"(?m)^Runs as: .*$",
+        lambda line: re.sub(r"`features\.(?:apply_feature|fit_features|"
+                            r"proposed_number_features|read_holidays)`", "", line[0]),
+        text,
+    )
+    text = re.sub(r"`columns\.features\.(?:date_pairs|holidays)`", "", text)
+    text = re.sub(r"\bdocs\.python\.org/3/library/datetime\.html#datetime\.date"
+                  r"(?:\.isocalendar)?\b", "", text)
     return [word for word in avoided_words() if re.search(rf"\b{re.escape(word)}\b", text)]
 
 
@@ -750,6 +760,19 @@ def test_no_entry_uses_a_word_the_glossary_avoids(path: Path) -> None:
 def test_a_planted_avoided_word_is_found() -> None:
     assert avoided_words_in("Scores on the test set, and the features.") == [
         "features", "test set"]
+
+
+def test_exact_feature_names_in_guide_metadata_are_allowed_but_prose_is_checked() -> None:
+    """The glossary check skips exact code names and citations, and checks ordinary words."""
+    references = (
+        "Runs as: `features.apply_feature`\n"
+        "See `columns.features.holidays` and "
+        "docs.python.org/3/library/datetime.html#datetime.date.isocalendar."
+    )
+    assert avoided_words_in(references) == []
+    assert avoided_words_in(f"{references}\nThese features use a library.") == [
+        "features", "library"]
+    assert avoided_words_in("Runs as: `features.unrelated_method`") == ["features"]
 
 
 # --- The export's two refusals (v1-29 Q120, reading R2) ---------------------------------------

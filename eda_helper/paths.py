@@ -22,6 +22,7 @@ DASHBOARD = "dashboard.html"
 # A Study's own folders and pages.
 RAW_FOLDER = "raw"
 CLEANING_FOLDER = "cleaning"
+HOLIDAYS_FOLDER = Path("holidays")
 OVERVIEW = "overview.html"
 # What starts a run's folder's name: `run-<workflow>-<name>-<version>`.
 RUN_PREFIX = "run"
