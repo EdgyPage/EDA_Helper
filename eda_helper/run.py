@@ -441,10 +441,10 @@ def _run_step(run_folder: Path, workflow: Workflow, step: Step, fingerprint: str
 
 def _take_piece_result(run_folder: Path, step: Step, inputs: StepInputs,
                        content: dict[str, object]) -> tuple[StepResult, float, float]:
-    """Call `step` on one piece's `inputs` and take its result: refuse a column it made
-    without a change record or an accepting Decision, before anything is written, and write
-    its Artifacts. Return the result, the seconds it took and its memory peak in MiB, as
-    `_measured_call` measures them."""
+    """Call `step` on one piece's `inputs` and take its result. Explore's models step writes
+    each Target's model files and index during the call. Check change records and Decisions
+    before writing Artifacts or other Workflows' model files. Return the result, seconds and
+    peak MiB from `_measured_call`."""
     name = step.function.__name__
     columns_before = dict(inputs.columns)
     run_piece = partial(step.function, inputs)

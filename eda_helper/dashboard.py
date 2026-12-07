@@ -1493,8 +1493,8 @@ function settingsProblems(settings) {
   return problems;
 }
 
-// The vetted setting `name` of `model` (`sample_rows` for both, the setting every sampled
-// model shares), with its range in words (`range`): "0.01 to 100", or the words of a range the
+// The vetted setting `name` of `model` (`sample_rows` for the shared sample limit),
+// with its range in words (`range`): "0.01 to 100", or the words of a range the
 // data sets.
 function settingWithRangeOf(model, name) {
   const setting = LIBRARY.settings[model][name];
@@ -1514,8 +1514,8 @@ function noSettingsProblem(label, model) {
     whose = `"${model}" has no settings to change`;
   }
   return `${label}: ${whose}. The models with settings are ${withSettings}; `
-    + `"${LIBRARY.sample_rows}", written beside them, sets the most Training rows of the `
-    + 'seeded sample every model fitted on one reads.';
+    + `"${LIBRARY.sample_rows}", written beside them, sets an upper limit on Training rows `
+    + 'for sampled fits.';
 }
 
 // Why `value` isn't of the kind `setting` takes: a whole number, a number, or its default's
@@ -3215,7 +3215,7 @@ function libraryRow(holder, row) {
 }
 
 // A box for the vetted setting `name` of `model` in the suite `suite`'s settings (`sample_rows`
-// for both, for the setting every sampled model shares), with its default, range and what it
+// for the shared sample limit), with its default, range and what it
 // trades. Left empty, the setting stays at its default; a value outside its range is kept,
 // and the check warns of it.
 function settingBox(suite, model, name) {

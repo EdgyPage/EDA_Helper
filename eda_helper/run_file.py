@@ -62,11 +62,12 @@ newline, so the Dashboard computes the same hash from the same content.
   narrows the models explore fits: null for every model it fits by default, "best" for the
   best of each family in the latest finished run of the same Workflow, or a list of model
   names. `settings` holds, by model, the settings the Toolbox lets a Run file change, such
-  as {"gradient_boosting": {"iterations": 300}}, and beside the models `sample_rows`, the most
-  Training rows of the seeded sample every model fitted on one reads (200,000), such as
-  {"gradient_boosting": {"iterations": 300}, "sample_rows": 100000}; a model, a setting or a
-  kind of value the shared rule data's models don't hold is refused, and a value outside its
-  range runs with a warning. `leaderboard` is how many models a Report's
+  as {"gradient_boosting": {"iterations": 300}}, and beside the models `sample_rows`, the
+  shared upper limit on Training rows for sampled fits (200,000 by default). Quantile fits
+  also have a 50,000-row limit. For example, `{"gradient_boosting": {"iterations": 300},
+  "sample_rows": 100000}` sets both. A model, setting or value outside the shared rule data
+  is refused. A value outside its recommended range runs with a warning.
+  `leaderboard` is how many models a Report's
   leaderboard shows, 10 (from 5 to 50 with no warning). A change to `only`, `settings` or
   `leaderboard` reruns explore from its models step.
 - `combinations`: new Predictors, each a `name`, an `operation` ("ratio" or "difference" of
@@ -464,15 +465,15 @@ def _settings_of(data: dict[str, object]) -> dict[str, ModelSetting]:
 # Each row's vetted settings, by the row's name, then by the setting's.
 SETTINGS: dict[str, dict[str, ModelSetting]] = {
     data["name"]: _settings_of(data) for data in MODEL_DATA}
-# The one setting every sampled model shares, beside the models in the Run file's
-# `suite.settings`: the most Training rows of the stated sample they are fitted on, by default
-# the stated costs' (`streamed_fits.SAMPLE_ROWS`, which a test holds alike).
+# The shared limit for sampled fits, beside the models in the Run file's `suite.settings`.
+# A fit can use fewer rows. The default comes from the stated costs.
 SAMPLE_ROWS_SETTING = ModelSetting(
     name="sample_rows", default=RULES["costs"]["sizes"]["sample_rows"]["default"],
     low=50_000, high=500_000,
     shown="{value} rows in the stated sample",
-    trades="more rows give every sampled model a steadier fit, at memory that grows with them; "
-           "fewer save memory and time but leave every sampled fit less steady")
+    trades="a larger sample can steady a fit and takes more memory and time. Quantile fits use "
+           f'at most {number_text(RULES["costs"]["sizes"]["quantile_rows"]["default"])} '
+           "Training rows")
 
 # --- Reading, writing and the hash --------------------------------------------------------
 
@@ -1199,8 +1200,8 @@ def _no_settings_problem(label: str, model: str) -> str:
     if model in SETTINGS:
         whose = f'"{model}" has no settings to change'
     return (f"{label}: {whose}. The models with settings are {with_settings}; "
-            f'"{SAMPLE_ROWS_SETTING.name}", written beside them, sets the most Training rows '
-            "of the seeded sample every model fitted on one reads.")
+            f'"{SAMPLE_ROWS_SETTING.name}", written beside them, sets an upper limit on '
+            "Training rows for sampled fits.")
 
 
 def _setting_kind_problems(label: str, setting: ModelSetting, value: object) -> list[str]:

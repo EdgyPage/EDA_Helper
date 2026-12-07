@@ -431,9 +431,9 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     measured. A fill of a column no list reads changes nothing.
 
     `settings` is the Run file's `suite.settings` as written (checked by `run_file`): each
-    model's vetted settings by its name, which its fit reads, and `sample_rows`, the most rows
-    of the stated sample every sampled model reads (SAMPLE_ROWS where it is left out). None
-    fits every model at its defaults."""
+    model's vetted settings by its name, and `sample_rows`, the shared upper limit on Training
+    rows for sampled fits (`SAMPLE_ROWS` by default). Quantile fits also use their own limit.
+    None fits every model at its defaults."""
     if settings is None:
         settings = {}
     _check_model_request(columns, target, target_type, predictor_sets,

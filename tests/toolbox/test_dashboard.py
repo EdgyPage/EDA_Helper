@@ -1043,9 +1043,8 @@ def with_settings_broken() -> dict[str, object]:
 # every problem it named in `with_settings_broken`.
 PAGE_SETTINGS_WARNINGS = [
     "suite.settings.sample_rows: 600,000 is outside 50,000 to 500,000, the range it runs best "
-    "in: more rows give every sampled model a steadier fit, at memory that grows with them; "
-    "fewer save memory and time but leave every sampled fit less steady. The run uses it as "
-    "written.",
+    "in: a larger sample can steady a fit and takes more memory and time. Quantile fits use "
+    "at most 50,000 Training rows. The run uses it as written.",
     "suite.settings.gradient_boosting.iterations: 5,000 is outside 20 to 1,000, the range it "
     "runs best in: more trees follow the Training rows more closely and take longer, in step "
     "with their number; fewer can stop before the trees find the data's shape. The run uses it "
@@ -1060,8 +1059,8 @@ PAGE_SETTINGS_WARNINGS = [
 PAGE_SETTINGS_PROBLEMS = [
     'suite.settings.ols: "ols" has no settings to change. The models with settings are '
     '"gradient_boosting", "shallow_tree", "elastic_net", "random_forest", "knn", "linear_svm", '
-    '"linear_svr" and "approximate_kernel_svm"; "sample_rows", written beside them, sets the '
-    "most Training rows of the seeded sample every model fitted on one reads.",
+    '"linear_svr" and "approximate_kernel_svm"; "sample_rows", written beside them, sets '
+    "an upper limit on Training rows for sampled fits.",
     'suite.settings.gradient_boosting.depth: "depth" isn\'t a setting of "gradient_boosting"; '
     'its settings are "iterations", "leaves", "learning_rate" and "min_leaf_rows".',
     "suite.settings.gradient_boosting.iterations: needs a whole number, not 2.5. Its default "
@@ -1070,8 +1069,8 @@ PAGE_SETTINGS_PROBLEMS = [
     "range is 50,000 to 500,000.",
     'suite.settings.deep_thought: "deep_thought" isn\'t a model. The models with settings are '
     '"gradient_boosting", "shallow_tree", "elastic_net", "random_forest", "knn", "linear_svm", '
-    '"linear_svr" and "approximate_kernel_svm"; "sample_rows", written beside them, sets the '
-    "most Training rows of the seeded sample every model fitted on one reads.",
+    '"linear_svr" and "approximate_kernel_svm"; "sample_rows", written beside them, sets '
+    "an upper limit on Training rows for sampled fits.",
 ]
 
 
