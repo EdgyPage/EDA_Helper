@@ -1553,18 +1553,22 @@ SVM_ROWS = {"linear_svr": (160_000, 320_000), "approximate_kernel_svm": (20_000,
 # liblinear's dual solver for the linear SVR's loss takes more passes over more rows: its time
 # grows about 2.2 to 2.7 times as the rows double (0.14 s, 0.30 s, 0.81 s at 80,000, 160,000
 # and 320,000), within the stated sample's cap. The primal solver, which scales with the rows,
-# fits the squared loss instead; whether to switch is the user's.
-SVR_GROWS_FASTER = pytest.mark.xfail(
-    reason="the linear SVR's dual solver grows faster than its rows", strict=True)
+# fits the squared loss instead. The dual fit can land on either side of the local bound.
 
 
 @pytest.mark.scaling
 @pytest.mark.slow
-@pytest.mark.parametrize("row", [pytest.param("linear_svr", marks=SVR_GROWS_FASTER),
-                                 "approximate_kernel_svm"])
+@pytest.mark.parametrize("row", ["linear_svr", "approximate_kernel_svm"])
 def test_each_svm_fit_at_most_2_5_times_as_long_doubling_the_rows(row: str) -> None:
     assert 0.6 * SVM_ROWS["approximate_kernel_svm"][1] <= KERNEL_ROWS
-    scaling.check_time_scales(lambda rows: svm_fit_at(row, rows, 4), SVM_ROWS[row])
+    sizes = SVM_ROWS[row]
+    try:
+        scaling.check_time_scales(lambda rows: svm_fit_at(row, rows, 4), sizes)
+    except AssertionError as error:
+        if (row == "linear_svr" and scaling.allowed_growth() == scaling.GROWTH_LIMIT
+                and str(error).startswith(f"At {sizes[1]} the job took ")):
+            pytest.xfail("the linear SVR's dual solver can exceed the local row-growth bound")
+        raise
 
 
 @pytest.mark.scaling

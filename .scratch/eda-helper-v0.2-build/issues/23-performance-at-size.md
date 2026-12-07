@@ -187,6 +187,18 @@ four CI jobs' times.
 
 ### Explore follow-up under G9
 
+- Dev CI run `47836478231` measured commit `e45f081`. The Python 3.12 library-floor
+  job passed in 28 min 49 s, including the Linux memory check. Python 3.13 at the floor
+  failed in 12 min 41 s because the dual SVR timing check unexpectedly passed under a strict
+  expected-failure marker. The newest-library jobs failed in 20 min 26 s on Python 3.12 and
+  20 min 10 s on Python 3.13. Both reached the same pandas warning when the prediction
+  test supplied a category absent from the Training data. The 30-minute matrix gate
+  requires another run with the fixes.
+- The repair runs the ordinary timing assertion on CI. Locally it treats only a linear
+  SVR timing result above the local bound as expected. The prediction repair applies the
+  saved vocabulary after pooling and fills. Both focused regressions and the repository
+  tree check passed locally.
+
 - The user kept the 30-minute requirement. A synthetic numeric Segment exercised the
   existing interval kernel with three rows per Unit and unchanged statistics. At 100
   resamples, growing from 4,000 to 8,000 to 16,000 rows moved 1.2, 2.4 and 4.8 million

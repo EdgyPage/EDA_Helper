@@ -74,15 +74,14 @@ ticket and changed only by 23 and 47.
   45 (00, 01, 05, 07 and the one-line pointers in the old files), 46 (10). Reading R4.
 - `.github/workflows/dev.yml`: 23 only.
 
-**Done, for every ticket.** Tests first with the `tdd` skill, on synthetic data the test makes;
-then the Definition of done in `AGENTS.md`: `.venv/Scripts/python -m pytest` passes, which
-leaves out the slow tests (the user, 2026-12-05: the fast run per ticket, `--full` on dev once a stage is merged
-and on CI, once after every stage, unpaired), with `--full` too where the ticket changes memory, run time, Report
-size or a whole Workflow's run (CI's jobs before any export), the `code-review` skill run with the ticket as its spec and its findings
-fixed or answered in the ticket, no open item in `.scratch/drift.md`, and the beginner
-reader's report linked from the ticket wherever something a user sees changed. The reader's
-smaller wording stops the maintainer fixes as they come in; only a fix that would change what a
-sentence claims goes to the user (the user, 2026-12-05). Nothing that
+**Done, for every ticket.** Start with the `tdd` skill and synthetic data from the tests.
+Use the Definition of done in `AGENTS.md`. Run `.venv/Scripts/python -m pytest` for each
+ticket and `--full` on dev once a stage is merged, or for a ticket that changes memory,
+run time, Report size or a whole Workflow's run. Run the `code-review` skill with the ticket
+as its spec. Fix or answer its findings in the ticket and close open drift items. Link the
+beginner reader's report wherever something a user sees changed. The maintainer fixes smaller
+wording stops as they come in and brings changes to a sentence's claim to the user
+(the user, 2026-12-05). Nothing that
 ships names a planning record: no D or build ticket, question id, gap, map or "work
 computer" in a docstring, message, Report sentence, guide entry or Copilot file
 (`tests/repo/test_no_planning_references.py`). A ticket that loops over a count (Predictors,
@@ -90,6 +89,12 @@ Targets, models, Segments, requests, rules) or changes a hot path adds the scali
 asks for (doubling the rows from 250,000 to 500,000, and doubling the count, each at most 2.5
 times as long, times `SHARED_RUNNER_ROOM` on CI) and the flat-peak memory test
 "Memory at size" asks for; each ticket's Done when names which.
+
+**CI schedule for the remaining 0.2 build.** On 2026-12-07 the user replaced the per-stage
+CI schedule with two planned full sweeps. The first follows the CI fixes and stage 17 (ticket
+50), including the Linux memory check. The second runs on the final release commit after
+stages 17b, 17c and 18. Keep separate ticket commits, dependency order, and required local
+checks. Fix and verify any CI failure. All four jobs must pass on the release commit.
 
 **Performance evidence.** For a runtime change, name the dimensions that drive the work,
 such as rows, encoded terms, Predictor count and resamples. Report expected growth and
