@@ -47,7 +47,7 @@ keep the held-out pass rates it went on, for the next export to compare with. It
 was, while the dev commit's `.scratch/drift.md` has an open item, or while `main` is checked
 out in a worktree.
 
-CLAUDE.md: export only a commit whose CI jobs passed. CI's results are on the network, which
+AGENTS.md: export only a commit whose CI jobs passed. CI's results are on the network, which
 this script never reaches, so check them yourself before you run it.
 
 To look at main's tree without committing anything, build this checkout, uncommitted changes
@@ -78,7 +78,7 @@ import toolbox_registry
 ROOT = Path(__file__).resolve().parent.parent
 PRODUCT = "EDA Helper"
 FOLDER = toolbox_registry.FOLDER
-# The one place the Toolbox's version is written (CLAUDE.md).
+# The one place the Toolbox's version is written (AGENTS.md).
 VERSION_FILE = "version.txt"
 DEV = "refs/heads/dev"
 MAIN = "refs/heads/main"

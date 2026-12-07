@@ -26,7 +26,7 @@ REVIEWER_BRIEF = Path(".claude") / "hooks" / "drift-reviewer.md"
 # What a drift review reads for: the Toolbox, the pages and docs, the Copilot files, and the
 # standing files a session works from.
 WATCHED_FOLDERS = ("eda_helper/", "docs/", "copilot/")
-WATCHED_FILES = frozenset({"CHANGES.md", "CONTEXT.md", "CLAUDE.md", "requirements-dev.txt",
+WATCHED_FILES = frozenset({"CHANGES.md", "CONTEXT.md", "AGENTS.md", "requirements-dev.txt",
                            "requirements.txt"})
 
 # One argument, quoted or not.

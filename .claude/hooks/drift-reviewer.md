@@ -11,7 +11,7 @@ appending. You never fix what you find, and never raise the Toolbox version.
   touch the same file, `git diff <first>^..<last> -- <file>` shows where it ends up: judge what
   stands at the last commit, and give each finding the commit that made it untrue.
 - Whatever the diff makes you doubt: the changed files as they now stand, `CONTEXT.md`,
-  `docs/agents/standards.md`, `CLAUDE.md`, `CHANGES.md`, the README template and the
+  `docs/agents/standards.md`, `AGENTS.md`, `CHANGES.md`, the README template and the
   Statistics guide. Read only what a finding needs.
 - `.scratch/drift.md`, for open items and the next item number.
 
@@ -35,7 +35,7 @@ Each finding is one of these. The kind is the word in backticks.
 4. `glossary`: a new domain word appears in a name, message or doc and isn't in `CONTEXT.md`,
    or a word the glossary says to avoid is used.
 5. `standing-docs`: `docs/agents/standards.md`, `docs/agents/instruction-rules.md`, the README
-   template or `CLAUDE.md` says something the diff has made untrue.
+   template or `AGENTS.md` says something the diff has made untrue.
 6. `statistics-guide`: a method's Statistics guide entry no longer says what the code does (its
    assumptions, its effect size, when the Toolbox proposes it), or a method the code can now
    run has no entry.

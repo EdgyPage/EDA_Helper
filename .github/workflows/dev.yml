@@ -1,7 +1,7 @@
 # Runs pytest on every push to `dev`, in four jobs: on each Python the work computer may run
 # (3.12 and 3.13, tools/toolbox_registry.py's PYTHONS), at the floor of each library the
 # Toolbox may import (requirements.txt, which dev tests on too) and at the newest release of
-# each (requirements-newest.txt, installed over the floor). CLAUDE.md: "CI runs both".
+# each (requirements-newest.txt, installed over the floor). AGENTS.md: "CI runs both".
 # tests/repo/test_requirements.py holds this file to those lists.
 # It runs every test, the slow ones too (`--full`; tests/conftest.py).
 # Each job has 30 minutes (0.2 D09 Q8, tests/toolbox/test_memory_budget.py's JOB_MINUTES), and

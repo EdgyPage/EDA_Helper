@@ -2,7 +2,7 @@
 a personal email.
 
 No tracked file names a folder of someone's computer, the user's folder name or an email
-(CLAUDE.md, "Records stay local, and git holds no local path"). When Claude runs a
+(AGENTS.md, "Records stay local, and git holds no local path"). When Claude runs a
 `git commit`, this reads the files the commit would hold with `tools/local_paths.py`, the one
 reader of that rule, and refuses the commit, saying where each one is.
 
@@ -92,12 +92,12 @@ def refusal(tool_input: dict[str, object], cwd: str,
     if COMMIT.search(command):
         if not all(local_paths.is_shareable_email(email) for email in commit_emails(repo)):
             reasons.append("This commit would be by a personal email, which the public repo's "
-                           f"history must not show (CLAUDE.md). {NO_REPLY_HOW}.")
+                           f"history must not show (AGENTS.md). {NO_REPLY_HOW}.")
         found = local_paths.scan_files(files_to_read(repo, command), names)
         if found:
             shown = first_findings(found, SHOWN, LONGEST_LINE)
             reasons.append("This commit would hold a local path or a personal detail, which "
-                           "git must not hold (CLAUDE.md). Write each path relative to the "
+                           "git must not hold (AGENTS.md). Write each path relative to the "
                            "repo, or as <user folder> or <scratchpad>, and leave out names and "
                            "emails: "
                            + "; ".join(shown))
@@ -105,7 +105,7 @@ def refusal(tool_input: dict[str, object], cwd: str,
         count = commits_by_a_personal_email(repo)
         if count:
             reasons.append(f"This push would send {count} commit(s) by a personal email, which "
-                           "the public repo's history must not show (CLAUDE.md). Rewrite their "
+                           "the public repo's history must not show (AGENTS.md). Rewrite their "
                            "author and committer to the no-reply address before pushing. "
                            f"{NO_REPLY_HOW}.")
     return " ".join(reasons) or None

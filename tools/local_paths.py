@@ -1,6 +1,6 @@
 """The rule that no tracked file holds a local path or a personal detail.
 
-Git holds instructions, and instructions name no folder of anyone's computer (CLAUDE.md,
+Git holds instructions, and instructions name no folder of anyone's computer (AGENTS.md,
 "Records stay local, and git holds no local path"). This is the one reader of that rule. A
 test reads every tracked file with it, a commit hook reads the files a commit would hold, and
 the export reads main's tree, so all three refuse the same things:
@@ -142,7 +142,7 @@ def scan_tree(folder: Path, names: Iterable[str] | None = None) -> list[str]:
 
 
 REFUSAL = ("{count} place(s) hold a local path or a personal detail, which git must not hold "
-           "(CLAUDE.md: records stay local, and git holds no local path):\n"
+           "(AGENTS.md: records stay local, and git holds no local path):\n"
            "{lines}Write each path relative to the repo, or as <user folder> or <scratchpad>, "
            "and leave out names and emails.")
 

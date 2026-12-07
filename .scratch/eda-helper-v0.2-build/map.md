@@ -24,7 +24,7 @@ files and their evaluation. No ticket raises `eda_helper/version.txt`: ticket 47
 (`.scratch/eda-helper-v0.2/issues/`); `v1b-65` is ticket 65 of the v1 build map; a bare number
 is a ticket of this map. `Blocked by:` may list all three, and a gap (`G3`).
 
-**Read first, every ticket.** `CLAUDE.md`, `CONTEXT.md`, `docs/agents/standards.md` (with
+**Read first, every ticket.** `AGENTS.md`, `CONTEXT.md`, `docs/agents/standards.md` (with
 "Memory at size"), the 0.2 map's Notes, and the `## Answer` and `## Comments` of each D ticket
 the ticket cites. The Comments of D11, D12, D16 and D28 change their Answers ("don't refuse
 ever", the SVM rows, the renames, the fills a person may choose).
@@ -75,7 +75,7 @@ ticket and changed only by 23 and 47.
 - `.github/workflows/dev.yml`: 23 only.
 
 **Done, for every ticket.** Tests first with the `tdd` skill, on synthetic data the test makes;
-then the Definition of done in `CLAUDE.md`: `.venv/Scripts/python -m pytest` passes, which
+then the Definition of done in `AGENTS.md`: `.venv/Scripts/python -m pytest` passes, which
 leaves out the slow tests (the user, 2026-12-05: the fast run per ticket, `--full` on dev once a stage is merged
 and on CI, once after every stage, unpaired), with `--full` too where the ticket changes memory, run time, Report
 size or a whole Workflow's run (CI's jobs before any export), the `code-review` skill run with the ticket as its spec and its findings

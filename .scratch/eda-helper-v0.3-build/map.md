@@ -28,7 +28,7 @@ are cited whole. `v02b-47` is ticket 47 of the 0.2 build map
 (`.scratch/eda-helper-v0.2-build/`); a bare number is a ticket of this map. `Blocked by:` may
 list both, and a gap (`G3`).
 
-**Read first, every ticket.** `CLAUDE.md`, `CONTEXT.md`, `docs/agents/standards.md` (with
+**Read first, every ticket.** `AGENTS.md`, `CONTEXT.md`, `docs/agents/standards.md` (with
 "Memory at size"), the 0.2 decision map's Notes, the 0.2 build map's Notes and readings (they
 still hold), these Notes, and the `## Answer` and `## Comments` of each D ticket the ticket
 cites. Comments change Answers: D10's Comments apply the leaderboard rule to every model choice;
@@ -76,7 +76,7 @@ with it. `tests/toolbox/test_end_to_end.py` is read by every ticket and changed 
     `search.py`: 17, 36. `tests/toolbox/test_chart_contract.py`: 06, 10.
 
 **Done, for every ticket.** Tests first with the `tdd` skill, on synthetic data the test makes;
-then the Definition of done in `CLAUDE.md`: `.venv/Scripts/python -m pytest` passes (the fast
+then the Definition of done in `AGENTS.md`: `.venv/Scripts/python -m pytest` passes (the fast
 run per ticket, `--full` on dev once a stage is merged and on CI), with `--full` too where the
 ticket says so (it changes memory, run time, Report size or a whole Workflow's run); the
 `code-review` skill run with the ticket as its spec, its findings fixed or answered in the

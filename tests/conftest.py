@@ -46,7 +46,7 @@ MOST_WORKERS = 12
 # The test files too heavy to run on every ticket: the million-row runs and whole Studies end
 # to end. With the tests using SLOW_FIXTURES and those marked `slow` (timed scaling bounds, fits
 # at a million rows), plain `pytest` leaves them out, and `pytest --full` runs everything, as
-# CI and the check after each build stage do (CLAUDE.md, "Checks").
+# CI and the check after each build stage do (AGENTS.md, "Checks").
 SLOW_FILES = ("test_memory_budget.py", "test_end_to_end.py")
 # The million-row memory test runs only where a process's peak memory can be read: Linux, as on
 # CI. Elsewhere (Windows) its peak checks would skip, so even `--full` leaves the whole file out

@@ -1,6 +1,6 @@
 # The newest release of each library the Toolbox may import, with the packages those need in
 # turn, each pinned: CI's newest jobs install it over requirements-dev.txt, so the Toolbox is
-# tested at its floor (requirements.txt) and here (CLAUDE.md: "CI runs both").
+# tested at its floor (requirements.txt) and here (AGENTS.md: "CI runs both").
 # Checked against PyPI on 2026-12-03 (ticket 04); raise a pin here when a newer release lands.
 
 numpy==2.5.5

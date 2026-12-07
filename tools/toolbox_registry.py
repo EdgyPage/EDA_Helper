@@ -20,14 +20,14 @@ import sys
 from pathlib import Path
 
 FOLDER = "eda_helper"
-# The Pythons the work computer may run (CLAUDE.md), each tested by CI.
+# The Pythons the work computer may run (AGENTS.md), each tested by CI.
 PYTHONS = ("3.12", "3.13")
 # Every file the folder holds, each with the build ticket that writes it
 # (`.scratch/eda-helper-v1-build/`). Build ticket 01 wrote every row: no later ticket adds one.
 FILES: tuple[str, ...] = (
     # Written in full by ticket 01: the public names' entry, the shared records, refusing.
     "__init__.py", "records.py", "refusals.py",
-    # The one place the Toolbox's version is written (CLAUDE.md), set by the user.
+    # The one place the Toolbox's version is written (AGENTS.md), set by the user.
     "version.txt",
     "read.py",                                          # 02 reading Raw data
     "column_types.py",                                  # 03 types from strings

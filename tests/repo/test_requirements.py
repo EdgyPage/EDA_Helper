@@ -7,7 +7,7 @@
 - `requirements-newest.txt` pins the newest release of each of the same libraries, at or above
   its floor, with what those need in turn;
 - `.github/workflows/dev.yml` runs pytest on each Python the work computer may run, at the
-  floor and at the newest (CLAUDE.md: "CI runs both").
+  floor and at the newest (AGENTS.md: "CI runs both").
 """
 
 from __future__ import annotations

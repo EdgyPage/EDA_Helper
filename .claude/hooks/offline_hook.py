@@ -1,7 +1,7 @@
 """PreToolUse hook: no Edit, Write or NotebookEdit that would leave network code in the repo.
 
 The Toolbox reaches nothing at all, and the rest of the repo reaches only this computer
-(CLAUDE.md, "Offline"). This works out the file's text as the edit would leave it and judges it
+(AGENTS.md, "Offline"). This works out the file's text as the edit would leave it and judges it
 with `tools/offline_policy.py`, the one reader of that policy:
 
 - **Write:** the new content.

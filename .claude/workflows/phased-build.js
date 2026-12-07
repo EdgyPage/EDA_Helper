@@ -173,7 +173,7 @@ ticket's Comments on what you built and any choice the ticket left open.`,
     const diff = `\`git -C "${t.worktree}" diff ${tip}\` (the ticket's whole change; new files show via git add -N)`
     const [standards, spec] = await parallel([
       () => agent(`Review the change ${diff} against this repo's standards:
-\`docs/agents/standards.md\` and \`CLAUDE.md\`. Report, per file and hunk, (a) every place it breaks
+\`docs/agents/standards.md\` and \`AGENTS.md\`. Report, per file and hunk, (a) every place it breaks
 a documented standard, citing the rule, and (b) any baseline smell, naming it and quoting the
 hunk. Documented breaches can be hard; smells are judgement calls. Skip what tooling enforces.
 Under 400 words. ${SMELLS}`, { label: `standards ${t.n}`, phase: 'Review', agentType: 'review-standards' }),

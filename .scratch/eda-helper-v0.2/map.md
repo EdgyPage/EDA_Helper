@@ -53,7 +53,7 @@ research ticket 06, which reads no code in flux. Code facts are read from v1 as 
 
 **Everything v1 set still holds:** offline, about 1 GB working and 2 GB at peak, Python 3.12 to
 3.13, honest cited Reports, the eleven public names until a ticket adds one, the glossary's
-words. Read v1's map Notes, `CLAUDE.md`, `CONTEXT.md` and `docs/agents/standards.md` before any
+words. Read v1's map Notes, `AGENTS.md`, `CONTEXT.md` and `docs/agents/standards.md` before any
 ticket.
 
 **What ships names no planning record** (the user, 2026-12-05): nothing on `main` says "work computer" or cites a ticket, question or build map; v1 build ticket 63 adds the test.

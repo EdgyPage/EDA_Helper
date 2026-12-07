@@ -11,7 +11,7 @@ standards sources to check against, the smell baseline and the brief. Follow tha
 
 In this repo the standards sources always include `docs/agents/standards.md`, what no test can
 hold, `docs/agents/instruction-rules.md` for any doc a person or Copilot follows, and
-`CLAUDE.md`. Read the standards' "Simple over short", "One function per recurring task",
+`AGENTS.md`. Read the standards' "Simple over short", "One function per recurring task",
 "Names", "Plain expressions" and "Lineage" first: a helper that does a task the table names, a
 name that doesn't say what it returns, an expression a reader must stop to unpick, or a step
 that changes a Predictor without adding to its Lineage is a finding. What ruff and

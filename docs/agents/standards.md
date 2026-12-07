@@ -278,7 +278,7 @@ plain thing meant: "your computer", "the computer you run the Toolbox on", or, f
 1 GB (2 GB at peak) the Toolbox is built to stay within". `tests/repo/test_no_planning_references.py`
 and the export's `check_tree` find the words they can; the reviewer judges the rest, such as a
 citation in other words ("as decided in round 3") or a gap's bare id ("(G3)"). Dev-only files
-(`CLAUDE.md`, `.scratch/`, `docs/agents/`, `tools/`, `tests/`, `.claude/`) keep their planning
+(`AGENTS.md`, `.scratch/`, `docs/agents/`, `tools/`, `tests/`, `.claude/`) keep their planning
 words.
 
 ### No abstraction to study first
