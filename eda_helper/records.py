@@ -4,15 +4,10 @@ A step is a plain function from a `StepInputs` to a `StepResult` that writes not
 its Proposals, its Artifacts as data, its change records and Lineage entries, its Test ledger
 entries and its claims, and one runner writes them all. Every shape a step, the runner and a
 Report's writer pass between them is one of these records, so every file codes against one
-contract. Each is a dataclass built by keyword, with nothing but its fields, and frozen, so
-nothing changes it once it is made; eight the Toolbox or its tests still change after building
-them (a Proposal, a Lineage entry, a Cleaning script's record, an Artifact's data, a Test ledger
-entry, a claim, a step's inputs and a step's result) are not frozen yet.
+contract. Each record is a frozen dataclass built by keyword.
 
-Three more records are shared by several parts of the Toolbox: a Run summary row (one piece of
-a step: its times, memory, size and work), a Graph request (one graph a person asks a run's
-Report for), and a Source line (where a graph came from), which `source_line_text` writes as
-the line under the graph.
+The guided search shares its candidates and stage results with the Report and Model cards.
+The analysis and chart code share the records that hold the data for the fixed graphs.
 
 Values bound for the Run file (a Proposal's change, a Decision's new value) are JSON values:
 text, numbers, true or false, None, and lists and dicts of them.
@@ -205,6 +200,7 @@ class Claim:
     guide entries it links, such as `guide-welch-t`.
     `assumptions` maps each assumption checked to whether it held. `greyed_reason` says why
     the claim is shown greyed, where no test's assumptions hold.
+    `ledger_id` is the ID of the hypothesis test's row in the Test ledger, if there is one.
     """
 
     text: str
@@ -222,6 +218,7 @@ class Claim:
     assumptions: dict[str, bool] = field(default_factory=dict)
     greyed_reason: str | None = None
     checked_on_confirmation: bool = False
+    ledger_id: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -361,6 +358,8 @@ class GraphRequest:
     `table:model-scores`, its `y` and `x` then that table's columns; None for a graph drawn
     from the Clean dataset's and Derived sets' columns. `artifact_id` is its Artifact's id,
     made from what it asks for, never its place in the list, so moving it keeps its id.
+    For a model curve, `model` names the fitted model, `y` names the Target column, and
+    `x` names the Predictor column.
     """
 
     kind: str
@@ -370,6 +369,7 @@ class GraphRequest:
     parts: list[str]
     table: str | None
     artifact_id: str
+    model: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -383,7 +383,8 @@ class SourceLine:
     "rows" or "orders"; `rows_left_out` those it left out, and `left_out_because` why, such as
     "missing order_value". `made_by` is the step that drew it, by name, such as
     `distributions`, or `GRAPH_REQUEST` for a graph a person asked for. `artifact_id` is the
-    graph's Artifact id.
+    graph's Artifact id. For a graph drawn for a tested claim, `test` is the test's name and
+    `ledger_id` is its Test ledger row ID.
     """
 
     run: str
@@ -395,13 +396,18 @@ class SourceLine:
     left_out_because: str
     made_by: str
     artifact_id: str
+    test: str | None = None
+    ledger_id: str | None = None
 
 
 def source_line_text(line: SourceLine) -> str:
     """`line` as the one line written under its graph, such as "Source: run-explore-orders-2;
     data: clean-orders-3; columns: delivery_days, site; drawn from 196,400 rows; 1,200 left
     out (missing delivery_days or site); drawn by the distributions step; Artifact
-    graph:box-delivery_days-by-site." The one function that writes a Source line."""
+    graph:box-delivery_days-by-site." For a tested claim, the end of the line reads, for
+    example, "drawn by the distributions step; test Welch's t-test; Test ledger row
+    test:delivery-days-by-site; Artifact graph:box-delivery_days-by-site."
+    """
     made_by = f"drawn by the {line.made_by} step"
     if line.made_by == GRAPH_REQUEST:
         made_by = "drawn for your Graph request"
@@ -409,6 +415,112 @@ def source_line_text(line: SourceLine) -> str:
     left_out = "none left out"
     if line.rows_left_out:
         left_out = f"{number_text(line.rows_left_out)} left out ({line.left_out_because})"
+    test = f"; test {line.test}" if line.test else ""
+    ledger = f"; Test ledger row {line.ledger_id}" if line.test and line.ledger_id else ""
     return (f"Source: {line.run}; data: {', '.join(line.datasets)}; columns: "
             f"{', '.join(line.columns)}; drawn from {number_text(line.rows_drawn)} {noun}; "
-            f"{left_out}; {made_by}; Artifact {line.artifact_id}.")
+            f"{left_out}; {made_by}{test}{ledger}; Artifact {line.artifact_id}.")
+
+
+@dataclass(frozen=True, kw_only=True)
+class SearchCandidate:
+    """One fitted model in the guided search, with its family, choices and settings.
+
+    `stage_choices` maps each stage's name to the option the candidate uses. Successive
+    halving compares candidates in rounds and refits the best on larger Training samples
+    in the next round. `rung` is the last round the candidate reached. Its score and
+    interval come from Validation at that rung.
+    """
+
+    model: str
+    family: str
+    stage_choices: dict[str, str]
+    settings: dict[str, int | float | str]
+    rung: int
+    validation_score: float
+    validation_interval: tuple[float, float]
+
+
+@dataclass(frozen=True, kw_only=True)
+class StageTrial:
+    """The Validation score and interval for one option fitted with one stand-in model."""
+
+    option: str
+    stand_in: str
+    validation_score: float
+    validation_interval: tuple[float, float]
+
+
+@dataclass(frozen=True, kw_only=True)
+class SearchStageResult:
+    """One stage's options and trials, with the option each stand-in model chose.
+
+    `choices` maps each stand-in model's name to its chosen option.
+    """
+
+    stage: str
+    options: list[str]
+    trials: list[StageTrial]
+    choices: dict[str, str]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ModelCurve:
+    """A fitted model's predictions when one Predictor varies for the same sampled rows.
+
+    At each value in `values`, set the Predictor to that value for every sampled row and
+    keep its other values fixed. For example, vary order size while keeping the same orders.
+    `average_predictions` gives the sample average at each value. Each line in
+    `individual_predictions` gives one sampled row's predictions in the same value order.
+    """
+
+    model: str
+    predictor: str
+    values: list[float]
+    average_predictions: list[float]
+    individual_predictions: list[list[float]]
+
+
+@dataclass(frozen=True, kw_only=True)
+class LearningCurve:
+    """The Validation score and interval from a refit at each Training row count."""
+
+    model: str
+    training_rows: list[int]
+    validation_scores: list[float]
+    validation_intervals: list[tuple[float, float]]
+
+
+@dataclass(frozen=True, kw_only=True)
+class CostCurve:
+    """Expected cost per row and its interval at each decision threshold.
+
+    Each threshold is a predicted probability used as a cutoff for the decision. Costs
+    are in the given units. `chosen_threshold` is the cutoff selected on Validation.
+    """
+
+    thresholds: list[float]
+    expected_costs: list[float]
+    intervals: list[tuple[float, float]]
+    chosen_threshold: float
+    units: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class SearchPath:
+    """The best Validation score found so far at each recorded count of completed fits."""
+
+    fits_spent: list[int]
+    best_validation_scores: list[float]
+
+
+@dataclass(frozen=True, kw_only=True)
+class UndirectedEdge:
+    """An association between two columns after accounting for the other columns in the graph.
+
+    `partial_correlation` measures that association.
+    """
+
+    first: str
+    second: str
+    partial_correlation: float

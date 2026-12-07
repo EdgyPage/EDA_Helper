@@ -113,6 +113,11 @@ A Segment where every model does measurably worse than elsewhere, reported as a 
 something the data doesn't measure, never as a broken model.
 _Avoid_: blind spot, anomaly, problem area
 
+**Unusual rows**:
+Rows whose Predictor values rarely occur together, such as unusually large orders from a
+site that usually handles small orders. Large orders and orders from that site may each be
+common on their own. These rows form a Segment the Report can describe and score on its own.
+
 ### The two stages
 
 **Raw data**:
@@ -229,6 +234,20 @@ _Avoid_: DAG, causal diagram, model graph
 One business quantity in a Causal graph.
 _Avoid_: vertex, variable
 
+**Markov blanket**:
+Once you know the values of this set of columns, the remaining columns add no information
+about the Target. A search in the data tries to find such a set with no
+unnecessary columns. In a Causal graph, the blanket includes Nodes with arrows pointing into
+the Target (its parents), Nodes that receive arrows from the Target (its children), and
+those children's other parents.
+
+**Bayesian network**:
+A model of a Causal graph that describes how likely a Node's values are given the values of
+its parent Nodes.
+
+**Drift**:
+A change in the distribution of Predictor values between parts of the Split or over time.
+
 **Unit**:
 One thing followed through the Nodes of a Causal graph, such as an order, a shipment, a
 customer or a site, whose outcome is a Target at the last Node. A Unit may hold many rows.
@@ -260,6 +279,14 @@ _Avoid_: quadrant, performance matrix
 **Predictor**:
 A column offered to explain a Target.
 _Avoid_: feature, independent variable, input, x
+
+**Rote feature**:
+A Predictor made by a standard transformation for a column's type, such as the month of a
+date or a category's frequency.
+
+**Interaction feature**:
+A Predictor made from two Predictors together so a model can represent their joint
+relationship with the Target, such as how the relationship with order size varies by site.
 
 **Artifact**:
 A file a run writes that holds one result: a table, a plot, or a test's output.
@@ -304,11 +331,41 @@ library names for each model. Fits of one kind, such as a full and a pruned fit,
 _Avoid_: model type, model class
 
 **Leaderboard**:
-Every model explore compared for a Target, best first on the Validation part, each with its
-family and its score's interval, marking the models tied with the winner and each family's
-best; the best of each family in its top slots is Checked on Confirmation too, so no family
-is lost behind the winner.
+The ranked list of fits compared for a Target, best first on the Validation part. It shows
+each fit's family, stage choices and score interval. It marks fits tied with the overall
+winner and identifies the best fit in each family. The winner and the best fit from each
+other family represented in the displayed slots are Checked on Confirmation. The Report
+shows ten slots by default. In the guided search, the plain fit is checked too.
 _Avoid_: model table, scoreboard
+
+**Guided search**:
+An ordered comparison of ways to prepare Predictors and fit models for a Target. Choices
+made on the Validation part carry forward into later stages.
+
+**Stage**:
+In the guided search, one comparison of options for a fitting choice, such as which
+Predictors to offer. It starts from the choices made in earlier stages.
+
+**Stand-in model**:
+A model used to compare a stage's options on the Validation part. For example, a stand-in
+can compare two ways to fill missing values, and another model can use the chosen method.
+
+**Plain fit**:
+A fit using the run's ordinary settings, scored alongside the guided search's winner on
+the Confirmation part.
+
+**Variant**:
+A fit made with a different choice from the plain fit, such as a different way to fill
+missing values, a different set of Predictors or a different class weighting.
+
+**Search plan**:
+The part of the Run plan that shows each search stage's options, planned fits and share
+of the planned operations.
+
+**Budget**:
+The number of minutes used to plan the guided search. The run compares its earlier work's
+measured time with its stated cost to convert the minutes to an allowance of operations.
+The search warns if it exceeds the budget and continues.
 
 **Model card**:
 The written record of one fitted model: its Predictors in order and how each was made, its
@@ -326,10 +383,25 @@ One graph a person asks a run's Report for, from the Graph menu, drawn from what
 without running any step again.
 _Avoid_: custom plot, ad hoc chart
 
+**Model curve**:
+A graph that shows how a fitted model's predictions change as one Predictor varies.
+For example, the graph tries each order size on the same sampled orders, keeping each
+order's other values fixed. It shows the average at each size and draws individual
+prediction lines for selected orders from the sample.
+
 **Source line**:
 The line under every graph saying where it came from: the run, the data and its versions, the
-columns, the rows drawn and left out, and the step or Graph request that made it.
+columns, the rows drawn and left out, and the step or Graph request that made it. For a graph
+drawn for a tested claim, it names the test and its Test ledger row.
 _Avoid_: provenance, footnote, lineage (that word is for Predictors)
+
+**Prediction interval**:
+A range around a prediction for a number Target. A 90% interval for delivery days aims to
+include the observed delivery time for about 90 out of 100 comparable new orders.
+
+**Prediction set**:
+A group of possible classes for one prediction. A 90% prediction set aims to include the
+observed class for about 90 out of 100 comparable new rows.
 
 **Analyst note**:
 Text a person writes beside a part of a Report, shown as theirs and never cited as evidence.

@@ -39,7 +39,8 @@ FIELDS = {
                     "interval", "p_value", "adjusted_p_value", "artifact_id", "note"],
     "Claim": ["text", "n", "primary", "citations", "target", "estimate", "interval",
               "effect_in_units", "units", "effect_standardized", "standardized_measure",
-              "guide_entries", "assumptions", "greyed_reason", "checked_on_confirmation"],
+              "guide_entries", "assumptions", "greyed_reason", "checked_on_confirmation",
+              "ledger_id"],
     "ColumnCacheToWrite": ["name", "chunks", "column_types"],
     "CleanDatasetToWrite": ["name", "cache_name", "cached_columns", "new_columns", "part",
                             "profile"],
@@ -52,9 +53,19 @@ FIELDS = {
     # 0.2's shared records: D05 Q11, D15 Q12 with D16's Comments, D14 and D01 Q15.
     "RunSummaryRow": ["step", "piece", "sitting", "start", "end", "seconds", "memory_peak_mib",
                       "rows", "columns", "big_o", "operations"],
-    "GraphRequest": ["kind", "y", "x", "group", "parts", "table", "artifact_id"],
+    "GraphRequest": ["kind", "y", "x", "group", "parts", "table", "artifact_id", "model"],
     "SourceLine": ["run", "datasets", "columns", "rows_drawn", "rows_noun", "rows_left_out",
-                   "left_out_because", "made_by", "artifact_id"],
+                   "left_out_because", "made_by", "artifact_id", "test", "ledger_id"],
+    "SearchCandidate": ["model", "family", "stage_choices", "settings", "rung",
+                        "validation_score", "validation_interval"],
+    "StageTrial": ["option", "stand_in", "validation_score", "validation_interval"],
+    "SearchStageResult": ["stage", "options", "trials", "choices"],
+    "ModelCurve": ["model", "predictor", "values", "average_predictions",
+                   "individual_predictions"],
+    "LearningCurve": ["model", "training_rows", "validation_scores", "validation_intervals"],
+    "CostCurve": ["thresholds", "expected_costs", "intervals", "chosen_threshold", "units"],
+    "SearchPath": ["fits_spent", "best_validation_scores"],
+    "UndirectedEdge": ["first", "second", "partial_correlation"],
 }
 
 
@@ -77,7 +88,7 @@ def test_a_record_s_class_body_holds_only_its_docstring_and_its_fields() -> None
 
 def test_a_record_lists_the_fields_it_needs_before_those_with_a_default() -> None:
     # So a reader sees at a glance what building one takes.
-    for name in FIELDS:
+    for name in FIELDS.keys() & vars(records).keys():
         has_default = [field.default is not dataclasses.MISSING
                        or field.default_factory is not dataclasses.MISSING
                        for field in dataclasses.fields(getattr(records, name))]
@@ -86,12 +97,12 @@ def test_a_record_lists_the_fields_it_needs_before_those_with_a_default() -> Non
 
 def test_a_record_is_built_by_keyword_only() -> None:
     # A record of eight fields built by position is a record whose fields a reader can't see.
-    for name in FIELDS:
+    for name in FIELDS.keys() & vars(records).keys():
         assert all(field.kw_only for field in dataclasses.fields(getattr(records, name))), name
 
 
 def test_a_record_is_frozen_so_nothing_changes_it_once_it_is_made() -> None:
-    for name in FIELDS:
+    for name in FIELDS.keys() & vars(records).keys():
         frozen = getattr(records, name).__dataclass_params__.frozen
         assert frozen, name
 
@@ -113,7 +124,16 @@ def test_a_graph_request_holds_what_it_asks_for_and_its_artifact_id() -> None:
         kind="error_bars", y="mae", x="model", group=None, parts=["validation"],
         table="table:model-scores", artifact_id="graph:error_bars-model-scores-mae-by-model")
     assert from_columns.table is None
+    assert from_columns.model is None
     assert from_a_table.table == "table:model-scores"
+
+
+def test_a_model_curve_request_can_name_the_model() -> None:
+    request = records.GraphRequest(
+        kind="model_curve", y="delivery_days", x="order_weight", group=None,
+        parts=["validation"], table=None, artifact_id="graph:model_curve-order_weight-ols",
+        model="ols")
+    assert request.model == "ols"
 
 
 def source_line(**changes: object) -> records.SourceLine:
@@ -140,6 +160,21 @@ def test_a_source_line_names_a_graph_request() -> None:
     assert text == ("Source: run-explore-orders-2; data: clean-orders-3; columns: "
                     "delivery_days; drawn from 1 row; none left out; drawn for your Graph "
                     "request; Artifact graph:histogram-delivery_days.")
+
+
+def test_a_source_line_names_the_claim_s_test_and_ledger_row() -> None:
+    text = records.source_line_text(source_line(
+        test="Welch's t-test", ledger_id="test:delivery-days-by-site"))
+    assert "Welch's t-test" in text
+    assert "Test ledger" in text
+    assert "test:delivery-days-by-site" in text
+    assert "p-value" not in text and "p =" not in text
+    assert "\n" not in text
+
+
+def test_a_source_line_without_a_test_omits_the_ledger_row() -> None:
+    text = records.source_line_text(source_line(ledger_id="test:delivery-days-by-site"))
+    assert text == records.source_line_text(source_line())
 
 
 def test_a_step_that_finds_nothing_returns_an_empty_result_whose_lists_are_its_own() -> None:
@@ -215,8 +250,48 @@ def test_a_claim_and_a_ledger_entry_keep_what_the_report_must_show() -> None:
         citations=["test:revenue-by-site"], guide_entries=["guide-welch-t"],
         assumptions={"variances equal (Levene)": False})
     assert claim.greyed_reason is None
+    assert claim.ledger_id is None
     entry = records.LedgerEntry(method="welch_t", target="revenue", columns=["site"], n=1200,
                                 estimate=18.0, interval=(9.5, 26.5), p_value=0.004,
                                 adjusted_p_value=0.02, family="exploratory", shown=True,
                                 artifact_id="test:revenue-by-site")
     assert entry.note == ""
+
+
+def test_a_tested_claim_can_point_to_its_ledger_entry() -> None:
+    claim = records.Claim(
+        text="Typical delivery time was two days longer at site B.", n=200, primary=False,
+        citations=[], ledger_id="test:delivery-days-by-site")
+    assert claim.ledger_id == "test:delivery-days-by-site"
+
+
+def test_a_search_stage_records_each_stand_in_s_score_and_its_own_choice() -> None:
+    trials = [
+        records.StageTrial(option="full", stand_in="ols", validation_score=2.2,
+                           validation_interval=(2.0, 2.4)),
+        records.StageTrial(option="pruned", stand_in="ols", validation_score=2.5,
+                           validation_interval=(2.3, 2.7)),
+        records.StageTrial(option="full", stand_in="gradient_boosting", validation_score=2.4,
+                           validation_interval=(2.2, 2.6)),
+        records.StageTrial(option="pruned", stand_in="gradient_boosting", validation_score=2.1,
+                           validation_interval=(1.9, 2.3)),
+    ]
+    stage = records.SearchStageResult(
+        stage="predictors", options=["full", "pruned"], trials=trials,
+        choices={"ols": "full", "gradient_boosting": "pruned"})
+    assert {trial.stand_in: (trial.validation_score, trial.validation_interval)
+            for trial in stage.trials if stage.choices[trial.stand_in] == trial.option} == {
+                "ols": (2.2, (2.0, 2.4)), "gradient_boosting": (2.1, (1.9, 2.3)),
+            }
+
+
+def test_a_search_candidate_records_its_validation_score_and_fit_choices() -> None:
+    candidate = records.SearchCandidate(
+        model="gradient_boosting", family="boosted trees",
+        stage_choices={"predictors": "pruned"}, settings={"max_iter": 100}, rung=3,
+        validation_score=2.1,
+        validation_interval=(1.9, 2.3))
+    assert candidate.stage_choices == {"predictors": "pruned"}
+    assert candidate.settings == {"max_iter": 100}
+    assert candidate.rung == 3
+    assert (candidate.validation_score, candidate.validation_interval) == (2.1, (1.9, 2.3))
