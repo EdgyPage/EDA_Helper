@@ -19,12 +19,13 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from eda_helper import run_plan, run_summary, wording
+from eda_helper import run_plan, run_summary, suite_models, wording
 from eda_helper.costs import COSTS
 from eda_helper.records import RunSummaryRow
 
 from test_clean_dataset import write_example
 from test_run_plan import TYPES, estimate_plan, orders_table, plant_runs, write_clean_dataset
+from test_suite_models import SETS, planted_columns
 
 STARTED = datetime.datetime(2026, 12, 5, 14, 3, 22, 654_000, tzinfo=datetime.UTC)
 
@@ -80,6 +81,18 @@ def test_a_model_s_fits_are_never_taken_as_none_when_the_runner_can_t_read_them(
     row = row_at("models", {"n": 1_000, "n_tr": 600, "n_v": 200, "targets": 1, "p": 3})
     assert math.isnan(row.operations)
     assert "ols_fits" in row.big_o.split("not known: ")[1]
+
+
+@pytest.mark.parametrize("model", ["quantile_median", "quantile_p90"])
+def test_the_models_summary_uses_the_sample_the_quantile_fit_read(model: str) -> None:
+    rows = suite_models.model_rows_of(
+        planted_columns("numeric"), "target", "numeric", SETS, unit_key="unit", seed=7,
+        level=0.95, settings={"sample_rows": 100})
+    fit = suite_models.model_row(model).fit(rows, "full")
+    sizes = run_summary.model_sizes_of(rows, [fit])
+    summary = row_at("models", {"n": 2_000, "n_tr": 1_200, "n_v": 400, "targets": 1,
+                                "p": 3, **sizes})
+    assert "m_q = 100" in summary.big_o
 
 
 def test_a_piece_that_read_no_clean_dataset_has_no_rows_or_columns_known() -> None:

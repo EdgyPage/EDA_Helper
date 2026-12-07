@@ -66,6 +66,21 @@ def test_a_sampled_fit_reads_at_most_the_sample_s_rows() -> None:
     assert small.operations == 1_000 * 40**2
 
 
+@pytest.mark.parametrize("name", ["quantile_median", "quantile_p90"])
+@pytest.mark.parametrize(("training", "settings", "sample"), [
+    (600_000, {}, 50_000),
+    (600_000, {"sample_rows": 400_000}, 50_000),
+    (600_000, {"sample_rows": 25_000}, 25_000),
+    (10_000, {}, 10_000),
+])
+def test_quantile_cost_uses_the_capped_training_sample(
+        name: str, training: int, settings: dict[str, object], sample: int) -> None:
+    sizes = {**AT_A_MILLION_ROWS, "n_tr": training, "q": 4, "quantile_iterations": 3}
+    cost = costs.model_cost_of(name, sizes, settings)
+    assert cost.operations == 4 * sample * 4**2 + 3 * 4**3
+    assert cost.memory_bytes == 24 * sample * 4
+
+
 def test_gradient_boosting_is_binning_and_each_tree_s_splits() -> None:
     cost = costs.method_cost_of("gradient_boosting", AT_A_MILLION_ROWS)
     assert cost.operations == 8 * 200_000 * 39 + 100 * 39 * 200_000 * 5
@@ -298,6 +313,7 @@ CODE_SIZES = {
     "P": period_tests.PERMUTATIONS,
     "F": suite_tests.FISHER_TABLES,
     "sample_rows": streamed_fits.SAMPLE_ROWS,
+    "quantile_rows": suite_models.QUANTILE_SAMPLE_ROWS,
     "distribution_rows": suite_distributions.MOST_ROWS,
     "elastic_net_rows": suite_models.ELASTIC_NET_ROWS,
     "knn_rows": suite_models.KNN_ROWS,

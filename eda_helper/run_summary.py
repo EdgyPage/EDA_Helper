@@ -55,7 +55,7 @@ from .paths import PACKET_FOLDER, RUN_PREFIX, toolbox_version
 from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
 from .segments import Segment
-from .suite_models import FittedModel, ModelRows
+from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
 from .text import number_text
 from .wording import count_of
 
@@ -275,11 +275,13 @@ def model_sizes_of(rows: ModelRows, fits: list[FittedModel]) -> dict[str, float]
     """The sizes the models `fits`, fitted on `rows`, met: each model's fits, by its name in
     the stated costs, 0 for each model not fitted; the most terms of one list of
     Predictors' design (`q`): the constant, each number Predictor, and each category's levels,
-    less one, once its rare levels are pooled into one; and the Target's classes (`K`), 1 for
-    a number Target."""
+    less one, once its rare levels are pooled into one; the Target's classes (`K`), 1 for
+    a number Target; and the Training sample size (`m_q`) when a quantile model was fitted."""
     sizes: dict[str, float] = dict.fromkeys(MODEL_FITS, 0)
     for fit in fits:
         sizes[f"{fit.row}_fits"] += 1
+        if fit.row in QUANTILE_ROWS:
+            sizes["m_q"] = fit.rows_used
     sizes["q"] = max(_terms_of(rows, names) for names in rows.predictor_sets.values())
     sizes["K"] = max(1, len(rows.classes))
     return sizes

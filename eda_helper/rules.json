@@ -683,6 +683,17 @@
      "sample_rows"
     ]
    },
+   "quantile_rows": {
+    "meaning": "the most Training rows a quantile regression fit reads",
+    "default": 50000
+   },
+   "m_q": {
+    "meaning": "rows a quantile regression fit reads",
+    "least_of": [
+     "m",
+     "quantile_rows"
+    ]
+   },
    "distribution_rows": {
     "meaning": "the most rows a distribution fit reads",
     "default": 200000
@@ -1285,13 +1296,13 @@
     "source": "scikit-learn 1.5 user guide, Decision trees, Complexity: O(features × samples × log samples) at each node"
    },
    "quantile_median": {
-    "big_o": "O(quantile_iterations·m·q²) + O(quantile_iterations·q³) + O(m·q²)",
+    "big_o": "O(quantile_iterations·m_q·q²) + O(quantile_iterations·q³) + O(m_q·q²)",
     "time": [
      {
       "coefficient": 1,
       "powers": {
        "quantile_iterations": 1,
-       "m": 1,
+       "m_q": 1,
        "q": 2
       }
      },
@@ -1305,7 +1316,7 @@
      {
       "coefficient": 1,
       "powers": {
-       "m": 1,
+       "m_q": 1,
        "q": 2
       }
      }
@@ -1314,7 +1325,7 @@
      {
       "coefficient": 24,
       "powers": {
-       "m": 1,
+       "m_q": 1,
        "q": 1
       }
      }
@@ -1322,13 +1333,13 @@
     "source": "statsmodels 0.14.6 QuantReg: reweighted least squares, each step X'WX and its inverse; own count"
    },
    "quantile_p90": {
-    "big_o": "O(quantile_iterations·m·q²) + O(quantile_iterations·q³) + O(m·q²)",
+    "big_o": "O(quantile_iterations·m_q·q²) + O(quantile_iterations·q³) + O(m_q·q²)",
     "time": [
      {
       "coefficient": 1,
       "powers": {
        "quantile_iterations": 1,
-       "m": 1,
+       "m_q": 1,
        "q": 2
       }
      },
@@ -1342,7 +1353,7 @@
      {
       "coefficient": 1,
       "powers": {
-       "m": 1,
+       "m_q": 1,
        "q": 2
       }
      }
@@ -1351,7 +1362,7 @@
      {
       "coefficient": 24,
       "powers": {
-       "m": 1,
+       "m_q": 1,
        "q": 1
       }
      }

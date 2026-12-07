@@ -106,7 +106,8 @@ four CI jobs' times.
   were distributions (35.738, 79.2), missingness (2.809, 117.2), associations
   (755.601, 88.1), collinearity (6.884, 225.3), row groups (5.247, 444.0), weekly charts
   (0.028, 0.1), and Confirmation (1.938, 20.7). The wide condition-index table also
-  raised a pandas fragmentation warning in this measurement.
+  raised a pandas fragmentation warning in this measurement. Commit `ceeffbb` fixes the
+  table construction as a separate refactor and adds a 110-Predictor regression.
 - The current CI matrix splits the checks at the library floor. Python 3.12 runs the
   million-row memory test and Python 3.13 runs the scaling tests. Both newest-library jobs
   omit those marks. Four completed CI job timings are still needed.
@@ -126,6 +127,15 @@ four CI jobs' times.
   `I` and `q`. Doubling `q` multiplies the row-dependent terms by four and the
   cubic term by eight. Rows beyond the cap still add work to reading, preparing, and
   scoring data. This change bounds the fit and its design matrix.
+- The benchmark's run record estimated quantile fits with the generic sample size
+  of 200,000 rows. Its quantile Model cards recorded 50,000. The cost rule now uses
+  the smaller of the Training rows, the requested sample and the quantile cap.
+  A completed fit reports its observed sample size in the Run summary. The Dashboard
+  estimates from the same rule data. The focused checks passed (697 tests), including
+  both quantile fits at and below the cap. The two review axes found no issues.
+  The final dev suite passed (5,307 passed and one skipped).
+  The [beginner reader](../reports/23-beginner-reader.md) noted that a Dashboard explanation
+  of the plateau could save a guide lookup.
 - The isolated quantile fit-and-score fixture, with four measures and no category
   expansion, took medians of 0.842, 0.991, and 0.840 seconds at 250,000, 500,000,
   and 1,000,000 rows. The fit stays capped at 50,000 Training rows, while predictions
@@ -156,5 +166,21 @@ four CI jobs' times.
   building model rows with fills, and fitting linear SVR at twice the width). All three
   passed in the isolated rerun. Their thresholds are recorded in the test suite.
 - In the capped explore run, the two Predictor test pieces had already taken 1,825.146
-  seconds before models started. The result further separates the resampling work from
-  the quantile fit change. The full capped Report and CI evidence are pending.
+  seconds before models started. The models piece took 586.308 seconds and peaked at
+  213.0 MiB in traced allocations. The 200,000-row baseline recorded 573.186 seconds and
+  238.7 MiB. Both runs overlapped other work at some point, and the models piece includes
+  other fits and scoring. The timings alone cannot isolate the cap's effect.
+  CI evidence is pending.
+- The capped run wrote four quantile Model cards for order value (median and 90th
+  percentile, each on the full and pruned Predictors). Each records 50,000 sampled
+  rows from 353,210 eligible Training rows, with the same recorded seed and method.
+- When the capped run continued through Decisions, the models piece ran again. The new
+  completed record lists 1,597.398 seconds and 370.7 MiB. The cap bounds the quantile
+  sample for each fit. It does not bound how many other fits the accepted Decisions add
+  or how often the models step runs.
+- The capped run still exceeded the 30-minute budget. It was stopped during
+  Segments and Leads, before it wrote a finished Report. The final completed records before
+  that step show the Run plan (5.982 seconds, 139.2 MiB), dataset and Objective
+  (3.024, 112.3) and (3.648, 112.3), distributions (38.160, 639.4) and
+  (25.804, 571.8), Predictor tests (1,132.982, 441.3) and (692.164, 386.9), and
+  collinearity and pruning (4.650, 223.5), followed by the models record above.
