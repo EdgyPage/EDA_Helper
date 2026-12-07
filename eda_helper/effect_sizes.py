@@ -338,8 +338,9 @@ def bound_of(interval: tuple[float, float]) -> tuple[str, float]:
 
 
 def bound_text(interval: tuple[float, float], level: float) -> str:
-    """A one-sided interval at confidence `level` as its bound is written: "95% lower bound
-    4" where its upper end is infinite, "95% upper bound 20" where its lower end is."""
+    """A one-sided interval at confidence `level` as its bound is written. For example,
+    "95.0% lower bound 4" has an endless upper end. "95.0% upper bound 20" has an endless
+    lower end."""
     side, bound = bound_of(interval)
     return f"{level_text(level)} {side} bound {number_text(bound)}"
 

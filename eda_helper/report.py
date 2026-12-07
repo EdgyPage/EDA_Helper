@@ -482,10 +482,9 @@ def _claim_numbers(claim: Claim, level: float) -> str:
 
 
 def one_sided_text(interval: tuple[float, float], level: float) -> str:
-    """A one-sided interval at confidence `level`, one end endless as a declared direction
-    leaves it, as its one bound and the direction its open end shows: "95% lower bound 0.9,
-    one-sided: greater" for an endless upper end, "95% upper bound 2.7, one-sided: less" for
-    an endless lower one."""
+    """The bound and declared direction of a one-sided interval at confidence `level`.
+    "95.0% lower bound 0.9, one-sided: greater" has an endless upper end.
+    "95.0% upper bound 2.7, one-sided: less" has an endless lower end."""
     return f"{bound_text(interval, level)}, one-sided: {direction_of(interval)}"
 
 
@@ -1113,7 +1112,7 @@ def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str) -> str:
 
 def _level_sentence(level: float) -> str:
     """The Summary's one sentence of the run's confidence `level`: "Every interval here is a
-    99% interval; a claim is judged at 1%."."""
+    99.0% interval; a claim is judged at 1.0%."."""
     return (f"Every interval here is a {level_words(level, 'interval')}; a claim is "
             f"{level_words(level, 'judged')}.")
 

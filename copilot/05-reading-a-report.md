@@ -13,8 +13,8 @@ Artifact ids. Load this file alone in a new chat.
   **Citation chips** show its ids in brackets when pasted.
 - **Claim**: a finding in the Summary. **Primary**: about a hypothesis declared before the
   run saw its results, or the Confirmation part's check of one. **Exploratory**: a finding
-  for a later run to confirm. **Checked on Confirmation**: an exploratory score for a model
-  the run chose. **Greyed**: kept with the reason a test's assumptions failed.
+  for a later run to confirm. **Checked on Confirmation**: an exploratory check of a result
+  the run chose on earlier rows. **Greyed**: kept with the reason its assumptions failed.
 - **Target**: a column a run explains. **Predictor**: a column offered to explain it.
 - **Unit**: one thing followed. **Segment**: Units the models predict worse than the rest.
 - **Lead**: a Segment where every model misses by more: something there may not be

@@ -341,6 +341,10 @@ and the work it did, beside each method's stated cost. It holds nothing that ide
 computer.
 _Avoid_: performance log, timings, benchmark
 
+**Runtime profile**:
+Measured runtimes for comparable Workflows, recorded with their data sizes, run settings and
+a named baseline for estimating runtime as a multiple of that reference.
+
 **Operation**:
 One basic calculation, as a method's stated cost counts them: a rough count of work from the
 cost's formula (its big O, such as n·p² for n rows and p Predictors), not an exact one. A Run

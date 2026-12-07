@@ -198,7 +198,7 @@ it. 0.2's build ticket 01 moved three of them down a layer, as the brackets say:
 | The confidence level a one-sided bound's interval is made at (2L-1) | `effect_sizes.two_sided_level_of` (24) |
 | An effect's interval as a one-sided bound in a declared direction | `effect_sizes.one_sided_of` (24) |
 | The direction a one-sided interval looks, read from its open end | `effect_sizes.direction_of` (24) |
-| A one-sided interval's bound, its end and value, and as text ("95% lower bound 4") | `effect_sizes.bound_of`, `effect_sizes.bound_text` (24) |
+| A one-sided interval's bound, its end and value, and as text ("95.0% lower bound 4") | `effect_sizes.bound_of`, `effect_sizes.bound_text` (24) |
 | A one-sided interval as a Report writes it, with its direction | `report.one_sided_text` (24) |
 | A single coefficient's one-sided p-value and bound | `streamed_fits.one_sided_coefficient` (24) |
 | Predictors that, alone, predict their Target too well, or identifiers that predict it | `leakage.one_column_findings` (25) |
