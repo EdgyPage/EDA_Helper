@@ -304,6 +304,20 @@ answer.
   Target"; D23 Q20 decides "PLS for a number Target". *Recommended:* D23's, number only, as the
   later decision.
 
+### Quantile bins for linear models
+
+The user approved choosing the bin count from data on 2026-12-07. There is no default count.
+Fit each candidate's cut points on Training. Drop a candidate if the cut points repeat or its
+bins have insufficient distinct Training Units. Score viable candidates against the unbinned
+linear fit on the same Validation rows. Keep the fewest bins among candidates that score about
+as well as the best, using the existing Validation ranking and tie evidence. Keep the unbinned
+Predictor when none improves on it. Confirmation plays no part in the choice.
+
+Ticket 07 owns the Training fit and replay for explicit counts, along with the feasibility
+checks. Ticket 15 owns the comparison and Proposal in Explore. Ticket 38 admits candidate fits
+within the search's allowance and charges them by stated cost. Cover row and candidate-count
+growth and retain the workload conditions with the measurements.
+
 ### Stages: which tickets can run at the same time
 
 A ticket starts when everything it is blocked by is resolved; a module ticket placed late (24,
