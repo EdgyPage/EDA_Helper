@@ -492,6 +492,23 @@ def _typed_values(strings: pd.Series, column_type: dict[str, object],
     return values, failed
 
 
+def typed_column(strings: pd.Series, column_type: dict[str, object]) -> pd.Series:
+    """Read one chunk as a saved column type, with its categorical labels intact.
+
+    The column cache extends the codes across chunks. A consumer of this one chunk instead
+    reads its values as labels, using the same cast and missing rules without fixed codes.
+    """
+    levels = _starting_level_codes(column_type)
+    values, _ = _typed_values(strings, column_type, levels)
+    kind = column_type["type"]
+    if kind in CODED_TYPES:
+        labels = list(levels)
+        if kind == "boolean":
+            labels = [False, True]
+        values = pd.Categorical.from_codes(values, labels, ordered=kind == "ordinal")
+    return pd.Series(values, name=str(strings.name))
+
+
 def measure_values(text: pd.Series, column_type: dict[str, object]) -> np.ndarray:
     """A numeric or integer column's strings as float64, with each of its `strip` strings
     removed first; anything not a finite number, or for an integer not a whole one that

@@ -21,24 +21,28 @@ import hashlib
 import json
 import re
 import shutil
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import predictions, suite_models
+import eda_helper as eh
+from eda_helper import period_search, predictions, read, suite_models
+from eda_helper.read import raw_chunks
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
-
+from scaling import ROWS, check_peak_flat, check_time_scales
 from test_steps_explore import (_opened_run, decide_warned, edit_run_file, fewer_resamples,
                                 go_to_the_end, narrowed_run_file, new_explore_run,
-                                prepared_study, printed_by, stub_report_in_place)
+                                printed_by, read_content, stub_report_in_place)
 
 TARGETS = {
-    "order_value": ["site", "channel", "items", "distance_km"],
-    "late": ["site", "channel", "items", "distance_km"],
+    "order_value": ["site", "channel", "items", "distance_km_log"],
+    "late": ["site", "channel", "items", "distance_km_log"],
 }
 ONLY = ["ols", "logit", "knn"]
 SLUG = "saved-models"
@@ -48,6 +52,10 @@ COMPARED = [("order_value", "ols"), ("order_value", "knn"), ("late", "logit"),
 UNREADABLE = b"unreadable model file"
 # A pickle of the number 42.
 FORTY_TWO = b"I42\n."
+CLEAN_SCRIPT = """def clean(chunk):
+    chunk["items"] = chunk["items"].replace({"1": "2"})
+    return chunk
+"""
 
 
 def small_orders(rows: int = 3_000, seed: int = 4) -> pd.DataFrame:
@@ -57,17 +65,20 @@ def small_orders(rows: int = 3_000, seed: int = 4) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     days = pd.Timestamp("2025-01-01") + pd.to_timedelta(rng.integers(0, 365, rows), "D")
     sites = rng.choice(["north", "south", "east", "west"], rows)
-    channels = rng.choice(["web", "phone"], rows)
+    channels = rng.choice(["true", "false"], rows)
     items = rng.integers(1, 10, rows)
-    distance = rng.gamma(4.0, 5.0, rows)
+    distance = np.exp(rng.normal(2.6, 0.85, rows))
     value = 20 + 6 * items + 0.8 * distance + rng.normal(0, 5, rows)
     late = rng.random(rows) < 1 / (1 + np.exp(3 - 0.1 * distance))
-    return pd.DataFrame({
+    orders = pd.DataFrame({
         "order_id": [f"o{number}" for number in range(rows)],
         "order_date": days.strftime("%Y-%m-%d"), "site": sites, "channel": channels,
         "items": items.astype(str), "distance_km": np.round(distance, 2).astype(str),
         "order_value": np.round(value, 2).astype(str),
         "late": np.where(late, "true", "false")})
+    orders.loc[::43, "items"] = ""
+    orders.loc[::21, "channel"] = "invalid channel flag"
+    return orders
 
 
 @dataclass(frozen=True)
@@ -80,14 +91,49 @@ class FinishedRun:
 
 @pytest.fixture(scope="module")
 def saved(tmp_path_factory: pytest.TempPathFactory) -> FinishedRun:
-    folder = prepared_study(tmp_path_factory.mktemp("models") / "study",
-                            {"orders.csv": small_orders()})
+    folder = tmp_path_factory.mktemp("models") / "study"
+    study = eh.new_study(folder)
+    small_orders().to_csv(folder / "raw" / "orders.csv", index=False)
+    (folder / "cleaning" / "orders-1.py").write_text(CLEAN_SCRIPT, encoding="utf-8")
+    printed_by(lambda: study.new_run("prepare", "first-look"))
+    run = _opened_run(folder, "first-look")
+    edit_run_file(run._folder, _prepare_orders)
+    go_to_the_end(run, _decide_orders)
     run = new_explore_run(folder, TARGETS, slug=SLUG)
-    edit_run_file(run._folder, lambda content: narrowed_run_file(content, ONLY))
+    edit_run_file(run._folder, _explore_orders)
     run = _opened_run(folder, SLUG)
     with stub_report_in_place([]), fewer_resamples():
         go_to_the_end(run, decide_warned)
     return FinishedRun(study_folder=folder, run_folder=run._folder)
+
+
+def _prepare_orders(content: dict[str, object]) -> None:
+    """Read the orders through the script, using their actual date column."""
+    content["inputs"]["raw_data_sources"] = ["orders.csv"]
+    content["cleaning_scripts"] = ["orders-1.py"]
+    content["split"]["date_column"] = "order_date"
+
+
+def _decide_orders(run: Run) -> None:
+    """Choose a yes/no field and a fitted log transform so replay must rebuild both."""
+    content = read_content(run._folder)
+    for proposal in content["proposals"]:
+        if proposal["id"] == "transform:distance_km":
+            chosen = content["decisions"].get(proposal["id"], {}).get("new_value")
+            change = {"transform": "box_cox", "lambda": 0.0}
+            if chosen != change:
+                run.decide(proposal["id"], change, reason="Use the log of distance.")
+        if proposal["id"] == "type:channel":
+            chosen = content["decisions"].get(proposal["id"], {}).get("new_value")
+            if chosen != "boolean":
+                run.decide(proposal["id"], "boolean", reason="Channel is a yes/no flag.")
+    decide_warned(run)
+
+
+def _explore_orders(content: dict[str, object]) -> None:
+    """Fit just the named models with a Training fill for missing items."""
+    narrowed_run_file(content, ONLY)
+    content["columns"]["fills"] = {"items": "median"}
 
 
 def copied(saved: FinishedRun, tmp_path: Path) -> FinishedRun:
@@ -167,11 +213,205 @@ def test_a_saved_model_loads_when_its_file_is_as_the_run_left_it(saved: Finished
     assert fitted.card["model"] == "ols"
 
 
-def test_a_loaded_model_refuses_to_predict_before_prediction_is_available(
+@pytest.mark.parametrize(("target", "model"), [("order_value", "ols"), ("late", "logit")])
+def test_predict_on_the_raw_validation_rows_replays_the_run_s_predictions(
+        saved: FinishedRun, tmp_path: Path, target: str, model: str) -> None:
+    fitted, _ = model_of(saved, target, model)
+    rows = predictions.read_model_rows(saved.run_folder, fitted.card)
+    positions = np.flatnonzero(rows.part == suite_models.VALIDATION)
+    source = tmp_path / "validation.csv"
+    raw = small_orders().iloc[positions].drop(columns=["order_value", "late"])
+    raw.to_csv(source, index=False)
+    saved_path = fitted.predict(source)
+    assert saved_path.parent == saved.run_folder / "predictions"
+    output = pd.concat([chunk for _, chunk in raw_chunks([saved_path])])
+    assert output["row"].tolist() == list(map(str, range(1, len(raw) + 1)))
+    assert output["unit_key"].tolist() == raw["order_id"].tolist()
+    expected = suite_models.predictions_of(fitted._fit, rows, positions)
+    if target == "late":
+        np.testing.assert_allclose(output["chance_yes"].to_numpy(dtype=float), expected)
+        np.testing.assert_allclose(output["chance_no"].to_numpy(dtype=float), 1 - expected)
+    else:
+        np.testing.assert_allclose(output["prediction"].to_numpy(dtype=float), expected,
+                                   rtol=1e-9, atol=1e-12)
+    assert "distance_km_log" in fitted._fit.predictors
+    assert "items_was_missing" in fitted._fit.predictors
+
+
+def test_a_prediction_batch_explains_new_levels_fills_and_extrapolation(
+        saved: FinishedRun, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    fitted, _ = model_of(saved, "order_value", "ols")
+    batch = tmp_path / "next-batch"
+    batch.mkdir()
+    raw = small_orders(4).drop(columns=["order_value", "late"])
+    raw["items"] = "5"
+    raw["channel"] = "true"
+    raw.loc[0, "site"] = "unseen site"
+    raw.loc[1, "distance_km"] = "9400"
+    raw.loc[2, "items"] = ""
+    raw.loc[3, "channel"] = "unknown channel flag"
+    raw.iloc[:2].to_csv(batch / "a.csv", index=False)
+    raw.iloc[2:].to_csv(batch / "b.csv", index=False)
+    path = fitted.predict(batch)
+    output = pd.concat([chunk for _, chunk in raw_chunks([path])])
+    assert output["row"].tolist() == ["1", "2", "3", "4"]
+    unseen = output.iloc[0]["uncertain_because"]
+    assert "level 'unseen site' of site not seen in Training" in unseen
+    assert "above the Training range" in output.iloc[1]["uncertain_because"]
+    assert "items missing, filled with " in output.iloc[2]["uncertain_because"]
+    unclear = output.iloc[3]["uncertain_because"]
+    assert "unknown channel flag" in unclear
+    assert "channel missing, filled with" in unclear
+    assert pd.isna(output.iloc[0]["prediction"])
+    assert output.iloc[1:]["prediction"].notna().all()
+    printed = capsys.readouterr().out
+    assert "Wrote 4 rows to " in printed
+    assert "1 row with level of site not seen in Training" in printed
+    assert "1 row with items missing, filled with " in printed
+
+
+def test_predict_checks_the_saved_cleaning_script_before_use(
+        saved: FinishedRun, tmp_path: Path) -> None:
+    changed = copied(saved, tmp_path)
+    script = changed.study_folder / "cleaning" / "orders-1.py"
+    script.write_text(CLEAN_SCRIPT + "\n", encoding="utf-8")
+    fitted, _ = model_of(changed, "order_value", "ols")
+    with pytest.raises(Refused, match="Restore the original Cleaning script orders-1.py"):
+        fitted.predict(changed.study_folder / "raw" / "orders.csv")
+
+
+def test_predict_explains_how_to_supply_a_dataframe_as_raw_data(saved: FinishedRun) -> None:
+    fitted, _ = model_of(saved, "order_value", "ols")
+    with pytest.raises(Refused, match="frame.to_csv"):
+        fitted.predict(pd.DataFrame())
+
+
+def test_a_prediction_names_the_missing_unit_key_column(
         saved: FinishedRun, tmp_path: Path) -> None:
     fitted, _ = model_of(saved, "order_value", "ols")
-    with pytest.raises(Refused, match="isn't built yet"):
-        fitted.predict(tmp_path / "new-orders.csv")
+    source = tmp_path / "no-unit.csv"
+    raw = small_orders(2).drop(columns=["order_value", "late", "order_id"])
+    raw.to_csv(source, index=False)
+    with pytest.raises(Refused, match="Unit key column 'order_id'"):
+        fitted.predict(source)
+
+
+def test_predict_refuses_a_model_handle_after_its_card_changes(
+        saved: FinishedRun, tmp_path: Path) -> None:
+    changed = copied(saved, tmp_path)
+    fitted, _ = model_of(changed, "order_value", "ols")
+    card = fitted.card | {"seed": 0}
+    card_file(changed.run_folder, "order_value", "ols").write_text(
+        json.dumps(card), encoding="utf-8")
+    with pytest.raises(Refused, match="card changed after it was opened"):
+        fitted.predict(changed.study_folder / "raw" / "orders.csv")
+
+
+def test_a_batch_replays_each_named_source_and_keeps_original_row_numbers(
+        saved: FinishedRun, tmp_path: Path) -> None:
+    changed = copied(saved, tmp_path)
+    fitted, _ = model_of(changed, "order_value", "ols")
+    replay = predictions._replay_of(fitted)
+    batch = tmp_path / "two-sources"
+    batch.mkdir()
+    for name in ("orders.csv", "returns.csv"):
+        small_orders(3).to_csv(batch / name, index=False)
+    script = changed.study_folder / "cleaning" / "orders-1.py"
+    script.write_text("def clean(chunk):\n    return chunk.iloc[:-1]\n", encoding="utf-8")
+    record = replace(replay.scripts[0], script_hash=sha256_of(script))
+    replay = replace(replay, sources=["orders.csv", "returns.csv"], scripts=[record])
+    chunks = list(predictions._replay_chunks(batch, changed.study_folder, replay))
+    assert [name for name, _ in chunks] == ["orders.csv", "returns.csv"]
+    assert chunks[0][1].index.tolist() == [0, 1]
+    assert chunks[1][1].index.tolist() == [3, 4, 5]
+
+
+@pytest.mark.parametrize(("kind", "labels", "expected"), [
+    ("timeline", ["Period 1 (2024-01-01 to 2024-01-07)", "Period 2 (2024-01-08 to 2024-01-14)"],
+     [0, 1, 2, 2]),
+    ("recurring", ["Period 1 (weeks 1 to 1)", "Period 2 (weeks 2 to the year's end)"],
+     [0, 1, 1, 2]),
+    ("day_group", ["Mon", "Tue"], [0, 0, 0, 2]),
+])
+def test_a_saved_period_column_replays_its_labels(
+        kind: str, labels: list[str], expected: list[int]) -> None:
+    dates = pd.Series(pd.to_datetime(["2024-01-01", "2024-01-08", "2024-01-22", None]))
+    periods = period_search.period_column_from_labels(dates, kind, labels)
+    assert periods.cat.categories.tolist() == [*labels, "outside"]
+    assert periods.cat.codes.tolist() == expected
+
+
+def test_predict_adapts_chunk_size_to_file_width_and_available_memory(
+        saved: FinishedRun, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fitted, _ = model_of(saved, "order_value", "ols")
+    raw = small_orders(10_000).drop(columns=["order_value", "late"])
+    narrow = tmp_path / "narrow.csv"
+    wide = tmp_path / "wide.csv"
+    raw.to_csv(narrow, index=False)
+    raw.assign(note="x" * 150).to_csv(wide, index=False)
+    chunk_sizes = []
+    original = predictions._predicted_chunk
+
+    def record_chunk(fit: suite_models.FittedModel, chunk: pd.DataFrame,
+                     replay: predictions._Replay, counts: Counter[str]
+                     ) -> pd.DataFrame:
+        chunk_sizes.append(len(chunk))
+        return original(fit, chunk, replay, counts)
+
+    def largest_chunk(path: Path, free_bytes: int) -> int:
+        monkeypatch.setattr(read, "free_memory_bytes", lambda: free_bytes)
+        chunk_sizes.clear()
+        fitted.predict(path)
+        assert sum(chunk_sizes) == len(raw)
+        return max(chunk_sizes)
+
+    monkeypatch.setattr(predictions, "_predicted_chunk", record_chunk)
+    wider = largest_chunk(wide, 32 * 2**20)
+    assert wider < largest_chunk(narrow, 32 * 2**20)
+    assert wider < largest_chunk(wide, 128 * 2**20)
+
+
+def test_prediction_chunks_shrink_when_the_design_or_class_count_grows(
+        saved: FinishedRun, tmp_path: Path) -> None:
+    fitted, _ = model_of(saved, "order_value", "ols")
+    replay = predictions._replay_of(fitted)
+    raw = small_orders(10_000)
+    source = tmp_path / "one-file.csv"
+    raw.to_csv(source, index=False)
+    predictors = [f"category_{number}" for number in range(40)]
+    levels = [str(number) for number in range(30)]
+    wide_model = replace(fitted, _fit=replace(fitted._fit, predictors=predictors))
+    wide_rows = replace(replay.rows, levels=dict.fromkeys(predictors, levels))
+    many_classes = replace(replay.rows, target_type="categorical",
+                           classes=[str(number) for number in range(500)])
+    narrow = max(len(chunk) for chunk in predictions._prediction_chunks(fitted, source, replay))
+    for model, rows in [(wide_model, wide_rows), (fitted, many_classes)]:
+        changed = replace(replay, rows=rows)
+        sizes = [len(chunk) for chunk in predictions._prediction_chunks(model, source, changed)]
+        assert max(sizes) < narrow
+        assert sum(sizes) == len(raw)
+
+
+@pytest.mark.scaling
+def test_predict_scales_with_rows_and_keeps_its_peak_flat(
+        saved: FinishedRun, tmp_path: Path) -> None:
+    fitted, _ = model_of(saved, "order_value", "ols")
+    raw = small_orders(1_000).drop(columns=["order_value", "late"])
+    paths = {}
+    for size in ROWS:
+        path = tmp_path / f"orders-{size}.csv"
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            raw.to_csv(handle, index=False)
+            batch = raw.to_csv(index=False, header=False)
+            for _ in range(size // len(raw) - 1):
+                handle.write(batch)
+        paths[size] = path
+
+    def job_at(size: int) -> Callable[[], object]:
+        return lambda: printed_by(lambda: fitted.predict(paths[size]))
+
+    check_time_scales(job_at, ROWS)
+    check_peak_flat(job_at, ROWS)
 
 
 def test_every_saved_model_loads_with_its_card_the_same_as_its_json_copy(

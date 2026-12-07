@@ -3,26 +3,50 @@
 from __future__ import annotations
 
 import copy
+import datetime
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import closing
+from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NoReturn
 
+import numpy as np
+import pandas as pd
+
 from .artifacts import artifact_id_of, citation_file_of
+from .cache import read_column_index, typed_column
+from .clean_dataset import open_clean_dataset
+from .cleaning import _name_without_ending, cleaned_raw_chunks
+from .column_types import ColumnProfile
+from .lineage import decision_in, read_lineage, script_hash_of
+from .missing_data import Fill
 from .model_cards import card_id_of
-from .paths import PACKET_FOLDER, RUN_FILE
+from .paths import CLEANING_FOLDER, PACKET_FOLDER, RUN_FILE
+from .period_search import OUTSIDE, period_column_from_labels
+from .read import free_memory_bytes, rows_per_chunk
+from .records import CleaningScriptRecord, LineageEntry, Proposal
 from .refusals import Refused, refuse
+from .run_file import read_run_file
+from .segments import SegmentCondition, rows_meeting
 from .steps_explore import MODELS_PROFILE, PROFILE, _model_rows_again_of
+from .steps_prepare import _decided_types, _kept_change
 from .suite_models import FittedModel as ModelFit
-from .suite_models import ModelRows, model_name_of, model_row
+from .suite_models import (
+    NUMBER_TYPES, TRAINING, ModelRows, _terms_of, model_name_of, model_row, predictions_of,
+)
+from .suite_transforms import transform_row
 from .text import number_text
+from .wording import count_of
 from .workflows import RUN_FOLDER_PATTERN
 
 MODELS_FOLDER = "models"
 MODELS_INDEX = "models.json"
+PREDICTIONS_FOLDER = "predictions"
 UNREADABLE_MODEL = object()
 PREDICTOR_SETS = ("full", "pruned")
 PORTABLE_NAME = re.compile(r"[a-z0-9_][a-z0-9_.-]*")
@@ -64,28 +88,34 @@ class FittedModel:
     def predict(self, path: str | Path) -> Path:
         """Predict on new data: the Raw data file, or the Batch folder, at `path`, read the way
         the run read its own, through the Study's Cleaning scripts, a chunk at a time.
+        With several original sources, use the original source name for one file or give a
+        Batch folder containing files named for their sources.
 
         Each chunk's columns get the types, transforms, pooled levels and fills the run gave
         its own, and are then predicted. The predictions are written as they are made, never
-        all held at once, to a CSV file in the run's `predictions/` folder, named for the model
-        and the day, one row for each row read:
+        all held at once, to a CSV file in the run's `predictions/` folder named for the model
+        and the day. Fits of the same model on different Targets or Predictor sets use that
+        same file. Copy it before predicting again if you want to compare the tables.
 
-        - its row number, and its Unit key where there is one;
-        - the prediction, or each class's predicted probability;
-        - `interval_low` and `interval_high`, where the model gives an interval;
-        - `uncertain_because`, saying why the prediction is less sure, such as
+        - `row`, its original row number starting at 1, and `unit_key` when the run has one;
+        - `prediction` for a number Target, or `chance_<class>` for each class's probability;
+        - `uncertain_because`, explaining a blank prediction or flagging an input, such as
           "level 'X' of site not seen in Training", "price 9,400 above the Training range"
           or "price missing, filled with 12.4"; empty when nothing applies.
 
-        It prints how many rows each reason marks, and returns the CSV file's path.
+        A row whose Predictor cannot be read or filled has a blank prediction and a reason.
+        It prints how many rows each kind of reason marks. A row can count under several
+        reasons. It returns the CSV file's path.
 
         It takes a path only. To predict on a DataFrame, write it to a CSV file first, such as
         `frame.to_csv("new_orders.csv", index=False)`, and pass that file's path, so its rows
         go through the same Cleaning scripts and type reading as the run's own.
         """
-        refuse("Predicting with a run's model on new data isn't built yet in this version of "
-               "the Toolbox. Until it is, the run's Report shows each model's scores, and its "
-               "Data packet the tables behind them.")
+        if not isinstance(path, str | Path):
+            refuse("Give predict the path of a Raw data file or Batch folder. For a DataFrame, "
+                   "write it out first with frame.to_csv('new_orders.csv', index=False), "
+                   "then pass 'new_orders.csv'.")
+        return _write_predictions(self, Path(path))
 
     @property
     def card(self) -> dict[str, object]:
@@ -293,3 +323,470 @@ def _refit_saved_model(run_folder: Path, target: str, model: str, predictors: st
           f"Fitted it again for {target} from the run's Clean dataset, settings and seed. "
           "The file stayed in place. The Model card's hash is for that saved file.")
     return FittedModel(_fit=fit, _card=card, _run_folder=run_folder)
+
+
+# --- Replaying a run's Predictors on new Raw data ---------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Transform:
+    """One column made by an accepted prepare Decision, with its original inputs."""
+
+    name: str
+    proposal: Proposal
+    change: dict[str, object]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Replay:
+    """The small saved settings and Training summaries each new chunk reads."""
+
+    rows: ModelRows
+    raw_types: dict[str, dict[str, object]]
+    transforms: list[_Transform]
+    top_levels: dict[str, dict[str, object]]
+    seen_levels: dict[str, np.ndarray]
+    pooled_levels: dict[str, str]
+    bounds: dict[str, tuple[float, float]]
+    unit_key: str | None
+    sources: list[str]
+    scripts: list[CleaningScriptRecord]
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Reasons:
+    """The reasons present in one chunk and the table's bounded counts by reason."""
+
+    counts: Counter[str]
+    pieces: list[pd.Series]
+
+
+def _replay_of(model: FittedModel) -> _Replay:
+    """Recover the exact preparation recipe and original Training encoding once."""
+    target = model._card["target"]
+    folder = model._run_folder
+    if _read_packet_json(folder, card_id_of(target, model._fit.name)) != model._card:
+        refuse("This model's card changed after it was opened. Call run.model again to "
+               "open the current model and its preparation settings.")
+    profile = _read_packet_json(folder, artifact_id_of(PROFILE, target))
+    clean_folder = folder.parent / profile["dataset"]
+    prepare = read_run_file(clean_folder / RUN_FILE)
+    lineage, scripts = read_lineage(clean_folder)
+    trained = read_model_rows(folder, model._card)
+    indicators = {fill.indicator for fill in trained.fills if fill.indicator is not None}
+    needed = [name for name in model._fit.predictors if name not in indicators]
+    raw_types, transforms = _recipes_of(clean_folder, prepare, profile, lineage, needed)
+    bounds = _training_bounds_of(model._fit, trained, needed)
+    seen, pooled = _training_levels_of(clean_folder, profile, trained, needed)
+    empty = np.empty(0)
+    rows = replace(trained, predictors={}, values=empty, part=empty, filled=empty,
+                   units=None, weights=None, counts=pd.DataFrame(), pooled=pd.DataFrame(),
+                   sample=replace(trained.sample, rows=empty))
+    return _Replay(rows=rows, raw_types=raw_types, transforms=transforms,
+                   top_levels=profile["top_levels"], seen_levels=seen, pooled_levels=pooled,
+                   bounds=bounds, unit_key=profile["unit_key"],
+                   sources=prepare["inputs"]["raw_data_sources"], scripts=scripts)
+
+
+def _recipes_of(clean_folder: Path, prepare: dict[str, object], profile: dict[str, object],
+                 lineage: list[LineageEntry], names: list[str]
+                 ) -> tuple[dict[str, dict[str, object]], list[_Transform]]:
+    """The necessary source columns' types and their accepted prepare transforms."""
+    by_name = _transform_recipes_of(prepare, lineage)
+    by_name.update(_period_recipes_of(clean_folder, profile["derived_sets"]))
+    needed = set(names)
+    for transform in reversed(list(by_name.values())):
+        if transform.name in needed:
+            needed.update(transform.proposal.columns)
+    try:
+        data = json.loads((clean_folder / "profile.json").read_text(encoding="utf-8"))
+        profiles = [ColumnProfile(**fields) for fields in data["profiles"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        refuse(f"Cannot read the preparation profile for {clean_folder.name}. Re-export that "
+               "Clean dataset to make its fitted types available.")
+    types = _decided_types(profiles, prepare["decisions"])
+    raw_types = {}
+    for name in sorted(needed - by_name.keys()):
+        if name in types:
+            raw_types[name] = types[name]
+        elif name in profile["types"]:
+            raw_types[name] = {"type": profile["types"][name]}
+        else:
+            refuse(f"Cannot recover how {name!r} was prepared. Restore the model's original "
+                   "Clean dataset and any Derived sets before predicting.")
+    return raw_types, [value for name, value in by_name.items() if name in needed]
+
+
+def _transform_recipes_of(prepare: dict[str, object], lineage: list[LineageEntry]
+                          ) -> dict[str, _Transform]:
+    """The changes prepare actually made, in dependency order."""
+    proposals = {entry["id"]: entry for entry in prepare["proposals"]}
+    transforms = {}
+    for entry in lineage:
+        data = proposals.get(entry.decision_id)
+        if data is None or entry.left_as_it_was:
+            continue
+        proposal = Proposal(**data)
+        decision = decision_in(prepare["decisions"], proposal.id)
+        if decision is None:
+            continue
+        if "transform" in proposal.change:
+            change = _kept_change(proposal, decision)
+        elif proposal.id.startswith("was_missing:"):
+            change = {"transform": "was_missing"}
+        else:
+            continue
+        transforms[entry.column] = _Transform(name=entry.column, proposal=proposal,
+                                               change=change)
+    return transforms
+
+
+def _period_recipes_of(clean_folder: Path, derived_sets: list[str]) -> dict[str, _Transform]:
+    """The accepted Period proposals kept alongside their derived columns."""
+    recipes = {}
+    for derived in derived_sets:
+        folder = clean_folder.parent / derived
+        if not (folder / RUN_FILE).is_file():
+            continue
+        held = {column["name"] for column in read_column_index(folder)["columns"]}
+        run = read_run_file(folder / RUN_FILE)
+        for data in run["proposals"]:
+            name = data["change"].get("column")
+            decision = run["decisions"].get(data["id"])
+            if (name in held and data["id"].startswith("period_column:") and decision
+                    and decision["answer"] == "accept" and not decision["stale"]):
+                recipes[name] = _Transform(name=name, proposal=Proposal(**data),
+                                           change=data["change"] | {"transform": "period"})
+    return recipes
+
+
+def _training_bounds_of(fit: ModelFit, rows: ModelRows,
+                         names: list[str]) -> dict[str, tuple[float, float]]:
+    """The numeric ranges the fit saw, including any sample limit it used."""
+    sampled = np.flatnonzero(rows.part == TRAINING)
+    if fit.sample is not None:
+        sampled = sampled[fit.sample.rows]
+    bounds = {}
+    for name in names:
+        if name in rows.levels:
+            continue
+        values = rows.predictors[name][sampled]
+        bounds[name] = (float(values.min()), float(values.max()))
+    return bounds
+
+
+def _training_levels_of(clean_folder: Path, profile: dict[str, object], rows: ModelRows,
+                        names: list[str]) -> tuple[dict[str, np.ndarray], dict[str, str]]:
+    """Sorted observed levels, without a Python set entry for every raw level."""
+    seen = {}
+    pooled = {}
+    training = rows.part == TRAINING
+    for name in names:
+        if name not in rows.levels:
+            continue
+        mapping = rows.pooled.loc[rows.pooled["predictor"] == name]
+        originals = mapping.loc[mapping["training_rows"] > 0, "level"].to_numpy(dtype=object)
+        kept = rows.levels[name]
+        if not mapping.empty:
+            pooled[name] = rows.levels[name][-1]
+            kept = kept[:-1]
+        seen[name] = np.unique(np.concatenate((np.asarray(kept, dtype=object), originals)))
+        if name in profile["top_levels"]:
+            original = open_clean_dataset(clean_folder, [name])[name]
+            codes = np.unique(original.array.codes[training])
+            labels = original.cat.categories.take(codes[codes >= 0])
+            seen[name] = np.sort(labels.astype("string").to_numpy(dtype=object))
+    return seen, pooled
+
+
+def _replay_chunks(source: Path, study_folder: Path,
+                   replay: _Replay) -> Iterator[tuple[str, pd.DataFrame]]:
+    """Read the new input through the applicable original Cleaning script, if any."""
+    paths, matching = _inputs_of(source, replay)
+    cleaning_folder = study_folder / CLEANING_FOLDER
+    scripts = {}
+    for record in replay.scripts:
+        if record.raw_source not in matching:
+            continue
+        path = cleaning_folder / record.file_name
+        if not path.is_file() or script_hash_of(path) != record.script_hash:
+            refuse(f"Restore the original Cleaning script {record.file_name} before "
+                   "predicting. The run saved the hash of the script it used.")
+        scripts[record.file_name] = None
+    original = None
+    if scripts and len(paths) == 1:
+        original = matching[0]
+    yield from cleaned_raw_chunks(paths, cleaning_folder, list(scripts), as_source=original,
+                                  continuous_rows=True)
+
+
+def _inputs_of(source: Path, replay: _Replay) -> tuple[list[Path], list[str]]:
+    """The input files and which original sources' Cleaning scripts they use."""
+    if source.is_dir() and len(replay.sources) > 1:
+        paths = [source / name for name in replay.sources]
+        if all(path.exists() for path in paths):
+            return paths, replay.sources
+    stem = _name_without_ending(source.name)
+    matching = [name for name in replay.sources if _name_without_ending(name) == stem]
+    if not matching and len(replay.sources) == 1:
+        matching = replay.sources
+    if replay.scripts and len(matching) != 1:
+        refuse(f"Cannot choose the Cleaning script for {source.name}. Use an original Raw "
+               f"data source's name, or give a Batch folder with the original source names: "
+               f"{', '.join(replay.sources)}.")
+    return [source], matching
+
+
+def _prepared_chunk(raw: pd.DataFrame, replay: _Replay,
+                    reasons: _Reasons) -> dict[str, pd.Series]:
+    """Cast the needed Raw data columns and apply the transforms that made the Predictors."""
+    columns = {}
+    for name, kind in replay.raw_types.items():
+        if name not in raw:
+            refuse(f"The new Raw data has no {name!r} column. Supply the columns the "
+                   "Model card's Predictors were made from, and any named Derived columns.")
+        columns[name] = typed_column(raw[name], kind)
+    for transform in replay.transforms:
+        name = transform.name
+        method = transform.change["transform"]
+        proposal = transform.proposal
+        if method == "was_missing":
+            columns[name] = columns[proposal.columns[0]].isna()
+            continue
+        if method == "period":
+            columns[name] = _period_of(columns, transform)
+            continue
+        transform_inputs = columns
+        if method == "box_cox":
+            source = proposal.columns[0]
+            good = columns[source].isna() | (columns[source] > 0)
+            _note_reason(reasons, (~good).to_numpy(), f"{source} outside Box–Cox's "
+                         "positive range")
+            transform_inputs = columns | {source: columns[source].where(good)}
+        row = transform_row(method)
+        columns[name] = row.function(transform_inputs, proposal, transform.change,
+                                     proposal.artifact_ids[0]).values
+    return columns
+
+
+def _period_of(columns: dict[str, pd.Series], transform: _Transform) -> pd.Series:
+    """Use the original Periods, and the original Segment where the search had one."""
+    change = transform.change
+    dates = columns[change["date_column"]]
+    period = period_column_from_labels(dates, change["kind"], change["periods"])
+    if change["segment"] is not None:
+        _, group = transform.proposal.columns
+        _, divider, label = change["segment"].partition(f"{group} = ")
+        if not divider:
+            refuse("Cannot recover the Period column's original Segment. Restore the Derived "
+                   "set's original Run file before predicting.")
+        condition = SegmentCondition(column=group, levels=[label])
+        positions = rows_meeting(pd.DataFrame({group: columns[group]}), [condition])
+        included = np.zeros(len(period), dtype=bool)
+        included[positions] = True
+        period = period.where(included, OUTSIDE)
+    return period.rename(transform.name)
+
+
+def _note_reason(reasons: _Reasons, mask: np.ndarray, label: str,
+                 detail: str | pd.Series | None = None) -> None:
+    """Keep this reason only on affected rows and increment its bounded count."""
+    positions = np.flatnonzero(mask)
+    if not len(positions):
+        return
+    reasons.counts[label] += len(positions)
+    if detail is None:
+        detail = label
+    if isinstance(detail, pd.Series):
+        reasons.pieces.append(detail.loc[positions])
+    else:
+        reasons.pieces.append(pd.Series(detail, index=positions, dtype="string"))
+
+
+def _reasons_text(reasons: _Reasons, index: pd.Index) -> pd.Series:
+    """Join reason columns in balanced passes so earlier text isn't copied for every reason."""
+    pieces = reasons.pieces
+    if not pieces:
+        return pd.Series("", index=index, dtype="string")
+    while len(pieces) > 1:
+        pairs = []
+        for first in range(0, len(pieces) - 1, 2):
+            left, right = pieces[first].align(pieces[first + 1], fill_value="")
+            left = left.mask((left != "") & (right != ""), left + " | ")
+            pairs.append(left + right)
+        if len(pieces) % 2:
+            pairs.append(pieces[-1])
+        pieces = pairs
+    return pieces[0].reindex(index, fill_value="")
+
+
+def _seen_in_training(text: pd.Series, seen: np.ndarray) -> np.ndarray:
+    """Check the sorted level labels without rebuilding a lookup per chunk."""
+    if not len(seen):
+        return np.zeros(len(text), dtype=bool)
+    values = text.fillna("").to_numpy(dtype=object)
+    found = np.searchsorted(seen, values)
+    return (found < len(seen)) & (seen[np.minimum(found, len(seen) - 1)] == values)
+
+
+def _category_of(name: str, series: pd.Series, raw: pd.DataFrame, replay: _Replay,
+                 fill: Fill | None, reasons: _Reasons) -> np.ndarray:
+    """Apply the model's original level order and pooling to one category."""
+    text = series.astype("string")
+    shown = text
+    if name in raw:
+        uncast = raw[name].astype("string")
+        markers = replay.raw_types.get(name, {}).get("missing", [])
+        shown = text.fillna(uncast.mask(uncast.isin(markers)))
+    unseen = shown.notna() & (text.isna() | ~_seen_in_training(text, replay.seen_levels[name]))
+    missing = text.isna()
+    if name in replay.top_levels:
+        kept = replay.top_levels[name]
+        text = text.where(text.isna() | text.isin(kept["levels"]), kept["other"])
+    if fill is not None:
+        text = text.mask(missing, fill.value)
+        _note_reason(reasons, missing.to_numpy(), f"{name} missing, filled with "
+                     f"{fill.value}")
+    else:
+        _note_reason(reasons, missing.to_numpy(), f"{name} missing")
+    levels = replay.rows.levels[name]
+    if name in replay.pooled_levels:
+        text = text.where(text.isna() | text.isin(levels), replay.pooled_levels[name])
+    if unseen.any():
+        detail = "level '" + shown[unseen] + f"' of {name} not seen in Training"
+        assigned = text[unseen]
+        detail = detail + (", read as '" + assigned + "'").fillna("")
+        _note_reason(reasons, unseen.to_numpy(),
+                     f"level of {name} not seen in Training", detail)
+    return pd.Categorical(text, categories=levels).codes
+
+
+def _number_of(name: str, series: pd.Series, bounds: tuple[float, float],
+               fill: Fill | None, reasons: _Reasons
+               ) -> tuple[np.ndarray, np.ndarray]:
+    """Read the number, mark values outside Training, and replay its fitted fill."""
+    values = series.to_numpy(dtype=float)
+    missing = ~np.isfinite(values)
+    low, high = bounds
+    below = (values < low) & ~missing
+    above = (values > high) & ~missing
+    if below.any():
+        _note_reason(reasons, below, f"{name} below the Training range",
+                     name + " " + series[below].astype("string")
+                     + f" below the Training range (from {number_text(low)})")
+    if above.any():
+        _note_reason(reasons, above, f"{name} above the Training range",
+                     name + " " + series[above].astype("string")
+                     + f" above the Training range (to {number_text(high)})")
+    if fill is None:
+        _note_reason(reasons, missing, f"{name} missing")
+    elif missing.any():
+        _note_reason(reasons, missing, f"{name} missing, filled with "
+                     f"{number_text(float(fill.value))}")
+        values = np.where(missing, float(fill.value), values)
+    return values, missing
+
+
+def _new_model_rows(fit: ModelFit, columns: dict[str, pd.Series], raw: pd.DataFrame,
+                    replay: _Replay, reasons: _Reasons
+                    ) -> tuple[ModelRows, np.ndarray]:
+    """Model inputs for one chunk and the positions with a usable value for each Predictor."""
+    encoded = {}
+    present = np.ones(len(raw), dtype=bool)
+    fills = {fill.column: fill for fill in replay.rows.fills}
+    for name in fit.predictors:
+        if name in encoded:
+            continue
+        fill = fills.get(name)
+        if name in replay.rows.levels:
+            values = _category_of(name, columns[name], raw, replay, fill, reasons)
+            present &= values >= 0
+        else:
+            values, missing = _number_of(name, columns[name], replay.bounds[name], fill,
+                                         reasons)
+            present &= np.isfinite(values)
+            if fill is not None and fill.indicator is not None:
+                encoded[fill.indicator] = missing.astype(np.float64)
+        encoded[name] = values
+    return replace(replay.rows, predictors=encoded), np.flatnonzero(present)
+
+
+def _prediction_columns(rows: ModelRows) -> list[str]:
+    """The stable CSV names, one prediction for a number or one chance per class."""
+    if rows.target_type in NUMBER_TYPES:
+        return ["prediction"]
+    return [f"chance_{name}" for name in rows.classes]
+
+
+def _predicted_chunk(fit: ModelFit, raw: pd.DataFrame, replay: _Replay,
+                     counts: Counter[str]) -> pd.DataFrame:
+    """A chunk's predictions and row-by-row uncertainty, in the output table's order."""
+    original_rows = raw.index.to_numpy() + 1
+    raw = raw.reset_index(drop=True)
+    reasons = _Reasons(counts=counts, pieces=[])
+    columns = _prepared_chunk(raw, replay, reasons)
+    rows, valid = _new_model_rows(fit, columns, raw, replay, reasons)
+    names = _prediction_columns(rows)
+    predicted = np.full((len(raw), len(names)), np.nan)
+    if len(valid):
+        values = predictions_of(fit, rows, valid)
+        if rows.target_type == "boolean":
+            values = np.column_stack((1 - values, values))
+        predicted[valid] = values.reshape(len(valid), len(names))
+    index = {"row": original_rows}
+    if replay.unit_key is not None:
+        if replay.unit_key not in raw:
+            refuse(f"Include the original Unit key column {replay.unit_key!r} in the new "
+                   "Raw data, using its original column name.")
+        index["unit_key"] = raw[replay.unit_key]
+    return pd.DataFrame(index | dict(zip(names, predicted.T, strict=True))
+                        | {"uncertain_because": _reasons_text(reasons, raw.index)})
+
+
+def _write_predictions(model: FittedModel, source: Path) -> Path:
+    """Stream a prediction table into the run and publish it only when complete."""
+    folder = model._run_folder.resolve() / PREDICTIONS_FOLDER
+    if folder.resolve() != folder:
+        refuse("Keep the predictions folder inside this run.")
+    replay = _replay_of(model)
+    date = datetime.date.today().isoformat()
+    output = folder / f"{model._fit.row}-{date}.csv"
+    if output.resolve() == source.resolve():
+        refuse("Give a Raw data file other than the prediction output.")
+    folder.mkdir(parents=True, exist_ok=True)
+    counts: Counter[str] = Counter()
+    written = 0
+    with TemporaryDirectory(dir=folder) as staging:
+        pending = Path(staging) / output.name
+        with (closing(_prediction_chunks(model, source, replay)) as chunks,
+              pending.open("w", encoding="utf-8", newline="") as handle):
+            for raw in chunks:
+                if raw.empty:
+                    continue
+                table = _predicted_chunk(model._fit, raw, replay, counts)
+                table.to_csv(handle, index=False, header=written == 0, lineterminator="\n")
+                written += len(table)
+                del table, raw
+        if written == 0:
+            refuse("There are no rows to predict after the Raw data is read and cleaned.")
+        pending.replace(output)
+    print(f"Wrote {count_of(written, 'row')} to {output}.")
+    for reason, count in counts.items():
+        print(f"  {count_of(count, 'row')} with {reason}.")
+    return output
+
+
+def _prediction_chunks(model: FittedModel, source: Path,
+                        replay: _Replay) -> Iterator[pd.DataFrame]:
+    """Limit work after cleaning by the fit's expanded design and output widths."""
+    predictors = model._fit.predictors
+    terms = len(_terms_of(replay.rows, predictors))
+    output_width = len(_prediction_columns(replay.rows))
+    # These columns are allocated beside the Raw data chunk. The estimator's own inner
+    # batches still bound its working arrays, such as a kNN distance matrix.
+    bytes_per_row = 8 * (terms + 2 * output_width + len(predictors))
+    budget = rows_per_chunk(float(bytes_per_row), free_memory_bytes())
+    with closing(_replay_chunks(source, model._run_folder.parent, replay)) as chunks:
+        for _, raw in chunks:
+            for start in range(0, len(raw), budget):
+                yield raw.iloc[start:start + budget]

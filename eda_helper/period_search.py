@@ -629,6 +629,11 @@ def timeline_period_column(dates: pd.Series, table: TimeTable, starts: list[int]
         step_length = 1
     first_days = table.starts[starts].astype(np.int64)
     end = int(table.starts[-1].astype(np.int64)) + step_length - 1
+    return _timeline_column(dates, first_days, end)
+
+
+def _timeline_column(dates: pd.Series, first_days: np.ndarray, end: int) -> pd.Series:
+    """Apply the timeline's saved inclusive endpoints to dates."""
     last_days = np.append(first_days[1:] - 1, end)
     labels = [f"Period {number} ({np.datetime64(int(first), 'D')} to "
               f"{np.datetime64(int(last), 'D')})"
@@ -646,16 +651,21 @@ def recurring_period_column(dates: pd.Series, recurring: RecurringPeriods) -> pd
     if not recurring.proposed:
         refuse("No recurring Period was proposed, so there is no recurring Period column to "
                "write.")
+    return _recurring_column(dates, recurring.first_weeks)
+
+
+def _recurring_column(dates: pd.Series, first_weeks: list[int]) -> pd.Series:
+    """Apply the saved first ISO weeks of a recurring Period column."""
     labels = []
-    for number, first in enumerate(recurring.first_weeks, start=1):
+    for number, first in enumerate(first_weeks, start=1):
         last = "the year's end"
-        if number < len(recurring.first_weeks):
-            last = str(recurring.first_weeks[number] - 1)
+        if number < len(first_weeks):
+            last = str(first_weeks[number] - 1)
         labels.append(f"Period {number} (weeks {first} to {last})")
     days = days_of(dates, _name_of(dates))
     missing = days == MISSING_DAY
     _, weeks = iso_years_and_weeks(np.where(missing, 0, days))
-    codes = np.searchsorted(np.array(recurring.first_weeks), weeks, side="right") - 1
+    codes = np.searchsorted(np.array(first_weeks), weeks, side="right") - 1
     codes[missing] = len(labels)
     return _label_column(codes, labels, "period")
 
@@ -664,15 +674,47 @@ def day_group_column(dates: pd.Series, groups: DayGroups) -> pd.Series:
     """The day-of-week group column for a Derived set: each row's group, from its date's day
     of the week, in any week, such as "Sat, Sun". A day no group holds, or a missing date, is
     "outside"."""
-    labels = [", ".join(group) for group in groups.groups]
+    return _day_group_column(dates, groups.groups)
+
+
+def _day_group_column(dates: pd.Series, groups: list[list[str]]) -> pd.Series:
+    """Apply the saved groups of weekdays."""
+    labels = [", ".join(group) for group in groups]
     code_of_day = np.full(len(DAY_NAMES) + 1, len(labels))
-    for code, group in enumerate(groups.groups):
+    for code, group in enumerate(groups):
         for day in group:
             code_of_day[DAY_NAMES.index(day)] = code
     days = days_of(dates, _name_of(dates))
     weekdays = weekday_of(days)
     weekdays[days == MISSING_DAY] = NO_DAY
     return _label_column(code_of_day[weekdays], labels, "day_group")
+
+
+def period_column_from_labels(dates: pd.Series, kind: str, labels: list[str]) -> pd.Series:
+    """Replay accepted Period labels from a Derived set's copied Run file."""
+    try:
+        made = _period_column_from_labels(dates, kind, labels)
+        if made.cat.categories[:-1].tolist() == labels:
+            return made
+    except (IndexError, TypeError, ValueError):
+        pass
+    refuse("Cannot recover the Period boundaries or day groups from the saved labels. "
+           "Restore the Derived set's original Run file before predicting.")
+
+
+def _period_column_from_labels(dates: pd.Series, kind: str, labels: list[str]) -> pd.Series:
+    """Recover the parameters that produce the saved labels and apply them."""
+    if kind == "timeline":
+        ranges = [label.partition(" (")[2].removesuffix(")").split(" to ") for label in labels]
+        starts = np.array([first for first, _ in ranges], dtype="datetime64[D]")
+        last = np.datetime64(ranges[-1][1], "D")
+        return _timeline_column(dates, starts.astype(np.int64), int(last.astype(np.int64)))
+    if kind == "recurring":
+        weeks = [int(label.partition("(weeks ")[2].split(" to ", 1)[0]) for label in labels]
+        return _recurring_column(dates, weeks)
+    if kind == "day_group":
+        return _day_group_column(dates, [label.split(", ") for label in labels])
+    raise ValueError(f"Unknown Period kind {kind}.")
 
 
 def _name_of(dates: pd.Series) -> str:

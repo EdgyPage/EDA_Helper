@@ -91,6 +91,13 @@ asks for (doubling the rows from 250,000 to 500,000, and doubling the count, eac
 times as long, times `SHARED_RUNNER_ROOM` on CI) and the flat-peak memory test
 "Memory at size" asks for; each ticket's Done when names which.
 
+**Performance evidence.** For a runtime change, name the dimensions that drive the work,
+such as rows, encoded terms, Predictor count and resamples. Report expected growth and
+compare it with measurements at the ticket's scales. State which sample and chunk limits
+bind before extrapolating. Use elapsed time to support that analysis and record any
+explicit budget the ticket asks to check. Raw data readers inherit the Toolbox's
+memory- and file-width-based chunk sizing.
+
 ### Readings the build takes (confirm or correct)
 
 Each reconciles two decided things; none adds a behaviour.
@@ -388,3 +395,5 @@ flowchart LR
 - [Saving each model, and `run.model`](issues/42-saving-models-and-run-model.md) saves and
   verifies each fitted model and its Model card, and refits one verified model when its
   saved file is unreadable by the installed libraries.
+- [Predicting on new data](issues/44-predicting-on-new-data.md) streams a prediction CSV
+  from Raw data after replaying the fitted preparation and flags uncertain inputs.

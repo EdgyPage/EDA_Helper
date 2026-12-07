@@ -84,17 +84,36 @@ def cleaning_script_records(sources: list[Path], cleaning_folder: Path,
 
 
 def cleaned_raw_chunks(sources: list[Path], cleaning_folder: Path,
-                       script_names: list[str]) -> Iterator[tuple[str, pd.DataFrame]]:
+                       script_names: list[str], *,
+                       as_source: str | None = None,
+                       continuous_rows: bool = False) -> Iterator[tuple[str, pd.DataFrame]]:
     """Each chunk of every Raw data source in `sources`, as `read.raw_chunks` gives it, with
     the source's name, after its Cleaning script in `script_names` (files in
     `cleaning_folder`) has cleaned it; a source with no script comes as it was read. What
     prepare's steps after its Cleaning scripts read in place of the Raw data itself.
 
-    Every name is checked before any chunk is read; a script that fails, or returns what a
-    Cleaning script may not, is refused with its name.
+    With `as_source`, a single input uses the script of that original Raw data source,
+    even if the new input has a different name. With `continuous_rows`, original row numbers
+    carry on across sources. A script that fails or returns what a Cleaning script may not is
+    refused with its name.
     """
-    scripts = _scripts_by_source(sources, cleaning_folder, script_names)
-    for source, _, cleaned in _chunks_with_cleaned(sources, scripts):
+    script_sources = sources
+    if as_source is not None:
+        (source,) = sources
+        script_sources = [source.with_name(as_source)]
+    scripts = _scripts_by_source(script_sources, cleaning_folder, script_names)
+    if as_source is not None and script_sources[0].name in scripts:
+        scripts = {sources[0].name: scripts[script_sources[0].name]}
+    previous = None
+    seen = offset = 0
+    for source, raw, cleaned in _chunks_with_cleaned(sources, scripts):
+        if continuous_rows:
+            if source != previous:
+                previous = source
+                offset = seen
+            seen += len(raw)
+            if offset:
+                cleaned.index = cleaned.index + offset
         yield source, cleaned
 
 
