@@ -806,9 +806,8 @@ prepares the Toolbox release to generate one from the dev checkout. Copy it next
 `eda_helper` folder. Check the profile's `settings` for each run before comparing it with
 your planned sweep. Give the preview the proposed number of Raw orders and Raw columns.
 
-```console
-python -m eda_helper.runtime_growth runtime-profile.json --rows 20000 --columns 40
-```
+Run `python -m eda_helper.runtime_growth runtime-profile.json --rows 20000 --columns 40`
+in a terminal.
 
 Each Workflow's multiple compares it with the same Workflow at the baseline. The sweep
 total compares the Workflows run one after another. The synthetic profile's Prepare row
