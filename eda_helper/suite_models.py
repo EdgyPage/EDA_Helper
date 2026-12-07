@@ -407,8 +407,8 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     "ordinal"); `predictor_sets` names each list of Predictors, such as
     `{"full": [...], "pruned": [...]}`; `unit_key` is the Unit key's column, whose Units the
     scores' intervals resample; `level` is the run's confidence level, which every interval
-    on the rows is at. Only complete rows are read: a row missing the Target, any
-    Predictor of any list, or its Unit is left out of every model, and counted. `left_out`
+    on the rows is at. A row missing the Target, its Unit, or a number Predictor of any list
+    that `fills` doesn't name is left out of every model, and counted. `left_out`
     names a true-or-false column whose true rows are left out too, and counted apart, such
     as the Split's `split_left_out`; `weights` names a column of each row's weight, such as
     the Split's `split_stratum_weight`, carried on the rows as `ModelRows.weights`, which

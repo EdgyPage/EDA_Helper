@@ -10,9 +10,11 @@ Source checked: yes
 Two rules for the rows every always-run model reads, so all of them are fitted and scored on the
 same rows.
 
-- **Complete rows.** A row missing the Target, any Predictor of either list (the full one and
-  the pruned one), or its Unit key is left out of every model. Nothing is filled in. The Report
-  counts the rows left out in each part of the Split.
+- **Complete rows.** A row missing the Target, its Unit key, or a number Predictor of either
+  list (the full one and the pruned one) that no fill names is left out of every model. A
+  category's missing values are read as their own level, and a number Predictor a fill names
+  takes its Training mean, median or mode (see Filling missing values). The Report counts the
+  rows left out in each part of the Split.
 - **Rare levels pooled.** A category's levels with fewer than 100 complete Training rows each,
   or beyond its 50 largest levels, are merged into one level, "Other", for the models only. The
   Clean dataset keeps every level, and the Lineage records which were pooled and why.
@@ -24,8 +26,9 @@ of the always-run models, not a Proposal, so it needs no Decision; the Lineage e
 
 ## What it assumes, and how the Toolbox checks
 
-That the rows left out are like those kept. When many rows are missing a value, the models
-describe the complete rows alone; the counts show how many that is. prepare can propose a "was
+That the rows left out are like those kept. When many rows are missing a number Predictor no
+fill names, the models describe the rows that have it; the counts show how many that is, and
+explore proposes a fill once more than a tenth of the Training rows would be left out. prepare can propose a "was
 missing" column for a Predictor whose missing values may matter.
 
 A level with few rows gets a coefficient too loose to read, and a Logit can split yes from no on
