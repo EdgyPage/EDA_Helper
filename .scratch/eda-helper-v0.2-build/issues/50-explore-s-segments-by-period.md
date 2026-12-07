@@ -1,7 +1,7 @@
 # Explore's Segments by Period
 
 Type: task
-Status: claimed
+Status: resolved
 Blocked by: 44, 46, 48
 
 ## What to build
@@ -104,6 +104,17 @@ G14 (the user, 2026-12-05); the whiteboard review's Q5, kept in 0.2.
   column adds one pass over its assessed rows; its levels partition that pass.
   Model, Predictor and resample counts stayed fixed. Full-step peak memory is a
   separate CI check, which needs Linux.
+
+### Stage 17 check
+
+- The Windows full run outside the serial scaling checks passed 5,360 tests and skipped one.
+  The latest isolated full scaling run passed 68 checks with one expected failure. Saved
+  Period construction took 1.94 times as long at 500,000 as at 250,000 rows;
+  doubling the columns took 2.05 times as long. The membership and memory checks passed.
+- Hosted run `47861953354` passed three jobs, including the Python 3.13 floor scaling job.
+  GitHub stopped the remaining Linux memory job at the runner limit. Under the user's
+  direction, that cancellation does not block the completed growth check or ticket 53.
+  The final release still needs its Linux memory result.
 
 ### For CHANGES.md
 
