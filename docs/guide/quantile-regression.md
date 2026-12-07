@@ -19,7 +19,8 @@ at busy sites, say.
 explore always fits both for a number Target (decimal or whole-number), on the full and the
 pruned lists of Predictors (the pruned list is what is left once the collinearity step has
 dropped Predictors that repeat each other; see the entry on VIF pruning), on a seeded sample of
-at most 200,000 Training rows, stated with the fit.
+at most 50,000 complete Training rows, stated with the fit. The Run file's
+`suite.settings.sample_rows` can set a smaller sample.
 
 ## What it assumes, and how the Toolbox checks
 

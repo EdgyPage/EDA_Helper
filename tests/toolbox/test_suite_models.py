@@ -423,6 +423,28 @@ def test_quantile_regression_matches_statsmodels_on_its_sample(row: str,
     np.testing.assert_allclose(fit.coefficients["coefficient"], direct.params, rtol=1e-6)
 
 
+@pytest.mark.parametrize("name", suite_models.QUANTILE_ROWS)
+def test_quantile_models_report_at_most_fifty_thousand_training_rows(
+        name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    columns = planted_columns("numeric", rows=100_000)
+    rows = suite_models.model_rows_of(columns, "target", "numeric", SETS,
+                                      unit_key="unit", seed=7, level=0.95)
+    model = suite_models.model_row(name)
+    fit = model.fit(rows, "full")
+    assert fit.sample.population == len(training_rows(columns))
+    assert fit.rows_used == fit.sample.size == 50_000
+    positions = training_rows(columns)[fit.sample.rows]
+    quantile = 0.5 if name == "quantile_median" else 0.9
+    direct = QuantReg(columns["target"].to_numpy()[positions],
+                      design_of(columns, positions)).fit(q=quantile)
+    np.testing.assert_allclose(fit.coefficients["coefficient"], direct.params, rtol=1e-6)
+    monkeypatch.setattr(suite_models, "rows_for", lambda *_: [model])
+    reused = suite_models.fitted_models_of(
+        rows, [], quantile_coefficients={fit.name: fit.coefficients})
+    same_fit = next(item for item in reused.fits if item.name == fit.name)
+    np.testing.assert_array_equal(same_fit.sample.rows, fit.sample.rows)
+
+
 def test_gradient_boosting_predicts_as_scikit_learn_does_on_the_same_sample() -> None:
     columns = planted_columns("numeric")
     fit = fit_named("numeric", "gradient_boosting")
@@ -1175,8 +1197,7 @@ def quantile_path_at_predictors(predictors: int) -> Callable[[], object]:
 @pytest.mark.scaling
 @pytest.mark.slow
 def test_the_quantile_path_at_most_2_5_times_as_long_doubling_the_rows() -> None:
-    # Measured at 1.9 s on 250,000 rows and 2.2 s on 500,000: the fits read a stated sample of
-    # at most 200,000 Training rows, and only the predictions grow with the rows.
+    # At most 50,000 rows enter each fit. The predictions grow with the rows scored.
     scaling.check_time_scales(quantile_path_at_rows, scaling.ROWS)
 
 

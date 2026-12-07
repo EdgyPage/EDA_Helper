@@ -21,7 +21,8 @@ The always-run rows, fitted for every Target:
 statsmodels explains (coefficients, standard errors, intervals) and scikit-learn predicts. OLS,
 Logit and Poisson stream through every Training row (`streamed_fits`); the others are fitted
 on a seeded sample of at most 200,000 Training rows (the Run file's `suite.settings.sample_rows`
-changes it), stated with the fit. Each fit reads its own vetted settings from the Run file's
+changes it), stated with the fit. Quantile regression caps that sample at 50,000 Training
+rows. Each fit reads its own vetted settings from the Run file's
 `suite.settings` where it sets them, and its defaults otherwise (`model_rows_of`'s `settings`).
 
 The work runs in this order, and only the last step opens the Confirmation part:
@@ -178,6 +179,7 @@ COEFFICIENT_COLUMNS = ("class", "term", "coefficient", "standard_error", "p_valu
 # rebuilt from its coefficients table by the Segments and Confirmation steps, which only
 # predict from it.
 QUANTILE_ROWS = ("quantile_median", "quantile_p90")
+QUANTILE_SAMPLE_ROWS = 50_000
 # The library warnings a fit reports to the person; others (a library's notice that an
 # argument will change) are passed on as warnings to the developer.
 DEVELOPER_WARNINGS = (DeprecationWarning, FutureWarning)
@@ -259,7 +261,9 @@ class ModelRows:
     part left out, and why. `units` is each row's Unit as a code, numbered as
     `intervals.unit_codes_of` numbers them, or None when there is no Unit key (each row is
     then its own Unit). `pooled` lists each level pooled, and `sample` is the stated sample of
-    the complete Training rows the sampled fits read. `level` is the run's confidence level,
+    the complete Training rows the sampled fits read. `quantile_sample` is the sample
+    the quantile fits share, capped at 50,000 Training rows.
+    `level` is the run's confidence level,
     which every interval of every model, score and check on these rows is at. `filled` marks
     each row holding a value a fill gave, in any Predictor (a category's missing level
     counts), which no score counts as observed; `fills` is each fill applied, and
@@ -287,6 +291,7 @@ class ModelRows:
     counts: pd.DataFrame
     pooled: pd.DataFrame
     sample: Sample
+    quantile_sample: Sample
     seed: int
     level: float
     filled: np.ndarray
@@ -465,7 +470,9 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
                      predictor_sets=_with_indicators(predictor_sets, after_fills.fills),
                      predictors=predictors | after_fills.indicators, levels=levels,
                      part=part, units=units, counts=_counts_of(part_codes, complete, marked),
-                     pooled=pooled, sample=sample, seed=seed, level=level,
+                     pooled=pooled, sample=sample,
+                     quantile_sample=_quantile_sample_of(sample, target_type),
+                     seed=seed, level=level,
                      filled=after_fills.filled, fills=after_fills.fills,
                      fill_rows={fill.column: int((_missing_rows_of(columns[fill.column])
                                                   & (part >= 0)).sum())
@@ -900,9 +907,10 @@ def _training_target_of(rows: ModelRows) -> np.ndarray:
     return np.where(rows.part == TRAINING, rows.values, np.nan)
 
 
-def _sample_positions_of(rows: ModelRows) -> np.ndarray:
+def _sample_positions_of(rows: ModelRows, sample: Sample | None = None) -> np.ndarray:
     """The row positions of the stated sample of complete Training rows."""
-    return np.flatnonzero(rows.part == TRAINING)[rows.sample.rows]
+    sample = rows.sample if sample is None else sample
+    return np.flatnonzero(rows.part == TRAINING)[sample.rows]
 
 
 def _levels_in(rows: ModelRows, predictors: list[str]) -> dict[str, list[str]]:
@@ -1074,13 +1082,20 @@ def fit_quantile_p90(rows: ModelRows, set_name: str) -> FittedModel:
 def _quantile_model(row: str, quantile: float, rows: ModelRows, set_name: str) -> FittedModel:
     """Quantile regression of a number Target at `quantile`, on the stated sample."""
     predictors = rows.predictor_sets[set_name]
-    positions = _sample_positions_of(rows)
+    positions = _sample_positions_of(rows, rows.quantile_sample)
     results = QuantReg(rows.values[positions], _design_of(rows, predictors, positions)).fit(
         q=quantile)
     coefficients = _statsmodels_table(results, _terms_of(rows, predictors), rows.level)
     # The model keeps only its coefficients table; the fit's results, which hold the sample's
     # rows of every Predictor, are let go, since a prediction reads only the coefficients.
     return _quantile_model_of(row, rows, set_name, coefficients)
+
+
+def _quantile_sample_of(sample: Sample, target_type: str) -> Sample:
+    """The quantile fit's stated Training sample, subject to its lower size limit."""
+    if target_type not in NUMBER_TYPES or sample.size <= QUANTILE_SAMPLE_ROWS:
+        return sample
+    return stated_sample(sample.population, QUANTILE_SAMPLE_ROWS, sample.seed)
 
 
 def _quantile_model_of(row: str, rows: ModelRows, set_name: str,
@@ -1090,7 +1105,7 @@ def _quantile_model_of(row: str, rows: ModelRows, set_name: str,
     and Confirmation steps rebuild it so from the models step's table, with no fit. The table
     keeps every digit, in memory and in a Checkpoint, so the predictions are the same."""
     return _sampled_model(row, rows, set_name, coefficients["coefficient"].to_numpy(),
-                          coefficients)
+                          coefficients, sample=rows.quantile_sample)
 
 
 def predict_quantile(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> np.ndarray:

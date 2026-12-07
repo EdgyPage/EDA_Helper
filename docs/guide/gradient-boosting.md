@@ -38,8 +38,9 @@ handful of rows, noise among them, and more keep each leaf steady but can miss a
 not under one, is the most Training rows of the seeded sample every model fitted on one reads:
 the multinomial and ordered Logits, gradient boosting, the shallow tree, the median and p90
 quantile regressions, the robust regression, the random forest, LDA, QDA, and the linear SVM
-and SVR. A value outside its range runs as written, with a warning; the Report names each
-setting changed.
+and SVR. The quantile regressions cap their sample at 50,000 Training rows. A value outside
+its range runs as written with a warning, subject to the quantile cap. The Report names
+each setting changed.
 
 ## What it assumes, and how the Toolbox checks
 

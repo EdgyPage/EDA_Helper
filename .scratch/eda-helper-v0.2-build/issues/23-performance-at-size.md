@@ -1,7 +1,7 @@
 # Performance at size: the budget and CI
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 15, 16, 17, 18, 19, G9
 
 ## What to build
@@ -67,3 +67,94 @@ four CI jobs' times.
   tolerance is set to the solver's in the test, after 35 (which owns `test_suite_models.py`)
   merges. Whether the memory test, as the scaling tests, moves to one job is for the user.
 - Maintainer (2026-12-06): the user agreed the memory test runs on one job, as the scaling tests do. `test_memory_budget.py` carries `pytestmark = pytest.mark.memory`; dev.yml runs it on Python 3.13 at the floor, and the other three jobs run `-m "not scaling and not memory"`.
+
+### Measurement at size
+
+- Measured on Windows against `791cd45`, from the widened synthetic Study in
+  `test_memory_budget.py`. The orders have 1,000,899 rows and 40 Raw data columns.
+  The baseline prepare and explore runs start in fresh Python processes. All measurements
+  use the default 2,000 resamples. Some runs overlap the dev tests or another benchmark,
+  so their elapsed times give local context for work and growth estimates.
+  Peak figures below are each step's traced allocations. Wall times include repeat work
+  across sittings and Report writing.
+- Prepare of orders took 186.78 seconds and wrote a 927,592-byte Report. Seconds and MiB in
+  the final step records were Raw data profile (74.575, 21.1), Cleaning scripts (0, 0),
+  type Proposals (0.005, 0.1), column Proposals (0.003, 0.1), data quality (2.875, 177.8),
+  transform Proposals (24.340, 38.6), Split Proposal (0.926, 198.4), and Clean dataset export
+  (7.848, 370.4).
+- Prepare of staffing took 28.03 seconds and wrote a 165,797-byte Report. Seconds and MiB
+  were Raw data profile (11.828, 35.5), Cleaning scripts (0, 0), type Proposals (0.001, 0),
+  column Proposals (0.001, 0), data quality (0.854, 176.9), transform Proposals (1.849, 38.3),
+  Split Proposal (0.813, 190.7), and Clean dataset export (2.484, 207.0).
+- The explore run at the 200,000-row default hit the harness's 3,600-second stop while it was
+  building Segments and Leads. It had produced no Report. Its completed work in seconds
+  and traced MiB was Run plan (4.177, 139.2), dataset and Objective for order value (1.863,
+  112.3) and lateness (1.858, 112.3), distributions (23.435, 639.4) and (17.402, 571.8),
+  Predictor tests (702.142, 441.3) and (540.334, 386.9), pruning (3.786, 223.5), and
+  models for both Targets (573.186, 238.7). The harness's scratch checkout was removed at
+  timeout. The capped run is measuring on a separate copy of those same prepared data.
+- Periods on the capped build and the same prepared Study took 368.90 seconds and wrote
+  a 3,557,857-byte Report. Seconds and traced MiB were Run plan (3.609, 134.8), dated
+  Clean dataset (269.502, 193.8), weekly distances (21.335, 219.8), found Periods
+  (12.069, 57.5), held-out tests (50.228, 57.6), and Period column Proposal (10.056, 57.2).
+- Effects on that Study took 65.70 seconds and wrote a 227,808-byte Report. Seconds and
+  traced MiB were Run plan (4.514, 233.9), graphs and Units by Target (7.667, 806.6)
+  and (0.001, 0.0), graph checks (8.235, 806.5), graph search (10.105, 806.6), adjustment
+  sets (0.004, 0.0) and (0, 0.0), Node effects (9.649, 806.6) and (8.566, 806.6),
+  robustness (0.004, 0.0), and Confirmation (7.723, 806.5) and (7.908, 806.6).
+- Describe took 809.70 seconds and wrote a 1,302,670-byte Report. Seconds and traced MiB
+  were distributions (35.738, 79.2), missingness (2.809, 117.2), associations
+  (755.601, 88.1), collinearity (6.884, 225.3), row groups (5.247, 444.0), weekly charts
+  (0.028, 0.1), and Confirmation (1.938, 20.7). The wide condition-index table also
+  raised a pandas fragmentation warning in this measurement.
+- The current CI matrix splits the checks at the library floor. Python 3.12 runs the
+  million-row memory test and Python 3.13 runs the scaling tests. Both newest-library jobs
+  omit those marks. Four completed CI job timings are still needed.
+
+### Scaling analysis
+
+- For performance work from here on, report the work as rows, model terms, Predictor
+  counts, and resamples grow. Compare measured growth with the expected complexity and
+  state any sampling limits before extrapolating. Use elapsed times as supporting evidence.
+- Raw input reads each file in chunks sized by its sampled row width and available memory.
+  At fixed width it parses work proportional to total rows. If a chunk holds `B` rows, there
+  are about `N/B` chunks and each holds `B` rows' worth of input. Prediction should use the
+  same reader so a change in file width or the available memory changes that boundary.
+- The recorded quantile cost is `O(I m q² + I q³ + m q²)` for `I` reweighting
+  iterations on `m` sampled Training rows and `q` encoded terms. Lowering the cap from
+  200,000 to 50,000 quarters the row-dependent terms once both caps bind, at fixed
+  `I` and `q`. Doubling `q` multiplies the row-dependent terms by four and the
+  cubic term by eight. Rows beyond the cap still add work to reading, preparing, and
+  scoring data. This change bounds the fit and its design matrix.
+- The isolated quantile fit-and-score fixture, with four measures and no category
+  expansion, took medians of 0.842, 0.991, and 0.840 seconds at 250,000, 500,000,
+  and 1,000,000 rows. The fit stays capped at 50,000 Training rows, while predictions
+  still grow with the held-out rows. At 250,000 rows, doubling the measures from
+  4 to 8 to 16 took 0.764, 1.524, and 3.005 seconds, about 2× at each doubling
+  on this fixture. Those ratios cover the whole fit-and-score path. They do not
+  bound the solver's growth for wider encoded designs with more iterations.
+- The Predictor tests already used 1,242.476 seconds for two Targets, and the quantile cap
+  leaves that work alone. Resampling-driven tests repeat over each Target–Predictor pair,
+  with work that grows with the number of resamples and the rows or Units processed in each.
+  Increasing rows or Predictor count can therefore push the whole run past its budget even
+  with bounded quantile fits.
+- Describe enumerates up to `p(p-1)/2` pairs for `p` eligible columns. Doubling width
+  nearly quadruples pair evaluations at fixed row count and case mix. At this width,
+  associations accounted for about 93% of the observed elapsed time. Consolidating the
+  condition-index table removes the fragmentation warning with the same values and
+  avoids incremental pandas inserts. It leaves Describe's pair count as it was.
+- The two review axes confirmed the cap and sample reuse. The above-cap test now also
+  compares coefficients to a direct fit on the reported sample. The guide sources
+  describe the cap, with regeneration owned by the release check.
+  [Beginner reader](../reports/23-beginner-reader.md) read the changed wording, and the
+  three wording stops were fixed.
+- The repository, suite model, and Model card checks passed in the isolated worktree
+  with `--full` (1,343 passed and one expected failure). This includes both quantile
+  scaling tests. The complete dev suite and CI results are separate checks.
+- Dev's full run passed 5,374 checks, with one skipped and one expected failure. Three
+  timing-only checks exceeded their ratio in the concurrent run (drawing a box plot,
+  building model rows with fills, and fitting linear SVR at twice the width). All three
+  passed in the isolated rerun. Their thresholds are recorded in the test suite.
+- In the capped explore run, the two Predictor test pieces had already taken 1,825.146
+  seconds before models started. The result further separates the resampling work from
+  the quantile fit change. The full capped Report and CI evidence are pending.
