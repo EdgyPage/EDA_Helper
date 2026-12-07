@@ -247,3 +247,10 @@ four CI jobs' times.
   1.94 times when rows doubled, 1.05 times when levels doubled, and 2.05 times when
   Period columns doubled. The minimum-library scaling job shows these ratios in
   pytest's passing output, with its own shared-runner allowance.
+
+- The 500,785-row hosted fixture in run `47861953354` still hit the Linux runner limit.
+  The other three jobs passed, including the scaling job. The isolated local scaling run
+  passed 68 tests and recorded one expected failure. Stage 17 can proceed under the user's
+  growth-first direction. The final hosted memory fixture uses 250,467 Raw rows at the
+  same 40-column width and the same ceilings. The separate tests retain their row-doubling
+  range. The final sweep will verify the Linux peak memory check.

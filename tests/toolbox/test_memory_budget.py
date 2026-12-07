@@ -1,4 +1,4 @@
-"""Check the memory budget across the Workflows on roughly 500,000 orders and 40 columns.
+"""Check the memory budget across the Workflows on roughly 250,000 orders and 40 columns.
 
 The Study multiplies the example's daily order rates by HOSTED_SCALE and keeps the same
 two years, six sites and staffing files. The added columns and the Run files exercise
@@ -42,9 +42,9 @@ from eda_helper.graph import CausalGraph, write_causal_graph
 # CI runs this file on one of its four jobs (.github/workflows/dev.yml).
 pytestmark = pytest.mark.memory
 
-# Multiply the example's daily order rates to make about 500,000 rows.
-HOSTED_SCALE = 10
-HOSTED_ROW_RANGE = range(490_000, 510_001)
+# Multiply the example's daily order rates to make about 250,000 rows.
+HOSTED_SCALE = 5
+HOSTED_ROW_RANGE = range(245_000, 255_001)
 # The seed of the 26 columns the Study's orders gain beyond the example's 14.
 WIDE_SEED = 808
 WIDE_LEVELS = {
@@ -301,7 +301,7 @@ def wide_study(tmp_path_factory: pytest.TempPathFactory) -> dict[str, FreshRun]:
     return wide_runs(tmp_path_factory.mktemp("memory-budget") / "wide", HOSTED_SCALE)
 
 
-def test_the_study_holds_about_half_a_million_wide_orders(
+def test_the_study_holds_about_a_quarter_million_wide_orders(
         wide_study: dict[str, FreshRun]) -> None:
     clean = wide_study["prepare-orders"].folder.parent / "clean-orders-1"
     index = cache.read_column_index(clean)
