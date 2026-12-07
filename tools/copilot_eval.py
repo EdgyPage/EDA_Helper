@@ -48,7 +48,7 @@ offline (build ticket 49; v1-28 Q115, Q116). Ported lean from SQL-Composer's eva
   folder. Its Lineage record (rows out, columns added, removed and changed) must match the
   good answer's, and with `compare_rows`, its cleaned rows too.
 - `notebook_code`: every Python block, read, never run: it may import only `eda_helper` (and
-  `pathlib`), call only the public names (`PUBLIC_CALLS`), each with arguments its
+  `pathlib`), call only the public functions and methods, each with arguments its
   signature takes, and `print` and a few builtins; it calls each of `expect_calls` and writes
   each of `expect_strings`.
 - `report_explanation`: every number the reply gives is in the task's Report text; it uses no
@@ -79,7 +79,7 @@ import re
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from dataclasses import dataclass, field, fields
 from decimal import Decimal
 from pathlib import Path
@@ -93,6 +93,7 @@ import offline_policy
 from eda_helper import example_study, guide, new_study, open_study, to_csv
 from eda_helper.artifacts import ARTIFACT_ID
 from eda_helper.cleaning import cleaned_raw_chunks, cleaning_script_records
+from eda_helper.predictions import FittedModel
 from eda_helper.records import CleaningScriptRecord
 from eda_helper.refusals import Refused
 from eda_helper.run import Run
@@ -135,8 +136,7 @@ REPLY_FORMATS = {
 ROUTING_ASK = ("Which Copilot files should be loaded for this request? Reply with the name of "
                "each, such as 02-writing-a-run-file.md, and nothing else.")
 
-# The public names the Copilot files teach, the only calls notebook code may make into the
-# Toolbox.
+# The public Toolbox functions and Study and Run methods.
 PUBLIC_CALLS: dict[str, Callable[..., object]] = {
     "example_study": example_study, "guide": guide, "new_study": new_study,
     "open_study": open_study, "to_csv": to_csv, "new_run": Study.new_run,
@@ -144,6 +144,8 @@ PUBLIC_CALLS: dict[str, Callable[..., object]] = {
     "decide": Run.decide, "accept_all": Run.accept_all, "model": Run.model,
 }
 PUBLIC_METHODS = ("new_run", "open_run", "apply_edit", "go", "decide", "accept_all", "model")
+# Methods called on the object returned by run.model, not on the Toolbox module.
+FITTED_MODEL_METHODS = {"predict": FittedModel.predict}
 # The other calls notebook code may make, and the modules it may import besides eda_helper.
 PLAIN_CALLS = ("print", "Path", "str", "int", "float", "len", "list", "sorted")
 NOTEBOOK_MODULES = ("eda_helper", "pathlib")
@@ -879,13 +881,14 @@ def notebook_code_problems(task: Task, text: str) -> list[str]:
     except SyntaxError as error:
         return [f"it isn't Python: line {error.lineno}: {error.msg}"]
     modules, functions, problems = toolbox_imports(tree)
+    fitted_receivers = fitted_model_receivers(tree, modules)
     called: list[str] = []
     for node in ast.walk(tree):
         if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
                 and node.value.id in modules and node.attr not in PUBLIC_CALLS):
             problems.append(f"reaches {node.value.id}.{node.attr}, which isn't a public name")
         if isinstance(node, ast.Call):
-            name, problem = public_name_called(node, modules, functions)
+            name, problem = public_name_called(node, modules, functions, fitted_receivers)
             problems += problem
             if name is not None:
                 called.append(name)
@@ -896,6 +899,52 @@ def notebook_code_problems(task: Task, text: str) -> list[str]:
     problems += [f'writes no "{wanted}"' for wanted in task.expect_strings
                  if wanted not in strings]
     return problems
+
+
+def fitted_model_receivers(tree: ast.Module, modules: set[str]) -> set[ast.Name]:
+    """Mark uses of names assigned a fitted model in the preceding notebook statements."""
+    fitted: set[str] = set()
+    receivers: set[ast.Name] = set()
+    for statement in tree.body:
+        if isinstance(statement, ast.Assign | ast.AnnAssign | ast.Expr):
+            value = statement.value
+            if value is not None:
+                available = fitted - bound_names_in(value)
+                receivers.update(node for node in ast.walk(value)
+                                 if isinstance(node, ast.Name) and node.id in available)
+        fitted.difference_update(bound_names_in(statement))
+        if isinstance(statement, ast.Assign) and is_run_model_call(statement.value, modules):
+            fitted.update(target.id for target in statement.targets
+                          if isinstance(target, ast.Name))
+        if (isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name)
+                and is_run_model_call(statement.value, modules)):
+            fitted.add(statement.target.id)
+    return receivers
+
+
+def bound_names_in(tree: ast.AST) -> set[str]:
+    """Names a statement or expression can bind or delete, including local names."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store | ast.Del):
+            names.add(node.id)
+        elif isinstance(node, ast.alias):
+            names.add(name_imported_as(node).split(".", 1)[0])
+        elif isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            names.add(node.name)
+        elif isinstance(node, ast.arg):
+            names.add(node.arg)
+    return names
+
+
+def is_run_model_call(node: ast.AST | None, modules: set[str]) -> bool:
+    """Whether an expression calls the instance method `run.model` directly."""
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        return False
+    receiver = node.func.value
+    if isinstance(receiver, ast.Name) and receiver.id in modules:
+        return False
+    return node.func.attr == "model"
 
 
 def toolbox_imports(tree: ast.Module) -> tuple[set[str], dict[str, str], list[str]]:
@@ -931,7 +980,8 @@ def name_imported_as(alias: ast.alias) -> str:
     return alias.name
 
 
-def public_name_called(node: ast.Call, modules: set[str], functions: dict[str, str]
+def public_name_called(node: ast.Call, modules: set[str], functions: dict[str, str],
+                       fitted_receivers: Set[ast.Name] = frozenset()
                        ) -> tuple[str | None, list[str]]:
     """The public name a call calls, or None, and the call's problem if it calls anything
     else (a call through eda_helper itself is judged where it is reached)."""
@@ -941,10 +991,13 @@ def public_name_called(node: ast.Call, modules: set[str], functions: dict[str, s
     if not isinstance(function, ast.Attribute):
         return None, [f"calls {ast.unparse(function)}, which isn't a public name"]
     if isinstance(function.value, ast.Name) and function.value.id in modules:
-        if function.attr in PUBLIC_CALLS:
-            return function.attr, []
-        return None, []
-    if function.attr in PUBLIC_METHODS:
+        name = function.attr if function.attr in PUBLIC_CALLS else None
+        return name, []
+    fitted_method = function.attr in FITTED_MODEL_METHODS
+    if (fitted_method and function.value not in fitted_receivers
+            and not is_run_model_call(function.value, modules)):
+        return None, [f"call .{function.attr}() on the result of run.model(...)"]
+    if fitted_method or function.attr in PUBLIC_METHODS:
         return function.attr, []
     return None, [f"calls .{function.attr}(), which isn't a public name"]
 
@@ -967,10 +1020,11 @@ def signature_problems(name: str, node: ast.Call) -> list[str]:
     if any(keyword.arg is None for keyword in node.keywords):
         return []
     arguments = list(node.args)
-    if name in PUBLIC_METHODS:
+    if name in PUBLIC_METHODS or name in FITTED_MODEL_METHODS:
         arguments = [ast.Constant("self"), *arguments]
+    call = FITTED_MODEL_METHODS[name] if name in FITTED_MODEL_METHODS else PUBLIC_CALLS[name]
     try:
-        inspect.signature(PUBLIC_CALLS[name]).bind(
+        inspect.signature(call).bind(
             *arguments, **{keyword.arg: keyword.value for keyword in node.keywords})
     except TypeError as error:
         return [f"calls {name}() with arguments it doesn't take: {error}"]
@@ -1033,17 +1087,16 @@ def syntax_tree_of(path: Path) -> ast.Module | None:
 
 
 def signature_line(function: ast.FunctionDef) -> str:
-    """A function's name and signature, as its code writes them."""
+    """A function's name, signature and decorators, as its code writes them."""
     returns = ""
     if function.returns is not None:
         returns = f" -> {ast.unparse(function.returns)}"
-    return f"{function.name}({ast.unparse(function.args)}){returns}"
+    decorators = "".join(f" @{ast.unparse(each)}" for each in function.decorator_list)
+    return f"{function.name}({ast.unparse(function.args)}){returns}{decorators}"
 
 
 def public_names_text(root: Path) -> str:
-    """The Toolbox's public names in the tree at `root`, each with its signature, read as
-    text: the functions `eda_helper.__all__` names, and the public methods of Study and
-    Run."""
+    """The Toolbox's public names and signatures in the tree at `root`, read as text."""
     folder = root / "eda_helper"
     init = syntax_tree_of(folder / "__init__.py")
     if init is None:
@@ -1061,7 +1114,8 @@ def public_names_text(root: Path) -> str:
         if tree is not None:
             lines += [signature_line(node) for node in tree.body
                       if isinstance(node, ast.FunctionDef) and node.name == name]
-    for module, class_name in (("study", "Study"), ("run", "Run")):
+    for module, class_name in (("study", "Study"), ("run", "Run"),
+                               ("predictions", "FittedModel")):
         lines += [f"{class_name}.{signature_line(node)}"
                   for node in class_body(syntax_tree_of(folder / f"{module}.py"), class_name)
                   if isinstance(node, ast.FunctionDef) and not node.name.startswith("_")]

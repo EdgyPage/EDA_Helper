@@ -353,6 +353,37 @@ def test_notebook_code_that_loads_a_run_s_model_passes() -> None:
     assert any("model" in problem for problem in problems), problems
 
 
+def test_notebook_prediction_requires_the_method_s_path_and_is_not_a_module_call() -> None:
+    task = copilot_eval.Task(id="T1001", file="10-a-run-s-models-afterwards.md", split="dev",
+                             kind="notebook_code", prompt="", good_answer="")
+    code = 'fitted = run.model("returned", "logit")\nfitted.predict()'
+    no_path = copilot_eval.notebook_code_problems(task, python_block(code))
+    assert any("calls predict() with arguments it doesn't take" in problem
+               for problem in no_path), no_path
+    module_call = python_block('import eda_helper as eh\neh.predict("orders.csv")')
+    problems = copilot_eval.notebook_code_problems(task, module_call)
+    assert any("eh.predict, which isn't a public name" in problem
+               for problem in problems), problems
+
+
+@pytest.mark.parametrize("code", [
+    'fitted = run.model("returned", "logit")\nrun.predict("orders.csv")',
+    'fitted = run.model("returned", "logit")\nfitted = run\nfitted.predict("orders.csv")',
+])
+def test_notebook_prediction_needs_a_fitted_model_as_receiver(code: str) -> None:
+    task = copilot_eval.Task(id="T1001", file="10-a-run-s-models-afterwards.md", split="dev",
+                             kind="notebook_code", prompt="", good_answer="")
+    problems = copilot_eval.notebook_code_problems(task, python_block(code))
+    assert any("result of run.model" in problem for problem in problems), problems
+
+
+def test_notebook_prediction_can_use_the_model_call_directly() -> None:
+    task = copilot_eval.Task(id="T1001", file="10-a-run-s-models-afterwards.md", split="dev",
+                             kind="notebook_code", prompt="", good_answer="")
+    code = 'print(run.model("returned", "logit").predict("orders.csv"))'
+    assert copilot_eval.notebook_code_problems(task, python_block(code)) == []
+
+
 def test_notebook_code_that_misses_the_request_fails() -> None:
     task = task_of(NOTEBOOK_TASK, "01-studies-and-runs.toml", "T0101")
     only_opens = python_block('import eda_helper as eh\nstudy = eh.open_study("studies/late")')
@@ -621,6 +652,19 @@ def test_the_export_check_fires_when_a_public_name_or_the_run_file_s_shape_chang
     assert copilot_eval.changed_since_export(dev, main) == ["public names"]
     write_toolbox(dev, run_file_sections='("workflow", "objective", "extra")')
     assert copilot_eval.changed_since_export(dev, main) == ["Run file shape"]
+
+
+def test_the_export_check_includes_the_fitted_model_s_public_names(tmp_path: Path) -> None:
+    dev, main = roots(tmp_path)
+    for root, signature in ((main, "self, path"), (dev, "self, data_path")):
+        (root / "eda_helper" / "predictions.py").write_text(
+            f"class FittedModel:\n    def predict({signature}):\n        pass\n"
+            "    @property\n    def card(self):\n        pass\n", encoding="utf-8")
+    assert copilot_eval.changed_since_export(dev, main) == ["public names"]
+    card_on_main = (main / "eda_helper" / "predictions.py").read_text(encoding="utf-8")
+    card_as_method = card_on_main.replace("    @property\n", "")
+    (dev / "eda_helper" / "predictions.py").write_text(card_as_method, encoding="utf-8")
+    assert copilot_eval.changed_since_export(dev, main) == ["public names"]
 
 
 def test_the_export_check_needs_no_evaluation_before_dev_has_copilot_files(

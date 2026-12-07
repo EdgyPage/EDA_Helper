@@ -1,0 +1,126 @@
+# File 10's evaluation tasks, written before its instructions. Names and card values are synthetic.
+
+[[task]]
+id = "T1001"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+I have `run` from my finished explore notebook. The Leaderboard lists ols (full) for
+delivery_days. Give me a cell to predict from the Raw data file new_shipments.csv and show
+where the results went.
+"""
+expect_calls = ["model", "predict"]
+expect_strings = ["delivery_days", "ols", "new_shipments.csv"]
+good_answer = """
+```python
+fitted = run.model("delivery_days", "ols")
+output = fitted.predict("new_shipments.csv")
+print(output)
+```
+"""
+
+[[task]]
+id = "T1002"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+I have `run` in the notebook. Give me a cell to print the ordered Predictor entries, including
+their fills, for elastic_net (pruned) on wait_minutes.
+"""
+expect_calls = ["model"]
+expect_strings = ["wait_minutes", "elastic_net", "pruned", "predictors"]
+good_answer = """
+```python
+fitted = run.model("wait_minutes", "elastic_net", predictors="pruned")
+print(fitted.card["predictors"])
+```
+"""
+
+[[task]]
+id = "T1003"
+split = "dev"
+kind = "notebook_code"
+prompt = """
+I reopened my notebook and still have the Study object `study`. Show me how to reopen
+run-explore-call-volume-2 and display the saved Model card summary for poisson (full) on
+calls, in plain words.
+"""
+expect_calls = ["open_run", "model"]
+expect_strings = ["run-explore-call-volume-2", "calls", "poisson"]
+good_answer = """
+```python
+run = study.open_run("run-explore-call-volume-2")
+fitted = run.model("calls", "poisson")
+print(fitted)
+```
+"""
+
+[[task]]
+id = "T1004"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+I'm in a fresh notebook. My Study is studies/returns, and the finished run is
+run-explore-return-risk-1. I want logit (pruned) for returned and have March's Raw data
+in batches/march. It is a Batch folder with the same source filenames as the fitting run.
+Give me the cells to get the file of class probabilities.
+"""
+expect_calls = ["open_study", "open_run", "model", "predict"]
+expect_strings = [
+    "studies/returns", "run-explore-return-risk-1", "returned", "logit", "pruned", "batches/march",
+]
+good_answer = """
+```python
+import eda_helper as eh
+
+study = eh.open_study("studies/returns")
+run = study.open_run("run-explore-return-risk-1")
+fitted = run.model("returned", "logit", predictors="pruned")
+output = fitted.predict("batches/march")
+print(output)
+```
+"""
+
+[[task]]
+id = "T1005"
+split = "held_out"
+kind = "notebook_code"
+prompt = """
+For the existing `run`, the Leaderboard has log_ols (full) for load_seconds. Show me the
+written equation, its link function, and the smearing factor from the Model card.
+"""
+expect_calls = ["model"]
+expect_strings = ["load_seconds", "log_ols", "formula", "link", "smearing"]
+good_answer = """
+```python
+fitted = run.model("load_seconds", "log_ols")
+card = fitted.card
+print(card["formula"])
+print(card["link"])
+print(card["smearing"])
+```
+"""
+
+[[task]]
+id = "T1006"
+split = "held_out"
+kind = "report_explanation"
+prompt = """
+I’m reading this Model card. Which depot is the comparison level, what happened to blank
+weight_kg values, and what does the interval under weight_kg describe? Cite the card.
+"""
+report = """
+The Model card of ols (pruned), for delivery_days [model-card:delivery_days-ols-pruned].
+Link function is identity. Predictors in order: weight_kg, depot. The saved fill for
+weight_kg is the Training median of 12.4 kg, with a missing-value indicator. The first
+level of depot is North. The weight_kg coefficient is 0.21 days per kg, with a coefficient
+interval from 0.12 to 0.30 days per kg.
+"""
+must_cite = ["model-card:delivery_days-ols-pruned"]
+good_answer = """
+North is the depot comparison level. The model used the Training median of 12.4 kg for blank
+weight_kg values and kept a missing-value indicator. The interval from 0.12 to 0.30 days per
+kg describes the weight_kg coefficient. That coefficient represents the model's estimated
+difference in delivery days per kg with its other terms held fixed
+(model-card:delivery_days-ols-pruned).
+"""
