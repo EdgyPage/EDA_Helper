@@ -46,8 +46,7 @@ one run); a failure there is fixed first in the next stage. Dev runs in a virtua
 `.venv/Scripts/python -m pip install -r requirements-dev.txt`, which pins what dev tests
 on. Run every Python command of the repo, its tools and tests, with `.venv/Scripts/python`,
 never a bare `python` (the client-launched hooks are the exception).
-For performance and model-fit changes, follow the growth measurement rules under
-"No Python loop over rows" in `docs/agents/standards.md`.
+For performance and model-fit changes, read `tests/toolbox/performance.md` beside the scaling tests.
 `requirements.txt` is what a user installs: the same pins, which a test holds to
 `requirements-dev.txt` and to the libraries `tools/toolbox_registry.py` lets the Toolbox import.
 

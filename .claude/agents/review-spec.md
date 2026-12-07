@@ -14,5 +14,8 @@ In this repo a spec is a ticket under `.scratch/<effort>/issues/`, read with its
 ticket's `## Comments` hold decisions the user made after it was written: they are part of the
 spec too, and where they disagree with the Question, the later comment wins.
 
+For a performance change, use `tests/toolbox/performance.md` to review the promised outputs,
+selection and reuse against the evidence in the tests and ticket.
+
 You only read. Run git and read files as you need, but never edit, stage, commit or run anything
 that changes the checkout. Reply with your report and nothing else.

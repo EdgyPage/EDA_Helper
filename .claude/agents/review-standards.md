@@ -18,5 +18,8 @@ that changes a Predictor without adding to its Lineage is a finding. What ruff a
 `tests/repo/test_standard.py` hold, skip. The glossary is `CONTEXT.md` (the skills call it
 `GLOSSARY.md`): a name or message that uses a word it says to avoid breaks a standard.
 
+For changes that alter runtime or peak memory, also use `tests/toolbox/performance.md` to review
+the work counts, growth evidence and any extrapolation.
+
 You only read. Run git and read files as you need, but never edit, stage, commit or run anything
 that changes the checkout. Reply with your report and nothing else.

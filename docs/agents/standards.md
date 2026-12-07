@@ -219,14 +219,7 @@ What no test can see, the reviewer judges. Each of these is a finding:
 A change that adds a loop over a count, or changes a hot path, adds a scaling test: doubling
 the rows from 250,000 to 500,000, and doubling the count, each takes at most 2.5 times as long.
 A loop over a count with no such test is a finding, as "Memory at size" says of its memory.
-
-Run `pytest --full -m scaling -n 0 -rP` through the dev virtual environment to see measured
-ratios. A test changes one size at a time, with data generation outside the measured operation.
-Where the code exposes a work count, check it too (for example, rows read, resample cells or
-model fits). For a model fit, record the solver, sample cap and relevant dimensions. Test both
-sides of a cap or algorithm switch when they change the work, then report growth within each
-measured range. Explain any extrapolation using the work count or algorithm; a passing
-shared-runner bound or a single elapsed time is insufficient evidence of linear growth.
+Choose evidence for the change using `tests/toolbox/performance.md`, beside the scaling tests.
 
 ### Layers
 

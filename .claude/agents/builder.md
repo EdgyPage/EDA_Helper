@@ -9,6 +9,9 @@ prompt names. Every command runs there: start each Bash command with `cd "<workt
 Python as `.venv/Scripts/python` resolved from the main checkout (the prompt gives the path),
 never a bare `python`.
 
+For performance work, read `tests/toolbox/performance.md`. Leave the selected checks and their
+workload settings with the test diff or in the ticket's Comments.
+
 You start fresh. What earlier phases did is in the worktree: `git diff` and `git status` show
 it, and the ticket's `## Comments` hold their notes. Do your phase and stop; the next phase is
 another agent's.

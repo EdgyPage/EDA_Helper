@@ -13,6 +13,7 @@ Each takes `job_at`, which is given a size and returns the job to measure at tha
 data a job needs is made before it is timed, and each size's is let go before the next.
 
 Keep checks specific to a single feature in that feature's test file.
+See performance.md alongside this helper for choosing and reviewing growth evidence.
 """
 
 from __future__ import annotations
