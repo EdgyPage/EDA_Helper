@@ -40,8 +40,8 @@ with it. `tests/toolbox/test_end_to_end.py` and `test_memory_budget.py` are read
 ticket and changed only by 23 and 47.
 
 **Files every ticket shares, and the rule for each.**
-- `tools/toolbox_registry.py`: every 0.2 row, and the `LAYERS` table, are written by 01. No
-  later ticket adds a row; a ticket that finds it needs a file stops and asks the user.
+- `tools/toolbox_registry.py`: 01 writes the original 0.2 rows and the `LAYERS` table.
+  Tickets 53 and 54 add their approved new modules. For another new file, ask the user.
 - `eda_helper/records.py`: 03 adds the records more than one 0.2 ticket shares (a Run summary
   row, a Graph request, a Source line) and gives the file's own records the one spelling; 13
   rewords its "95%" docstrings. After that it is read-only: a record only one module uses
@@ -93,7 +93,7 @@ times as long, times `SHARED_RUNNER_ROOM` on CI) and the flat-peak memory test
 **CI schedule for the remaining 0.2 build.** On 2026-12-07 the user replaced the per-stage
 CI schedule with two planned full sweeps. The first follows the CI fixes and stage 17 (ticket
 50), including the Linux memory check. The second runs on the final release commit after
-stages 17b, 17c and 18. Keep separate ticket commits, dependency order, and required local
+stages 17a, 17b, 17c and 18. Keep separate ticket commits, dependency order, and required local
 checks. Fix and verify any CI failure. All four jobs must pass on the release commit.
 
 **Performance evidence.** For a runtime change, name the dimensions that drive the work,
@@ -278,6 +278,7 @@ share a file.
 - **Stage 15**: 44 predicting on new data.
 - **Stage 16**: 46 Copilot file 10.
 - **Stage 17**: 50 explore's Segments by Period.
+- **Stage 17a**: 54 baseline-relative Workflow runtime.
 - **Stage 17b**: 53 checking the winning model's lead.
 - **Stage 17c**: 51 numbers and minus signs (it shares files with nearly every ticket).
 - **Stage 18**: 47 the 0.2 release check.
@@ -334,6 +335,7 @@ flowchart LR
   45 & 46 --> 47
   44 & 46 & 48 --> 50 --> 47
   33 & 42 & 50 --> 53 --> 51 --> 47
+  50 --> 54 --> 47
   v1b65 --> 49
 ```
 
@@ -392,6 +394,7 @@ flowchart LR
 - [51 Numbers and minus signs as a person reads them](issues/51-numbers-and-minus-signs.md)
 - [52 Each step's sizes, so every stated cost is counted](issues/52-each-step-s-sizes.md)
 - [53 Checking the winning model's lead](issues/53-checking-the-winning-model-s-lead.md)
+- [54 Baseline-relative runtime](issues/54-baseline-relative-runtime.md)
 
 ## Decisions so far
 

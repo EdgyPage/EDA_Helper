@@ -73,6 +73,16 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     """`--full` runs the slow tests too."""
     parser.addoption("--full", action="store_true",
                      help="run the slow tests too (SLOW_FILES and tests marked slow)")
+    parser.addoption("--workflow-growth-out", metavar="PROFILE.json",
+                     help="with --full -n 0, write a serial Workflow growth profile")
+    parser.addoption("--workflow-growth-revision", metavar="COMMIT",
+                     help="record the caller-provided Git commit in the growth profile")
+    parser.addoption("--workflow-growth-scale", type=float, default=0.125, metavar="SCALE",
+                     help="multiply example order rates by SCALE, then double twice")
+    parser.addoption("--workflow-growth-resamples", type=int, metavar="COUNT",
+                     help="use a reduced resample count for a verification profile")
+    parser.addoption("--workflow-growth-bound", action="append", default=[],
+                     metavar="WORKFLOW=RATIO", help="assert an expected doubling bound")
 
 
 def pytest_configure(config: pytest.Config) -> None:

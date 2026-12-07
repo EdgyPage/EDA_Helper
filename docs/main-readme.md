@@ -799,6 +799,28 @@ what to write in its Run file.
   into the Study's folder, `practice/`; then name it in the effects run's
   `inputs.causal_graphs`. Start one with `study.new_run("effects", "staffing")`.
 
+## Estimate a sweep relative to a baseline
+
+A runtime profile is a JSON file with measurements from an earlier sweep. Ask whoever
+prepares the Toolbox release to generate one from the dev checkout. Copy it next to the
+`eda_helper` folder. Check the profile's `settings` for each run before comparing it with
+your planned sweep. Give the preview the proposed number of Raw orders and Raw columns.
+
+```console
+python -m eda_helper.runtime_growth runtime-profile.json --rows 20000 --columns 40
+```
+
+Each Workflow's multiple compares it with the same Workflow at the baseline. The sweep
+total compares the Workflows run one after another. The synthetic profile's Prepare row
+includes both orders and staffing. A total of 1.5 times the baseline means about half as
+much time again on the same environment. Save the profile with the output when sharing an
+estimate.
+
+Measured row counts give observed ratios. Between measurements, the preview estimates
+growth from the neighboring sizes. Beyond them, the estimate extends the nearest measured
+trend. Compare like settings and data shapes. New Predictors, model families, resamples,
+data distributions or a change in model sampling can change the trend.
+
 ## Self-check
 
 - The first line of `eda_helper/version.txt` names the same version as the top of this page.

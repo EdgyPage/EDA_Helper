@@ -74,7 +74,7 @@ FILES: tuple[str, ...] = (
     "notebooks.py",
     # 0.2's rows, each with the 0.2 build ticket that writes it
     # (`.scratch/eda-helper-v0.2-build/`). 0.2 build ticket 01 wrote every row and a stub of
-    # each file, `text.py` and `paths.py` in full: no later ticket adds one.
+    # each file, `text.py` and `paths.py` in full. Later rows are named by their ticket.
     "text.py", "paths.py",                              # 01 numbers in text, paths
     "rules.py",                                         # 04 the shared rule data's reader
     "rules.json",                                       # 04, 11, 12, 26, 29, 33 its data
@@ -90,6 +90,7 @@ FILES: tuple[str, ...] = (
     "model_cards.py",                                   # 38 Model cards
     "notes.py",                                         # 39 Analyst notes
     "predictions.py",                                   # 03, 42, 44 a run's models
+    "runtime_growth.py",                                # 54 baseline-relative runtime
 )
 
 # The layers of the Toolbox's modules, lowest first, each with its modules: a module imports
@@ -119,7 +120,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "report_describe")),
     ("L6 running and the Study", (
         "workflows", "run", "notebooks", "study", "dashboard", "example", "predictions",
-        "__init__")),
+        "runtime_growth", "__init__")),
 )
 
 # The libraries every Toolbox file may import besides the standard library and its own folder,
