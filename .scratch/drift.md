@@ -29,6 +29,9 @@ any item is open.
 - [x] D16 | 1774a6d | docstring | `eda_helper/run.py`'s `_take_piece_result` says checks happen "before anything is written". Explore now writes each Target's saved models and their index during the measured call, before those checks. State what is written during the call and what waits for the checks. - closed by b6d0646
 - [x] D17 | cff2f82 | docstring | `eda_helper/run_file.py`'s `SAMPLE_ROWS_SETTING.trades` tells users that more rows give "every sampled model a steadier fit". Raising `sample_rows` from 50,000 to 200,000 gives median and p90 quantile fits exactly the same sample. Describe the shared upper bound and the quantile cap in the setting's explanation, the Run file and `suite_models.model_rows_of` docstrings, and the matching setting help in `run_file.py` and `dashboard.py`. - closed by b6d0646
 
+- [x] D18 | 110db2b | statistics-guide | `docs/guide/tree-on-errors-and-scan.md` line 28 says Explore always runs both searches. `steps_explore._found_segments_of` now skips both when no Predictor or Grouping column remains after excluding the named Period set columns. State when those searches run. - closed by 7ff45eb
+- [x] D19 | 110db2b | copilot | `copilot/04-answering-proposals.md` lines 22–23 describe Explore’s Run plan as being by Target and Grouping column alone. It now also lists sections for selected columns from saved Period sets. Name those sections where they apply. - closed by 7ff45eb
+
 ## Reviewed commits
 
 <!-- one line per review: `- <commit>: <items opened>` or `- <commit>: clean` -->
@@ -304,3 +307,7 @@ any item is open.
 - 019f7b9: clean
 - 8a00786: clean
 - b6d0646: clean
+- f93de67: clean
+- 4a45ae7: clean
+- 110db2b: D18, D19
+- 7ff45eb: clean
