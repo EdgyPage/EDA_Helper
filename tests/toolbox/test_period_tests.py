@@ -16,7 +16,7 @@ import pytest
 from eda_helper import intervals, period_search, period_tests, wording
 from eda_helper.cache import exact_quantiles
 from eda_helper.refusals import Refused
-from eda_helper.text import p_value_text, percent_text
+from eda_helper.text import percent_text
 
 # A Monday, and the first day of ISO year 2024.
 FIRST_MONDAY = "2024-01-01"
@@ -175,9 +175,9 @@ def test_the_sentence_says_what_was_shuffled_and_what_was_kept(
         f"(distance: how differently their Predictors are distributed). Shuffled in "
         f"blocks of {blocks} (how long neighbouring weeks stay alike in these rows, so the "
         f"length can differ from one search or Segment to another) and searched again, "
-        f"{as_clear} of 199 shuffles did as well (the shuffles' median: "
-        f"{percent_text(median)} less; "
-        f"{p_value_text(tested.p_value)}, seed 7), so the 5 Periods are kept.")
+        f"{as_clear} of 199 shuffles had a pattern at least as strong as the observed one "
+        f"(the shuffles' median: "
+        f"{percent_text(median)} less; seed 7), so the 5 Periods are kept.")
 
 
 def test_periods_not_kept_say_the_data_are_one_period() -> None:

@@ -59,6 +59,7 @@ from .period_tests import HELD_OUT, IN_SAMPLE, TARGET_QUANTILES
 from .records import ArtifactData, Claim, LineageEntry, StepInputs
 from .run_plan import PROPOSAL_ID as RUN_PLAN_ID
 from .run_plan import STEP as RUN_PLAN_STEP
+from .segments import SEGMENT_TEST_METHOD
 from .steps_periods import (BAND_QUANTILES, DATED_DATA_ID, PERIOD_COLUMNS_ID, PROPOSAL_STEP,
                             SEARCHES_ID)
 from .suite_control_charts import CHARTS, ChartPanel, ControlChart
@@ -89,7 +90,7 @@ METHOD_ENTRIES = {
     "block permutation test of a held-out effect (period_tests.recurring_test)":
         HELD_OUT_ENTRY,
     "day-of-week groups on held-out weeks (period_tests.day_groups_test)": HELD_OUT_ENTRY,
-    "share of large misses (segments.segment_table_of)": MISSES_ENTRY,
+    SEGMENT_TEST_METHOD: MISSES_ENTRY,
 }
 # What steps_periods writes in a caption before the boundaries the cross-check moves (in the
 # Periods found) and around the weeks cut short (in the bands), which its Artifacts hold in
@@ -331,7 +332,8 @@ def _strip_html(links: report.ReportLinks, search: PeriodSearch, test: ArtifactD
     found = links.artifacts[artifact_id_of("table:period-search", search.key)]
     chart = period_timeline_chart(table, periods,
                                   artifact_id_of("graph:timeline", search.key),
-                                  drawn_for=report.drawn_from(links, found.id))
+                                  drawn_for=report.drawn_from(links, found.id,
+                                                               ledger_ids=[test.id]))
     caption = f"{_where_long(search)}. {chart.artifact.caption}"
     return report.add_figure(chart, links, sources=[found, test], caption=caption)
 
@@ -379,7 +381,8 @@ def _search_html(inputs: StepInputs, links: report.ReportLinks, search: PeriodSe
         shown.append(f"<p>{page.escaped_text(_summary_sentence(links, search))}</p>")
         return "\n".join(shown)
     cited = [test.id, artifact_id_of("test:recurring-test", search.key),
-             artifact_id_of("test:day-groups", search.key)]
+             artifact_id_of("test:day-groups", search.key),
+             artifact_id_of("table:held-out-effects", search.key)]
     shown += [report.claim_html(claim, links) for claim in _claims_citing(inputs, cited)]
     shown.append(_distances_html(links, search, test))
     shown.append(_effects_html(links, artifact_id_of("table:in-sample-effects", search.key),

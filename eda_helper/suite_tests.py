@@ -49,6 +49,7 @@ by hand. Each row's Statistics guide entry names its sources.
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -1273,7 +1274,7 @@ def grid_of(columns: dict[str, pd.Series], predictors_of: dict[str, list[str]], 
         units_of = {}
     if directions_of is None:
         directions_of = {}
-    names = file_names_of(list(columns))
+    names = file_names_of(sorted(columns))
     artifacts, ledger_entries, claims = [], [], []
     for target, predictors in predictors_of.items():
         directions = {predictor: directions_of.get(target, {}).get(predictor, TWO_SIDED)
@@ -1329,8 +1330,24 @@ def _no_rows_of(column: pd.Series) -> pd.Series:
 def _artifact_id(names: dict[str, str], pair: Pair, test: str) -> str:
     """The id of a test's Artifact in the grid: its Target, Predictor and test, each column
     named as its file name, `names`, such as `test:grid-order_value-site-welch_anova`."""
-    return artifact_id_of("test:grid", names[str(pair.target.name)],
-                          names[str(pair.predictor.name)], test)
+    target = names[str(pair.target.name)]
+    predictor = names[str(pair.predictor.name)]
+    return artifact_id_of("test:grid", f"{target}-{predictor}-{test}")
+
+
+def ledger_id_of(artifact_id: str, row: str) -> str:
+    """The Test ledger ID of a test identified by `row` within a shared Artifact."""
+    return f"{artifact_id}/{row}"
+
+
+def ledger_note_of(*fields: str) -> str:
+    """Join row identity fields, quoting any that could be mistaken for two fields."""
+    parts = []
+    for value in fields:
+        if any(char in value for char in ',"\r\n'):
+            value = json.dumps(value, ensure_ascii=False)
+        parts.append(value)
+    return ", ".join(parts)
 
 
 def _row_of(test: str) -> TestRow:
@@ -1598,20 +1615,20 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str], target_units:
                      greyed_reason=pair.untestable)
     points = pair.target_kind == "yes/no"
     sentences = [f"{heading}: {_effects_sentence(main, points, target_units, level)}. "
-                 f"{_test_sentence(main)}."]
+                 f"{_test_statistic(main)}."]
     if direction != TWO_SIDED and main.direction == TWO_SIDED:
         sentences.append(f"The hypothesis was declared \"{direction}\", but "
                          f"{_row_of(main.test).title} has no one-sided form, so it is tested "
                          f"two-sided: {_why_no_one_sided_form(pair)}.")
-    sentences += [f"{_test_sentence(outcome)}, run beside it as a check." for outcome in beside]
+    sentences += [f"{_test_statistic(outcome)}, run beside it as a check."
+                  for outcome in beside]
     for outcome in beside:
         if _is_disagreeing(main, [outcome], level):
             sentences.append(
-                f"{_row_of(main.test).title} and {_row_of(outcome.test).title} disagree at "
-                f"the {level_text(significance_level_of(level))} level "
-                f"({p_value_text(main.p_value)} and {p_value_text(outcome.p_value)}): "
-                "they ask different questions of the same "
-                "rows, so read this result with care.")
+                f"Of the original p-values for {_row_of(main.test).title} and "
+                f"{_row_of(outcome.test).title}, one is below the "
+                f"{level_text(significance_level_of(level))} cutoff and the other is at or "
+                "above it.")
     if not all(assumption.held for assumption in main.assumptions):
         sentences.append(main.note)
     sentences += pair.notes
@@ -1625,6 +1642,7 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str], target_units:
         headline = main.standardized
     claimed = [main, *beside]
     tested = [outcome for outcome in outcomes if outcome in claimed]
+    ledger_id = ids[outcomes.index(main)] if math.isfinite(main.p_value) else None
     return Claim(
         text=" ".join(sentences), n=main.n, primary=False,
         citations=[artifact_id for outcome, artifact_id in zip(outcomes, ids, strict=True)
@@ -1635,7 +1653,8 @@ def _claim_of(pair: Pair, outcomes: list[Outcome], ids: list[str], target_units:
         effect_standardized=_effect_estimate(main.standardized),
         standardized_measure=_measure_of(main.standardized),
         guide_entries=_guide_entries_of(tested),
-        assumptions=_assumptions_of(tested), greyed_reason=_greyed_reason(main, beside))
+        assumptions=_assumptions_of(tested), greyed_reason=_greyed_reason(main, beside),
+        ledger_id=ledger_id)
 
 
 def _effects_sentence(outcome: Outcome, points: bool, target_units: str,
@@ -1734,15 +1753,20 @@ def _why_no_one_sided_form(pair: Pair) -> str:
             "no one way to go")
 
 
-def _test_sentence(outcome: Outcome) -> str:
-    """A test's statistic, degrees of freedom, exact p-value and rows."""
+def _test_statistic(outcome: Outcome) -> str:
+    """A test's name, statistic and degrees of freedom, where it gives them."""
     row = _row_of(outcome.test)
     degrees = ""
     if outcome.df:
         degrees = f", df = {' and '.join(number_text(df) for df in outcome.df)}"
     title = row.title[:1].upper() + row.title[1:]
-    return (f"{title}: {row.statistic} = {number_text(outcome.statistic)}{degrees}, "
-            f"{p_value_text(outcome.p_value)}, n = {number_text(outcome.n)}")
+    return f"{title}: {row.statistic} = {number_text(outcome.statistic)}{degrees}"
+
+
+def _test_sentence(outcome: Outcome) -> str:
+    """A test's statistic, degrees of freedom, exact p-value and rows."""
+    return (f"{_test_statistic(outcome)}, {p_value_text(outcome.p_value)}, "
+            f"n = {number_text(outcome.n)}")
 
 
 def _measure_of(effect: Effect | None) -> str:

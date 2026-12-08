@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 import html
+import json
 import re
 from pathlib import Path
 
@@ -29,8 +30,9 @@ import pytest
 
 import report_checks
 from test_chart_contract import report_contract_problems_in
+from test_report import assert_claim_ledger_row, claim_blocks_of
 import test_steps_periods as periods_study
-from eda_helper import leads, period_search, period_tests, report_periods
+from eda_helper import checkpoints, leads, period_search, period_tests, report_periods
 from eda_helper.run import Run
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
@@ -117,6 +119,18 @@ def three_years(tmp_path_factory: pytest.TempPathFactory) -> Written:
     return written_to_the_end(run)
 
 
+@pytest.fixture(scope="module")
+def recurring(tmp_path_factory: pytest.TempPathFactory) -> Written:
+    """Three complete years with the same changes in weeks 13 and 31."""
+    dates = pd.date_range(periods_study.FIRST_MONDAY, periods=7 * THREE_YEARS_WEEKS, freq="D")
+    week = dates.isocalendar()["week"].to_numpy()
+    volume = np.select([week < 13, week < 31], [0.0, 3.0], 1.0)
+    table = periods_study.shifts_table({"north": volume}, seed=6, weeks=THREE_YEARS_WEEKS)
+    folder = tmp_path_factory.mktemp("recurring")
+    run = periods_study.new_periods_run(folder, table, grouping=[])
+    return written_to_the_end(run)
+
+
 # --- Helpers that read the page ---------------------------------------------------------------
 
 
@@ -136,6 +150,34 @@ def shown_text(html_text: str) -> str:
 
 
 # --- Every Report passes the checks -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(("name", "method"), [
+    ("planted", "block permutation test ("),
+    ("flat", "day-of-week groups on held-out weeks ("),
+    pytest.param("recurring", "held-out-year test (", marks=pytest.mark.slow),
+])
+def test_period_claims_with_p_values_link_their_test_ledger_rows(
+        name: str, method: str, request: pytest.FixtureRequest) -> None:
+    written = request.getfixturevalue(name)
+    run_folder = written.report_file.parent
+    path = run_folder / "checkpoints" / "held_out_tests.json"
+    fingerprint = json.loads(path.read_text(encoding="utf-8"))["fingerprint"]
+    result = checkpoints.saved_result(run_folder, "held_out_tests", fingerprint)
+    assert result is not None
+    root = report_checks.tree_of(written.text)
+    tested = [entry for entry in result.ledger_entries
+              if entry.p_value is not None and entry.method.startswith(method)]
+    assert tested
+    for entry in tested:
+        claims = [claim for claim in result.claims if entry.artifact_id in claim.citations
+                  and claim.ledger_id is not None]
+        assert claims, entry
+        for claim in claims:
+            blocks = claim_blocks_of(root, claim.text)
+            assert blocks, claim.text
+            for block in blocks:
+                assert_claim_ledger_row(root, block, entry)
 
 
 @pytest.mark.parametrize("name", ["planted", "flat"])

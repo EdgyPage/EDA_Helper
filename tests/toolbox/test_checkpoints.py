@@ -132,6 +132,27 @@ def test_a_saved_result_loads_back_exactly(tmp_path: Path) -> None:
     assert_same_value(loaded, result)
 
 
+def test_a_checkpoint_keeps_a_claims_ledger_id_and_reads_a_claim_from_before_it(
+        tmp_path: Path) -> None:
+    result = every_kind_of_result()
+    original = result.claims[0]
+    result.claims[0] = dataclasses.replace(original, ledger_id="test:welch-site")
+    checkpoints.write_checkpoint(tmp_path, "distributions", "fingerprint-1", result)
+
+    loaded = checkpoints.saved_result(tmp_path, "distributions", "fingerprint-1")
+    assert loaded is not None
+    assert loaded.claims == result.claims
+
+    checkpoint = tmp_path / "checkpoints" / "distributions.json"
+    saved = json.loads(checkpoint.read_text(encoding="utf-8"))
+    del saved["result"]["claims"][0]["ledger_id"]
+    checkpoint.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
+
+    loaded = checkpoints.saved_result(tmp_path, "distributions", "fingerprint-1")
+    assert loaded is not None
+    assert loaded.claims == [original]
+
+
 @pytest.mark.parametrize("table", [
     pd.DataFrame({"revenue": [1.5, 2.5, 3.5]},
                  index=pd.date_range("2024-01-01", periods=3, freq="W-MON", name="week")),

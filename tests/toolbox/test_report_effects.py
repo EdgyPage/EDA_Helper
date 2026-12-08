@@ -32,10 +32,11 @@ import build_guide
 import eda_helper as eh
 import report_checks
 from test_chart_contract import report_contract_problems_in
+from test_report import assert_claim_ledger_row, claim_blocks_of, graph_request
 import test_steps_effects as effects_study
-from eda_helper import report, report_effects, run, wording, workflows
+from eda_helper import report, report_effects, run, steps_effects, wording, workflows
 from eda_helper.page import number_text
-from eda_helper.effects_models import EVERY_UNIT, YES_NO_UNITS
+from eda_helper.effects_models import EVERY_UNIT, YES_NO_UNITS, NodeEffect
 from eda_helper.graph import CausalGraph, Node, write_causal_graph
 from eda_helper.records import StepInputs, StepResult
 
@@ -259,7 +260,10 @@ def test_each_named_segment_has_its_estimate_adjusted_with_the_rest(finished: Fi
         assert f"among Units in the Segment site = {site}" in segments
     for version in GRAPHS:
         assert f"<h4>Under {version}</h4>" in segments
-    assert "once adjusted across the run's" in shown_text(segments)
+    entries = finished.inputs.earlier["node_effects"].ledger_entries
+    family = sum(entry.target == "delivery_days" and entry.adjusted_p_value is not None
+                 for entry in entries)
+    assert f"after Benjamini-Hochberg over {number_text(family)} tests" in shown_text(segments)
 
 
 def test_effects_that_could_not_be_estimated_say_why(finished: Finished) -> None:
@@ -402,6 +406,94 @@ def test_a_check_s_claim_gives_no_effect(finished: Finished) -> None:
     assert any("Effect:" in shown_text(claim) for claim in claims if claim not in checks)
 
 
+def test_graph_checks_have_no_p_value_but_tested_effects_link_their_ledger_row(
+        finished: Finished) -> None:
+    result = finished.inputs.earlier["node_effects"]
+    root = report_checks.tree_of(finished.text)
+    checks = [claim for claim in result.claims if "draws no path" in claim.text]
+    assert checks
+    for claim in checks:
+        assert claim.ledger_id is None
+        blocks = claim_blocks_of(root, claim.text)
+        assert blocks
+        for block in blocks:
+            assert not re.search(r"\bp\s*(?:=|<)\s*[\d.]", report_checks.text_of(block))
+
+    tested = []
+    for claim in result.claims:
+        if claim in checks:
+            continue
+        matches = [entry for entry in result.ledger_entries if entry.p_value is not None
+                   and entry.artifact_id in claim.citations and entry.estimate == claim.estimate
+                   and entry.interval == claim.interval]
+        if len(matches) == 1:
+            tested.append((claim, matches[0]))
+    assert tested
+    for claim, entry in tested:
+        assert claim.ledger_id is not None
+        blocks = claim_blocks_of(root, claim.text)
+        assert blocks
+        for block in blocks:
+            assert_claim_ledger_row(root, block, entry)
+
+
+def test_effect_ledger_identity_keeps_commas_and_quotes_in_their_own_fields() -> None:
+    effect = NodeEffect(graph="causal-graph-1", node='North, "West"', exposure="shift",
+                        target="value", segment=EVERY_UNIT, estimate=1.0, n=100,
+                        interval=(0.3, 1.7), p_value=0.01, adjusted_p_value=0.02)
+    other = dataclasses.replace(effect, node="North", exposure='"West", shift',
+                                p_value=0.02, adjusted_p_value=0.03)
+    table_id = "table:node-effects-value"
+    result = StepResult(claims=[steps_effects._claim_of(row, table_id, "")
+                                for row in (effect, other)],
+                        ledger_entries=[steps_effects._effect_ledger_entry(row, table_id, "")
+                                        for row in (effect, other)])
+    inputs = StepInputs(earlier={"node_effects": result}, run_file={})
+    links = report.links_of(inputs, [])
+    ids = [claim.ledger_id for claim in result.claims]
+    assert len(set(ids)) == 2
+    assert [links.ledger[row].p_value for row in ids] == [0.01, 0.02]
+    assert [report.effect_ledger_id_of(dataclasses.asdict(row), table_id, links)
+            for row in (effect, other)] == ids
+    assert "North" in links.ledger[ids[0]].note and "West" in links.ledger[ids[1]].note
+
+
+def test_opening_and_requested_effects_name_the_tests_they_draw(finished: Finished) -> None:
+    result = finished.inputs.earlier["node_effects"]
+    rows_by_id = {claim.ledger_id for claim in result.claims if claim.ledger_id}
+    opening = [row for row in rows_by_id
+               if f"/{effects_study.TRUE_GRAPH}, " in row and row.endswith(f", {EVERY_UNIT}")]
+    assert opening
+    elements = report_checks.elements_of(report_checks.tree_of(finished.text))
+    artifact = f"Artifact graph:{effects_study.TRUE_GRAPH}."
+    (source,) = [one for one in elements if "figure-source" in one.classes()
+                 and artifact in report_checks.text_of(one)]
+    written = report_checks.text_of(source)
+    assert all(f"Test ledger row {row}" in written for row in opening)
+    assert "total-effect model" in written
+    assert not re.search(r"\bp\s*(?:=|<)\s*[\d.]", written)
+
+    table_id = "table:node-effects-delivery_days"
+    request = graph_request("effects", "estimate", "node", table=table_id)
+    inputs = dataclasses.replace(finished.inputs,
+                                 run_file={**finished.inputs.run_file, "graphs": [request]})
+    requested = report._requested_graphs(inputs, report.links_of(inputs, []))
+    assert requested is not None and requested.figures
+    elements = report_checks.elements_of(report_checks.tree_of(requested.figures[0]))
+    (source,) = [one for one in elements if "figure-source" in one.classes()]
+    (description,) = [one for one in elements if one.tag == "desc"]
+    written = report_checks.text_of(source)
+    assert report_checks.text_of(description) == written
+    assert "drawn for your Graph request" in written and "total-effect model" in written
+    table = next(artifact.data for artifact in result.artifacts if artifact.id == table_id)
+    drawn = table.drop_duplicates(["graph", "node", "exposure"], keep="last")
+    expected = {f"{table_id}/{row.graph}, {row.node}, {row.exposure}, {row.segment}"
+                for row in drawn.itertuples()} & rows_by_id
+    assert expected and all(f"Test ledger row {row}" in written for row in expected)
+    assert all(f"Test ledger row {row}" not in written for row in rows_by_id - expected)
+    assert not re.search(r"\bp\s*(?:=|<)\s*[\d.]", written)
+
+
 def test_the_confirmation_part_says_how_many_estimates_are_consistent_with_the_earlier_one(
         finished: Finished) -> None:
     section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
@@ -452,7 +544,8 @@ def test_an_estimate_in_the_target_s_units_names_the_units_the_run_file_gives(
 
 def test_a_run_at_99_writes_its_level_and_never_95(finished_at_99: Finished) -> None:
     shown = shown_text(finished_at_99.text)
-    assert "Every interval here is a 99.0% interval; a claim is judged at 1.0%." in shown
+    assert ("Every interval here is a 99.0% interval. Hypothesis tests are judged at 1.0%."
+            in shown)
     # The Methods appendix's guide entries keep their worked examples' own "95%".
     assert "95.0%" not in report_checks.text_outside_methods_of(finished_at_99.text)
     assert "99.0% CI" in shown or "99.0% interval" in shown

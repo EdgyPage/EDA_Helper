@@ -19,6 +19,7 @@ import html
 import re
 import shutil
 import warnings
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -34,8 +35,10 @@ from eda_helper import (intervals, page, report, report_explore, run_file, segme
 from eda_helper import workflows
 from eda_helper.artifacts import artifact_id_of, packet_files_of, write_artifact
 from eda_helper.paths import PACKET_FOLDER
-from eda_helper.records import ArtifactData, Decision, StepInputs, StepResult
+from eda_helper.records import (ArtifactData, Claim, Decision, LedgerEntry, StepInputs,
+                                StepResult)
 from eda_helper.run_plan import warning_ledger_entries
+from test_report import assert_claim_ledger_row, claim_blocks_of
 from test_segments import LONE_WINNER, number_candidates
 from test_steps_explore import (
     HYPOTHESES,
@@ -329,9 +332,10 @@ def test_no_one_sided_interval_shows_an_endless_end(example: Written) -> None:
 
 
 def test_the_ledger_names_each_one_sided_test_s_direction(example: Written) -> None:
-    rows = re.findall(r'<tr class="ledger-row[^"]*">(.*?)</tr>',
-                      section_of(example.text, "test-ledger"), re.DOTALL)
-    one_sided = [shown(row) for row in rows if "one-sided" in row]
+    ledger = report_checks.tree_of(section_of(example.text, "test-ledger"))
+    rows = [report_checks.text_of(row) for row in report_checks.elements_of(ledger)
+            if "ledger-row" in row.classes()]
+    one_sided = [row for row in rows if "one-sided" in row]
     assert one_sided
     assert any("items" in row and "greater" in row for row in one_sided)
     assert any("distance_km_log" in row and "less" in row for row in one_sided)
@@ -494,15 +498,21 @@ def test_a_ranked_line_says_where_its_test_and_the_rank_test_disagree(
     disagreeing = ranking[ranking["tests agree"].isin([False])]
     agreeing = ranking[ranking["tests agree"].isin([True])]
     assert len(disagreeing) >= 1 and len(agreeing) >= 1
+    cutoff = intervals.level_text(intervals.significance_level_of(0.95))
     for row in disagreeing.to_dict("records"):
         line = lines[f"{row['rank']}. {row['predictor']}"]
         assert line.endswith(
-            f"; {titles[row['test']]} and {titles[row['rank test']]} disagree at the 5% level "
-            f"({page.p_value_text(row['p-value'])} and "
-            f"{page.p_value_text(row['rank test p-value'])})"), line
+            f"; {titles[row['test']]} and {titles[row['rank test']]} have original p-values "
+            f"on opposite sides of the {cutoff} cutoff"), line
     for row in agreeing.to_dict("records"):
-        assert "disagree" not in lines[f"{row['rank']}. {row['predictor']}"]
-    assert "the test and the rank test beside it disagree at the 5% level" in shown(ranked)
+        assert "opposite sides" not in lines[f"{row['rank']}. {row['predictor']}"]
+    assert (f"original p-value below the {cutoff} cutoff and one at or above it"
+            in shown(ranked))
+    assert "<th>p-value</th>" not in ranked and "<th>rank test p-value</th>" not in ranked
+    row = disagreeing.iloc[0].to_dict()
+    assert "opposite sides of the 1.0% cutoff" in report_explore._ranked_line(row, False, 0.99)
+    assert "below the 1.0% cutoff" in report_explore._disagreements_sentence(
+        [artifact_of(example.inputs, "table:tests-ranked-order_value")], 0.99)
 
 
 def test_the_associations_are_drawn_and_collinearity_shows_its_pruning_decision(
@@ -733,7 +743,8 @@ def test_the_confirmation_part_shows_its_openings_scores_and_claims(example: Wri
         opened = f"The Confirmation part was opened once for {target}"
         assert opened in confirmation
         assert f"graph:confirmation-scores-{target}" in confirmation
-        claims = re.findall(r"On the Confirmation part, [^<]*", confirmation)
+        sentences = re.findall(r"On the Confirmation part, [^<]*", confirmation)
+        claims = [sentence for sentence in sentences if " predicts " in sentence]
         assert claims
         assert all(opened in claim for claim in claims)
         assert 'href="#guide-skill-against-baseline"' in confirmation
@@ -790,6 +801,202 @@ def test_the_chosen_models_scores_are_marked_checked_on_confirmation_never_prima
 
 
 # --- The Test ledger, numbers and escaping ----------------------------------------------------
+
+
+def _tested_predictor_claims(example: Written) -> list[tuple[Claim, LedgerEntry]]:
+    """The grid's main tests, named tests, and missingness findings that give p-values."""
+    result = example.inputs.earlier["predictors_against_targets"]
+    by_artifact = {entry.artifact_id: entry for entry in result.ledger_entries
+                   if entry.adjusted_p_value is not None or
+                   ((entry.artifact_id or "").startswith("test:named-") and
+                    pd.notna(entry.p_value))}
+    return [(claim, by_artifact[citation]) for claim in result.claims
+            for citation in claim.citations if citation in by_artifact]
+
+
+def test_the_example_s_tested_predictor_claims_link_their_own_p_values(
+        example: Written) -> None:
+    root = report_checks.tree_of(example.text)
+    tested = _tested_predictor_claims(example)
+    assert {entry.family for _, entry in tested} == {"declared", "exploratory"}
+    assert any(entry.artifact_id.startswith("test:missingness-") for _, entry in tested)
+    assert any(entry.artifact_id.startswith("test:named-") for _, entry in tested)
+    assert all(claim.ledger_id for claim, _ in tested)
+    assert len({claim.ledger_id for claim, _ in tested}) == len(tested)
+    for claim, entry in tested:
+        blocks = claim_blocks_of(root, claim.text)
+        assert blocks, claim.text
+        for block in blocks:
+            assert_claim_ledger_row(root, block, entry)
+            if entry.adjusted_p_value is not None:
+                adjustment = (r"after Holm's adjustment over [\d,]+ declared hypothes(?:is|es)"
+                              if claim.primary else r"after Benjamini-Hochberg over [\d,]+ "
+                              r"tests?")
+                assert re.search(adjustment, report_checks.text_of(block))
+
+
+@pytest.mark.slow
+def test_a_claim_finishes_its_interval_and_n_with_the_ledgers_p_value(
+        example_at_99: Written) -> None:
+    root = report_checks.tree_of(example_at_99.text)
+    tested = _tested_predictor_claims(example_at_99)
+    tiny = [(claim, entry) for claim, entry in tested
+            if entry.p_value is not None and entry.p_value < 0.001
+            and claim.interval is not None
+            and claim.effect_in_units is not None and claim.units == "dollars"
+            and claim.interval[0] != float("-inf") and claim.interval[1] != float("inf")]
+    assert tiny
+    claim, _ = tiny[0]
+    blocks = claim_blocks_of(root, claim.text)
+    assert blocks
+    for block in blocks:
+        sentence = report_checks.text_of(block)
+        assert re.search(r"\(99(?:\.0)?% interval [^;]*, n = [\d,]+; p < 0\.001", sentence)
+
+
+def test_a_test_of_a_found_segment_has_a_claim_with_its_p_values(example: Written) -> None:
+    result = example.inputs.earlier["segments_and_leads"]
+    root = report_checks.tree_of(example.text)
+    summary = section_of(example.text, "summary")
+    assert "tested Segment comparisons" in shown(summary)
+    segment_tests = shown(part_of(example.text, "order_value", "segments"))
+    assert "all rows on this part, including the Segment" in segment_tests
+    assert "The test asks whether the Segment's share is higher." in segment_tests
+    links = report.links_of(example.inputs, [])
+    blocks = _segment_claim_blocks(root, links, example.inputs)
+    assert blocks
+    found_tests = {}
+    for artifact in result.artifacts:
+        if not artifact.id.startswith("table:segments-"):
+            continue
+        table = artifact.data
+        found = table.loc[table["kind"].isin(["tree", "scan"]) & table["p_value"].notna()]
+        for row in found.to_dict("records"):
+            key = (row["rows"], row["p_value"], row["bh_adjusted_p_value"])
+            found_tests.setdefault(key, set()).add(row["segment"])
+    assert found_tests
+    entries = [(entry, found_tests[(entry.n, entry.p_value, entry.adjusted_p_value)])
+               for entry in result.ledger_entries
+               if (entry.n, entry.p_value, entry.adjusted_p_value) in found_tests]
+    assert entries
+    for claim in result.claims:
+        if claim.ledger_id is None:
+            continue
+        for entry, names in entries:
+            if claim.n == entry.n and any(name in claim.text for name in names):
+                anchor = links.ledger_anchors.get(claim.ledger_id)
+                if anchor in blocks:
+                    assert_claim_ledger_row(root, blocks[anchor], entry)
+                    assert "treats the observed overall share as fixed" in claim.text
+                    assert "treats the observed overall share as fixed" in entry.note
+                    assert claim.text not in html.unescape(summary)
+                    anchor = report.target_anchor_of(claim.target)
+                    assert f'href="#{anchor}-segments"' in summary
+                    return
+    pytest.fail("No displayed claim links to a Test ledger row for a tested found Segment")
+
+
+def _segment_claim_blocks(root: report_checks.Element, links: report.ReportLinks,
+                           inputs: StepInputs) -> dict[str, report_checks.Element]:
+    """Find every tested Segment Claim once, with a link to its own ledger row."""
+    claims = inputs.earlier["segments_and_leads"].claims + inputs.earlier["confirmation"].claims
+    anchors = []
+    for claim in claims:
+        test = links.ledger.get(claim.ledger_id)
+        if test is not None and test.method == segments.SEGMENT_TEST_METHOD:
+            anchors.append(links.ledger_anchors[claim.ledger_id])
+    blocks = {}
+    observed = Counter()
+    for block in report_checks.elements_of(root):
+        if block.tag != "li" or "claim" not in block.classes():
+            continue
+        (anchor,) = [element.attributes["href"][1:]
+                     for element in report_checks.elements_of(block) if element.tag == "a"]
+        observed[anchor] += 1
+        blocks[anchor] = block
+    expected = Counter(anchors)
+    assert observed == expected
+    assert set(observed) <= report_checks.ids_of(root)
+    assert all(count == 1 for count in expected.values())
+    return blocks
+
+
+def test_segment_claim_routing_reads_citations_once_across_views(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    class CountedCitations(list):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            return super().__iter__()
+
+    views = [str(index) for index in range(40)]
+    claims = [Claim(text=f"Segment {index}", primary=False, n=30,
+                    citations=CountedCitations(
+                        [f"table:segments-value-{views[index % len(views)]}-linear"]))
+              for index in range(400)]
+    scores = ArtifactData(id="table:model-scores-value", kind="table", title="", caption="",
+                          n=len(views), data=pd.DataFrame(
+                              {"class": views, "model": "linear", "row": "ols"}))
+    inputs = StepInputs(earlier={"models": StepResult(artifacts=[scores])}, run_file={})
+    links = report.links_of(inputs, [])
+    shown = []
+
+    def group_html(model: str, table_id: str, routed: list[Claim],
+                   links: report.ReportLinks) -> str:
+        shown.append(routed)
+        return ""
+
+    monkeypatch.setattr(report_explore, "_segment_group_html", group_html)
+    by_table = report_explore._claims_by_table(claims)
+    for label in views:
+        view = report_explore._View(label=label, whose=label, yes_no=True)
+        report_explore._segment_evidence_html(links, "value", view, by_table)
+    assert shown == [claims[index::len(views)] for index in range(len(views))]
+    assert sum(claim.citations.reads for claim in claims) == len(claims)
+
+
+def test_a_tested_claims_figure_names_its_test_and_ledger_row_without_a_p_value(
+        example: Written) -> None:
+    section = part_of(example.text, "order_value", "ranked")
+    (figure,) = [block for block in re.findall(r"<figure\b.*?</figure>", section, re.DOTALL)
+                 if "graph:effect-sizes-order_value" in block]
+    elements = report_checks.elements_of(report_checks.tree_of(figure))
+    (caption,) = [element for element in elements if "figure-source" in element.classes()]
+    (description,) = [element for element in elements if element.tag == "desc"]
+    tested = [(claim, entry) for claim, entry in _tested_predictor_claims(example)
+              if claim.target == "order_value" and claim.ledger_id]
+    assert tested
+    titles = {row.name: row.title for row in suite_tests.TESTS}
+    for source in (caption, description):
+        rendered = report_checks.text_of(source)
+        assert any((entry.method in rendered
+                    or titles.get(entry.method, entry.method) in rendered)
+                   and claim.ledger_id in rendered
+                   for claim, entry in tested), rendered
+        assert not re.search(r"\bp\s*(?:=|<)\s*[\d.]", rendered)
+
+
+def test_confirmation_model_score_intervals_have_no_p_value_or_ledger_link(
+        example: Written) -> None:
+    result = example.inputs.earlier["confirmation"]
+    scores = [claim for claim in result.claims
+              if "skill-against-baseline" in claim.guide_entries]
+    assert scores
+    root = report_checks.tree_of(example.text)
+    row_ids = {element.attributes["id"] for element in report_checks.elements_of(root)
+               if "ledger-row" in element.classes() and "id" in element.attributes}
+    assert all(claim.interval is not None and claim.ledger_id is None for claim in scores)
+    blocks = [element for element in report_checks.elements_of(root)
+              if "claim" in element.classes()
+              and "predicts" in report_checks.text_of(element)
+              and "On the Confirmation part" in report_checks.text_of(element)]
+    assert blocks
+    for block in blocks:
+        message = report_checks.text_of(block)
+        assert not re.search(r"\bp\s*(?:=|<)\s*[\d.]", message)
+        assert not any(element.attributes.get("href", "")[1:] in row_ids
+                       for element in report_checks.elements_of(block) if element.tag == "a")
 
 
 def test_every_ledger_method_links_its_guide_entry(example: Written) -> None:
@@ -859,7 +1066,8 @@ def example_at_99(tmp_path_factory: pytest.TempPathFactory) -> Written:
 @pytest.mark.slow
 def test_a_run_at_99_writes_its_level_and_never_95(example_at_99: Written) -> None:
     plain = shown(example_at_99.text)
-    assert "Every interval here is a 99.0% interval; a claim is judged at 1.0%." in plain
+    assert ("Every interval here is a 99.0% interval. Hypothesis tests are judged at 1.0%."
+            in plain)
     # The Methods appendix's guide entries keep their worked examples' own "95%".
     assert "95.0%" not in report_checks.text_outside_methods_of(example_at_99.text)
     assert "99.0% CI" in plain and "99.0% interval" in plain

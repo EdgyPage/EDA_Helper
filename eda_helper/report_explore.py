@@ -80,15 +80,15 @@ from .paths import PACKET_FOLDER
 from .records import ArtifactData, Claim, LineageEntry, Proposal, Sample, StepInputs
 from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
 from .run_plan import BASELINE_ROW, FITTED_MODEL_NAME, models_offered_for
-from .segments import (FLOOR_ROWS, FLOOR_UNITS, leaderboard_slots_of, ranking_measures_of,
-                       ranking_rule_of)
+from .segments import (FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, SEGMENT_TEST_METHOD, found_note_of,
+                       leaderboard_slots_of, ranking_measures_of, ranking_rule_of)
 from .steps_explore import (MISSINGNESS, MISSINGNESS_ENTRY, MODELS_PROFILE, SCORE_DETAIL_IDS,
                             SEGMENTS_PROFILE, WEIGHTS_SENTENCE)
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_models import NUMBER_TYPES, model_row
 from .suite_tests import STANDARD_TESTS, TESTS
 from .suite_transforms import transform_row
-from .text import duration_text, number_text, p_value_text
+from .text import duration_text, number_text
 from .winner_checks import WarningFacts, warnings_of
 from .wording import (count_of, joined_as_list, level_words, sample_size_text,
                       unusual_point_sentence)
@@ -191,16 +191,21 @@ def explore_report(inputs: StepInputs) -> report.ReportPage:
     lineage = _lineage_of(inputs, profiles)
     links = report.links_of(inputs, _linked_columns_of(profiles))
     inputs = _with_openings_said(inputs, links)
-    bodies = [(str(profile["target"]), _target_html(inputs, links, lineage, profile))
+    segment_claims = _claims_by_table(inputs.earlier[SEGMENTS].claims)
+    confirmation_claims = _claims_by_table(inputs.earlier[CONFIRMATION].claims)
+    bodies = [(str(profile["target"]), _target_html(inputs, links, lineage, profile,
+                                                   segment_claims, confirmation_claims))
               for profile in profiles]
     sections = [("run-plan", "The Run plan", _run_plan_html(inputs, links)),
                 *report.target_sections(bodies)]
+    summary_claims, segment_links = _summary_claims_of(inputs, links)
     return report.report_page(
         title=TITLE, inputs=inputs, links=links, sections=sections, lineage=lineage,
         method_entries=_method_entries(), rows_dropped=_rows_dropped(links, profiles),
         data_names=_data_names(inputs, links, profiles),
         css=[*DISTRIBUTION_CSS, *FINDINGS_CSS, EXPLORE_CSS],
-        opening=_opening_html(inputs, links, profiles))
+        opening=_opening_html(inputs, links, profiles) + segment_links,
+        summary_claims=summary_claims)
 
 
 def _method_entries() -> dict[str, str]:
@@ -210,6 +215,7 @@ def _method_entries() -> dict[str, str]:
     entries = {row.name: row.guide_entry for row in [*TESTS, *STANDARD_TESTS]}
     entries[TWO_WAY_ANOVA[0]] = TWO_WAY_ANOVA[1]
     entries[MISSINGNESS] = MISSINGNESS_ENTRY
+    entries[SEGMENT_TEST_METHOD] = "segment-error-measures"
     return entries
 
 
@@ -220,7 +226,7 @@ def _with_openings_said(inputs: StepInputs, links: report.ReportLinks) -> StepIn
     claims = []
     for claim in inputs.earlier[CONFIRMATION].claims:
         count = _openings_count_of(links, str(claim.target))
-        if count is not None:
+        if claim.checked_on_confirmation and count is not None:
             claim = replace(
                 claim, text=f"{claim.text} {_openings_sentence(count, str(claim.target))}")
         claims.append(claim)
@@ -371,6 +377,33 @@ def _number_of(value: object) -> str:
 # --- The Summary's opening and the Run plan ---------------------------------------------------
 
 
+def _summary_claims_of(inputs: StepInputs,
+                       links: report.ReportLinks) -> tuple[list[Claim], str]:
+    """Link to tested Segment comparisons in each Target's Validation and Confirmation parts."""
+    claims = []
+    segment_parts = {}
+    comparisons = 0
+    for claim in report.claims_of(inputs):
+        entry = links.ledger.get(claim.ledger_id)
+        if entry is None or entry.method != SEGMENT_TEST_METHOD:
+            claims.append(claim)
+            continue
+        target = str(claim.target)
+        part, name = "segments", "Validation"
+        if entry.artifact_id and entry.artifact_id.startswith("table:segments-confirmation-"):
+            part, name = "confirmation", "Confirmation"
+        anchor = f"{report.target_anchor_of(target)}-{part}"
+        segment_parts[anchor] = f"{target} on {name}"
+        comparisons += 1
+    if not comparisons:
+        return claims, ""
+    destinations = [f'<a href="#{anchor}">{page.escaped_text(label)}</a>'
+                    for anchor, label in segment_parts.items()]
+    shown = (f"<p>Open “Tests of found Segments” under {joined_as_list(destinations)} "
+             f"to see {count_of(comparisons, 'tested Segment comparison')}.</p>")
+    return claims, shown
+
+
 def _opening_html(inputs: StepInputs, links: report.ReportLinks,
                   profiles: list[dict[str, object]]) -> str:
     """What the run read and made, in two sentences, and how its claims divide."""
@@ -476,7 +509,8 @@ def _run_plan_html(inputs: StepInputs, links: report.ReportLinks) -> str:
 
 
 def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[LineageEntry],
-                 profile: dict[str, object]) -> str:
+                 profile: dict[str, object], segment_claims: dict[str, list[Claim]],
+                 confirmation_claims: dict[str, list[Claim]]) -> str:
     """One Target's section: an index of its parts, then each part in PARTS' order."""
     target = str(profile["target"])
     views = _views_of(links, profile)
@@ -487,9 +521,10 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
               "collinearity": _collinearity_html(inputs, links, target),
               "models": _models_html(inputs, links, lineage, profile, views),
               "cards": _cards_html(inputs, links, profile),
-              "segments": _segments_html(links, profile, views),
+              "segments": _segments_html(links, profile, views, segment_claims),
               "leads": _leads_html(links, profile, views),
-              "confirmation": _confirmation_html(inputs, links, profile, views)}
+              "confirmation": _confirmation_html(inputs, links, profile, views,
+                                                   confirmation_claims)}
     index = "".join(f'<li><a href="#{report.target_anchor_of(target)}-{key}">'
                     f"{page.escaped_text(heading)}</a></li>" for key, heading in PARTS)
     shown = [f'<ul class="part-index">{index}</ul>']
@@ -765,10 +800,11 @@ def _ranked_html(inputs: StepInputs, links: report.ReportLinks,
 
 
 def _ranking_as_shown(ranking: ArtifactData) -> ArtifactData:
-    """A ranking table as the page shows it: a one-sided test's open end, endless in the
-    table's file, left blank, as its claim writes only the bound."""
-    shown = ranking.data.replace([np.inf, -np.inf], np.nan)
-    return replace(ranking, data=shown)
+    """Show effects and tested methods. Each Claim and the Test ledger show the p-values."""
+    columns = ranking.data.columns.difference(page.P_VALUE_COLUMNS, sort=False)
+    shown = ranking.data[columns].replace([np.inf, -np.inf], np.nan)
+    caption = f"{ranking.caption} The table in the Data packet includes the p-values."
+    return replace(ranking, data=shown, caption=caption)
 
 
 def _cites_named_test(claim: Claim, target: str) -> bool:
@@ -831,37 +867,36 @@ def _ranked_line(row: dict[str, object], points: bool, level: float) -> str:
             if direction_of(ends) != TWO_SIDED:
                 interval = report.one_sided_text(ends, level)
             effects.append(f"{row[measure]} {value}{after} ({interval})")
-    disagreement = _disagreement_text(row)
-    if disagreement:
-        effects.append(disagreement)
+    if _tests_disagree(row):
+        titles = {test.name: test.title for test in TESTS}
+        effects.append(f"{titles[str(row['test'])]} and {titles[str(row['rank test'])]} "
+                       "have original p-values on opposite sides of the "
+                       f"{_test_level(level)} cutoff")
     return f"{row['rank']}. {row['predictor']}: {'; '.join(effects)}"
 
 
-def _disagreement_text(row: dict[str, object]) -> str:
-    """Where a ranking's `row` says its test and the rank test beside it disagree at the 5%
-    level, the two tests and their p-values, as the claim says it; empty where they
-    agree, or where no rank test ran beside it."""
+def _tests_disagree(row: dict[str, object]) -> bool:
+    """Whether both tests ran and the ranking found that they disagree."""
     agree = row["tests agree"]
-    if not isinstance(agree, (bool, np.bool_)) or agree:
-        return ""
-    titles = {test.name: test.title for test in TESTS}
-    return (f"{titles[str(row['test'])]} and {titles[str(row['rank test'])]} disagree at the "
-            f"5% level ({p_value_text(float(row['p-value']))} and "
-            f"{p_value_text(float(row['rank test p-value']))})")
+    return isinstance(agree, (bool, np.bool_)) and not bool(agree)
 
 
-def _disagreements_sentence(rankings: list[ArtifactData]) -> str:
-    """The Predictors whose test and the rank test beside it disagree at the 5% level, for
-    the effect sizes' caption; empty where none do."""
+def _test_level(level: float) -> str:
+    """The test cutoff corresponding to the run's confidence level."""
+    return intervals.level_text(intervals.significance_level_of(level))
+
+
+def _disagreements_sentence(rankings: list[ArtifactData], level: float) -> str:
+    """Name the Predictors with disagreeing tests in the effect sizes' caption."""
     named = []
     for ranking in rankings:
         named += [str(row["predictor"]) for row in ranking.data.to_dict("records")
-                  if _disagreement_text(row)]
+                  if _tests_disagree(row)]
     if not named:
         return ""
-    return (f"For {joined_as_list(named)}, the test and the rank test beside it disagree at "
-            "the 5% level, so read this Predictor's result with care: each one's line below "
-            "gives their p-values.")
+    return (f"For {joined_as_list(named)}, the main test and its rank check have one "
+            f"original p-value below the {_test_level(level)} cutoff and one at or above it. "
+            "The Test ledger lists the main test and its rank check in separate rows.")
 
 
 def _is_number(value: object) -> bool:
@@ -899,12 +934,14 @@ def _effects_figure(inputs: StepInputs, links: report.ReportLinks,
                     tests.append(test)
     if not effects:
         return ""
+    sources = list({test.id: test for test in tests}.values())
+    drawn_for = report.drawn_from(links, tests[0].id, ledger_ids=[test.id for test in sources])
     chart = effect_sizes_chart(labels, effects, unit, artifact_id_of("graph:effect-sizes",
                                                                     target),
-                               drawn_for=report.drawn_from(links, tests[0].id))
-    sources = list({test.id: test for test in tests}.values())
+                               drawn_for=drawn_for)
     caption = (f"{chart.artifact.caption} Drawn from each ranked test's Artifact, whose files "
-               f"are linked here after the graph's own. {_disagreements_sentence(rankings)}")
+               f"are linked here after the graph's own. "
+               f"{_disagreements_sentence(rankings, links.level)}")
     return report.add_figure(chart, links, sources=sources, caption=caption)
 
 
@@ -1643,8 +1680,17 @@ def _card_importances_html(data: dict[str, object], target_type: str) -> str:
 # --- Segments and Leads -----------------------------------------------------------------------
 
 
-def _segments_html(links: report.ReportLinks, profile: dict[str, object],
-                   views: list[_View]) -> str:
+def _claims_by_table(claims: list[Claim]) -> dict[str, list[Claim]]:
+    """Index Claims by their cited tables in a single pass."""
+    by_table: dict[str, list[Claim]] = {}
+    for claim in claims:
+        for citation in dict.fromkeys(claim.citations):
+            by_table.setdefault(citation, []).append(claim)
+    return by_table
+
+
+def _segments_html(links: report.ReportLinks, profile: dict[str, object], views: list[_View],
+                   claims_by_table: dict[str, list[Claim]]) -> str:
     """For each view, the best overall model's misses in each Segment of the Validation rows,
     drawn as dots with intervals, the best model in each Segment, and the Segments under the
     floors, named as using the overall model."""
@@ -1677,7 +1723,7 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object],
         shown.append(_figure_drawn_from(_gaps_chart(table, view, VALIDATION_PART, links), table,
                                         links))
         shown.append(_best_models_html(best, overall, links))
-        shown.append(_segment_tables_html(links, target, view))
+        shown.append(_segment_evidence_html(links, target, view, claims_by_table))
     return "\n".join(shown)
 
 
@@ -1718,16 +1764,53 @@ def _best_models_html(best: ArtifactData, overall: str, links: report.ReportLink
     return f"{shown}{_table_html(best)}"
 
 
-def _segment_tables_html(links: report.ReportLinks, target: str, view: _View) -> str:
-    """A Citation chip for every compared model's Segment table of the view: each model the
-    scores compare."""
+def _segment_evidence_html(links: report.ReportLinks, target: str, view: _View,
+                           claims_by_table: dict[str, list[Claim]]) -> str:
+    """Each compared model's Segment table and the claims about its tested found Segments."""
     scores = links.artifacts[artifact_id_of("table:model-scores", target)].data
     compared = scores[(scores["class"].astype(str) == view.label)
                       & ~scores["row"].isin(NOT_COMPARED_ROWS)]
-    ids = [artifact_id_of("table:segments", target, view.label, str(model))
-           for model in compared["model"]]
-    return (f"<p>Each compared model's misses in every Segment of "
-            f"{page.escaped_text(view.whose)}: {report.citation_chips(ids, links)}</p>")
+    models = compared["model"].astype(str).tolist()
+    ids = [artifact_id_of("table:segments", target, view.label, model) for model in models]
+    shown = (f"<p>Each compared model's misses in every Segment of "
+             f"{page.escaped_text(view.whose)}: {report.citation_chips(ids, links)}</p>")
+    tables = list(zip(models, ids, strict=True))
+    return shown + _segment_comparisons_html(tables, claims_by_table, VALIDATION_PART, links)
+
+
+def _segment_comparisons_html(tables: list[tuple[str, str]],
+                              claims_by_table: dict[str, list[Claim]], part: str,
+                              links: report.ReportLinks) -> str:
+    """Put the common test context above each model's list of ledger-linked Claims."""
+    groups = []
+    seen = set()
+    for model, table_id in tables:
+        claims = [claim for claim in claims_by_table.get(table_id, ()) if id(claim) not in seen]
+        if claims:
+            groups.append(_segment_group_html(model, table_id, claims, links))
+            seen.update(map(id, claims))
+    if not groups:
+        return ""
+    guides = _guide_links(("segment-error-measures", "benjamini-hochberg"), links)
+    context = ("<p>For each model, the overall share of large misses uses all rows on this "
+               "part, including the Segment. The test asks whether the Segment's share "
+               "is higher. The estimate and interval show the Segment share minus the "
+               "overall share. "
+               f"{FIXED_SHARE} {found_note_of(part)} {guides}</p>")
+    return page.collapsed(f"Tests of found Segments on the {part} part",
+                          context + "".join(groups))
+
+
+def _segment_group_html(model: str, table_id: str, claims: list[Claim],
+                        links: report.ReportLinks) -> str:
+    """One model's Segment comparisons, with a single Citation to their shared table."""
+    items = []
+    for claim in claims:
+        entry = links.ledger[claim.ledger_id]
+        segment = entry.note.removesuffix(f". {FIXED_SHARE}")
+        items.append(report.claim_html(claim, links, group_label=segment))
+    citation = report.citation_chips([table_id], links)
+    return f"<h5>{page.escaped_text(model)}</h5><p>{citation}</p><ul>{''.join(items)}</ul>"
 
 
 def _leads_html(links: report.ReportLinks, profile: dict[str, object],
@@ -1786,7 +1869,8 @@ def _lead_html(row: dict[str, object], segments: pd.DataFrame, leads: ArtifactDa
 
 
 def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
-                       profile: dict[str, object], views: list[_View]) -> str:
+                       profile: dict[str, object], views: list[_View],
+                       claims_by_table: dict[str, list[Claim]]) -> str:
     """How many times the Confirmation part was opened for the Target, the chosen models'
     scores there (drawn, with their confusion matrices or error distributions, and their
     claims), and the found Segments scored again there."""
@@ -1798,7 +1882,7 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
         shown.append(_table_html(scores))
         chosen = _chosen_models_of(links, target, views)
         shown += _score_details_html(links, target, CONFIRMATION_PART, chosen, chosen)
-    claims = [claim for claim in inputs.earlier[CONFIRMATION].claims if claim.target == target]
+    claims = claims_by_table.get(scores.id, ()) if scores is not None else ()
     if claims:
         shown.append("<p>Each chosen model's score on the Confirmation part: a fair score, "
                      "since no choosing saw these rows, but an exploratory claim, because the "
@@ -1812,6 +1896,8 @@ def _confirmation_html(inputs: StepInputs, links: report.ReportLinks,
             shown.append(f"<p>{page.escaped_text(again.caption)}</p>")
             shown.append(_figure_drawn_from(_gaps_chart(again, view, CONFIRMATION_PART, links),
                                             again, links))
+            shown.append(_segment_comparisons_html([("Chosen model", again.id)],
+                                                   claims_by_table, CONFIRMATION_PART, links))
     calibration = _artifacts_from(inputs, CONFIRMATION,
                                   artifact_id_of("table:confirmation-calibration", target))
     if calibration:

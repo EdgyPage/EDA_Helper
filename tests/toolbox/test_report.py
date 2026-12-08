@@ -33,6 +33,7 @@ from eda_helper.records import (ArtifactData, Claim, CleaningScriptRecord, Decis
                                 LedgerEntry, LineageEntry, Proposal, RunSummaryRow, Sample,
                                 StepInputs, StepResult)
 from eda_helper.refusals import Refused
+from eda_helper.text import p_value_text
 from test_graph_menu import calibration_table
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
@@ -643,6 +644,35 @@ def test_the_test_ledger_lists_every_test_shown_or_not_with_warn_reasons(
     assert "Not shown" in ledger and "not left out for its p-value" in ledger
 
 
+def claim_blocks_of(root: report_checks.Element, text: str) -> list[report_checks.Element]:
+    """Find each rendered copy of a claim by its text, ignoring its badge."""
+    return [
+        block for block in report_checks.elements_of(root) if "claim" in block.classes()
+        and any("claim-text" in element.classes() and text in report_checks.text_of(element)
+                for element in report_checks.elements_of(block))
+    ]
+
+
+def assert_claim_ledger_row(root: report_checks.Element, block: report_checks.Element,
+                            entry: LedgerEntry) -> None:
+    """A claim's link opens its own Test ledger row, and both show that row's p-values."""
+    links = {element.attributes["href"][1:] for element in report_checks.elements_of(block)
+             if element.tag == "a" and element.attributes.get("href", "").startswith("#")}
+    (row,) = [element for element in report_checks.elements_of(root)
+              if "ledger-row" in element.classes() and element.attributes.get("id") in links]
+    cells = [report_checks.text_of(cell) for cell in report_checks.elements_of(row)
+             if cell.tag == "td"]
+    assert entry.method in cells[1]
+    assert entry.p_value is not None
+    assert cells[5] == p_value_text(entry.p_value, label=False)
+    shown = report_checks.text_of(block)
+    assert p_value_text(entry.p_value) in shown
+    if entry.adjusted_p_value is not None:
+        adjusted = p_value_text(entry.adjusted_p_value, label=False)
+        assert cells[6] == adjusted
+        assert f"{p_value_text(entry.p_value)}, {adjusted} after " in shown
+
+
 def test_a_quoted_mention_in_a_guide_entry_passes_the_banned_check(tmp_path: Path,
                                                                     run_folder: Path) -> None:
     """The entry that says why "no significant difference" isn't written quotes it; the
@@ -824,8 +854,8 @@ def test_the_lineage_section_is_headed_by_what_it_lists(run_folder: Path) -> Non
 
 
 @pytest.mark.parametrize(("confidence", "sentence"), [
-    (0.95, "Every interval here is a 95.0% interval; a claim is judged at 5.0%."),
-    (0.99, "Every interval here is a 99.0% interval; a claim is judged at 1.0%."),
+    (0.95, "Every interval here is a 95.0% interval. Hypothesis tests are judged at 5.0%."),
+    (0.99, "Every interval here is a 99.0% interval. Hypothesis tests are judged at 1.0%."),
 ])
 def test_the_summary_states_the_run_s_level_once(run_folder: Path, confidence: float,
                                                  sentence: str) -> None:

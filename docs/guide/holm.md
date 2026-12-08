@@ -8,15 +8,17 @@ Source checked: yes
 ## What it is
 
 A way to keep the chance of even one false alarm low when several hypotheses are tested
-together. Each test alone has a 5% chance of a false alarm, so ten tests have about a 40% chance
-of at least one. Holm's adjustment raises each p-value so that the whole family keeps to 5%. It
-does the same job as Bonferroni's, and always flags at least as many findings.
+together. With ten independent tests whose null hypotheses are all true, a 5% false-alarm
+chance per test gives about a 40% chance of at least one false alarm. At a 5% cutoff, Holm's
+adjustment keeps that chance at or below 5% for the whole family. It flags at least as many
+findings as Bonferroni's adjustment.
 
 ## When the Toolbox runs or proposes it
 
-Over the declared hypotheses of a run's Objective: the claims written into the Objective before
-the run saw its results. That family is one Objective's declared hypotheses; every other finding
-is adjusted by Benjamini-Hochberg instead. It always runs when an Objective declares hypotheses.
+Explore uses it for tests of hypotheses written into the Objective before the run saw its
+results. Each Target has its own family. The family includes the main test of each Predictor
+named in a declared hypothesis for that Target. For example, three hypotheses declared for
+Revenue make one family of three main tests. A rank test run beside one of them is a check.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -24,8 +26,8 @@ Nothing about how the tests depend on each other. The Toolbox refuses a p-value 
 
 ## Its effect size, and how to read it
 
-It leaves every effect size and interval as it was, and changes only the p-value a claim is
-judged by. The Report shows the raw p-value and the adjusted one beside the effect: "Revenue at
+The Report gives the original p-value first and the adjusted p-value second, after the
+effect, interval and row count. For example, "Revenue at
 the south site is $18 higher a day (95% interval $9.50 to $26.50, n = 1,200; p = 0.004, 0.012
 after Holm's adjustment over 3 declared hypotheses)."
 

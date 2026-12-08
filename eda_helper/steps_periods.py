@@ -64,6 +64,7 @@ from .run_plan import run_plan_result, unit_keys_of
 from .run_summary import MODEL_FITS, gathered_sizes, model_sizes_of, segment_sizes_of
 from .steps_prepare import LEFT_OUT_COLUMN
 from .suite_control_charts import CHARTS, ControlChart, charts_for, i_mr_chart_of_means
+from .suite_tests import ledger_id_of
 from .period_search import PeriodSearch, id_name_of_parts, percentile_column_of, searches_of
 from .text import duration_text, number_text
 from .wording import count_of
@@ -735,7 +736,7 @@ def _segment_ledger_entries(tables: dict[str, pd.DataFrame], target: dict[str, o
         ranked = table.loc[table["ranked"], ["segment", "rows", "p_value",
                                              "bh_adjusted_p_value"]]
         entries += [LedgerEntry(
-            method="share of large misses (segments.segment_table_of)", family="exploratory",
+            method=segments.SEGMENT_TEST_METHOD, family="exploratory",
             shown=True, target=str(target["target"]), columns=[column], n=int(row["rows"]),
             p_value=json_number_of(row["p_value"]),
             adjusted_p_value=json_number_of(row["bh_adjusted_p_value"]),
@@ -1003,7 +1004,8 @@ def _add_timeline_test(result: StepResult, search: PeriodSearch,
     result.claims.append(Claim(text=f"{_where(search)}: {test.sentence}",
                                n=int(table.rows.sum()), primary=False,
                                citations=[artifact_id],
-                               guide_entries=["block-permutation-test"]))
+                               guide_entries=["block-permutation-test"],
+                               ledger_id=artifact_id if test.p_value is not None else None))
     if test.p_value is not None:
         result.ledger_entries.append(LedgerEntry(
             method="block permutation test (period_tests.timeline_test)",
@@ -1078,8 +1080,9 @@ def _add_recurring_test(result: StepResult, search: PeriodSearch,
               "seed": test.seed, "sentences": test.sentences}))
     result.claims.extend(Claim(text=f"{_where(search)}: {sentence}",
                                n=int(weekly.rows.sum()), primary=False,
-                               citations=[artifact_id], guide_entries=["held-out-year-test"])
-                         for sentence in test.sentences)
+                               citations=[artifact_id], guide_entries=["held-out-year-test"],
+                               ledger_id=artifact_id if test.tested and index == 0 else None)
+                         for index, sentence in enumerate(test.sentences))
     if test.tested:
         result.ledger_entries.append(LedgerEntry(
             method="held-out-year test (period_tests.recurring_test)", family="exploratory",
@@ -1092,12 +1095,34 @@ def _add_recurring_test(result: StepResult, search: PeriodSearch,
         result.artifacts.append(_effects_artifact(effects_id, search, test.effects,
                                                   int(weekly.rows[held_out_year].sum()),
                                                   level))
-        result.ledger_entries.extend(LedgerEntry(
-            method="block permutation test of a held-out effect (period_tests.recurring_test)",
-            family="exploratory", shown=True, columns=[effect.predictor], n=effect.effect.n,
-            estimate=effect.effect.estimate, interval=effect.effect.interval,
-            p_value=effect.p_value, adjusted_p_value=effect.adjusted_p_value,
-            artifact_id=effects_id) for effect in test.effects)
+        for effect in test.effects:
+            _add_held_out_effect(result, search, effect, effects_id)
+
+
+def _add_held_out_effect(result: StepResult, search: PeriodSearch,
+                         effect: period_tests.PeriodEffect, table_id: str) -> None:
+    """Record one held-out Period comparison, with a Claim where it gave a p-value."""
+    comparison = f"{effect.predictor}, Period {effect.later} against Period {effect.earlier}"
+    estimate = json_number_of(effect.effect.estimate)
+    interval = None
+    low, high = effect.effect.interval
+    if estimate is not None and np.isfinite([low, high]).all():
+        interval = (low, high)
+    p_value = json_number_of(effect.p_value)
+    result.ledger_entries.append(LedgerEntry(
+        method="block permutation test of a held-out effect (period_tests.recurring_test)",
+        family="exploratory", shown=True, columns=[effect.predictor], n=effect.effect.n,
+        estimate=estimate, interval=interval, p_value=p_value,
+        adjusted_p_value=json_number_of(effect.adjusted_p_value),
+        artifact_id=table_id, note=comparison))
+    if p_value is not None:
+        result.claims.append(Claim(
+            text=f"{_where(search)}: {comparison} in the held-out year, "
+                 f"{effect.effect.measure}.",
+            n=effect.effect.n, primary=False, citations=[table_id],
+            estimate=estimate, interval=interval, effect_in_units=estimate,
+            guide_entries=["block-permutation-test", "benjamini-hochberg"],
+            ledger_id=ledger_id_of(table_id, comparison)))
 
 
 def _add_day_groups_test(result: StepResult, search: PeriodSearch,
@@ -1120,7 +1145,8 @@ def _add_day_groups_test(result: StepResult, search: PeriodSearch,
               "sentence": test.sentence}))
     result.claims.append(Claim(text=f"{_where(search)}: {test.sentence}",
                                n=int(table.rows.sum()), primary=False,
-                               citations=[artifact_id], guide_entries=["held-out-year-test"]))
+                               citations=[artifact_id], guide_entries=["held-out-year-test"],
+                               ledger_id=artifact_id if test.tested else None))
     if test.tested:
         result.ledger_entries.append(LedgerEntry(
             method="day-of-week groups on held-out weeks (period_tests.day_groups_test)",

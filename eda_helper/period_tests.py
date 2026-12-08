@@ -46,7 +46,7 @@ from .intervals import (benjamini_hochberg_adjusted, block_bootstrap_interval,
 from .period_search import (DAY_NAMES, DayGroups, RecurringPeriods, TimelinePeriods, TimeTable,
                             cost_of_groups, iso_years_and_weeks, mondays_of, weekday_of)
 from .refusals import refuse
-from .text import number_text, p_value_text, percent_text
+from .text import number_text, percent_text
 from .suite_transforms import is_number_dtype
 from .wording import count_of, joined_as_list, recurring_period_sentence
 
@@ -313,13 +313,13 @@ def _block_permutation(size: int, length: int, rng: np.random.Generator) -> np.n
 
 def _shuffles_text(shuffles: _Shuffles, shuffled_how: str) -> str:
     """How many of the shuffles, shuffled as `shuffled_how` says, were as clear as the data,
-    their median, the p-value and the seed, for a test's sentence."""
+    their median and the seed, for a test's sentence."""
     as_clear = int(np.sum(shuffles.shuffled >= shuffles.observed))
     median = exact_quantiles(shuffles.shuffled, [0.5])[0]
     return (f"{number_text(as_clear)} of {number_text(len(shuffles.shuffled))} "
-            f"{shuffled_how} did as well (the shuffles' median: "
-            f"{percent_text(median)} less; "
-            f"{p_value_text(_p_value_of(shuffles))}, seed {shuffles.seed})")
+            f"{shuffled_how} had a pattern at least as strong as the observed one "
+            f"(the shuffles' median: "
+            f"{percent_text(median)} less; seed {shuffles.seed})")
 
 
 def _closer_text(share: float, step: str, group: str, steps_compared: str) -> str:

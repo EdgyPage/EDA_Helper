@@ -885,6 +885,29 @@ def test_every_test_run_is_in_the_test_ledger(grid: StepResult) -> None:
     assert len(games_howell) == 6
 
 
+def test_each_grid_claim_has_its_own_ledger_row_even_when_predictors_are_reordered() -> None:
+    first = suite_tests.grid_of(COLUMNS, {"revenue": ["staff", "weekend", "site"]},
+                                seed=7, level=0.95)
+    second = suite_tests.grid_of(COLUMNS, {"revenue": ["site", "weekend", "staff"]},
+                                 seed=7, level=0.95)
+    first_ids = {tuple(claim.citations): claim.ledger_id for claim in first.claims}
+    second_ids = {tuple(claim.citations): claim.ledger_id for claim in second.claims}
+    assert len(first_ids) == 3
+    assert all(first_ids.values())
+    assert len(set(first_ids.values())) == 3
+    assert first_ids == second_ids
+
+
+def test_grid_preserves_distinctions_between_predictors_with_edge_hyphens() -> None:
+    names = ["staff", "staff-", "-staff", "STAFF"]
+    columns = {"revenue": COLUMNS["revenue"]}
+    columns.update({name: COLUMNS["staff"].rename(name) for name in names})
+    result = suite_tests.grid_of(columns, {"revenue": names}, seed=7, level=0.95)
+    ids = {claim.ledger_id.casefold() for claim in result.claims}
+    assert len(ids) == len(names)
+    assert ids <= {row.artifact_id.casefold() for row in result.ledger_entries}
+
+
 def test_each_target_s_predictors_are_ranked_by_effect_size_in_business_units(
         grid: StepResult) -> None:
     for target in PREDICTORS_OF:
@@ -937,7 +960,8 @@ def test_tests_that_disagree_are_flagged_in_the_claim() -> None:
     rank = [entry for entry in result.ledger_entries if entry.method == "mann_whitney"][0]
 
     assert (welch.p_value < 0.05) != (rank.p_value < 0.05)
-    assert "Welch's t-test and Mann-Whitney's test disagree" in result.claims[0].text
+    assert ("original p-values for Welch's t-test and Mann-Whitney's test"
+            in result.claims[0].text)
 
 
 def _two_groups_at_p_near_three_hundredths() -> dict[str, pd.Series]:
@@ -982,9 +1006,9 @@ def test_tests_are_flagged_as_disagreeing_at_the_run_s_level(level: float,
     rank = [entry for entry in result.ledger_entries if entry.method == "mann_whitney"][0]
 
     assert ((welch.p_value < 1 - level) != (rank.p_value < 1 - level)) == disagree
-    assert ("disagree at the" in result.claims[0].text) == disagree
+    assert ("cutoff and the other is at or above it" in result.claims[0].text) == disagree
     if disagree:
-        assert f"at the {intervals.level_text(1 - level)} level" in result.claims[0].text
+        assert f"below the {intervals.level_text(1 - level)} cutoff" in result.claims[0].text
 
 
 def test_every_claim_cites_artifacts_the_grid_writes(grid: StepResult) -> None:
@@ -1026,7 +1050,7 @@ def test_each_claim_carries_n_its_interval_and_both_effects(
     assert claim.effect_standardized == pytest.approx(welch.standardized.estimate)
     assert claim.standardized_measure == "Hedges' g"
     assert claim.guide_entries[:2] == ["guide-welch-t", "guide-mann-whitney"]
-    assert "n = 300" in claim.text
+    assert claim.ledger_id is not None
 
     # Every sentence of every claim starts with a capital, a test named with "the" too.
     for each in grid.claims:
@@ -1254,9 +1278,9 @@ def test_a_declared_greater_writes_its_lower_bound_and_one_sided_p_value() -> No
     assert bound > 0
     assert f"at least {number_text(bound)} dollars higher" in claim.text
     assert "(95.0% lower bound, one-sided as declared; n = 300)" in claim.text
-    assert p_value_text(welch.pvalue) in claim.text
     assert claim.interval == pytest.approx((bound, math.inf))
     (entry,) = [entry for entry in tested.ledger_entries if entry.method == "welch_t"]
+    assert claim.ledger_id == entry.artifact_id
     assert entry.p_value == pytest.approx(welch.pvalue)
     assert entry.interval == pytest.approx((bound, math.inf))
     # Holm's adjustment across the declared hypotheses reads the ranking's one-sided p-value.
@@ -1269,11 +1293,14 @@ def test_a_declared_less_writes_its_upper_bound() -> None:
     no, yes = _groups("revenue", "weekend", flipped)
     welch = stats.ttest_ind(yes, no, equal_var=False, alternative="less")
     bound = welch.confidence_interval(0.95).high
-    (claim,) = _declared_grid("less", flipped).claims
+    tested = _declared_grid("less", flipped)
+    (claim,) = tested.claims
     assert bound < 0
     assert f"at least {number_text(-bound)} dollars lower" in claim.text
     assert "(95.0% upper bound, one-sided as declared; n = 300)" in claim.text
-    assert p_value_text(welch.pvalue) in claim.text
+    (entry,) = [entry for entry in tested.ledger_entries if entry.method == "welch_t"]
+    assert claim.ledger_id == entry.artifact_id
+    assert entry.p_value == pytest.approx(welch.pvalue)
     assert claim.interval == pytest.approx((-math.inf, bound))
 
 

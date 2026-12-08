@@ -43,15 +43,20 @@ from scipy import stats
 from sklearn.cluster import MiniBatchKMeans
 from sklearn.tree import DecisionTreeRegressor
 
+from .artifacts import json_number_of
 from .cache import exact_quantiles, stated_sample
 from .intervals import (benjamini_hochberg_adjusted, check_weights,
                         estimates_with_unit_intervals_of, resampled_quantiles_of, unit_codes_of,
                         weighted_quantiles_of)
-from .records import Sample
+from .records import Claim, LedgerEntry, Sample, StepResult
 from .wording import count_of
 from .refusals import refuse
+from .suite_tests import ledger_id_of
 from .suite_transforms import is_number_dtype
 from .text import number_text
+
+SEGMENT_TEST_METHOD = "share of large misses (segments.segment_table_of)"
+FIXED_SHARE = "The interval treats the observed overall share as fixed."
 
 # The share of the overall misses a large miss lies beyond: the 90th percentile.
 LARGE_MISS_QUANTILE = 0.9
@@ -78,10 +83,9 @@ CLUSTER_NOTE = ("A Segment of rows alike in their Predictors, found by clusterin
                 "overall.")
 # What a ranked Segment the tree or the scan found says beside its p-value in a table scored
 # on the Validation part (`found_note_of` gives each part's).
-FOUND_NOTE = ("Found by searching these same Validation rows for large misses, so its p-value "
-              "counts only the Segments kept, not every group searched, and is smaller than "
-              "a fresh one would be. Scoring it on the Confirmation part gives one not shrunk "
-              "by the search.")
+FOUND_NOTE = ("Searching these same Validation rows for large misses can make the p-value "
+              "look too small. The adjustment counts only the Segments kept. Confirmation "
+              "scores the Segment on rows the search never saw.")
 # The level a missing value of a Grouping column or a scanned column is shown as.
 MISSING_LEVEL = "missing"
 # A lower bound's sign read from the column's side, as a rule writes it: "3.5 < staff" is
@@ -519,7 +523,7 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     A Segment is ranked only with at least `FLOOR_ROWS` Validation rows and `FLOOR_UNITS`
     Units, and never one found by clustering, which describes rows alike and doesn't find
     where models miss; `note` says why one isn't, and for one the tree or the scan found,
-    that its p-value is smaller than a fresh one would be. A Segment named as an earlier one
+    that the search can make its p-value look too small. A Segment named as an earlier one
     is (the scan's "site = harbour" is the naive one's) is left out, so names are unique.
 
     `gap` is how much worse the model does here than overall: the 90th-percentile error less
@@ -615,9 +619,9 @@ def _note_of(segment: Segment, unit_count: int, part: str) -> str:
 
 def found_note_of(part: str) -> str:
     """What a ranked Segment the tree or the scan found says beside its p-value, in a table
-    scored on the `part` part: on the Validation part it searched, `FOUND_NOTE`, that its
-    p-value is smaller than a fresh one would be; on another part, which the search never
-    saw, that its p-value there is a fair one."""
+    scored on the `part` part. The Validation note warns that the search can make its
+    p-value look too small. The Confirmation note identifies the rows held back from
+    the search."""
     if part == "Validation":
         return FOUND_NOTE
     return (f"Found by searching the Validation rows for large misses, and scored here on the "
@@ -689,6 +693,38 @@ def _large_miss_p_value(is_large_miss: np.ndarray, units: np.ndarray,
         # Every Unit misses alike, above the overall share: no spread for the test to read.
         return math.nan
     return float(stats.norm.sf((share - overall_share) / math.sqrt(variance)))
+
+
+def segment_tests_of(table: pd.DataFrame, table_id: str, target: str, model: str,
+                     part: str) -> StepResult:
+    """Record one model's tests of large misses, with a claim for each tested found Segment."""
+    result = StepResult()
+    ranked = table.loc[table["ranked"]]
+    overall_share = table.loc[table["kind"] == "overall", "large_miss_share"].iloc[0]
+    for row in ranked.to_dict("records"):
+        segment = row["segment"]
+        ledger_note = f"{segment}. {FIXED_SHARE}"
+        n = int(row["rows"])
+        estimate = 100 * (row["large_miss_share"] - overall_share)
+        interval = (100 * (row["large_miss_share_low"] - overall_share),
+                    100 * (row["large_miss_share_high"] - overall_share))
+        p_value = json_number_of(row["p_value"])
+        found = p_value is not None and row["kind"] in ("tree", "scan")
+        result.ledger_entries.append(LedgerEntry(
+            method=SEGMENT_TEST_METHOD, family="exploratory",
+            shown=found, target=target, n=n, estimate=estimate, interval=interval,
+            p_value=p_value,
+            adjusted_p_value=json_number_of(row["bh_adjusted_p_value"]),
+            artifact_id=table_id, note=ledger_note))
+        if found:
+            result.claims.append(Claim(
+                text=f"On the {part} part, {model}'s share of large misses in {segment}, "
+                     f"compared with its overall share. {FIXED_SHARE} {row['note']}",
+                n=n, primary=False, citations=[table_id], target=target, estimate=estimate,
+                interval=interval, effect_in_units=estimate, units="percentage points",
+                guide_entries=["segment-error-measures", "benjamini-hochberg"],
+                ledger_id=ledger_id_of(table_id, ledger_note)))
+    return result
 
 
 def winners_curse_sentence(table: pd.DataFrame) -> str:

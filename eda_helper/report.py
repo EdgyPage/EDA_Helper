@@ -71,6 +71,7 @@ from __future__ import annotations
 import html
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 
 import pandas as pd
@@ -102,6 +103,7 @@ from .run_file import LATER_KEYS, MOST_GRAPHS, target_units_of
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .rules import sentence_of
 from .run_summary import operations_text, sizes_named, software_versions
+from .suite_tests import STANDARD_TESTS, TESTS, ledger_id_of, ledger_note_of
 from .text import duration_text, number_text, p_value_text
 from .wording import count_of, joined_as_list, level_words, sample_size_text
 
@@ -131,8 +133,6 @@ NAMES_ID = "report-names"
 # The Test ledger's methods that record a data Decision, not a test: no guide entry.
 DATA_CHECKS = (CHECK_METHOD,)
 # The guide entry of each family's adjustment of its p-values.
-ADJUSTMENTS = {"declared": ("holm", "Holm"),
-               "exploratory": ("benjamini-hochberg", "Benjamini–Hochberg")}
 # Each kind of input a Run file names, and how the Report names it.
 INPUT_WORDS = {"clean_datasets": "Clean datasets", "raw_data_sources": "Raw data",
                "batch_folders": "Batch folders", "derived_sets": "Derived sets",
@@ -167,6 +167,7 @@ WHAT_IT_READ = ("what-it-read", "What the run read, dropped and decided")
 # that read the section by it still find it.
 RUN_SUMMARY = ("run-times-and-versions", "Run summary")
 TEST_LEDGER = ("test-ledger", "Test ledger")
+TEST_TITLES = {row.name: row.title for row in [*TESTS, *STANDARD_TESTS]}
 METHODS = ("methods", "Methods: the Statistics guide's entries")
 HOW_COMPUTED = "How this was computed"
 # A guide entry's heading on the guide's page, after its anchor.
@@ -218,7 +219,10 @@ class ReportLinks:
     its name. What every graph's Source line and axes say comes with them: the run's folder
     name, `run`; the data it read, `datasets`, by name; each Target's units the Objective
     names, by its column; and the step that made each Artifact, by its id, `made_by`. The
-    run's confidence level, `level`, is the one every interval the page names is at."""
+    run's confidence level, `level`, is the one every interval the page names is at.
+    `ledger` finds a Claim's test by ID, `ledger_anchors` links each ID to its page anchor,
+    `ledger_row_ids` lists the anchors in row order, and `adjustment_counts` gives the
+    size of each test's adjustment family."""
 
     artifacts: dict[str, ArtifactData]
     predictors: list[str]
@@ -229,6 +233,10 @@ class ReportLinks:
     units: dict[str, str]
     made_by: dict[str, str]
     level: float
+    ledger: dict[str, LedgerEntry] = field(default_factory=dict)
+    ledger_anchors: dict[str, str] = field(default_factory=dict)
+    ledger_row_ids: list[str] = field(default_factory=list)
+    adjustment_counts: dict[str, int] = field(default_factory=dict)
     # Each graph the Report's parts drew, by its id, kept as `add_figure` shows it, for
     # `report_page` to hand the runner, which writes each into the Data packet.
     drawn: dict[str, Chart] = field(default_factory=dict)
@@ -272,10 +280,12 @@ def links_of(inputs: StepInputs, predictors: list[str]) -> ReportLinks:
     if "objective" in inputs.run_file:
         units = target_units_of(inputs.run_file["objective"])
         level = confidence_of(inputs.run_file)
+    ledger, anchors, row_ids, adjustment_counts = _ledger_links_of(inputs)
     return ReportLinks(artifacts=artifacts, predictors=list(predictors),
                        step_titles=step_titles, guide_titles=guide_titles,
                        run=run_name_of(inputs), datasets=_datasets_read(inputs), units=units,
-                       made_by=made_by, level=level)
+                       made_by=made_by, level=level, ledger=ledger, ledger_anchors=anchors,
+                       ledger_row_ids=row_ids, adjustment_counts=adjustment_counts)
 
 
 def run_name_of(inputs: StepInputs) -> str:
@@ -294,16 +304,42 @@ def _datasets_read(inputs: StepInputs) -> list[str]:
     return datasets
 
 
-def drawn_from(links: ReportLinks, source_id: str) -> DrawnFor:
+def drawn_from(links: ReportLinks, source_id: str, *,
+               ledger_ids: list[str] | None = None) -> DrawnFor:
     """What a graph drawn from the step Artifact `source_id` is drawn for: this run, the data
     it read, its Targets' units, the step that made `source_id` and the run's confidence
     level. An id no step made is a
-    ValueError, a bug in the Report that asked."""
+    ValueError, a bug in the Report that asked. `ledger_ids` names the tests whose claims
+    are drawn, where the figure has any."""
     if source_id not in links.made_by:
         raise ValueError(f"No step made the Artifact {source_id}, so no Source line can name "
                          "the step a graph of it was drawn by.")
     return DrawnFor(run=links.run, datasets=links.datasets, made_by=links.made_by[source_id],
-                    units=links.units, level=links.level)
+                    units=links.units, level=links.level,
+                    tests=_source_tests_of(links, ledger_ids or []))
+
+
+def _source_tests_of(links: ReportLinks, ledger_ids: list[str]) -> tuple[tuple[str, str], ...]:
+    """The test names and Test ledger IDs named on a graph's Source line."""
+    methods = ((links.ledger[row].method, row) for row in dict.fromkeys(ledger_ids)
+               if row in links.ledger)
+    return tuple((TEST_TITLES.get(method, method), row) for method, row in methods)
+
+
+def effect_ledger_id_of(row: dict[str, object], table_id: str,
+                        links: ReportLinks) -> str | None:
+    """Find the tested Claim's ledger row for an Effects table row, including older notes."""
+    if row.get("note") or not row.get("reaches_target", True):
+        return None
+    fields = [str(row[key]) for key in ("graph", "node", "exposure", "segment")]
+    ledger_id = ledger_id_of(table_id, ledger_note_of(*fields))
+    if ledger_id in links.ledger:
+        return ledger_id
+    # Older Checkpoints can have the same fields joined without quoting.
+    older_id = ledger_id_of(table_id, ", ".join(fields))
+    if older_id in links.ledger:
+        return older_id
+    return None
 
 
 # --- What the results hold, in step order ----------------------------------------------------
@@ -329,6 +365,52 @@ def ledger_entries_of(inputs: StepInputs) -> list[LedgerEntry]:
     for result in inputs.earlier.values():
         entries += result.ledger_entries
     return entries
+
+
+def _ledger_links_of(inputs: StepInputs
+                     ) -> tuple[dict[str, LedgerEntry], dict[str, str], list[str],
+                                dict[str, int]]:
+    """Each named ledger row, its HTML anchor in ledger order, and its adjustment size."""
+    claimed_ids = {claim.ledger_id for claim in claims_of(inputs)
+                   if claim.ledger_id is not None}
+    entries = ledger_entries_of(inputs)
+    artifact_counts = Counter(entry.artifact_id for entry in entries)
+    ledger = {}
+    anchors = {}
+    row_ids = []
+    adjustment_counts = {}
+    for result in inputs.earlier.values():
+        family_counts = Counter(_adjustment_group(entry) for entry in result.ledger_entries
+                                if entry.adjusted_p_value is not None)
+        for entry in result.ledger_entries:
+            artifact_id = entry.artifact_id
+            ledger_id = ""
+            if artifact_id is not None:
+                shared_id = ledger_id_of(artifact_id, entry.note)
+                if shared_id in claimed_ids:
+                    ledger_id = shared_id
+                elif artifact_counts[artifact_id] == 1:
+                    ledger_id = artifact_id
+            if ledger_id and ledger_id not in ledger:
+                ledger[ledger_id] = entry
+                adjustment_counts[ledger_id] = family_counts[_adjustment_group(entry)]
+                anchor = f"ledger-{len(row_ids) + 1}"
+                anchors[ledger_id] = anchor
+                row_ids.append(anchor)
+            else:
+                row_ids.append("")
+    return ledger, anchors, row_ids, adjustment_counts
+
+
+def _adjustment_group(entry: LedgerEntry) -> tuple[str, str | None, str | None]:
+    """The family and Target whose p-values were adjusted together. The Segment tests of
+    each model and the held-out Period effects of each search are adjusted per table.
+    """
+    table = None
+    if entry.artifact_id is not None and entry.artifact_id.startswith(
+            ("table:segments-", "table:held-out-effects-")):
+        table = entry.artifact_id
+    return entry.family, entry.target, table
 
 
 def proposals_of(inputs: StepInputs) -> list[Proposal]:
@@ -418,12 +500,18 @@ def citation_chips(citations: list[str], links: ReportLinks) -> str:
 # --- Claims -----------------------------------------------------------------------------------
 
 
-def claim_html(claim: Claim, links: ReportLinks) -> str:
+def claim_html(claim: Claim, links: ReportLinks, *, group_label: str | None = None) -> str:
     """One claim, as the Summary and the section of its evidence both show it: its badge
     (Primary, Exploratory, or Checked on Confirmation) and text; its effect in business
     units, then standardized, with its interval at the run's level and n; each assumption
     checked and whether it held; why it is greyed, where no test's assumptions hold; its
-    methods' guide links and its Citation chips."""
+    methods' guide links and its Citation chips. A group supplying the common text, method
+    and Evidence can give each member a `group_label` and place its numbers in a list."""
+    test_link, p_value = _claim_test_of(claim, links)
+    numbers = _claim_numbers(claim, links.level, p_value)
+    if group_label is not None:
+        return (f'<li class="claim numbers"><span class="claim-text">'
+                f"{page.escaped_text(group_label)}</span>. {numbers}{test_link}</li>")
     badge = '<span class="badge exploratory">Exploratory</span>'
     kind = "exploratory"
     if claim.checked_on_confirmation:
@@ -444,16 +532,72 @@ def claim_html(claim: Claim, links: ReportLinks) -> str:
         methods = ", ".join(guide_link(entry, links) for entry in claim.guide_entries)
     return (f'<div class="{" ".join(classes)}">'
             f'<p class="claim-text">{badge}{page.escaped_text(claim.text)}</p>'
-            f'<p class="claim-numbers">{_claim_numbers(claim, links.level)}</p>'
+            f'<p class="claim-numbers">{numbers}</p>'
             f"{_assumptions_html(claim.assumptions)}{greyed}"
             f'<p class="claim-links"><span class="method">Method: {methods}</span>. '
-            f"Evidence: {citation_chips(claim.citations, links)}</p></div>")
+            f"Evidence: {citation_chips(claim.citations, links)}{test_link}</p></div>")
 
 
-def _claim_numbers(claim: Claim, level: float) -> str:
+def _claim_test_of(claim: Claim, links: ReportLinks) -> tuple[str, str]:
+    """A Claim's Test ledger link and p-value sentence where it names a test."""
+    ledger_id = claim.ledger_id
+    if ledger_id is None or ledger_id not in links.ledger:
+        return "", ""
+    anchor = links.ledger_anchors[ledger_id]
+    return (f' <a href="#{anchor}">Test ledger row</a>.',
+            _claim_p_value(links.ledger[ledger_id], links.adjustment_counts[ledger_id]))
+
+
+def _claim_p_value(entry: LedgerEntry, adjustment_count: int) -> str:
+    """The original p-value, followed by its adjusted value and the tests it allows for."""
+    if entry.p_value is None:
+        return ""
+    original = p_value_text(entry.p_value)
+    if entry.adjusted_p_value is None:
+        return original
+    adjusted = p_value_text(entry.adjusted_p_value, label=False)
+    if entry.family == "declared":
+        if adjustment_count == 1:
+            return f"{original}, {adjusted} after Holm's adjustment over 1 declared hypothesis"
+        hypotheses = number_text(adjustment_count)
+        return (f"{original}, {adjusted} after Holm's adjustment over "
+                f"{hypotheses} declared hypotheses")
+    return (f"{original}, {adjusted} after Benjamini-Hochberg "
+            f"over {count_of(adjustment_count, 'test')}")
+
+
+def _claim_numbers(claim: Claim, level: float, p_value: str) -> str:
     """A claim's numbers: its effect in business units first, then standardized, its
     estimate only where it is neither, its CI at confidence `level` beside whichever shows the
-    estimate, then its n."""
+    estimate, then its n. A tested Claim ends with the interval, n and the ledger's p-values."""
+    parts, estimate_part = _claim_effects(claim)
+    sample = f'<span class="n">n = {number_text(claim.n)}</span>'
+    if claim.interval is not None and estimate_part is not None:
+        low, high = claim.interval
+        form = "interval" if p_value else "CI"
+        interval = f"{level_words(level, form)} {number_text(low)} to {number_text(high)}"
+        if direction_of(claim.interval) != TWO_SIDED:
+            interval = one_sided_text(claim.interval, level)
+        if p_value:
+            if estimate_part == 0 and claim.units and direction_of(claim.interval) == TWO_SIDED:
+                interval += f" {claim.units}"
+            shown = page.escaped_text("; ".join(parts))
+            return (f"Effect: {shown} ({page.escaped_text(interval)}, {sample}; "
+                    f"{page.escaped_text(p_value)}).")
+        parts[estimate_part] += f" ({interval})"
+    shown = page.escaped_text("; ".join(parts))
+    if p_value:
+        tested = f"({sample}; {page.escaped_text(p_value)})."
+        if shown:
+            return f"Effect: {shown} {tested}"
+        return tested
+    if not shown:
+        return f"{sample}."
+    return f"Effect: {shown}; {sample}."
+
+
+def _claim_effects(claim: Claim) -> tuple[list[str], int | None]:
+    """The formatted effects and the position of the one with the Claim's interval."""
     parts = []
     estimate_part = None
     if claim.effect_in_units is not None:
@@ -468,17 +612,7 @@ def _claim_numbers(claim: Claim, level: float) -> str:
     if claim.estimate is not None and estimate_part is None:
         parts.append(f"estimate {number_text(claim.estimate)}")
         estimate_part = len(parts) - 1
-    if claim.interval is not None and estimate_part is not None:
-        low, high = claim.interval
-        interval = f"{level_words(level, 'CI')} {number_text(low)} to {number_text(high)}"
-        if direction_of(claim.interval) != TWO_SIDED:
-            interval = one_sided_text(claim.interval, level)
-        parts[estimate_part] += f" ({interval})"
-    shown = page.escaped_text("; ".join(parts))
-    n_text = f'<span class="n">n = {number_text(claim.n)}</span>'
-    if not shown:
-        return f"{n_text}."
-    return f"Effect: {shown}; {n_text}."
+    return parts, estimate_part
 
 
 def one_sided_text(interval: tuple[float, float], level: float) -> str:
@@ -729,7 +863,8 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
                 sections: list[tuple[str, str, str]], lineage: list[LineageEntry],
                 method_entries: dict[str, str], rows_dropped: list[tuple[str, int, int, str]],
                 data_names: list[str], css: list[str], opening: str = "",
-                lineage_of_what: str = "Predictor") -> ReportPage:
+                lineage_of_what: str = "Predictor",
+                summary_claims: list[Claim] | None = None) -> ReportPage:
     """A Report's whole page, from the Workflow's `sections` (each its anchor, heading and
     body's HTML, in order) and the run's `inputs`.
 
@@ -740,6 +875,7 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     data the page shows beyond its columns, such as levels, Segments and Nodes; `css` the
     CSS pieces its graphs need, each written once however often given; `opening` HTML placed
     at the top of the Summary, before its claims, such as a timeline or a Causal graph;
+    `summary_claims`, where supplied, are the Claims the Summary prints before the sections;
     `lineage_of_what` the word for the columns the Lineage section lists, such as "Clean
     dataset column" in prepare's Report, whose `part` is no Predictor. A page over
     WARN_BYTES warns in its header. The graphs the sections drew (`links.drawn`) are returned
@@ -749,7 +885,8 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     if requested is not None:
         requested_sections = [(*REQUESTED, REQUESTED_PLACEHOLDER)]
         data_names = [*data_names, *requested.names]
-    body_sections = [(*SUMMARY, _summary_html(inputs, links, opening)), *sections,
+    claims = claims_of(inputs) if summary_claims is None else summary_claims
+    body_sections = [(*SUMMARY, _summary_html(inputs, links, opening, claims)), *sections,
                      *requested_sections, *_compared_with_sections(inputs),
                      (LINEAGE[0], f"Each {lineage_of_what}'s Lineage",
                       _lineage_html(links, lineage, lineage_of_what)),
@@ -855,8 +992,15 @@ def _requested_chart(request: GraphRequest, inputs: StepInputs, links: ReportLin
     """The graph `request` asks for, drawn from the run table it names or the columns it
     names; refused where it can't be drawn."""
     if request.table:
-        return graph_chart(request, _run_table_of(request, links), drawn_for=drawn_for,
-                           seed=REQUEST_SEED)
+        table = _run_table_of(request, links)
+        if request.kind == "effects" and "segment" in table:
+            # The graph uses the last row for each exposure under each graph.
+            drawn = table.drop_duplicates(["graph", "node", "exposure"], keep="last")
+            drawn_ids = [effect_ledger_id_of(row, request.table, links)
+                         for row in drawn.to_dict("records")]
+            ledger_ids = [ledger_id for ledger_id in drawn_ids if ledger_id is not None]
+            drawn_for = replace(drawn_for, tests=_source_tests_of(links, ledger_ids))
+        return graph_chart(request, table, drawn_for=drawn_for, seed=REQUEST_SEED)
     return graph_chart(request, _request_columns(request, inputs), drawn_for=drawn_for,
                        seed=REQUEST_SEED)
 
@@ -1081,16 +1225,16 @@ def _listed(name: str | None) -> list[str]:
     return [name]
 
 
-def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str) -> str:
+def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str,
+                  claims: list[Claim]) -> str:
     """The Summary: the Objective's question, what the badges mean where there is a claim,
     the run's confidence level where the Objective is handed over, beside `opening`, which
     Proposals are still open, whether the Confirmation part was opened more
-    than once, and every claim, or that the run makes none."""
+    than once, and the Summary's Claims."""
     question = inputs.run_file.get("objective", {}).get("question", "")
     shown = ""
     if question:
         shown = f"<p><b>The Objective:</b> {page.escaped_text(question)}</p>"
-    claims = claims_of(inputs)
     if claims:
         shown += ('<p class="muted">A <span class="badge primary">Primary</span> claim is '
                   "about a hypothesis declared in the Objective before the run saw its "
@@ -1106,14 +1250,15 @@ def _summary_html(inputs: StepInputs, links: ReportLinks, opening: str) -> str:
                   "since the run chose that model itself on the Validation part.</p>")
     if "objective" in inputs.run_file:
         shown += f"<p>{page.escaped_text(_level_sentence(links.level))}</p>"
-    return (shown + opening + _open_proposals_notice(inputs) + _reopened_notice(links)
-            + claims_html(claims, links))
+    rendered = ""
+    if claims or not claims_of(inputs):
+        rendered = claims_html(claims, links)
+    return shown + opening + _open_proposals_notice(inputs) + _reopened_notice(links) + rendered
 
 
 def _level_sentence(level: float) -> str:
-    """The Summary's one sentence of the run's confidence `level`: "Every interval here is a
-    99.0% interval; a claim is judged at 1.0%."."""
-    return (f"Every interval here is a {level_words(level, 'interval')}; a claim is "
+    """The Summary's interval level and corresponding hypothesis test cutoff."""
+    return (f"Every interval here is a {level_words(level, 'interval')}. Hypothesis tests are "
             f"{level_words(level, 'judged')}.")
 
 
@@ -1349,13 +1494,14 @@ def _ledger_html(entries: list[LedgerEntry], links: ReportLinks,
         return "<p>The run made no test.</p>"
     rows = [_ledger_row(entry, links, method_entries) for entry in entries]
     row_classes = [_ledger_row_class(entry) for entry in entries]
-    table = page.data_table(pd.DataFrame(rows), row_classes=row_classes, table_class="ledger")
+    table = page.data_table(pd.DataFrame(rows), row_classes=row_classes,
+                            row_ids=links.ledger_row_ids, table_class="ledger")
     return ("<p>Every test the run made, whether the Report shows its result or not, and each "
             "Run plan warning with the reason its Decision gave. A test not shown is one no "
-            "claim rests on; it was not left out for its p-value. Each p-value is adjusted "
-            f"within its family: {ADJUSTMENTS['declared'][1]}'s adjustment over this "
-            "Objective's declared hypotheses, "
-            f"{ADJUSTMENTS['exploratory'][1]} over every other test in this run.</p>"
+            "claim rests on; it was not left out for its p-value. Where an adjustment was "
+            f"made, the adjusted p-value allows for the tests in its family: "
+            f"{guide_link('holm', links)} for declared hypotheses and "
+            f"{guide_link('benjamini-hochberg', links)} for exploratory tests.</p>"
             f'<div class="table-scroll">{table}</div>')
 
 
@@ -1395,7 +1541,7 @@ def _ledger_row(entry: LedgerEntry, links: ReportLinks, method_entries: dict[str
             f"Estimate ({level_words(links.level, 'CI')})": page.HtmlCell(
                 html=page.escaped_text(estimate)),
             "p": page.HtmlCell(html=_p_text(entry.p_value)),
-            "p, adjusted": page.HtmlCell(html=_adjusted_p_html(entry)),
+            "p, adjusted": page.HtmlCell(html=_p_text(entry.adjusted_p_value)),
             "In the Report": page.HtmlCell(html=shown),
             "Note": page.HtmlCell(html=page.escaped_text(entry.note))}
 
@@ -1419,17 +1565,6 @@ def _p_text(p_value: float | None) -> str:
     if p_value is None:
         return ""
     return page.escaped_text(p_value_text(p_value, label=False))
-
-
-def _adjusted_p_html(entry: LedgerEntry) -> str:
-    """The adjusted p-value, linking the guide entry of its family's adjustment."""
-    if entry.adjusted_p_value is None:
-        return ""
-    shown = _p_text(entry.adjusted_p_value)
-    if entry.family not in ADJUSTMENTS:
-        return shown
-    name, words = ADJUSTMENTS[entry.family]
-    return f'{shown} (<a href="#{anchor_of(name)}">{words}</a>)'
 
 
 def _methods_html(linked: str, links: ReportLinks) -> str:

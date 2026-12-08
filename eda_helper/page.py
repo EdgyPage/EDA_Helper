@@ -289,14 +289,16 @@ class HtmlCell:
 
 
 def data_table(data: pd.DataFrame, note: str = "", *, row_classes: list[str] | None = None,
-               table_class: str = "", p_value_columns: frozenset[str] = frozenset()) -> str:
+               row_ids: list[str] | None = None, table_class: str = "",
+               p_value_columns: frozenset[str] = frozenset()) -> str:
     """The HTML table of `data`, the one function that writes a table a page shows: its column
     names as headers, its text escaped, its numbers right-aligned as `number_text` writes
     them, a missing value empty; a seed column's numbers as they are, since a seed names a
     draw and is no amount (20240101, not 20,240,101); an `HtmlCell` as its HTML, with its own
     class. `note`, where given, is its caption; `row_classes`, where given, each row's class,
-    one for each row (empty for none), and `table_class` the table's own class. Row classes
-    of another count are a ValueError, a bug in the code that asked. `p_value_columns` marks
+    one for each row (empty for none), as does `row_ids` for its anchor, and `table_class`
+    gives the table's own class. A row class or id count that differs from the number of
+    rows is a ValueError, a bug in the code that asked. `p_value_columns` marks
     the names of columns that contain p-values."""
     head = "".join(f"<th>{escaped_text(str(name))}</th>" for name in data.columns)
     seeds = [str(name) == SEED_COLUMN for name in data.columns]
@@ -306,14 +308,21 @@ def data_table(data: pd.DataFrame, note: str = "", *, row_classes: list[str] | N
     if len(row_classes) != len(data):
         raise ValueError(f"{len(row_classes)} row classes for a table of {len(data)} rows: "
                          "give one for each row.")
+    if row_ids is None:
+        row_ids = [""] * len(data)
+    if len(row_ids) != len(data):
+        raise ValueError(f"{len(row_ids)} row ids for a table of {len(data)} rows: "
+                         "give one for each row.")
     caption = ""
     if note:
         caption = f"<caption>{escaped_text(note)}</caption>"
     rows = []
-    for values, row_class in zip(data.itertuples(index=False), row_classes, strict=True):
+    for values, row_class, row_id in zip(data.itertuples(index=False), row_classes, row_ids,
+                                        strict=True):
         cells = [_table_cell(value, is_seed, is_p_value)
                  for value, is_seed, is_p_value in zip(values, seeds, p_values, strict=True)]
-        rows.append(f"<tr{_class_attribute(row_class)}>{''.join(cells)}</tr>")
+        anchor = f' id="{escaped_text(row_id)}"' if row_id else ""
+        rows.append(f"<tr{anchor}{_class_attribute(row_class)}>{''.join(cells)}</tr>")
     return (f"<table{_class_attribute(table_class)}>{caption}<thead><tr>{head}</tr></thead>"
             f"<tbody>{''.join(rows)}</tbody></table>")
 

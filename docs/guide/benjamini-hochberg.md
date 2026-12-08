@@ -7,18 +7,19 @@ Source checked: yes
 
 ## What it is
 
-A way to screen many findings while keeping the expected share of false alarms among those kept
-low. Holm's adjustment keeps the chance of even one false alarm under 5%, which over hundreds of
-Predictor and Segment comparisons flags very few findings. Benjamini-Hochberg instead keeps the
-expected share of false alarms among the findings kept under 5%: of 20 findings kept, about one
-may be a false alarm.
+A way to screen many findings at once. Under the assumptions below, a 5% cutoff keeps the
+expected share of false alarms among the findings kept at or below 5% across repeated runs.
+The share can vary from run to run.
 
 ## When the Toolbox runs or proposes it
 
-Over every finding of a run that answers no declared hypothesis: each Target's Predictors in
-explore's test grid, Segments' gaps, and the differences between Periods. The effects Workflow
-also uses it on each Node's estimates across the groups of a Grouping column or of Periods. The
-family is one Objective's findings. It always runs.
+Explore uses one family per Target for the main tests of Predictors outside the declared
+hypotheses and the tests of how the Target differs where a Predictor is missing. The tests
+named in the Run file's suite are separate and have raw p-values. Tests of large misses form
+one family per Segment table. For example, the large-miss tests for one Revenue model on
+Validation belong to one family. Tests of held-out Period effects form one family per search.
+In effects, the estimates for a Target form a family across graphs, Nodes, exposures and
+Segments, with a separate family for estimates made on the Confirmation part.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -29,8 +30,10 @@ p-value outside 0 to 1.
 
 ## Its effect size, and how to read it
 
-It leaves every effect size and interval as it was. The Report shows the raw and the adjusted
-p-value beside each effect: "...p = 0.003, 0.04 after Benjamini-Hochberg over 40 findings."
+The Report gives the original p-value first and the adjusted p-value second, after the
+effect, interval and row count. For example, "The mean order value for returning
+customers was $12.50 higher (95% interval $4.40 to $20.60, n = 2,400; p = 0.003, 0.040 after
+Benjamini-Hochberg over 40 tests)."
 
 ## What it can't tell you
 

@@ -56,6 +56,7 @@ from .report import (
     claims_of,
     decision_of,
     drawn_from,
+    effect_ledger_id_of,
     add_figure,
     guide_link,
     ledger_entries_of,
@@ -159,7 +160,8 @@ class _Read:
     - `targets`: the Objective's Targets, then "reached the end" where it was estimated;
     - `effects`: every row of node_effects' tables, one under another, each with its
       Artifact's id in `artifact_id`; `confirmation`: the same of confirmation's;
-    - `claims`: every claim, by its Artifact's id and its text."""
+    - `claims`: every claim, keyed by its Test ledger ID where present, and by its Artifact
+      and text for older and untested Claims."""
 
     artifacts: dict[str, ArtifactData]
     record: dict[str, object]
@@ -167,7 +169,7 @@ class _Read:
     targets: list[str]
     effects: pd.DataFrame
     confirmation: pd.DataFrame
-    claims: dict[tuple[str, str], Claim]
+    claims: dict[str | tuple[str, str], Claim]
 
 
 def _read_of(inputs: StepInputs) -> _Read:
@@ -179,13 +181,17 @@ def _read_of(inputs: StepInputs) -> _Read:
     targets = list(record["targets"])
     if REACHED_THE_END in set(effects["target"]):
         targets.append(REACHED_THE_END)
+    claims = {}
+    for claim in claims_of(inputs):
+        claims[(claim.citations[0], claim.text)] = claim
+        if claim.ledger_id is not None:
+            claims[claim.ledger_id] = claim
     return _Read(artifacts=artifacts, record=record,
                  graphs=[read_causal_graph(inputs.study_folder, version)
                          for version in record["causal_graphs"]],
                  targets=targets, effects=effects,
                  confirmation=_tables_of(artifacts, CONFIRMATION_ID),
-                 claims={(claim.citations[0], claim.text): claim
-                         for claim in claims_of(inputs)})
+                 claims=claims)
 
 
 def _tables_of(artifacts: dict[str, ArtifactData], prefix: str) -> pd.DataFrame:
@@ -264,20 +270,24 @@ def _opening_html(read: _Read, links: ReportLinks) -> str:
              f"estimate is set out with its interval and n in its Target's section below; read "
              f"it with {guide_link(CONDITIONAL_ENTRY, links)}.</p>"]
     for graph in read.graphs:
-        findings = _findings_of(read.effects, graph)
+        rows = read.effects[(read.effects["graph"] == graph.version)
+                            & (read.effects["segment"] == EVERY_UNIT)
+                            & read.effects["node"].isin(node.name for node in graph.nodes)]
+        findings = _findings_of(rows, graph)
+        ledger_ids = _drawn_ledger_ids(rows, links)
         drawn_id = _graph_version_id_of(DRAWN_GRAPH_ID, graph.version)
         chart = causal_graph_chart(graph, findings, drawn_id,
-                                   drawn_for=drawn_from(links, GRAPHS_READ_ID))
+                                   drawn_for=drawn_from(links, GRAPHS_READ_ID,
+                                                        ledger_ids=ledger_ids))
         shown.append(add_figure(chart, links))
         shown.append(f"<p>{_check_sentence_html(read, graph.version, links)}</p>")
     return "\n".join(shown)
 
 
-def _findings_of(effects: pd.DataFrame, graph: CausalGraph) -> dict[str, list[str]]:
+def _findings_of(rows: pd.DataFrame, graph: CausalGraph) -> dict[str, list[str]]:
     """Each Node's short lines under `graph`: each exposure's every-Unit estimate on each
     Target, marked as a check where the graph draws no path from the Node to the Target, "no
     estimate" where none was made."""
-    rows = effects[(effects["graph"] == graph.version) & (effects["segment"] == EVERY_UNIT)]
     findings = {}
     for node in graph.nodes:
         lines = []
@@ -593,14 +603,25 @@ def _effects_figure_html(every_unit: pd.DataFrame, target: str, links: ReportLin
     if units_written:
         # Percentage points for a yes/no Target, or the units the Run file names.
         unit = units_written[0]
-    drawn = every_unit[list(effects_table_of([]).columns)].reset_index(drop=True)
-    drawn["note"] = [_dot_note(row) for row in every_unit.to_dict("records")]
+    columns = [name for name in effects_table_of([]).columns
+               if name not in page.P_VALUE_COLUMNS]
+    drawn = every_unit[columns].reset_index(drop=True)
+    rows = every_unit.to_dict("records")
+    drawn["note"] = [_dot_note(row) for row in rows]
+    ledger_ids = _drawn_ledger_ids(every_unit, links)
     cited = list(dict.fromkeys(every_unit["artifact_id"]))
     chart = effects_chart(drawn, target, unit, artifact_id_of("graph:effects", target),
-                          drawn_for=drawn_from(links, str(cited[0])))
+                          drawn_for=drawn_from(links, str(cited[0]), ledger_ids=ledger_ids))
     return (f"{add_figure(chart, links)}"
             f"<p>Read from {citation_chips(cited, links)}, which holds every estimate with "
             "its model, its p-values and what it held fixed.</p>")
+
+
+def _drawn_ledger_ids(rows: pd.DataFrame, links: ReportLinks) -> list[str]:
+    """The Test ledger IDs of tested effects among the rows a graph draws."""
+    ledger_ids = [effect_ledger_id_of(row, row["artifact_id"], links)
+                  for row in rows.to_dict("records")]
+    return [ledger_id for ledger_id in ledger_ids if ledger_id is not None]
 
 
 def _dot_note(row: dict[str, object]) -> str:
@@ -623,7 +644,7 @@ def _estimates_under(read: _Read, rows: pd.DataFrame, links: ReportLinks) -> lis
         if row["note"]:
             shown.append(f"<p>{_no_estimate_text(row)}</p>")
             continue
-        claim = read.claims[(row["artifact_id"], row["claim"])]
+        claim = _effect_claim_of(read, row, row["claim"], links)
         shown.append(claim_html(claim, links))
         if row["sentences"]:
             shown.append(f'<p class="muted">{page.escaped_text(row["sentences"])}</p>')
@@ -636,6 +657,16 @@ def _no_estimate_text(row: dict[str, object]) -> str:
     return (f"No estimate for {page.escaped_text(row['exposure'])} at "
             f"{page.escaped_text(row['node'])} ({page.escaped_text(row['segment'])}): "
             f"{page.escaped_text(_reason_text(row['note'], row['artifact_id']))}")
+
+
+def _effect_claim_of(read: _Read, row: dict[str, object], text: str,
+                     links: ReportLinks) -> Claim:
+    """Find a tested effect by its ledger row, or an untested effect by its sentence."""
+    artifact_id = row["artifact_id"]
+    ledger_id = effect_ledger_id_of(row, artifact_id, links)
+    if ledger_id is not None:
+        return read.claims[ledger_id]
+    return read.claims[(artifact_id, text)]
 
 
 def _adjustment_sets_for_page(artifact: ArtifactData) -> ArtifactData:
@@ -672,8 +703,8 @@ def _confirmation_html(read: _Read, target: str, links: ReportLinks) -> list[str
             if row["note"]:
                 shown.append(f"<p>{_no_estimate_text(row)}</p>")
                 continue
-            shown.append(claim_html(read.claims[(row["artifact_id"],
-                                                 f"{row['claim']} {row['sentence']}")], links))
+            claim = _effect_claim_of(read, row, f"{row['claim']} {row['sentence']}", links)
+            shown.append(claim_html(claim, links))
     cited = list(dict.fromkeys(rows["artifact_id"]))
     shown.append(f"<p>Every estimate made again: {citation_chips(cited, links)}</p>")
     return shown

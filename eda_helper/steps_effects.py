@@ -57,7 +57,7 @@ import numpy as np
 import pandas as pd
 
 from . import graph_data, intervals
-from .artifacts import artifact_id_of
+from .artifacts import artifact_id_of, json_number_of
 from .cache import DATE_TYPES, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .effects_models import (
@@ -96,6 +96,7 @@ from .refusals import Refused, refuse
 from .run_file import target_units_of
 from .run_plan import run_plan_result
 from .steps_prepare import LEFT_OUT_COLUMN
+from .suite_tests import ledger_id_of, ledger_note_of
 from .text import number_text
 from .units import (
     MADE_AS_LAST_VALUE,
@@ -1248,8 +1249,15 @@ def _effects_table_of(effects: list[NodeEffect]) -> pd.DataFrame:
     table["contrast_low"] = [effect.contrast_values[0] for effect in effects]
     table["contrast_high"] = [effect.contrast_values[1] for effect in effects]
     table["claim"] = [_claim_text(effect) for effect in effects]
-    table["sentences"] = [" ".join(effect.sentences) for effect in effects]
+    table["sentences"] = [_effect_notes(effect) for effect in effects]
     return table
+
+
+def _effect_notes(effect: NodeEffect) -> str:
+    """The notes after an estimate; the Claim carries the Test ledger link for its p-values."""
+    if json_number_of(effect.p_value) is not None:
+        return " ".join(effect.sentences[1:])
+    return " ".join(effect.sentences)
 
 
 def _claim_of(effect: NodeEffect, artifact_id: str, after: str) -> Claim:
@@ -1268,7 +1276,20 @@ def _claim_of(effect: NodeEffect, artifact_id: str, after: str) -> Claim:
     return Claim(text=text, n=effect.n, primary=False, citations=[artifact_id],
                  target=effect.target, estimate=effect.estimate, interval=effect.interval,
                  effect_in_units=effect.estimate, units=_claim_units_of(effect),
-                 guide_entries=list(EFFECT_GUIDE_ENTRIES))
+                 guide_entries=list(EFFECT_GUIDE_ENTRIES),
+                 ledger_id=_effect_ledger_id(effect, artifact_id))
+
+
+def _effect_ledger_id(effect: NodeEffect, artifact_id: str) -> str | None:
+    """The row behind a tested effect, named by the columns identifying its estimate."""
+    if json_number_of(effect.p_value) is None:
+        return None
+    return ledger_id_of(artifact_id, _effect_ledger_note(effect))
+
+
+def _effect_ledger_note(effect: NodeEffect) -> str:
+    """Identify an estimate within its Target's table by graph, Node, exposure and Segment."""
+    return ledger_note_of(effect.graph, effect.node, effect.exposure, effect.segment)
 
 
 def _claim_text(effect: NodeEffect) -> str:
@@ -1289,14 +1310,15 @@ def _claim_units_of(effect: NodeEffect) -> str:
 def _effect_ledger_entry(effect: NodeEffect, artifact_id: str, part: str) -> LedgerEntry:
     """An estimated effect's Test ledger entry, in its Target's family, adjusted by
     Benjamini-Hochberg; its note says where it is a check of the graph."""
-    note = f"{effect.graph}, {effect.node}, {effect.segment}"
+    note = _effect_ledger_note(effect)
     if not effect.reaches_target:
         note += ", a check of the graph"
     return LedgerEntry(method=f"total-effect model ({effect.model}){part}",
                        family="exploratory", shown=True, target=effect.target,
                        columns=[effect.exposure, *effect.adjustment], n=effect.n,
                        estimate=effect.estimate, interval=effect.interval,
-                       p_value=effect.p_value, adjusted_p_value=effect.adjusted_p_value,
+                       p_value=json_number_of(effect.p_value),
+                       adjusted_p_value=json_number_of(effect.adjusted_p_value),
                        artifact_id=artifact_id, note=note)
 
 

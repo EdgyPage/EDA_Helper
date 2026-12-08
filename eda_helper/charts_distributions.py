@@ -163,7 +163,7 @@ class DrawnFor:
     axis that draws the Target; `level` the run's confidence level, which every interval it
     draws is made at and its caption and tooltips name; `rows_noun` what its Source line counts
     the rows it drew as, plural: "rows", or a Unit's noun, such as "orders", where each row is
-    one Unit."""
+    one Unit. `tests` names the test and its Test ledger row for each tested claim drawn."""
 
     run: str
     datasets: list[str]
@@ -171,6 +171,7 @@ class DrawnFor:
     units: dict[str, str]
     level: float
     rows_noun: str = "rows"
+    tests: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -221,11 +222,20 @@ def source_line_of(drawn_for: DrawnFor, columns: list[str], rows_drawn: int,
     the rows it drew and those it left out, as `records.source_line_text` writes it. Rows are
     left out for a missing value of `columns` unless `left_out_because` says otherwise."""
     because = left_out_because or f"missing {' or '.join(columns)}"
-    return source_line_text(SourceLine(run=drawn_for.run, datasets=drawn_for.datasets,
-                                       columns=columns, rows_drawn=rows_drawn,
-                                       rows_noun=drawn_for.rows_noun,
-                                       rows_left_out=rows_left_out, left_out_because=because,
-                                       made_by=drawn_for.made_by, artifact_id=artifact_id))
+    test, ledger_id = None, None
+    if drawn_for.tests:
+        test, ledger_id = drawn_for.tests[0]
+    source = source_line_text(SourceLine(run=drawn_for.run, datasets=drawn_for.datasets,
+                                        columns=columns, rows_drawn=rows_drawn,
+                                        rows_noun=drawn_for.rows_noun,
+                                        rows_left_out=rows_left_out, left_out_because=because,
+                                        made_by=drawn_for.made_by, artifact_id=artifact_id,
+                                        test=test, ledger_id=ledger_id))
+    if len(drawn_for.tests) > 1:
+        other_tests = "; ".join(f"{method}, Test ledger row {row}"
+                              for method, row in drawn_for.tests[1:])
+        source = f"{source} Other tests drawn here: {other_tests}."
+    return source
 
 
 # --- Histograms -------------------------------------------------------------------------------

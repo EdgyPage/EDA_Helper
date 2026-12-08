@@ -88,6 +88,7 @@ only a hypothesis the Objective declared before the run can be primary.
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, replace
 from functools import partial
@@ -148,6 +149,7 @@ from .segments import (
     scan_segments_of,
     rows_meeting,
     segment_table_of,
+    segment_tests_of,
     tree_segments_of,
     winners_curse_sentence,
 )
@@ -189,7 +191,7 @@ from .suite_models import (
 )
 from .suite_tests import STANDARD_TESTS, TESTS, Outcome, grid_of, two_way_anova
 from .suite_transforms import numbers_of
-from .text import number_text, p_value_text
+from .text import number_text
 from .winner_checks import PartPredictions, checks_of
 from .wording import count_of, joined_as_list, sample_size_text
 
@@ -1035,18 +1037,21 @@ def _missingness_of(columns: dict[str, pd.Series], profile: dict[str, object],
             row_units = np.asarray(key.array.codes)
     differences = missing_differences(columns, target, profile["predictors"], row_units,
                                       yes_no=yes_no, seed=SEED, level=level)
+    bases = [artifact_id_of("test:missingness", target, item.predictor)
+             for item in differences]
+    ids = _distinct_test_ids(bases, [(item.predictor, 0) for item in differences])
     result = StepResult()
-    for difference in differences:
-        add_result(result, _missingness_result(difference, str(profile["units"]), level))
+    for difference, artifact_id in zip(differences, ids, strict=True):
+        add_result(result, _missingness_result(difference, artifact_id,
+                                               str(profile["units"]), level))
     return result
 
 
-def _missingness_result(difference: MissingDifference, target_units: str,
-                        level: float) -> StepResult:
+def _missingness_result(difference: MissingDifference, artifact_id: str,
+                        target_units: str, level: float) -> StepResult:
     """One missingness finding as an Artifact, a Test ledger entry and an exploratory claim,
     whose sentence writes the Target's `target_units` after a mean difference, points after a
     difference in rate."""
-    artifact_id = artifact_id_of("test:missingness", difference.target, difference.predictor)
     rows = difference.rows_missing + difference.rows_present
     interval = _interval_of(*difference.interval)
     p_value = json_number_of(difference.p_value)
@@ -1079,7 +1084,8 @@ def _missingness_result(difference: MissingDifference, target_units: str,
         claims=[Claim(text=text, n=rows, primary=False, citations=[artifact_id],
                       target=difference.target, estimate=json_number_of(difference.estimate),
                       interval=interval,
-                      guide_entries=[MISSINGNESS_ENTRY, "benjamini-hochberg"])])
+                      guide_entries=[MISSINGNESS_ENTRY, "benjamini-hochberg"],
+                      ledger_id=artifact_id if p_value is not None else None)])
 
 
 def _adjusted_as_one_family(tested: StepResult, target: str) -> StepResult:
@@ -1169,19 +1175,47 @@ def _named_tests_of(added: list[str], profile: dict[str, object],
     `level`."""
     target = profile["target"]
     outcomes = []
+    added = list(dict.fromkeys(added))
     for row in STANDARD_TESTS:
         for parts in _arguments_of(added, row.name):
             if parts[1] == target:
-                outcomes.append((row.function(columns[target], float(parts[2]), level), []))
+                outcome = row.function(columns[target], float(parts[2]), level)
+                outcomes.append((outcome, [], (":".join(parts), 0)))
     for parts in _arguments_of(added, TWO_WAY_ANOVA):
         if _takes_two_way_anova(profile, parts[1:3]):
             terms = two_way_anova(columns[target], columns[parts[1]], columns[parts[2]],
                                   interaction=len(parts) == 4)
-            outcomes += [(outcome, parts[1:3]) for outcome in terms]
+            outcomes += [(outcome, parts[1:3], (":".join(parts), ordinal))
+                         for ordinal, outcome in enumerate(terms)]
+    bases = [artifact_id_of("test:named", target, outcome.test, outcome.predictor)
+             for outcome, _, _ in outcomes]
+    ids = _distinct_test_ids(bases, [key for _, _, key in outcomes])
     result = StepResult()
-    for outcome, read in outcomes:
-        add_result(result, _named_test_result(outcome, read, level))
+    for (outcome, read, _), artifact_id in zip(outcomes, ids, strict=True):
+        add_result(result, _named_test_result(outcome, read, artifact_id))
     return result
+
+
+def _distinct_test_ids(bases: list[str], keys: list[tuple[str, int]]) -> list[str]:
+    """Keep an unambiguous test ID, and number colliding IDs in identity order."""
+    available = Counter(base.casefold() for base in bases)
+    taken = set(available)
+    numbers: Counter[str] = Counter()
+    ids = bases.copy()
+    for index in sorted(range(len(bases)), key=keys.__getitem__):
+        base = bases[index]
+        folded = base.casefold()
+        if available[folded] == 1:
+            continue
+        number = numbers[folded] + 1
+        candidate = f"{base}-{number}"
+        while candidate.casefold() in taken:
+            number += 1
+            candidate = f"{base}-{number}"
+        taken.add(candidate.casefold())
+        numbers[folded] = number
+        ids[index] = candidate
+    return ids
 
 
 def _takes_two_way_anova(profile: dict[str, object], pair: list[str]) -> bool:
@@ -1192,10 +1226,9 @@ def _takes_two_way_anova(profile: dict[str, object], pair: list[str]) -> bool:
                for name in pair)
 
 
-def _named_test_result(outcome: Outcome, read: list[str], level: float) -> StepResult:
+def _named_test_result(outcome: Outcome, read: list[str], artifact_id: str) -> StepResult:
     """A named test's outcome as an Artifact, a Test ledger entry and an exploratory claim,
-    not adjusted with the grid's tests, its interval at confidence `level`."""
-    artifact_id = artifact_id_of("test:named", outcome.target, outcome.test, outcome.predictor)
+    grouped apart from the grid's tests."""
     effect = outcome.in_units
     if effect is None:
         effect = outcome.standardized
@@ -1208,13 +1241,9 @@ def _named_test_result(outcome: Outcome, read: list[str], level: float) -> StepR
             "note": outcome.note}
     interval = _interval_of(*effect.interval)
     note = "Named in the Run file's suite.add; not adjusted with the grid's tests."
-    between = "no interval is made for it"
-    if interval is not None:
-        between = (f"{intervals.level_text(level)} interval {number_text(interval[0])} to "
-                   f"{number_text(interval[1])}")
     text = (f"{outcome.test} of {outcome.target} against {outcome.predictor}: "
-            f"{effect.measure} {number_text(effect.estimate)} ({between}), "
-            f"{p_value_text(outcome.p_value)}, over {count_of(outcome.n, 'row')}. {note}")
+            f"{effect.measure}. {note}")
+    p_value = json_number_of(outcome.p_value)
     return StepResult(
         artifacts=[ArtifactData(id=artifact_id, kind="test result",
                                 title=f"{outcome.test}: {outcome.target}, {outcome.predictor}",
@@ -1222,11 +1251,12 @@ def _named_test_result(outcome: Outcome, read: list[str], level: float) -> StepR
         ledger_entries=[LedgerEntry(
             method=outcome.test, family="exploratory", shown=True, target=outcome.target,
             columns=read, n=outcome.n, estimate=json_number_of(effect.estimate),
-            interval=interval, p_value=json_number_of(outcome.p_value),
+            interval=interval, p_value=p_value,
             artifact_id=artifact_id, note=note)],
         claims=[Claim(text=text, n=outcome.n, primary=False, citations=[artifact_id],
                       target=outcome.target, estimate=json_number_of(effect.estimate),
-                      interval=interval, guide_entries=[_guide_entry_of(outcome.test)])])
+                      interval=interval, guide_entries=[_guide_entry_of(outcome.test)],
+                      ledger_id=artifact_id if p_value is not None else None)])
 
 
 def _guide_entry_of(test: str) -> str:
@@ -1919,6 +1949,9 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
                                          level=rows.level)
                   for name, predicted in view.predicted.items()}
         result.artifacts.extend(_segment_artifacts(target, view, tables, rows.level))
+        for name, table in tables.items():
+            table_id = artifact_id_of("table:segments", target, view.label, name)
+            add_result(result, segment_tests_of(table, table_id, target, name, "Validation"))
         if profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE:
             leads = leads_of(found, tables, validation.table, view.actual,
                              view.predicted[best], validation.units, profile["predictors"],
@@ -2484,8 +2517,9 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
                               part="Confirmation")
     reformed_names = {segment.name for segment in reformed}
     not_reformed = [str(name) for name in picked["segment"] if name not in reformed_names]
+    table_id = artifact_id_of("table:segments-confirmation", target, view.label)
     result = StepResult(sizes=segment_sizes_of(reformed, 0), artifacts=[_table_artifact(
-            artifact_id_of("table:segments-confirmation", target, view.label),
+            table_id,
             f"The found Segments of {target}, scored again on the Confirmation part", scored,
             " ".join(sentence for sentence in [
                 f"The ranked Segments the tree and the scan found on the Validation part, and "
@@ -2493,6 +2527,7 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
                 f"rule and scored there with {best}, the best model overall: a found "
                 "Segment's gap tends to shrink on fresh rows.",
                 _not_reformed_sentence(len(picked), not_reformed)] if sentence))])
+    add_result(result, segment_tests_of(scored, table_id, target, best, "Confirmation"))
     if profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE:
         return result
     add_result(result, _persisting_leads(found, tables, parts, views, best, profile, grouping,

@@ -37,6 +37,7 @@ from eda_helper import steps_explore, suite_models
 from eda_helper import wording, workflows
 from eda_helper.artifacts import artifact_id_of, id_name_of
 from eda_helper.clean_dataset import open_clean_dataset, write_derived_set
+from eda_helper.missing_data import MEAN_DIFFERENCE, MissingDifference
 from eda_helper.records import (ArtifactData, Claim, LedgerEntry, Proposal, StepInputs,
                                 StepResult)
 from eda_helper.refusals import Refused
@@ -46,6 +47,59 @@ import scaling
 from test_run_summary import recorded_lines, stated_work_not_counted
 from test_suite_models import SETS as MODEL_SETS
 from test_suite_models import million_row_columns
+
+
+def test_named_anova_has_distinct_stable_ids_for_colliding_terms() -> None:
+    names = ["site name", "site-name", "SITE-NAME"]
+    first = pd.Categorical(np.tile(["east", "west"], 8))
+    second = pd.Categorical(np.tile(["air", "air", "road", "road"], 4))
+    third = pd.Categorical(np.repeat(["early", "late"], 8))
+    values = {"value": np.arange(16, dtype=float) ** 2}
+    values.update(dict(zip(names, [first, second, third], strict=True)))
+    columns = {name: pd.Series(data, name=name) for name, data in values.items()}
+    measure, category = steps_explore.MEASURE_TYPES[0], steps_explore.CATEGORY_TYPES[0]
+    profile = {"target": "value", "predictors": names,
+               "types": {"value": measure, **dict.fromkeys(names, category)}}
+    requests = ["two_way_anova:site name:site-name", "two_way_anova:SITE-NAME:site name"]
+
+    def by_id(requests: list[str]) -> dict[str, tuple[str, float]]:
+        result = steps_explore._named_tests_of(requests, profile, columns, 0.95)
+        found = {}
+        for artifact, entry, claim in zip(result.artifacts, result.ledger_entries,
+                                           result.claims, strict=True):
+            assert claim.ledger_id == entry.artifact_id == artifact.id
+            assert artifact.data["p-value"] == entry.p_value
+            found[artifact.id.casefold()] = (artifact.data["predictor"], entry.p_value)
+        assert len(found) == 4
+        return found
+
+    assert by_id(requests) == by_id(list(reversed(requests)))
+
+
+def test_missingness_ids_distinguish_normalized_predictors(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    names = ["site name", "site-name", "SITE-NAME", "site-name-1"]
+    columns = {"value": pd.Series([1., 2.], name="value")}
+    profile = {"target": "value", "target_type": steps_explore.MEASURE_TYPES[0],
+               "unit_key": None, "units": "", "predictors": names}
+
+    def ids(order: list[str]) -> dict[str, str]:
+        differences = [MissingDifference(predictor=name, target="value",
+                                         measure=MEAN_DIFFERENCE, estimate=1.,
+                                         interval=(0.1, 1.9), p_value=0.02,
+                                         rows_missing=1, rows_present=1) for name in order]
+        monkeypatch.setattr(steps_explore, "missing_differences",
+                            lambda *args, **kwargs: differences)
+        result = steps_explore._missingness_of(columns, profile, 0.95)
+        found = {}
+        for artifact, entry, claim in zip(result.artifacts, result.ledger_entries,
+                                           result.claims, strict=True):
+            assert claim.ledger_id == entry.artifact_id == artifact.id
+            found[entry.columns[0]] = artifact.id.casefold()
+        assert len(set(found.values())) == len(names)
+        return found
+
+    assert ids(names) == ids(list(reversed(names)))
 
 # The bootstraps' resamples in this file: enough for an interval, few enough to run fast.
 RESAMPLES = 20
@@ -635,7 +689,8 @@ def test_the_confirmation_part_is_opened_once_per_target(explored: Explored) -> 
     assert "opened once for" not in scores.caption
     assert steps_explore.OPENINGS_SENTENCE in scores.caption
     assert set(scores.data["model"]) >= {"baseline (full)"}
-    claims = explored.results["confirmation"].claims
+    claims = [claim for claim in explored.results["confirmation"].claims
+              if "skill-against-baseline" in claim.guide_entries]
     assert claims
     for claim in claims:
         assert claim.text.startswith("On the Confirmation part, ")
@@ -647,7 +702,8 @@ def test_a_chosen_model_s_confirmation_score_is_checked_there_never_primary(
         explored: Explored) -> None:
     # The run chose these models itself, on the Validation part; only a hypothesis the
     # Objective declared before the run can be primary.
-    claims = explored.results["confirmation"].claims
+    claims = [claim for claim in explored.results["confirmation"].claims
+              if "skill-against-baseline" in claim.guide_entries]
     assert claims
     assert not any(claim.primary for claim in claims)
     assert all(claim.checked_on_confirmation for claim in claims)

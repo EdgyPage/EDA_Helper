@@ -34,6 +34,19 @@ HOSTILE = "</section><script>alert('x')</script> & \"quoted\" <!--"
 LIBRARY = tuple(dataclasses.replace(row, guide_entry="welch-t") for row in suite_models.MODELS)
 
 
+@pytest.mark.parametrize(("name", "ending"), [
+    ("holm", r"after Holm's adjustment over [\d,]+ declared hypotheses"),
+    ("benjamini-hochberg", r"after Benjamini-Hochberg over [\d,]+ tests"),
+])
+def test_the_guide_shows_an_adjusted_p_value_at_the_end_of_a_claim(
+        name: str, ending: str) -> None:
+    source = (ROOT / "docs" / "guide" / f"{name}.md").read_text(encoding="utf-8")
+    entry = build_guide.entry_of(name, source)
+    reading = " ".join(dict(entry.parts)["Its effect size, and how to read it"].split())
+    assert "interval" in reading
+    assert re.search(r"n = [\d,]+; p = [01]\.\d{3}, [01]\.\d{3} " + ending + r"\)", reading)
+
+
 def entry_text(title: str = "Welch's t-test", *, level: str = "Black Belt",
                kind: str = "Method", runs_as: str = "`suite_tests: welch_t`",
                source_checked: str = "no", going_further: bool = True,
