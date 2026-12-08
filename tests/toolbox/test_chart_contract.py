@@ -23,7 +23,7 @@ import numpy as np
 import pytest
 
 from eda_helper import charts_distributions as charts
-from eda_helper import charts_findings, page, report
+from eda_helper import charts_findings, graph_menu, page, report
 from eda_helper.associations import association_matrix
 from eda_helper.cache import histogram_of
 from eda_helper.records import GRAPH_REQUEST, SourceLine, source_line_text
@@ -40,8 +40,8 @@ from test_charts_findings import (
     segment_table,
     undirected_graph,
 )
-from test_charts_models import MODEL_GRAPHS
-from test_graph_menu import KINDS, chart_of_kind
+from test_charts_models import MODEL, MODEL_GRAPHS
+from test_graph_menu import KINDS, a_request, chart_of_kind
 
 DRAWN_FOR = charts.DrawnFor(run="run-explore-orders-2", datasets=["clean-orders-3"],
                             made_by="distributions", units={"minutes": "minutes"}, level=0.95)
@@ -267,26 +267,41 @@ def test_new_fixed_graphs_have_a_source_line_under_them_and_keep_the_palette(
 # --- Every kind of the Graph menu ------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", KINDS)
+MENU_KINDS = (*KINDS, "model_curve")
+
+
+def requested_chart(name: str) -> charts.Chart:
+    """Draw a Graph request, giving the model curve its fitted prediction record."""
+    if name != "model_curve":
+        return chart_of_kind(name)
+    request = graph_menu.request_of(a_request(kind=name, y="delivery", x=MODEL.predictor,
+                                             model="ols", parts=["validation"]))
+    curve = dataclasses.replace(MODEL, model="ols (full)")
+    drawing = graph_menu.ModelCurveDrawing(curve=curve, rows_drawn=2_000,
+                                          rows_left_out=0, yes_no=False)
+    drawn_for = dataclasses.replace(DRAWN_FOR, made_by=GRAPH_REQUEST,
+                                    units={"delivery": "days"})
+    return graph_menu.graph_chart(request, drawing, drawn_for=drawn_for, seed=0)
+
+
+@pytest.mark.parametrize("name", MENU_KINDS)
 def test_every_kind_of_the_graph_menu_keeps_the_chart_contract(name: str) -> None:
-    assert contract_problems_of(chart_of_kind(name)) == []
+    assert contract_problems_of(requested_chart(name)) == []
 
 
 def test_every_kind_the_graph_menu_holds_is_held_to_the_chart_contract() -> None:
-    from eda_helper import graph_menu
-
-    assert sorted(kind.name for kind in graph_menu.MENU) == sorted(KINDS)
+    assert sorted(kind.name for kind in graph_menu.MENU) == sorted(MENU_KINDS)
 
 
-@pytest.mark.parametrize("name", KINDS)
+@pytest.mark.parametrize("name", MENU_KINDS)
 def test_every_kind_of_the_graph_menu_s_title_is_y_by_x(name: str) -> None:
-    title = chart_of_kind(name).artifact.title
+    title = requested_chart(name).artifact.title
     assert " by " in title, title
 
 
-@pytest.mark.parametrize("name", KINDS)
+@pytest.mark.parametrize("name", MENU_KINDS)
 def test_every_kind_of_the_graph_menu_s_source_line_names_the_graph_request(name: str) -> None:
-    chart = chart_of_kind(name)
+    chart = requested_chart(name)
     for part in ("Source: run-explore-orders-2; data: clean-orders-3", "; columns: ",
                  "drawn for your Graph request", f"Artifact {chart.artifact.id}."):
         assert part in chart.source_line, part

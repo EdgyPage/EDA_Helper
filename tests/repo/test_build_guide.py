@@ -473,14 +473,14 @@ def test_the_graph_menu_s_files_are_among_the_page_s_sources(path: str) -> None:
 
 
 def test_the_guide_s_graph_menu_page_lists_every_kind_of_the_menu() -> None:
-    shown = (ROOT / build_guide.PAGE).read_text(encoding="utf-8")
+    shown = build_guide.guide_page(ROOT)
 
     assert menu_problems(shown, graph_menu.MENU) == []
     assert menu_rows_in(shown) == [kind.name for kind in graph_menu.MENU]
 
 
 def test_a_planted_kind_missing_from_the_guide_s_page_is_found() -> None:
-    shown = (ROOT / build_guide.PAGE).read_text(encoding="utf-8")
+    shown = build_guide.guide_page(ROOT)
     planted = dataclasses.replace(graph_menu.MENU[0], name="planted_kind")
 
     assert menu_problems(shown, (*graph_menu.MENU, planted)) == [
