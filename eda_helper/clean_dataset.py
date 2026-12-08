@@ -33,11 +33,20 @@ DERIVED_KIND = "Derived set"
 # The Split's column, and its parts in code order.
 PART_COLUMN = "part"
 PARTS = ["training", "validation", "confirmation"]
+LEFT_OUT_COLUMN = "split_left_out"
 # What each kind of folder is named: its version is the number at the end.
 CLEAN_NAME = re.compile(r"clean-.+-\d+")
 DERIVED_NAME = re.compile(r"(?!clean-).+-.+-\d+")
 # How to_csv writes a date and a timestamp: to the day, and to the second.
 CSV_DATE_FORMATS = {"date": "%Y-%m-%d", "timestamp": "%Y-%m-%d %H:%M:%S"}
+
+
+def eligible_part_rows(columns: dict[str, pd.Series], part: str) -> np.ndarray:
+    """Mark rows of this Split part eligible for fitting or scoring."""
+    eligible = (columns[PART_COLUMN] == part).to_numpy()
+    if LEFT_OUT_COLUMN in columns:
+        eligible &= ~columns[LEFT_OUT_COLUMN].isin([True]).to_numpy()
+    return eligible
 
 
 def to_csv(clean_folder: str | Path, csv_path: str | Path) -> None:

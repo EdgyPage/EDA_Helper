@@ -11,7 +11,7 @@ import scaling
 from sklearn.covariance import GraphicalLassoCV
 from sklearn.model_selection import check_cv
 
-from eda_helper import graph_data, graphical_models
+from eda_helper import graph_data, graphical_models, intervals
 from eda_helper.graph import AttachedDataset, CausalGraph, Node
 from eda_helper.records import UndirectedEdge
 
@@ -75,6 +75,148 @@ def test_the_blanket_names_the_collider_child_and_checks_its_members_on_validati
         assert measured.strength == pytest.approx(expected.strength)
         assert (measured.low, measured.high) == pytest.approx((expected.low, expected.high))
     assert second.validation["spouse"].strength < first.validation["spouse"].low
+
+
+def test_same_part_associations_use_only_the_columns_read_by_each_test() -> None:
+    rng = np.random.default_rng(17)
+    target = rng.normal(size=300)
+    signal = target + 0.2 * rng.normal(size=target.size)
+    optional = rng.normal(size=target.size)
+    optional[:120] = np.nan
+    constant = np.zeros(target.size)
+    columns = {"optional": optional, "target": target, "signal": signal,
+               **dict.fromkeys([f"constant_{i}" for i in range(130)], constant)}
+    rows = np.arange(280)
+    nominal = [name for name in columns if name.startswith("constant_")]
+
+    first = graph_data.same_part_cross_products(
+        columns, nominal=nominal, part="Training", level=0.95, rows=rows)
+    reversed_columns = dict(reversed(list(columns.items())))
+    second = graph_data.same_part_cross_products(
+        reversed_columns, nominal=nominal, part="Training", level=0.95, rows=rows)
+
+    link = graph_data.partial_correlation(first, ["target"], ["signal"], [])
+    reversed_link = graph_data.partial_correlation(second, ["target"], ["signal"], [])
+    assert link == reversed_link
+    assert link.rows == 280
+    assert link.strength > 0.9
+    adjusted = graph_data.partial_correlation(first, ["target"], ["signal"], ["optional"])
+    assert adjusted.rows == 160
+    static = graph_data.partial_correlation(first, ["target"], ["constant_0"], [])
+    assert static.why_not_testable == "constant_0 has fewer than two observed levels"
+
+
+def test_same_part_interval_draws_whole_units_with_nonidentical_rows(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 60)
+    rng = np.random.default_rng(29)
+    units = np.repeat(np.arange(80), 3)
+    target = rng.normal(size=80)[units] + 0.3 * rng.normal(size=len(units))
+    signal = target + rng.normal(size=80)[units] + 0.3 * rng.normal(size=len(units))
+    columns = {"target": target, "signal": signal}
+    values = np.column_stack([graph_data.normal_scores_of(column)
+                              for column in columns.values()])
+
+    def correlation(sample: np.ndarray) -> float:
+        return abs(np.corrcoef(sample.T)[0, 1])
+
+    expected = intervals.unit_resampled_interval(values, units, correlation, 21, 0.95)
+    measured = _repeat_link(columns, units)
+    assert measured.rows == 240 and measured.units == 80
+    assert (measured.low, measured.high) == pytest.approx(expected)
+
+    copied = {name: np.repeat(column, 6) for name, column in columns.items()}
+    repeated = _repeat_link(copied, np.repeat(units, 6))
+    assert repeated.rows == 1_440 and repeated.units == 80
+    assert repeated.threshold == measured.threshold
+    assert (repeated.low, repeated.high) == pytest.approx(expected, abs=0.004)
+
+    for budget in (400, 240):
+        monkeypatch.setattr(graph_data, "UNIT_PRODUCT_VALUES", budget)
+        streamed = _repeat_link(columns, units)
+        assert (streamed.low, streamed.high) == pytest.approx(expected)
+
+
+def _repeat_link(columns: dict[str, np.ndarray], units: np.ndarray
+                 ) -> graph_data.PartialCorrelation:
+    table = graph_data.same_part_cross_products(
+        columns, nominal=[], part="Validation", level=0.95,
+        rows=np.arange(len(units)), unit_codes=units)
+    measured = graph_data.partial_correlation(table, ["target"], ["signal"], [])
+    return graph_data.resampled_partial_correlation(table, measured, seed=21)
+
+
+def test_repeating_rows_does_not_supply_evidence_for_a_possible_child(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 120)
+    target, other, noise = np.random.default_rng(21).normal(size=(3, 90))
+    child = target + other + 0.8 * noise
+    columns = {"target": np.repeat(target, 8), "other": np.repeat(other, 8),
+               "child": np.repeat(child, 8)}
+    rows = np.arange(720)
+    groups = rows // 8
+    grouped = graph_data.same_part_cross_products(
+        columns, nominal=[], part="Training", level=0.95, rows=rows, unit_codes=groups)
+    distinct = graph_data.same_part_cross_products(
+        columns, nominal=[], part="Training", level=0.95, rows=rows, unit_codes=rows)
+    from_units = graphical_models.markov_blanket_of(
+        grouped, grouped, target="target", predictors=["other", "child"])
+    from_rows = graphical_models.markov_blanket_of(
+        distinct, distinct, target="target", predictors=["other", "child"])
+    assert from_units.predictors == from_rows.predictors == ["child", "other"]
+    assert from_rows.found_children == ["child"]
+    assert from_units.found_children == []
+
+
+def test_the_collider_compares_links_on_the_same_rows_when_the_child_is_missing(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 120)
+    target, other, noise = np.random.default_rng(21).normal(size=(3, 3600))
+    child = target + other + 0.6 * noise
+    child[0] = np.nan
+    rows = np.arange(len(target))
+    columns = {"target": target, "other": other, "child": child}
+    table = graph_data.same_part_cross_products(
+        columns, nominal=[], part="Training", level=0.95, rows=rows, unit_codes=rows // 3)
+    result = graphical_models.markov_blanket_of(
+        table, table, target="target", predictors=["other", "child"])
+    before, after = result.child_evidence["child"]
+    assert before.rows == after.rows == 3_599
+    assert before.units == after.units == 1_200
+    assert before.high < before.threshold and after.low >= after.threshold
+
+
+def test_dense_validation_intervals_share_grouped_cross_products(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 24)
+    rows = np.arange(3600)
+    target = np.random.default_rng(79).normal(size=len(rows))
+    noise = np.random.default_rng(17).normal(size=(12, len(rows)))
+    columns = {f"signal_{i}": values + target for i, values in enumerate(noise)}
+    names = list(columns)
+    columns["target"] = target
+    columns[names[0]][0] = np.nan
+    table = graph_data.same_part_cross_products(
+        columns, nominal=[], part="Validation", level=0.95, rows=rows, unit_codes=rows // 3)
+    measured = {}
+    for name in names:
+        given = [other for other in names if other != name]
+        measured[name] = graph_data.partial_correlation(table, ["target"], [name], given)
+    grouped = graph_data._grouped_products
+    terms = []
+
+    def count_grouped(basis: object, first: np.ndarray, second: np.ndarray) -> np.ndarray:
+        terms.append(len(first))
+        return grouped(basis, first, second)
+
+    monkeypatch.setattr(graph_data, "_grouped_products", count_grouped)
+    shared = graph_data.resampled_partial_correlations(table, measured, seed=27)
+    assert len(terms) == 2
+    for name in names[:2]:
+        independent = graph_data.resampled_partial_correlation(table, measured[name], seed=27)
+        assert shared[name].rows == 3_599
+        assert (shared[name].low, shared[name].high) == pytest.approx(
+            (independent.low, independent.high))
 
 
 def test_the_blanket_removes_a_proxy_after_its_two_sources_enter() -> None:
@@ -218,6 +360,29 @@ def test_the_penalty_is_chosen_on_a_capped_training_sample_with_five_unit_folds(
         np.sort(np.concatenate([held_rows for _, held_rows in seen_folds])),
         np.arange(200_000),
     )
+
+
+def test_the_gaussian_fit_keeps_reported_work_separate_from_the_iteration_limit(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = []
+    fit = GraphicalLassoCV.fit
+
+    def measured(estimator: GraphicalLassoCV, *args: object,
+                 **options: object) -> GraphicalLassoCV:
+        fitted = fit(estimator, *args, **options)
+        seen.append(fitted)
+        return fitted
+
+    monkeypatch.setattr(GraphicalLassoCV, "fit", measured)
+    result = graphical_models.gaussian_graphical_model_of(
+        _sparse_number_columns(800), training=np.arange(800), unit_codes=None, seed=25)
+
+    estimator, = seen
+    grid = estimator.cv_results_["alphas"]
+    assert grid[-1] == 0
+    assert result.penalties_tried == len(grid) - 1
+    assert result.final_iterations == estimator.n_iter_
+    assert result.iteration_limit == estimator.max_iter
 
 
 def _blanket_job_at(rows: int, width: int) -> partial:

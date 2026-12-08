@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass
 
 import numpy as np
 from sklearn.covariance import GraphicalLassoCV
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.model_selection import GroupKFold
 
 from .cache import stated_sample
 from .graph import CausalGraph, columns_of
-from .graph_data import CrossProductTable, PartialCorrelation, normal_scores_of
-from .graph_data import partial_correlation
+from .graph_data import CrossProductTable, PartialCorrelation, SamePartCrossProducts
+from .graph_data import normal_scores_of
+from .graph_data import (
+    partial_correlation,
+    resampled_partial_correlation,
+    resampled_partial_correlations,
+    same_part_on_complete_rows,
+)
 from .records import Sample, UndirectedEdge
 from .text import number_text
 
@@ -20,21 +28,32 @@ from .text import number_text
 GRAPHICAL_LASSO_ROWS = 200_000
 # The number of Unit-grouped folds that choose its penalty.
 GRAPHICAL_LASSO_FOLDS = 5
+# Collinear columns can need more work than the estimator's default iteration cap.
+GRAPHICAL_LASSO_ITERATIONS = 1_000
+# Solve each coordinate subproblem closely enough for the outer fit on collinear scores.
+GRAPHICAL_LASSO_COORDINATE_TOLERANCE = 1e-6
 # Edges with an absolute partial correlation below this threshold are hidden.
 VISIBLE_PARTIAL_CORRELATION = 0.02
+# The seed for the blanket's whole-Unit intervals.
+BLANKET_RESAMPLE_SEED = 27
 
 
 @dataclass(frozen=True, kw_only=True)
 class MarkovBlanket:
     """Predictors selected on Training, with measurements by Predictor on Validation.
 
-    `found_children` lists Predictors whose Training associations suggest they
-    could be effects of the Target.
+    `child_evidence` holds the Training association before and after adjustment for
+    each Predictor that could be an effect of the Target.
     """
 
     predictors: list[str]
-    found_children: list[str]
+    child_evidence: dict[str, tuple[PartialCorrelation, PartialCorrelation]]
     validation: dict[str, PartialCorrelation]
+
+    @property
+    def found_children(self) -> list[str]:
+        """The Predictors whose Training associations suggest a possible child."""
+        return list(self.child_evidence)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -55,6 +74,11 @@ class GaussianGraphicalModel:
     `training[sample.rows]` to get the original column positions before dropping rows
     with missing or non-finite values. `rows` counts the complete sampled rows.
     `penalty` is the chosen penalty, or None when the fit could not run.
+    `penalties_tried` counts the positive penalty entries on the cross-validation score
+    grid. The zero-penalty empirical covariance reference uses a different estimator.
+    `final_iterations` is the reported count for the final refit. The separate
+    `iteration_limit` is the configured solver cap. The CV fits' iteration counts
+    are unavailable from the estimator.
     """
 
     columns: list[str]
@@ -63,9 +87,13 @@ class GaussianGraphicalModel:
     rows: int
     penalty: float | None
     why_not_fitted: str | None = None
+    penalties_tried: int | None = None
+    final_iterations: int | None = None
+    iteration_limit: int = GRAPHICAL_LASSO_ITERATIONS
 
 
-def markov_blanket_of(training: CrossProductTable, validation: CrossProductTable, *,
+def markov_blanket_of(training: CrossProductTable | SamePartCrossProducts,
+                      validation: CrossProductTable | SamePartCrossProducts, *,
                       target: str, predictors: list[str]) -> MarkovBlanket:
     """Grow and shrink the Target's blanket on Training.
 
@@ -98,13 +126,24 @@ def markov_blanket_of(training: CrossProductTable, validation: CrossProductTable
         if not partial_correlation(training, [target], [name], given).reaches_threshold:
             blanket.remove(name)
 
+    measured = _measured_blanket(validation, target, blanket)
+    children = _children_of(training, target, blanket, marginal)
+    return MarkovBlanket(predictors=blanket, child_evidence=children, validation=measured)
+
+
+def _measured_blanket(validation: CrossProductTable | SamePartCrossProducts, target: str,
+                      blanket: list[str]) -> dict[str, PartialCorrelation]:
+    """Measure this set of links, sharing the scope and Unit draws in a same-part table."""
+    if blanket and isinstance(validation, SamePartCrossProducts):
+        validation = same_part_on_complete_rows(validation, [target, *blanket])
     measured = {}
     for name in blanket:
         given = [other for other in blanket if other != name]
         measured[name] = partial_correlation(validation, [target], [name], given)
-    unrelated = [name for name in blanket if marginal[name].falls_below_threshold]
-    children = _children_of(training, target, blanket, unrelated)
-    return MarkovBlanket(predictors=blanket, found_children=children, validation=measured)
+    if isinstance(validation, SamePartCrossProducts):
+        measured = resampled_partial_correlations(
+            validation, measured, seed=BLANKET_RESAMPLE_SEED)
+    return measured
 
 
 def _strongest_link(tested: Iterable[tuple[str, PartialCorrelation]]) -> str | None:
@@ -118,19 +157,60 @@ def _strongest_link(tested: Iterable[tuple[str, PartialCorrelation]]) -> str | N
     return strongest
 
 
-def _children_of(table: CrossProductTable, target: str, blanket: list[str],
-                 unrelated: list[str]) -> list[str]:
+def _children_of(table: CrossProductTable | SamePartCrossProducts,
+                 target: str, blanket: list[str],
+                 marginal: dict[str, PartialCorrelation]
+                 ) -> dict[str, tuple[PartialCorrelation, PartialCorrelation]]:
     """Each member that reveals a previously below-threshold link to another member."""
-    children = []
+    unrelated = [name for name in blanket if marginal[name].falls_below_threshold]
+    children = {}
     for name in blanket:
-        for other in unrelated:
+        candidates = unrelated
+        if isinstance(table, SamePartCrossProducts):
+            complete = table.complete
+            if complete is None or name not in complete.units.tested:
+                candidates = blanket
+        for other in candidates:
             if other == name:
                 continue
-            measured = partial_correlation(table, [target], [other], [name])
-            if measured.reaches_threshold:
-                children.append(name)
+            before = marginal[other]
+            adjusted = partial_correlation(table, [target], [other], [name])
+            if not adjusted.reaches_threshold:
+                continue
+            evidence = _child_evidence(table, before, adjusted)
+            if evidence is not None:
+                children[name] = evidence
                 break
     return children
+
+
+def _child_evidence(table: CrossProductTable | SamePartCrossProducts,
+                    before: PartialCorrelation, adjusted: PartialCorrelation
+                    ) -> tuple[PartialCorrelation, PartialCorrelation] | None:
+    """Confirm the weak-to-strong change with Unit intervals wherever Units repeat."""
+    if not isinstance(table, SamePartCrossProducts):
+        return before, adjusted
+    if before.rows != adjusted.rows:
+        names = [*adjusted.first, *adjusted.second, *adjusted.given]
+        table = same_part_on_complete_rows(table, names)
+        before = partial_correlation(table, before.first, before.second, [])
+    if not before.falls_below_threshold:
+        return None
+    if before.units == before.rows and adjusted.units == adjusted.rows:
+        return before, adjusted
+    before = _with_unit_interval(table, before)
+    adjusted = _with_unit_interval(table, adjusted)
+    if before.high < before.threshold and adjusted.low >= adjusted.threshold:
+        return before, adjusted
+    return None
+
+
+def _with_unit_interval(table: CrossProductTable | SamePartCrossProducts,
+                        measured: PartialCorrelation) -> PartialCorrelation:
+    """Measure the interval for a selected same-part relationship."""
+    if isinstance(table, SamePartCrossProducts):
+        return resampled_partial_correlation(table, measured, seed=BLANKET_RESAMPLE_SEED)
+    return measured
 
 
 def blanket_comparison_of(graph: CausalGraph, *, target: str,
@@ -230,22 +310,50 @@ def gaussian_graphical_model_of(columns: dict[str, np.ndarray], *, training: np.
             f"in the fitting rows of all {number_text(GRAPHICAL_LASSO_FOLDS)} Unit folds. "
             "When a held-aside group contains all of a column's variation, the other "
             "groups cannot estimate that column's relationships.")
-    estimator = GraphicalLassoCV(cv=folds, n_jobs=1)
     try:
-        estimator.fit(scores)
-    except (FloatingPointError, np.linalg.LinAlgError):
+        estimator = _fit_lasso(scores, folds)
+    except (ConvergenceWarning, FloatingPointError, np.linalg.LinAlgError):
         return GaussianGraphicalModel(
             columns=names, edges=[], sample=sample, rows=rows, penalty=None,
             why_not_fitted="The Gaussian graphical model could not estimate the adjusted "
             "relationships on the sampled Training rows.")
+    return _completed_number_graph(estimator, names, sample, rows)
+
+
+def _completed_number_graph(estimator: GraphicalLassoCV, names: list[str], sample: Sample,
+                            rows: int) -> GaussianGraphicalModel:
+    """Keep the estimator's reported work and the graph when the selected score is valid."""
+    penalties = int(np.count_nonzero(estimator.cv_results_["alphas"] > 0))
+    iterations = getattr(estimator, "n_iter_", None)
+    if iterations is not None:
+        iterations = int(iterations)
+    iteration_limit = int(estimator.max_iter)
     if not _penalty_was_scored(estimator):
         return GaussianGraphicalModel(
             columns=names, edges=[], sample=sample, rows=rows, penalty=None,
+            penalties_tried=penalties, final_iterations=iterations,
+            iteration_limit=iteration_limit,
             why_not_fitted="The Gaussian graphical model could not score its chosen penalty "
             f"on all {number_text(GRAPHICAL_LASSO_FOLDS)} Unit folds.")
     return GaussianGraphicalModel(
         columns=names, edges=_edges_of(names, estimator.precision_), sample=sample,
-        rows=rows, penalty=float(estimator.alpha_))
+        rows=rows, penalty=float(estimator.alpha_), penalties_tried=penalties,
+        final_iterations=iterations, iteration_limit=iteration_limit)
+
+
+def _fit_lasso(scores: np.ndarray, folds: list[tuple[np.ndarray, np.ndarray]]
+               ) -> GraphicalLassoCV:
+    """Fit one fold at a time, ignoring the unused spread of failed candidate scores."""
+    estimator = GraphicalLassoCV(cv=folds, n_jobs=1, max_iter=GRAPHICAL_LASSO_ITERATIONS,
+                                 enet_tol=GRAPHICAL_LASSO_COORDINATE_TOLERANCE)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", category=ConvergenceWarning)
+        # A failed candidate gets a score of negative infinity. NumPy subtracts it
+        # from itself for the unused standard deviation of the fold scores.
+        warnings.filterwarnings("ignore", "invalid value encountered in subtract",
+                                RuntimeWarning, r"numpy\.(?:_core|core)\._methods$")
+        estimator.fit(scores)
+    return estimator
 
 
 def _complete_number_rows(columns: dict[str, np.ndarray], positions: np.ndarray) -> np.ndarray:

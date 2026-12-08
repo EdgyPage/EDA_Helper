@@ -2,9 +2,8 @@
 function from `StepInputs` to `StepResult` that writes nothing; the runner writes what it
 returns.
 
-**What flows from step to step.** Every step but the three Decisions (the Run plan, the
-pruning and the models) runs once for each Target (the runner's pieces), and each loops over
-the Targets it is given, so a Decision step, given every Target, is the same code.
+**What flows from step to step.** The Run plan, the dataset and Objective step, pruning and
+models read the Objective together. The other steps run in pieces, one for each Target.
 
 1. `run_plan_proposal`: the Run plan (`run_plan.run_plan_result`); no later step runs before
    its Decision.
@@ -13,7 +12,8 @@ the Targets it is given, so a Decision step, given every Target, is the same cod
    `profile:explore-<target>` Artifact: the dataset, each column's type, the Unit key and the
    date prepare's Split used, the transforms prepare made, the top levels prepare's Decisions
    kept, and the years of history. The Target's spread in the Training and Validation parts
-   is shown, its balance across them once the Target is known.
+   is shown, its balance across them once the Target is known. Each Clean dataset gets one
+   Gaussian graphical model of the number Targets and their kept number Predictors.
 3. `distributions`: each Predictor's whole distribution, the Target's too: quantiles, the
    distribution fits before and after its transform, box plots per level, and a weekly control
    chart for each Target with a date and each Predictor the suite names.
@@ -104,10 +104,17 @@ from .associations import association_matrix
 from .cache import exact_quantiles, read_column_index
 from .charts_distributions import left_out_sentence
 from .charts_winner import prediction_points_of
-from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset, read_split_units
+from .clean_dataset import (
+    LEFT_OUT_COLUMN,
+    PART_COLUMN,
+    PARTS,
+    eligible_part_rows,
+    open_clean_dataset,
+    read_split_units,
+)
 from .collinearity import condition_indices, pruning_proposals, vif_table
-from .column_types import UNIT_KEY_PREFIX
 from .graph import CausalGraph, read_causal_graph
+from .graphical_models import gaussian_graphical_model_of
 from .leakage import after_outcome_findings
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .lineage import decision_in, lineage_of, raw_columns_of, read_lineage
@@ -136,6 +143,8 @@ from .run_plan import (
     best_of_latest_run,
     column_types_of,
     is_period_set,
+    may_have_kept_copies,
+    prepared_split_unit,
     run_plan_result,
     unit_keys_of,
 )
@@ -159,9 +168,9 @@ from .segments import (
     winners_curse_sentence,
 )
 from .split import unit_codes_for
-from .steps_prepare import (DATA_QUALITY_ID, DUPLICATES_ID, LEFT_OUT_COLUMN, SPLIT_PROPOSAL_ID,
+from .steps_prepare import (DATA_QUALITY_ID, SPLIT_PROPOSAL_ID,
                             TYPED_COLUMNS, WAS_MISSING_SHARE, WEIGHT_COLUMN)
-from .steps_prepare import _is_going_ahead, _kept_change
+from .steps_prepare import _kept_change
 from .suite_control_charts import RUN_RULES, ControlChart, chart_table_of, weekly_chart_of
 from .suite_distributions import (
     DistributionFits,
@@ -217,6 +226,7 @@ FEATURE_PROPOSAL_PREFIX = "feature:"
 FEATURE_TABLE = "table:made-features"
 # A Target's profile, which step 2 writes and every later step reads.
 PROFILE = "profile:explore"
+NUMBER_GRAPH_FIT = "record:number-graph"
 # A Target's lists of Predictors, the models added and those suite.only chose, which models
 # writes for 7 and 8.
 MODELS_PROFILE = "profile:models"
@@ -319,15 +329,18 @@ def run_plan_proposal(inputs: StepInputs) -> StepResult:
 def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
     """Read the Clean dataset and the Objective: for each Target, the Clean dataset holding
     it and its Predictors, each column's type, its Unit key, date and transforms, and the
-    Target's spread in the Training and Validation parts."""
+    Target's spread in the Training and Validation parts. Fit one Gaussian graphical model
+    for the number columns used in each Clean dataset."""
     clean_datasets = inputs.run_file["inputs"]["clean_datasets"]
     if len(clean_datasets) == 0:
         refuse("This explore run names no Clean dataset, so there is nothing to read. Name "
                'one in the Run file\'s inputs.clean_datasets, such as "clean-orders-1", and '
                "call run.go() again.")
     result = StepResult()
+    by_dataset: dict[str, list[dict[str, object]]] = {}
     for target in _targets_of(inputs):
         profile = _profile_of_target(inputs, target)
+        by_dataset.setdefault(profile["dataset"], []).append(profile)
         _check_hypotheses(inputs.run_file, target, profile["predictors"])
         result.artifacts.append(ArtifactData(
             id=artifact_id_of(PROFILE, target), kind="test result",
@@ -338,7 +351,74 @@ def clean_dataset_and_objective(inputs: StepInputs) -> StepResult:
             n=profile["rows"], data=profile))
         result.artifacts.append(_target_by_part_artifact(inputs.study_folder, profile))
         result.lineage_entries.extend(_top_levels_entries(profile))
+    for profiles in by_dataset.values():
+        fit = _number_graph_fit(inputs.study_folder, profiles)
+        result.artifacts.append(fit)
+        result.lineage_entries.extend(_number_graph_lineage(inputs.study_folder, fit))
     return result
+
+
+def _number_graph_fit(study_folder: Path, profiles: list[dict[str, object]]) -> ArtifactData:
+    """Fit the number columns offered across the Targets sharing one Clean dataset."""
+    profile = profiles[0]
+    dataset = profile["dataset"]
+    sources: dict[str, str] = {}
+    for item in profiles:
+        for name in [item["target"], *item["predictors"]]:
+            if item["types"][name] in MEASURE_TYPES:
+                sources[name] = item["column_sources"][name]
+    unit = profile["split_unit"]
+    split_names = [PART_COLUMN, LEFT_OUT_COLUMN]
+    if unit is not None:
+        split_names.append(unit)
+    folder = study_folder / dataset
+    split = open_clean_dataset(folder, split_names)
+    training = np.flatnonzero(eligible_part_rows(split, TRAINING))
+    units, _ = _rote_unit_codes(folder, profile, split, unit, len(split[PART_COLUMN]))
+    data = {"dataset": dataset, "first_target": profile["target"], "column_sources": sources,
+            "marked_left_out": int((split[PART_COLUMN] == TRAINING).sum()) - len(training)}
+    rows = 0
+    if units is None:
+        data.update(columns=[], edges=[], penalty=None, sample=None,
+                    unsampled=None, incomplete=None,
+                    why_not_fitted=("The graph needs the saved Unit groups for the Training "
+                                    "rows. Export the Clean dataset again from Prepare to "
+                                    "save them."))
+    else:
+        columns = _opened_columns(study_folder, profile, list(sources))
+        fit = gaussian_graphical_model_of(
+            {name: numbers_of(columns[name]) for name in sources}, training=training,
+            unit_codes=units, seed=SEED)
+        rows = fit.rows
+        data.update(columns=fit.columns, edges=[asdict(edge) for edge in fit.edges],
+                    penalty=fit.penalty, unsampled=fit.sample.population - fit.sample.size,
+                    incomplete=fit.sample.size - rows, sample=sample_size_text(fit.sample),
+                    why_not_fitted=fit.why_not_fitted)
+    return ArtifactData(
+        id=artifact_id_of(NUMBER_GRAPH_FIT, dataset), kind="test result",
+        title=f"Gaussian graphical model for {dataset}",
+        caption="Adjusted relationships between number columns on the Training sample.",
+        n=rows, data=data)
+
+
+def _number_graph_lineage(study_folder: Path, fit: ArtifactData) -> list[LineageEntry]:
+    """Attach evidence for named Derived sets that supply fitted number columns."""
+    dataset = fit.data["dataset"]
+    by_source: dict[str, list[str]] = {}
+    for name in fit.data["columns"]:
+        source = fit.data["column_sources"][name]
+        if source != dataset:
+            by_source.setdefault(source, []).append(name)
+    lineage = []
+    for source, names in by_source.items():
+        raw = _feature_origins(study_folder, study_folder / dataset, [source], names)
+        for name in names:
+            if not raw[name]:
+                continue
+            lineage.append(LineageEntry(
+                column=name, step=STEP_TWO, raw_columns=raw[name], artifact_id=fit.id,
+                reason=f"The number graph read this column from {source}", left_as_it_was=True))
+    return lineage
 
 
 def distributions(inputs: StepInputs) -> StepResult:
@@ -465,8 +545,7 @@ def _for_each_target(inputs: StepInputs,
 
 
 def _targets_of(inputs: StepInputs) -> list[str]:
-    """The Targets this call of a step reads: one for a piece, every one for a Decision
-    step."""
+    """The Targets this call of a step reads."""
     return [entry["target"] for entry in inputs.run_file["objective"]["targets"]]
 
 
@@ -500,12 +579,14 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
     names = [target, *predictors]
     named = inputs.run_file["inputs"]
     for dataset in named["clean_datasets"]:
-        types, derived = _column_types_of(inputs.study_folder, dataset, named["derived_sets"])
+        types, derived, sources = _column_types_of(
+            inputs.study_folder, dataset, named["derived_sets"])
         if all(name in types for name in names):
             _check_types(target, predictors, types)
             profile = _profile_of_dataset(inputs.study_folder, dataset, derived, target,
                                           predictors, types)
             profile["feature_types"] = types
+            profile["column_sources"] = {name: sources[name] for name in names}
             profile["units"] = target_units_of(inputs.run_file["objective"]).get(target, "")
             return profile
     refuse(f"No Clean dataset named in the Run file holds {target} and every Predictor offered "
@@ -514,17 +595,21 @@ def _profile_of_target(inputs: StepInputs, target: str) -> dict[str, object]:
 
 
 def _column_types_of(study_folder: Path, dataset: str,
-                     derived_sets: list[str]) -> tuple[dict[str, str], list[str]]:
+                     derived_sets: list[str]
+                     ) -> tuple[dict[str, str], list[str], dict[str, str]]:
     """Each column's type in the Clean dataset `dataset` and the Derived sets named that were
-    made from it, and the names of those Derived sets."""
+    made from it, the names of those Derived sets and the source of each column."""
     types = column_types_of(read_column_index(study_folder / dataset))
+    sources = dict.fromkeys(types, dataset)
     derived = []
     for name in derived_sets:
         index = read_column_index(study_folder / name)
         if index.get("clean_dataset") == dataset:
             derived.append(name)
-            types.update(column_types_of(index))
-    return types, derived
+            added = column_types_of(index)
+            types.update(added)
+            sources.update(dict.fromkeys(added, name))
+    return types, derived, sources
 
 
 def _check_types(target: str, predictors: list[str], types: dict[str, str]) -> None:
@@ -559,7 +644,7 @@ def _profile_of_dataset(study_folder: Path, dataset: str, derived: list[str], ta
     unit_key = None
     if unit_keys:
         unit_key = unit_keys[0]
-    split_unit, known_split_unit = _prepared_split_unit(prepare_run_file)
+    split_unit, known_split_unit = prepared_split_unit(prepare_run_file)
     if known_split_unit and split_unit in columns:
         unit_key = split_unit
     date_column = _date_column_of(prepare_run_file, types)
@@ -576,7 +661,7 @@ def _profile_of_dataset(study_folder: Path, dataset: str, derived: list[str], ta
             "split_method": _prepared_split_method(prepare_run_file),
             "minimum_bin_units": (prepare_run_file["split"].get("floors") or {}).get(
                 "units", 1),
-            "kept_copies": _may_have_kept_copies(prepare_run_file),
+            "kept_copies": may_have_kept_copies(prepare_run_file),
             "years_of_history": _years_of(columns, date_column),
             "transforms": {name: other for name, other in transforms.items()
                            if other in types},
@@ -586,32 +671,6 @@ def _profile_of_dataset(study_folder: Path, dataset: str, derived: list[str], ta
             "rows": len(columns[PART_COLUMN]),
             "rows_by_part": {part: int(parts.get(part, 0))
                              for part in (TRAINING, VALIDATION, CONFIRMATION)}}
-
-
-def _may_have_kept_copies(prepare: dict[str, object]) -> bool:
-    """Whether Prepare offered to drop exact copies and kept them in the Split."""
-    offered = any(item["id"] == DUPLICATES_ID for item in prepare["proposals"])
-    return offered and not _is_going_ahead(DUPLICATES_ID, prepare["decisions"])
-
-
-def _prepared_split_unit(prepare: dict[str, object]) -> tuple[str | None, bool]:
-    """Read the Unit key the saved Split used, or recover a single unambiguous key."""
-    for proposal in prepare["proposals"]:
-        if proposal["id"] == SPLIT_PROPOSAL_ID and "unit_key" in proposal["change"]:
-            return proposal["change"]["unit_key"], True
-    supplied = prepare["split"]["unit_key"]
-    if supplied is not None:
-        return supplied, True
-    decisions = prepare["decisions"]
-    keys = [item["columns"][0] for item in prepare["proposals"]
-            if item["id"].startswith(UNIT_KEY_PREFIX)
-            and _is_going_ahead(item["id"], decisions)]
-    if len(keys) == 1:
-        return keys[0], True
-    if any(key.startswith(UNIT_KEY_PREFIX) and _is_going_ahead(key, decisions)
-           for key in decisions):
-        return None, False
-    return None, not keys
 
 
 def _prepared_split_method(prepare: dict[str, object]) -> str:
@@ -1664,9 +1723,9 @@ def _rote_inputs(study_folder: Path, profile: dict[str, object],
     folder = study_folder / profile["dataset"]
     if "known_split_unit" not in profile:
         prepare = read_run_file(folder / RUN_FILE)
-        unit, known = _prepared_split_unit(prepare)
+        unit, known = prepared_split_unit(prepare)
         profile = profile | {"split_unit": unit, "known_split_unit": known,
-                             "kept_copies": _may_have_kept_copies(prepare)}
+                             "kept_copies": may_have_kept_copies(prepare)}
     unit = profile["split_unit"]
     named = sources if unit is None else [*sources, unit]
     unavailable = [name for name in named

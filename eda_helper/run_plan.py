@@ -45,9 +45,11 @@ plan refuses a date Predictor later than the Run file's `effects.outcome_time_co
 Training row of a dataset holding both, and a Predictor measured by a child of the Target's
 Node in a Causal graph the Run file names. An explore plan fits each Predictor alone on the
 Training part, scored on the Validation part, in the first dataset holding its Target, and
-proposes leaving out, as well as the Run plan's own Proposal, each column too good to be true
-(with a warning, so its Decision needs a reason) and each identifier that predicts: one
-Proposal each, `leave_out:<Target>:<column>`.
+searches each Target's offered Predictors for a Markov blanket on Training and measures its
+members on Validation. It proposes leaving out each column too good to be true, each possible
+child suggested by the blanket and each identifier that predicts. There is one Proposal per
+Target and column (`leave_out:<Target>:<column>`). A column too good to be true or a possible
+child gets a warning, so its Decision needs a reason.
 
 **`suite.only: "best"`.** An explore run whose Run file's `suite.only` is "best" fits, for
 each Target, the best of each family of models in the top `suite.leaderboard` slots (that
@@ -87,16 +89,23 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import bayesian_network, features
-from .artifacts import CHECK_METHOD, artifact_id_of, packet_files_of
+from . import bayesian_network, features, graph_data
+from .artifacts import CHECK_METHOD, artifact_id_of, json_number_of, packet_files_of
 from .cache import DATE_TYPES, MEASURE_TYPES, is_column_folder, read_column_index
-from .clean_dataset import PART_COLUMN, open_clean_dataset
+from .clean_dataset import (
+    LEFT_OUT_COLUMN,
+    PART_COLUMN,
+    eligible_part_rows,
+    open_clean_dataset,
+    read_split_units,
+)
 from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, UNIT_KEY_PREFIX, is_identifier
 from .graph import read_causal_graph
+from .graphical_models import BLANKET_RESAMPLE_SEED, MarkovBlanket, markov_blanket_of
 from .group_features import ROLLING_WINDOW_DAYS
-from .intervals import confidence_of
-from .leakage import (TOO_GOOD, Finding, after_outcome_findings, child_of_target_findings,
-                      one_column_findings)
+from .intervals import confidence_of, level_text, resamples_of
+from .leakage import (POSSIBLE_CHILD, TOO_GOOD, Finding, after_outcome_findings,
+                      child_of_target_findings, one_column_findings, possible_child_findings)
 from .lineage import raw_columns_of, read_lineage
 from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
@@ -110,8 +119,11 @@ from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
                           earlier_rates, estimate_text, gathered_sizes, projected_work_of,
                           sizes_of, step_operations_of)
-from .steps_prepare import LEFT_OUT_COLUMN, SPLIT_PROPOSAL_ID, WAS_MISSING_SHARE
-from .suite_models import CHANCE_TYPES, EXPLANATORY_ROWS, MODELS, MOST_LEVELS, model_row
+from .split import unit_codes_for
+from .steps_prepare import DUPLICATES_ID, SPLIT_PROPOSAL_ID, WAS_MISSING_SHARE, _is_going_ahead
+from .suite_models import (CHANCE_TYPES, EXPLANATORY_ROWS, MODELS, MOST_LEVELS, TARGET_TYPES,
+                           model_row)
+from .suite_transforms import numbers_of
 from .text import number_text, percent_text
 from .units import REACHED_THE_END
 
@@ -140,6 +152,8 @@ TRAINING_PART = "training"
 # whose plan proposes leaving a Predictor out, or refuses one, for giving its Target away.
 LEAVE_OUT_PREFIX = "leave_out:"
 LEAVE_OUT_WORKFLOWS = ("explore",)
+BLANKET_TABLE = "table:markov-blanket"
+BLANKET_SOURCE = "record:markov-blanket-source"
 LEAKAGE_REFUSAL_WORKFLOWS = ("effects",)
 # Past this share of the rows, one level leaves every other group small beside it.
 LARGEST_LEVEL_SHARE = 0.95
@@ -209,16 +223,20 @@ class _Section:
 
 @dataclass(frozen=True, kw_only=True)
 class _Dataset:
-    """One Clean dataset, opened: its columns mapped, with the columns of each Derived set made
-    from it that the Run file names; each column's type; the columns of its Period sets; its
-    Unit keys, as prepare marked them; its Lineage; each row's Unit as a code (-1 missing),
-    with how many Units there are, or None with no Unit key; and which rows are in the
-    Training part and which in the Validation part."""
+    """One Clean dataset with mapped columns and any Derived sets named in the Run file.
+
+    Records each column's type and source, which columns come from Period sets, and the
+    Lineage and Unit keys from Prepare. Unit codes use -1 for missing values. With no Unit
+    key the codes are None. The part masks identify Training and Validation rows.
+    """
 
     name: str
+    folder: Path
+    prepare: dict[str, object]
     rows: int
     columns: dict[str, pd.Series]
     types: dict[str, str]
+    column_sources: dict[str, str]
     period_set_columns: set[str]
     unit_keys: list[str]
     lineage: list[LineageEntry]
@@ -286,8 +304,7 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
         result.proposals[0] = dataclasses.replace(
             plan, evidence=f"{plan.evidence} {_best_sentence(best)}")
     if workflow in LEAVE_OUT_WORKFLOWS:
-        level = confidence_of(inputs.run_file)
-        result.proposals.extend(_leave_out_proposals(roles, datasets, level))
+        add_result(result, _explore_leakage(roles, datasets, confidence_of(inputs.run_file)))
     return result
 
 
@@ -375,7 +392,7 @@ class _ModelLibraryDataset:
 def _model_library_dataset(study_folder: Path, name: str, derived: list[str],
                            sizes: dict[str, float]) -> _ModelLibraryDataset:
     """Open the dataset and estimate each graph regression's cost from its own design."""
-    columns, types, _ = _columns_and_types(study_folder, name, derived)
+    columns, types, _, _ = _columns_and_types(study_folder, name, derived)
     clean_types = column_types_of(read_column_index(study_folder / name))
     graph = bayesian_network.latest_graph_of(study_folder, clean_types)
     parents = {}
@@ -630,15 +647,19 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
     it."""
     folder = study_folder / name
     index = read_column_index(folder)
-    columns, types, period_set_columns = _columns_and_types(study_folder, name, derived_sets)
-    unit_keys = unit_keys_of(read_run_file(folder / RUN_FILE))
+    columns, types, period_set_columns, sources = _columns_and_types(
+        study_folder, name, derived_sets)
+    prepare = read_run_file(folder / RUN_FILE)
+    unit_keys = unit_keys_of(prepare)
     held_unit_keys = [key for key in unit_keys if key in columns]
     unit_codes = None
     unit_count = 0
     if held_unit_keys:
         unit_codes, unit_names = _codes_of(columns[held_unit_keys[0]])
         unit_count = len(unit_names)
-    return _Dataset(name=name, rows=index["rows"], columns=columns, types=types,
+    return _Dataset(name=name, folder=folder, prepare=prepare, rows=index["rows"],
+                    columns=columns, types=types,
+                    column_sources=sources,
                     period_set_columns=period_set_columns, unit_keys=unit_keys,
                     lineage=read_lineage(folder)[0], unit_codes=unit_codes,
                     unit_count=unit_count,
@@ -647,13 +668,15 @@ def _opened_dataset(study_folder: Path, name: str, derived_sets: list[str]) -> _
 
 
 def _columns_and_types(study_folder: Path, name: str, derived_sets: list[str]
-                       ) -> tuple[dict[str, pd.Series], dict[str, str], set[str]]:
+                       ) -> tuple[dict[str, pd.Series], dict[str, str], set[str],
+                                  dict[str, str]]:
     """The columns of the Clean dataset `name` in the Study, mapped, with those of each
     Derived set in `derived_sets` made from it; each column's type; and the columns of its
-    Period sets."""
+    Period sets and the sources of all its columns."""
     folder = study_folder / name
     columns = open_clean_dataset(folder)
     types = column_types_of(read_column_index(folder))
+    sources = dict.fromkeys(types, name)
     period_set_columns = set()
     for derived in derived_sets:
         derived_folder = study_folder / derived
@@ -662,11 +685,12 @@ def _columns_and_types(study_folder: Path, name: str, derived_sets: list[str]
             continue
         derived_columns = open_clean_dataset(derived_folder)
         columns.update(derived_columns)
+        sources.update(dict.fromkeys(derived_columns, derived))
         types.update(column_types_of(derived_index))
         # A periods run's columns are its Period set's.
         if is_period_set(derived):
             period_set_columns.update(derived_columns)
-    return columns, types, period_set_columns
+    return columns, types, period_set_columns, sources
 
 
 def is_period_set(name: str) -> bool:
@@ -692,6 +716,32 @@ def unit_keys_of(prepare_run_file: dict[str, object]) -> list[str]:
     if split_unit_key is not None and split_unit_key not in unit_keys:
         unit_keys.append(split_unit_key)
     return unit_keys
+
+
+def prepared_split_unit(prepare: dict[str, object]) -> tuple[str | None, bool]:
+    """Read the Unit key the saved Split used, or recover a single unambiguous key."""
+    for proposal in prepare["proposals"]:
+        if proposal["id"] == SPLIT_PROPOSAL_ID and "unit_key" in proposal["change"]:
+            return proposal["change"]["unit_key"], True
+    supplied = prepare["split"]["unit_key"]
+    if supplied is not None:
+        return supplied, True
+    decisions = prepare["decisions"]
+    keys = [item["columns"][0] for item in prepare["proposals"]
+            if item["id"].startswith(UNIT_KEY_PREFIX)
+            and _is_going_ahead(item["id"], decisions)]
+    if len(keys) == 1:
+        return keys[0], True
+    if any(key.startswith(UNIT_KEY_PREFIX) and _is_going_ahead(key, decisions)
+           for key in decisions):
+        return None, False
+    return None, not keys
+
+
+def may_have_kept_copies(prepare: dict[str, object]) -> bool:
+    """Whether Prepare offered to drop exact copies and kept them in the Split."""
+    offered = any(item["id"] == DUPLICATES_ID for item in prepare["proposals"])
+    return offered and not _is_going_ahead(DUPLICATES_ID, prepare["decisions"])
 
 
 def add_result(result: StepResult, other: StepResult) -> None:
@@ -1517,21 +1567,170 @@ def _leakage_refusals(run_file: dict[str, object], study_folder: Path, roles: _R
     return list(dict.fromkeys(finding.sentence for finding in findings))
 
 
-def _leave_out_proposals(roles: _Roles, datasets: list[_Dataset],
-                         level: float) -> list[Proposal]:
-    """A Proposal to leave out each Predictor that, alone, predicts its Target too well to be
-    true, and each identifier that predicts it, fitted in the first dataset holding the
-    Target, each identifier's interval at confidence `level`."""
-    proposals = []
+def _explore_leakage(roles: _Roles, datasets: list[_Dataset], level: float) -> StepResult:
+    """Measure blankets and collect one leave-out Proposal per Target and Predictor."""
+    result = StepResult()
+    split_units: dict[str, np.ndarray | None] = {}
     for target, predictors in roles.predictors.items():
-        for dataset in _holding(datasets, target)[:1]:
+        holding = _holding(datasets, target)
+        findings = []
+        for dataset in holding[:1]:
             findings = one_column_findings(
                 dataset.columns, dataset.types, target=target,
                 predictors=_predictors_held(dataset, target, predictors),
                 in_training=dataset.in_training, in_validation=dataset.in_validation,
                 unit_codes=dataset.unit_codes, level=level)
-            proposals += [_leave_out_proposal(finding) for finding in findings]
-    return proposals
+        for dataset in holding:
+            if not all(name in dataset.types for name in predictors):
+                continue
+            if dataset.types[target] not in TARGET_TYPES:
+                break
+            try:
+                if dataset.name not in split_units:
+                    split_units[dataset.name] = _blanket_units_of(dataset)
+            except Refused as problem:
+                _add_blanket_evidence(result, {}, dataset, target, predictors, level,
+                                      unavailable=str(problem))
+                break
+            blanket = _explore_blanket_of(
+                dataset, target, predictors, level, split_units[dataset.name])
+            _add_blanket_evidence(
+                result, blanket.validation, dataset, target, predictors, level)
+            findings.extend(possible_child_findings(
+                target=target, child_evidence=blanket.child_evidence,
+                source=dataset.name, column_sources=dataset.column_sources))
+            break
+        by_column: dict[str, list[Finding]] = {}
+        for finding in findings:
+            by_column.setdefault(finding.column, []).append(finding)
+        result.proposals.extend(_leave_out_proposal(group) for group in by_column.values())
+    return result
+
+
+def _blanket_units_of(dataset: _Dataset) -> np.ndarray | None:
+    """Use the saved Split Units, or recover known Units from a legacy Clean dataset."""
+    units = read_split_units(dataset.folder, dataset.rows)
+    if units is not None:
+        return units
+    key, known = prepared_split_unit(dataset.prepare)
+    keys = {} if key is None else open_clean_dataset(dataset.folder, [key])
+    unresolved = key is None or key not in keys or keys[key].isna().any()
+    if not known or (key is not None and key not in keys) or (
+            unresolved and may_have_kept_copies(dataset.prepare)):
+        refuse("The blanket needs the saved Unit groups for these rows. Export the Clean "
+               "dataset again from Prepare to save them.")
+    if key is None:
+        return None
+    return unit_codes_for(keys, key, dataset.rows)
+
+
+def _explore_blanket_of(dataset: _Dataset, target: str, predictors: list[str],
+                        level: float, units: np.ndarray | None) -> MarkovBlanket:
+    """Find a Target's Training blanket among its offered measure and category Predictors."""
+    candidates = [name for name in predictors if dataset.types[name] in TARGET_TYPES]
+    names = [target, *candidates]
+    columns = {name: numbers_of(dataset.columns[name]) for name in names}
+    split = open_clean_dataset(dataset.folder, [PART_COLUMN, LEFT_OUT_COLUMN])
+    nominal = [name for name in names if dataset.types[name] == "categorical"]
+    training = graph_data.same_part_cross_products(
+        columns, nominal=nominal, part="Training", level=level,
+        rows=np.flatnonzero(eligible_part_rows(split, TRAINING_PART)),
+        unit_codes=units)
+    validation = graph_data.same_part_cross_products(
+        columns, nominal=nominal, part="Validation", level=level,
+        rows=np.flatnonzero(eligible_part_rows(split, FLOOR_PART)),
+        unit_codes=units)
+    return markov_blanket_of(training, validation, target=target, predictors=candidates)
+
+
+def _add_blanket_evidence(result: StepResult,
+                          measurements: dict[str, graph_data.PartialCorrelation],
+                          dataset: _Dataset, target: str, predictors: list[str], level: float,
+                          *, unavailable: str | None = None) -> None:
+    """Save the Validation table and the actual pre-Decision sources it used."""
+    sources = {name: dataset.column_sources[name] for name in [target, *predictors]
+               if dataset.types[name] in TARGET_TYPES}
+    table = _blanket_table(measurements, dataset.name, target, sources, level,
+                           unavailable=unavailable)
+    source_id = artifact_id_of(BLANKET_SOURCE, target)
+    result.artifacts.extend([table, ArtifactData(
+        id=source_id, kind="test result", title=f"Source of the Markov blanket for {target}",
+        caption="Columns offered to the Training search before the Run plan Decisions.",
+        n=table.n, data={"target": target, "clean_dataset": dataset.name,
+                         "column_sources": sources, "selected_predictors": list(measurements),
+                         "why_not_searched": unavailable})])
+    _add_blanket_lineage(result, dataset, list(measurements), source_id)
+
+
+def _add_blanket_lineage(result: StepResult, dataset: _Dataset, columns: list[str],
+                         source_id: str) -> None:
+    """Keep the original column source even when Explore later picks another dataset."""
+    by_source = {}
+    for name in columns:
+        source = dataset.column_sources[name]
+        raw = raw_columns_of(dataset.lineage, name)
+        if source != dataset.name:
+            if source not in by_source:
+                folder = dataset.folder.parent / source
+                by_source[source] = read_lineage(folder, allow_empty=True)[0]
+            derived = by_source[source]
+            raw = []
+            if any(entry.column == name for entry in derived):
+                raw = raw_columns_of([*dataset.lineage, *derived], name)
+        if not raw:
+            continue
+        result.lineage_entries.append(LineageEntry(
+            column=name, step=STEP, raw_columns=raw,
+            reason=f"The blanket read this column from {source} before the Run plan Decisions",
+            artifact_id=source_id, left_as_it_was=True))
+
+
+def _blanket_table(measurements: dict[str, graph_data.PartialCorrelation], dataset: str,
+                   target: str, sources: dict[str, str], level: float, *,
+                   unavailable: str | None = None) -> ArtifactData:
+    """Keep the Validation strengths, intervals, observation counts and measurement notes."""
+    rows = []
+    for name, measured in measurements.items():
+        note = measured.why_not_testable or ""
+        if measured.falls_below_threshold:
+            note = "The Validation strength is below the search threshold."
+        rows.append({"Column": name, "Strength": json_number_of(measured.strength),
+                     "Interval low": json_number_of(measured.low),
+                     "Interval high": json_number_of(measured.high),
+                     "Validation rows": measured.rows, "Validation Units": measured.units,
+                     "Note": note})
+    count = max((measured.rows for measured in measurements.values()), default=0)
+    derived = [f"{name} from {source}" for name, source in sources.items() if source != dataset]
+    source = f"Source data for the blanket is {dataset}."
+    if derived:
+        source += f" It read {', '.join(derived)}."
+    caption = _blanket_caption(source, level, measurements, unavailable)
+    return ArtifactData(
+        id=artifact_id_of(BLANKET_TABLE, target), kind="table",
+        title=f"Markov blanket for {target}",
+        caption=caption,
+        n=count, data=pd.DataFrame(rows, columns=["Column", "Strength", "Interval low",
+            "Interval high", "Validation rows", "Validation Units", "Note"]))
+
+
+def _blanket_caption(source: str, level: float,
+                     measurements: dict[str, graph_data.PartialCorrelation],
+                     unavailable: str | None) -> str:
+    """Explain the available blanket evidence and the Unit interval policy."""
+    if unavailable is not None:
+        return f"{source} {unavailable}"
+    if not measurements:
+        return f"{source} The Training search selected no Predictors for the blanket."
+    caption = (f"{source} Strengths and {level_text(level)} confidence intervals on "
+               "Validation. Each strength ranges from 0 to 1 and measures how closely the "
+               "column and the Target are related after adjusting for the other selected "
+               "columns. Each measurement uses eligible rows with values in every column "
+               "it reads.")
+    if any(value.units < value.rows for value in measurements.values()):
+        caption += (" When a Unit contributes several rows, the interval keeps them together "
+                    f"in {count_of(resamples_of(level), 'whole-Unit draw')} with seed "
+                    f"{BLANKET_RESAMPLE_SEED}.")
+    return caption
 
 
 def _predictors_held(dataset: _Dataset, target: str, predictors: list[str]) -> list[str]:
@@ -1539,20 +1738,26 @@ def _predictors_held(dataset: _Dataset, target: str, predictors: list[str]) -> l
     return [column for column in predictors if column in dataset.columns and column != target]
 
 
-def _leave_out_proposal(finding: Finding) -> Proposal:
-    """The Proposal to leave the finding's column out of its Target's Predictors: with a
-    warning where it is too good to be true, so its Decision takes a reason."""
-    column, target = finding.column, finding.target
+def _leave_out_proposal(findings: list[Finding]) -> Proposal:
+    """One Proposal to leave a column out, with every finding on it for this Target."""
+    column, target = findings[0].column, findings[0].target
     proposal_id = f"{LEAVE_OUT_PREFIX}{target}:{column}"
     warn = []
-    if finding.problem == TOO_GOOD:
-        warn = [f"{column} predicts {target} almost alone, which is more often a leak than a "
-                f"real signal. Decide it with your reason: accept to leave {column} out, or "
-                f"keep it by rejecting, saying why {column} is known before {target} is: "
-                f'run.decide("{proposal_id}", "reject", reason="...").']
+    if any(finding.problem == TOO_GOOD for finding in findings):
+        warn.append(f"{column} predicts {target} almost alone, which is more often a leak "
+                    f"than a real signal. Decide it with your reason: accept to leave {column} "
+                    f"out, or keep it by rejecting, saying why {column} is known before "
+                    f'{target} is: run.decide("{proposal_id}", "reject", reason="...").')
+    for finding in findings:
+        if finding.problem != POSSIBLE_CHILD:
+            continue
+        warn.append(f"The Training search in {finding.source} flagged {column} as a possible "
+                    f"child of {target}. It may leak {target}'s value. "
+                    f"Accept to leave {column} out, or reject to keep it. Give your reason.")
+    evidence = " ".join(finding.sentence for finding in findings)
     return Proposal(id=proposal_id, step=STEP, columns=[column],
                     change={"target": target, "leave_out": column},
-                    evidence=(f"{finding.sentence} Accepting leaves {column} out of {target}'s "
+                    evidence=(f"{evidence} Accepting leaves {column} out of {target}'s "
                               "Predictors in this run."),
                     warn=warn)
 

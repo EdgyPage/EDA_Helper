@@ -17,7 +17,9 @@ Its own sections, between the shell's Summary and its Lineage:
   - *Predictors ranked by effect size*: the effect sizes (drawn), the ranking tables, and each
     Predictor opening to its claim: its tests, the assumptions checked and its interval; then
     the tests the Run file names.
-  - *Associations* (drawn) and *Collinearity and pruning*, with each pruning Proposal.
+  - *Associations*: the association matrix, the Target's Validation measurements for its
+    Training blanket, and the shared number graph once per Clean dataset.
+  - *Collinearity and pruning*, with each pruning Proposal.
   - *Models*: the Predictors each list reads, each model's misses on the Validation part
     against the baseline, full and pruned, drawn as dots by their spread (never one mean
     score), the scores, each model's confusion matrix (a Target of classes) or its error
@@ -70,6 +72,7 @@ from .charts_findings import (
     effect_sizes_chart,
     model_errors_chart,
     segment_gaps_chart,
+    undirected_graph_chart,
 )
 from .charts_winner import charts_from_tables
 from .costs import reads_setting
@@ -79,13 +82,16 @@ from .lineage import add_lineage_entry, read_lineage
 from .model_cards import card_id_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Claim, LineageEntry, Proposal, Sample, StepInputs
+from .records import UndirectedEdge
 from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting, out_model_warnings
-from .run_plan import BASELINE_ROW, FITTED_MODEL_NAME, models_offered_for
+from .run_plan import BASELINE_ROW, BLANKET_SOURCE, BLANKET_TABLE, FITTED_MODEL_NAME
+from .run_plan import models_offered_for
 from .segments import (FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, SEGMENT_TEST_METHOD, found_note_of,
                        leaderboard_slots_of, ranking_measures_of, ranking_rule_of)
 from .steps_explore import (FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE, MISSINGNESS,
-                            MISSINGNESS_ENTRY, MODELS_PROFILE, SCORE_DETAIL_IDS,
-                            SEGMENTS_PROFILE, WEIGHTS_SENTENCE, _pooled_levels_id)
+                            MISSINGNESS_ENTRY, MODELS_PROFILE, NUMBER_GRAPH_FIT,
+                            SCORE_DETAIL_IDS, SEGMENTS_PROFILE, WEIGHTS_SENTENCE,
+                            _pooled_levels_id)
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_models import BAYESIAN_NETWORK_ROW, NUMBER_TYPES, model_row
 from .suite_tests import STANDARD_TESTS, TESTS
@@ -297,6 +303,9 @@ def _linked_columns_of(inputs: StepInputs, profiles: list[dict[str, object]]) ->
     columns = []
     for profile in profiles:
         columns += [profile["target"], *profile["predictors"], *_partners_of(profile)]
+    for artifact in inputs.earlier[RUN_PLAN_STEP].artifacts:
+        if artifact.id.startswith(f"{BLANKET_SOURCE}-"):
+            columns.extend(artifact.data["selected_predictors"])
     for artifact in inputs.earlier[MODELS].artifacts:
         if artifact.id.startswith(f"{MODELS_PROFILE}-"):
             for feature in artifact.data.get("features", []):
@@ -529,7 +538,7 @@ def _target_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     bodies = {"read": _read_html(links, profile),
               "distributions": _distributions_html(inputs, links, profile),
               "ranked": _ranked_html(inputs, links, profile),
-              "associations": _associations_html(links, target),
+              "associations": _associations_html(links, target, profile["dataset"]),
               "collinearity": _collinearity_html(inputs, links, target),
               "models": _models_html(inputs, links, lineage, profile, views),
               "cards": _cards_html(inputs, links, profile),
@@ -985,17 +994,107 @@ def _float_of(value: object) -> float:
     return float(value)
 
 
-def _associations_html(links: report.ReportLinks, target: str) -> str:
-    """The association matrix of the Target and its Predictors, drawn, every pair's measure
-    and interval in its table."""
+def _associations_html(links: report.ReportLinks, target: str, dataset: str) -> str:
+    """Show the association matrix, the Target's blanket and any shared number graph."""
     matrix = links.artifacts.get(artifact_id_of("table:associations", target))
+    shown = []
     if matrix is None:
-        return "<p>No association matrix was made for this Target.</p>"
-    chart = association_heatmap_chart(matrix.data, artifact_id_of("graph:associations", target),
-                                      drawn_for=report.drawn_from(links, matrix.id))
-    entries = ("pearson-r", "spearman-rho", "correlation-ratio", "cramers-v")
-    return (f"<p>{page.escaped_text(matrix.caption)} {_guide_links(entries, links)}</p>"
-            f"{_figure_drawn_from(chart, matrix, links)}")
+        shown.append("<p>No association matrix was made for this Target.</p>")
+    else:
+        chart = association_heatmap_chart(
+            matrix.data, artifact_id_of("graph:associations", target),
+            drawn_for=report.drawn_from(links, matrix.id))
+        entries = ("pearson-r", "spearman-rho", "correlation-ratio", "cramers-v")
+        guide = _guide_links(entries, links)
+        shown.append(f"<p>{page.escaped_text(matrix.caption)} {guide}</p>")
+        shown.append(_figure_drawn_from(chart, matrix, links))
+    blanket = links.artifacts.get(artifact_id_of(BLANKET_TABLE, target))
+    if blanket is not None:
+        shown.append(_blanket_html(blanket, links, target))
+    graph = links.artifacts.get(artifact_id_of(NUMBER_GRAPH_FIT, dataset))
+    if graph is not None and graph.data["first_target"] == target:
+        shown.append(_number_graph_html(graph, links))
+    return "\n".join(shown)
+
+
+def _blanket_html(blanket: ArtifactData, links: report.ReportLinks, target: str) -> str:
+    """Show the Training-selected blanket with its measurements on Validation."""
+    guide = report.guide_link("markov-blanket", links, fallback="Markov blanket")
+    selected = ("The blanket uses Predictors offered before the Run plan Decisions. "
+                "Explore searches on Training and measures the selected columns on Validation. "
+                "One Unit can be an order with several rows.")
+    source_id = artifact_id_of(BLANKET_SOURCE, target)
+    source = ""
+    if source_id in links.artifacts:
+        source = report.citation_chips([source_id], links)
+    table = blanket.data.copy()
+    table["Column"] = [
+        page.HtmlCell(html=report.column_html(name, links)) for name in table["Column"]]
+    return f"<p>{guide}. {selected} {source}</p>{_table_html(replace(blanket, data=table))}"
+
+
+def _number_graph_html(fit: ArtifactData, links: report.ReportLinks) -> str:
+    """Draw the Clean dataset's shared number graph from its saved Training fit."""
+    data = fit.data
+    guide = report.guide_link("gaussian-graphical-model", links,
+                              fallback="Gaussian graphical model")
+    dataset = page.escaped_text(data["dataset"])
+    title = f"{guide} for {dataset}"
+    source = report.citation_chips([fit.id], links)
+    sample = _number_graph_sample_html(data, fit.n)
+    if data["why_not_fitted"] is not None:
+        why = page.escaped_text(data["why_not_fitted"])
+        return f"<p>{title}. {why} {sample} {source}</p>"
+    columns = data["columns"]
+    sources = data["column_sources"]
+    datasets = list(dict.fromkeys([data["dataset"], *(sources[name] for name in columns)]))
+    drawn_for = replace(report.drawn_from(links, fit.id), datasets=datasets)
+    edges = [UndirectedEdge(**edge) for edge in data["edges"]]
+    chart = undirected_graph_chart(
+        columns, edges, artifact_id_of("graph:number-columns", data["dataset"]),
+        drawn_for=drawn_for, rows_drawn=fit.n,
+        rows_left_out=data["marked_left_out"] + data["unsampled"] + data["incomplete"])
+    fitted = ", ".join(_number_graph_columns(data, links))
+    method = ("The fit uses number columns put on a common scale by rank. It chooses how "
+              "strongly to shrink the relationships by fitting and scoring on five groups "
+              f"in turn, keeping each Unit's rows together. {sample}")
+    return (f"<p>{title}. It uses the number Targets and kept number Predictors across all "
+            "Targets that use this Clean dataset. Each arc joins two columns estimated to "
+            "be related once every other "
+            f"number column is adjusted for. Columns fitted: {fitted}.</p>"
+            f"{report.add_figure(chart, links, sources=[fit], method=method)}")
+
+
+def _number_graph_columns(data: dict[str, object], links: report.ReportLinks) -> list[str]:
+    """The fitted columns, naming any Derived set that supplies one."""
+    named = []
+    for name in data["columns"]:
+        source = data["column_sources"][name]
+        shown = report.column_html(name, links)
+        if source != data["dataset"]:
+            shown += f" from {page.escaped_text(source)}"
+        named.append(shown)
+    return named
+
+
+def _number_graph_sample_html(data: dict[str, object], fitted_rows: int) -> str:
+    """Distinguish exclusions by the Split, the draw and incomplete sampled rows."""
+    skipped = count_of(data["marked_left_out"], "Training row")
+    marked = f"The Split marked {skipped} to leave out."
+    if data["sample"] is None:
+        return marked
+    incomplete = data["incomplete"]
+    fitted = count_of(fitted_rows, "row")
+    if data["unsampled"]:
+        sample = page.escaped_text(data["sample"])
+        scope = f"The Training sample from the eligible rows was {sample}."
+        missing_rows = count_of(incomplete, "sampled Training row")
+    else:
+        eligible = count_of(fitted_rows + incomplete, "eligible Training row")
+        scope = f"The fit considered all {eligible}."
+        missing_rows = count_of(incomplete, "eligible Training row")
+    return (f"{marked} {scope} It used {fitted} with complete values. "
+            f"{missing_rows} had a missing or non-finite value.")
 
 
 def _collinearity_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> str:

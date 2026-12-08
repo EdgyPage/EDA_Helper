@@ -457,7 +457,7 @@ def predictor_link(column: str) -> str:
             f"{page.escaped_text(column)}</a>")
 
 
-def _column_html(column: str, links: ReportLinks) -> str:
+def column_html(column: str, links: ReportLinks) -> str:
     """A column's name: a link to its Lineage where it is a Predictor, else its name."""
     if column in links.predictors:
         return predictor_link(column)
@@ -465,14 +465,17 @@ def _column_html(column: str, links: ReportLinks) -> str:
 
 
 def _columns_html(columns: list[str], links: ReportLinks) -> str:
-    """Columns' names, each as `_column_html` writes it, joined by commas."""
-    return ", ".join(_column_html(column, links) for column in columns)
+    """Columns' names, each as `column_html` writes it, joined by commas."""
+    return ", ".join(column_html(column, links) for column in columns)
 
 
-def guide_link(entry: str, links: ReportLinks) -> str:
+def guide_link(entry: str, links: ReportLinks, *, fallback: str | None = None) -> str:
     """A link to the Statistics guide's entry `entry`, by its name ("hedges-g") or its anchor
-    ("guide-hedges-g"), named by its title; the Methods appendix holds the entry."""
+    ("guide-hedges-g"), named by its title. Use the plain `fallback` if the bundled Guide
+    lacks the entry."""
     name = entry.removeprefix(ANCHOR_PREFIX)
+    if fallback is not None and name not in links.guide_titles:
+        return page.escaped_text(fallback)
     title = page.escaped_text(name)
     if name in links.guide_titles:
         title = links.guide_titles[name]

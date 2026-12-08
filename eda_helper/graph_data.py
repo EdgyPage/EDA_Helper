@@ -58,13 +58,15 @@ from __future__ import annotations
 import itertools
 import math
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy import stats
 
 from .cache import exact_quantiles
-from .intervals import level_text, normal_reach_of
+from .intervals import (level_text, normal_reach_of, percentile_interval_of, resamples_of,
+                        unit_codes_of, unit_count_batches, unit_resampled_intervals_of)
 from .records import Proposal
 from .refusals import refuse
 from .text import duration_text, number_text
@@ -81,6 +83,8 @@ DEEPEST_SET = 4
 FLOORS_IN_A_THRESHOLD = 2
 # How many values one chunk of the basis holds: 8 MB of float64.
 CHUNK_VALUES = 1_000_000
+# The budget for test-specific grouped products, 64 MiB of float64.
+UNIT_PRODUCT_VALUES = 8 * 2**20
 # The fewest rows a test must have left over, beyond the columns it reads, to be measured.
 FEWEST_SPARE_ROWS = 30
 # An eigenvalue this small a share of the largest is taken as zero: that direction is a
@@ -140,7 +144,8 @@ class PartialCorrelation:
     or twice the noise floor. It read `rows` rows (`rows_are` "Units" or "days") of the `part`,
     only the Units that reached the Node `among_units_that_reached` where that is not None.
     `adjusted_in` gives how many bins or levels each given column was adjusted in. A test with
-    too few rows for its columns has no strength, and says why. Both threshold properties
+    too few independent observations has no strength, and says why. Same-part tests also
+    give the distinct `units` in their complete rows. Both threshold properties
     return False when the test could not measure a strength."""
 
     first: list[str]
@@ -158,6 +163,7 @@ class PartialCorrelation:
     among_units_that_reached: str | None
     adjusted_in: dict[str, int]
     why_not_testable: str | None = None
+    units: int | None = None
 
     @property
     def reaches_threshold(self) -> bool:
@@ -259,6 +265,45 @@ class _Column:
 
 
 @dataclass(frozen=True, kw_only=True)
+class SamePartCrossProducts:
+    """Cross-products for columns from the same Split part without a Node order.
+
+    Each column's rank and bin or level basis is prepared once. Tests among complete
+    columns share one table. A test involving missing values uses the rows present in
+    every column that test reads.
+    """
+
+    part: str
+    level: float
+    plans: dict[str, _Column]
+    complete: CrossProductTable | None
+    units: np.ndarray | None
+    unit_count: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class _UnitProductBasis:
+    """One association's basis with compact Unit codes on its complete rows."""
+
+    plans: list[_Column]
+    tested: dict[str, list[int]]
+    dummies: dict[str, list[int]]
+    width: int
+    chosen: list[int]
+    codes: np.ndarray
+    unit_count: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class _UnitProductContrast:
+    """The tested and adjusting blocks selected from a shared matrix."""
+
+    selection: tuple[np.ndarray, np.ndarray]
+    first_count: int
+    second_count: int
+
+
+@dataclass(frozen=True, kw_only=True)
 class _Measure:
     """A test's raw result: the strength, the rows read, the products table read, the
     Node whose Units it was limited to, and the rank of the adjusting columns and of each
@@ -274,6 +319,44 @@ class _Measure:
 
 
 # --- The table ------------------------------------------------------------------------------
+
+def same_part_cross_products(columns: dict[str, np.ndarray], *, nominal: list[str],
+                             part: str, level: float, rows: np.ndarray,
+                             unit_codes: np.ndarray | None = None
+                             ) -> SamePartCrossProducts:
+    """Prepare same-part tests of the named columns on the supplied row positions."""
+    plans = {}
+    available = []
+    for name, column in columns.items():
+        values = _values_of(column, rows, name)
+        finite = np.isfinite(values)
+        values[~finite] = np.nan
+        plan = _column_plan(name, values, name in nominal)
+        plans[name] = plan
+        if finite.all():
+            available.append(plan)
+    complete = None
+    if available:
+        complete = _same_part_table(available, part, level)
+    units = None
+    unit_count = len(rows)
+    if unit_codes is not None and len(rows):
+        codes = unit_codes_of(unit_codes[rows])
+        unit_count = int(codes.max()) + 1
+        if unit_count < len(rows):
+            units = codes
+    return SamePartCrossProducts(part=part, level=level, plans=plans, complete=complete,
+                                 units=units, unit_count=unit_count)
+
+
+def _same_part_table(plans: list[_Column], part: str, level: float) -> CrossProductTable:
+    """Build a single cross-product matrix over rows present for all supplied plans."""
+    blocks = {plan.name: [plan.name] for plan in plans}
+    nodes = {part: list(blocks)}
+    products = _cross_products(plans, blocks, nodes, [], "rows")
+    return CrossProductTable(part=part, level=level, nodes=nodes,
+                             keyless_nodes=[], units=products, days=None)
+
 
 def cross_product_table(columns: dict[str, np.ndarray], nodes: dict[str, list[str]], *,
                         nominal: list[str], part: str, level: float,
@@ -641,15 +724,242 @@ def _calendar_of(sorted_days: np.ndarray) -> dict[str, np.ndarray]:
 
 # --- The test -------------------------------------------------------------------------------
 
-def partial_correlation(table: CrossProductTable, first: list[str], second: list[str],
+def partial_correlation(table: CrossProductTable | SamePartCrossProducts,
+                        first: list[str], second: list[str],
                         given: list[str], *,
                         threshold: float = THRESHOLD) -> PartialCorrelation:
     """How related the columns `first` and `second` stay once the columns `given` are
     adjusted for, read off `table`, with its interval, noise floor and the threshold it is
     judged against (`threshold`, or twice the noise floor where that is higher)."""
-    _check_columns(table, [*first, *second, *given])
+    names = [*first, *second, *given]
+    units = None
+    if isinstance(table, SamePartCrossProducts):
+        table, units = _same_part_table_for_test(table, names)
+    _check_columns(table, names)
     return _record_of(table, _measure_of(table, first, second, given), first, second, given,
-                      threshold)
+                      threshold, units=units)
+
+
+def _same_part_table_for_test(table: SamePartCrossProducts, names: list[str]
+                             ) -> tuple[CrossProductTable, int]:
+    """Reuse the complete table, or scope the row filter to the columns in this test."""
+    complete = table.complete
+    if complete is not None and all(name in complete.units.tested for name in names):
+        return complete, table.unit_count
+    plans = [table.plans[name] for name in dict.fromkeys(names)]
+    test = _same_part_table(plans, table.part, table.level)
+    if table.units is None:
+        return test, test.units.rows[0]
+    return test, len(np.unique(table.units[_complete_case_rows(plans)]))
+
+
+def _complete_case_rows(plans: list[_Column]) -> np.ndarray:
+    """Rows with values in every column an association reads."""
+    present = np.ones(len(plans[0].groups), dtype=bool)
+    for plan in plans:
+        present &= plan.groups >= 0
+    return present
+
+
+def same_part_on_complete_rows(table: SamePartCrossProducts, names: list[str]
+                               ) -> SamePartCrossProducts:
+    """Keep the same measured rows for all tests comparing these columns."""
+    complete = table.complete
+    if complete is not None and all(name in complete.units.tested for name in names):
+        return table
+    plans = [table.plans[name] for name in dict.fromkeys(names)]
+    keep = _complete_case_rows(plans)
+    held = [_kept_basis_rows(plan, keep) for plan in plans]
+    complete = _same_part_table(held, table.part, table.level)
+    units = None
+    count = complete.units.total_rows
+    if table.units is not None and count:
+        codes = unit_codes_of(table.units[keep])
+        count = int(codes.max()) + 1
+        if count < len(codes):
+            units = codes
+    return SamePartCrossProducts(part=table.part, level=table.level,
+                                 plans={plan.name: plan for plan in held}, complete=complete,
+                                 units=units, unit_count=count)
+
+
+def resampled_partial_correlation(table: SamePartCrossProducts, measured: PartialCorrelation,
+                                   *, seed: int) -> PartialCorrelation:
+    """Measure interval uncertainty by drawing whole Units behind a same-part test.
+
+    Ranks, bins and levels stay fixed at the original part's basis. Refitting the
+    adjustment on the weighted cross-products accounts for its variation across draws.
+    One row per Unit retains the usual analytic interval.
+    """
+    return resampled_partial_correlations(table, {"strength": measured}, seed=seed)["strength"]
+
+
+def resampled_partial_correlations(table: SamePartCrossProducts,
+                                    measured: dict[str, PartialCorrelation], *, seed: int
+                                    ) -> dict[str, PartialCorrelation]:
+    """Share Unit draws and products across measured links on the same set of columns."""
+    groups: dict[frozenset[str], dict[str, PartialCorrelation]] = {}
+    for name, link in measured.items():
+        if link.why_not_testable or link.units == link.rows:
+            continue
+        names = frozenset([*link.first, *link.second, *link.given])
+        groups.setdefault(names, {})[name] = link
+    result = dict(measured)
+    for group in groups.values():
+        basis, contrasts = _unit_product_basis(table, group)
+        for name, (low, high) in _unit_product_intervals(basis, contrasts, seed,
+                                                        table.level).items():
+            if math.isfinite(low):
+                result[name] = replace(measured[name], low=low, high=high)
+            else:
+                result[name] = replace(measured[name], why_not_testable=(
+                    "some Unit resamples had too little variation to measure this link"))
+    return result
+
+
+def _unit_product_basis(table: SamePartCrossProducts, group: dict[str, PartialCorrelation]
+                        ) -> tuple[_UnitProductBasis, dict[str, _UnitProductContrast]]:
+    """Lay out the union of basis terms used by tests on the same complete rows."""
+    measured = list(group.values())[0]
+    names = [*measured.first, *measured.second, *measured.given]
+    plans = [table.plans[name] for name in dict.fromkeys(names)]
+    codes = table.units
+    if measured.rows < len(codes):
+        keep = _complete_case_rows(plans)
+        plans = [_kept_basis_rows(plan, keep) for plan in plans]
+        codes = unit_codes_of(codes[keep])
+    tested, dummies, width = _layout_of(plans)
+    adjusted = _adjusting_of(plans, tested, dummies)
+    chosen, contrasts = _unit_product_contrasts(group, tested, adjusted)
+    basis = _UnitProductBasis(plans=plans, tested=tested, dummies=dummies, width=width,
+                              chosen=chosen, codes=codes, unit_count=measured.units)
+    return basis, contrasts
+
+
+def _unit_product_contrasts(group: dict[str, PartialCorrelation], tested: dict[str, list[int]],
+                             adjusted: dict[str, list[int]]
+                             ) -> tuple[list[int], dict[str, _UnitProductContrast]]:
+    """Keep a shared basis order while preserving each test's own block order."""
+    columns: dict[int, int] = {}
+    contrasts = {}
+    for name, link in group.items():
+        first = _indices_of(tested, link.first)
+        second = _indices_of(tested, link.second)
+        selected = first + second + [0] + _indices_of(adjusted, link.given)
+        positions = [columns.setdefault(index, len(columns)) for index in selected]
+        contrasts[name] = _UnitProductContrast(selection=np.ix_(positions, positions),
+                                               first_count=len(first), second_count=len(second))
+    return list(columns), contrasts
+
+
+def _kept_basis_rows(plan: _Column, keep: np.ndarray) -> _Column:
+    """Keep the rows present in the columns this association measures."""
+    scores = None if plan.scores is None else plan.scores[keep]
+    return replace(plan, scores=scores, groups=plan.groups[keep])
+
+
+def _unit_product_intervals(basis: _UnitProductBasis,
+                            contrasts: dict[str, _UnitProductContrast], seed: int, level: float
+                            ) -> dict[str, tuple[float, float]]:
+    """Draw Unit counts against a packed cross-product matrix, in bounded batches."""
+    width = len(basis.chosen)
+    first, second = np.triu_indices(width)
+    draws = resamples_of(level)
+    if basis.unit_count * len(first) > UNIT_PRODUCT_VALUES >= draws * len(first):
+        packed = _packed_products_by_term(basis, first, second, draws, seed)
+        measured = _packed_strengths(packed, width, first, second, contrasts)
+        return {name: percentile_interval_of(values, level)
+                for name, values in measured.items()}
+    products = None
+    if basis.unit_count * len(first) <= UNIT_PRODUCT_VALUES:
+        products = _grouped_products(basis, first, second)
+
+    def strengths(counts: np.ndarray) -> dict[str, np.ndarray]:
+        batch_size = max(1, UNIT_PRODUCT_VALUES // len(first))
+        values = {name: np.empty(len(counts)) for name in contrasts}
+        for start in range(0, len(counts), batch_size):
+            stop = min(start + batch_size, len(counts))
+            packed = _packed_products(basis, first, second, counts[start:stop], products)
+            measured = _packed_strengths(packed, width, first, second, contrasts)
+            for name, batch in measured.items():
+                values[name][start:stop] = batch
+        return values
+
+    return unit_resampled_intervals_of(strengths, basis.codes, seed, level)
+
+
+def _packed_products_by_term(basis: _UnitProductBasis, first: np.ndarray, second: np.ndarray,
+                              draws: int, seed: int) -> np.ndarray:
+    """Reuse each block of grouped products across identical batches of Unit draws."""
+    packed = np.empty((draws, len(first)))
+    for span, products in _grouped_product_blocks(basis, first, second):
+        offset = 0
+        for counts in unit_count_batches(basis.unit_count, len(basis.codes), draws, seed):
+            end = offset + len(counts)
+            packed[offset:end, span] = counts @ products
+            offset = end
+    return packed
+
+
+def _packed_products(basis: _UnitProductBasis, first: np.ndarray, second: np.ndarray,
+                     counts: np.ndarray, products: np.ndarray | None) -> np.ndarray:
+    """Apply Unit draws to packed products, streaming terms if the cache would be wide."""
+    if products is not None:
+        return counts @ products
+    packed = np.empty((len(counts), len(first)))
+    for span, block in _grouped_product_blocks(basis, first, second):
+        packed[:, span] = counts @ block
+    return packed
+
+
+def _grouped_product_blocks(basis: _UnitProductBasis, first: np.ndarray, second: np.ndarray
+                            ) -> Iterator[tuple[slice, np.ndarray]]:
+    """Yield only as many terms as fit in one bounded grouped-product buffer."""
+    terms = max(1, UNIT_PRODUCT_VALUES // basis.unit_count)
+    for start in range(0, len(first), terms):
+        span = slice(start, start + terms)
+        yield span, _grouped_products(basis, first[span], second[span])
+
+
+def _grouped_products(basis: _UnitProductBasis, first: np.ndarray, second: np.ndarray
+                      ) -> np.ndarray:
+    """Sum terms into each Unit's sufficient statistics without materializing all rows."""
+    sums = np.zeros((len(first), basis.unit_count))
+    chunk_rows = max(1, CHUNK_VALUES // basis.width)
+    for start in range(0, len(basis.codes), chunk_rows):
+        stop = min(start + chunk_rows, len(basis.codes))
+        data = _basis_of(basis.plans, basis.tested, basis.dummies, basis.width, start, stop)
+        codes = basis.codes[start:stop]
+        for row, (a, b) in enumerate(zip(first, second, strict=True)):
+            products = data[:, basis.chosen[a]] * data[:, basis.chosen[b]]
+            np.add.at(sums[row], codes, products)
+    return sums.T
+
+
+def _resampled_strength(matrix: np.ndarray, first: int, second: int) -> float:
+    """Read one resample's strength, requiring both tested columns to vary."""
+    tested = first + second
+    rows = matrix[tested, tested]
+    variances = np.diag(matrix)[:tested] - matrix[:tested, tested] ** 2 / rows
+    if variances[:first].max() <= 0 or variances[first:].max() <= 0:
+        return math.nan
+    left, _ = _left_after(matrix, tested)
+    strength, _, _ = _largest_correlation(left, first, np.diag(matrix)[:tested])
+    return strength
+
+
+def _packed_strengths(packed: np.ndarray, width: int, first: np.ndarray, second: np.ndarray,
+                       contrasts: dict[str, _UnitProductContrast]) -> dict[str, np.ndarray]:
+    """Read each draw's strength from one unpacked cross-product matrix at a time."""
+    values = {name: np.empty(len(packed)) for name in contrasts}
+    matrix = np.empty((width, width))
+    for index, sums in enumerate(packed):
+        matrix[first, second] = matrix[second, first] = sums
+        for name, contrast in contrasts.items():
+            selected = matrix[contrast.selection]
+            values[name][index] = _resampled_strength(
+                selected, contrast.first_count, contrast.second_count)
+    return values
 
 
 def strength_text(measured: PartialCorrelation) -> str:
@@ -773,39 +1083,48 @@ def _whitening_of(block: np.ndarray, before: np.ndarray) -> np.ndarray:
     """A matrix that turns a block of columns into uncorrelated columns of unit size,
     dropping the directions the adjustment left nothing of."""
     values, vectors = np.linalg.eigh(block)
-    kept = values > before.max() * SMALLEST_SHARE
+    kept = values > before.max(initial=0.0) * SMALLEST_SHARE
     return vectors[:, kept] / np.sqrt(values[kept])
 
 
 def _record_of(table: CrossProductTable, measure: _Measure, first: list[str],
-               second: list[str], given: list[str], threshold: float) -> PartialCorrelation:
+               second: list[str], given: list[str], threshold: float, *,
+               units: int | None = None) -> PartialCorrelation:
     """A measured test as its record: the strength's Fisher z interval at the table's
     confidence level (1 / sqrt(n - |set| - 3) its standard error, the set counted by its basis
     columns), the noise floor
     (sqrt(a) + sqrt(b)) / sqrt(n - |set|), and the threshold."""
     products = measure.products
-    spare = (measure.rows - measure.given_rank - measure.first_rank - measure.second_rank)
+    observations = measure.rows if units is None else units
+    spare = observations - measure.given_rank - measure.first_rank - measure.second_rank
     floor = math.inf
-    if measure.rows > measure.given_rank:
+    if observations > measure.given_rank:
         floor = ((math.sqrt(measure.first_rank) + math.sqrt(measure.second_rank))
-                 / math.sqrt(measure.rows - measure.given_rank))
+                 / math.sqrt(observations - measure.given_rank))
     reached = None
-    if measure.rows < products.total_rows:
+    if products.rows_are != "rows" and measure.rows < products.total_rows:
         reached = products.nodes[measure.level]
     record = PartialCorrelation(
         first=list(first), second=list(second), given=list(given), strength=math.nan,
         low=math.nan, high=math.nan, level=table.level, noise_floor=floor,
         threshold=max(threshold, FLOORS_IN_A_THRESHOLD * floor), rows=measure.rows,
         rows_are=products.rows_are, part=table.part, among_units_that_reached=reached,
-        adjusted_in={name: products.groups[name] for name in given})
+        adjusted_in={name: products.groups[name] for name in given}, units=units)
     if spare < FEWEST_SPARE_ROWS:
-        needed = measure.rows - spare + FEWEST_SPARE_ROWS
+        needed = observations - spare + FEWEST_SPARE_ROWS
+        label = products.rows_are if units is None else "Units"
         return replace(record, why_not_testable=(
-            f"too few {products.rows_are} to test {_names_text(first)} against "
+            f"too few {label} to test {_names_text(first)} against "
             f"{_names_text(second)} given {_names_text(given)}: it needs at least "
             f"{number_text(needed)} ({number_text(FEWEST_SPARE_ROWS)} more than the columns "
-            f"it reads) and has {number_text(measure.rows)}"))
-    half_width = normal_reach_of(table.level) / math.sqrt(measure.rows - measure.given_rank - 2)
+            f"it reads) and has {number_text(observations)}"))
+    for tested in (first, second):
+        if not _indices_of(products.tested, tested):
+            return replace(record, why_not_testable=(
+                f"{_names_text(tested)} has fewer than two observed levels"))
+    if observations < measure.rows:
+        return replace(record, strength=measure.strength)
+    half_width = normal_reach_of(table.level) / math.sqrt(observations - measure.given_rank - 2)
     centre = math.atanh(min(measure.strength, 1 - 1e-12))
     return replace(record, strength=measure.strength,
                    low=max(0.0, math.tanh(centre - half_width)),

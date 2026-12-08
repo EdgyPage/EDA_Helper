@@ -13,11 +13,13 @@
 - `child_of_target_findings`: a Predictor that measures a child of the Target's Node in the
   drawn Causal graph, a Node an edge from the Target's Node leads into. A Node further down,
   such as a child's child, isn't checked.
+- `possible_child_findings`: an offered Predictor whose relationships with the other
+  Markov blanket members suggest it may be a child of the Target.
 
-Each gives `Finding`s: the column, its Target, the problem (`TOO_GOOD`, `IDENTIFIER`,
-`AFTER_OUTCOME` or `CHILD_OF_TARGET`) and a sentence naming the column and why. The Run plan
-proposes leaving out a column too good to be true, with a warning, and an identifier that
-predicts; it refuses the other two.
+Each gives `Finding`s with the column, its Target, the problem and a sentence naming the
+column and why. The Run plan proposes leaving out a column too good to be true or a possible
+child, with a warning. It also proposes leaving out an identifier that predicts. A column
+recorded after the outcome or a child of the Target in a drawn Causal graph is refused.
 
 **The one-column fit.** A category, a yes/no column or an identifier predicts each row by the
 mean Target of its value's Training rows; a number or a date, by the mean of its bin's, 20 bins
@@ -41,6 +43,7 @@ from scipy import stats
 
 from .cache import DATE_TYPES, MEASURE_TYPES, exact_quantiles
 from .graph import CausalGraph, columns_of
+from .graph_data import PartialCorrelation
 from .intervals import estimates_with_unit_intervals_of, level_text, unit_codes_of
 from .period_search import MISSING_DAY, days_of
 from .suite_transforms import numbers_of
@@ -51,6 +54,7 @@ TOO_GOOD = "too good to be true"
 IDENTIFIER = "an identifier that predicts"
 AFTER_OUTCOME = "recorded after the outcome"
 CHILD_OF_TARGET = "a child of the Target"
+POSSIBLE_CHILD = "a possible child of the Target"
 # Past these, one column predicts its Target too well to be true.
 MOST_AUC = 0.95
 MOST_R_SQUARED = 0.9
@@ -66,14 +70,14 @@ IDENTIFIER_TYPE = "identifier"
 
 @dataclass(frozen=True, kw_only=True)
 class Finding:
-    """One Predictor that gives its Target away: the column, its Target, the problem (one of
-    `TOO_GOOD`, `IDENTIFIER`, `AFTER_OUTCOME`, `CHILD_OF_TARGET`) and a sentence naming the
-    column and why."""
+    """One Predictor that may give its Target away, with the column, its Target, the
+    problem and a sentence explaining the concern."""
 
     column: str
     target: str
     problem: str
     sentence: str
+    source: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -170,6 +174,46 @@ def child_of_target_findings(graph: CausalGraph, *, target: str,
         findings.append(Finding(column=column, target=target, problem=CHILD_OF_TARGET,
                                 sentence=sentence))
     return findings
+
+
+def possible_child_findings(*, target: str,
+                            child_evidence: Mapping[str, tuple[PartialCorrelation,
+                                                                PartialCorrelation]],
+                            source: str,
+                            column_sources: Mapping[str, str]) -> list[Finding]:
+    """Describe possible leakage from the children suggested by the Training blanket."""
+    findings = []
+    for column, (before, adjusted) in child_evidence.items():
+        name = column
+        if column_sources[column] != source:
+            name = f"{column} from {column_sources[column]}"
+        sentence = (f"The Markov blanket search on Training in {source} flagged {name} as a "
+                    f"possible child of {target}. "
+                    f"{_possible_child_strengths(target, column, before, adjusted)} "
+                    f"Check when {column} is recorded, because a value recorded after "
+                    f"{target} can give the model information "
+                    "it would only get after the outcome.")
+        findings.append(Finding(column=column, target=target, problem=POSSIBLE_CHILD,
+                                sentence=sentence, source=source))
+    return findings
+
+
+def _possible_child_strengths(target: str, column: str, before: PartialCorrelation,
+                              adjusted: PartialCorrelation) -> str:
+    """State the compared Training associations and the measured row and Unit counts."""
+    other = before.second[0]
+    counts = (f"{count_of(adjusted.rows, 'Training row')} from "
+              f"{count_of(adjusted.units, 'Unit')}")
+    if adjusted.units == adjusted.rows:
+        return (f"The search used {counts}. The strength of the link between {other} and "
+                f"{target} was below its search threshold before adjustment. With {column} "
+                "held fixed, the strength reached the threshold for the adjusted link.")
+    low = number_text(adjusted.low)
+    high = number_text(before.high)
+    return (f"The search used {counts}. Before adjustment, the upper end of the whole-Unit "
+            f"interval for the link between {other} and {target} was {high}, below the "
+            f"search threshold. After adjusting for {column}, the lower end was {low}, "
+            "at or above the threshold for the adjusted link.")
 
 
 # --- The one-column fit ---------------------------------------------------------------------

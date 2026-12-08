@@ -602,9 +602,7 @@ def _blanket_comparison_html(blanket: dict[str, object], version: str,
     """Show the saved membership under this graph, with a link to the shared measurements."""
     if version not in blanket.get("comparisons", {}):
         return []
-    guide = "Markov blanket"
-    if BLANKET_ENTRY in links.guide_titles:
-        guide = guide_link(BLANKET_ENTRY, links)
+    guide = guide_link(BLANKET_ENTRY, links, fallback="Markov blanket")
     citation = citation_chips([BLANKETS_ID], links)
     compared = blanket["comparisons"][version]
     categories = [("In both", compared["both"]),

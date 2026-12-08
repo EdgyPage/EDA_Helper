@@ -1684,8 +1684,8 @@ def undirected_graph_chart(columns: list[str], edges: list[UndirectedEdge],
     parts += _diagram_end(layout, UNDIRECTED_AXIS)
     threshold = number_text(VISIBLE_PARTIAL_CORRELATION)
     caption = ("An arc shows an estimated association between two number columns while "
-               "holding the others fixed. The arcs show no direction or cause. Thicker arcs "
-               "show stronger associations of either sign. The chart draws values of "
+               "holding the others fixed. Thicker arcs show stronger associations "
+               "of either sign. The chart draws values of "
                f"-{threshold} or lower and {threshold} or higher.")
     data = pd.DataFrame([(first, second, strengths[first, second]) for first, second in pairs],
                         columns=["first column", "second column", "partial correlation"])

@@ -227,6 +227,36 @@ def test_the_example_report_is_under_5_mb(example: Written) -> None:
     assert len(example.text.encode("utf-8")) < MOST_BYTES
 
 
+def test_the_example_report_shows_a_blanket_for_each_target(example: Written) -> None:
+    for target in TARGETS:
+        body = shown(section_of(example.text, report.target_anchor_of(target))).lower()
+        assert "markov blanket" in body, target
+        assert "validation" in body[body.index("markov blanket"):], target
+
+
+def test_the_example_report_draws_one_undirected_graph_of_the_number_columns(
+        example: Written) -> None:
+    elements = report_checks.elements_of(report_checks.tree_of(example.text))
+    graphs = [element for element in elements
+              if element.tag == "svg" and "undirected-graph" in element.classes()]
+    assert len(graphs) == 1, "The Targets share one Clean dataset and numeric graph."
+    (graph,) = graphs
+    marks = report_checks.elements_of(graph)
+    nodes = set()
+    for node in marks:
+        if node.tag == "g" and "node" in node.classes():
+            (title,) = [item for item in report_checks.elements_of(node) if item.tag == "title"]
+            nodes.add(report_checks.text_of(title))
+    assert {"order_value", "items", "distance_km", "travel_minutes", "fuel_cost"} <= nodes
+    assert nodes.isdisjoint({"site", "channel", "priority", "late"})
+    assert all("marker-start" not in mark.attributes and "marker-end" not in mark.attributes
+               for mark in marks)
+    assert any("edge" in mark.classes() for mark in marks)
+
+    words = " ".join(report_checks.text_outside_methods_of(example.text).split()).lower()
+    assert "related once every other number column is adjusted for" in words
+
+
 def test_its_sections_come_in_the_article_s_order(example: Written) -> None:
     anchors = re.findall(r'<section id="([^"]+)">', example.text)
     assert [anchor for anchor in anchors if not anchor.startswith("guide-")] == SECTIONS

@@ -23,7 +23,7 @@ guide entry names its sources.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import cache
 
 import numpy as np
@@ -260,16 +260,11 @@ def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.
     unit_codes = unit_codes_of(units)
     _check_two_units(unit_codes)
     unit_count = int(unit_codes.max()) + 1
-    batch_size = max(1, WEIGHT_CELLS // len(units))
     every_resample = resamples_of(level)
     if draw_count is not None:
         every_resample = max(every_resample, draw_count)
-    rng = np.random.default_rng(seed)
     replicates = {}
-    for first in range(0, every_resample, batch_size):
-        resamples = min(batch_size, every_resample - first)
-        unit_counts = np.array([np.bincount(_units_drawn(rng, unit_count), minlength=unit_count)
-                                for _ in range(resamples)], dtype=np.int32)
+    for unit_counts in unit_count_batches(unit_count, len(units), every_resample, seed):
         measured = statistics(unit_counts)
         if observe is not None:
             observe(measured)
@@ -277,6 +272,17 @@ def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.
             replicates.setdefault(name, []).append(values)
     return {name: percentile_interval_of(np.concatenate(batches), level)
             for name, batches in replicates.items()}
+
+
+def unit_count_batches(unit_count: int, row_count: int, draws: int, seed: int
+                       ) -> Iterator[np.ndarray]:
+    """Yield the seeded whole-Unit draws as bounded batches of Unit multiplicities."""
+    batch_size = max(1, WEIGHT_CELLS // row_count)
+    rng = np.random.default_rng(seed)
+    for first in range(0, draws, batch_size):
+        resamples = min(batch_size, draws - first)
+        yield np.array([np.bincount(_units_drawn(rng, unit_count), minlength=unit_count)
+                        for _ in range(resamples)], dtype=np.int32)
 
 
 def resampled_quantiles_of(values: np.ndarray, unit_codes: np.ndarray, unit_counts: np.ndarray,

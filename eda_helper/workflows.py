@@ -60,12 +60,14 @@ class Step:
     Workflow notebook show it, the Run file sections it reads, each by its name or as one of
     its keys (`section.key`), and whether it is a Decision, whose Proposals the run waits on
     before the next step runs. A rejected Decision whose id begins with a prefix in
-    `reuse_on_rejection` leaves this step's computed inputs as they were."""
+    `reuse_on_rejection` leaves this step's computed inputs as they were. A step with
+    `per_target=False` reads the whole Objective together."""
 
     function: Callable[[StepInputs], StepResult]
     title: str
     reads: tuple[str, ...]
     decision: bool = False
+    per_target: bool = True
     reuse_on_rejection: tuple[str, ...] = ()
 
 
@@ -165,7 +167,7 @@ EXPLORE = Workflow(
              reads=(*RUN_PLAN_READS, "columns.features"), decision=True),
         Step(function=steps_explore.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",
-             reads=(*OBJECTIVE_READS, "inputs", "decisions.leave_out:")),
+             reads=(*OBJECTIVE_READS, "inputs", "decisions.leave_out:"), per_target=False),
         Step(function=steps_explore.distributions,
              title="Show each Predictor's whole distribution, with fits before and after its "
                    "transform",
