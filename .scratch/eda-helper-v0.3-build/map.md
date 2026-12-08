@@ -76,12 +76,8 @@ with it. `tests/toolbox/test_end_to_end.py` is read by every ticket and changed 
     `search.py`: 17, 36. `tests/toolbox/test_chart_contract.py`: 06, 10.
 
 **Done, for every ticket.** Tests first with the `tdd` skill, on synthetic data the test makes;
-then the Definition of done in `AGENTS.md`: `.venv/Scripts/python -m pytest` passes (the fast
-run per ticket, `--full` on dev once a stage is merged and on CI), with `--full` too where the
-ticket says so (it changes memory, run time, Report size or a whole Workflow's run); the
-`code-review` skill run with the ticket as its spec, its findings fixed or answered in the
-ticket; no open item in `.scratch/drift.md`; and the beginner reader's report linked from the
-ticket wherever something a user sees changed. Nothing that ships names a planning record: no D
+then the Definition of done in `AGENTS.md`, using Batch verification below. Nothing that ships
+names a planning record: no D
 or build ticket, question id, gap, map or "work computer" in a docstring, message, Report
 sentence, guide entry or Copilot file (`tests/repo/test_no_planning_references.py`). A ticket
 that loops over a count (Predictors, pairs, candidates, stages, models, Segments, Nodes) or
@@ -89,6 +85,19 @@ changes a hot path adds the scaling test D09 Q7 asks for (doubling the rows from
 500,000, and doubling the count, each at most 2.5 times as long, times `SHARED_RUNNER_ROOM` on
 CI) and the flat-peak memory test "Memory at size" asks for; each ticket's Done when names
 which.
+
+### Batch verification
+
+For the remaining 0.3 tickets, the user approved this test schedule.
+
+1. Before each ticket commit, run the focused tests for changed behavior and affected callers.
+   Use `--full` with the relevant test files or cases when the ticket calls for slow tests. Keep
+   the ticket's applicable Workflow, Report size, memory, and runtime growth checks. Run timed
+   growth checks apart from competing heavy suites and record the workload and ratios.
+2. Keep separate ticket commits. Once a stage or a map-approved pair of stages is integrated,
+   run one repo-wide `--full` suite on that `dev` snapshot. Record the commit and results in
+   this map. If the batch fails, isolate the failures and verify their fixes on the combined tree.
+3. Push groups of verified commits to `dev`. Each push runs the full hosted matrix.
 
 **Sizes.** Each ticket is one agent session's work, about 100K tokens, test-first. A new
 module is built and tested in its own ticket; its wiring into a Workflow's steps and Report

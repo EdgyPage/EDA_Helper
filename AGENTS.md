@@ -12,8 +12,8 @@ Every agent works from this file: Codex reads it as `AGENTS.md`, and Claude Code
 `CLAUDE.md`, which imports it. Claude Code registers its hooks in `.claude/settings.json`.
 Local Codex registers its hooks in `.codex/hooks.json` and its roles in `.codex/agents/`.
 Review and trust the project hooks in Codex before relying on live refusals. Use the file
-edit tool for repository changes and run the tests before each commit. A passing test suite
-checks the tree. The pre-push drift review checks the outgoing commits.
+edit tool for repository changes. A passing test suite checks the tree. The pre-push drift
+review checks the outgoing commits.
 
 EDA Helper v1 is charted through the wayfinder map at `.scratch/eda-helper-v1/map.md`; read
 its Notes before working any of its tickets. The rules here are ported from the sibling repo
@@ -33,8 +33,13 @@ and the export to `main`.
 
 ## Checks
 
+For the remaining 0.3 build tickets, follow
+[Batch verification](.scratch/eda-helper-v0.3-build/map.md#batch-verification) for the per-ticket
+and integrated test requirements. For other work, use the default checks below.
+
 `pytest` holds every principle a test can hold, so run `.venv/Scripts/python -m pytest`, which
-tests the Toolbox and the repo's own checks, before you commit. A plain run leaves out the slow
+tests the Toolbox and the repo's own checks, before you commit. Use `--full` for a ticket that
+changes memory, run time, Report size or a whole Workflow's run. A plain run leaves out the slow
 tests (the Workflow memory test, the end-to-end runs and the scaling bounds:
 `tests/conftest.py`'s `SLOW_FILES` and the `slow` mark); `pytest --full` runs everything,
 except the memory test where a process's peak memory can't be read (Windows), which leaves
@@ -129,9 +134,8 @@ rest of the repo reaches only this computer.
 
 A `task` ticket that changes code is done when:
 
-1. `.venv/Scripts/python -m pytest` passes (the slow tests too, `--full`, when the ticket
-   changes memory, run time, Report size or a whole Workflow's run), the `--full` run that checks
-   its stage passes once its tickets are merged, and CI's jobs pass before the commit is exported;
+1. the ticket and integrated checks described in Checks pass, and CI's jobs pass before the
+   commit is exported;
 2. the `code-review` skill has run with the ticket as its spec, and its findings are fixed or
    answered in the ticket;
 3. the ticket leaves no open item in `.scratch/drift.md`;
