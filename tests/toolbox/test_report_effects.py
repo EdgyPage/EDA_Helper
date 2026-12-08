@@ -209,7 +209,8 @@ def test_each_node_s_box_carries_its_estimate_under_that_graph(finished: Finishe
 
 def node_effects(finished: Finished) -> pd.DataFrame:
     """Every node_effects table of the run, one under another."""
-    tables = [artifact.data for artifact in finished.inputs.earlier["node_effects"].artifacts]
+    tables = [artifact.data for artifact in finished.inputs.earlier["node_effects"].artifacts
+              if artifact.id.startswith(steps_effects.NODE_EFFECTS_ID)]
     return pd.concat(tables, ignore_index=True)
 
 
@@ -243,6 +244,25 @@ def test_each_estimate_shows_under_its_graph_with_the_sentences_after_it(
     assert "Benjamini-Hochberg" in section
     assert "robustness value" in section
     assert "hadn't reached the end, so they aren't in this estimate" in section
+
+
+def test_what_if_is_conditional_and_greys_the_unsupported_setting(finished: Finished) -> None:
+    section = section_of(finished.text, report.target_anchor_of("delivery_days"))
+    heading = f"<h3>Under {effects_study.TRUE_GRAPH}</h3>"
+    under_graph = section.split(heading, 1)[1].split("<h3", 1)[0]
+    wording = shown_text(under_graph)
+    assert re.search(r"If the drawn graph is right[^.]*staffing[^.]*\b12\b[^.]*would",
+                     wording, re.IGNORECASE)
+
+    paragraphs = re.findall(r'<p\b[^>]*>.*?</p>', under_graph, re.DOTALL)
+    greyed = [fragment for fragment in paragraphs
+              if "muted" in fragment or "unavailable" in fragment.split(">", 1)[0]]
+    assert any(re.search(r"\b60\b", shown_text(fragment)) and "Training" in fragment
+               for fragment in greyed)
+    cited = report.CITED.findall(under_graph)
+    assert any(key.startswith("table:what-if") for key in cited)
+    assert any(key.startswith("table:bayesian-network") for key in cited)
+    assert any(key.startswith("model-card:bayesian-network") for key in cited)
 
 
 def test_each_target_s_blanket_is_compared_under_each_drawn_graph(finished: Finished) -> None:
@@ -406,6 +426,9 @@ def test_a_reason_with_causal_words_outside_the_conditional_points_to_its_table(
     planted = "A cause that can't be measured stands between them."
     artifacts = []
     for artifact in result.artifacts:
+        if not artifact.id.startswith(steps_effects.NODE_EFFECTS_ID):
+            artifacts.append(artifact)
+            continue
         data = artifact.data.copy()
         data.loc[data["note"] != "", "note"] = planted
         artifacts.append(dataclasses.replace(artifact, data=data))

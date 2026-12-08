@@ -205,6 +205,8 @@ def name_the_run(content: dict[str, object]) -> None:
     content["inputs"]["causal_graphs"] = [TRUE_GRAPH, WRONG_GRAPH]
     content["columns"]["grouping_columns"] = ["site"]
     content["effects"]["outcome_time_column"] = "dispatched_at"
+    content["effects"]["what_if"] = [{"node": "staffing", "value": 12},
+                                    {"node": "staffing", "value": 60}]
 
 
 def edit_run_file(run_folder: Path, change: Callable[[dict[str, object]], None]) -> None:
@@ -511,6 +513,43 @@ def test_effects_match_the_planted_values_within_their_intervals(finished: Finis
     assert staff["standard_error_kind"] == "clustered"
 
 
+def test_each_drawn_graph_has_an_observed_validation_score_and_model_card(
+        finished: Finished) -> None:
+    result = finished.results["node_effects"]
+    for graph in (TRUE_GRAPH, WRONG_GRAPH):
+        for target in TARGETS:
+            (score,) = [entry for entry in result.artifacts
+                        if entry.id.startswith("table:bayesian-network")
+                        and graph in entry.id and target in entry.id]
+            assert isinstance(score.data, pd.DataFrame)
+            assert len(score.data) == 1
+            assert score.data.select_dtypes(include="number").notna().to_numpy().any()
+            assert "validation" in (score.title + score.caption).lower()
+            assert 0 < score.n < DAYS * ORDERS_A_DAY / 2
+            (card,) = [entry for entry in result.artifacts
+                       if entry.id.startswith("model-card:bayesian-network")
+                       and graph in entry.id and target in entry.id]
+            assert isinstance(card.data, dict)
+            assert card.data["target"] == target
+            assert card.n > score.n
+
+
+def test_each_drawn_graph_has_evidence_for_what_if_questions(finished: Finished) -> None:
+    result = finished.results["node_effects"]
+    tables = [entry for entry in result.artifacts if entry.id.startswith("table:what-if")]
+    for graph in (TRUE_GRAPH, WRONG_GRAPH):
+        for target in TARGETS:
+            held = [entry.data for entry in tables if graph in entry.id and target in entry.id]
+            assert held
+            table = pd.concat(held, ignore_index=True)
+            assert set(table["value"]) == {12, 60}
+            supported = one_row(table, value=12)
+            withheld = one_row(table, value=60)
+            assert np.isfinite(supported["mean"])
+            assert pd.isna(withheld["mean"])
+            assert "Training" in withheld["warning"]
+
+
 def test_effects_are_estimated_on_the_training_and_validation_parts(
         finished: Finished) -> None:
     table = effects_table(finished, "delivery_days")
@@ -584,8 +623,9 @@ def test_each_claim_names_its_causal_graph(finished: Finished) -> None:
                          ("confirmation", steps_effects.CONFIRMATION_ID)):
         result = finished.results[name]
         texts = {claim.text for claim in result.claims}
-        for artifact in result.artifacts:
-            assert artifact.id.startswith(prefix)
+        tables = [artifact for artifact in result.artifacts if artifact.id.startswith(prefix)]
+        assert tables
+        for artifact in tables:
             for row in artifact.data[artifact.data["note"] == ""].to_dict("records"):
                 assert row["claim"].endswith(f" The drawn graph is {row['graph']}.")
                 after = ""

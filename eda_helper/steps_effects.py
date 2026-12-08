@@ -57,10 +57,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import graph_data, intervals
+from . import bayesian_network, graph_data, intervals, suite_models
 from .artifacts import artifact_id_of, artifact_of, json_number_of
-from .cache import DATE_TYPES, read_column_index
-from .clean_dataset import PART_COLUMN, open_clean_dataset
+from .cache import DATE_TYPES, read_column_index, read_levels
+from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset
 from .effects_models import (
     EVERY_UNIT,
     SENSITIVITY_FORMULAS_CHECKED,
@@ -126,6 +126,10 @@ _BLANKET_PREDICTORS_ID = "record:blanket-predictors"
 ADJUSTMENT_SETS_ID = "table:adjustment-sets"
 ROBUSTNESS_ID = "table:robustness"
 NODE_EFFECTS_ID = "table:node-effects"
+NETWORK_SCORE_ID = "table:bayesian-network"
+NETWORK_CARD_ID = "model-card:bayesian-network"
+WHAT_IF_ID = "table:what-if"
+NETWORK_SEED = 41
 CONFIRMATION_ID = "table:confirmation"
 # What a Causal graph's version name starts with, before its number (`graph.VERSION_PATTERN`).
 GRAPH_VERSION_STEM = "causal-graph"
@@ -468,12 +472,191 @@ def node_effects(inputs: StepInputs) -> StepResult:
                               data=_effects_table_of(_effects_on(effects, estimated)))
                  for estimated in targets]
     made = [effect for effect in effects if not effect.why_not_estimated]
-    return StepResult(
+    result = StepResult(
         artifacts=artifacts,
         claims=[_claim_of(effect, _node_effects_id_of(effect.target), "") for effect in made],
         ledger_entries=[_effect_ledger_entry(effect, _node_effects_id_of(effect.target), "")
                         for effect in made],
-        sizes=_effects_sizes_of(made, built))
+        sizes=_effects_sizes_of(made, built) | {"bayesian_network_fits": 0, "what_if_calls": 0})
+    if drawn and _is_first_target(inputs, target):
+        _add_network_results(result, inputs, drawn, built, rows)
+    return result
+
+
+def _add_network_results(result: StepResult, inputs: StepInputs, graphs: list[CausalGraph],
+                         built: _Units, rows: np.ndarray) -> None:
+    """Fit each drawn graph once and return its scores, cards and requested scenarios."""
+    targets = _planned_targets(inputs.earlier)
+    questions = inputs.run_file["effects"].get("what_if", [])
+    level = intervals.confidence_of(inputs.run_file)
+    operations = peak_bytes = 0.0
+    draws = []
+    for graph in graphs:
+        columns, types = _network_columns(inputs.study_folder, graph, built, rows)
+        network = bayesian_network.fit_network(
+            columns, graph, column_types=types, seed=NETWORK_SEED, level=level,
+            keep_rows_for=targets[0],
+        )
+        operations += network.sizes["node_operations"]
+        peak_bytes = max(peak_bytes, network.sizes["node_memory_bytes"])
+        for target in targets:
+            _add_network_target(result, graph, target, network, columns,
+                                questions, level, draws)
+        del network, columns
+    result.sizes["bayesian_network_fits"] = len(graphs)
+    # The stated-work rule multiplies operations by the graph count and takes one peak.
+    result.sizes["node_operations"] = operations / len(graphs)
+    result.sizes["node_memory_bytes"] = peak_bytes
+    _add_what_if_sizes(result, draws)
+
+
+def _network_columns(study_folder: Path, graph: CausalGraph, built: _Units,
+                     used: np.ndarray) -> tuple[dict[str, pd.Series], dict[str, str]]:
+    """Recover each measured type and supply only Training and Validation Units."""
+    columns = {}
+    types = {}
+    for node in graph.nodes:
+        for dataset in node.datasets:
+            folder = study_folder / dataset.dataset
+            held = set(dataset.columns).intersection(built.table.columns)
+            for entry in read_column_index(folder)["columns"]:
+                name, kind = entry["name"], entry["type"]
+                if name in held and name not in columns:
+                    types[name] = kind
+                    columns[name] = _network_column(folder, name, kind, built.table[name][used])
+    columns[PART_COLUMN] = pd.Series(pd.Categorical(built.parts[used], categories=PARTS))
+    return columns, types
+
+
+def _network_column(folder: Path, name: str, kind: str, values: pd.Series) -> pd.Series:
+    """Keep a Unit column in the coding expected by the Model library."""
+    values = values.reset_index(drop=True)
+    if kind == "boolean":
+        codes = values.fillna(-1).to_numpy(dtype=np.int8)
+        return pd.Series(pd.Categorical.from_codes(codes, [False, True]), name=name)
+    if kind in ("categorical", "ordinal"):
+        levels = read_levels(folder, name)
+        return pd.Series(pd.Categorical(values, categories=levels, ordered=kind == "ordinal"),
+                         name=name)
+    return values
+
+
+def _add_network_target(result: StepResult, graph: CausalGraph, target: str,
+                        network: bayesian_network.NetworkFit, columns: dict[str, pd.Series],
+                        questions: list[dict[str, object]], level: float,
+                        draws: list[dict[str, float]]) -> None:
+    """Keep the evidence for one Target under one graph."""
+    validation = _network_validation(network, target, columns, level)
+    result.artifacts.append(_network_score_artifact(graph.version, target, validation))
+    if target in network.fits:
+        result.artifacts.append(_network_card_artifact(graph.version, target, network, level))
+    if questions:
+        result.artifacts.append(
+            _what_if_artifact(graph, target, network, questions, level, draws))
+
+
+def _network_validation(network: bayesian_network.NetworkFit, target: str,
+                        columns: dict[str, pd.Series], level: float,
+                        ) -> tuple[str, float | None, int, str]:
+    """Measure one loss on Validation Units with observed direct parents."""
+    fit = network.fits.get(target)
+    if fit is None:
+        return "", None, 0, "The network could not fit this Target on Training."
+    rows = network.target_rows
+    if rows is None or rows.target != target:
+        kind = network.designs[target].target_type
+        rows = bayesian_network.model_rows_for(columns, target, kind, fit.predictors,
+                                              seed=NETWORK_SEED, level=level)
+    positions = np.flatnonzero(rows.part == suite_models.VALIDATION)
+    measure = "log loss"
+    if rows.target_type in suite_models.NUMBER_TYPES:
+        measure = "mean absolute error"
+    if not len(positions):
+        reason = "Validation has no complete Unit with the Target and its parents."
+        return measure, None, 0, reason
+    predicted = suite_models.predictions_of(fit, rows, positions)
+    losses = suite_models.row_losses_of(rows.values[positions], predicted, rows.target_type)
+    if not np.isfinite(losses).all():
+        return measure, None, len(positions), "The Validation loss could not be calculated."
+    return measure, float(losses.mean()), len(positions), ""
+
+
+def _network_score_artifact(version: str, target: str,
+                            validation: tuple[str, float | None, int, str]) -> ArtifactData:
+    """One Validation score and its availability, in the Data packet."""
+    measure, value, units, reason = validation
+    return ArtifactData(
+        id=artifact_id_of(NETWORK_SCORE_ID, version, target), kind="table",
+        title=f"Bayesian network for {target} on Validation",
+        caption="The Target was predicted from the observed columns of its parent Nodes.",
+        n=units, data=pd.DataFrame([{"measure": measure, "score": value, "reason": reason}]),
+    )
+
+
+def _network_card_artifact(version: str, target: str, network: bayesian_network.NetworkFit,
+                           level: float) -> ArtifactData:
+    """The network Model card and fitting details, without its data rows."""
+    fitted = []
+    for column, fit in network.fits.items():
+        sample = None
+        if fit.sample is not None:
+            sample = {name: getattr(fit.sample, name)
+                      for name in ("size", "population", "seed", "method")}
+        fitted.append({"column": column, "model": fit.row, "parents": fit.predictors,
+                       "units": fit.rows_used, "sample": sample})
+    return ArtifactData(
+        id=artifact_id_of(NETWORK_CARD_ID, version, target), kind="test result",
+        title=f"Bayesian network Model card for {target} under {version}",
+        caption="Each fitted column's regression, parents, Training sample and fit warnings.",
+        n=network.fits[target].rows_used,
+        data={"target": target, "model": bayesian_network.MODEL, "causal_graph": version,
+              "seed": NETWORK_SEED, "confidence": level, "fits": fitted,
+              "warnings": network.warnings},
+    )
+
+
+def _what_if_artifact(graph: CausalGraph, target: str,
+                      network: bayesian_network.NetworkFit, questions: list[dict[str, object]],
+                      level: float, draws: list[dict[str, float]]) -> ArtifactData:
+    """Keep each requested setting, with its interval or the reason no answer was drawn."""
+    rows = []
+    for question in questions:
+        node, value = question["node"], question["value"]
+        answer = bayesian_network.what_if_of(
+            network, graph, target, node=node, value=value, seed=NETWORK_SEED, level=level,
+        )
+        sample = answer.sample
+        if sample is not None:
+            draws.append(answer.sizes)
+        common = {"node": node, "value": value, "confidence": level,
+                  "units": sample.size if sample is not None else 0,
+                  "population": sample.population if sample is not None else 0,
+                  "seed": sample.seed if sample is not None else None,
+                  "warning": answer.warning}
+        if answer.class_rates:
+            for label, (mean, low, high) in answer.class_rates.items():
+                rows.append(common | {"class": label, "mean": mean, "low": low, "high": high})
+        else:
+            low, high = answer.interval if answer.interval is not None else (None, None)
+            rows.append(common | {"class": "", "mean": answer.mean, "low": low, "high": high})
+    units = max(row["units"] for row in rows)
+    kind = network.designs[target].target_type if target in network.designs else ""
+    table = pd.DataFrame(rows)
+    table["target_type"] = kind
+    return ArtifactData(
+        id=artifact_id_of(WHAT_IF_ID, graph.version, target), kind="table",
+        title=f"What if for {target} under {graph.version}",
+        caption="The same setting for every Unit, using draws from the fitted regressions. "
+                "The interval resamples the simulated Units with the fitted regressions fixed.",
+        n=units, data=table,
+    )
+
+
+def _add_what_if_sizes(result: StepResult, draws: list[dict[str, float]]) -> None:
+    """Count completed scenarios and bound their per-question work and workspace."""
+    result.sizes["what_if_calls"] = len(draws)
+    for name in ("m_what_if", "what_if_draw_operations", "what_if_live_columns"):
+        result.sizes[name] = max((draw[name] for draw in draws), default=0)
 
 
 def robustness(inputs: StepInputs) -> StepResult:

@@ -182,6 +182,126 @@ def test_graph_pooling_has_its_own_evidence_for_parent_columns() -> None:
     assert "Bayesian network" in entry.reason
 
 
+def linear_what_if_fit() -> tuple[bayesian_network.NetworkFit, CausalGraph]:
+    """A balanced chain with a worked mean of 8 at the proposed Staffing setting."""
+    # Each starting value occurs with every pair of residual signs.
+    root = np.repeat(np.linspace(-2.0, 2.0, 41), 16)
+    noise_middle = np.tile([-0.2, -0.2, 0.2, 0.2], len(root) // 4)
+    noise_outcome = np.tile([-0.1, 0.1], len(root) // 2)
+    middle = 1 + 2 * root + noise_middle
+    outcome = 3 * middle - 4 + noise_outcome
+    # Only Validation saw 50. That value must not widen Training support.
+    root = np.r_[root, [50.0] * 4]
+    columns = split_columns({"staff": root, "items": np.r_[middle, [0.] * 4],
+                             "days": np.r_[outcome, [2.] * 4]})
+    graph = drawn_graph({"staffing": ["staff"], "orders": ["items"], "deliveries": ["days"]},
+                        [("staffing", "orders"), ("orders", "deliveries")])
+    return bayesian_network.fit_network(columns, graph, keep_rows_for="days"), graph
+
+
+def test_what_if_draws_the_chain_and_resamples_its_units() -> None:
+    network, graph = linear_what_if_fit()
+    result = bayesian_network.what_if_of(
+        network, graph, "days", node="staffing", value=1.5, seed=43, level=0.99,
+    )
+
+    assert not result.warning
+    assert result.mean == pytest.approx(8, abs=0.15)
+    low, high = result.interval
+    assert low < 8 < high
+    assert high - low > 0.01
+    assert result.sample is not None
+    assert result.sample.population == result.sample.size == 656
+
+
+def test_what_if_follows_arrows_when_nodes_are_listed_out_of_order() -> None:
+    network, graph = linear_what_if_fit()
+    reordered = CausalGraph(version=graph.version,
+                            nodes=[graph.nodes[1], graph.nodes[0], graph.nodes[2]],
+                            edges=graph.edges)
+
+    result = bayesian_network.what_if_of(
+        network, reordered, "days", node="staffing", value=1.5, seed=43, level=0.99,
+    )
+
+    assert not result.warning
+    assert result.mean == pytest.approx(8, abs=0.15)
+
+
+def test_what_if_withholds_a_value_seen_only_in_validation() -> None:
+    network, graph = linear_what_if_fit()
+    result = bayesian_network.what_if_of(
+        network, graph, "days", node="staffing", value=50.0, seed=43,
+    )
+
+    assert result.mean is None
+    assert result.interval is None
+    assert result.sample is None
+    assert "Training" in result.warning
+
+
+def test_what_if_caps_the_sample_and_estimates_a_yes_no_rate() -> None:
+    settings = np.repeat(["standard", "express"], 6_000)
+    outcome = np.r_[np.tile([False, False, False, True], 1_500),
+                    np.tile([False, True, True, True], 1_500)]
+    columns = split_columns({"service": settings, "on_time": outcome})
+    columns["service"] = pd.Series(pd.Categorical(settings), name="service")
+    columns["on_time"] = pd.Series(pd.Categorical(outcome, categories=[False, True]),
+                                   name="on_time")
+    graph = drawn_graph({"service level": ["service"], "delivery": ["on_time"]},
+                        [("service level", "delivery")])
+    network = bayesian_network.fit_network(columns, graph, keep_rows_for="on_time")
+
+    answer = bayesian_network.what_if_of(
+        network, graph, "on_time", node="service level", value="express", seed=43,
+    )
+
+    assert not answer.warning
+    assert answer.mean == pytest.approx(0.75, abs=0.02)
+    assert answer.sample.size == 10_000
+    assert answer.sample.population == 11_996
+
+
+def test_what_if_setting_support_uses_training_even_when_its_parent_is_missing() -> None:
+    setting = np.tile([0., 1., 2., 3.], 60)
+    parent = np.tile([1., 4., 2., np.nan], 60)
+    target = 2 * setting + 1
+    columns = split_columns({"parent": parent, "setting": setting, "target": target})
+    graph = drawn_graph({"parent": ["parent"], "setting": ["setting"], "target": ["target"]},
+                        [("parent", "setting"), ("setting", "target")])
+    network = bayesian_network.fit_network(columns, graph, keep_rows_for="target")
+
+    answer = bayesian_network.what_if_of(network, graph, "target", node="setting", value=3)
+
+    assert not answer.warning
+    assert answer.mean == pytest.approx(7)
+
+
+def what_if_job(node_count: int) -> Callable[[], object]:
+    """Time draws through a chain with one live parent, excluding all fitting."""
+    rng = np.random.default_rng(185)
+    values = {"value_0": np.linspace(-1.0, 1.0, 2004)}
+    nodes = {"node_0": ["value_0"]}
+    edges = []
+    for index in range(1, node_count):
+        column = f"value_{index}"
+        values[column] = values[f"value_{index - 1}"] + rng.normal(0.0, 0.1, 2004)
+        nodes[f"node_{index}"] = [column]
+        edges.append((f"node_{index - 1}", f"node_{index}"))
+    graph = drawn_graph(nodes, edges)
+    target = f"value_{node_count - 1}"
+    network = bayesian_network.fit_network(split_columns(values), graph, keep_rows_for=target)
+    return lambda: bayesian_network.what_if_of(
+        network, graph, target, node="node_0", value=0.0, seed=43, level=0.9)
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_what_if_time_scales_and_peak_stays_flat_as_nodes_double() -> None:
+    scaling.check_time_scales(what_if_job, (8, 16))
+    scaling.check_peak_flat(what_if_job, (8, 16))
+
+
 def fit_job(rows: int, node_count: int) -> Callable[[], object]:
     """One numeric parent and independently noisy child Nodes with equal-sized designs."""
     rng = np.random.default_rng(184)

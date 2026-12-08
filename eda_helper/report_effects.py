@@ -79,11 +79,14 @@ from .steps_effects import (
     GRAPH_SEARCH_ID,
     GRAPHS_READ_ID,
     CONSISTENT,
+    NETWORK_CARD_ID,
+    NETWORK_SCORE_ID,
     NODE_EFFECTS_ID,
     ROBUSTNESS_ID,
     SEARCH_LINKS_ID,
     SEARCH_METHOD,
     GRAPH_VERSION_STEM,
+    WHAT_IF_ID,
 )
 from .suite_models import model_row
 from .text import number_text, percent_text
@@ -102,6 +105,9 @@ GRAPH_CHECK_ENTRY = "graph-check"
 STRENGTH_ENTRY = "binned-partial-correlation"
 SEARCH_ENTRY = "pc-stable-search"
 BLANKET_ENTRY = "markov-blanket"
+NETWORK_ENTRY = "bayesian-network-on-the-drawn-graph"
+WHAT_IF_ENTRY = "what-if"
+WHAT_IF_ROWS_SHOWN = 20
 EFFECT_ENTRY = "total-effect-model"
 ADJUSTMENT_ENTRY = "adjustment-sets"
 CONTRAST_ENTRY = "percentile-contrast"
@@ -581,6 +587,7 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
         shown += _contradicted_html(read, graph.version, links)
         shown += _blanket_comparison_html(blanket, graph.version, measurement_anchor, links)
         shown += _estimates_under(read, every_unit[every_unit["graph"] == graph.version], links)
+        shown += _network_html(graph.version, target, links)
     segments = rows[rows["segment"] != EVERY_UNIT]
     segment_parts = []
     for graph in read.graphs:
@@ -595,6 +602,96 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
     shown.append("<h3>On the Confirmation part</h3>")
     shown += _confirmation_html(read, target, links)
     return "\n".join(shown)
+
+
+def _network_html(version: str, target: str, links: ReportLinks) -> list[str]:
+    """Show the held-out score and the requested settings beneath the drawn graph."""
+    score_id = artifact_id_of(NETWORK_SCORE_ID, version, target)
+    score = links.artifacts.get(score_id)
+    if score is None:
+        return []
+    card_id = artifact_id_of(NETWORK_CARD_ID, version, target)
+    cited = [score_id]
+    if card_id in links.artifacts:
+        cited.append(card_id)
+    row = score.data.iloc[0]
+    summary = row["reason"]
+    if isinstance(summary, str) and summary:
+        summary = f"Bayesian network on Validation. {summary}"
+    else:
+        score_text = number_text(row["score"])
+        unit = links.units.get(target)
+        if row["measure"] == "mean absolute error" and unit:
+            score_text += f" {unit}"
+        summary = (f"On Validation, the Bayesian network's {row['measure']} was "
+                   f"{score_text} over {count_of(score.n, 'Unit')}.")
+        if row["measure"] == "log loss":
+            summary += " Log loss penalizes low predicted probabilities for the observed class."
+        summary += (" Lower is better at predicting the Target from its observed parents."
+                    " The graph's checks against the data are shown separately.")
+    guide = _network_guide(NETWORK_ENTRY, links)
+    shown = [f"<p>{page.escaped_text(summary)} {citation_chips(cited, links)}{guide}</p>"]
+    questions = links.artifacts.get(artifact_id_of(WHAT_IF_ID, version, target))
+    if questions is not None:
+        shown += _what_if_html(questions, target, links)
+    return shown
+
+
+def _network_guide(entry: str, links: ReportLinks) -> str:
+    """Link an entry only when it is present in the Statistics guide."""
+    if entry not in links.guide_titles:
+        return ""
+    return f" {guide_link(entry, links)}."
+
+
+def _what_if_html(questions: ArtifactData, target: str, links: ReportLinks) -> list[str]:
+    """Bound the inline answers and cite the Data packet with all requested settings."""
+    citation = citation_chips([questions.id], links)
+    guide = _network_guide(WHAT_IF_ENTRY, links)
+    intro = ("Each interval shows how the result varies when we resample the simulated Units."
+             " It holds the drawn graph and fitted regressions fixed.")
+    if len(questions.data) > WHAT_IF_ROWS_SHOWN:
+        intro += (f" The Report shows the first {WHAT_IF_ROWS_SHOWN} rows. "
+                  "Open the Data packet for the full table.")
+    shown = [f"<h4>What if</h4><p>{intro} {citation}{guide}</p>"]
+    for row in questions.data.head(WHAT_IF_ROWS_SHOWN).to_dict("records"):
+        shown.append(_what_if_row_html(row, target, links))
+    return shown
+
+
+def _what_if_row_html(row: dict[str, object], target: str, links: ReportLinks) -> str:
+    """Give the conditional scenario and its interval, or give its warning alone."""
+    value = row["value"]
+    label = number_text(value) if isinstance(value, (float, int)) else str(value)
+    warning = row["warning"]
+    if isinstance(warning, str) and warning:
+        text = f"What if {row['node']} were set to {label}? {warning}"
+        return f'<p class="muted unavailable">{page.escaped_text(text)}</p>'
+    result = _what_if_result_text(row, target, links)
+    estimate = f"if {row['node']} were set to {label} for every Unit, {result}"
+    return f"<p>{page.escaped_text(graph_conditional_sentence(estimate))}</p>"
+
+
+def _what_if_result_text(row: dict[str, object], target: str, links: ReportLinks) -> str:
+    """Render the simulated mean or rate in the Target's own units."""
+    quantity = f"the mean of {target}"
+    units = links.units.get(target, "")
+    formatter = number_text
+    if row["target_type"] == "boolean":
+        quantity = f"the yes rate for {target}"
+        units = ""
+        formatter = percent_text
+    if row["target_type"] in ("categorical", "ordinal"):
+        quantity = f"the rate of {row['class']} for {target}"
+        units = ""
+        formatter = percent_text
+    value = formatter(row["mean"])
+    if units:
+        value += f" {units}"
+    if pd.notna(row["low"]) and pd.notna(row["high"]):
+        bounds = f"{formatter(row['low'])} to {formatter(row['high'])}"
+        value += f" ({level_words(row['confidence'], 'interval')} {bounds})"
+    return f"{quantity} would be {value}, from {count_of(row['units'], 'simulated Unit')}"
 
 
 def _blanket_comparison_html(blanket: dict[str, object], version: str,

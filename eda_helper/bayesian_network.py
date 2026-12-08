@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 import numpy as np
@@ -12,11 +14,24 @@ import pandas as pd
 from . import suite_models
 from .costs import StatedCost, method_cost_of
 from .graph import CausalGraph, causal_graph_files, columns_of, parents_of, read_causal_graph
+from .intervals import estimate_with_unit_interval_of, estimates_with_unit_intervals_of
 from .refusals import Refused, refuse
+from .split import TRAINING
+from .text import number_text
 
 # The most Units sampled to answer a what-if question.
 WHAT_IF_UNITS = 10_000
 MODEL = suite_models.BAYESIAN_NETWORK_ROW
+
+
+@dataclass(frozen=True, kw_only=True)
+class _TrainingSupport:
+    """A column's Training range or classes, and its number of eligible Units."""
+
+    units: int
+    kind: str = ""
+    bounds: tuple[float, float] | None = None
+    classes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -28,6 +43,29 @@ class NetworkFit:
     warnings: list[str]
     sizes: dict[str, float]
     target_rows: suite_models.ModelRows | None
+    training_support: dict[str, _TrainingSupport] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ScenarioSample:
+    """The eligible Training Unit count and the seeded simulation size."""
+
+    population: int
+    size: int
+    method: str
+    seed: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class WhatIf:
+    """One scenario's mean or class rates and intervals from resampling simulated Units."""
+
+    mean: float | None = None
+    interval: tuple[float, float] | None = None
+    class_rates: dict[str, tuple[float, float, float]] = field(default_factory=dict)
+    warning: str = ""
+    sample: ScenarioSample | None = None
+    sizes: dict[str, float] = field(default_factory=dict)
 
 
 def graph_columns_of(graph: CausalGraph) -> list[str]:
@@ -80,6 +118,7 @@ def fit_network(columns: Mapping[str, pd.Series], graph: CausalGraph, *,
     A column that cannot be fitted gives a warning and leaves the other fits available."""
     fits = {}
     designs = {}
+    support = {}
     warnings = []
     target_rows = None
     operations = memory = 0.0
@@ -90,6 +129,12 @@ def fit_network(columns: Mapping[str, pd.Series], graph: CausalGraph, *,
             if column not in columns:
                 refuse(f"The Clean dataset has no column named {column!r}.")
             kind = types.get(column) or _type_of(columns[column])
+            if kind not in suite_models.EXPLANATORY_ROWS:
+                refuse(f"A Bayesian network cannot fit a {kind} column.")
+            required = (suite_models.PART_COLUMN, unit_key, left_out)
+            if all(name is None or name in columns for name in required):
+                support[column] = _training_support_of(
+                    columns, column, kind, unit_key, left_out)
             rows = model_rows_for(columns, column, kind, predictors, seed=seed, level=level,
                                   unit_key=unit_key, left_out=left_out, weights=weights,
                                   settings=settings)
@@ -97,6 +142,11 @@ def fit_network(columns: Mapping[str, pd.Series], graph: CausalGraph, *,
             warnings.append(f"{graph.version} could not fit {column!r}. {failure}")
             continue
         row = suite_models.model_row(suite_models.EXPLANATORY_ROWS[kind])
+        training = rows.part == TRAINING
+        units = (int(training.sum()) if rows.units is None
+                 else len(np.unique(rows.units[training])))
+        del training
+        support[column] = replace(support[column], units=units)
         cost = _regression_cost(row.name, rows)
         operations += cost.operations
         memory += cost.memory_bytes
@@ -109,7 +159,23 @@ def fit_network(columns: Mapping[str, pd.Series], graph: CausalGraph, *,
                 target_rows = rows
         del rows
     return NetworkFit(fits=fits, designs=designs, warnings=warnings, target_rows=target_rows,
+                      training_support=support,
                       sizes={"node_operations": operations, "node_memory_bytes": memory})
+
+
+def _training_support_of(columns: Mapping[str, pd.Series], column: str, kind: str,
+                         unit_key: str | None, left_out: str | None) -> _TrainingSupport:
+    """Keep the column's observed Training range or classes before checking its parents."""
+    training = suite_models.fill_training_rows_of(columns, column, unit_key=unit_key,
+                                                  left_out=left_out)
+    values, classes = suite_models.target_numbers_of(columns[column][training], kind)
+    if len(values) == 0:
+        return _TrainingSupport(units=0)
+    if classes:
+        observed = tuple(classes[int(code)] for code in np.unique(values))
+        return _TrainingSupport(units=0, kind=kind, classes=observed)
+    return _TrainingSupport(units=0, kind=kind,
+                            bounds=(float(values.min()), float(values.max())))
 
 
 def model_rows_for(columns: Mapping[str, pd.Series], target: str, kind: str,
@@ -171,7 +237,6 @@ def network_predictions_of(network: NetworkFit, target: str,
     """Predict from the observed values of the Target's direct parents."""
     fit = network.fits[target]
     design = network.designs[target]
-    values = {name: _prediction_values(name, columns[name], design) for name in fit.predictors}
     row_count = 0
     if fit.predictors:
         row_count = len(columns[fit.predictors[0]])
@@ -182,8 +247,14 @@ def network_predictions_of(network: NetworkFit, target: str,
         if design.target_type == "boolean":
             shape = 0
         return np.empty(shape)
-    return suite_models.predictions_of(fit, replace(design, predictors=values),
-                                       np.arange(row_count))
+    return _predictions_for(fit, design, columns, np.arange(row_count))
+
+
+def _predictions_for(fit: suite_models.FittedModel, design: suite_models.ModelRows,
+                     columns: Mapping[str, pd.Series], positions: np.ndarray) -> np.ndarray:
+    """Use the saved Training design for the supplied parent values."""
+    values = {name: _prediction_values(name, columns[name], design) for name in fit.predictors}
+    return suite_models.predictions_of(fit, replace(design, predictors=values), positions)
 
 
 def _prediction_values(name: str, series: pd.Series, design: suite_models.ModelRows
@@ -197,3 +268,199 @@ def _prediction_values(name: str, series: pd.Series, design: suite_models.ModelR
     if len(pooled):
         values = values.mask(values.isin(pooled), levels[-1])
     return pd.Categorical(values, categories=levels).codes
+
+
+def what_if_of(network: NetworkFit, graph: CausalGraph, target: str, *,
+               node: str, value: float | str, seed: int = 0, level: float = 0.95) -> WhatIf:
+    """Estimate a Target's mean or class rates when every Unit gets one Node setting.
+
+    The Node must measure one column, and Training must support the setting. Draw each
+    other column from its fitted regression on the parent values just drawn. Resample
+    the simulated Units with the graph and fitted regressions held fixed.
+    """
+    try:
+        column = _intervention_column(graph, node)
+        setting = _training_setting(network, column, value)
+        order = _required_columns(graph, target, column)
+        if target not in network.fits:
+            refuse(f"The scenario needs a fitted regression for {target!r}.")
+        _check_simulation_fits(network, order, column)
+        population = network.training_support.get(target, _TrainingSupport(units=0)).units
+        if population < 2:
+            refuse("The scenario needs at least two eligible Training Units for the Target.")
+        sample = ScenarioSample(population=population, size=min(population, WHAT_IF_UNITS),
+                                method="simulated Units", seed=seed)
+        draw_seed, interval_seed = np.random.SeedSequence(seed).spawn(2)
+        rng = np.random.default_rng(draw_seed)
+        observed, sizes = _draw_target(
+            network, order, target, column, setting, sample.size, rng)
+    except Refused as failure:
+        return WhatIf(warning=str(failure))
+    resample_seed = int(interval_seed.generate_state(1)[0])
+    return _what_if_estimate(network.designs[target], observed, sample, sizes, resample_seed,
+                             level)
+
+
+def _intervention_column(graph: CausalGraph, node: str) -> str:
+    """The single measured column to which this Node's setting refers."""
+    for entry in graph.nodes:
+        if entry.name == node:
+            measured = columns_of(entry)
+            if len(measured) == 1 and entry.can_be_measured:
+                return measured[0]
+            refuse(f"The Node {node!r} needs exactly one measured column for a single setting.")
+    refuse(f"The drawn graph has no Node named {node!r}.")
+
+
+def _training_setting(network: NetworkFit, column: str, value: float | str
+                      ) -> float | str | bool:
+    """Read a setting in its fitted column's type and refuse values outside Training."""
+    support = network.training_support.get(column)
+    if support is None or (support.bounds is None and not support.classes):
+        refuse(f"Training has no usable values for {column!r}.")
+    if support.bounds is not None:
+        low, high = support.bounds
+        if isinstance(value, str) or not low <= value <= high:
+            refuse(f"{column!r} must be set within its Training range of "
+                   f"{number_text(low)} to {number_text(high)}.")
+        if support.kind == "integer" and not float(value).is_integer():
+            refuse(f"{column!r} needs a whole-number setting in its Training range.")
+        return float(value)
+    if support.kind == "boolean":
+        if value in (0, "no") and "no" in support.classes:
+            return False
+        if value in (1, "yes") and "yes" in support.classes:
+            return True
+        refuse(f"Training did not see the yes/no setting {value!r} in {column!r}.")
+    if isinstance(value, str) and value in support.classes:
+        return value
+    refuse(f"Training did not see the level {value!r} in {column!r}.")
+
+
+def _required_columns(graph: CausalGraph, target: str, column: str) -> dict[str, list[str]]:
+    """Follow arrows to the Target after cutting incoming arrows to the setting."""
+    parents = parent_columns_of(graph)
+    if target not in parents:
+        refuse(f"The drawn graph does not measure the Target {target!r}.")
+    parents[column] = []
+    needed = set()
+    pending = [target]
+    while pending:
+        name = pending.pop()
+        if name not in needed:
+            needed.add(name)
+            pending.extend(parents[name])
+    _check_unmeasured_parents(graph, needed, column)
+    order = TopologicalSorter()
+    for name in parents:
+        if name in needed:
+            order.add(name)
+    for name in parents:
+        if name in needed:
+            order.add(name, *parents[name])
+    try:
+        return {name: parents[name] for name in order.static_order()}
+    except CycleError:
+        refuse("The scenario needs its Target and parent arrows to have no cycle.")
+
+
+def _check_unmeasured_parents(graph: CausalGraph, needed: set[str], setting: str) -> None:
+    """Refuse if a needed regression would silently omit an unmeasured parent."""
+    parents = parents_of(graph)
+    measured = set()
+    required = set()
+    for node in graph.nodes:
+        columns = columns_of(node)
+        if node.can_be_measured and columns:
+            measured.add(node.name)
+        if any(column in needed and column != setting for column in columns):
+            required.update(parents[node.name])
+    missing = sorted(required - measured)
+    if missing:
+        refuse(f"The scenario needs measured values for its parent Node {missing[0]!r}.")
+
+
+def _check_simulation_fits(network: NetworkFit, order: dict[str, list[str]],
+                           column: str) -> None:
+    """Every needed column other than the one set has a fitted regression."""
+    for name in order:
+        if name != column and name not in network.fits:
+            refuse(f"The scenario needs a fitted regression for {name!r}.")
+
+
+def _draw_target(network: NetworkFit, order: dict[str, list[str]], target: str, column: str,
+                 setting: float | str | bool, units: int, rng: np.random.Generator
+                 ) -> tuple[np.ndarray, dict[str, float]]:
+    """Draw parents before their children and discard their values after their last use."""
+    remaining: Counter[str] = Counter()
+    for parents in order.values():
+        remaining.update(parents)
+    live: dict[str, pd.Series] = {}
+    peak = 0
+    operations = 0
+    positions = np.arange(units)
+    for name, parents in order.items():
+        if name == column:
+            dtype = object if isinstance(setting, str) else None
+            result = np.full(units, setting, dtype=dtype)
+            operations += 1
+            working_columns = 3
+        else:
+            fit, design = network.fits[name], network.designs[name]
+            terms = len(suite_models._terms_of(design, fit.predictors))
+            classes = max(1, len(design.classes))
+            # Count equivalent Unit-length columns for encoding and design construction,
+            # prediction probabilities, and categorical draws, including row positions.
+            working_columns = len(fit.predictors) + 2 * terms + 4 * classes + 8
+            with np.errstate(over="ignore", invalid="ignore"):
+                predictions = _predictions_for(fit, design, live, positions)
+            result = _sample_column(fit, design, predictions, rng)
+            operations += terms * classes
+            del predictions
+        peak = max(peak, len(live) + working_columns)
+        live[name] = pd.Series(result, name=name)
+        for parent in parents:
+            remaining[parent] -= 1
+            if remaining[parent] == 0:
+                del live[parent]
+    return live[target].to_numpy(), {
+        "m_what_if": units, "what_if_draw_operations": operations, "what_if_live_columns": peak}
+
+
+def _sample_column(fit: suite_models.FittedModel, design: suite_models.ModelRows,
+                   predictions: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """One simulated value per Unit, drawn on the regression's Target scale."""
+    if not np.isfinite(predictions).all():
+        refuse(f"The scenario gave unusable predictions for {design.target!r}.")
+    if fit.row == "ols":
+        scale = np.sqrt(fit.estimator.dispersion)
+        return rng.normal(predictions, scale)
+    if fit.row == "poisson":
+        try:
+            return rng.poisson(predictions).astype(float)
+        except ValueError:
+            refuse(f"The scenario gave unusable count predictions for {design.target!r}.")
+    if fit.row == "logit":
+        return rng.random(len(predictions)) < predictions
+    cumulative = np.cumsum(predictions, axis=1)
+    draws = rng.random(len(predictions)) * cumulative[:, -1]
+    codes = np.sum(cumulative <= draws[:, None], axis=1)
+    codes = np.minimum(codes, len(design.classes) - 1)
+    return np.asarray(design.classes, dtype=object)[codes]
+
+
+def _what_if_estimate(design: suite_models.ModelRows, values: np.ndarray,
+                      sample: ScenarioSample, sizes: dict[str, float], seed: int,
+                      level: float) -> WhatIf:
+    """Summarize a mean, yes rate or rates for the Target's named classes."""
+    simulated_units = np.arange(sample.size)
+    if design.target_type in suite_models.CLASS_TYPES:
+        def rates(counts: np.ndarray) -> dict[str, np.ndarray]:
+            return {label: counts[:, values == label].sum(axis=1) / sample.size
+                    for label in design.classes}
+
+        measured = estimates_with_unit_intervals_of(rates, simulated_units, seed, level)
+        return WhatIf(class_rates=measured, sample=sample, sizes=sizes)
+    mean, low, high = estimate_with_unit_interval_of(
+        values, simulated_units, np.mean, seed, level)
+    return WhatIf(mean=float(mean), interval=(low, high), sample=sample, sizes=sizes)
