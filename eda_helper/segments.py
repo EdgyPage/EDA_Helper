@@ -2,8 +2,8 @@
 Validation part's errors, Segments of rows alike (found by clustering) as description only,
 each Segment's error measures, and the best model per Segment.
 
-Everything here reads the Validation part's rows only, and each model's predictions for them;
-the Confirmation part is scored once, elsewhere. The work runs in this order:
+Segment error measures read the Validation part's rows and each model's predictions for them.
+The Confirmation part is scored once, elsewhere. The work runs in this order:
 
 1. `large_misses_of` marks each row a model misses by more than its 90th-percentile miss.
 2. The Segments: `naive_segments_of` (each Grouping column, and each by span of time),
@@ -52,8 +52,8 @@ from .records import Claim, LedgerEntry, Sample, StepResult
 from .wording import count_of
 from .refusals import refuse
 from .suite_tests import ledger_id_of
-from .suite_transforms import is_number_dtype
-from .text import number_text
+from .suite_transforms import is_number_dtype, numbers_of
+from .text import TINY_NUMBER, number_text, percent_text
 
 SEGMENT_TEST_METHOD = "share of large misses (segments.segment_table_of)"
 FIXED_SHARE = "The interval treats the observed overall share as fixed."
@@ -76,6 +76,8 @@ SCAN_TOP = 10
 # sample they are found on before every row is placed in one.
 CLUSTERS = 5
 CLUSTER_SAMPLE_ROWS = 100_000
+CONTRAST_COLUMNS = ["column", "group median", "rest median", "description"]
+WHOLE_GROUP_TEXT = "The group contains every row in the comparison."
 # What the row of a Segment found by clustering says, in place of a rank.
 CLUSTER_NOTE = ("A Segment of rows alike in their Predictors, found by clustering, describes "
                 "Validation rows like these: it shows how the models miss for them, isn't "
@@ -1049,6 +1051,88 @@ def _robustly_scaled(numbers: np.ndarray) -> np.ndarray:
             spread = 1.0
         scaled[:, position] = (numbers[:, position] - median) / spread
     return scaled
+
+
+def row_group_contrasts_of(table: pd.DataFrame, columns: list[str], rows: np.ndarray,
+                           included: np.ndarray,
+                           *, strongest_first: bool = False) -> pd.DataFrame:
+    """Describe rows against the rest of `included`, with positions in the original table.
+    A number column compares shares above or below a cut and keeps both medians. A category
+    compares the share of one level. Each column shows the biggest share gap among its
+    candidate cuts or levels. Work on one column at a time."""
+    rest = included.copy()
+    rest[rows] = False
+    if not len(rows):
+        return pd.DataFrame(columns=CONTRAST_COLUMNS)
+    rest_size = int(rest.sum())
+    evidence = []
+    for name in columns:
+        column = table[name]
+        if is_number_dtype(column.dtype):
+            values = numbers_of(column)
+            evidence.append(_number_contrast(name, values[rows], values[rest]))
+        else:
+            evidence.append(_level_contrast(name, column, rows, rest, rest_size))
+    if strongest_first:
+        evidence.sort(key=lambda item: item[0], reverse=True)
+    return pd.DataFrame([record for _, record in evidence], columns=CONTRAST_COLUMNS)
+
+
+def _number_contrast(name: str, group: np.ndarray,
+                     rest: np.ndarray) -> tuple[float, dict[str, object]]:
+    group_median = exact_quantiles(group, [0.5])[0]
+    lower, rest_median, upper = exact_quantiles(rest, [0.25, 0.5, 0.75])
+    if not len(rest):
+        return 0.0, {"column": name, "group median": group_median, "rest median": rest_median,
+                     "description": WHOLE_GROUP_TEXT}
+    midpoint = group_median / 2 + rest_median / 2
+    cuts = [midpoint, group_median, lower, rest_median, upper]
+    contrasts = [_shares_above(group, rest, cut) for cut in cuts]
+    strongest = int(np.argmax([abs(first - second) for first, second in contrasts]))
+    first, second = contrasts[strongest]
+    gap = abs(first - second)
+    direction = "above"
+    if first < second:
+        first, second = 1 - first, 1 - second
+        direction = "at or below"
+    cut = cuts[strongest]
+    cut_text = number_text(cut, pastable=0 < abs(cut) < TINY_NUMBER)
+    text = _shares_sentence(f"{name} {direction} about {cut_text}", first, second)
+    return gap, {"column": name, "group median": group_median, "rest median": rest_median,
+                 "description": text}
+
+
+def _shares_above(group: np.ndarray, rest: np.ndarray, cut: float) -> tuple[float, float]:
+    return np.count_nonzero(group > cut) / len(group), np.count_nonzero(rest > cut) / len(rest)
+
+
+def _level_contrast(name: str, column: pd.Series, rows: np.ndarray, rest: np.ndarray,
+                    rest_size: int) -> tuple[float, dict[str, object]]:
+    if not rest_size:
+        return 0.0, {"column": name, "group median": np.nan, "rest median": np.nan,
+                     "description": WHOLE_GROUP_TEXT}
+    if isinstance(column.dtype, pd.CategoricalDtype):
+        levels = column.cat.categories
+        codes = column.cat.codes.to_numpy()
+    else:
+        levels = pd.Index([False, True])
+        codes = column.to_numpy(dtype=np.int8, na_value=-1)
+    group_counts = np.bincount(codes[rows], minlength=len(levels))
+    rest_counts = np.bincount(codes[rest], minlength=len(levels))
+    gaps = group_counts / len(rows) - rest_counts / rest_size
+    strongest = int(np.argmax(np.abs(gaps)))
+    if gaps[strongest] == 0:
+        strongest = int(group_counts.argmax())
+    level = levels[strongest]
+    text = _shares_sentence(f"{name} is {level}", group_counts[strongest] / len(rows),
+                            rest_counts[strongest] / rest_size)
+    return abs(float(gaps[strongest])), {
+        "column": name, "group median": np.nan, "rest median": np.nan, "description": text}
+
+
+def _shares_sentence(condition: str, group_share: float, rest_share: float) -> str:
+    return (f"{condition} in {percent_text(group_share)} of the group, against "
+            f"{percent_text(rest_share)} of the other rows.")
 
 
 def best_models_of(tables: dict[str, pd.DataFrame], *, yes_no: bool) -> pd.DataFrame:

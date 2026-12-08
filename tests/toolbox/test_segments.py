@@ -987,3 +987,14 @@ def test_every_record_here_is_frozen_and_built_by_name() -> None:
              or not all(field.kw_only for field in dataclasses.fields(record))]
     assert records
     assert loose == []
+
+
+def test_row_group_contrast_names_a_tiny_numeric_cut() -> None:
+    from eda_helper.segments import row_group_contrasts_of
+
+    table = pd.DataFrame({"price": [0.0009, 0.0008, 0.0001, 0.0002]})
+    description = row_group_contrasts_of(
+        table, ["price"], np.array([0, 1]), np.ones(4, dtype=bool))
+
+    assert description.iloc[0]["description"] == (
+        "price above about 0.0005 in 100.0% of the group, against 0.0% of the other rows.")

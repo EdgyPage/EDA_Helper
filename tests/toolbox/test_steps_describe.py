@@ -61,7 +61,7 @@ CAUSAL_WORDS = re.compile(r"\b(causes?|caused|because|drives?|driven|leads? to|d
 ASSOCIATION_WORDS = re.compile(r"associat|go together|goes with|move together", re.IGNORECASE)
 # The columns of the associations table, and of the row groups table, the tests read.
 ASSOCIATION_COLUMNS = {"first", "second", "measure", "estimate", "low", "high", "n"}
-ROW_GROUP_COLUMNS = {"group", "rows", "column", "group median", "rest median"}
+ROW_GROUP_COLUMNS = {"group", "rows", "column", "group median", "rest median", "description"}
 
 
 @dataclasses.dataclass
@@ -376,6 +376,8 @@ def test_the_row_groups_split_the_complete_training_rows_each_told_by_how_it_dif
     assert sum(int(group["rows"].iloc[0]) for _, group in by_group) == complete
     for name, group in by_group:
         assert (group["group median"] != group["rest median"]).any(), name
+        assert group["description"].str.contains("against").any(), name
+        assert group["description"].str.contains("%").any(), name
     assert [sample.population for sample in result.samples] == [complete]
 
 

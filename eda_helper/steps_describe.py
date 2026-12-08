@@ -11,7 +11,7 @@ how the columns relate, with no Target: each a plain function from `StepInputs` 
 4. `collinearity` gives each column's VIF, the condition indices, and the clusters of
    columns that overlap.
 5. `row_groups` finds groups of rows alike (`segments.cluster_segments_of`'s sampled
-   clustering), each described by how its medians differ from the rest's.
+   clustering), each described with medians and percentage comparisons against the rest.
 6. `unusual_rows_and_drift` is the step for finding unusual rows and measuring drift.
 7. `weekly_charts` charts each measure and yes/no column week by week, when the data has a
    date.
@@ -48,7 +48,7 @@ import pandas as pd
 from . import intervals
 from .artifacts import artifact_id_of, artifact_of
 from .associations import MATRIX_COLUMNS, association_matrix
-from .cache import MEASURE_TYPES, exact_quantiles, read_column_index, read_levels, stated_sample
+from .cache import MEASURE_TYPES, read_column_index, read_levels, stated_sample
 from .charts_distributions import left_out_sentence
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .collinearity import condition_indices, pruning_proposals, vif_table
@@ -58,7 +58,7 @@ from .records import ArtifactData, Claim, StepInputs, StepResult
 from .refusals import refuse
 from .report import TRANSFORM_PROPOSAL_PREFIX
 from .run_summary import weeks_of
-from .segments import cluster_segments_of
+from .segments import cluster_segments_of, row_group_contrasts_of
 from .steps_explore import (
     CATEGORY_TYPES,
     CONFIRMATION,
@@ -249,8 +249,8 @@ def collinearity(inputs: StepInputs) -> StepResult:
 
 
 def row_groups(inputs: StepInputs) -> StepResult:
-    """Find groups of rows alike in their measures, on the Training rows, each described by
-    how its medians differ from the rest's."""
+    """Find groups of Training rows alike in their measures and compare each group's
+    medians and shares with the other complete Training rows."""
     dataset = _clean_dataset_of(inputs)
     measures = _names_of(dataset, MEASURE_TYPES)
     result = StepResult(sizes={"p_m": _stated_sizes(dataset)["p_m"]})
@@ -265,21 +265,17 @@ def row_groups(inputs: StepInputs) -> StepResult:
     complete = table.notna().all(axis=1).to_numpy()
     described = []
     for number, group in enumerate(groups, start=1):
-        rest = complete.copy()
-        rest[group.rows] = False
-        for name in measures:
-            values = table[name].to_numpy()
-            described.append({
-                "group": number, "rows": len(group.rows), "column": name,
-                "group median": exact_quantiles(values[group.rows], [0.5])[0],
-                "rest median": exact_quantiles(values[rest], [0.5])[0]})
+        contrast = row_group_contrasts_of(table, measures, group.rows, complete)
+        contrast.insert(0, "rows", len(group.rows))
+        contrast.insert(0, "group", number)
+        described.append(contrast)
     result.artifacts.append(ArtifactData(
         id="table:row-groups", kind="table", title="Groups of rows alike",
         caption=("Groups of Training rows alike in their measures, found by k-means on "
-                 f"{sample_size_text(sample)} (seed {SEED}), each told by its median of each "
-                 "measure against the other rows': a description of the rows, never tested. "
+                 f"{sample_size_text(sample)} (seed {SEED}). Each group's medians and shares "
+                 "describe how it differs from the other Training rows. "
                  "A row missing any measure is in no group."),
-        n=sample.population, data=pd.DataFrame(described)))
+        n=sample.population, data=pd.concat(described, ignore_index=True)))
     return result
 
 
