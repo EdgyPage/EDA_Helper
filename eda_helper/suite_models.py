@@ -286,7 +286,7 @@ class ModelRows:
     values: np.ndarray
     classes: list[str]
     predictor_sets: dict[str, list[str]]
-    predictors: dict[str, np.ndarray]
+    predictors: Mapping[str, np.ndarray]
     levels: dict[str, list[str]]
     part: np.ndarray
     units: np.ndarray | None
@@ -1495,7 +1495,7 @@ def permutation_importances_of(fit: FittedModel, rows: ModelRows) -> Importances
     for name in fit.predictors:
         shuffled = rows.predictors[name].copy()
         shuffled[positions] = shuffled[generator.permutation(positions)]
-        changed = replace(rows, predictors=rows.predictors | {name: shuffled})
+        changed = replace(rows, predictors={**rows.predictors, name: shuffled})
         importances.append(_loss_of(rows, actual, predictions_of(fit, changed, positions),
                                     weights) - loss)
     return Importances(table=pd.DataFrame({"predictor": fit.predictors,
