@@ -1203,10 +1203,12 @@ def _interactions_html(inputs: StepInputs, links: report.ReportLinks, target: st
     skipped = table.loc[table["gain"].isna()]
     if not skipped.empty:
         notes = []
-        for row in skipped.itertuples(index=False):
-            recipe = interactions.interaction_operation_of(row.operation) or "Candidate"
-            pair = joined_as_list([column for column in (row.first, row.second) if column])
-            notes.append(f"<li>{page.escaped_text(f'{recipe} for {pair}. {row.note}')}</li>")
+        for row in skipped.to_dict("records"):
+            recipe = interactions.interaction_operation_of(row["operation"]) or "Candidate"
+            columns = (row["first"], row["second"])
+            pair = joined_as_list([column for column in columns if column])
+            note = page.escaped_text(f"{recipe} for {pair}. {row['note']}")
+            notes.append(f"<li>{note}</li>")
         title = f"{count_of(len(skipped), 'comparison')} with no measured Validation gain"
         shown.append(page.collapsed(title, f"<ul>{''.join(notes)}</ul>"))
     if claims:

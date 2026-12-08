@@ -661,10 +661,13 @@ def _candidate_tests_of(
     if not all(name in main for name in candidate.predictors):
         note = "The comparison needs all of the candidate's main-effect Predictors."
         return [_untested_candidate(rank, candidate, note)]
-    return [_test_feature(rank, candidate, replace(feature, columns={
-        name: values[rows.positions] for name, values in feature.columns.items()}),
-        rows, main, levels, settings, columns.get(feature.predictors[-1]))
-            for feature in features]
+    tested = []
+    for feature in features:
+        sampled = {name: values[rows.positions] for name, values in feature.columns.items()}
+        group = columns.get(feature.predictors[-1])
+        tested.append(_test_feature(rank, candidate, replace(feature, columns=sampled),
+                                    rows, main, levels, settings, group))
+    return tested
 
 
 def _untested_candidate(rank: int, candidate: InteractionCandidate, note: str) -> _FeatureTest:

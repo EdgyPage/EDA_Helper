@@ -4008,20 +4008,9 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
     scores = artifact_of(inputs.earlier["models"],
                          artifact_id_of("table:model-scores", target)).data
     setup = artifact_of(inputs.earlier["models"], artifact_id_of(MODELS_PROFILE, target)).data
-    segment_profile: dict[str, object] = {"target": target, "grouping": grouping}
-    discovery_models: dict[str, str] = {}
-    segment_profile["discovery_models"] = discovery_models
-    title = f"The Grouping columns {target}'s Segments read"
-    caption = ("The Grouping columns the naive Segments were formed on, which the last step "
-               "reads to form them again.")
-    if period_columns:
-        segment_profile["period_columns"] = period_columns
-        title = f"The Grouping and Period columns {target}'s Segments read"
-        caption = ("The Grouping and Period columns that form the naive Segments. "
-                   "The last step reads them again to re-form the Segments it checks.")
-    result = StepResult(artifacts=[ArtifactData(
-        id=artifact_id_of(SEGMENTS_PROFILE, target), kind="test result",
-        title=title, caption=caption, n=len(validation.positions), data=segment_profile)])
+    discovery = _segment_profile_of(target, grouping, period_columns, len(validation.positions))
+    discovery_models = discovery.data["discovery_models"]
+    result = StepResult(artifacts=[discovery])
     met = [{"K": max(1, len(rows.classes))}]
     for view in _views_of(rows, fits, validation.positions):
         best = _best_overall_of(scores, view)
@@ -4058,6 +4047,22 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
             result.artifacts.append(_leads_artifact(profile, view, leads, "Validation",
                                                     _models_fit_of(inputs, fits, target)))
     return replace(result, sizes=gathered_sizes(met))
+
+
+def _segment_profile_of(target: str, grouping: list[str], period_columns: dict[str, str], n: int
+                        ) -> ArtifactData:
+    """Record the columns and discovery models Confirmation reuses to form Segments."""
+    data: dict[str, object] = {"target": target, "grouping": grouping, "discovery_models": {}}
+    title = f"The Grouping columns {target}'s Segments read"
+    caption = ("The Grouping columns the naive Segments were formed on, which the last step "
+               "reads to form them again.")
+    if period_columns:
+        data["period_columns"] = period_columns
+        title = f"The Grouping and Period columns {target}'s Segments read"
+        caption = ("The Grouping and Period columns that form the naive Segments. "
+                   "The last step reads them again to re-form the Segments it checks.")
+    return ArtifactData(id=artifact_id_of(SEGMENTS_PROFILE, target), kind="test result",
+                        title=title, caption=caption, n=n, data=data)
 
 
 def _interaction_segments_of(setup: dict[str, object], view: _View, found: list[Segment],
