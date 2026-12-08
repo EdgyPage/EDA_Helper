@@ -1,14 +1,14 @@
 """The scaling helper, `tests/toolbox/scaling.py`: the two checks a scaling test makes.
 
-Time is held with jobs that sleep for a time set by their size, so the check reads a growth it
-knows, whatever else the computer is doing: a linear job doubles, a quadratic one quadruples.
+Time is held with jobs that advance a simulated clock by a time set by their size. A linear
+job doubles, and a quadratic one quadruples. The batching check also uses the real clock.
 Memory is held with jobs that hold one block of memory per item, or every item's at once.
 """
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -19,23 +19,23 @@ import scaling
 MIB_OF_FLOATS = 2**20 // 8
 
 
-def sleeping_for(seconds: float) -> Callable[[], None]:
-    """A job that sleeps for `seconds`."""
+@pytest.fixture
+def modeled_job(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], Callable[[], None]]:
+    """A job factory whose runs advance the clock used by the timing helper."""
+    elapsed = 0.0
 
-    def job() -> None:
-        time.sleep(seconds)
+    def counter() -> float:
+        return elapsed
 
-    return job
+    def job_for(seconds: float) -> Callable[[], None]:
+        def job() -> None:
+            nonlocal elapsed
+            elapsed += seconds
 
+        return job
 
-def linear_job(size: int) -> Callable[[], None]:
-    """A job whose time grows as its size: 20 ms at 250,000."""
-    return sleeping_for(size / 12_500_000)
-
-
-def quadratic_job(size: int) -> Callable[[], None]:
-    """A job whose time grows as its size squared: 10 ms at 100."""
-    return sleeping_for(size**2 / 1_000_000)
+    monkeypatch.setattr(scaling, "time", SimpleNamespace(perf_counter=counter))
+    return job_for
 
 
 def one_at_a_time(count: int) -> Callable[[], None]:
@@ -70,8 +70,12 @@ def test_rows_double_from_250_000_to_500_000() -> None:
 
 
 @pytest.mark.usefixtures("off_ci")
-def test_a_linear_job_passes_doubling_its_rows() -> None:
-    scaling.check_time_scales(linear_job, scaling.ROWS)
+def test_a_linear_job_passes_doubling_its_rows(
+        modeled_job: Callable[[float], Callable[[], None]]) -> None:
+    def job_at(size: int) -> Callable[[], None]:
+        return modeled_job(size / 12_500_000)
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
 
 
 @pytest.mark.usefixtures("off_ci")
@@ -92,9 +96,13 @@ def test_the_growth_report_shows_the_sizes_ratio_and_bound(
 
 
 @pytest.mark.usefixtures("off_ci")
-def test_a_quadratic_job_fails_doubling_its_count() -> None:
+def test_a_quadratic_job_fails_doubling_its_count(
+        modeled_job: Callable[[float], Callable[[], None]]) -> None:
+    def job_at(size: int) -> Callable[[], None]:
+        return modeled_job(size**2 / 1_000_000)
+
     with pytest.raises(AssertionError, match="2.5 times"):
-        scaling.check_time_scales(quadratic_job, (100, 200))
+        scaling.check_time_scales(job_at, (100, 200))
 
 
 def test_on_ci_the_second_size_gets_the_shared_runner_s_room(
@@ -118,8 +126,11 @@ def test_a_job_too_quick_to_time_once_is_timed_over_runs_that_add_up_to_a_measur
 
 
 def test_the_second_size_must_be_twice_the_first() -> None:
+    def unexpected_job(size: int) -> Callable[[], None]:
+        pytest.fail(f"Expected the sizes to be rejected before building the job at {size:,}.")
+
     with pytest.raises(ValueError, match="twice"):
-        scaling.check_time_scales(linear_job, (250_000, 400_000))
+        scaling.check_time_scales(unexpected_job, (250_000, 400_000))
 
 
 def test_a_job_that_holds_one_item_at_a_time_keeps_its_peak_flat() -> None:
