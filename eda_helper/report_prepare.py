@@ -54,6 +54,7 @@ from .steps_prepare import (
     CLEANING_SCRIPTS_ID,
     COLUMN_SUMMARY_ID,
     COMBINATIONS_ID,
+    CONFIRMED_TYPES_FORM_ID,
     CONFIRMATION_SENTENCE_KEY,
     DATA_QUALITY_ID,
     DATE_COLUMNS_ID,
@@ -600,11 +601,28 @@ def _types_form_html(links: report.ReportLinks) -> str:
     """The Types form, whole: one row per column, made to be pasted into Copilot in place of
     data rows, with a sentence naming each column of which only the first rows were
     checked."""
+    form = links.artifacts.get(CONFIRMED_TYPES_FORM_ID, links.artifacts[TYPES_FORM_ID])
+    preview = ""
+    if "will get" in form.data:
+        type_used = "proposed type"
+        if COLUMN_SUMMARY_ID in links.artifacts:
+            type_used = "confirmed type"
+        preview = (
+            f"<p><strong>Will get</strong> previews the features for the {type_used}. "
+            "Explore checks which features apply after the Split. Features marked on are "
+            "offered by default where eligible. For example, a number's missing indicator "
+            "needs enough missing values in Training. A check can propose other features "
+            "for your Decision. Request features marked when named in "
+            "<code>columns.features</code> in your Explore Run file.</p>"
+        )
+        if form.id == CONFIRMED_TYPES_FORM_ID:
+            preview += ("<p>The parsing figures and examples still describe the proposed "
+                        "type. The feature preview follows the confirmed type.</p>")
     return ("<p>The Types form describes each column in one row: its proposed type, how much "
             "of it read as that type, its missing markers, its distinct values and up to five "
             "of its values. It holds no whole row of the data, so you can paste it into "
             f"Copilot to describe the data without pasting the data.{_sampled_sentence(links)}"
-            f"</p>{report.artifact_table_html(links.artifacts[TYPES_FORM_ID])}")
+            f"</p>{preview}{report.artifact_table_html(form)}")
 
 
 def _sampled_sentence(links: report.ReportLinks) -> str:

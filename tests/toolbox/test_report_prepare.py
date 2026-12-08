@@ -447,6 +447,27 @@ def test_the_types_form_is_shown_whole(example: Written) -> None:
     assert "sample" not in section
 
 
+def test_the_types_form_shows_the_catalog_for_a_changed_type(tmp_path: Path) -> None:
+    run = small_run(tmp_path, split_by_order_date)
+
+    def decide_site(prepared: Run) -> None:
+        content = run_file.read_run_file(prepared._folder / "run.json")
+        proposals = {proposal["id"] for proposal in content["proposals"]}
+        if "type:site" in proposals and "type:site" not in content["decisions"]:
+            prepared.decide("type:site", ["north", "south", "east"],
+                            reason="Use the order of service.")
+
+    written = written_to_the_end(run, decide_first=decide_site)
+    section = section_of(written.text, "types-form")
+    assert "will get" in section.lower()
+    assert "table:types-form-confirmed" in section
+    cells = re.findall(r"<tr[^>]*>(.*?)</tr>", section, re.DOTALL)
+    rows = [row for row in cells if "<td>site</td>" in row]
+    assert len(rows) == 1
+    assert "ordered codes" in rows[0].lower()
+    assert "threshold indicators" in rows[0].lower()
+
+
 def test_the_types_form_names_each_column_checked_on_a_sample(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # A column of more than 1,000 different values is checked on its first rows holding 500

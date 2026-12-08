@@ -78,19 +78,22 @@ from __future__ import annotations
 import csv
 import dataclasses
 import re
+from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from . import bayesian_network
+from . import bayesian_network, features
 from .artifacts import CHECK_METHOD, artifact_id_of, packet_files_of
 from .cache import DATE_TYPES, MEASURE_TYPES, is_column_folder, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .column_types import MANY_LEVELS, NEARLY_UNIQUE_SHARE, UNIT_KEY_PREFIX, is_identifier
 from .graph import read_causal_graph
+from .group_features import ROLLING_WINDOW_DAYS
 from .intervals import confidence_of
 from .leakage import (TOO_GOOD, Finding, after_outcome_findings, child_of_target_findings,
                       one_column_findings)
@@ -107,6 +110,7 @@ from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
                           earlier_rates, estimate_text, gathered_sizes, projected_work_of,
                           sizes_of, step_operations_of)
+from .steps_prepare import LEFT_OUT_COLUMN, SPLIT_PROPOSAL_ID, WAS_MISSING_SHARE
 from .suite_models import CHANCE_TYPES, EXPLANATORY_ROWS, MODELS, MOST_LEVELS, model_row
 from .text import number_text, percent_text
 from .units import REACHED_THE_END
@@ -120,6 +124,7 @@ WORKFLOWS = tuple(RUN_PLAN_RULES["workflows"])
 PROPOSAL_ID = "run-plan"
 STEP = "run_plan_proposal"
 PLAN_ARTIFACT_ID = "table:run-plan"
+FEATURE_COUNTS_ID = "table:run-plan-features"
 GROUPS_ARTIFACT_ID = "table:run-plan-groups"
 ESTIMATE_ARTIFACT_ID = "table:run-plan-estimate"
 # The finished runs of the same Workflow the time estimate reads: the last to start.
@@ -273,6 +278,8 @@ def run_plan_result(inputs: StepInputs, workflow: str) -> StepResult:
             target_types=_target_types_of(roles, datasets))
     result = _counted_plan(roles, datasets, workflow, estimate,
                            leakage_refusals, memory_warnings)
+    if workflow == "explore":
+        _add_feature_plan(result, inputs, roles, datasets)
     if workflow in BEST_WORKFLOWS and inputs.run_file.get("suite", {}).get("only") == BEST:
         best = best_of_latest_run(inputs.run_file, inputs.study_folder)
         plan = result.proposals[0]
@@ -735,6 +742,172 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
                         artifact_ids=[artifact.id for artifact in artifacts],
                         refuse=refusals, warn=warnings)
     return StepResult(proposals=[proposal], artifacts=artifacts)
+
+
+def _add_feature_plan(result: StepResult, inputs: StepInputs, roles: _Roles,
+                      datasets: list[_Dataset]) -> None:
+    """Count planned feature columns for each Target's first suitable Clean dataset."""
+    requests = inputs.run_file["columns"].get("features", {})
+    prepare_files = {}
+    untraced = _untraced_feature_sources(inputs.study_folder, roles)
+    rows = []
+    for target, predictors in roles.predictors.items():
+        needed = [target, *predictors]
+        for dataset in datasets:
+            if all(name in dataset.columns for name in needed):
+                if dataset.name not in prepare_files:
+                    folder = inputs.study_folder / dataset.name
+                    prepare_files[dataset.name] = read_run_file(folder / RUN_FILE)
+                count = _planned_feature_count(
+                    dataset, prepare_files[dataset.name], roles, requests, target,
+                    untraced=untraced.get(dataset.name, frozenset()),
+                )
+                rows.append({"target": target, "dataset": dataset.name, "features": count})
+                break
+    if not rows:
+        return
+    caption = ("These counts estimate the new model columns from defaults and requests in "
+               "columns.features. The counts exclude features awaiting a Decision. Date and "
+               "history checks and your Decisions can change what Explore adds.")
+    artifact = ArtifactData(id=FEATURE_COUNTS_ID, kind="table", title="Planned features",
+                            caption=caption, n=len(rows), data=pd.DataFrame(rows))
+    counts = ", ".join(f"{count_of(row['features'], 'planned feature')} for {row['target']}"
+                       for row in rows)
+    proposal = result.proposals[0]
+    result.proposals[0] = dataclasses.replace(
+        proposal, evidence=f"{proposal.evidence} {counts}. {caption}",
+        artifact_ids=[*proposal.artifact_ids, artifact.id],
+    )
+    result.artifacts.append(artifact)
+
+
+def _untraced_feature_sources(study: Path, roles: _Roles) -> dict[str, set[str]]:
+    """Read each named Derived set once and find columns lacking Raw Lineage."""
+    untraced: dict[str, set[str]] = {}
+    for name in roles.derived_sets:
+        folder = study / name
+        index = read_column_index(folder)
+        clean_name = index.get("clean_dataset")
+        if clean_name in roles.clean_datasets:
+            lineage, _ = read_lineage(folder, allow_empty=True)
+            traced = {entry.column for entry in lineage}
+            missing = set(column_types_of(index)).difference(traced)
+            untraced.setdefault(clean_name, set()).update(missing)
+    return untraced
+
+
+def _planned_feature_count(dataset: _Dataset, prepare: dict[str, object], roles: _Roles,
+                           requests: dict[str, object], target: str, *,
+                           untraced: set[str] | frozenset[str] = frozenset()) -> int:
+    """Count available default and named outputs without materializing model columns."""
+    training = dataset.in_training
+    if LEFT_OUT_COLUMN in dataset.columns:
+        training = training & ~dataset.columns[LEFT_OUT_COLUMN].isin([True]).to_numpy()
+    if not training.any():
+        return 0
+    date = prepare["split"]["date_column"]
+    predictors = [name for name in roles.predictors[target] if name not in untraced]
+    groups = ((f"{name}_count",) for name in roles.grouping_columns
+              if name != target and name in dataset.columns
+              and name not in untraced
+              and _observed_on_training(dataset.columns[name], training))
+    outputs = chain(
+        _calendar_feature_names(dataset, date, roles.period_columns, requests, training,
+                                untraced),
+        _predictor_feature_names(dataset, predictors, training),
+        groups,
+        _history_feature_names(dataset, _planned_history_unit(prepare), date, target,
+                               requests.get("lags", []), training, untraced),
+    )
+    taken = set(dataset.types)
+    planned = 0
+    for names in outputs:
+        if taken.isdisjoint(names):
+            taken.update(names)
+            planned += len(names)
+    return planned
+
+
+def _calendar_feature_names(dataset: _Dataset, date: str | None, periods: list[str],
+                            requests: dict[str, object], training: np.ndarray,
+                            untraced: set[str] | frozenset[str],
+                            ) -> Iterator[tuple[str, ...]]:
+    """List date parts, holidays, and paired-date columns with usable Training dates."""
+    pairs = []
+    for start, end in requests.get("date_pairs", []):
+        if all(dataset.types.get(name) in DATE_TYPES and name not in untraced
+               for name in (start, end)):
+            pairs.append((start, end))
+    paired = list(chain.from_iterable(pairs))
+    dates = dict.fromkeys([date, *periods, *paired])
+    for name in dates:
+        kind = dataset.types.get(name)
+        if (kind in DATE_TYPES and name not in untraced
+                and _observed_on_training(dataset.columns[name], training)):
+            for entry in features.FEATURE_CATALOG:
+                if kind in entry.column_types and entry.default == "on":
+                    yield (f"{name}_{entry.name.replace(' ', '_')}",)
+            if requests.get("holidays") is not None:
+                yield (f"{name}_holidays",)
+    for start, end in pairs:
+        usable = dataset.columns[start].notna().to_numpy() & training
+        if _observed_on_training(dataset.columns[end], usable):
+            yield (f"{start}_to_{end}_days",)
+
+
+def _predictor_feature_names(dataset: _Dataset, predictors: list[str], training: np.ndarray
+                             ) -> Iterator[tuple[str, ...]]:
+    """List the per-Predictor defaults, reading one number column at a time."""
+    for name in predictors:
+        kind = dataset.types[name]
+        if kind in MEASURE_TYPES:
+            for _ in features.fit_features(
+                    {name: dataset.columns[name].to_numpy()}, dataset.types, training,
+                    missing_share=WAS_MISSING_SHARE):
+                yield (f"{name}_was_missing",)
+        if kind in ("categorical", "ordinal", "boolean"):
+            yield (f"{name}_frequency",)
+        if kind == "ordinal" and _observed_on_training(dataset.columns[name], training):
+            yield (f"{name}_ordered_code",)
+
+
+def _history_feature_names(dataset: _Dataset, unit: str | None, date: str | None,
+                           target: str, requested: list[str], training: np.ndarray,
+                           untraced: set[str] | frozenset[str]) -> Iterator[tuple[str, ...]]:
+    """List requested lag, rolling mean, and rolling count columns together."""
+    if not requested or date not in dataset.columns or unit not in dataset.columns:
+        return
+    if not _has_earlier_training_row(dataset.columns[unit], dataset.columns[date], training):
+        return
+    for name in requested:
+        if name != target and name not in untraced and dataset.types.get(name) in MEASURE_TYPES:
+            rolling = [f"{name}_rolling_{day}d" for day in ROLLING_WINDOW_DAYS]
+            yield (f"{name}_lag", *rolling, *(f"{stem}_count" for stem in rolling))
+
+
+def _has_earlier_training_row(units: pd.Series, dates: pd.Series, training: np.ndarray) -> bool:
+    """Recognize history candidates without sorting or replaying their windows."""
+    eligible = training & units.notna().to_numpy() & dates.notna().to_numpy()
+    by_unit = dates[eligible].groupby(units[eligible], observed=True, sort=False)
+    return bool((by_unit.min() < by_unit.max()).any())
+
+
+def _observed_on_training(column: pd.Series, training: np.ndarray) -> bool:
+    """Whether at least one Training row has a value of this column."""
+    return bool(np.any(column.notna().to_numpy() & training))
+
+
+def _planned_history_unit(prepare: dict[str, object]) -> str | None:
+    """Use the recorded Split Unit, falling back to an unambiguous saved setting."""
+    for proposal in prepare["proposals"]:
+        if proposal["id"] == SPLIT_PROPOSAL_ID and "unit_key" in proposal["change"]:
+            return proposal["change"]["unit_key"]
+    unit = prepare["split"]["unit_key"]
+    if unit is None:
+        keys = unit_keys_of(prepare)
+        if len(keys) == 1:
+            return keys[0]
+    return unit
 
 
 def _estimate_artifact(sizes: dict[str, float], study_folder: Path,

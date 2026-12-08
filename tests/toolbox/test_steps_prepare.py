@@ -29,6 +29,7 @@ from scipy import stats
 import eda_helper as eh
 from eda_helper import (
     column_types,
+    features,
     read,
     run_file,
     run_plan,
@@ -377,7 +378,7 @@ def test_the_types_form_holds_one_row_per_column_and_no_data_rows_beyond_its_exa
         encoding="utf-8")
     form = list(csv.DictReader(io.StringIO(form_text)))
     assert list(form[0]) == ["column", "proposed_type", "share_parsed", "rows_checked",
-                             "missing_markers", "distinct", "examples"]
+                             "missing_markers", "distinct", "examples", "will get"]
     assert [row["column"] for row in form] == ORDERS_COLUMNS
     profile = json.loads((finished.run_folder / "packet" / "profile" / "columns.json")
                          .read_text(encoding="utf-8"))
@@ -393,6 +394,18 @@ def test_the_types_form_holds_one_row_per_column_and_no_data_rows_beyond_its_exa
     late = next(row for row in form if row["column"] == "late")
     assert late["missing_markers"] == "N/A"
     assert late["proposed_type"] == "boolean"
+
+
+def test_the_types_form_lists_each_columns_catalog_features(finished: Finished) -> None:
+    path = finished.run_folder / "packet" / "table" / "types-form.csv"
+    form = list(csv.DictReader(io.StringIO(path.read_text(encoding="utf-8"))))
+    labels = {"on": "on", "proposed": "proposed by a check", "named": "when named"}
+    for row in form:
+        listed = row["will get"].lower()
+        for feature in features.FEATURE_CATALOG:
+            if row["proposed_type"] in feature.column_types:
+                assert feature.name in listed, (row["column"], feature.name)
+                assert labels[feature.default] in listed, (row["column"], feature.default)
 
 
 # --- Nothing reads a Target before the Split; re-running redoes only what changed -------------

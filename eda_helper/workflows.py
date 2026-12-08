@@ -162,7 +162,7 @@ EXPLORE = Workflow(
     steps=(
         Step(function=steps_explore.run_plan_proposal,
              title=RUN_PLAN_TITLE,
-             reads=RUN_PLAN_READS, decision=True),
+             reads=(*RUN_PLAN_READS, "columns.features"), decision=True),
         Step(function=steps_explore.clean_dataset_and_objective,
              title="Read the Clean dataset and the Objective",
              reads=(*OBJECTIVE_READS, "inputs", "decisions.leave_out:")),

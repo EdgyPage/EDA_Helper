@@ -11,11 +11,14 @@ import dataclasses
 import datetime
 import math
 import re
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
+import scaling
 
 from eda_helper import (artifacts, cache, clean_dataset, graph, run_file, run_plan, run_summary,
                         segments, steps_explore, suite_models, wording, workflows)
@@ -144,6 +147,82 @@ def one_check_about(checks: list[str], column: str) -> str:
     return about[0]
 
 
+@pytest.mark.parametrize("named", [False, True], ids=["defaults", "named"])
+def test_the_plan_counts_the_features_the_models_make(tmp_path: Path, named: bool) -> None:
+    from test_steps_explore import _rote_feature_inputs, _rote_feature_rows, _rote_model_result
+
+    inputs = _rote_feature_inputs(tmp_path, _rote_feature_rows(416, 0), ["amount"],
+                                  named=named, grouping=True)
+    plan_step = workflows.WORKFLOWS["explore"].steps[0]
+    projected = workflows.run_file_sections(plan_step.reads, inputs.run_file)
+    plan = plan_of(tmp_path, projected)
+    feature_id = "table:run-plan-features"
+    counts = next((item.data for item in plan.artifacts if item.id == feature_id), None)
+    assert counts is not None, "The plan needs a separate feature-count table."
+    (planned,) = counts.loc[(counts["target"] == "value") & (counts["dataset"] == CLEAN),
+                            "features"]
+
+    models = _rote_model_result(inputs)
+    made = next(item.data for item in models.artifacts
+                if item.id == artifacts.artifact_id_of(steps_explore.FEATURE_TABLE, "value"))
+    count = sum(len(names.split(", ")) for names in made["predictors"])
+    assert planned == count
+    assert count > 0
+    proposal = plan.proposals[0]
+    assert feature_id in proposal.artifact_ids
+    assert re.search(rf"\b{count} (?:\w+ )*features?\b", proposal.evidence, re.IGNORECASE)
+
+
+def test_named_history_needs_earlier_rows_in_a_training_unit(tmp_path: Path) -> None:
+    from test_steps_explore import _rote_feature_inputs, _rote_feature_rows
+
+    orders = _rote_feature_rows(120, 0)
+    orders["unit_id"] = np.arange(len(orders)).astype(str)
+    inputs = _rote_feature_inputs(tmp_path, orders, ["amount"], named=True, grouping=True)
+    with_history = plan_of(tmp_path, inputs.run_file)
+    inputs.run_file["columns"]["features"]["lags"] = []
+    without_history = plan_of(tmp_path, inputs.run_file)
+
+    planned = artifacts.artifact_of(with_history, run_plan.FEATURE_COUNTS_ID)
+    baseline = artifacts.artifact_of(without_history, run_plan.FEATURE_COUNTS_ID)
+    pd.testing.assert_frame_equal(planned.data, baseline.data)
+
+
+def feature_count_job(rows: int, width: int) -> Callable[[], None]:
+    """Count numeric defaults with the input columns already loaded."""
+    values = np.arange(rows, dtype=float)
+    values[::8] = np.nan
+    predictors = [f"measure_{index}" for index in range(width)]
+    columns = {name: pd.Series(values.copy()) for name in predictors}
+    columns["target"] = pd.Series(np.ones(rows))
+    dataset = SimpleNamespace(
+        columns=columns, types=dict.fromkeys(columns, "numeric"),
+        in_training=np.ones(rows, dtype=bool),
+    )
+    content = explore_run_file(targets={"target": predictors}, grouping=[], periods=[],
+                               clean_datasets=[CLEAN])
+    roles = run_plan._roles_of(content)
+    prepare = prepare_run_file(None)
+
+    def count() -> None:
+        assert run_plan._planned_feature_count(dataset, prepare, roles, {}, "target") == width
+
+    return count
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_planning_feature_counts_runtime_tracks_rows_and_predictors() -> None:
+    scaling.check_time_scales(lambda rows: feature_count_job(rows, 8), scaling.ROWS)
+    scaling.check_time_scales(lambda width: feature_count_job(250_000, width), (8, 16))
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_planning_feature_counts_peak_is_flat_as_predictors_double() -> None:
+    scaling.check_peak_flat(lambda width: feature_count_job(250_000, width), (8, 16))
+
+
 # The plan's shape, from the header alone
 
 
@@ -264,7 +343,8 @@ def test_the_groups_table_gives_each_group_its_rows_and_units(tmp_path: Path) ->
     result = plan_of(tmp_path, explore)
     assert result.proposals[0].artifact_ids == [run_plan.PLAN_ARTIFACT_ID,
                                                 run_plan.GROUPS_ARTIFACT_ID,
-                                                run_plan.ESTIMATE_ARTIFACT_ID]
+                                                run_plan.ESTIMATE_ARTIFACT_ID,
+                                                run_plan.FEATURE_COUNTS_ID]
     artifact = next(artifact for artifact in result.artifacts
                     if artifact.id == run_plan.GROUPS_ARTIFACT_ID)
     groups = artifact.data.set_index("group")

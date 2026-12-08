@@ -114,7 +114,7 @@ flowchart TD
 
 | # | Step | Function | Reads from the Run file | Decision |
 |---|---|---|---|---|
-| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore.run_plan_proposal` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns.grouping_columns, columns.period_columns, columns.kinds | ◆ |
+| 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore.run_plan_proposal` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns.grouping_columns, columns.period_columns, columns.kinds, columns.features | ◆ |
 | 2 | Read the Clean dataset and the Objective | `steps_explore.clean_dataset_and_objective` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, decisions.leave_out: |  |
 | 3 | Show each Predictor's whole distribution, with fits before and after its transform | `steps_explore.distributions` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, suite.add |  |
 | 4 | Find unusual rows and measure drift | `steps_explore.unusual_rows_and_drift` | objective.confidence, inputs, suite.add |  |

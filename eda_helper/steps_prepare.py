@@ -56,6 +56,7 @@ from .checkpoints import fingerprint_of
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .cleaning import cleaned_raw_chunks, cleaning_script_records
 from .column_types import TYPE_WORDS, UNIT_KEY_PREFIX, ColumnProfile, column_profiles
+from .features import FEATURE_CATALOG
 from .intervals import confidence_of
 from .missing_data import MOST_PATTERNS, missing_patterns
 from .paths import CLEANING_FOLDER, RAW_FOLDER, next_version_name, toolbox_version
@@ -90,6 +91,8 @@ from .wording import count_of, joined_as_list
 RAW_PROFILE_ID = "profile:raw-data"
 CLEANING_SCRIPTS_ID = "table:cleaning-scripts"
 TYPES_FORM_ID = "table:types-form"
+CONFIRMED_TYPES_FORM_ID = "table:types-form-confirmed"
+_FEATURE_STATUS = {"on": "on", "proposed": "proposed by a check", "named": "when named"}
 PROFILE_ID = "profile:columns"
 COLUMN_SUMMARY_ID = "table:column-summary"
 MISSING_PATTERNS_ID = "table:missing-patterns"
@@ -232,9 +235,9 @@ def type_proposals(inputs: StepInputs) -> StepResult:
                              "where it has more than "
                              f"{number_text(column_types.MOST_LEVELS_HELD)} distinct values), "
                              "the values proposed as missing markers, how many different "
-                             "values it has, and up to five example values. It holds no other "
-                             "row of the data, so it can be pasted into Copilot in place of "
-                             "data rows.",
+                             "values it has, and up to five examples. The will get column "
+                             "previews the Analysis features for the proposed type. It can be "
+                             "pasted into Copilot in place of data rows.",
                      n=rows, data=_types_form(profiles)),
         ArtifactData(id=PROFILE_ID, kind="test result", title="Each column's profile",
                      caption="Each column's profile, as the Cleaning scripts leave it: what "
@@ -262,6 +265,13 @@ def column_proposals(inputs: StepInputs) -> StepResult:
     name = _typed_columns_name(inputs.earlier, decided)
     chunks = _chunks_only(_cleaned_stream(inputs.study_folder, inputs.earlier))
     summary = _column_summary(profiles, decided)
+    confirmed_form = []
+    if any(decided[profile.column]["type"] != profile.proposed_type for profile in profiles):
+        confirmed_form.append(ArtifactData(
+            id=CONFIRMED_TYPES_FORM_ID, kind="table", title="The Types form after Decisions",
+            caption="The type Decisions and the Analysis features for each confirmed type. "
+                    "The profiling counts and examples describe the original proposals.",
+            n=_rows_of(profiles), data=_types_form(profiles, decided)))
     return StepResult(
         proposals=proposals,
         artifacts=[ArtifactData(
@@ -274,7 +284,7 @@ def column_proposals(inputs: StepInputs) -> StepResult:
                     "share (a "
                     "fraction); how many different values it has (counted up to 1,000); and "
                     "whether every value present is the same, or it is an identifier.",
-            n=_rows_of(profiles), data=summary)],
+            n=_rows_of(profiles), data=summary), *confirmed_form],
         lineage_entries=_cast_entries(profiles, decided, decisions),
         study_items=[ColumnCacheToWrite(name=name, chunks=chunks, column_types=decided)],
         sizes={"n": _rows_of(profiles), "c": len(profiles)})
@@ -760,8 +770,9 @@ def _rows_of(profiles: list[ColumnProfile]) -> int:
     return profiles[0].rows
 
 
-def _types_form(profiles: list[ColumnProfile]) -> pd.DataFrame:
-    """The Types form: one row per column, with no data row but each column's examples."""
+def _types_form(profiles: list[ColumnProfile],
+                decided: dict[str, dict[str, object]] | None = None) -> pd.DataFrame:
+    """Make the Types form's rows and preview features for the type offered or confirmed."""
     rows = []
     for profile in profiles:
         share = None
@@ -770,13 +781,24 @@ def _types_form(profiles: list[ColumnProfile]) -> pd.DataFrame:
         distinct = number_text(profile.distinct)
         if not profile.distinct_is_exact:
             distinct = f"{distinct} or more"
-        rows.append({"column": profile.column, "proposed_type": profile.proposed_type,
-                     "share_parsed": share, "rows_checked": profile.rows_checked,
-                     "missing_markers": "; ".join(profile.missing_markers),
-                     "distinct": distinct, "examples": "; ".join(profile.examples)})
-    return pd.DataFrame(rows, columns=["column", "proposed_type", "share_parsed",
-                                       "rows_checked", "missing_markers", "distinct",
-                                       "examples"])
+        row = {"column": profile.column, "proposed_type": profile.proposed_type,
+               "share_parsed": share, "rows_checked": profile.rows_checked,
+               "missing_markers": "; ".join(profile.missing_markers),
+               "distinct": distinct, "examples": "; ".join(profile.examples)}
+        column_type = profile.proposed_type
+        if decided is not None:
+            column_type = str(decided[profile.column]["type"])
+            row["confirmed_type"] = column_type
+        row["will get"] = "; ".join(
+            f"{entry.name} ({_FEATURE_STATUS[entry.default]})"
+            for entry in FEATURE_CATALOG if column_type in entry.column_types
+        )
+        rows.append(row)
+    columns = ["column", "proposed_type", "share_parsed", "rows_checked",
+               "missing_markers", "distinct", "examples"]
+    if decided is not None:
+        columns.append("confirmed_type")
+    return pd.DataFrame(rows, columns=[*columns, "will get"])
 
 
 def _kind_hint_sentence(profile: ColumnProfile, kind: str) -> str:
