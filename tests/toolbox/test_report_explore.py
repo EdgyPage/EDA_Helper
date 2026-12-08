@@ -34,7 +34,7 @@ import eda_helper as eh
 from eda_helper import (intervals, page, report, report_explore, run_file, segments,
                         steps_explore, suite_models, suite_tests, text, wording)
 from eda_helper import workflows
-from eda_helper.artifacts import artifact_id_of, packet_files_of, write_artifact
+from eda_helper.artifacts import artifact_id_of, write_artifact
 from eda_helper.paths import PACKET_FOLDER
 from eda_helper.records import (ArtifactData, Claim, Decision, LedgerEntry, StepInputs,
                                 StepResult)
@@ -1383,18 +1383,23 @@ def with_fills(example: Written) -> Written:
     example's values missing (`test_steps_explore.PLANTED_MISSING`) and the Run file's
     columns.fills filling distance_km with its median: order_value's models fill it, and
     late's, reading distance_km_log, would drop more than 10% of the Training part and
-    propose a fill. Each Artifact the step made that the example's Data packet lacks, such as
-    the fills' tables, is written into it, as a run writes every step's Artifacts."""
+    propose a fill. Its own Data packet keeps the other steps' Artifacts and holds the rerun's
+    model Artifacts and the graphs this Report drew."""
     content = read_content(example.report_file.parent)
     content["columns"]["fills"] = {"distance_km": "median"}
     planted = copy.deepcopy(example.inputs)
     planted.earlier["models"] = models_with_planted_missing(
         dataclasses.replace(planted, run_file=content))
-    packet = example.report_file.parent / PACKET_FOLDER
+    report_file = example.report_file.parent / "fills" / "with-fills.html"
+    packet = report_file.parent / PACKET_FOLDER
+    shutil.copytree(example.report_file.parent / PACKET_FOLDER, packet)
     for item in planted.earlier["models"].artifacts:
-        if not packet_files_of(item.id, packet):
-            write_artifact(item, packet)
-    return written_again(example, planted, "with-fills.html")
+        write_artifact(item, packet)
+    written = report_explore.explore_report(planted)
+    for chart in written.charts:
+        write_artifact(chart.artifact, packet, graph_css=chart.css)
+    report_file.write_text(written.text, encoding="utf-8")
+    return Written(report_file=report_file, text=written.text, inputs=planted)
 
 
 def test_a_report_with_fills_passes_every_honesty_check(with_fills: Written) -> None:

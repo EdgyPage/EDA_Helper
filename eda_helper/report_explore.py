@@ -518,9 +518,8 @@ def _run_plan_html(inputs: StepInputs, links: report.ReportLinks) -> str:
              "ledger.</p>"]
     warnings = out_model_warnings(inputs.run_file.get("suite", {}))
     if warnings:
-        shown.append("<h3>Run file warnings</h3><ul>"
-                     + "".join(f"<li>{page.escaped_text(warning)}</li>" for warning in warnings)
-                     + "</ul>")
+        items = "".join(f"<li>{page.escaped_text(warning)}</li>" for warning in warnings)
+        shown.append(f"<h3>Run file warnings</h3><ul>{items}</ul>")
     for proposal in inputs.earlier[RUN_PLAN_STEP].proposals:
         shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
                                           links))
