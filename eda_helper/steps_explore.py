@@ -1992,7 +1992,7 @@ def _models_fit_of(inputs: StepInputs, fits: ModelFits, target: str) -> int | No
 
 def _quantile_coefficients_of(models_result: StepResult, target: str,
                               sets: dict[str, list[str]]) -> dict[str, pd.DataFrame]:
-    """Each quantile model's coefficients table that step 6 made for `target`, by model
+    """Each quantile model's coefficients table that the models step made for `target`, by model
     name, on each list of Predictors `sets`; a model whose fit failed made none."""
     tables = {}
     for set_name in sets:

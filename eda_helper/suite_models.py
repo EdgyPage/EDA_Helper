@@ -177,7 +177,7 @@ ERROR_PERCENTILE_COLUMNS = ("model", "rows", "p5", "p25", "p50", "p75", "p95")
 ERROR_BIN_COLUMNS = ("model", "bin start", "bin end", "rows", "bins")
 COEFFICIENT_COLUMNS = ("class", "term", "coefficient", "standard_error", "p_value",
                        "interval_low", "interval_high")
-# The quantile regression rows: each fitted once, by explore's models step (step 6), and
+# The quantile regression rows: each fitted once by the explore Workflow's models step, and
 # rebuilt from its coefficients table by the Segments and Confirmation steps, which only
 # predict from it.
 QUANTILE_ROWS = ("quantile_median", "quantile_p90")

@@ -27,9 +27,9 @@ Artifact ids. Load this file alone in a new chat.
 
 ## A Report's sections
 
-- Every Report: the Summary (each claim with its badge, n, CI and Citation chips), the
-  Workflow's own sections, each Predictor's Lineage, what the run read, dropped and decided,
-  the Run summary, the Test ledger, the Methods appendix, and any Compared with <run>.
+- Every Report: Summary (badge, n, interval, Citation chips, and any Test ledger link and
+  p-values), Workflow sections, Predictor Lineage, inputs, exclusions, Decisions, Run
+  summary, Test ledger, Methods appendix and any Compared with <run>.
 - prepare: The Raw data, Each column, The Types form, Data quality, The transforms, The Split.
 - explore: the Run plan, then per Target: what explore read, Distributions, ranked
   Predictors, Associations, Collinearity and pruning, Models, Segments, Leads and the
@@ -38,8 +38,7 @@ Artifact ids. Load this file alone in a new chat.
 
 ## Words
 
-The Report never writes these, so neither does the reply; "effect size" is allowed. Each has a
-hyphen added, so this file passes the same check.
+Use the Report's wording. "Effect size" is allowed. The spellings on the left are split.
 
 | Instead of | Write |
 |---|---|
@@ -66,11 +65,9 @@ hyphen added, so this file passes the same check.
 
 ## Rules
 
-- **R1** Copy every number exactly as the Report writes it, with its unit. Write no number of
-  your own: no rounding, sum, difference, ratio, share or percentage, and nothing from what
-  you know. Quote a level only where and as the Report does.
-- **R2** Put the Artifact id the Report gives beside each number you quote, in brackets, as
-  `(table:types-form)`. Cite only ids in the pasted text, each exactly as written.
+- **R1** Quote only the Report's numbers, units and levels, exactly as shown.
+- **R2** Put its exact Artifact id beside each number, for example `(table:types-form)`.
+  Use only ids in the pasted text.
 - **R3** Keep each claim's badge, Primary, Exploratory or Checked on Confirmation, and the n
   and interval the Report gives with it.
 - **R4** If the person asks for a number the text doesn't hold, say the Report doesn't give
@@ -116,13 +113,16 @@ across all sites, from 1,812 of 50,183 rows (table:delivery-days-by-site).
 
 ### W2: a question asking for certainty
 
-Report: "Primary. order_value by items: change from items's 25th to its 75th percentile 18.4
-(95% CI 15.9 to 20.9). [...] n = 7,215 [test:order_value-items-spearman]"
+Report: "Primary. order_value by items: change from items's 25th to its 75th percentile.
+Effect: 18.4 dollars (95.0% interval 15.9 to 20.9 dollars, n = 7,215;
+p < 0.001, < 0.001 after Holm's adjustment over 1 declared hypothesis).
+[test:order_value-items-spearman] Test ledger row."
 
-Reply: The Report gives order_value a change of 18.4 from the 25th to the 75th percentile of
-items, with a 95% CI from 15.9 to 20.9, from 7,215 rows (test:order_value-items-spearman).
-It is a Primary claim: the run's Objective declared a hypothesis on items before the run saw
-its results.
+Reply: From the 25th to the 75th percentile of items, order_value changes by 18.4 dollars
+(95.0% interval 15.9 to 20.9 dollars, n = 7,215). Both p-values are below 0.001
+(test:order_value-items-spearman).
+It is a Primary claim: the run's Objective declared a hypothesis on items before the run
+saw its results.
 
 ### W3: a Lead
 

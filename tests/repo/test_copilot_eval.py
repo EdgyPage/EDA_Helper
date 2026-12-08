@@ -17,7 +17,9 @@ import pytest
 import copilot_eval
 import eda_helper
 import offline_trap
+from eda_helper.refusals import Refused
 from eda_helper.run import Run
+from eda_helper.run_file import check_run_file
 from eda_helper.study import Study
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -257,6 +259,9 @@ def test_a_repair_task_shows_the_broken_run_file_and_checks_the_whole_edit() -> 
     task = task_of(path.read_text(encoding="utf-8"), path.name, "T0705")
     request = copilot_eval.request_text(task, "C")
     assert '"naive-bayes"' in copilot_eval.code_blocks(request, ("json",))[0]
+    with pytest.raises(Refused) as stopped:
+        check_run_file(copilot_eval.starting_file(task), "run.json")
+    assert f"Refused: {stopped.value}" in task.prompt
 
     changes = {
         task.good_answer.replace("naive_bayes", "naive-bayes"): "needs to be a model",

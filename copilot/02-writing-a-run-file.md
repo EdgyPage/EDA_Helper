@@ -37,33 +37,33 @@ Load this file alone, in a new chat.
 
 ## Rules
 
-- **R1** Copy each section you change whole from the person's `run.json`: every key it holds,
-  in its order, with your change in place. Leave every other section out of the reply.
+- **R1** Copy only changed sections from `run.json`, with every key in order.
 - **R2** Never write `workflow` or `proposals`, which the Toolbox writes, or `decisions`
   (file `04-answering-proposals.md`).
-- **R3** Each object holds just the keys shown: a Target `{"target", "predictors", "notes"}`,
-  and `"units"` if named; a hypothesis `{"target", "predictors", "claim", "direction",
-  "notes"}`; a kind `{"column", "kind"}` with `"category"`, `"number"` or `"date"`.
-- **R4** Every input is a list, even of one: `["orders.zip"]`. Each `notes` is text, `""`
-  for none.
+- **R3** Use only these keys. Target: `{"target", "predictors", "notes"}`, plus `"units"`
+  if named. Hypothesis: `{"target", "predictors", "claim", "direction", "notes"}`.
+  Kind: `{"column", "kind"}` with `"category"`, `"number"` or `"date"`.
+- **R4** Inputs are lists, even `["orders.zip"]`. Use `""` for empty `notes`.
 - **R5** Each Target is one entry, listed once, with at least one Predictor, never itself.
 - **R6** A hypothesis names one Target and only Predictors offered for it; its `claim` is
   one sentence in the person's words; its `"direction"` is `"greater"` or `"less"` only if
   they say up or down, else `"two-sided"`. Change `objective.confidence` only if asked.
-- **R7** Name each Study item by its exact version: `"clean-orders-3"`, `"causal-graph-2"`,
-  a Derived set `"periods-weekly-2"`; a Raw data source by its file name, `"orders.zip"`.
-- **R8** What each Workflow reads. prepare: `inputs.raw_data_sources`, `split`, `columns`,
-  `combinations`, `cleaning_scripts`. explore: `objective`, `inputs.clean_datasets`,
-  `inputs.derived_sets`, `columns.grouping_columns`, `suite`. effects: `objective`,
+- **R7** Use exact versions, for example `"clean-orders-3"`, `"causal-graph-2"` and
+  `"periods-weekly-2"`. Use the Raw data file name, for example `"orders.zip"`.
+- **R8** prepare: `inputs.raw_data_sources`, `split`, `columns`,
+  arithmetic `combinations`, `cleaning_scripts`. explore: `objective`, `inputs.clean_datasets`,
+  `inputs.derived_sets`, `columns.grouping_columns`, `suite`, Training `combinations`. effects: `objective`,
   `inputs.causal_graphs`, `inputs.clean_datasets`, `columns`, `effects`. periods:
   `objective`, `inputs.clean_datasets`, `columns.period_columns`, `periods.grain`.
 - **R9** `split`, in prepare: copy all its keys (W2). `date_column` is the date kept in
   time order; `unit_key` the column naming each Unit, whose rows stay in one part; `seed` a
   whole number, or `null`. If no method is named, leave `"auto"`; if one is, ask its name.
-- **R10** `combinations` is a list of `{"name", "operation", "columns", "notes"}`:
-  `"ratio"` (the first column divided by the second) and `"difference"` (the first less the
-  second) take exactly two columns; `"sum"` and `"product"` two or more. Write it in
-  prepare, which proposes the column; a later run lists its `name` as a Predictor.
+- **R10** `combinations` lists `{"name", "operation", "columns", "notes"}`. In prepare,
+  `"ratio"` divides the first column by the second and `"difference"` subtracts the second
+  from the first. Each takes two columns. `"sum"` and `"product"` take two or more.
+  Prepare proposes Predictors for later runs. In explore, `"slope by level"` and
+  `"deviation from group"` take a number then a category. `"combined"` joins categories
+  in the listed order.
 - **R11** `suite.add` adds to explore's defaults: a model such as `"naive_bayes"`, or
   `"control_chart:<column>"`. Choosing models, or their settings: file `08-choosing-models.md`.
 - **R12** `effects` holds `outcome_time_column` (when each Unit's outcome is recorded, or
