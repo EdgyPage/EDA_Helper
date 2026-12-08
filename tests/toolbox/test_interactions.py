@@ -437,7 +437,8 @@ def test_confirmation_and_excluded_training_do_not_change_the_audit() -> None:
     eligible[-1] = False
 
     result = interactions.test_interactions_of(
-        columns, "target", "numeric", [candidate], training_eligible=eligible, **options)
+        columns, "target", "numeric", [candidate], training_eligible=eligible,
+        validation_eligible=eligible, **options)
 
     pd.testing.assert_frame_equal(result.table, baseline.table)
     assert result.ledger_entries == baseline.ledger_entries
@@ -445,7 +446,8 @@ def test_confirmation_and_excluded_training_do_not_change_the_audit() -> None:
     is_validation = columns["part"].eq("validation").to_numpy()
     columns["target"] = columns["target"].mask(is_validation, -columns["target"])
     changed = interactions.test_interactions_of(
-        columns, "target", "numeric", [candidate], training_eligible=eligible, **options)
+        columns, "target", "numeric", [candidate], training_eligible=eligible,
+        validation_eligible=eligible, **options)
     assert changed.ledger_entries != baseline.ledger_entries
 
 

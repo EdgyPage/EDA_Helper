@@ -432,9 +432,9 @@ def _validation_rows_of(
     training = parts.eq("training").to_numpy(dtype=bool, na_value=False)
     validation = parts.eq("validation").to_numpy(dtype=bool, na_value=False)
     if training_eligible is not None:
-        training &= training_eligible
+        training = training & training_eligible
     if validation_eligible is not None:
-        validation &= validation_eligible
+        validation = validation & validation_eligible
     positions = np.flatnonzero(training | validation)
     target_rows = columns[target].iloc[positions]
     values, binary = _target_values_of(target_rows)
