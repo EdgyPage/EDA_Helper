@@ -30,8 +30,9 @@ either side of a random split, including for categories whose levels have no nat
 
 ## Its effect size, and how to read it
 
-The Toolbox shows zero-based row positions in the table you pass and describes the flagged
-rows in the Predictors' own units. For example, the order price is above about $9,000 in
+The `unusual_rows_of` helper returns zero-based positions in the table you pass. Workflow
+Data packets number rows from 1 in the Clean dataset. The Toolbox describes the flagged
+Training rows in the Predictors' own units. For example, the order price is above about $9,000 in
 71% of the flagged orders,
 against 2% of the other scored Training orders. The shares describe the rows the forest
 found. They come from the same data used to find those rows.

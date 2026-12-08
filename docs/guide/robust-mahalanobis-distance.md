@@ -36,7 +36,9 @@ using the Training sample and applies the same adjustment to the rows it scores.
 ## Its effect size, and how to read it
 
 A larger distance means a more unusual combination of numbers. The Toolbox describes
-the flagged rows in the Predictors' own units. For example, delivery time is above
+the flagged Training rows in the Predictors' own units. The `unusual_rows_of` helper
+returns zero-based positions in the table you pass. Workflow Data packets number rows
+from 1 in the Clean dataset. For example, delivery time is above
 about 10 days in 68% of the flagged orders, against 4% of the other scored Training
 orders. The shares describe the found rows and the other rows in the same data.
 

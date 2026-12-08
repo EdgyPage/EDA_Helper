@@ -43,7 +43,9 @@ class UnusualRows:
     `fit_samples` counts and indexes only eligible Training rows, in their input
     order. One all-row forest sample applies to every tree. If no ranking is
     possible, `note` gives the reason and `scored_rows` is zero. `left_out_rows`
-    counts Training rows with unusable values in at least one Predictor."""
+    counts Training rows with unusable values in at least one Predictor.
+    `later_rows` gives the marks from applying the trained scorer to the
+    `compared_rows` usable rows in the later parts."""
 
     rows: np.ndarray
     description: pd.DataFrame
@@ -52,30 +54,34 @@ class UnusualRows:
     scored_rows: int
     left_out_rows: int
     note: str = ""
+    later_rows: np.ndarray | None = None
+    compared_rows: int = 0
 
 
 def unusual_rows_of(table: pd.DataFrame, predictors: list[str], training: np.ndarray,
                     seed: int, *, method: str = "isolation_forest",
-                    chunk_rows: int = SCORE_CHUNK_ROWS) -> UnusualRows:
+                    chunk_rows: int = SCORE_CHUNK_ROWS,
+                    compare: np.ndarray | None = None) -> UnusualRows:
     """Flag the highest-scoring 1% of eligible Training rows, rounded up. Earlier table
     positions win ties. Pass a Boolean `training` mask with one value per table row.
-    Only rows marked True with usable values in every Predictor used by the method can
-    contribute to the fit, be scored, or enter the comparison. Select `mahalanobis`
+    Only marked Training rows with usable values in every Predictor contribute to the
+    fit, the Training cutoff and the description of unusual rows. Select `mahalanobis`
     to use number columns and a robust covariance. Supply categories as Clean dataset
     categories, with their saved level codes. `chunk_rows` sets an upper limit on
-    rows scored together, reduced for wide data."""
+    rows scored together, reduced for wide data. A `compare` mask can apply the
+    same trained scorer and cutoff to later rows. Later ties at the cutoff count
+    when that score is higher than the lowest Training score."""
     if method not in ("isolation_forest", "mahalanobis"):
         refuse("Name isolation_forest or mahalanobis to find unusual rows.")
     if isinstance(chunk_rows, bool) or not isinstance(chunk_rows, Integral) or chunk_rows < 1:
         refuse("Choose a positive whole number of rows per scoring batch.")
-    training = np.asarray(training)
-    if training.dtype != np.dtype(bool) or training.shape != (len(table),):
-        refuse("Give one Training mark (True or False) for each row.")
+    training, compare = _split_marks_of(len(table), training, compare)
     forest = method == "isolation_forest"
     columns = list(predictors)
     if not forest:
         columns = [name for name in predictors if is_number_dtype(table[name].dtype)]
-    eligible = _scoreable_rows(table, columns, training, forest=forest)
+    complete = _scoreable_rows(table, columns, training | compare, forest=forest)
+    eligible = complete & training
     rows = np.flatnonzero(eligible)
     minimum = 2 if forest else len(columns) + 1
     left_out = int(training.sum()) - len(rows)
@@ -91,11 +97,34 @@ def unusual_rows_of(table: pd.DataFrame, predictors: list[str], training: np.nda
         return _unranked(columns, samples, left_out,
                          "No ranking. The robust covariance could not separate the number "
                          "Predictors. Check for duplicate or constant number Predictors.")
-    scores = _chunk_scores_of(score, values, rows, values.scoring_rows(chunk_rows))
-    unusual = _highest_scoring_rows(rows, scores)
+    batch = values.scoring_rows(chunk_rows)
+    scores = _chunk_scores_of(score, values, rows, batch)
+    unusual, cutoff = _highest_scoring_rows(rows, scores)
+    later = np.flatnonzero(complete & compare)
+    compared = len(later)
+    if len(later):
+        scores_later = _chunk_scores_of(score, values, later, batch)
+        flagged = scores_later > cutoff if cutoff == scores.min() else scores_later >= cutoff
+        later = later[flagged]
     return UnusualRows(rows=unusual, description=row_group_contrasts_of(
         table, columns, unusual, eligible, strongest_first=True), predictors=columns,
-        fit_samples=samples, scored_rows=len(rows), left_out_rows=left_out)
+        fit_samples=samples, scored_rows=len(rows), left_out_rows=left_out, later_rows=later,
+        compared_rows=compared)
+
+
+def _split_marks_of(rows: int, training: np.ndarray, compare: np.ndarray | None,
+                    ) -> tuple[np.ndarray, np.ndarray]:
+    """Read aligned, non-overlapping Boolean marks for Training and later rows."""
+    training = np.asarray(training)
+    if training.dtype != np.dtype(bool) or training.shape != (rows,):
+        refuse("Give one Training mark (True or False) for each row.")
+    if compare is None:
+        return training, np.zeros_like(training)
+    compare = np.asarray(compare)
+    if (compare.dtype != np.dtype(bool) or compare.shape != training.shape
+            or np.any(compare & training)):
+        refuse("Mark later rows separately from Training rows, with one mark per row.")
+    return training, compare
 
 
 def _insufficiency_of(forest: bool, columns: list[str]) -> str:
@@ -116,10 +145,10 @@ def _unranked(columns: list[str], samples: list[Sample], left_out: int,
                        left_out_rows=left_out, note=note)
 
 
-def _scoreable_rows(table: pd.DataFrame, columns: list[str], training: np.ndarray,
+def _scoreable_rows(table: pd.DataFrame, columns: list[str], selected: np.ndarray,
                     *, forest: bool) -> np.ndarray:
-    """Keep complete Training rows, with numeric values inside the scorer's range."""
-    eligible = training.copy()
+    """Keep complete marked rows, with numeric values inside the scorer's range."""
+    eligible = selected.copy()
     for name in columns:
         column = table[name]
         if is_number_dtype(column.dtype):
@@ -254,7 +283,7 @@ def _chunk_scores_of(score: Callable[[np.ndarray], np.ndarray], values: _Predict
     return scores
 
 
-def _highest_scoring_rows(rows: np.ndarray, scores: np.ndarray) -> np.ndarray:
+def _highest_scoring_rows(rows: np.ndarray, scores: np.ndarray) -> tuple[np.ndarray, float]:
     """Take the top share in linear work, breaking ties by original row position."""
     count = math.ceil(len(rows) * UNUSUAL_ROW_SHARE)
     boundary = len(rows) - count
@@ -263,4 +292,4 @@ def _highest_scoring_rows(rows: np.ndarray, scores: np.ndarray) -> np.ndarray:
     remaining = count - int(higher.sum())
     tied = np.flatnonzero(scores == cutoff)[:remaining]
     higher[tied] = True
-    return rows[higher]
+    return rows[higher], float(cutoff)

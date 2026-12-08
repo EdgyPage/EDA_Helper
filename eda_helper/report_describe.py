@@ -49,32 +49,30 @@ from .artifacts import artifact_id_of, artifact_of
 from .charts_distributions import CSS as DISTRIBUTION_CSS
 from .charts_findings import BEYOND_THE_LIMITS, control_chart, undirected_graph_chart
 from .charts_findings import CSS as FINDINGS_CSS
-from .drift import ADVERSARIAL_AUC, ADVERSARIAL_PREDICTORS, STABILITY_INDEX_BOUNDS
 from .graphical_models import VISIBLE_PARTIAL_CORRELATION
 from .intervals import level_text
 from .lineage import read_lineage
 from .records import ArtifactData, LineageEntry, StepInputs, UndirectedEdge
 from .report_explore import (
     CONTROL_CHART_ENTRIES,
+    _available_guide_links,
     _control_chart_of,
+    _evidence,
     _figure_drawn_from,
     _guide_links,
     _table_html,
     _unusual_weeks_html,
+    drift_html,
+    unusual_rows_html,
 )
+from .run_summary import DRIFT_READ_ID
 from .steps_describe import (
-    ADVERSARIAL_ID,
     ASSOCIATIONS_ID,
     CONFIRMATION_ID,
-    DRIFT_READ_ID,
     GGM_FIT_ID,
     GGM_ID,
     PAIR_KEYS,
     PROFILE,
-    PSI_PARTS_ID,
-    PSI_YEARS_ID,
-    UNUSUAL_DIFFERENCES_ID,
-    UNUSUAL_ROWS_ID,
     VIF_ID,
     _strongest_rows,
 )
@@ -118,7 +116,6 @@ CONFIRMATION_SUFFIX = " on confirmation"
 # The page's bounds. Full results remain in the Data packet.
 LEVELS_SHOWN = 10
 CHARTS_DRAWN = 20
-FINDINGS_ROWS_SHOWN = 10
 ADJUSTED_GRAPH_COLUMNS_SHOWN = 40
 ADJUSTED_GRAPH_EDGES_SHOWN = 200
 
@@ -133,8 +130,8 @@ def describe_report(inputs: StepInputs) -> report.ReportPage:
                 (*CLUSTERS, _clusters_html(links)),
                 (*ADJUSTED_GRAPH, _adjusted_graph_html(links)),
                 (*ROW_GROUPS, _row_groups_html(links)),
-                (*UNUSUAL_ROWS, _unusual_rows_html(links)),
-                (*DRIFT, _drift_html(links)),
+                (*UNUSUAL_ROWS, unusual_rows_html(links)),
+                (*DRIFT, drift_html(links)),
                 (*WEEKLY, _weekly_html(inputs, links)),
                 (*QUESTIONS, _questions_html(links))]
     return report.report_page(
@@ -171,12 +168,6 @@ def _artifacts_from(inputs: StepInputs, step: str, prefix: str) -> list[Artifact
     them."""
     return [artifact for artifact in inputs.earlier[step].artifacts
             if artifact.id.startswith(prefix)]
-
-
-def _evidence(artifact_ids: list[str], links: report.ReportLinks) -> str:
-    """A paragraph of the Citation chips of `artifact_ids`, each opening its Data packet
-    file."""
-    return f"<p>Evidence: {report.citation_chips(artifact_ids, links)}</p>"
 
 
 # --- Each column's distribution ---------------------------------------------------------------
@@ -357,12 +348,6 @@ def _row_groups_html(links: report.ReportLinks) -> str:
 # --- Adjusted associations, unusual rows and drift --------------------------------------------
 
 
-def _available_guide_links(entries: tuple[str, ...], links: report.ReportLinks) -> str:
-    """Link just the entries present in this version of the Statistics guide."""
-    available = tuple(entry for entry in entries if entry in links.guide_titles)
-    return _guide_links(available, links) if available else ""
-
-
 def _adjusted_graph_html(links: report.ReportLinks) -> str:
     """Draw the fitted adjusted associations or show the reason the fit was unavailable."""
     status = links.artifacts.get(GGM_FIT_ID)
@@ -413,86 +398,6 @@ def _adjusted_graph_caption(status: ArtifactData, edges: ArtifactData) -> str:
     unusable = count_of(sampled_rows - edges.n, "sampled row")
     return (f"{text} The draw left out {outside}. The fit left out "
             f"{unusable} with missing or unusable numbers.")
-
-
-def _unusual_rows_html(links: report.ReportLinks) -> str:
-    """Show how the unusual rows differ and link the original row numbers."""
-    rows = links.artifacts.get(UNUSUAL_ROWS_ID)
-    if rows is None:
-        return "<p>No unusual-row results were recorded for this run.</p>"
-    guide = _available_guide_links(("isolation-forest", "robust-mahalanobis-distance"), links)
-    shown = (f"<p>Exploratory. {page.escaped_text(rows.caption)} {guide}</p>"
-             f"{_evidence([UNUSUAL_ROWS_ID], links)}")
-    differences = links.artifacts.get(UNUSUAL_DIFFERENCES_ID)
-    if differences is None:
-        return shown
-    count = count_of(len(rows.data), "row")
-    data = differences.data.rename(columns={
-        "group median": "Unusual rows median", "rest median": "Other scored rows median",
-    })
-    preview = dataclasses.replace(differences, data=data)
-    return (f"{shown}<p>The Data packet lists all {count} marked unusual. "
-            "This comparison describes their values beside the other scored Training rows.</p>"
-            f"{_bounded_findings_table(preview, links)}")
-
-
-def _bounded_findings_table(artifact: ArtifactData, links: report.ReportLinks) -> str:
-    """Show the first rows of a finding and link its full Data packet table."""
-    data = artifact.data
-    caption = artifact.caption
-    if len(data) > FINDINGS_ROWS_SHOWN:
-        caption += (f" Showing {number_text(FINDINGS_ROWS_SHOWN)} of "
-                    f"{count_of(len(data), 'table row')}. The Data packet has the full table.")
-        data = data.head(FINDINGS_ROWS_SHOWN)
-    preview = dataclasses.replace(artifact, caption=caption, data=data)
-    return f"{_evidence([artifact.id], links)}{report.artifact_table_html(preview)}"
-
-
-def _drift_html(links: report.ReportLinks) -> str:
-    """Show what the Predictor comparisons measure, with bounded previews and full evidence."""
-    parts = links.artifacts.get(PSI_PARTS_ID)
-    if parts is None:
-        return "<p>No drift results were recorded for this run.</p>"
-    guide = _available_guide_links(("population-stability-index", "adversarial-validation"),
-                                   links)
-    moderate, large = STABILITY_INDEX_BOUNDS
-    shown = [f"<p>Exploratory. The population stability index (PSI) compares the distribution "
-             "of each measured column used as a Predictor in these checks. Larger values show "
-             "more difference. Values below "
-             f"{number_text(moderate)} are read as stable, {number_text(moderate)} to "
-             f"{number_text(large)} as moderate, and above {number_text(large)} as large. "
-             f"{guide}</p>",
-             _bounded_findings_table(parts, links)]
-    years = links.artifacts.get(PSI_YEARS_ID)
-    if years is None or years.data.empty:
-        shown.append("<p>Comparing years needs a date with rows in at least two years.</p>")
-    else:
-        dates = years.data.astype({"reference": str, "comparison": str})
-        shown.append(_bounded_findings_table(dataclasses.replace(years, data=dates), links))
-    compared = links.artifacts.get(ADVERSARIAL_ID)
-    if compared is not None:
-        shown.append(_adversarial_html(compared, links))
-    return "\n".join(shown)
-
-
-def _adversarial_html(compared: ArtifactData, links: report.ReportLinks) -> str:
-    """Explain the held-out score and present the comparisons with readable headings."""
-    data = compared.data.rename(columns={
-        "reference": "Reference part", "comparison": "Compared part", "auc": "AUC",
-        "predictors": "Leading Predictors", "fit_rows": "Rows used to fit",
-        "score_rows": "Rows used to score", "reason": "Reason",
-    })
-    data["Leading Predictors"] = [", ".join(names) for names in data["Leading Predictors"]]
-    preview = dataclasses.replace(compared, data=data)
-    return ("<p>Adversarial validation uses Predictor values to tell Training from each later "
-            "part. The area under the curve (AUC) measures how well the model ranked pairs of "
-            "rows, one from each part, on rows held aside for scoring. An AUC near 0.5 means "
-            "it did about as well as chance. Above "
-            f"{number_text(ADVERSARIAL_AUC)}, the table lists up to "
-            f"{number_text(ADVERSARIAL_PREDICTORS)} Predictors whose shuffled values lowered "
-            "held-out AUC most. The table's n adds the scoring rows from the "
-            "two comparisons. A Training row can count in both.</p>"
-            f"{_bounded_findings_table(preview, links)}")
 
 
 def _drift_read_html(links: report.ReportLinks) -> str:

@@ -44,17 +44,16 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import drift, intervals
+from . import intervals
 from .artifacts import artifact_id_of, artifact_of
 from .associations import MATRIX_COLUMNS, association_matrix
 from .cache import MEASURE_TYPES, read_column_index, read_levels, stated_sample
 from .charts_distributions import left_out_sentence
-from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset, read_split_units
+from .clean_dataset import PART_COLUMN, open_clean_dataset, read_split_units
 from .collinearity import condition_indices, pruning_proposals, vif_table
 from .graphical_models import gaussian_graphical_model_of
 from .missing_data import missing_patterns
 from .lineage import read_lineage
-from .outliers import unusual_rows_of
 from .records import ArtifactData, Claim, StepInputs, StepResult
 from .refusals import refuse
 from .report import TRANSFORM_PROPOSAL_PREFIX
@@ -65,8 +64,11 @@ from .steps_explore import (
     CATEGORY_TYPES,
     CONFIRMATION,
     DATE_TYPES,
+    PREDICTOR_TYPES,
     TRAINING,
     YES_NO_TYPES,
+    add_drift_findings,
+    add_unusual_row_findings,
 )
 from .steps_prepare import LEFT_OUT_COLUMN, WEIGHT_COLUMN
 from .suite_control_charts import ControlChart, chart_table_of, weekly_chart_of
@@ -91,12 +93,6 @@ CONFIRMATION_ID = "table:associations-confirmation"
 VIF_ID = "table:collinearity"
 GGM_ID = "table:gaussian-graphical-model"
 GGM_FIT_ID = "profile:gaussian-graphical-model"
-UNUSUAL_ROWS_ID = "table:unusual-rows"
-UNUSUAL_DIFFERENCES_ID = "table:unusual-row-differences"
-PSI_PARTS_ID = "table:psi-between-parts"
-PSI_YEARS_ID = "table:psi-between-years"
-ADVERSARIAL_ID = "table:adversarial-validation"
-DRIFT_READ_ID = "profile:drift-parts-read"
 # What names one measure of one pair in the associations table, and its interval.
 PAIR_KEYS = ["first", "second", "measure"]
 INTERVAL_COLUMNS = ["low", "high", "interval method"]
@@ -106,7 +102,6 @@ TOP_PAIRS = 30
 INTERVAL_ROWS = 200_000
 # The columns of the types paired and measured for collinearity, every number and category:
 # never an identifier, a date or the part.
-PAIRED_TYPES = (*MEASURE_TYPES, *CATEGORY_TYPES)
 # The columns charted week by week, as a week's mean or share of yes.
 CHARTED_TYPES = (*MEASURE_TYPES, *YES_NO_TYPES)
 # The start of the id of the Decision that makes a missing indicator, such as
@@ -181,7 +176,7 @@ def associations(inputs: StepInputs) -> StepResult:
     level = intervals.confidence_of(inputs.run_file)
     dataset = _clean_dataset_of(inputs)
     rows = _part_rows(dataset.folder, TRAINING)
-    paired = [name for name in _names_of(dataset, PAIRED_TYPES)
+    paired = [name for name in _names_of(dataset, PREDICTOR_TYPES)
               if name not in dataset.transformed]
     estimates = _matrices_as_one([_pair_matrix(dataset.folder, rows, pair, level=None)
                                   for pair in itertools.combinations(paired, 2)])
@@ -225,7 +220,7 @@ def collinearity(inputs: StepInputs) -> StepResult:
     levels, whose levels would take most of the design."""
     dataset = _clean_dataset_of(inputs)
     rows = _part_rows(dataset.folder, TRAINING)
-    overlapping = [name for name in _names_of(dataset, PAIRED_TYPES)
+    overlapping = [name for name in _names_of(dataset, PREDICTOR_TYPES)
                    if name not in dataset.indicators
                    and dataset.levels.get(name, 0) <= MOST_LEVELS]
     columns = {name: _column_at(dataset.folder, name, rows) for name in overlapping}
@@ -297,7 +292,7 @@ def unusual_rows_and_drift(inputs: StepInputs) -> StepResult:
     """
     dataset = _clean_dataset_of(inputs)
     predictors = [
-        name for name in _names_of(dataset, PAIRED_TYPES)
+        name for name in _names_of(dataset, PREDICTOR_TYPES)
         if name not in dataset.derived and name not in (LEFT_OUT_COLUMN, WEIGHT_COLUMN)
     ]
     measures = [name for name in predictors if dataset.types[name] in MEASURE_TYPES]
@@ -315,9 +310,9 @@ def unusual_rows_and_drift(inputs: StepInputs) -> StepResult:
                         len(part))
     named_methods = inputs.run_file.get("suite", {}).get("add", [])
     method = "mahalanobis" if "mahalanobis" in named_methods else "isolation_forest"
-    _add_unusual_rows(result, columns, predictors, training, method)
+    add_unusual_row_findings(result, columns, predictors, training, method)
     level = intervals.confidence_of(inputs.run_file)
-    _add_drift(result, columns, predictors, part, date, level)
+    add_drift_findings(result, columns, predictors, part, date, level)
     return result
 
 
@@ -361,94 +356,6 @@ def _add_adjusted_graph(result: StepResult, folder: Path, columns: dict[str, pd.
         # The shared formula uses one iteration factor for both CV and the final fit.
         result.sizes.update(graphical_lasso_penalties=fit.penalties_tried,
                             graphical_lasso_iterations=fit.iteration_limit)
-
-
-def _add_unusual_rows(result: StepResult, columns: dict[str, pd.Series], predictors: list[str],
-                      training: np.ndarray, method: str) -> None:
-    """Save original Clean dataset row numbers and comparisons with other scored rows."""
-    table = pd.DataFrame({name: columns[name] for name in predictors},
-                         index=pd.RangeIndex(len(training)), copy=False)
-    found = unusual_rows_of(table, predictors, training, SEED, method=method)
-    named = ("Robust Mahalanobis distance" if method == "mahalanobis" else "Isolation forest")
-    caption = found.note
-    if not found.note:
-        caption = (
-            f"{named} marked the highest-scoring 1% of eligible Training rows, rounded up. "
-            f"It scored {number_text(found.scored_rows)} rows and left out "
-            f"{number_text(found.left_out_rows)} with unusable values. The row numbers "
-            "count from 1 in the Clean dataset. All rows remain in that dataset."
-        )
-    result.artifacts.append(ArtifactData(
-        id=UNUSUAL_ROWS_ID, kind="table", title="Unusual Training rows",
-        caption=caption, n=found.scored_rows,
-        data=pd.DataFrame({"row number": found.rows + 1}),
-    ))
-    if len(found.rows):
-        result.artifacts.append(ArtifactData(
-            id=UNUSUAL_DIFFERENCES_ID, kind="table", title="How the unusual rows differ",
-            caption="Unusual rows compared with the other scored Training rows.",
-            n=found.scored_rows, data=found.description,
-        ))
-    result.samples.extend(found.fit_samples)
-    ran = int(bool(found.fit_samples))
-    result.sizes.update(
-        isolation_forest_calls=ran if method == "isolation_forest" else 0,
-        min_cov_det_calls=ran if method == "mahalanobis" else 0,
-    )
-    if found.fit_samples:
-        draw_rows = found.fit_samples[0].size
-        if method == "mahalanobis":
-            result.sizes.update(m_robust_covariance=draw_rows,
-                                robust_covariance_predictors=len(found.predictors))
-        else:
-            result.sizes["m_isolation_tree"] = draw_rows
-
-
-def _add_drift(result: StepResult, columns: dict[str, pd.Series], predictors: list[str],
-               part: np.ndarray, date: str | None, level: float) -> None:
-    """Save PSI and held-out part comparisons with the Predictor read record."""
-    by_part = drift.psi_between_parts(columns, predictors, part)
-    between = drift.adversarial_validation_of(columns, predictors, part, seed=SEED, level=level)
-    parts_read = set(by_part.parts_read) | set(between.parts_read)
-    included = part >= 0
-    included_rows = int(included.sum())
-    result.artifacts.extend([
-        ArtifactData(id=PSI_PARTS_ID, kind="table", title="Population stability index by part",
-                     caption="Training compared with Validation and Confirmation.",
-                     n=included_rows, data=by_part.table),
-        ArtifactData(id=ADVERSARIAL_ID, kind="table", title="Adversarial validation",
-                     caption="A model uses Predictor values to tell each part from Training. "
-                             "The AUC uses rows held aside from that model's fit.",
-                     n=int(between.table["score_rows"].sum()), data=between.table),
-    ])
-    calls = int(bool(by_part.parts_read))
-    if date is not None:
-        dates = columns[date] if included.all() else columns[date].where(included)
-        by_year = drift.psi_between_years(columns, predictors, dates)
-        result.artifacts.append(ArtifactData(
-            id=PSI_YEARS_ID, kind="table", title="Population stability index by year",
-            caption=f"Calendar years in {date} compared with the earliest year. "
-                    + " ".join(by_year.sentences),
-            n=int(dates.notna().sum()), data=by_year.table,
-        ))
-        if not by_year.table.empty:
-            parts_read.update(PARTS[index] for index in np.unique(part[dates.notna()]))
-            calls += 1
-    result.artifacts.append(ArtifactData(
-        id=DRIFT_READ_ID, kind="test result", title="Parts read for drift",
-        caption="Parts whose Predictor values the drift checks read.", n=included_rows,
-        data={"parts": [name for name in PARTS if name in parts_read]},
-    ))
-    result.samples.extend(between.samples.values())
-    importance_samples = between.importance_samples.values()
-    result.samples.extend(importance_samples)
-    result.sizes.update(
-        drift_rows=included_rows, population_stability_index_calls=calls,
-        adversarial_validation_calls=len(between.samples),
-        m_adversarial=max((sample.size for sample in between.samples.values()), default=0),
-        adversarial_permutation_importance_calls=len(importance_samples),
-        m_adversarial_importance=max((sample.size for sample in importance_samples), default=0),
-    )
 
 
 def weekly_charts(inputs: StepInputs) -> StepResult:

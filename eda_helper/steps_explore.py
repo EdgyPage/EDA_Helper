@@ -55,8 +55,9 @@ models read the Objective together. The other steps run in pieces, one for each 
 Segments and Confirmation fit the models again with the same rows, lists and seed: a fit
 costs far less than a score, and no step hands another a model.
 
-**Rows.** The steps before `confirmation` only read the Training and Validation parts.
-`confirmation` opens the Confirmation part once
+**Rows.** The early steps use Training and Validation. The unusual-row and drift
+step can read Confirmation Predictor values for marking unusual rows and comparing parts.
+`confirmation` opens the Confirmation part to score Targets once
 per Target, as the runner counts. The models leave out the rows the Split left out (its
 buffers and held-out Units' rows, `split_left_out`), and where the Clean dataset carries the
 Split's stratum weights (`split_stratum_weight`), every overall score is weighted by them, so
@@ -99,7 +100,8 @@ import numpy as np
 import pandas as pd
 
 from . import bayesian_network, data_quality, encodings, features, group_features, intervals
-from . import interactions, understanding
+from . import drift, interactions, understanding
+from .outliers import UnusualRows, unusual_rows_of
 from .artifacts import artifact_id_of, artifact_of, json_number_of, packet_files_of
 from .associations import association_matrix
 from .cache import exact_quantiles, read_column_index
@@ -150,7 +152,8 @@ from .run_plan import (
     run_plan_result,
     unit_keys_of,
 )
-from .run_summary import gathered_sizes, model_sizes_of, segment_sizes_of, weeks_of
+from .run_summary import (DRIFT_READ_ID, gathered_sizes, model_sizes_of, segment_sizes_of,
+                          weeks_of)
 from .segments import (
     PeriodReader,
     Segment,
@@ -170,6 +173,7 @@ from .segments import (
     segment_table_of,
     segment_tests_of,
     tree_segments_of,
+    unusual_segment_of,
     winners_curse_sentence,
 )
 from .split import unit_codes_for
@@ -441,9 +445,191 @@ def distributions(inputs: StepInputs) -> StepResult:
     return _for_each_target(inputs, _distributions_of)
 
 
+UNUSUAL_ROWS_ID = "table:unusual-rows"
+UNUSUAL_DIFFERENCES_ID = "table:unusual-row-differences"
+PSI_PARTS_ID = "table:psi-between-parts"
+PSI_YEARS_ID = "table:psi-between-years"
+ADVERSARIAL_ID = "table:adversarial-validation"
+
+
 def unusual_rows_and_drift(inputs: StepInputs) -> StepResult:
-    """Run the unusual rows and drift step."""
-    return StepResult()
+    """Compare each Clean dataset once using its offered Predictors and Split."""
+    targets = _targets_of(inputs)
+    offered = {}
+    for target in targets:
+        profile = _profile_of(inputs.earlier, target)
+        offered.setdefault(profile["dataset"], []).append(profile)
+    result = StepResult()
+    met = []
+    for dataset, profiles in offered.items():
+        found = _unusual_and_drift_of(inputs, dataset, profiles, set(targets))
+        add_result(result, found)
+        met.append(found.sizes)
+    return replace(result, sizes=gathered_sizes(met))
+
+
+def _unusual_and_drift_of(inputs: StepInputs, dataset: str, profiles: list[dict[str, object]],
+                           targets: set[str]) -> StepResult:
+    """Read only offered Predictor values, the Split and the date of this dataset."""
+    profile, names = _drift_predictors_of(inputs.study_folder, profiles, targets)
+    date = profile["date_column"]
+    metadata = [PART_COLUMN, LEFT_OUT_COLUMN]
+    if date is not None:
+        metadata.append(date)
+    columns = _opened_columns(inputs.study_folder, profile, [*names, *metadata])
+    codes = columns.pop(PART_COLUMN).cat.codes.to_numpy(copy=True)
+    marked = columns.pop(LEFT_OUT_COLUMN, None)
+    if marked is not None:
+        codes[marked.isin([True]).to_numpy()] = -1
+    training = codes == PARTS.index(TRAINING)
+    method = "isolation_forest"
+    if "mahalanobis" in inputs.run_file["suite"]["add"]:
+        method = "mahalanobis"
+    result = StepResult(sizes={"p": len(names), "n_tr": int(training.sum())})
+    add_unusual_row_findings(result, columns, names, training, method,
+                             dataset=dataset, part=codes)
+    add_drift_findings(result, columns, names, codes, date,
+                       intervals.confidence_of(inputs.run_file), dataset=dataset)
+    return result
+
+
+def _drift_predictors_of(study: Path, profiles: list[dict[str, object]], targets: set[str]
+                         ) -> tuple[dict[str, object], list[str]]:
+    """Merge saved pooling Decisions and keep columns independent of outcome Lineage."""
+    profile = profiles[0]
+    top_levels = {}
+    offered = set()
+    reserved = {PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN}
+    for view in profiles:
+        top_levels.update(view["top_levels"])
+        offered.update(name for name in view["predictors"]
+                       if view["types"].get(name) in PREDICTOR_TYPES)
+    candidates = sorted(offered - targets - reserved)
+    origins = _feature_origins(study, study / profile["dataset"], profile["derived_sets"],
+                               [*candidates, *sorted(targets | reserved)])
+    blocked = targets | reserved
+    for name in targets | reserved:
+        blocked |= set(origins[name])
+    kept = [name for name in candidates if origins[name] and blocked.isdisjoint(origins[name])]
+    return profile | {"top_levels": top_levels}, kept
+
+
+def add_unusual_row_findings(
+    result: StepResult, columns: dict[str, pd.Series], predictors: list[str],
+    training: np.ndarray, method: str, *, dataset: str = "", part: np.ndarray | None = None,
+) -> None:
+    """Save original Clean dataset row numbers and comparisons with other scored rows."""
+    table = pd.DataFrame({name: columns[name] for name in predictors},
+                         index=pd.RangeIndex(len(training)), copy=False)
+    compare = None if part is None else (part >= 0) & ~training
+    found = unusual_rows_of(table, predictors, training, SEED, method=method,
+                            compare=compare)
+    result.artifacts.append(_unusual_rows_artifact(found, method, dataset, part))
+    if len(found.rows):
+        result.artifacts.append(ArtifactData(
+            id=artifact_id_of(UNUSUAL_DIFFERENCES_ID, dataset), kind="table",
+            title="How the unusual rows differ",
+            caption="Unusual rows compared with the other scored Training rows.",
+            n=found.scored_rows, data=found.description,
+        ))
+    result.samples.extend(found.fit_samples)
+    ran = int(bool(found.fit_samples))
+    result.sizes.update(
+        isolation_forest_calls=ran if method == "isolation_forest" else 0,
+        min_cov_det_calls=ran if method == "mahalanobis" else 0,
+    )
+    if found.fit_samples:
+        draw_rows = found.fit_samples[0].size
+        if method == "mahalanobis":
+            result.sizes.update(m_robust_covariance=draw_rows,
+                                robust_covariance_predictors=len(found.predictors))
+        else:
+            result.sizes["m_isolation_tree"] = draw_rows
+
+
+def _unusual_rows_artifact(found: UnusualRows, method: str, dataset: str,
+                           part: np.ndarray | None) -> ArtifactData:
+    """Label the scorer's marks with the original row number and Split part."""
+    named = ("Robust Mahalanobis distance" if method == "mahalanobis" else "Isolation forest")
+    caption = found.note
+    if not found.note:
+        caption = (
+            f"{named} marked the highest-scoring 1% of eligible Training rows, rounded up. "
+            f"It scored {number_text(found.scored_rows)} Training rows and left out "
+            f"{number_text(found.left_out_rows)} with unusable values. The row numbers "
+            "count from 1 in the Clean dataset. All rows remain in that dataset."
+        )
+    shown = pd.DataFrame({"row number": found.rows + 1})
+    title = "Unusual Training rows"
+    if part is not None:
+        positions = found.rows if found.later_rows is None else np.sort(
+            np.concatenate((found.rows, found.later_rows)))
+        shown = pd.DataFrame({"row number": positions + 1,
+                              "part": np.asarray(PARTS)[part[positions]]})
+        title = f"Unusual rows in {dataset}"
+        if found.scored_rows:
+            caption += (f" It scored {number_text(found.compared_rows)} later rows. "
+                        "Validation and Confirmation marks use the same scorer and the "
+                        "Training score cutoff. A later row at the cutoff is marked if that "
+                        "score is above the lowest Training score. The description below "
+                        "compares Training rows.")
+    return ArtifactData(
+        id=artifact_id_of(UNUSUAL_ROWS_ID, dataset), kind="table", title=title,
+        caption=caption, n=found.scored_rows + found.compared_rows, data=shown,
+    )
+
+
+def add_drift_findings(result: StepResult, columns: dict[str, pd.Series], predictors: list[str],
+                       part: np.ndarray, date: str | None, level: float, *,
+                       dataset: str = "") -> None:
+    """Save PSI and held-out part comparisons with the Predictor read record."""
+    by_part = drift.psi_between_parts(columns, predictors, part)
+    between = drift.adversarial_validation_of(columns, predictors, part, seed=SEED, level=level)
+    parts_read = set(by_part.parts_read) | set(between.parts_read)
+    included = part >= 0
+    included_rows = int(included.sum())
+    result.artifacts.extend([
+        ArtifactData(id=artifact_id_of(PSI_PARTS_ID, dataset), kind="table",
+                     title="Population stability index by part",
+                     caption="Training compared with Validation and Confirmation.",
+                     n=included_rows, data=by_part.table),
+        ArtifactData(id=artifact_id_of(ADVERSARIAL_ID, dataset), kind="table",
+                     title="Adversarial validation",
+                     caption="A model uses Predictor values to tell each part from Training. "
+                             "The AUC uses rows held aside from that model's fit.",
+                     n=int(between.table["score_rows"].sum()), data=between.table),
+    ])
+    calls = int(bool(by_part.parts_read))
+    if date is not None:
+        dates = columns[date] if included.all() else columns[date].where(included)
+        by_year = drift.psi_between_years(columns, predictors, dates)
+        result.artifacts.append(ArtifactData(
+            id=artifact_id_of(PSI_YEARS_ID, dataset), kind="table",
+            title="Population stability index by year",
+            caption=f"Calendar years in {date} compared with the earliest year. "
+                    + " ".join(by_year.sentences),
+            n=int(dates.notna().sum()), data=by_year.table,
+        ))
+        if not by_year.table.empty:
+            parts_read.update(PARTS[index] for index in np.unique(part[dates.notna()]))
+            calls += 1
+    result.artifacts.append(ArtifactData(
+        id=artifact_id_of(DRIFT_READ_ID, dataset), kind="test result",
+        title="Parts read for drift",
+        caption="Parts whose Predictor values the drift checks read.", n=included_rows,
+        data={"parts": [name for name in PARTS if name in parts_read],
+              "adversarial parts": list(between.parts_read)},
+    ))
+    result.samples.extend(between.samples.values())
+    importance_samples = between.importance_samples.values()
+    result.samples.extend(importance_samples)
+    result.sizes.update(
+        drift_rows=included_rows, population_stability_index_calls=calls,
+        adversarial_validation_calls=len(between.samples),
+        m_adversarial=max((sample.size for sample in between.samples.values()), default=0),
+        adversarial_permutation_importance_calls=len(importance_samples),
+        m_adversarial_importance=max((sample.size for sample in importance_samples), default=0),
+    )
 
 
 def predictors_against_targets(inputs: StepInputs) -> StepResult:
@@ -3992,6 +4178,7 @@ class _PartRows:
     periods: np.ndarray | None
     time_column: str | None
     period_columns: dict[str, PeriodReader]
+    unusual: Segment | None = None
 
 
 def _segments_of(inputs: StepInputs, target: str) -> StepResult:
@@ -3999,17 +4186,11 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
     and, with under three years of history, its Leads."""
     profile = _profile_of(inputs.earlier, target)
     rows, fits = _rows_and_fits_again_of(inputs, profile)
-    columns = inputs.run_file["columns"]
-    period_columns = _named_period_columns_of(inputs.study_folder, profile,
-                                             columns["period_columns"])
-    grouping = [name for name in columns["grouping_columns"] if name not in period_columns]
-    validation = _part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
-                               period_columns)
+    validation, grouping, period_columns = _validation_segment_rows_of(inputs, profile, rows)
     scores = artifact_of(inputs.earlier["models"],
                          artifact_id_of("table:model-scores", target)).data
     setup = artifact_of(inputs.earlier["models"], artifact_id_of(MODELS_PROFILE, target)).data
     discovery = _segment_profile_of(target, grouping, period_columns, len(validation.positions))
-    discovery_models = discovery.data["discovery_models"]
     result = StepResult(artifacts=[discovery])
     met = [{"K": max(1, len(rows.classes))}]
     for view in _views_of(rows, fits, validation.positions):
@@ -4019,9 +4200,10 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
                      if name in kept}
         interaction_best = (_best_overall_of(scores, replace(view, predicted=augmented))
                             if augmented else None)
-        discovery_models[view.label] = interaction_best or best
+        discovery_model = interaction_best or best
+        discovery.data["discovery_models"][view.label] = discovery_model
         found, sample = _found_segments_of(
-            validation, view, discovery_models[view.label], profile, grouping)
+            validation, view, discovery_model, profile, grouping)
         if sample is not None:
             result.samples.append(sample)
         met.append(segment_sizes_of(found, len(view.predicted)))
@@ -4047,6 +4229,18 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
             result.artifacts.append(_leads_artifact(profile, view, leads, "Validation",
                                                     _models_fit_of(inputs, fits, target)))
     return replace(result, sizes=gathered_sizes(met))
+
+
+def _validation_segment_rows_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows
+                                ) -> tuple[_PartRows, list[str], dict[str, str]]:
+    """Open Validation rows with the Grouping, Period and unusual-row marks for discovery."""
+    columns = inputs.run_file["columns"]
+    periods = _named_period_columns_of(inputs.study_folder, profile, columns["period_columns"])
+    grouping = [name for name in columns["grouping_columns"] if name not in periods]
+    unusual = _unusual_row_numbers(inputs, profile)
+    validation = _part_rows_of(inputs.study_folder, profile, rows, VALIDATION,
+                               grouping, periods, unusual_rows=unusual)
+    return validation, grouping, periods
 
 
 def _segment_profile_of(target: str, grouping: list[str], period_columns: dict[str, str], n: int
@@ -4160,7 +4354,8 @@ def _named_period_columns_of(study_folder: Path, profile: dict[str, object],
 
 
 def _part_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRows,
-                  part: str, grouping: list[str], period_columns: dict[str, str]) -> _PartRows:
+                  part: str, grouping: list[str], period_columns: dict[str, str], *,
+                  unusual_rows: np.ndarray | None = None) -> _PartRows:
     """The complete rows of one part of the Split, with the columns the Segments read."""
     held = _dataset_columns_of(study_folder, profile)
     absent = [name for name in grouping if name not in held]
@@ -4182,8 +4377,23 @@ def _part_rows_of(study_folder: Path, profile: dict[str, object], rows: ModelRow
     periods = None
     if date is not None:
         periods = table[date].to_numpy()
+    unusual = None
+    if unusual_rows is not None:
+        unusual = unusual_segment_of(np.flatnonzero(np.isin(positions + 1, unusual_rows)))
     return _PartRows(table=table, positions=positions, units=units, periods=periods,
-                     time_column=date, period_columns=readers)
+                     time_column=date, period_columns=readers, unusual=unusual)
+
+
+def _unusual_row_numbers(inputs: StepInputs, profile: dict[str, object]) -> np.ndarray | None:
+    """Read the saved scorer marks for the Target's Clean dataset."""
+    step = inputs.earlier.get("unusual_rows_and_drift")
+    if step is None:
+        return None
+    wanted = artifact_id_of(UNUSUAL_ROWS_ID, profile["dataset"])
+    for item in step.artifacts:
+        if item.id == wanted:
+            return item.data["row number"].to_numpy()
+    return None
 
 
 def _period_values_at(folder: Path, name: str, positions: np.ndarray,
@@ -4263,6 +4473,8 @@ def _found_segments_of(validation: _PartRows, view: _View, best: str,
                if name not in validation.period_columns]
     found = naive_segments_of(validation.table, grouping, validation.time_column,
                               period_columns=validation.period_columns)
+    if validation.unusual is not None:
+        found.append(validation.unusual)
     if columns:
         found += tree_segments_of(validation.table, columns, is_large, SEED)
         found += scan_segments_of(validation.table, columns, is_large, validation.units)
@@ -4367,10 +4579,11 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     grouping = segment_profile["grouping"]
     period_columns = segment_profile.get("period_columns", {})
     discovery_models = segment_profile.get("discovery_models", {})
+    unusual_rows = _unusual_row_numbers(inputs, profile)
     parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
-                           period_columns),
+                           period_columns, unusual_rows=unusual_rows),
              _part_rows_of(inputs.study_folder, profile, held_out, CONFIRMATION, grouping,
-                           period_columns))
+                           period_columns, unusual_rows=unusual_rows))
     validation_scores = artifact_of(inputs.earlier["models"],
                                      artifact_id_of("table:model-scores", target)).data
     later_views = {view.label: view for view in _later_views_of(rows, scores)}
@@ -4665,7 +4878,7 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
                     views: tuple[_View, _View], best: str,
                     grouping: list[str],
                     level: float, models_fit: int | None) -> StepResult:
-    """The found Segments (the tree's and the scan's, ranked) and the worst-looking one,
+    """The ranked Segments found by the tree or scan, any ranked unusual rows and the worst one,
     re-formed on the Confirmation part and scored there with the best overall model; with
     three years of history, the Leads, their persistence tested there, each sentence saying
     `models_fit` where suite.only narrowed the run. Each interval and test is at confidence
@@ -4676,8 +4889,8 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
                                                         name)).data
               for name in view.predicted}
     best_table = tables[best]
-    picked = best_table[best_table["ranked"] & (best_table["kind"].isin(["tree", "scan"])
-                                                | best_table["worst_looking"])]
+    later_kinds = best_table["kind"].isin(["tree", "scan", "unusual"])
+    picked = best_table[best_table["ranked"] & (later_kinds | best_table["worst_looking"])]
     reformed = _reformed_segments_of(found, set(picked["segment"]), parts, grouping)
     scored = segment_table_of(reformed, later.actual, later.predicted[best], parts[1].units,
                               parts[1].periods, yes_no=view.yes_no, seed=SEED, level=level,
@@ -4689,8 +4902,9 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
             table_id,
             f"The found Segments of {target}, scored again on the Confirmation part", scored,
             " ".join(sentence for sentence in [
-                f"The ranked Segments the tree and the scan found on the Validation part, and "
-                f"the worst-looking one, re-formed on the Confirmation part's rows by the same "
+                "The ranked Segments the tree and scan found on Validation, any ranked "
+                "unusual rows and the worst-looking Segment, re-formed on Confirmation "
+                "by the same "
                 f"rule and scored there with {best}, the best model overall: a found "
                 "Segment's gap tends to shrink on fresh rows.",
                 _not_reformed_sentence(len(picked), not_reformed)] if sentence))])
@@ -4772,7 +4986,9 @@ def _reformed_segments_of(found: list[Segment], names: set[str],
 
 
 def _segment_from_rule(segment: Segment, later: _PartRows) -> Segment | None:
-    """Re-form a tree or scan on Confirmation, omitting clusters and empty Segments."""
+    """Re-form a tree, scan or unusual-row Segment on Confirmation."""
+    if segment.kind == "unusual":
+        return later.unusual
     if segment.kind not in ("tree", "scan"):
         return None
     positions = rows_meeting(later.table, segment.conditions)

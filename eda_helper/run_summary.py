@@ -41,6 +41,7 @@ import importlib.metadata
 import math
 import platform
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,6 +61,10 @@ from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
 from .text import duration_text, number_text
 
 ARTIFACT_ID = "table:run-summary"
+DRIFT_READ_ID = "profile:drift-parts-read"
+CONFIRMATION_PREDICTORS_NOTE = (
+    " Adversarial validation read Confirmation Predictor values. This Predictor-only read "
+    "does not count as an opening of the Confirmation part.")
 NO_CALLS_RECORDED = "no method calls recorded"
 # A time as a line holds it: UTC, to the second.
 UTC_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -89,6 +94,9 @@ SECONDS_IN_A_MINUTE = 60
 # (`gathered_sizes`); every other size is one Target's, such as `q`, the most of them.
 SUMMED_SIZES = ("number_pairs", "two_group_pairs", "many_group_pairs", "table_pairs",
                 "chosen_fits", "compared_fits", "S", "segment_rows", "node_operations",
+                "drift_rows", "isolation_forest_calls", "min_cov_det_calls",
+                "population_stability_index_calls", "adversarial_validation_calls",
+                "adversarial_permutation_importance_calls",
                 *MODEL_FITS)
 
 
@@ -135,7 +143,10 @@ def _stated_work_of(workflow: str, step: str, sizes: dict[str, float]) -> tuple[
     not_known = [name for name, value in named.items() if math.isnan(value)]
     if not_known:
         known.append(f"not known: {', '.join(not_known)}")
-    return ", ".join([big_o, *known]), cost.operations
+    text = ", ".join([big_o, *known])
+    if workflow == "explore" and step == "unusual_rows_and_drift":
+        text += ". The unusual-row estimate excludes scoring later rows."
+    return text, cost.operations
 
 
 def _step_cost_at(workflow: str, step: str, sizes: dict[str, float]) -> StatedCost:
@@ -360,7 +371,9 @@ def _measures_in(names: list[str], column_types: dict[str, str]) -> int:
 
 
 def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
-                         estimate: pd.DataFrame | None = None) -> ArtifactData:
+                         estimate: pd.DataFrame | None = None,
+                         drift_artifacts: Sequence[ArtifactData] = (),
+                         ) -> ArtifactData:
     """The `table:run-summary` Artifact: every line in `rows`, in order, each with its step's
     title from `titles`, by the step's name. Its caption says how long the steps took in all,
     beside the Run plan's estimate, `estimate`, its table (`run_plan.ESTIMATE_ARTIFACT_ID`),
@@ -368,6 +381,11 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
     lines = [{"title": titles.get(row.step, row.step), **dataclasses.asdict(row)}
              for row in rows]
     table = pd.DataFrame(lines, columns=COLUMNS)
+    confirmation = confirmation_predictors_read(drift_artifacts)
+    if confirmation:
+        table["confirmation_predictors_read_by_adversarial_validation"] = table["step"].eq(
+            "unusual_rows_and_drift")
+    read_note = CONFIRMATION_PREDICTORS_NOTE if confirmation else ""
     empty_calls = (' A row that says "no method calls recorded" has zero operations from '
                    'recorded calls.' if any(row.big_o == NO_CALLS_RECORDED for row in rows)
                    else "")
@@ -388,8 +406,14 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
                 "operations are what that formula comes to: a rough count, not measured, and "
                 f"not counted where a size is not known.{empty_calls} "
                 "Nothing here names the computer that "
-                f"ran it. {_measured_sentence(rows, estimate)}",
+                f"ran it. {_measured_sentence(rows, estimate)}{read_note}",
         n=len(table), data=table)
+
+
+def confirmation_predictors_read(artifacts: Sequence[ArtifactData]) -> bool:
+    """Whether an adversarial comparison read Predictor values on Confirmation."""
+    return any("confirmation" in artifact.data.get("adversarial parts", [])
+               for artifact in artifacts if artifact.id.startswith(DRIFT_READ_ID))
 
 
 def _measured_sentence(rows: list[RunSummaryRow], estimate: pd.DataFrame | None) -> str:

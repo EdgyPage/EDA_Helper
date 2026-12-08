@@ -151,6 +151,21 @@ def wide_orders(rows: int, columns: int) -> pd.DataFrame:
     return pd.DataFrame(values, columns=[f"measure {number}" for number in range(columns)])
 
 
+def test_later_marks_use_the_same_training_ranking() -> None:
+    table = wide_orders(600, 4)
+    training = np.arange(len(table)) < 300
+    table.loc[~training, "measure 0"] += 10
+    baseline = outliers.unusual_rows_of(table, list(table), training, SEED)
+    applied = outliers.unusual_rows_of(table, list(table), training, SEED, compare=~training)
+
+    np.testing.assert_array_equal(applied.rows, baseline.rows)
+    np.testing.assert_array_equal(applied.fit_samples[0].rows, baseline.fit_samples[0].rows)
+    assert applied.fit_samples[0].population == 300
+    assert applied.compared_rows == 300
+    assert applied.later_rows is not None
+    assert (~training[applied.later_rows]).all()
+
+
 @pytest.mark.scaling
 @pytest.mark.slow
 def test_isolation_forest_runtime_scales_as_numeric_training_orders_double() -> None:
@@ -161,6 +176,31 @@ def test_isolation_forest_runtime_scales_as_numeric_training_orders_double() -> 
         return lambda: outliers.unusual_rows_of(table, predictors, training, SEED)
 
     scaling.check_time_scales(job_at, scaling.ROWS)
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_training_scorer_scales_when_explore_applies_it_to_later_rows() -> None:
+    def job_at(rows: int, width: int = 12) -> Callable[[], object]:
+        table = wide_orders(rows, width)
+        predictors = list(table)
+        training = np.arange(rows) < rows // 2
+        compare = ~training
+
+        def score():
+            result = outliers.unusual_rows_of(table, predictors, training, SEED,
+                                             compare=compare)
+            assert result.scored_rows == rows // 2
+            assert result.compared_rows == rows // 2
+            assert result.later_rows is not None and len(result.later_rows)
+            assert compare[result.later_rows].all()
+            return result
+
+        return score
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+    scaling.check_time_scales(lambda width: job_at(scaling.ROWS[0], width), (12, 24))
+    scaling.check_peak_flat(lambda width: job_at(scaling.ROWS[0], width), (12, 24))
 
 
 @pytest.mark.scaling

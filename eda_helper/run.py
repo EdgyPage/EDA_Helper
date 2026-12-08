@@ -1035,7 +1035,9 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     titles = {entry["step"]: entry["title"] for entry in record["step_times"]}
     openings = pd.DataFrame(record["confirmation_openings"], columns=["step", "piece", "date"])
     run_record = StepResult(ledger_entries=_run_plan_warning_entries(content), artifacts=[
-        run_summary_artifact(lines, titles, estimate=_estimate_of(results)),
+        run_summary_artifact(
+            lines, titles, estimate=_estimate_of(results),
+            drift_artifacts=results.get("unusual_rows_and_drift", StepResult()).artifacts),
         ArtifactData(id=OPENINGS_ID, kind="table",
                      title="Each opening of the Confirmation part",
                      caption="Each time a step opened the Confirmation part, by Target. It is "

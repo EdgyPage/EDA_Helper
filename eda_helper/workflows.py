@@ -105,7 +105,10 @@ EFFECTS_READS = ("effects.outcome_time_column", "effects.follow_up_days",
                  "effects.notes")
 UNUSUAL_ROWS_AND_DRIFT_TITLE = "Find unusual rows and measure drift"
 UNUSUAL_ROWS_AND_DRIFT_NOTE = (
-    f'"{UNUSUAL_ROWS_AND_DRIFT_TITLE}" is a placeholder and produces no results yet.')
+    f'"{UNUSUAL_ROWS_AND_DRIFT_TITLE}" fits an unusual-row scorer on Training, compares '
+    "Predictor distributions across the Split and across years, and checks whether a model "
+    "can tell the parts apart from their Predictors. The Predictor-only comparison does "
+    "not count as an opening of the Confirmation part.")
 EXPLORE_FEATURES_NOTE = (
     "The models step adds date parts for configured dates, missing indicators and levels, "
     "Training category frequencies, and Training counts for named Grouping columns. In the "
@@ -174,7 +177,8 @@ EXPLORE = Workflow(
              reads=(*OBJECTIVE_READS, "suite.add")),
         Step(function=steps_explore.unusual_rows_and_drift,
              title=UNUSUAL_ROWS_AND_DRIFT_TITLE,
-             reads=("objective.confidence", "inputs", "suite.add")),
+             reads=("objective.confidence", "objective.targets", "inputs", "suite.add"),
+             per_target=False),
         Step(function=steps_explore.predictors_against_targets,
              title="Test each Predictor against each Target, with its effect size",
              reads=(*OBJECTIVE_READS, "suite.add")),

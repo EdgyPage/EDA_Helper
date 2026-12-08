@@ -173,8 +173,9 @@ class Segment:
     """A group of Validation rows analysed apart from the rest. `name` says which rows, in
     plain words, such as "site = harbour" or "site in {harbour} and staff > 7.5"; `kind` is
     "naive" (a Grouping column, or one by time), "tree" (a leaf of the tree on the errors),
-    "scan" (one column's value, or two columns' values together) or "cluster" (rows alike in
-    their Predictors, found by clustering, as description only); `columns` are the columns it
+    "scan" (one column's value, or two columns' values together), "unusual" (marked by the
+    Training scorer), or "cluster" (rows alike in their Predictors, as description only);
+    `columns` are the columns it
     is made from; and
     `rows` holds its membership and `positions` gives its ordered row positions. A tree's or
     scan's Segment also keeps its rule as data, in `conditions`, one per column it tests
@@ -198,6 +199,16 @@ class Segment:
         if isinstance(self.rows, _PeriodRows):
             return self.rows.matches(positions)
         return np.array_equal(self.rows, positions)
+
+
+UNUSUAL_SEGMENT = "unusual rows"
+
+
+def unusual_segment_of(positions: np.ndarray) -> Segment | None:
+    """Use the marks of a Training-fitted scorer as a Segment of this part."""
+    if not len(positions):
+        return None
+    return Segment(name=UNUSUAL_SEGMENT, kind="unusual", columns=[], rows=positions)
 
 
 def rows_meeting(table: pd.DataFrame, conditions: list[SegmentCondition]) -> np.ndarray:

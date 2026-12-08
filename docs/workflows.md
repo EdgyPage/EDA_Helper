@@ -79,7 +79,7 @@ Starts from:
 
 End goal: what relates to each Target, and where the models of each Target predict worse, in a Report.
 
-"Find unusual rows and measure drift" is a placeholder and produces no results yet.
+"Find unusual rows and measure drift" fits an unusual-row scorer on Training, compares Predictor distributions across the Split and across years, and checks whether a model can tell the parts apart from their Predictors. The Predictor-only comparison does not count as an opening of the Confirmation part.
 
 The models step adds date parts for configured dates, missing indicators and levels, Training category frequencies, and Training counts for named Grouping columns. In the Run file, use `columns.features.date_pairs` for days between dates, `columns.features.holidays` for a holiday file, or `columns.features.lags` for the previous value and rolling windows. For an optional change such as clipping, bins or target encoding, read the Proposal's evidence and accept it to include the feature. Each fitted model's Report section links its Predictors to Lineage and fitted settings.
 
@@ -117,7 +117,7 @@ flowchart TD
 | 1 | Propose the Run plan: what the run will make for each Target, Grouping column and Period, with a check of each column's use, for your Decision before any of it runs | `steps_explore.run_plan_proposal` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, columns.grouping_columns, columns.period_columns, columns.kinds, columns.features | ◆ |
 | 2 | Read the Clean dataset and the Objective | `steps_explore.clean_dataset_and_objective` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, inputs, decisions.leave_out: |  |
 | 3 | Show each Predictor's whole distribution, with fits before and after its transform | `steps_explore.distributions` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, suite.add |  |
-| 4 | Find unusual rows and measure drift | `steps_explore.unusual_rows_and_drift` | objective.confidence, inputs, suite.add |  |
+| 4 | Find unusual rows and measure drift | `steps_explore.unusual_rows_and_drift` | objective.confidence, objective.targets, inputs, suite.add |  |
 | 5 | Test each Predictor against each Target, with its effect size | `steps_explore.predictors_against_targets` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes, suite.add |  |
 | 6 | Measure how much the Predictors overlap (collinearity), and propose which to prune by their variance inflation factor (VIF) | `steps_explore.collinearity_and_pruning` | objective.question, objective.targets, objective.hypotheses, objective.confidence, objective.notes | ◆ |
 | 7 | Fit the models on every Predictor offered and on those kept after pruning, scored on the Validation part, and propose models beyond those always run (such as the Gamma model or log-OLS) where the model checks find a reason | `steps_explore.models` | objective, columns.fills, columns.features, columns.grouping_columns, columns.period_columns, effects.outcome_time_column, suite.add, suite.only, suite.settings, suite.leaderboard, suite.search, suite.pin, suite.budget, suite.fit_weights, suite.interactions, suite.coverage, combinations, decisions | ◆ |
