@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import partial
-from hashlib import sha256
 from heapq import nsmallest
 from math import isfinite
 from pathlib import Path
@@ -16,6 +15,7 @@ import numpy as np
 
 from . import checkpoints, paths
 from .cache import stated_sample
+from .checkpoints import ModelsCheckpoints
 from .records import SearchCandidate, SearchStageResult, StageTrial
 from .suite_models import EXPLANATORY_ROWS
 
@@ -36,36 +36,15 @@ TREE_STAND_IN = "gradient_boosting"
 RUNNER_UP_STAGES = ("interactions", "predictors")
 
 
-@dataclass(frozen=True, kw_only=True)
-class _SearchCheckpoints:
-    """The Models step's Checkpoints for one Target's search."""
-
-    run_folder: Path | None
-    target_scope: str
-
-    def read(self, name: tuple[str, ...], fingerprint: str) -> dict[str, object] | None:
-        if self.run_folder is None:
-            return None
-        return checkpoints.nested_result(
-            self.run_folder, "models", ("search", self.target_scope), name, fingerprint,
-        )
-
-    def write(self, name: tuple[str, ...], fingerprint: str, result: dict[str, object]) -> None:
-        if self.run_folder is not None:
-            checkpoints.write_nested_checkpoint(
-                self.run_folder, "models", ("search", self.target_scope), name, fingerprint,
-                result,
-            )
-
-    def fit_result(self, name: tuple[str, ...], fingerprint: str,
-                   fit_fields: Callable[[], dict[str, object]]) -> dict[str, object]:
-        """Recover a completed fit or save the next fit's fields and elapsed seconds."""
-        result = self.read(name, fingerprint)
-        if result is None:
-            started = perf_counter()
-            result = {**fit_fields(), "seconds": perf_counter() - started}
-            self.write(name, fingerprint, result)
-        return result
+def _saved_fit(saved: ModelsCheckpoints, name: tuple[str, ...], fingerprint: str,
+               fit_fields: Callable[[], dict[str, object]]) -> dict[str, object]:
+    """Recover a completed fit or save the next fit's fields and elapsed seconds."""
+    result = saved.read(name, fingerprint)
+    if result is None:
+        started = perf_counter()
+        result = {**fit_fields(), "seconds": perf_counter() - started}
+        saved.write(name, fingerprint, result)
+    return result
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -118,7 +97,7 @@ def run_search(
         pinned = {}
     if stage_inputs is None:
         stage_inputs = {}
-    saved = _SearchCheckpoints(run_folder=run_folder, target_scope=checkpoint_scope)
+    saved = ModelsCheckpoints(run_folder=run_folder, scope=("search", checkpoint_scope))
     unpinned = {model: family for model, family in models.items() if model not in pinned}
     stages: list[SearchStageResult] = []
     candidates: list[SearchCandidate] = []
@@ -127,8 +106,8 @@ def run_search(
         fingerprint = checkpoints.fingerprint_of(
             "search", [input_fingerprint], {
                 "target_type": target_type, "seed": seed,
-                "training": _rows_fingerprint(training),
-                "validation": _rows_fingerprint(validation),
+                "training": checkpoints.rows_fingerprint(training),
+                "validation": checkpoints.rows_fingerprint(validation),
             }, paths.toolbox_version(), earlier_fingerprint="",
         )
 
@@ -171,7 +150,7 @@ def _choose_stages(
     validation: np.ndarray,
     fit_stage: Callable[[str, str, dict[str, str], dict[str, int], np.ndarray, np.ndarray],
                         tuple[float, tuple[float, float]] | None],
-    saved: _SearchCheckpoints, fingerprint: str, stage_inputs: Mapping[str, object], seed: int,
+    saved: ModelsCheckpoints, fingerprint: str, stage_inputs: Mapping[str, object], seed: int,
 ) -> tuple[list[SearchStageResult], dict[str, dict[str, str]], str]:
     stand_ins = {
         explanatory: {},
@@ -201,18 +180,13 @@ def _choose_stages(
     return stages, choices, fingerprint
 
 
-def _rows_fingerprint(rows: np.ndarray) -> str:
-    contiguous = np.ascontiguousarray(rows)
-    return sha256(contiguous.view(np.uint8)).hexdigest()
-
-
 def _fingerprint_after(earlier: str, name: str, **inputs: object) -> str:
     return checkpoints.fingerprint_of(name, [], inputs, "", earlier_fingerprint=earlier)
 
 
 def _stage_result(
     stage: str, options: list[str], stand_ins: dict[str, dict[str, int]],
-    choices: dict[str, dict[str, str]], stage_fits: _StageFits, saved: _SearchCheckpoints,
+    choices: dict[str, dict[str, str]], stage_fits: _StageFits, saved: ModelsCheckpoints,
     fingerprint: str,
 ) -> SearchStageResult:
     name = ("stage", stage)
@@ -227,7 +201,7 @@ def _stage_result(
             fit_name = (*name, stand_in, option)
             fields = partial(stage_fits.trial_fields, stage, stand_in, option,
                              choices[stand_in], settings)
-            fit = saved.fit_result(fit_name, fingerprint, fields)
+            fit = _saved_fit(saved, fit_name, fingerprint, fields)
             seconds += fit["seconds"]
             if fit["trial"] is not None:
                 trials.append(_trial_from(fit["trial"]))
@@ -298,7 +272,7 @@ def _with_runner_up_checks(
     model_stand_ins: dict[str, str],
     fit: Callable[[SearchCandidate, dict[str, str]],
                   tuple[SearchCandidate, tuple[float, float]] | None],
-    saved: _SearchCheckpoints, fingerprint: str,
+    saved: ModelsCheckpoints, fingerprint: str,
 ) -> list[SearchCandidate]:
     results = candidates.copy()
     checks = [stage for stage in stages if stage.stage in RUNNER_UP_STAGES]
@@ -321,7 +295,7 @@ def _runner_up_result(
     baseline: SearchCandidate, stage: str, alternative: dict[str, str],
     fit: Callable[[SearchCandidate, dict[str, str]],
                   tuple[SearchCandidate, tuple[float, float]] | None],
-    saved: _SearchCheckpoints, fingerprint: str,
+    saved: ModelsCheckpoints, fingerprint: str,
 ) -> SearchCandidate:
     name = ("runner-up", baseline.model, stage)
     current = _fingerprint_after(fingerprint, stage, baseline=asdict(baseline),
@@ -336,7 +310,7 @@ def _runner_up_result(
         trial, improvement = comparison
         return {"candidate": asdict(trial), "interval": improvement}
 
-    result = saved.fit_result(name, current, comparison_fields)
+    result = _saved_fit(saved, name, current, comparison_fields)
     interval = result["interval"]
     if interval is None or not all(map(isfinite, interval)):
         warn(f"{baseline.model} has no paired Validation interval for the runner-up in "
@@ -349,13 +323,13 @@ def _runner_up_result(
 def _pinned_result(
     model: str, family: str, choices: dict[str, str],
     fit: Callable[[str, str, dict[str, str]], SearchCandidate | None],
-    saved: _SearchCheckpoints, fingerprint: str,
+    saved: ModelsCheckpoints, fingerprint: str,
 ) -> SearchCandidate | None:
     def candidate_fields() -> dict[str, object]:
         candidate = fit(model, family, choices.copy())
         return {"candidate": asdict(candidate) if candidate is not None else None}
 
-    result = saved.fit_result(("pinned", model), fingerprint, candidate_fields)
+    result = _saved_fit(saved, ("pinned", model), fingerprint, candidate_fields)
     if result["candidate"] is None:
         warn(f"Pinned model {model} has no Validation score. The search continues.",
              stacklevel=2)

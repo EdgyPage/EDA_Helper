@@ -36,6 +36,7 @@ import dataclasses
 import hashlib
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from warnings import warn
 
@@ -82,6 +83,12 @@ def fingerprint_of(step: str, data_versions: list[str], sections: dict[str, obje
               "toolbox_version": toolbox_version, "earlier_fingerprint": earlier_fingerprint}
     text = json.dumps(inputs, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def rows_fingerprint(rows: np.ndarray) -> str:
+    """Fingerprint the stored bytes of ordered row positions or Unit codes."""
+    contiguous = np.ascontiguousarray(rows)
+    return hashlib.sha256(contiguous.view(np.uint8)).hexdigest()
 
 
 def write_checkpoint(run_folder: Path, step: str, fingerprint: str, result: StepResult, *,
@@ -158,6 +165,26 @@ def _nested_folder_of(run_folder: Path, step: str, scope: tuple[str, ...]) -> Pa
 
 def _nested_key_of(name: tuple[str, ...]) -> str:
     return fingerprint_of("", [], {"name": name}, "", earlier_fingerprint="")
+
+
+@dataclass(frozen=True, kw_only=True)
+class ModelsCheckpoints:
+    """Read and write one Target's nested Models Checkpoints, when a run has a folder."""
+
+    run_folder: Path | None
+    scope: tuple[str, ...]
+    prefix: tuple[str, ...] = ()
+
+    def read(self, name: tuple[str, ...], fingerprint: str) -> dict[str, object] | None:
+        if self.run_folder is None:
+            return None
+        return nested_result(self.run_folder, "models", self.scope, self.prefix + name,
+                             fingerprint)
+
+    def write(self, name: tuple[str, ...], fingerprint: str, result: dict[str, object]) -> None:
+        if self.run_folder is not None:
+            write_nested_checkpoint(self.run_folder, "models", self.scope,
+                                    self.prefix + name, fingerprint, result)
 
 
 def saved_result(run_folder: Path, step: str, fingerprint: str) -> StepResult | None:

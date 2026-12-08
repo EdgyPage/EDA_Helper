@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from . import suite_models
-from .cache import exact_quantiles, stated_sample
+from .cache import exact_quantiles, nested_sample_positions, stated_sample
 from .intervals import (estimates_with_unit_intervals_of, resampled_quantiles_of,
                         unit_codes_of)
 from .records import LearningCurve, ModelCurve, Sample
@@ -327,8 +327,7 @@ def learning_curve_of(fit: FittedModel, rows: ModelRows, *, unit: str | None = N
     rng = np.random.default_rng(rows.seed)
     planned, cap_warnings = _training_sizes_of(fit, len(training))
     largest = planned[-1] if planned else 0
-    sample = stated_sample(len(training), largest, rows.seed)
-    nested = rng.permutation(training[sample.rows])
+    nested = training[nested_sample_positions(len(training), largest, rows.seed, rng)]
     sizes, points, score_pair, warnings = _learning_points_of(
         fit, rows, nested, planned, validation, scores, rng)
     curve = LearningCurve(model=fit.name, training_rows=sizes,

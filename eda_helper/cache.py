@@ -233,6 +233,12 @@ def stated_sample(population: int, size: int, seed: int) -> Sample:
                   method="simple random sample of rows, without replacement", seed=seed)
 
 
+def nested_sample_positions(population: int, largest: int, seed: int,
+                            rng: np.random.Generator) -> np.ndarray:
+    """Shuffle a stated sample so its prefixes give smaller nested samples."""
+    return rng.permutation(stated_sample(population, largest, seed).rows)
+
+
 def read_levels(folder: Path, column: str) -> list[str]:
     """The levels of a column stored as codes in the column folder `folder`, in code order:
     code 0 is the first level."""
