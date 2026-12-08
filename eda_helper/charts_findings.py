@@ -8,7 +8,8 @@ as the graphs of distributions are (`charts_distributions`):
   (`effect_sizes_chart`). Each dot is an estimate and its line an interval at the run's
   confidence level.
 - **Calibration curves** for a yes/no Target's models (`calibration_chart`), or from a
-  calibration curve a run wrote to its Data packet (`calibration_curve_chart`).
+  run's Data packet, with a second curve after repair where available
+  (`calibration_curve_chart`).
 - **Control charts** with their limits and the points beyond them (`control_chart`):
   unusual against the process's own spread, never a defect.
 - **The Periods' timeline strip** and **the week-by-week distance heatmap**
@@ -17,6 +18,8 @@ as the graphs of distributions are (`charts_distributions`):
   group (`weekly_line_chart`).
 - **The Causal graph** in the Dashboard's layout, Nodes left to right in time order, each
   carrying its findings (`causal_graph_chart`), with the page module's graph CSS.
+- **The undirected graph** in the same layout, its edge widths showing the strengths of
+  the adjusted relationships between number columns (`undirected_graph_chart`).
 
 Each function takes a `charts_distributions.DrawnFor`, what the graph is drawn for, and
 returns a `charts_distributions.Chart`: its Artifact (id, title in "Y by X" form, caption,
@@ -87,10 +90,11 @@ from .charts_distributions import (
 )
 from .effect_sizes import Effect
 from .graph import AttachedDataset, CausalGraph, Node
+from .graphical_models import VISIBLE_PARTIAL_CORRELATION
 from . import page
 from .page import CAUSAL_GRAPH_CSS, escaped_text
 from .period_search import MISSING_DAY, TimelinePeriods, TimeTable, days_of, mondays_of
-from .records import ArtifactData
+from .records import ArtifactData, UndirectedEdge
 from .segments import FLOOR_ROWS, FLOOR_UNITS
 from .text import number_text
 from .suite_control_charts import (
@@ -149,9 +153,10 @@ ARC_RISE_EACH = 22
 MOST_FINDING_LINES = 4
 LONGEST_FINDING = 26
 LONGEST_NODE_NAME = 22
-# The Causal graph's one axis title, under its boxes, and the room it takes, in px.
+# The diagrams' axis titles, under their boxes, and the room they take, in px.
 CAUSAL_AXIS = "Node, in time order"
-CAUSAL_AXIS_ROOM = 24
+UNDIRECTED_AXIS = "Number column"
+DIAGRAM_AXIS_ROOM = 24
 # The months' short names, as the timeline's axis writes them.
 MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
                "Dec"]
@@ -188,6 +193,9 @@ CALIBRATION_CSS = """\
 .calibration .curve{fill:none;stroke:var(--series-1);stroke-width:1}
 .calibration .interval{stroke:var(--series-1);stroke-width:1.5}
 .calibration .point{fill:var(--series-1)}
+.calibration .curve.after-repair{stroke:var(--series-2);stroke-dasharray:5 3}
+.calibration .after-repair .interval{stroke:var(--series-2)}
+.calibration .after-repair .point{fill:var(--surface);stroke:var(--series-2)}
 .calibration .calibration-bin:hover .point{stroke:var(--text);stroke-width:1.5}"""
 # Control charts: the line through the points, the centre line, the dashed limits, a
 # point, a ringed point a named run rule flags, and a diamond beyond the limits.
@@ -225,13 +233,15 @@ DISTANCE_HEATMAP_CSS = """\
 .distance-heatmap .boundary{stroke:var(--text);stroke-width:1.5}
 .distance-heatmap .boundary.runner-up{stroke:var(--surface);stroke-width:1.5;\
 stroke-dasharray:4 3}"""
-# The Causal graph takes the page module's CAUSAL_GRAPH_CSS, and is drawn at its own width,
-# as wide as its Nodes need, never stretched past it.
-CAUSAL_GRAPH_SIZE_CSS = "svg.chart.causal-graph{width:auto;max-width:100%}"
+# Both diagrams use the page module's graph CSS and are drawn at the width of their boxes.
+# The undirected graph's edges inherit the widths set on their groups.
+GRAPH_SIZE_CSS = """\
+svg.chart.causal-graph,svg.chart.undirected-graph{width:auto;max-width:100%}
+.undirected-graph .edge{stroke-width:inherit}"""
 # Every piece, each once, in the order a page takes them. A page that takes this list needs
 # no second copy of the page module's CAUSAL_GRAPH_CSS.
 CSS = [FRAME_CSS, DOTS_CSS, CALIBRATION_CSS, CONTROL_CHART_CSS, PERIOD_TIMELINE_CSS,
-       WEEKLY_LINE_CSS, DISTANCE_HEATMAP_CSS, CAUSAL_GRAPH_CSS, CAUSAL_GRAPH_SIZE_CSS]
+       WEEKLY_LINE_CSS, DISTANCE_HEATMAP_CSS, CAUSAL_GRAPH_CSS, GRAPH_SIZE_CSS]
 
 
 
@@ -805,80 +815,132 @@ def _wilson_interval(yes: int, rows: int, level: float) -> tuple[float, float]:
 
 
 def calibration_curve_chart(curve: pd.DataFrame, name: str, artifact_id: str, *,
-                            drawn_for: DrawnFor) -> Chart:
+                            drawn_for: DrawnFor,
+                            after_repair: pd.DataFrame | None = None) -> Chart:
     """A calibration curve a run wrote to its Data packet (`suite_models.calibration_curve_of`'s
     table, with each bin's `rows`, `chance_low`, `chance_high`, `predicted_share` and
     `actual_share`), drawn as `calibration_chart` draws a model's panel, headed `name`, the
     table's name: each bin a dot at its mean chance across and its share of yes up, with the
     share's Wilson interval at the run's confidence level, read from the bin's rows and its
-    share of yes, and the dashed diagonal where the two would match."""
+    share of yes, and the straight diagonal from 0 to 1 where the two would match.
+    With `after_repair`, supply summaries of the same Validation rows before and after
+    calibration repair. Each summary groups those rows by its own predicted chances.
+    The curves share one panel and a legend."""
+    total_rows = curve["rows"].sum()
+    rows = int(total_rows)
+    title = "Share of yes by chance of a yes"
+    legend: list[str] = []
+    shared_heading = None
+    grouping = ("The rows are grouped by predicted chance of a yes into bins of roughly "
+                "equal size.")
+    bin_method = f"{number_text(len(curve))} bins of equal rows"
+    if after_repair is None:
+        data = _read_calibration_bins(curve, name, drawn_for.level)
+        series = [name]
+    else:
+        after_rows = after_repair["rows"].sum()
+        if after_rows != total_rows:
+            raise ValueError(f"Calibration has {number_text(total_rows)} Validation rows "
+                             f"before repair and {number_text(after_rows)} after repair. "
+                             "Both curves must use the same Validation rows.")
+        series = legend = ["Before repair", "After repair"]
+        data = pd.concat([_read_calibration_bins(curve, series[0], drawn_for.level),
+                          _read_calibration_bins(after_repair, series[1], drawn_for.level)],
+                         ignore_index=True)
+        shared_heading = name
+        grouping = ("Each curve groups the same Validation rows by its own predicted chances. "
+                    "Corresponding dots can summarize different rows.")
+        bin_method = (f"{number_text(len(curve))} equal-row bins before repair and "
+                      f"{number_text(len(after_repair))} after repair")
+    source = source_line_of(drawn_for, ["actual_share", "predicted_share"], rows, 0,
+                            artifact_id)
+    caption = (f"{grouping} Each dot shows the group's average predicted chance across and "
+               f"its observed share of yes up. The vertical line shows that share's "
+               f"{level_words(drawn_for.level, 'interval')}. On the straight diagonal from 0 "
+               "to 1 the two shares match. Below it the predicted chance is too high for "
+               "that group. Above it the predicted chance is too low.")
+    method = (f"{bin_method}, read from {name}; Wilson score "
+              "intervals from each bin's rows and share of yes, which treat the rows as "
+              "independent")
+    if after_repair is not None:
+        caption += " The solid curve is before repair and the dashed curve is after repair."
+    artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
+                            n=rows, data=data,
+                            svg=_calibration_svg(data, series, artifact_id, title, source,
+                                                 drawn_for.level,
+                                                 shared_heading=shared_heading))
+    return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
+                 css=[FRAME_CSS, CALIBRATION_CSS], x_title="chance of a yes",
+                 y_title="share of yes", series=series, legend=legend, source_line=source)
+
+
+def _read_calibration_bins(curve: pd.DataFrame, name: str, level: float) -> pd.DataFrame:
+    """Read a saved curve's bins into the chart table, adding Wilson intervals."""
     yes = np.rint(curve["actual_share"].to_numpy() * curve["rows"].to_numpy()).astype(int)
-    intervals = [_wilson_interval(int(bin_yes), int(rows), drawn_for.level)
+    intervals = [_wilson_interval(int(bin_yes), int(rows), level)
                  for bin_yes, rows in zip(yes, curve["rows"].to_numpy(), strict=True)]
-    data = pd.DataFrame({"model": name, "chance from": curve["chance_low"].to_numpy(),
+    return pd.DataFrame({"model": name, "chance from": curve["chance_low"].to_numpy(),
                          "chance to": curve["chance_high"].to_numpy(),
                          "rows": curve["rows"].to_numpy(),
                          "mean chance": curve["predicted_share"].to_numpy(),
                          "share of yes": curve["actual_share"].to_numpy(),
                          "low": [low for low, _ in intervals],
                          "high": [high for _, high in intervals]})
-    rows = int(data["rows"].sum())
-    title = "Share of yes by chance of a yes"
-    source = source_line_of(drawn_for, ["actual_share", "predicted_share"], rows, 0,
-                            artifact_id)
-    caption = ("The rows the curve was read from are cut into bins of equal rows by the "
-               "model's chance of a yes. Each dot is a bin's mean chance, across, against its "
-               f"share of yes, up, and its line that share's "
-               f"{level_words(drawn_for.level, 'interval')}. Dots on the dashed diagonal "
-               "mean the chances match how often yes happens; dots below it, that the "
-               "chances run too high there, and above it, too low.")
-    method = (f"{number_text(len(data))} bins of equal rows, read from {name}; Wilson score "
-              "intervals from each bin's rows and share of yes, which treat the rows as "
-              "independent")
-    artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
-                            n=rows, data=data,
-                            svg=_calibration_svg(data, [name], artifact_id, title, source,
-                                                 drawn_for.level))
-    return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
-                 css=[FRAME_CSS, CALIBRATION_CSS], x_title="chance of a yes",
-                 y_title="share of yes", series=[name], legend=[], source_line=source)
 
 
 def _calibration_svg(data: pd.DataFrame, models: list[str], artifact_id: str,
-                     title: str, source: str, level: float) -> str:
-    """The calibration curves' SVG: a square panel for each model, two to a row, each bin's
-    interval at confidence `level`."""
+                     title: str, source: str, level: float, *,
+                     shared_heading: str | None = None) -> str:
+    """Calibration curves in a square panel per model, or one panel with a legend when the
+    curves compare the same model before and after repair."""
+    panels = [(model, [model]) for model in models]
+    if shared_heading is not None:
+        panels = [(shared_heading, models)]
     side = CALIBRATION_SIDE
     across = side + 96
     down = side + 88
-    width = max(WIDTH, 72 + min(len(models), 2) * across)
-    height = 32 + math.ceil(len(models) / 2) * down
+    width = max(WIDTH, 72 + min(len(panels), 2) * across)
+    height = 32 + math.ceil(len(panels) / 2) * down
     parts = [svg_start("calibration", width, height, artifact_id, title, source)]
-    ticks = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
-    for position, model in enumerate(models):
+    for position, (heading, labels) in enumerate(panels):
         frame = Frame(left=64 + (position % 2) * across, top=32 + (position // 2) * down,
                        width=side, height=side)
-        bins = data[data["model"] == model]
-        parts.append(text_mark(frame.left, frame.top - 12,
-                           cut_text(f"{model}, n = {number_text(int(bins['rows'].sum()))}",
-                                int(side / CHARACTER_WIDTH)), "heading"))
-        parts += y_axis(frame, ticks, "share of yes")
-        parts.append(line_mark("identity", x_of(frame, 0.0), y_of(frame, 0.0), x_of(frame, 1.0),
-                           y_of(frame, 1.0)))
-        parts += _calibration_marks(bins, frame, model, level)
-        parts += x_axis(frame, ticks, "chance of a yes")
+        curves = {label: data[data["model"] == label] for label in labels}
+        parts += _calibration_panel(frame, heading, curves, level)
     parts.append("</svg>")
     return "".join(parts)
 
 
-def _calibration_marks(bins: pd.DataFrame, frame: Frame, model: str,
+def _calibration_panel(frame: Frame, heading: str, curves: dict[str, pd.DataFrame],
                        level: float) -> list[str]:
+    """One set of probability axes and diagonal, with a legend when two curves share it."""
+    ticks = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+    labels = list(curves)
+    rows = number_text(int(curves[labels[0]]["rows"].sum()))
+    heading = cut_text(f"{heading}, n = {rows}", int(frame.width / CHARACTER_WIDTH))
+    parts = [text_mark(frame.left, frame.top - 12, heading, "heading")]
+    parts += y_axis(frame, ticks, "share of yes")
+    parts.append(line_mark("identity", x_of(frame, 0.0), y_of(frame, 0.0), x_of(frame, 1.0),
+                           y_of(frame, 1.0)))
+    legend = []
+    for position, (label, bins) in enumerate(curves.items()):
+        repair_class = " after-repair" if position == 1 else ""
+        parts += _calibration_marks(bins, frame, label, level, repair_class)
+        legend.append((line_mark(f"curve{repair_class}", 0, 0, 24, 0), label))
+    parts += x_axis(frame, ticks, "chance of a yes")
+    if len(legend) > 1:
+        parts.append(legend_marks(frame.left + frame.width + 24, frame.top + 12, legend))
+    return parts
+
+
+def _calibration_marks(bins: pd.DataFrame, frame: Frame, model: str,
+                       level: float, repair_class: str) -> list[str]:
     """One model's curve: a line through its bins' dots, and each bin's dot and interval at
     confidence `level` with its tooltip."""
     points = " ".join(f"{px(x_of(frame, chance))},{px(y_of(frame, share))}"
                       for chance, share in zip(bins["mean chance"], bins["share of yes"],
                                                strict=True))
-    parts = [f'<polyline class="curve" points="{points}"/>']
+    parts = [f'<polyline class="curve{repair_class}" points="{points}"/>']
     for row in bins.to_dict("records"):
         across = x_of(frame, row["mean chance"])
         words = (f"{model}, chances {number_text(row['chance from'])} to "
@@ -889,7 +951,8 @@ def _calibration_marks(bins: pd.DataFrame, frame: Frame, model: str,
                  f"to {number_text(row['high'])})")
         interval = line_mark("interval", across, y_of(frame, row["low"]), across,
                              y_of(frame, row["high"]))
-        parts.append(f'<g class="calibration-bin"><title>{escaped_text(words)}</title>'
+        parts.append(f'<g class="calibration-bin{repair_class}">'
+                     f'<title>{escaped_text(words)}</title>'
                      f'{interval}<circle class="point" cx="{px(across)}" '
                      f'cy="{px(y_of(frame, row["share of yes"]))}" r="3.5"/></g>')
     return parts
@@ -1530,6 +1593,17 @@ def _period_distances_table(periods: TimelinePeriods, size: int, grain: str) -> 
 # --- The Causal graph ---------------------------------------------------------------------
 
 
+@dataclass(frozen=True, kw_only=True)
+class _DiagramLayout:
+    """The dimensions and edge coordinates shared by the two diagrams."""
+
+    width: float
+    height: float
+    top: float
+    spans: list[int]
+    ends: dict[tuple[str, str], tuple[float, float, float, float]]
+
+
 def causal_graph_chart(graph: CausalGraph, findings: dict[str, list[str]],
                        artifact_id: str, *, drawn_for: DrawnFor) -> Chart:
     """The Causal graph `graph` drawn as the Dashboard lays it out, each Node
@@ -1548,23 +1622,16 @@ def causal_graph_chart(graph: CausalGraph, findings: dict[str, list[str]],
         raise ValueError(f"{graph.version} has no Node named {', '.join(unknown)}: findings "
                          f"are given for its Nodes, {', '.join(names)}.")
     heights = [_node_height(node, findings.get(node.name, []), graph) for node in graph.nodes]
-    spans = [names.index(effect) - names.index(cause) for cause, effect in graph.edges]
-    top = 16 + _arc_rise(max([span for span in spans if span > 0], default=0))
-    bottom = top + max(heights)
-    below = _arc_rise(max([-span for span in spans if span < 0], default=0))
-    width = 2 * NODE_MARGIN + len(names) * NODE_WIDTH + (len(names) - 1) * NODE_GAP
+    layout = _diagram_layout(names, graph.edges, heights)
     title = f"Node by time order: the Causal graph {graph.version}, with its findings"
     source = _causal_graph_source(graph, drawn_for, artifact_id)
-    height = bottom + below + 16 + CAUSAL_AXIS_ROOM
-    parts = [svg_start("causal-graph", width, height, artifact_id, title, source)]
-    ends = _edge_ends(graph, names, top, heights)
-    for (cause, effect), span in zip(graph.edges, spans, strict=True):
-        parts += _edge_marks(cause, effect, ends[(cause, effect)], span)
+    parts = [svg_start("causal-graph", layout.width, layout.height, artifact_id, title, source)]
+    for (cause, effect), span in zip(graph.edges, layout.spans, strict=True):
+        parts += _edge_marks(cause, effect, layout.ends[(cause, effect)], span)
     for position, node in enumerate(graph.nodes):
-        parts.append(_node_marks(node, position, top, heights[position],
+        parts.append(_node_marks(node, position, layout.top, heights[position],
                                  findings.get(node.name, []), graph))
-    parts.append(text_mark(width / 2, height - 8, CAUSAL_AXIS, "axis-title", anchor="middle"))
-    parts.append("</svg>")
+    parts += _diagram_end(layout, CAUSAL_AXIS)
     caption = (f"{graph.version}, as drawn: each box is a Node, left to right in time order, "
                "the last holding the Target, and each arrow an edge from a Node to one it may "
                "affect. An arrow over the boxes runs forward in time; one under them runs "
@@ -1577,9 +1644,78 @@ def causal_graph_chart(graph: CausalGraph, findings: dict[str, list[str]],
     return Chart(artifact=artifact, method="Drawn as the Dashboard lays it out; n counts the "
                                           "Nodes",
                  data_table=page.data_table(data),
-                 css=[FRAME_CSS, CAUSAL_GRAPH_CSS, CAUSAL_GRAPH_SIZE_CSS],
+                 css=[FRAME_CSS, CAUSAL_GRAPH_CSS, GRAPH_SIZE_CSS],
                  x_title=CAUSAL_AXIS, y_title="", series=[graph.version], legend=[],
                  source_line=source)
+
+
+def undirected_graph_chart(columns: list[str], edges: list[UndirectedEdge],
+                           artifact_id: str, *, drawn_for: DrawnFor, rows_drawn: int,
+                           rows_left_out: int) -> Chart:
+    """Draw estimated partial correlations between number `columns` as undirected arcs.
+
+    Each estimate holds the other number columns fixed. Thicker arcs show greater strength
+    of either sign, with the magnitude at least `VISIBLE_PARTIAL_CORRELATION`. The chart's
+    rows are the rows used for the fit.
+    """
+    positions = {name: position for position, name in enumerate(columns)}
+    strengths = {}
+    for edge in edges:
+        if abs(edge.partial_correlation) >= VISIBLE_PARTIAL_CORRELATION:
+            first, second = sorted((edge.first, edge.second), key=positions.__getitem__)
+            strengths[first, second] = edge.partial_correlation
+    pairs = list(strengths)
+    box_height = _box_height(0)
+    layout = _diagram_layout(columns, pairs, [box_height] * len(columns))
+    title = "Partial correlations by number column"
+    source = source_line_of(drawn_for, columns, rows_drawn, rows_left_out, artifact_id,
+                            left_out_because="outside the rows used for the fit")
+    parts = [svg_start("undirected-graph", layout.width, layout.height, artifact_id,
+                       title, source)]
+    for pair, span in zip(pairs, layout.spans, strict=True):
+        first, second = pair
+        correlation = strengths[pair]
+        tooltip = f"{first} and {second}: partial correlation {number_text(correlation)}"
+        width = 1 + 4 * abs(correlation)
+        parts.append(_edge_arc(layout.ends[pair], span, tooltip, width=width))
+    for position, column in enumerate(columns):
+        parts += _node_box(column, position, layout.top, box_height, column)
+        parts.append("</g>")
+    parts += _diagram_end(layout, UNDIRECTED_AXIS)
+    threshold = number_text(VISIBLE_PARTIAL_CORRELATION)
+    caption = ("An arc shows an estimated association between two number columns while "
+               "holding the others fixed. The arcs show no direction or cause. Thicker arcs "
+               "show stronger associations of either sign. The chart draws values of "
+               f"-{threshold} or lower and {threshold} or higher.")
+    data = pd.DataFrame([(first, second, strengths[first, second]) for first, second in pairs],
+                        columns=["first column", "second column", "partial correlation"])
+    artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption,
+                            n=rows_drawn, data=data, svg="".join(parts))
+    return Chart(artifact=artifact, method="Edges weighted by absolute partial correlation",
+                 data_table=page.data_table(data), css=[FRAME_CSS, CAUSAL_GRAPH_CSS,
+                                                       GRAPH_SIZE_CSS],
+                 x_title=UNDIRECTED_AXIS, y_title="", series=["partial correlation"], legend=[],
+                 source_line=source)
+
+
+def _diagram_layout(names: list[str], edges: list[tuple[str, str]],
+                    heights: list[float]) -> _DiagramLayout:
+    """Place boxes in order, leaving room above and below them for their longest arcs."""
+    positions = {name: position for position, name in enumerate(names)}
+    spans = [positions[second] - positions[first] for first, second in edges]
+    top = NODE_MARGIN + _arc_rise(max(spans, default=0))
+    bottom = top + max(heights, default=0)
+    below = _arc_rise(-min(spans, default=0))
+    width = _node_left(max(len(names) - 1, 0)) + NODE_WIDTH + NODE_MARGIN
+    height = bottom + below + NODE_MARGIN + DIAGRAM_AXIS_ROOM
+    return _DiagramLayout(width=width, height=height, top=top, spans=spans,
+                          ends=_edge_ends(edges, positions, top, heights))
+
+
+def _diagram_end(layout: _DiagramLayout, axis: str) -> list[str]:
+    """The diagram's axis title and closing SVG tag."""
+    return [text_mark(layout.width / 2, layout.height - 8, axis, "axis-title",
+                      anchor="middle"), "</svg>"]
 
 
 def _causal_graph_source(graph: CausalGraph, drawn_for: DrawnFor, artifact_id: str) -> str:
@@ -1627,59 +1763,72 @@ def _box_lines(node: Node, findings: list[str], graph: CausalGraph) -> list[str]
 
 def _node_height(node: Node, findings: list[str], graph: CausalGraph) -> float:
     """How tall a Node's box is drawn: its name, then a line for each of its box's lines."""
-    return 28 + FINDING_LINE_HEIGHT * len(_box_lines(node, findings, graph)) + 6
+    return _box_height(len(_box_lines(node, findings, graph)))
+
+
+def _box_height(lines: int) -> float:
+    """The diagram box's height including its name and additional lines."""
+    return 34 + FINDING_LINE_HEIGHT * lines
 
 
 def _arc_rise(span: int) -> float:
     """How far above the boxes (or below them) an edge's arc reaches, in px, for an edge
     `span` Nodes long: its control points sit a third further out than its peak."""
-    if span == 0:
+    if span <= 0:
         return 0.0
     return 0.75 * (ARC_RISE_FIRST + ARC_RISE_EACH * span)
 
 
 def _node_left(position: int) -> float:
-    """Where the box of the Node at `position` in time order starts, in px."""
+    """Where the box at `position` starts, in px."""
     return NODE_MARGIN + position * (NODE_WIDTH + NODE_GAP)
 
 
-def _edge_ends(graph: CausalGraph, names: list[str], top: float, heights: list[float]
+def _edge_ends(edges: list[tuple[str, str]], positions: dict[str, int], top: float,
+               heights: list[float]
                ) -> dict[tuple[str, str], tuple[float, float, float, float]]:
-    """Where each edge leaves its cause's box and reaches its effect's, as (x1, y1, x2, y2):
-    a forward edge on the boxes' tops, leaving from the right half and arriving on the left
-    half, the shorter arcs inside the longer; an edge against the time order on their
-    bottoms."""
-    leaving = {name: [] for name in names}
-    arriving = {name: [] for name in names}
-    for cause, effect in graph.edges:
-        span = names.index(effect) - names.index(cause)
-        leaving[cause].append((span, effect))
-        arriving[effect].append((span, cause))
+    """Each arc's endpoints (x1, y1, x2, y2). Left-to-right arcs meet the tops of the boxes,
+    with shorter arcs inside longer ones. Right-to-left arcs meet the bottoms."""
+    leaving = {name: [] for name in positions}
+    arriving = {name: [] for name in positions}
+    for first, second in edges:
+        span = positions[second] - positions[first]
+        if span > 0:
+            leaving[first].append((span, second))
+            arriving[second].append((span, first))
+    leaving_x = _slot_positions(leaving, positions, offset=0.95, spread=-0.4)
+    arriving_x = _slot_positions(arriving, positions, offset=0.05, spread=0.4)
     ends = {}
-    for cause, effect in graph.edges:
-        start, end = names.index(cause), names.index(effect)
+    for first, second in edges:
+        start, end = positions[first], positions[second]
         span = end - start
         if span > 0:
-            x1 = _slot_x(start, sorted(leaving[cause]), (span, effect), right_half=True)
-            x2 = _slot_x(end, sorted(arriving[effect]), (span, cause), right_half=False)
-            ends[(cause, effect)] = (x1, top, x2, top)
+            x1 = leaving_x[first][second]
+            x2 = arriving_x[second][first]
+            ends[(first, second)] = (x1, top, x2, top)
         else:
-            ends[(cause, effect)] = (_node_left(start) + 0.4 * NODE_WIDTH,
+            ends[(first, second)] = (_node_left(start) + 0.4 * NODE_WIDTH,
                                      top + heights[start],
                                      _node_left(end) + 0.6 * NODE_WIDTH, top + heights[end])
     return ends
 
 
-def _slot_x(position: int, slots: list[tuple[int, str]], slot: tuple[int, str], *,
-            right_half: bool) -> float:
-    """Where an edge meets the top of the box at `position`, among that box's `slots` of
-    edges leaving it (on its right half, the shortest rightmost) or arriving at it (on its
-    left half, the shortest leftmost)."""
-    forward = [entry for entry in slots if entry[0] > 0]
-    share = (forward.index(slot) + 1) / (len(forward) + 1)
-    if right_half:
-        return _node_left(position) + NODE_WIDTH * (0.95 - 0.4 * share)
-    return _node_left(position) + NODE_WIDTH * (0.05 + 0.4 * share)
+def _slot_positions(slots: dict[str, list[tuple[int, str]]], positions: dict[str, int], *,
+                    offset: float, spread: float) -> dict[str, dict[str, float]]:
+    """Rank the forward arcs once per box, shortest first, and place their top endpoints.
+
+    Outgoing arcs run from the rightmost slot inward. Incoming arcs run from the leftmost
+    slot inward. The coordinates are keyed by box and the name at the arc's other end.
+    """
+    coordinates = {}
+    for name, neighbors in slots.items():
+        left = _node_left(positions[name])
+        slot_x = {}
+        for rank, (_, other) in enumerate(sorted(neighbors), start=1):
+            share = rank / (len(neighbors) + 1)
+            slot_x.setdefault(other, left + NODE_WIDTH * (offset + spread * share))
+        coordinates[name] = slot_x
+    return coordinates
 
 
 def _edge_marks(cause: str, effect: str, ends: tuple[float, float, float, float],
@@ -1687,19 +1836,31 @@ def _edge_marks(cause: str, effect: str, ends: tuple[float, float, float, float]
     """An edge's arc, from its cause's box to its effect's, and its arrowhead, each a path,
     with its tooltip: over the boxes where `span`, how many Nodes on the effect lies, is
     above 0, and under them where it runs against the time order."""
+    _, _, x2, y2 = ends
+    head_down = 8
+    if span < 0:
+        head_down = -8
+    tooltip = f"An edge drawn from {cause} to {effect}"
+    arc = _edge_arc(ends, span, tooltip)
+    head = (f'<path class="arrowhead" d="M{px(x2)} {px(y2)}l-4 {-head_down}h8z">'
+            f"<title>{escaped_text(tooltip)}</title></path>")
+    return [arc, head]
+
+
+def _edge_arc(ends: tuple[float, float, float, float], span: int, tooltip: str, *,
+              width: float | None = None) -> str:
+    """The path between two boxes, rising above them for a positive span."""
     x1, y1, x2, y2 = ends
     rise = ARC_RISE_FIRST + ARC_RISE_EACH * abs(span)
     control = min(y1, y2) - rise
-    head_down = 8
     if span < 0:
         control = max(y1, y2) + rise
-        head_down = -8
-    tooltip = f"<title>{escaped_text(f'An edge drawn from {cause} to {effect}')}</title>"
-    arc = (f'<path class="edge" d="M{px(x1)} {px(y1)}C{px(x1)} {px(control)} '
-           f'{px(x2)} {px(control)} {px(x2)} {px(y2)}">{tooltip}</path>')
-    head = (f'<path class="arrowhead" d="M{px(x2)} {px(y2)}l-4 {-head_down}h8z">'
-            f"{tooltip}</path>")
-    return [arc, head]
+    arc = (f'<path class="edge" d="M{px(x1)} {px(y1)}C'
+           f'{px(x1)} {px(control)} {px(x2)} {px(control)} {px(x2)} {px(y2)}">'
+           f"<title>{escaped_text(tooltip)}</title></path>")
+    if width is not None:
+        return f'<g stroke-width="{px(width)}">{arc}</g>'
+    return arc
 
 
 def _node_marks(node: Node, position: int, top: float, height: float, findings: list[str],
@@ -1710,17 +1871,24 @@ def _node_marks(node: Node, position: int, top: float, height: float, findings: 
         classes.append("target")
     if _is_keyless(node):
         classes.append("keyless")
-    left = _node_left(position)
     tooltip = "\n".join([node.name, *_node_facts(node, graph), *findings])
-    parts = [f'<g class="{" ".join(classes)}"><title>{escaped_text(tooltip)}</title>',
-             f'<rect x="{px(left)}" y="{px(top)}" width="{NODE_WIDTH}" '
-             f'height="{px(height)}" rx="6"/>',
-             text_mark(left + 8, top + 19, cut_text(node.name, LONGEST_NODE_NAME))]
+    parts = _node_box(node.name, position, top, height, tooltip, classes=" ".join(classes))
+    left = _node_left(position)
     for line, text in enumerate(_box_lines(node, findings, graph)):
         parts.append(text_mark(left + 8, top + 38 + FINDING_LINE_HEIGHT * line, text,
                            "findings"))
     parts.append("</g>")
     return "".join(parts)
+
+
+def _node_box(name: str, position: int, top: float, height: float, tooltip: str, *,
+              classes: str = "node") -> list[str]:
+    """Start a diagram box's group with its tooltip, rectangle and name."""
+    left = _node_left(position)
+    return [f'<g class="{classes}"><title>{escaped_text(tooltip)}</title>',
+            f'<rect x="{px(left)}" y="{px(top)}" width="{NODE_WIDTH}" '
+            f'height="{px(height)}" rx="6"/>',
+            text_mark(left + 8, top + 19, cut_text(name, LONGEST_NODE_NAME))]
 
 
 def _node_facts(node: Node, graph: CausalGraph) -> list[str]:

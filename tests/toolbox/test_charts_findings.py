@@ -13,17 +13,22 @@ import dataclasses
 import math
 import re
 import xml.etree.ElementTree as ElementTree
+from collections.abc import Callable
+from functools import partial
+from itertools import combinations, product
 
 import numpy as np
 import pandas as pd
 import pytest
 
 import offline_policy
+import scaling
 from eda_helper import artifacts, page, period_search, segments, suite_control_charts
 from eda_helper import charts_findings as charts
+from eda_helper.charts_distributions import DrawnFor
 from eda_helper.effect_sizes import Effect, mean_difference, odds_ratio
 from eda_helper.graph import AttachedDataset, CausalGraph, Node
-from eda_helper.charts_distributions import DrawnFor
+from eda_helper.records import UndirectedEdge
 from eda_helper.wording import banned_phrases_in
 
 # Text from the person's data that would break a page if written as it is (test_page.py's).
@@ -625,6 +630,83 @@ def test_calibration_keeps_the_page_rules_and_escapes_its_names() -> None:
     check_escaped(chart)
 
 
+BEFORE_REPAIR = [0.24, 0.52, 0.79, 0.98]
+AFTER_REPAIR = [0.04, 0.21, 0.61, 0.95]
+OBSERVED_SHARES = [0.0, 0.2, 0.6, 1.0]
+
+
+def calibration_summary(chances: list[float], population: int) -> pd.DataFrame:
+    return pd.DataFrame({"rows": [population // 4] * 4, "predicted_share": chances,
+                         "actual_share": OBSERVED_SHARES, "chance_low": chances,
+                         "chance_high": chances})
+
+
+def repaired_calibration(*, population: int = 40, drawn_for: DrawnFor = DRAWN_FOR
+                         ) -> charts.Chart:
+    before = calibration_summary(BEFORE_REPAIR, population)
+    after = calibration_summary(AFTER_REPAIR, population)
+    return charts.calibration_curve_chart(before, "Logit", "graph:calibration-repair",
+                                          drawn_for=drawn_for, after_repair=after)
+
+
+def test_calibration_repair_puts_both_series_on_the_same_probability_axes() -> None:
+    chart = repaired_calibration()
+    tree = drawn(chart)
+    diagonal, = marks(tree, "line", "identity")
+    origin_x, origin_y = number(diagonal, "x1"), number(diagonal, "y1")
+    width = number(diagonal, "x2") - origin_x
+    height = number(diagonal, "y2") - origin_y
+    assert width > 0 and height < 0
+    curves = marks(tree, "polyline", "curve")
+    assert len(curves) == 2
+    curves.sort(key=lambda curve: float(curve.get("points").split(",")[0]))
+    for curve, chances in zip(curves, (AFTER_REPAIR, BEFORE_REPAIR), strict=True):
+        expected = [(origin_x + width * x, origin_y + height * y)
+                    for x, y in zip(chances, OBSERVED_SHARES, strict=True)]
+        coordinates = [tuple(map(float, point.split(",")))
+                       for point in curve.get("points").split()]
+        assert np.asarray(coordinates) == pytest.approx(np.asarray(expected), abs=0.1)
+    legend, = marks(tree, "g", "legend")
+    labels = " ".join(legend.itertext()).lower()
+    assert "before" in labels and "after" in labels
+    assert len(chart.series) == len(chart.legend) == 2
+    assert len(calibration_points(chart)) == 8
+    assert chart.artifact.n == 40
+    assert "validation" in chart.artifact.caption.lower()
+
+
+def test_calibration_without_repair_keeps_its_single_curve() -> None:
+    summary = calibration_summary(BEFORE_REPAIR, 40)
+    chart = charts.calibration_curve_chart(summary, "Logit", "graph:calibration",
+                                          drawn_for=DRAWN_FOR)
+    tree = drawn(chart)
+    assert len(marks(tree, "polyline", "curve")) == 1
+    assert len(calibration_points(chart)) == 4
+    assert not marks(tree, "g", "legend")
+    assert chart.series == ["Logit"]
+    assert chart.artifact.n == 40
+
+
+def test_calibration_repair_requires_matching_validation_row_totals() -> None:
+    before = calibration_summary(BEFORE_REPAIR, 40)
+    after = calibration_summary(AFTER_REPAIR, 44)
+    with pytest.raises(ValueError, match="40 Validation rows before repair and 44 after"):
+        charts.calibration_curve_chart(before, "Logit", "graph:calibration-repair",
+                                       drawn_for=DRAWN_FOR, after_repair=after)
+
+
+def test_calibration_rendering_work_is_bounded_by_the_supplied_bins() -> None:
+    smaller = repaired_calibration(population=250_000)
+    larger = repaired_calibration(population=500_000)
+    small_tree, large_tree = drawn(smaller), drawn(larger)
+    assert len(list(small_tree.iter())) == len(list(large_tree.iter()))
+    assert len(calibration_points(smaller)) == len(calibration_points(larger)) == 8
+    assert [line.get("points") for line in marks(small_tree, "polyline", "curve")] == [
+        line.get("points") for line in marks(large_tree, "polyline", "curve")]
+    assert "drawn from 250,000 rows" in smaller.source_line
+    assert "drawn from 500,000 rows" in larger.source_line
+
+
 # --- Control charts -------------------------------------------------------------------------
 
 
@@ -1017,6 +1099,109 @@ def test_the_graph_keeps_the_page_rules_and_escapes_its_names() -> None:
     assert page.CAUSAL_GRAPH_CSS in chart.css
     check_the_page_rules(chart, is_effects=True)
     check_escaped(chart)
+
+
+# --- The undirected graph -----------------------------------------------------------------
+
+GRAPH_COLUMNS = ["speed", "queue", "distance", "load"]
+GRAPH_EDGES = [
+    UndirectedEdge(first="speed", second="queue", partial_correlation=-0.61),
+    UndirectedEdge(first="queue", second="distance", partial_correlation=0.24),
+    UndirectedEdge(first="speed", second="distance", partial_correlation=0.02),
+    UndirectedEdge(first="distance", second="load", partial_correlation=-0.019),
+]
+
+
+def undirected_graph(*, drawn_for: DrawnFor = DRAWN_FOR) -> charts.Chart:
+    return charts.undirected_graph_chart(
+        GRAPH_COLUMNS, GRAPH_EDGES, "graph:partial-correlations", drawn_for=drawn_for,
+        rows_drawn=200_000, rows_left_out=50_000)
+
+
+def test_undirected_edges_show_only_partial_correlations_at_or_above_the_threshold() -> None:
+    chart = undirected_graph()
+    tree = drawn(chart)
+    edges = marks(tree, "path", "edge")
+    assert len(edges) == 3
+    assert not marks(tree, "path", "arrowhead")
+    assert all(element.get("marker-end") is None and element.get("marker-start") is None
+               for element in tree.iter())
+    assert any("load" in tooltip(node) for node in node_groups(chart))
+    strong, = [edge for edge in edges if "speed" in tooltip(edge) and "queue" in tooltip(edge)]
+    medium, = [edge for edge in edges
+               if "queue" in tooltip(edge) and "distance" in tooltip(edge)]
+    weak, = [edge for edge in edges if "speed" in tooltip(edge) and "distance" in tooltip(edge)]
+    assert re.search(r"\.undirected-graph \.edge\s*\{\s*stroke-width:\s*inherit\s*\}",
+                     "\n".join(chart.css))
+    widths = {group.find("path"): number(group, "stroke-width") for group in tree.iter("g")
+              if group.get("stroke-width") is not None}
+    assert widths[strong] > widths[medium] > widths[weak] > 0
+    assert all("load" not in tooltip(edge) for edge in edges)
+    caption = chart.artifact.caption.lower()
+    assert "estimated association between two number columns" in caption
+    assert "holding the others fixed" in caption
+
+
+@pytest.mark.parametrize("change", ["more hidden edges", "more source rows"])
+def test_undirected_rendering_draws_no_extra_marks_for_hidden_edges_or_source_rows(
+        change: str) -> None:
+    extra_columns = [f"measure {index}" for index in range(36)]
+    columns = [*GRAPH_COLUMNS, *extra_columns]
+    hidden = [UndirectedEdge(first=first, second=second, partial_correlation=0.019)
+              for first, second in combinations(columns, 2)
+              if first not in GRAPH_COLUMNS or second not in GRAPH_COLUMNS]
+    edges = GRAPH_EDGES
+    rows_left_out = 300_000
+    if change == "more hidden edges":
+        edges = [*GRAPH_EDGES, *hidden]
+        rows_left_out = 50_000
+    small = charts.undirected_graph_chart(columns, GRAPH_EDGES, "graph:partial-correlations",
+                                          drawn_for=DRAWN_FOR, rows_drawn=200_000,
+                                          rows_left_out=50_000)
+    large = charts.undirected_graph_chart(columns, edges, "graph:partial-correlations",
+                                          drawn_for=DRAWN_FOR, rows_drawn=200_000,
+                                          rows_left_out=rows_left_out)
+    small_tree, large_tree = drawn(small), drawn(large)
+    assert len(list(small_tree.iter())) == len(list(large_tree.iter()))
+    assert len(node_groups(small)) == len(node_groups(large)) == 40
+    assert len(marks(small_tree, "path", "edge")) == len(marks(large_tree, "path", "edge")) == 3
+    assert f"{rows_left_out:,} left out" in large.source_line
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_diagram_layout_scales_with_visible_edges_at_fixed_columns() -> None:
+    def job_at(edge_count: int) -> Callable[[], object]:
+        columns = [f"measure {index}" for index in range(192)]
+        edges = list(product(columns[:64], columns[64:64 + edge_count // 64]))
+        return partial(charts._diagram_layout, columns, edges, [34.0] * len(columns))
+
+    scaling.check_time_scales(job_at, (4_096, 8_192))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_diagram_layout_scales_with_columns_at_fixed_degree() -> None:
+    def job_at(column_count: int) -> Callable[[], object]:
+        columns = [f"measure {index}" for index in range(column_count)]
+        edges = []
+        for start in range(0, column_count, 48):
+            edges.extend(product(columns[start:start + 24], columns[start + 24:start + 48]))
+        return partial(charts._diagram_layout, columns, edges, [34.0] * column_count)
+
+    scaling.check_time_scales(job_at, (96, 192))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_diagram_rendering_has_flat_peak_as_source_rows_double() -> None:
+    def job_at(source_rows: int) -> Callable[[], object]:
+        return partial(charts.undirected_graph_chart, GRAPH_COLUMNS, GRAPH_EDGES,
+                       "graph:partial-correlations", drawn_for=DRAWN_FOR, rows_drawn=200_000,
+                       rows_left_out=source_rows - 200_000)
+
+    scaling.check_time_scales(job_at, scaling.ROWS)
+    scaling.check_peak_flat(job_at, scaling.ROWS)
 
 
 # --- The run's confidence level ---------------------------------------------------------------

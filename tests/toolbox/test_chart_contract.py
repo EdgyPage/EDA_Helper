@@ -36,16 +36,17 @@ from test_charts_findings import (
     model_tables,
     periods_found,
     predictor_effects,
+    repaired_calibration,
     segment_table,
+    undirected_graph,
 )
 from test_charts_models import MODEL_GRAPHS
 from test_graph_menu import KINDS, chart_of_kind
 
 DRAWN_FOR = charts.DrawnFor(run="run-explore-orders-2", datasets=["clean-orders-3"],
                             made_by="distributions", units={"minutes": "minutes"}, level=0.95)
-# A graph with no vertical axis: the Causal graph is a diagram, its Nodes laid out across in
-# time order and nothing measured up its side, so it has an axis title across only.
-DIAGRAMS = ("causal-graph",)
+# A diagram has an axis title across only. Nothing is measured up its side.
+DIAGRAMS = ("causal-graph", "undirected-graph")
 SVG_NAMESPACE = "{http://www.w3.org/2000/svg}"
 
 
@@ -198,6 +199,20 @@ def _causal_graph() -> charts.Chart:
                                               "graph:causal-graph-2", drawn_for=DRAWN_FOR)
 
 
+def _undirected_graph() -> charts.Chart:
+    return undirected_graph(drawn_for=DRAWN_FOR)
+
+
+def _repaired_calibration() -> charts.Chart:
+    return repaired_calibration(drawn_for=DRAWN_FOR)
+
+
+FINDING_GRAPHS: dict[str, Callable[[], charts.Chart]] = {
+    "explore and describe: the undirected graph": _undirected_graph,
+    "explore: calibration before and after repair": _repaired_calibration,
+}
+
+
 # Each fixed graph a Workflow's Report draws, by the chart function its Report calls.
 FIXED_GRAPHS: dict[str, Callable[[], charts.Chart]] = {
     "prepare and explore: a histogram": _histogram,
@@ -214,6 +229,7 @@ FIXED_GRAPHS: dict[str, Callable[[], charts.Chart]] = {
     "periods: the distance heatmap": _distances,
     "effects: the Causal graph": _causal_graph,
     **MODEL_GRAPHS,
+    **FINDING_GRAPHS,
 }
 
 
@@ -236,15 +252,15 @@ def test_every_fixed_graph_s_source_line_names_where_it_came_from(name: str) -> 
         assert part in chart.source_line, part
 
 
-@pytest.mark.parametrize("name", MODEL_GRAPHS)
-def test_every_fixed_model_graph_has_a_source_line_under_it_and_keeps_the_palette(
+@pytest.mark.parametrize("name", [*MODEL_GRAPHS, *FINDING_GRAPHS])
+def test_new_fixed_graphs_have_a_source_line_under_them_and_keep_the_palette(
         name: str) -> None:
-    chart = MODEL_GRAPHS[name]()
+    chart = FIXED_GRAPHS[name]()
     figure = report.add_figure(chart, links())
     assert report_contract_problems_in(figure) == []
     source_line = page.escaped_text(chart.source_line)
     assert f'<span class="figure-source">{source_line}</span>' in figure
-    document = page.page("Model graphs", figure, "".join(chart.css), [])
+    document = page.page("Fixed graphs", figure, "".join(chart.css), [])
     assert page.problems_in_page(document) == []
 
 
@@ -287,6 +303,26 @@ def test_the_causal_graph_s_source_line_names_the_graph_with_the_data() -> None:
     chart = FIXED_GRAPHS["effects: the Causal graph"]()
     assert "data: clean-orders-3, causal-graph-2; " in chart.source_line
     assert "drawn from 0 rows; none left out" in chart.source_line
+
+
+def test_the_undirected_diagram_names_its_columns_and_training_sample() -> None:
+    chart = _undirected_graph()
+    tree = ElementTree.fromstring(chart.artifact.svg)
+    titles = [element for element in tree.iter()
+              if "axis-title" in element.get("class", "").split()]
+    assert len(titles) == 1
+    assert chart.y_title == ""
+    assert "columns: speed, queue, distance, load" in chart.source_line
+    assert ("drawn from 200,000 rows; 50,000 left out (outside the rows used for the fit)"
+            in chart.source_line)
+
+
+def test_before_and_after_calibration_counts_the_same_validation_rows_once() -> None:
+    chart = _repaired_calibration()
+    assert chart.x_title == "chance of a yes"
+    assert chart.y_title == "share of yes"
+    assert "columns: actual_share, predicted_share" in chart.source_line
+    assert "drawn from 40 rows; none left out" in chart.source_line
 
 
 def test_a_histogram_s_source_line_counts_the_rows_drawn_and_left_out() -> None:
