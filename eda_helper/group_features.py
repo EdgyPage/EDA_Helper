@@ -53,7 +53,9 @@ def training_group_means_and_deviations(
     fit = np.asarray(training_rows, dtype=bool) & (group_codes >= 0) & observed
     fit_numbers = numbers[fit]
     fit_codes = group_codes[fit]
-    means = pd.Series(fit_numbers).groupby(fit_codes, sort=False).mean()
+    # Pandas can overflow before dividing a group's sum. Retry those groups below.
+    with np.errstate(over="ignore", invalid="ignore"):
+        means = pd.Series(fit_numbers).groupby(fit_codes, sort=False).mean()
     groups = means.index.to_numpy(dtype=np.intp)
     estimates = means.to_numpy(copy=True)
     overflowed = ~np.isfinite(estimates)
