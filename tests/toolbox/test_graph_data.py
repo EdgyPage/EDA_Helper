@@ -156,6 +156,13 @@ CHAIN_NODES = {"First": ["x"], "Middle": ["m"], "Last": ["y"], "Apart": ["z"]}
 
 # --- The table and its partial correlation ----------------------------------------------
 
+def test_normal_scores_put_ties_at_the_mean_of_their_ranks() -> None:
+    values = np.array([5.0, 2.0, 7.0, 2.0, 10.0])
+    expected = stats.norm.ppf(np.array([3.0, 1.5, 4.0, 1.5, 5.0]) / 6)
+
+    assert graph_data.normal_scores_of(values) == pytest.approx(expected)
+
+
 def test_with_no_set_the_strength_is_the_correlation_of_normal_scores() -> None:
     columns = _chain(5000, seed=1)
     table = graph_data.cross_product_table(columns, CHAIN_NODES, nominal=[], part="Training",

@@ -140,7 +140,8 @@ class PartialCorrelation:
     or twice the noise floor. It read `rows` rows (`rows_are` "Units" or "days") of the `part`,
     only the Units that reached the Node `among_units_that_reached` where that is not None.
     `adjusted_in` gives how many bins or levels each given column was adjusted in. A test with
-    too few rows for its columns has no strength, and says why."""
+    too few rows for its columns has no strength, and says why. Both threshold properties
+    return False when the test could not measure a strength."""
 
     first: list[str]
     second: list[str]
@@ -157,6 +158,16 @@ class PartialCorrelation:
     among_units_that_reached: str | None
     adjusted_in: dict[str, int]
     why_not_testable: str | None = None
+
+    @property
+    def reaches_threshold(self) -> bool:
+        """Whether the test measured a strength at or above its threshold."""
+        return self.why_not_testable is None and self.strength >= self.threshold
+
+    @property
+    def falls_below_threshold(self) -> bool:
+        """Whether the test measured a strength below its threshold."""
+        return self.why_not_testable is None and self.strength < self.threshold
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -384,6 +395,14 @@ def _column_plan(name: str, values: np.ndarray, is_category: bool) -> _Column:
     return _ordered_plan(name, values)
 
 
+def normal_scores_of(values: np.ndarray) -> np.ndarray:
+    """Put values on the normal scale, using the mean rank for ties.
+
+    Filter missing values before calling. The scores follow the order of the input.
+    """
+    return stats.norm.ppf(stats.rankdata(values) / (values.size + 1))
+
+
 def _ordered_plan(name: str, values: np.ndarray) -> _Column:
     """A measure or a coded column read in order: its normal scores (van der Waerden's, the
     normal quantile of its rank over n + 1, ties at their average rank), and each row's value
@@ -394,7 +413,7 @@ def _ordered_plan(name: str, values: np.ndarray) -> _Column:
     groups = np.full(len(values), -1, dtype=np.int8)
     if kept.size == 0:
         return _Column(name=name, scores=scores, groups=groups, group_count=0)
-    scores[present] = stats.norm.ppf(stats.rankdata(kept) / (kept.size + 1))
+    scores[present] = normal_scores_of(kept)
     distinct = np.unique(kept)
     if distinct.size <= BINS:
         bins = np.searchsorted(distinct, kept)
@@ -793,11 +812,6 @@ def _record_of(table: CrossProductTable, measure: _Measure, first: list[str],
                    high=math.tanh(centre + half_width))
 
 
-def _is_below(measured: PartialCorrelation) -> bool:
-    """Whether a test's strength is below its threshold; an untestable one is not."""
-    return measured.why_not_testable is None and measured.strength < measured.threshold
-
-
 # --- The check of a drawn graph -------------------------------------------------------------
 
 def graph_check(table: CrossProductTable, independences: list[tuple[str, str, list[str]]], *,
@@ -812,7 +826,7 @@ def graph_check(table: CrossProductTable, independences: list[tuple[str, str, li
         _check_nodes(table, [first, second, *given])
         measured = partial_correlation(table, table.nodes[first], table.nodes[second],
                                        _columns_of_nodes(table, given), threshold=threshold)
-        contradicted = measured.why_not_testable is None and not _is_below(measured)
+        contradicted = measured.reaches_threshold
         checked.append(CheckedIndependence(
             first_node=first, second_node=second, given_nodes=list(given), measured=measured,
             contradicted=contradicted,
@@ -1021,7 +1035,7 @@ def _test_pair(table: CrossProductTable, first: str, second: str,
             weakest_so_far = weakest.get((first, second))
             if weakest_so_far is None or measured.strength < weakest_so_far.strength:
                 weakest[(first, second)] = measured
-            if _is_below(measured):
+            if measured.falls_below_threshold:
                 linked[first].discard(second)
                 linked[second].discard(first)
                 return len(tried)
@@ -1202,7 +1216,7 @@ def _search_not_run(training: CrossProductTable, validation: CrossProductTable,
                                            training.nodes[effect],
                                            _columns_of_nodes(training, others),
                                            threshold=threshold)
-            if _is_below(measured) or measured.why_not_testable is not None:
+            if measured.falls_below_threshold or measured.why_not_testable is not None:
                 sentences.append(_not_supported_sentence(cause, effect, measured))
         not_supported[version] = sentences
     return GraphSearch(
