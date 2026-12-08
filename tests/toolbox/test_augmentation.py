@@ -83,7 +83,7 @@ def test_balanced_weights_and_prior_shift_recover_the_planted_prevalence() -> No
     yes_weight = fit.weights[fit.target == 1].sum()
     assert no_weight == pytest.approx(yes_weight)
     assert fit.real_count == 200
-    model = LogisticRegression(penalty=None, tol=1e-10)
+    model = LogisticRegression(C=np.inf, tol=1e-10)
     model.fit(fit.predictors, fit.target, sample_weight=fit.weights)
     raw = model.predict_proba(predictors)[:, 1]
     repaired = fit.repair.predict(raw)
