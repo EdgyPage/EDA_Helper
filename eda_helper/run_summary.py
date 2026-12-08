@@ -88,7 +88,8 @@ SECONDS_IN_A_MINUTE = 60
 # The sizes a step counts over every Target, which add up over its Targets
 # (`gathered_sizes`); every other size is one Target's, such as `q`, the most of them.
 SUMMED_SIZES = ("number_pairs", "two_group_pairs", "many_group_pairs", "table_pairs",
-                "chosen_fits", "compared_fits", "S", "segment_rows", *MODEL_FITS)
+                "chosen_fits", "compared_fits", "S", "segment_rows", "node_operations",
+                *MODEL_FITS)
 
 
 def utc_text(moment: datetime.datetime) -> str:

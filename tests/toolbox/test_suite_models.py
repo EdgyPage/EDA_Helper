@@ -186,15 +186,16 @@ def test_an_unknown_row_or_target_type_is_refused() -> None:
 
 # --- The Model library's rows -----------------------------------------------------------------
 
-# The Model library's 27 rows, in the table's order: the Gamma and negative binomial models are
-# named for what they are, regressions, so no name in `suite.add` is a distribution's too, and
-# the linear SVR and the approximate kernel SVM run when named beside the linear SVM.
+# The original Model library rows, in the table's order. The Gamma and negative binomial
+# regressions have distinct names from their distributions. The linear SVR and the approximate
+# kernel SVM run when named beside the linear SVM.
 LIBRARY = ("baseline", "ols", "logit", "multinomial_logit", "ordered_logit", "poisson",
            "gradient_boosting", "shallow_tree", "quantile_median", "quantile_p90",
            "gamma_regression", "log_ols", "negative_binomial_regression", "robust_regression",
            "elastic_net", "random_forest", "naive_bayes", "lda", "qda", "knn", "linear_svm",
            "linear_svr", "approximate_kernel_svm", "kernel_svm", "uncapped_random_forest",
            "hierarchical_clustering", "deep_learning")
+OUT_GRAPHICAL_MODELS = ("energy_based_models", "hidden_markov_models", "markov_random_fields")
 # Each row's family, which the leaderboard reads to show each family's best. The out rows
 # hierarchical clustering and deep learning belong to no family a running row is in.
 FAMILIES = {
@@ -237,8 +238,28 @@ SETTINGS = {
 OPEN_SETTINGS = {"linear_svr": {"epsilon": 0}, "approximate_kernel_svm": {"gamma": "scale"}}
 
 
-def test_the_library_holds_its_27_models_with_the_two_regressions_renamed() -> None:
-    assert tuple(row.name for row in suite_models.MODELS) == LIBRARY
+def test_the_library_keeps_the_existing_rows_and_adds_the_graphical_models() -> None:
+    names = [row.name for row in suite_models.MODELS]
+    graphical_models = {"bayesian_network", *OUT_GRAPHICAL_MODELS}
+    assert set(names) == {*LIBRARY, *graphical_models}
+    assert tuple(name for name in names if name not in graphical_models) == LIBRARY
+
+
+def test_the_bayesian_network_runs_when_named_for_any_target_type() -> None:
+    model = suite_models.model_row("bayesian_network")
+    assert model.tier == run_file.RUN_WHEN_NAMED
+    assert model.family == "graphical model"
+    assert set(model.target_types) == set(suite_models.TARGET_TYPES)
+    for target_type in model.target_types:
+        assert model not in suite_models.rows_for(target_type)
+        assert model in suite_models.rows_for(target_type, ["bayesian_network"])
+
+
+@pytest.mark.parametrize("name", OUT_GRAPHICAL_MODELS)
+def test_each_new_out_model_says_why_it_is_out(name: str) -> None:
+    row = suite_models.model_row(name)
+    assert row.tier == run_file.OUT
+    assert row.out_reason
 
 
 @pytest.mark.parametrize(("old", "new"), [
@@ -314,7 +335,7 @@ def test_only_an_out_row_states_why_it_is_out_and_its_refusal_says_so() -> None:
 def test_each_row_s_data_is_the_shared_rule_data_s() -> None:
     held = rules.RULES["models"]["rows"]
 
-    assert [data["name"] for data in held] == list(LIBRARY)
+    assert [data["name"] for data in held] == [row.name for row in suite_models.MODELS]
     for data, row in zip(held, suite_models.MODELS, strict=True):
         assert data["title"] == row.title
         assert data["purpose"] == row.purpose

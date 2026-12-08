@@ -102,8 +102,8 @@ from .checkpoints import (
     write_piece_checkpoint,
 )
 from .clean_dataset import CLEAN_NAME, write_clean_dataset, write_derived_set
-from .graph import VERSION_PATTERN, CausalGraph, causal_graph_text, read_causal_graph
-from .graph import write_causal_graph
+from .graph import (GRAPH_VERSION_STEM, CausalGraph, causal_graph_files, causal_graph_text,
+                    read_causal_graph, version_number_of, write_causal_graph)
 from .graph_menu import datasets_requests_read, request_problems, run_tables_in
 from .lineage import (
     check_change_records,
@@ -132,13 +132,14 @@ from .run_file import (
     causal_graphs_of_edit,
     changes_between,
     mark_stale_decisions,
+    models_fitted_by,
     read_edit,
     read_run_file,
     warnings_in_run_file,
     write_run_file,
 )
-from .steps_effects import GRAPH_VERSION_STEM
 from .steps_explore import _model_results_of, models as explore_models
+from .suite_models import BAYESIAN_NETWORK_ROW
 from .suite_models import FittedModel as ModelFit
 from .text import duration_text, number_text
 from .wording import count_of, joined_as_list
@@ -323,10 +324,11 @@ class Run:
 
         `target` is the Target the model predicts, such as "delivery_days". `model` is the
         model's name, such as "ols", as the Statistics guide's Model library page lists it.
-        `predictors` names which of its two fits to load, its Predictor set (the card's
-        `predictor_set`): "full", fitted on every Predictor offered, or "pruned", fitted on
-        only the Predictors your pruning Decisions kept. The Leaderboard names a fit both
-        ways: its "ols (full)" is `model="ols"`, `predictors="full"`.
+        `predictors` names the fit's Predictor set (the card's `predictor_set`). For most
+        models, "full" uses every Predictor offered and "pruned" uses those your pruning
+        Decisions kept. For `bayesian_network`, use "full" to load the Target's regression
+        on the columns of the Nodes with arrows into its Node. The Leaderboard's "ols (full)"
+        is `model="ols"`, `predictors="full"`.
 
         It loads the model the run saved in its `models/` folder, when the file is the same as
         the run left it and the installed libraries can read it. If they can't read it, it
@@ -1059,7 +1061,7 @@ def _take_away_inputs_of(run_folder: Path) -> dict[str, object]:
             clean_datasets.append({"name": folder.name, "columns": [
                 {"name": name, "type": column_type} for name, column_type in types.items()]})
     causal_graphs = []
-    for path in _causal_graph_files(study_folder):
+    for path in causal_graph_files(study_folder):
         # A file that isn't JSON is left out, as the page could open none of it; the page
         # refuses one of the wrong shape, as graph.py does.
         try:
@@ -1077,19 +1079,6 @@ def _take_away_inputs_of(run_folder: Path) -> dict[str, object]:
             "causal_graphs": causal_graphs, "run_plan_table": plan_table,
             "model_library": model_library,
             "run_tables": run_tables_in(run_folder / PACKET_FOLDER)}
-
-
-def _causal_graph_files(study_folder: Path) -> list[Path]:
-    """The file of each Causal graph version the Study holds, such as `causal-graph-2.json`,
-    in version order. The one finder of a Study's Causal graph files."""
-    paths = [path for path in study_folder.glob(f"{GRAPH_VERSION_STEM}-*.json")
-             if VERSION_PATTERN.fullmatch(path.stem) is not None]
-    return sorted(paths, key=lambda path: _version_number(path.stem))
-
-
-def _version_number(version: str) -> int:
-    """The number of a Causal graph's version, such as 2 for "causal-graph-2"."""
-    return int(version.removeprefix(f"{GRAPH_VERSION_STEM}-"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1133,8 +1122,8 @@ def _graphs_of_edit(study_folder: Path, drawn: list[dict[str, object]], edit_nam
     anything is written. A graph the Study already holds, as an edit applied twice would
     bring, isn't written again."""
     versions_by_text = {path.read_text(encoding="utf-8"): path.stem
-                     for path in _causal_graph_files(study_folder)}
-    number = _version_number(next_version_name(study_folder, GRAPH_VERSION_STEM))
+                     for path in causal_graph_files(study_folder)}
+    number = version_number_of(next_version_name(study_folder, GRAPH_VERSION_STEM))
     graphs = _EditGraphs(new=[], already_held=[])
     # graph.py reads a Causal graph from its file alone, so each is read from a file of its
     # own in a folder outside the Study.
@@ -1183,6 +1172,8 @@ def step_fingerprints_of(study_folder: Path, run_file: dict[str, object]) -> dic
         if "cleaning_scripts" in step.reads:
             data_versions += [_cleaning_script_version(study_folder, script)
                               for script in run_file["cleaning_scripts"]]
+        if step.function is explore_models and _reads_study_graphs(run_file):
+            data_versions += [path.stem for path in causal_graph_files(study_folder)]
         sections = run_file_sections(step.reads, run_file)
         if step.reuse_on_rejection:
             sections["decisions"] = {
@@ -1195,6 +1186,14 @@ def step_fingerprints_of(study_folder: Path, run_file: dict[str, object]) -> dic
         fingerprints[step.function.__name__] = fingerprint
         earlier_fingerprint = fingerprint
     return fingerprints
+
+
+def _reads_study_graphs(run_file: dict[str, object]) -> bool:
+    """Whether the Explore models may read a graph selected from the Study."""
+    suite = run_file.get("suite", {})
+    only = suite.get("only")
+    named = models_fitted_by(suite.get("add", []), only)
+    return only == "best" or BAYESIAN_NETWORK_ROW in named
 
 
 def _cleaning_script_version(study_folder: Path, script: str) -> str:

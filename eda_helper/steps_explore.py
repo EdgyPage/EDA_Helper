@@ -91,14 +91,14 @@ import json
 import math
 from collections import Counter
 from collections.abc import Callable, Iterator
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from . import data_quality, encodings, features, group_features, intervals
+from . import bayesian_network, data_quality, encodings, features, group_features, intervals
 from .artifacts import artifact_id_of, artifact_of, json_number_of, packet_files_of
 from .associations import association_matrix
 from .cache import exact_quantiles, read_column_index
@@ -107,6 +107,7 @@ from .charts_winner import prediction_points_of
 from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset, read_split_units
 from .collinearity import condition_indices, pruning_proposals, vif_table
 from .column_types import UNIT_KEY_PREFIX
+from .graph import CausalGraph, read_causal_graph
 from .leakage import after_outcome_findings
 from .leads import GAP_CLOSED_WORDS, Lead, lead_sentence_of, leads_of
 from .lineage import decision_in, lineage_of, raw_columns_of, read_lineage
@@ -126,7 +127,7 @@ from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, ModelToWrit
 from .records import Sample
 from .records import StepInputs, StepResult
 from .refusals import Refused, refuse
-from .run_file import FILLS, read_run_file, suite_add_name_problems, target_units_of
+from .run_file import FILLS, OUT, read_run_file, suite_add_name_problems, target_units_of
 from .run_plan import (
     BASELINE_ROW,
     BEST,
@@ -177,6 +178,7 @@ from .suite_models import (
     QUANTILE_ROWS,
     TARGET_TYPES,
     FeatureValidation,
+    FittedModel,
     ModelFits,
     ModelRows,
     ModelScores,
@@ -1344,7 +1346,10 @@ def _chosen_models_of(inputs: StepInputs) -> tuple[dict[str, list[str]] | None, 
              for target in _targets_of(inputs)}
     chosen = {target: [] for target in types}
     for name in only:
-        reads = set(model_row(name).target_types)
+        row = model_row(name)
+        if row.tier == OUT:
+            continue
+        reads = set(row.target_types)
         reads_no_target = not reads & set(types.values())
         for target, target_type in types.items():
             if target_type in reads or reads_no_target:
@@ -1374,20 +1379,24 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     sets = _with_rote_features(sets, made.features)
     saved_features = [feature.saved() for feature in made.features]
     unpooled = _saved_feature_names(saved_features, "quantile bins")
+    level = intervals.confidence_of(inputs.run_file)
+    network = _named_network_of(inputs.study_folder, profile, added, chosen, level, settings)
     rows, fits = _rows_and_fits_of(columns, profile, sets, added,
-                                   intervals.confidence_of(inputs.run_file), only=chosen,
-                                   settings=settings, fills=fills,
+                                   level, only=chosen, settings=settings, fills=fills,
                                    generated=_saved_feature_names(saved_features),
-                                   unpooled=unpooled)
+                                   unpooled=unpooled, network=network)
     scores = validation_scores_of(fits.fits, rows, SEED, keep_ranking_draws=True)
     leaderboards = _leaderboard_artifacts(leaderboard_slots_of(inputs.run_file), rows, scores)
     mapped = _mapped_model_names_of(scores, [artifact.data for artifact in leaderboards])
     result = StepResult(lineage_entries=entries, sizes=model_sizes_of(rows, fits.fits))
+    result.sizes.update(network.sizes)
     add_result(result, made.result)
     setup = {"target": target, "predictor_sets": sets, "added": added, "only": chosen,
              "best_from": best_from, "weights": _weight_column_of(rows), "settings": settings,
              "fills": fills, "features": saved_features,
              "ranking_draws": _saved_ranking_draws(scores, mapped)}
+    if rows.graph_rows is not None:
+        setup["causal_graph"] = network.version
     result.artifacts.append(_model_setup_artifact(rows, setup))
     result.artifacts.append(_model_score_table_of(target, rows, scores, sets))
     result.artifacts.extend(_score_details_of(rows, scores))
@@ -1437,12 +1446,21 @@ def _model_cards_of(study_folder: Path, profile: dict[str, object], rows: ModelR
     transform's kept change; each saying whether `suite.only`'s list for the Target, `chosen`
     (None where it chose every default), chose the model."""
     lineage = [*read_lineage(study_folder / str(profile["dataset"]))[0], *entries]
-    steps = {}
-    for name in _every_predictor_in(rows.predictor_sets):
-        steps[name] = [entry.reason for entry in lineage_of(lineage, name)]
-    return [model_card_of(fit, rows, chosen_by_only=chosen is not None and fit.row in chosen,
-                          lineage=steps, transforms=profile["transform_changes"])
-            for fit in fits.fits]
+    graph_pool = _pooled_levels_id(rows.target, bayesian_network.MODEL)
+    suite_pool = _pooled_levels_id(rows.target)
+    cards = []
+    for fit in fits.fits:
+        fitted_rows, excluded = rows, graph_pool
+        if fit.row == bayesian_network.MODEL:
+            fitted_rows, excluded = rows.graph_rows, suite_pool
+        steps = {}
+        for name in fit.predictors:
+            steps[name] = [entry.reason for entry in lineage_of(lineage, name)
+                           if entry.artifact_id != excluded]
+        cards.append(model_card_of(fit, fitted_rows,
+                                   chosen_by_only=chosen is not None and fit.row in chosen,
+                                   lineage=steps, transforms=profile["transform_changes"]))
+    return cards
 
 
 def _filled_n_sentence_of(rows: ModelRows, scores: ModelScores) -> str:
@@ -2939,7 +2957,7 @@ def _pruning_entries(profile: dict[str, object], proposal: Proposal,
 def _added_models_of(run_file: dict[str, object], target: str) -> list[str]:
     """The models added beyond those always run: each model `suite.add` names, and each model
     Proposal of this Target a Decision accepted."""
-    names = [row.name for row in MODELS]
+    names = [row.name for row in MODELS if row.tier != OUT]
     added = [name for name in run_file["suite"]["add"] if name in names]
     prefix = f"{MODEL_PROPOSAL_PREFIX}{target}:"
     for proposal_id, decision in run_file["decisions"].items():
@@ -2949,12 +2967,116 @@ def _added_models_of(run_file: dict[str, object], target: str) -> list[str]:
     return list(dict.fromkeys(added))
 
 
+@dataclass(frozen=True, kw_only=True)
+class _ExploreNetwork:
+    """The selected graph's regression of the Target and the whole network's fit work."""
+
+    version: str | None = None
+    fit: FittedModel | None = None
+    rows: ModelRows | None = None
+    warnings: tuple[str, ...] = ()
+    sizes: dict[str, float] = field(default_factory=dict)
+
+
+def _named_network_of(study_folder: Path, profile: dict[str, object], added: list[str],
+                       chosen: list[str] | None, level: float,
+                       settings: dict[str, object]) -> _ExploreNetwork:
+    """Choose a graph only when the Run file names the Bayesian network."""
+    if bayesian_network.MODEL not in (*added, *(chosen or [])):
+        return _ExploreNetwork()
+    types = column_types_of(read_column_index(study_folder / profile["dataset"]))
+    graph = bayesian_network.latest_graph_of(study_folder, types)
+    if graph is None:
+        return _ExploreNetwork(warnings=(
+            f"The Bayesian network was skipped for {profile['target']!r}. The Study has no "
+            "drawn Causal graph with all its columns in this Clean dataset.",))
+    return _explore_network_of(study_folder, profile, graph, types, level, settings)
+
+
+def _explore_network_of(study_folder: Path, profile: dict[str, object], graph: CausalGraph,
+                         types: dict[str, str], level: float,
+                         settings: dict[str, object]) -> _ExploreNetwork:
+    """Fit the selected graph from the same Clean dataset and Split as the Target's suite."""
+    target = profile["target"]
+    names = bayesian_network.graph_columns_of(graph)
+    if target not in names:
+        return _ExploreNetwork(warnings=(
+            f"The Bayesian network was skipped for {target!r}. Causal graph {graph.version} "
+            "has no Node that measures this Target.",))
+    unit = profile["unit_key"]
+    names += [name for name in (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN, unit)
+              if name in types]
+    columns = open_clean_dataset(study_folder / profile["dataset"], list(dict.fromkeys(names)))
+    try:
+        network = bayesian_network.fit_network(
+            columns, graph, column_types=types, seed=SEED, level=level, unit_key=unit,
+            left_out=_left_out_column_of(columns), weights=_weight_column_name(columns),
+            settings=settings, keep_rows_for=target)
+    except Refused as failure:
+        return _ExploreNetwork(warnings=(f"The Bayesian network was skipped. {failure}",))
+    warnings = tuple(network.warnings)
+    fit = network.fits.get(target)
+    if fit is None:
+        return _ExploreNetwork(warnings=warnings, sizes=network.sizes)
+    return _ExploreNetwork(version=graph.version, fit=fit, rows=network.target_rows,
+                           warnings=warnings, sizes=network.sizes)
+
+
+def _saved_network_of(study_folder: Path, profile: dict[str, object],
+                      setup: dict[str, object], level: float) -> _ExploreNetwork:
+    """Refit the graph recorded by the models step, even if a newer version now exists."""
+    version = setup.get("causal_graph")
+    if version is None:
+        return _ExploreNetwork()
+    types = column_types_of(read_column_index(study_folder / profile["dataset"]))
+    graph = read_causal_graph(study_folder, version)
+    return _explore_network_of(study_folder, profile, graph, types, level, setup["settings"])
+
+
+def _with_network_fit(rows: ModelRows, fits: ModelFits,
+                      network: _ExploreNetwork) -> tuple[ModelRows, ModelFits]:
+    """Score all candidates on rows the Target's graph regression can predict too."""
+    warnings = [*fits.warnings, *network.warnings]
+    local = network.rows
+    if local is None:
+        return rows, replace(fits, warnings=warnings)
+    compared = _shared_scoring_rows(rows, local, VALIDATION)
+    if compared is None:
+        warnings.append(f"The Bayesian network was skipped for {rows.target!r}. It shares "
+                        "no complete rows with the other models in Validation.")
+        return rows, replace(fits, warnings=warnings)
+    local = replace(local, graph_version=network.version)
+    fit = model_row(bayesian_network.MODEL).fit(replace(local, graph_regression=network.fit),
+                                               "full")
+    compared = replace(compared, graph_rows=local,
+                       predictors=local.predictors | rows.predictors,
+                       levels=local.levels | rows.levels)
+    return compared, ModelFits(fits=[*fits.fits, fit], warnings=warnings)
+
+
+def _shared_scoring_rows(rows: ModelRows, local: ModelRows, split: str) -> ModelRows | None:
+    """Restrict one scoring part to rows both models can predict."""
+    in_part = rows.part == PARTS.index(split)
+    if not np.any(in_part & (local.part >= 0)):
+        return None
+    excluded = in_part & (local.part < 0)
+    removed = int(np.count_nonzero(excluded))
+    if removed == 0:
+        return rows
+    counts = rows.counts.copy()
+    row = counts["part"] == split
+    counts.loc[row, "complete"] -= removed
+    counts.loc[row, ["left_out", "incomplete"]] += removed
+    return replace(rows, part=np.where(excluded, -1, rows.part), counts=counts)
+
+
 def _rows_and_fits_of(columns: dict[str, pd.Series], profile: dict[str, object],
                       sets: dict[str, list[str]], added: list[str], level: float,
                       quantile_coefficients: dict[str, pd.DataFrame] | None = None, *,
                       only: list[str] | None = None, settings: dict[str, object],
                       fills: dict[str, str], generated: frozenset[str] = frozenset(),
-                      unpooled: frozenset[str] = frozenset()
+                      unpooled: frozenset[str] = frozenset(),
+                      network: _ExploreNetwork | None = None
                       ) -> tuple[ModelRows, ModelFits]:
     """The rows the Target's models read from `columns` (`_model_columns_of`), every
     part's, their missing values filled as `fills` says, with the rows the Split left out
@@ -2967,10 +3089,14 @@ def _rows_and_fits_of(columns: dict[str, pd.Series], profile: dict[str, object],
     fit reads its settings from `settings`, the Run file's `suite.settings`."""
     rows = _model_rows_from(columns, profile, sets, level, settings, fills, seed=SEED,
                             generated=generated, unpooled=unpooled)
-    if only is None:
-        return rows, fitted_models_of(rows, added, quantile_coefficients)
-    fits = fitted_models_of(rows, list(dict.fromkeys([*added, *only])), quantile_coefficients)
-    return rows, _kept_fits(fits, {BASELINE_ROW, *added, *only}, rows.target_type)
+    named = [name for name in dict.fromkeys([*added, *(only or [])])
+             if name != bayesian_network.MODEL]
+    fits = fitted_models_of(rows, named, quantile_coefficients)
+    if only is not None:
+        fits = _kept_fits(fits, {BASELINE_ROW, *named}, rows.target_type)
+    if network is not None:
+        return _with_network_fit(rows, fits, network)
+    return rows, fits
 
 
 def _model_rows_from(columns: dict[str, pd.Series], profile: dict[str, object],
@@ -2980,18 +3106,27 @@ def _model_rows_from(columns: dict[str, pd.Series], profile: dict[str, object],
                      unpooled: frozenset[str] = frozenset()) -> ModelRows:
     """Build the same model rows for the original fit and a later exact refit."""
     left_out_column = _left_out_column_of(columns)
-    weight_column = None
-    if WEIGHT_COLUMN in columns:
-        weight_column = WEIGHT_COLUMN
     return model_rows_of(columns, profile["target"], profile["target_type"], sets,
                          unit_key=profile["unit_key"], seed=seed, level=level,
-                         left_out=left_out_column, weights=weight_column, settings=settings,
+                         left_out=left_out_column, weights=_weight_column_name(columns),
+                         settings=settings,
                          fills=fills, generated=generated, unpooled=unpooled)
 
 
+def _weight_column_name(columns: dict[str, pd.Series]) -> str | None:
+    """The name of the Split's weight column where it is present."""
+    return WEIGHT_COLUMN if WEIGHT_COLUMN in columns else None
+
+
 def _model_rows_again_of(study_folder: Path, profile: dict[str, object],
-                         setup: dict[str, object], *, seed: int, level: float) -> ModelRows:
+                         setup: dict[str, object], *, seed: int, level: float,
+                         model: str | None = None) -> ModelRows:
     """The rows and original Predictor sets and settings of a saved model."""
+    if model == bayesian_network.MODEL:
+        network = _saved_network_of(study_folder, profile, setup, level)
+        if network.rows is None:
+            refuse("The saved Causal graph's Target regression could not be fitted again.")
+        return replace(network.rows, graph_regression=network.fit)
     sets = setup["predictor_sets"]
     columns = _replay_model_columns(study_folder, profile, setup)
     saved = setup.get("features", [])
@@ -3056,13 +3191,9 @@ def _model_details_of(run_file: dict[str, object], rows: ModelRows, fits: ModelF
             artifact_id_of("table:model-rows", target),
             f"The rows {target}'s models read", rows.counts,
             complete_rows_sentence(rows)))
-    if len(rows.pooled):
-        pooled_id = artifact_id_of("table:pooled-levels", target)
-        result.artifacts.append(_table_artifact(
-                pooled_id, f"Levels pooled for {target}'s models",
-                rows.pooled, "Rare levels read as one for the models "
-                "alone; the Clean dataset keeps every level."))
-        result.lineage_entries.extend(pooling_lineage_of(rows, pooled_id))
+    _add_pooling_evidence(result, rows)
+    if rows.graph_rows is not None:
+        _add_pooling_evidence(result, rows.graph_rows, model=bayesian_network.MODEL)
     checks_id = artifact_id_of("table:model-checks", target)
     result.artifacts.append(_table_artifact(
             checks_id,
@@ -3088,6 +3219,26 @@ def _model_details_of(run_file: dict[str, object], rows: ModelRows, fits: ModelF
                 "Each band of predicted chances against the share of "
                 "yes in it, on the Validation part."))
     return result
+
+
+def _pooled_levels_id(target: str, model: str = "") -> str:
+    """The Artifact id of the common or graph-specific pooled levels."""
+    return artifact_id_of("table:pooled-levels", target, model)
+
+
+def _add_pooling_evidence(result: StepResult, rows: ModelRows, *, model: str = "") -> None:
+    """Record the levels pooled for a design and where that change came from."""
+    if rows.pooled.empty:
+        return
+    pooled_id = _pooled_levels_id(rows.target, model)
+    scope = "the models" if not model else f"the {model_row(model).title}"
+    title = f"Levels pooled for {rows.target}'s models"
+    if model:
+        title = f"Levels pooled for {rows.target}'s Bayesian network"
+    result.artifacts.append(_table_artifact(
+        pooled_id, title, rows.pooled,
+        f"{scope.capitalize()} read rare levels as one. The Clean dataset keeps every level."))
+    result.lineage_entries.extend(pooling_lineage_of(rows, pooled_id, model_scope=scope))
 
 
 def _checks_without_named(checks: pd.DataFrame, named: list[str]) -> pd.DataFrame:
@@ -3262,15 +3413,18 @@ def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> t
     setup = artifact_of(inputs.earlier["models"],
                         artifact_id_of(MODELS_PROFILE, profile["target"])).data
     saved = setup.get("features", [])
+    level = intervals.confidence_of(inputs.run_file)
+    network = _saved_network_of(inputs.study_folder, profile, setup, level)
     return _rows_and_fits_of(_replay_model_columns(inputs.study_folder, profile, setup),
                              profile, setup["predictor_sets"],
-                             setup["added"], intervals.confidence_of(inputs.run_file),
+                             setup["added"], level,
                              _quantile_coefficients_of(inputs.earlier["models"],
                                                        profile["target"],
                                                        setup["predictor_sets"]),
                              only=setup["only"], settings=setup["settings"],
                              fills=setup["fills"], generated=_saved_feature_names(saved),
-                             unpooled=_saved_feature_names(saved, "quantile bins"))
+                             unpooled=_saved_feature_names(saved, "quantile bins"),
+                             network=network)
 
 
 def _models_fit_of(inputs: StepInputs, fits: ModelFits, target: str) -> int | None:
@@ -3510,15 +3664,17 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     scored = chosen
     if persistence:
         scored = [fit.name for fit in fits.fits if fit.row not in NOT_COMPARED_ROWS]
-    scores = confirmation_scores_of(fits.fits, scored, rows, SEED, keep_ranking_draws=True)
-    result = _confirmation_scores_result(target, rows, scores, chosen, persistence)
+    held_out, scored, unavailable = _confirmation_scope(rows, scored)
+    scores = confirmation_scores_of(fits.fits, scored, held_out, SEED, keep_ranking_draws=True)
+    result = _confirmation_scores_result(target, held_out, scores, chosen, persistence,
+                                          unavailable=unavailable)
     met = [{"chosen_fits": len(scored), "K": max(1, len(rows.classes))}]
     segment_profile = artifact_of(earlier, artifact_id_of(SEGMENTS_PROFILE, target)).data
     grouping = segment_profile["grouping"]
     period_columns = segment_profile.get("period_columns", {})
     parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
                            period_columns),
-             _part_rows_of(inputs.study_folder, profile, rows, CONFIRMATION, grouping,
+             _part_rows_of(inputs.study_folder, profile, held_out, CONFIRMATION, grouping,
                            period_columns))
     validation_scores = artifact_of(inputs.earlier["models"],
                                      artifact_id_of("table:model-scores", target)).data
@@ -3528,6 +3684,8 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     no_positions = np.empty(0, dtype=np.intp)
     for view in _views_from_predictions_of(rows, parts[0].positions, validation_predictions):
         best = _best_overall_of(validation_scores, view)
+        if best not in later_views[view.label].predicted:
+            continue
         found, _ = _found_segments_of(parts[0], view, best, profile, grouping)
         segment_rules.update({segment.name: replace(segment, rows=no_positions)
                               for segment in found if segment.kind != "cluster"})
@@ -3538,11 +3696,24 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
         add_result(result, segments_later)
         met.append(segments_later.sizes)
         del found
-    reformable = _winner_reformed_segments_of(parts[1], segment_rules, grouping)
-    result.artifacts.extend(_winner_artifacts_of(
-        inputs, rows, scores, boards, validation_scores, validation_predictions, parts,
-        reformable))
+    if not unavailable:
+        reformable = _winner_reformed_segments_of(parts[1], segment_rules, grouping)
+        result.artifacts.extend(_winner_artifacts_of(
+            inputs, rows, scores, boards, validation_scores, validation_predictions, parts,
+            reformable))
     return replace(result, sizes=gathered_sizes(met))
+
+
+def _confirmation_scope(rows: ModelRows, scored: list[str]
+                        ) -> tuple[ModelRows, list[str], bool]:
+    """Keep the Validation choices. Omit a held-out score if no rows support it."""
+    name = model_name_of(bayesian_network.MODEL, "full")
+    if rows.graph_rows is None or name not in scored:
+        return rows, scored, False
+    shared = _shared_scoring_rows(rows, rows.graph_rows, CONFIRMATION)
+    if shared is not None:
+        return shared, scored, False
+    return rows, [model for model in scored if model != name], True
 
 
 def _confirmation_candidates_of(inputs: StepInputs, rows: ModelRows
@@ -3727,21 +3898,29 @@ def _later_views_of(rows: ModelRows, scores: ModelScores) -> list[_View]:
 
 
 def _confirmation_scores_result(target: str, rows: ModelRows, scores: ModelScores,
-                                chosen: list[str], every_model: bool) -> StepResult:
+                                chosen: list[str], every_model: bool, *,
+                                unavailable: bool = False) -> StepResult:
     """The Confirmation part's scores as an Artifact, its calibration curves, its confusion
     matrices or error distributions, and a claim for each chosen model, marked as checked on
     the Confirmation part: exploratory, never primary, since the run chose the model itself.
     `every_model` says every compared model was scored, for the Leads' persistence."""
     scores_id = artifact_id_of("table:confirmation-scores", target)
-    sentences = [f"The models checked from the Validation part ({', '.join(chosen)}): each "
+    checked = [name for name in chosen if name in scores.predictions]
+    scoring = f"The models checked from the Validation part ({', '.join(checked)}): each "
+    scoring += (
                  "leaderboard's winner and the best of each other family in its top slots, "
                  "and the best model of each Segment, scored together on the Confirmation "
                  "part, on one set of resamples, with the baseline for their skill and "
                  f"{intervals.level_text(rows.level)} intervals resampling whole Units (seed "
-                 f"{SEED}).",
-                 complete_rows_sentence(rows), _filled_n_sentence_of(rows, scores),
+                 f"{SEED}).")
+    if not checked:
+        scoring = "The baseline was scored on the Confirmation part."
+    sentences = [scoring, complete_rows_sentence(rows), _filled_n_sentence_of(rows, scores),
                  _weights_sentence_of(rows), OPENINGS_SENTENCE]
-    if every_model:
+    if unavailable:
+        sentences.append("The Bayesian network shares no complete Confirmation rows with the "
+                         "other models, so its Confirmation score is unavailable.")
+    elif every_model:
         sentences.append("Every compared model is scored here, since three years of history "
                          "let the Confirmation part test whether each Lead's gap persisted.")
     caption = " ".join(sentence for sentence in sentences if sentence)
@@ -3820,7 +3999,8 @@ def _segments_again(earlier: StepResult, profile: dict[str, object],
                 "Segment's gap tends to shrink on fresh rows.",
                 _not_reformed_sentence(len(picked), not_reformed)] if sentence))])
     add_result(result, segment_tests_of(scored, table_id, target, best, "Confirmation"))
-    if profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE:
+    if (profile["years_of_history"] < YEARS_TO_TEST_PERSISTENCE
+            or not view.predicted.keys() <= later.predicted.keys()):
         return result
     add_result(result, _persisting_leads(found, tables, parts, views, best, profile, grouping,
                                          level, models_fit))

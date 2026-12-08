@@ -371,7 +371,11 @@
     "kernel_svm",
     "uncapped_random_forest",
     "hierarchical_clustering",
-    "deep_learning"
+    "deep_learning",
+    "bayesian_network",
+    "energy_based_models",
+    "hidden_markov_models",
+    "markov_random_fields"
    ]
   },
   "largest_whole_number": 9007199254740991,
@@ -1158,6 +1162,10 @@
     "meaning": "times the run fits approximate_kernel_svm: once for each Target it fits, on each list of Predictors",
     "default": 0
    },
+   "bayesian_network_fits": {
+    "meaning": "times the step fits the Bayesian network on a drawn graph",
+    "default": 0
+   },
    "models_fit": {
     "meaning": "models fit, over every Target",
     "sum_of": [
@@ -1183,7 +1191,8 @@
      "knn_fits",
      "linear_svm_fits",
      "linear_svr_fits",
-     "approximate_kernel_svm_fits"
+     "approximate_kernel_svm_fits",
+     "bayesian_network_fits"
     ]
    },
    "association_interval_cap": {
@@ -1268,10 +1277,12 @@
     "meaning": "solver iterations of one graphical Lasso fit"
    },
    "node_operations": {
-    "meaning": "sum of the stated fit operations of the Node regressions"
+    "meaning": "sum of the stated fit operations of the Node regressions",
+    "default": 0
    },
    "node_memory_bytes": {
-    "meaning": "sum of stated bytes of the Node regression fits, an upper bound"
+    "meaning": "sum of stated bytes of the Node regression fits, an upper bound",
+    "default": 0
    },
    "what_if_units": {
     "meaning": "the most Units drawn down the graph",
@@ -1655,10 +1666,6 @@
    },
    "iamb_calls": {
     "meaning": "times the step runs iamb",
-    "default": 0
-   },
-   "bayesian_network_fits": {
-    "meaning": "times the step runs bayesian network",
     "default": 0
    },
    "what_if_calls": {
@@ -2783,6 +2790,24 @@
     "source": "out of the Model library, never run"
    },
    "deep_learning": {
+    "big_o": "none: never run",
+    "time": [],
+    "memory": [],
+    "source": "out of the Model library, never run"
+   },
+   "energy_based_models": {
+    "big_o": "none: never run",
+    "time": [],
+    "memory": [],
+    "source": "out of the Model library, never run"
+   },
+   "hidden_markov_models": {
+    "big_o": "none: never run",
+    "time": [],
+    "memory": [],
+    "source": "out of the Model library, never run"
+   },
+   "markov_random_fields": {
     "big_o": "none: never run",
     "time": [],
     "memory": [],
@@ -6736,9 +6761,7 @@
      {
       "method": "bayesian_network",
       "coefficient": 1,
-      "powers": {
-       "bayesian_network_fits": 1
-      }
+      "powers": {}
      },
      {
       "method": "permutation_importance",
@@ -8016,6 +8039,51 @@
     "family": "neural networks",
     "out_reason": "it needs software beyond the five the Toolbox may use, and settings tuned by hand, and gives no coefficients to read",
     "guide_entry": "deep-learning"
+   },
+   {
+    "name": "bayesian_network",
+    "title": "Bayesian network on the drawn graph",
+    "purpose": "Predicts the Target from the columns of the Nodes with arrows into its Node.",
+    "target_types": [
+     "numeric",
+     "integer",
+     "boolean",
+     "categorical",
+     "ordinal"
+    ],
+    "tier": "run when named",
+    "family": "graphical model",
+    "guide_entry": "bayesian-network-on-the-drawn-graph"
+   },
+   {
+    "name": "energy_based_models",
+    "title": "Energy-based models",
+    "purpose": "Assigns a score, called an energy, to a possible combination of column values.",
+    "target_types": [],
+    "tier": "out",
+    "family": "graphical model",
+    "out_reason": "training needs sampling and settings tuned by hand, and the Toolbox cannot give comparable likelihood scores or intervals for these fits",
+    "guide_entry": "energy-based-models"
+   },
+   {
+    "name": "hidden_markov_models",
+    "title": "Hidden Markov models",
+    "purpose": "Estimates changes between unobserved states from a sequence of observations.",
+    "target_types": [],
+    "tier": "out",
+    "family": "state models",
+    "out_reason": "fitting hidden states requires a library beyond those available to the Toolbox",
+    "guide_entry": "hidden-markov-models"
+   },
+   {
+    "name": "markov_random_fields",
+    "title": "Markov random fields on mixed data",
+    "purpose": "Models joint patterns among related variables without arrows on the links.",
+    "target_types": [],
+    "tier": "out",
+    "family": "graphical model",
+    "out_reason": "fitting general undirected graphs on mixed data needs specialized inference that the Toolbox's libraries do not provide",
+    "guide_entry": "markov-random-fields"
    }
   ],
   "sentences": {}

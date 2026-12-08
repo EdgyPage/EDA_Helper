@@ -38,7 +38,8 @@ from .steps_explore import (MODELS_PROFILE, PROFILE, _RoteFeature, _model_rows_a
 from .steps_prepare import _decided_types, _kept_change
 from .suite_models import FittedModel as ModelFit
 from .suite_models import (
-    NUMBER_TYPES, TRAINING, ModelRows, _terms_of, model_name_of, model_row, predictions_of,
+    BAYESIAN_NETWORK_ROW, NUMBER_TYPES, TRAINING, ModelRows, _terms_of, model_name_of,
+    model_row, predictions_of,
 )
 from .suite_transforms import transform_row
 from .text import number_text
@@ -317,7 +318,7 @@ def read_model_rows(run_folder: Path, card: dict[str, object]) -> ModelRows:
     profile = _read_packet_json(run_folder, artifact_id_of(PROFILE, target))
     setup = _read_packet_json(run_folder, artifact_id_of(MODELS_PROFILE, target))
     return _model_rows_again_of(run_folder.parent, profile, setup,
-                                seed=card["seed"], level=card["level"])
+                                seed=card["seed"], level=card["level"], model=card["model"])
 
 
 def _refit_saved_model(run_folder: Path, target: str, model: str, predictors: str,
@@ -377,13 +378,18 @@ def _replay_of(model: FittedModel) -> _Replay:
         refuse("This model's card changed after it was opened. Call run.model again to "
                "open the current model and its preparation settings.")
     profile = _read_packet_json(folder, artifact_id_of(PROFILE, target))
+    if model._fit.row == BAYESIAN_NETWORK_ROW:
+        profile = profile | {"top_levels": {}}
     clean_folder = folder.parent / profile["dataset"]
     prepare = read_run_file(clean_folder / RUN_FILE)
     lineage, scripts = read_lineage(clean_folder)
     trained = read_model_rows(folder, model._card)
     indicators = {fill.indicator for fill in trained.fills if fill.indicator is not None}
     needed = [name for name in model._fit.predictors if name not in indicators]
-    fitted_features, sources = _pointwise_recipes(folder, target, needed)
+    if model._fit.row == BAYESIAN_NETWORK_ROW:
+        fitted_features, sources = [], needed
+    else:
+        fitted_features, sources = _pointwise_recipes(folder, target, needed)
     raw_types, transforms = _recipes_of(clean_folder, prepare, profile, lineage, sources)
     bounds = _training_bounds_of(model._fit, trained, needed)
     seen, pooled, held_only = _training_levels_of(clean_folder, profile, trained, needed)

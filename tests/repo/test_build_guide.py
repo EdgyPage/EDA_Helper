@@ -3,7 +3,7 @@ and the export's two refusals of a guide.
 
 The builder's tests read synthetic entries written to a temporary folder; the coverage tests
 read the repo's own entries in `docs/guide/` against the suite's tables and the Toolbox's
-functions, and the committed page's Model library against `suite_models.MODELS`, and
+functions, and the generated page's Model library against `suite_models.MODELS`, and
 show each check failing on a planted entry or row.
 """
 
@@ -359,14 +359,14 @@ def test_the_models_table_s_files_are_among_the_page_s_sources(path: str) -> Non
 
 
 def test_the_guide_s_model_library_page_lists_every_row_of_models() -> None:
-    shown = (ROOT / build_guide.PAGE).read_text(encoding="utf-8")
+    shown = build_guide.guide_page(ROOT)
 
     assert library_problems(shown, suite_models.MODELS) == []
     assert model_rows_in(shown) == [row.name for row in suite_models.MODELS]
 
 
 def test_a_planted_row_missing_from_the_guide_s_page_is_found() -> None:
-    shown = (ROOT / build_guide.PAGE).read_text(encoding="utf-8")
+    shown = build_guide.guide_page(ROOT)
     planted = dataclasses.replace(suite_models.model_row("ols"), name="planted_model")
 
     assert library_problems(shown, (*suite_models.MODELS, planted)) == [

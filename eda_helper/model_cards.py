@@ -91,6 +91,8 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
                      for name, value in settings_of(rows, fit.row).items()],
         "predictors": [_predictor_json(name, rows, lineage, transforms)
                        for name in fit.predictors]}
+    if rows.graph_version is not None:
+        card["causal_graph"] = rows.graph_version
     if fit.row in CLOSED_FORMS:
         card |= _formula_json(fit, rows)
     elif fit.row == TREE_ROW:

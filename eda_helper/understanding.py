@@ -391,7 +391,7 @@ def _refit_learning_point(row: suite_models.ModelRow, rows: ModelRows, predictor
     size = number_text(len(selection))
     subset = _training_subset(rows, selection)
     try:
-        fit, warnings = suite_models._fit_with_warnings(row, subset, predictor_set)
+        fit, warnings = suite_models.fit_with_warnings(row, subset, predictor_set)
     except (ValueError, FloatingPointError, OverflowError) as failure:
         return None, [f"{row.title} couldn't be fitted on {size} Training rows ({failure})."]
     return fit, [f"At {size} Training rows, {warning}" for warning in warnings]

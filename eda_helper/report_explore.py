@@ -79,15 +79,15 @@ from .lineage import add_lineage_entry, read_lineage
 from .model_cards import card_id_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Claim, LineageEntry, Proposal, Sample, StepInputs
-from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
+from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting, out_model_warnings
 from .run_plan import BASELINE_ROW, FITTED_MODEL_NAME, models_offered_for
 from .segments import (FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, SEGMENT_TEST_METHOD, found_note_of,
                        leaderboard_slots_of, ranking_measures_of, ranking_rule_of)
 from .steps_explore import (FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE, MISSINGNESS,
                             MISSINGNESS_ENTRY, MODELS_PROFILE, SCORE_DETAIL_IDS,
-                            SEGMENTS_PROFILE, WEIGHTS_SENTENCE)
+                            SEGMENTS_PROFILE, WEIGHTS_SENTENCE, _pooled_levels_id)
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
-from .suite_models import NUMBER_TYPES, model_row
+from .suite_models import BAYESIAN_NETWORK_ROW, NUMBER_TYPES, model_row
 from .suite_tests import STANDARD_TESTS, TESTS
 from .suite_transforms import transform_row
 from .text import duration_text, number_text
@@ -456,20 +456,21 @@ def _models_fit_html(links: report.ReportLinks, profiles: list[dict[str, object]
     fitted_words = "none, only the baseline"
     if fitted:
         fitted_words = joined_as_list(fitted)
-    how_chosen = "the Run file's suite.only named these"
+    how_chosen = "The Run file's suite.only narrowed the model choices."
     best_from = [str(setup["best_from"]) for setup in setups if setup["best_from"]]
     if best_from:
-        how_chosen = ("the Run file's suite.only (\"best\") chose these, the best of each "
+        how_chosen = ("The Run file's suite.only (\"best\") selected the best of each "
                       "family (the kind of model it is) in the top suite.leaderboard slots "
                       "of the leaderboards of the latest finished explore run, "
-                      f"{best_from[0]}")
+                      f"{best_from[0]}.")
     named = []
     for setup in setups:
         named += [str(name) for name in setup["only"] or []]
     not_fitted = [name for name in dict.fromkeys(named) if name not in fitted_rows]
     sentences = (f"This run fit {len(fitted)} of {len(offered)} models: {fitted_words}. The "
                  f"{len(offered)} are every model the Toolbox has for its Targets' types, "
-                 f"counted over all its Targets, and {how_chosen}. "
+                 f"counted over all its Targets. {how_chosen} Fits may also come from "
+                 "suite.add or accepted model Proposals. "
                  "Every model is measured against the baseline, which every run fits.")
     if not_fitted:
         were = "wasn't" if len(not_fitted) == 1 else "weren't"
@@ -502,6 +503,11 @@ def _run_plan_html(inputs: StepInputs, links: report.ReportLinks) -> str:
              "column before any of it ran, with a check of each column's use. No step of the "
              "suite ran before its Decision. A warning's reason is also in the Test "
              "ledger.</p>"]
+    warnings = out_model_warnings(inputs.run_file.get("suite", {}))
+    if warnings:
+        shown.append("<h3>Run file warnings</h3><ul>"
+                     + "".join(f"<li>{page.escaped_text(warning)}</li>" for warning in warnings)
+                     + "</ul>")
     for proposal in inputs.earlier[RUN_PLAN_STEP].proposals:
         shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
                                           links))
@@ -1046,9 +1052,10 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
         models = [str(model) for model in scores.data["model"].unique()]
         shown += _score_details_html(links, target, VALIDATION_PART, models,
                                      _chosen_models_of(links, target, views))
-    pooled = links.artifacts.get(artifact_id_of("table:pooled-levels", target))
-    if pooled is not None:
-        shown.append(_table_html(pooled))
+    for model in ("", BAYESIAN_NETWORK_ROW):
+        pooled = links.artifacts.get(_pooled_levels_id(target, model))
+        if pooled is not None:
+            shown.append(_table_html(pooled))
     shown += _fills_html(inputs, links, target)
     shown += _features_html(inputs, links, target)
     shown += _checks_html(inputs, links, profile)
@@ -1575,6 +1582,11 @@ def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str) 
     if data["chosen_by_only"]:
         parts.append("<p>This model was chosen by suite.only in the Run file, which narrowed "
                      "the models fitted.</p>")
+    if "causal_graph" in data:
+        version = page.escaped_text(data["causal_graph"])
+        parts.append(f"<p>This model used the Study's Causal graph {version}.json. "
+                     'For this model, "full" means the columns of the Nodes with arrows '
+                     "into the Target's Node.</p>")
     if data["model"] == BASELINE_ROW:
         predicts = "each class's share of the Training rows, the same for every row"
         if target_type in NUMBER_TYPES:

@@ -134,6 +134,7 @@ from .wording import count_of, joined_as_list
 # The step a Lineage entry of pooled levels names.
 STEP = "models"
 MODEL_PROPOSAL_PREFIX = "model:"
+BAYESIAN_NETWORK_ROW = "bayesian_network"
 # The Target types the models read (`column_types`' type names): numbers, whole-number counts,
 # yes/no, categories and ordered categories.
 TARGET_TYPES = ("numeric", "integer", "boolean", "categorical", "ordinal")
@@ -303,6 +304,9 @@ class ModelRows:
     weights: np.ndarray | None = None
     settings: dict[str, dict[str, int | float | str]] = field(default_factory=dict)
     generated: frozenset[str] = frozenset()
+    graph_rows: ModelRows | None = None
+    graph_regression: FittedModel | None = None
+    graph_version: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -323,7 +327,7 @@ class FittedModel:
     sample: Sample | None
     rows_used: int
     estimator: (StreamedFit | np.ndarray | MultinomialResults | OrderedResults
-                | BaseEstimator | _ShallowTree | _LogOls | _HuberFit | _KernelSvm)
+                | BaseEstimator | _ShallowTree | _LogOls | _HuberFit | _KernelSvm | FittedModel)
     coefficients: pd.DataFrame | None = None
     tree: pd.DataFrame | None = None
     split_pairs: list[tuple[str, str]] = field(default_factory=list)
@@ -751,14 +755,15 @@ def _codes_after_pooling(codes: np.ndarray, kept: list[int], level_count: int,
     return np.where(codes >= 0, mapping[np.maximum(codes, 0)], -1).astype(np.int16)
 
 
-def pooling_lineage_of(rows: ModelRows, artifact_id: str) -> list[LineageEntry]:
-    """A Lineage entry for each Predictor whose rare levels were pooled for the models, citing
-    `artifact_id`, the Artifact of `rows.pooled`. Pooling is a rule of the always-run models,
-    not a Proposal, so no Decision accepts it; the Clean dataset keeps every level."""
+def pooling_lineage_of(rows: ModelRows, artifact_id: str, *,
+                       model_scope: str = "the models") -> list[LineageEntry]:
+    """A Lineage entry for each Predictor whose rare levels were pooled for `model_scope`,
+    citing `artifact_id`, the Artifact of `rows.pooled`. Pooling is applied by the model's
+    design, and the Clean dataset keeps every level."""
     entries = []
     for name, group in rows.pooled.groupby("predictor", sort=False):
         listed = _first_five_listed([str(level) for level in group["level"]])
-        reason = (f"For the models only, {number_text(len(group))} of {name}'s levels "
+        reason = (f"For {model_scope} only, {number_text(len(group))} of {name}'s levels "
                   f"({listed}) were pooled into one level, {rows.levels[name][-1]!r}: each had "
                   f"fewer than {number_text(RARE_LEVEL_ROWS)} complete Training rows or lay "
                   f"beyond its {number_text(MOST_LEVELS)} largest. The Clean dataset keeps "
@@ -863,7 +868,7 @@ def fitted_models_of(rows: ModelRows, added: list[str] | None = None,
                 if table is not None:
                     fits.append(_quantile_model_of(row.name, rows, set_name, table))
                 continue
-            fit, warnings_of_fit = _fit_with_warnings(row, rows, set_name)
+            fit, warnings_of_fit = fit_with_warnings(row, rows, set_name)
             if fit is not None:
                 fits.append(fit)
             fit_warnings += warnings_of_fit
@@ -882,7 +887,7 @@ def _not_for_this_target_sentence(row: ModelRow, rows: ModelRows) -> str:
             f"fitted for {rows.target}.")
 
 
-def _fit_with_warnings(row: ModelRow, rows: ModelRows,
+def fit_with_warnings(row: ModelRow, rows: ModelRows,
                        set_name: str) -> tuple[FittedModel | None, list[str]]:
     """One row's fit, or None, with the warnings for the person it gave."""
     with warnings.catch_warnings(record=True) as caught:
@@ -1073,7 +1078,7 @@ def fit_multinomial_logit(rows: ModelRows, set_name: str) -> FittedModel:
                "coefficients grow too many to read.")
     predictors = rows.predictor_sets[set_name]
     positions = _sample_positions_of(rows)
-    target = _class_codes_of(rows, positions)
+    target = _regression_class_codes_of(rows, positions)
     design, terms, selected, aliased = _independent_sample_design(
         rows, predictors, positions, constant=True)
     results = sm.MNLogit(target, design).fit(disp=False, maxiter=MOST_ITERATIONS)
@@ -1099,7 +1104,7 @@ def fit_ordered_logit(rows: ModelRows, set_name: str) -> FittedModel:
     cut points between levels take the constant's place."""
     predictors = rows.predictor_sets[set_name]
     positions = _sample_positions_of(rows)
-    target = _class_codes_of(rows, positions)
+    target = _regression_class_codes_of(rows, positions)
     design, terms, selected, aliased = _independent_sample_design(
         rows, predictors, positions, constant=False)
     exog = design if design.shape[1] else None
@@ -1203,6 +1208,13 @@ def _statsmodels_table(results: OrderedResults | QuantRegResults, terms: list[st
                          "standard_error": np.asarray(results.bse)[:count],
                          "p_value": np.asarray(results.pvalues)[:count],
                          "interval_low": interval[:, 0], "interval_high": interval[:, 1]})
+
+
+def _regression_class_codes_of(rows: ModelRows, positions: np.ndarray) -> np.ndarray:
+    """The classes of a multinomial or ordered Logit, which needs at least two."""
+    if len(rows.classes) < 2:
+        refuse("The Target has only one class. This model needs at least two classes.")
+    return _class_codes_of(rows, positions)
 
 
 def _class_codes_of(rows: ModelRows, positions: np.ndarray) -> np.ndarray:
@@ -1422,6 +1434,8 @@ def _design_of(rows: ModelRows, predictors: list[str], positions: np.ndarray,
                         for code in range(1, len(rows.levels[name]))]
         else:
             columns.append(np.asarray(values, dtype=np.float64))
+    if not columns:
+        return np.empty((len(positions), 0))
     return np.column_stack(columns)
 
 
@@ -2097,6 +2111,37 @@ def fit_deep_learning(rows: ModelRows, set_name: str) -> NoReturn:
     _refuse_out_row("deep_learning")
 
 
+def fit_bayesian_network(rows: ModelRows, set_name: str) -> FittedModel:
+    """The graph's fitted regression for this Target, presented as a Model library row."""
+    fit = rows.graph_regression
+    if fit is None:
+        refuse("The Bayesian network needs a drawn Causal graph with a fit for this Target.")
+    return replace(fit, name=model_name_of(BAYESIAN_NETWORK_ROW, set_name),
+                   row=BAYESIAN_NETWORK_ROW, predictor_set=set_name, estimator=fit)
+
+
+def predict_bayesian_network(fit: FittedModel, rows: ModelRows,
+                             positions: np.ndarray) -> np.ndarray:
+    """Predict this Target from its own regression on the graph's parent columns."""
+    regression = fit.estimator
+    return model_row(regression.row).predict(regression, rows.graph_rows or rows, positions)
+
+
+def fit_energy_based_models(rows: ModelRows, set_name: str) -> NoReturn:
+    """Out: refused by a direct fit call."""
+    _refuse_out_row("energy_based_models")
+
+
+def fit_hidden_markov_models(rows: ModelRows, set_name: str) -> NoReturn:
+    """Out: refused by a direct fit call."""
+    _refuse_out_row("hidden_markov_models")
+
+
+def fit_markov_random_fields(rows: ModelRows, set_name: str) -> NoReturn:
+    """Out: refused by a direct fit call."""
+    _refuse_out_row("markov_random_fields")
+
+
 def predict_out_row(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> NoReturn:
     """Out: an out model is never fitted, so this only refuses."""
     _refuse_out_row(fit.row)
@@ -2268,7 +2313,7 @@ def feature_validation_of(original: ModelRows, model: str, units: np.ndarray
     if not len(positions):
         return None
     row = model_row(model)
-    plain_fit, _ = _fit_with_warnings(row, original, "full")
+    plain_fit, _ = fit_with_warnings(row, original, "full")
     if plain_fit is None:
         return None
     actual = original.values[positions]
@@ -2293,7 +2338,7 @@ def compare_feature_on_validation(
     positions = original.positions
     if not np.array_equal(positions, np.flatnonzero(candidate.part == VALIDATION)):
         return None
-    changed_fit, _ = _fit_with_warnings(original.model, candidate, "full")
+    changed_fit, _ = fit_with_warnings(original.model, candidate, "full")
     if changed_fit is None:
         return None
     changed = prediction_ranking_of(
@@ -3155,6 +3200,18 @@ MODEL_CODE: dict[str, ModelCode] = {
             "gradient boosting, which always runs and reads bent shapes and "
             "Predictors working together on tables of numbers and "
             "categories.")),
+    BAYESIAN_NETWORK_ROW: ModelCode(
+        fit=fit_bayesian_network, predict=predict_bayesian_network,
+        alternative="draw a Causal graph whose columns are in this Clean dataset."),
+    "energy_based_models": ModelCode(
+        fit=fit_energy_based_models, predict=predict_out_row,
+        alternative="gradient boosting for prediction on a table of mixed data."),
+    "hidden_markov_models": ModelCode(
+        fit=fit_hidden_markov_models, predict=predict_out_row,
+        alternative="the periods Workflow for changes in the observed data over time."),
+    "markov_random_fields": ModelCode(
+        fit=fit_markov_random_fields, predict=predict_out_row,
+        alternative="the Bayesian network on a drawn Causal graph."),
 }
 
 

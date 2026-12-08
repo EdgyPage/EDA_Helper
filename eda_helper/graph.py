@@ -65,6 +65,7 @@ from .wording import joined_as_list
 # Causal graph panel reads too: its version name, its file's keys, what its file's refusals
 # call each part of the file, and the sentences of its check and its file's reader.
 GRAPH_RULES = RULES["graph"]
+GRAPH_VERSION_STEM = "causal-graph"
 # A Causal graph's version name, such as "causal-graph-2", whose file is causal-graph-2.json.
 VERSION_PATTERN = re.compile(GRAPH_RULES["version_pattern"])
 # The keys of the graph's file, of each Node, each attached dataset and each edge, in order.
@@ -263,7 +264,7 @@ def _loop_in(graph: CausalGraph) -> list[str]:
 
     Kahn's sort: Nodes with no cause left are taken away until none is. Every Node still left
     has a cause still left, so walking from cause to cause must come back to a Node."""
-    parents = _parents_of(graph)
+    parents = parents_of(graph)
     left = node_names_of(graph)
     taken_one = True
     while taken_one:
@@ -292,6 +293,23 @@ def _first_in_order(order: list[str], names: set[str]) -> str:
 
 
 # --- The file ------------------------------------------------------------------------------
+
+def causal_graph_files(study_folder: Path) -> list[Path]:
+    """The Study's Causal graph files in version order."""
+    paths = [path for path in study_folder.glob(f"{GRAPH_VERSION_STEM}-*.json")
+             if VERSION_PATTERN.fullmatch(path.stem) is not None]
+    return sorted(paths, key=_file_version)
+
+
+def _file_version(path: Path) -> int:
+    """The version number of a Causal graph's file."""
+    return version_number_of(path.stem)
+
+
+def version_number_of(version: str) -> int:
+    """The number of a Causal graph's version, such as 2 for causal-graph-2."""
+    return int(version.removeprefix(f"{GRAPH_VERSION_STEM}-"))
+
 
 def read_causal_graph(study_folder: Path, version: str) -> CausalGraph:
     """Read the Study's Causal graph `version`, such as "causal-graph-2", from its file,
@@ -423,7 +441,7 @@ def is_d_separated(graph: CausalGraph, first: list[str], second: list[str],
     check_causal_graph(graph)
     for name in [*first, *second, *given]:
         node_named(graph, name)
-    return _is_separated(_parents_of(graph), set(first), set(second), set(given))
+    return _is_separated(parents_of(graph), set(first), set(second), set(given))
 
 
 def is_valid_adjustment(graph: CausalGraph, exposure_node: str, nodes: list[str]) -> bool:
@@ -434,10 +452,10 @@ def is_valid_adjustment(graph: CausalGraph, exposure_node: str, nodes: list[str]
     _check_exposure_node(graph, exposure_node)
     for name in nodes:
         node_named(graph, name)
-    return _is_backdoor_set(_parents_of(graph), exposure_node, graph.nodes[-1].name, set(nodes))
+    return _is_backdoor_set(parents_of(graph), exposure_node, graph.nodes[-1].name, set(nodes))
 
 
-def _parents_of(graph: CausalGraph) -> dict[str, set[str]]:
+def parents_of(graph: CausalGraph) -> dict[str, set[str]]:
     """Each Node's parents, the Nodes with an edge into it, by Node name."""
     parents: dict[str, set[str]] = {node.name: set() for node in graph.nodes}
     for cause, effect in graph.edges:
@@ -523,7 +541,7 @@ def adjustment_set(graph: CausalGraph, exposure_node: str,
     if exposure_column not in columns_of(node):
         refuse(f'"{exposure_column}" isn\'t one of the columns attached to "{exposure_node}" '
                f"({', '.join(columns_of(node))}), so its effect can't be estimated there.")
-    parents = _parents_of(graph)
+    parents = parents_of(graph)
     order = node_names_of(graph)
     target = order[-1]
     measured = {each.name for each in graph.nodes if each.can_be_measured}
@@ -712,7 +730,7 @@ def implied_independences(graph: CausalGraph) -> list[ImpliedIndependence]:
     Nodes with no edge between them, in the graph's order, given both Nodes' parents (Shipley
     2000's basis set). One that needs a Node that can't be measured says it can't be tested."""
     check_causal_graph(graph)
-    parents = _parents_of(graph)
+    parents = parents_of(graph)
     order = node_names_of(graph)
     unmeasured = [node.name for node in graph.nodes if not node.can_be_measured]
     found = []

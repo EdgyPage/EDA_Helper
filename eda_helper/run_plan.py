@@ -78,12 +78,14 @@ from __future__ import annotations
 import csv
 import dataclasses
 import re
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from . import bayesian_network
 from .artifacts import CHECK_METHOD, artifact_id_of, packet_files_of
 from .cache import DATE_TYPES, MEASURE_TYPES, is_column_folder, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
@@ -97,7 +99,7 @@ from .paths import PACKET_FOLDER, RUN_FILE, RUN_PREFIX
 from .records import ArtifactData, Decision, LedgerEntry, LineageEntry, Proposal, StepInputs
 from .records import StepResult
 from .wording import count_of, joined_as_list
-from .refusals import refuse
+from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
 from .costs import model_cost_of, settings_to_lower
 from .run_file import OUT, models_fitted_by, read_run_file
@@ -105,7 +107,7 @@ from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
                           earlier_rates, estimate_text, gathered_sizes, projected_work_of,
                           sizes_of, step_operations_of)
-from .suite_models import CHANCE_TYPES, MODELS, MOST_LEVELS, model_row
+from .suite_models import CHANCE_TYPES, EXPLANATORY_ROWS, MODELS, MOST_LEVELS, model_row
 from .text import number_text, percent_text
 from .units import REACHED_THE_END
 
@@ -331,23 +333,60 @@ def model_library_of(run_file: dict[str, object], study_folder: Path) -> dict[st
     library: dict[str, object] = {"targets": [], "seconds_per_operation":
                                   rate if rate is not None and np.isfinite(rate) else None}
     roles = _roles_of(run_file)
-    held = [_columns_and_types(study_folder, name, roles.derived_sets)[:2]
-            for name in roles.clean_datasets if is_column_folder(study_folder / name)]
     sizes = sizes_of(run_file, dataset_sizes_of(run_file, study_folder))
+    held = [_model_library_dataset(study_folder, name, roles.derived_sets, sizes)
+            for name in roles.clean_datasets if is_column_folder(study_folder / name)]
     for target, predictors in roles.predictors.items():
-        holding = [(columns, types) for columns, types in held if target in columns]
+        holding = [dataset for dataset in held if target in dataset.columns]
         if not holding:
             continue
-        columns, types = holding[0]
-        target_sizes = sizes | _target_model_sizes(columns, types, target, predictors)
+        dataset = holding[0]
+        target_sizes = sizes | _target_model_sizes(dataset.columns, dataset.types,
+                                                  target, predictors)
+        if target in dataset.graph_columns:
+            target_sizes.update(dataset.network_sizes)
         models = {}
         for row in MODELS:
-            if row.tier != OUT and types[target] in row.target_types:
+            if row.tier != OUT and dataset.types[target] in row.target_types:
                 cost = model_cost_of(row.name, target_sizes, {})
                 models[row.name] = {"operations": cost.operations,
                                     "memory_bytes": cost.memory_bytes}
         library["targets"].append({"target": target, "sizes": target_sizes, "models": models})
     return library
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ModelLibraryDataset:
+    """A Clean dataset and the estimates for the latest eligible Causal graph."""
+
+    columns: dict[str, pd.Series]
+    types: dict[str, str]
+    graph_columns: list[str]
+    network_sizes: dict[str, float]
+
+
+def _model_library_dataset(study_folder: Path, name: str, derived: list[str],
+                           sizes: dict[str, float]) -> _ModelLibraryDataset:
+    """Open the dataset and estimate each graph regression's cost from its own design."""
+    columns, types, _ = _columns_and_types(study_folder, name, derived)
+    clean_types = column_types_of(read_column_index(study_folder / name))
+    graph = bayesian_network.latest_graph_of(study_folder, clean_types)
+    parents = {}
+    if graph is not None:
+        with suppress(Refused):
+            parents = bayesian_network.parent_columns_of(graph)
+    operations = memory = 0.0
+    for target, predictors in parents.items():
+        model = EXPLANATORY_ROWS.get(clean_types[target])
+        if model is None:
+            continue
+        dimensions = _target_model_sizes(columns, clean_types, target, predictors)
+        fit = model_cost_of(model, sizes | dimensions, {})
+        operations += fit.operations
+        memory += fit.memory_bytes
+    return _ModelLibraryDataset(columns=columns, types=types, graph_columns=list(parents),
+                                network_sizes={"node_operations": operations,
+                                               "node_memory_bytes": memory})
 
 
 def _model_sizes_of(roles: _Roles, datasets: list[_Dataset]) -> dict[str, float]:

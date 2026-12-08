@@ -541,6 +541,11 @@ def test_every_step_fitting_models_names_a_size_for_each_model_it_fits() -> None
     for workflow, steps in COSTS["steps"].items():
         for step, calls in steps.items():
             for called in calls:
+                key = workflow, step, called["method"]
+                if key == ("explore", "models", "bayesian_network"):
+                    # Explore's node_operations already includes the work over all Targets.
+                    assert called["powers"] == {}
+                    continue
                 if called["method"] in MODEL_NAMES:
                     assert called["powers"] == {f"{called['method']}_fits": 1}, (workflow, step)
 

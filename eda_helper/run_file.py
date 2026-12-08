@@ -882,11 +882,18 @@ def _search_warnings(suite: dict[str, object]) -> list[str]:
     most = RUN_FILE_RULES["interaction_memory_threshold"]
     if interactions > most:
         warnings.append(_sentence("interactions_memory", value=interactions, most=most))
+    return warnings + out_model_warnings(suite)
+
+
+def out_model_warnings(suite: dict[str, object]) -> list[str]:
+    """The Run file's warnings for models named and skipped because they are out."""
+    warnings = []
     for key in ("only", "add"):
-        if isinstance(suite[key], list):
+        named = suite.get(key)
+        if isinstance(named, list):
             warnings += [_sentence("out_model", key=key, name=row["name"],
                                    reason=row["out_reason"]) for row in MODEL_DATA
-                         if row["tier"] == OUT and row["name"] in suite[key]]
+                         if row["tier"] == OUT and row["name"] in named]
     return warnings
 
 
