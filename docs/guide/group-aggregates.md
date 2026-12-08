@@ -14,9 +14,9 @@ row's percentile rank within the site.
 
 ## When the Toolbox runs or proposes it
 
-The group aggregate function makes the count by default when given a Grouping column. When
-Explore uses this function, it will propose the mean, deviation and percentile rank for
-numeric Predictors.
+Explore adds the count by default when given a Grouping column. It proposes the mean,
+deviation and percentile rank for numeric Predictors with observed Training values in those
+groups. Accept the Proposal to include these columns in the fit.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -26,7 +26,8 @@ own numeric values determine their deviations and percentile ranks. A group's co
 Training rows whose numeric Predictor is missing. The mean and rank reference use only
 observed numeric values. A group absent from Training has a count of zero and missing mean,
 deviation and rank. A missing Grouping column value leaves all four measures missing.
-A missing numeric value leaves the deviation and rank missing.
+A missing numeric value leaves the deviation and rank missing unless the model fills that
+Predictor. A filled value is compared with the observed Training values at that row's level.
 
 ## Its effect size, and how to read it
 

@@ -161,6 +161,7 @@ class Split:
     samples: list[Sample]
     sentence: str
     rule_failures: list[str]
+    units: np.ndarray
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -366,7 +367,7 @@ def _rows_of(columns: Mapping[str, pd.Series], options: dict[str, object],
         refuse("The Split names no column at all, so it can't tell how many rows there "
                "are. Name a Grouping column, a check column, or the Split's date_column.")
     count = len(columns[named[0]])
-    units = unit_codes_of(_unit_keys_of(columns, options["unit_key"], count, duplicate_groups))
+    units = unit_codes_for(columns, options["unit_key"], count, duplicate_groups)
     own_days = None
     if options["date_column"] is not None:
         own_days = _days_of(columns[options["date_column"]], options["date_column"])
@@ -402,6 +403,12 @@ def _check_present(columns: Mapping[str, pd.Series], named: list[str]) -> None:
     if missing:
         refuse(f"The Split needs {', '.join(missing)}, which the Clean dataset doesn't "
                "hold. Check the names in the Run file's split section and Grouping columns.")
+
+
+def unit_codes_for(columns: Mapping[str, pd.Series], unit_key: str | None, count: int,
+                   duplicate_groups: np.ndarray | None = None) -> np.ndarray:
+    """The Split's Unit codes, including kept copies when a Unit key is missing."""
+    return unit_codes_of(_unit_keys_of(columns, unit_key, count, duplicate_groups))
 
 
 def _unit_keys_of(columns: Mapping[str, pd.Series], unit_key: str | None, count: int,
@@ -1079,6 +1086,7 @@ def _split_from_draw(name: str, method: str, rows: _Rows, drawn: _Drawn,
     return Split(
         name=name, method=method,
         part=pd.Series(pd.Categorical.from_codes(drawn.part, categories=list(PARTS))),
+        units=rows.units,
         left_out=left_out, weights=_weights_of(rows, drawn.part, kept, rows_in),
         seed=seed, draws=draws, rule_met=rule_met,
         coverage=_coverage_of(rows, rows_in, units_in, options["floors"]),

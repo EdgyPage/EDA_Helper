@@ -32,6 +32,7 @@ RUN_PREFIX = "run"
 RUN_FILE = "run.json"
 LINEAGE_FILE = "lineage.json"
 PACKET_FOLDER = "packet"
+SPLIT_UNITS_FILE = ".split-units.npy"
 
 
 def toolbox_version() -> str:

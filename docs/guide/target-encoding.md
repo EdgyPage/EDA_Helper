@@ -13,12 +13,8 @@ among the Training rows used to make the number.
 
 ## When the Toolbox runs or proposes it
 
-The planned category catalog proposes target encoding in Explore's models step when a category
-has more than 50 Training levels. Accept the Proposal to include it in the plain fit, which
-uses the run's ordinary settings. The guided search can also try a Proposal you have yet to
-answer. For k-nearest neighbours, naive Bayes and the linear SVM, the search can try target
-encoding at 10 Training levels or more. A rejected Proposal stays out of both the plain fit and
-the guided search.
+Explore's models step proposes target encoding when a category has more than 50 Training
+levels. Accept the Proposal to include it in fits that use the run's ordinary settings.
 
 ## What it assumes, and how the Toolbox checks
 
@@ -43,7 +39,8 @@ Support counts the distinct Training Units that contributed an eligible Target a
 level, with the row's own Unit left out. Two eligible deliveries from the same customer count
 once toward support, and both enter the mean. A row that uses the fallback has zero support
 at its level. A missing encoding also has zero support. The fallback count includes only
-rows that received the fallback mean.
+rows that received the fallback mean. The Proposal's minimum and maximum support summarize
+the eligible Training rows.
 
 ## What it can't tell you
 

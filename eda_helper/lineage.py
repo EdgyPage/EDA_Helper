@@ -237,9 +237,11 @@ def write_lineage(clean_folder: Path, lineage: list[LineageEntry],
     return lineage_file
 
 
-def read_lineage(clean_folder: Path) -> tuple[list[LineageEntry], list[CleaningScriptRecord]]:
+def read_lineage(clean_folder: Path, *, allow_empty: bool = False
+                 ) -> tuple[list[LineageEntry], list[CleaningScriptRecord]]:
     """The Lineage, and the record of each Cleaning script, that `write_lineage` wrote in the
-    Clean dataset's folder, `clean_folder`, as they were written."""
+    Clean dataset's folder, `clean_folder`, as they were written. Callers reading an older
+    Derived set can accept an object with absent record fields as empty for those fields."""
     lineage_file = clean_folder / LINEAGE_FILE
     if not lineage_file.is_file():
         refuse(f"The Clean dataset {clean_folder.name} has no {LINEAGE_FILE}, so the Lineage "
@@ -247,6 +249,8 @@ def read_lineage(clean_folder: Path) -> tuple[list[LineageEntry], list[CleaningS
                "prepare Workflow.")
     try:
         saved = json.loads(lineage_file.read_text(encoding="utf-8"))
+        if allow_empty and isinstance(saved, dict):
+            saved = {"entries": [], "cleaning_scripts": []} | saved
         lineage = [LineageEntry(**fields) for fields in saved["entries"]]
         cleaning_scripts = [CleaningScriptRecord(**fields)
                             for fields in saved["cleaning_scripts"]]

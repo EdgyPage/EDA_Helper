@@ -240,8 +240,8 @@ class CleanDatasetToWrite:
     the Study with its version, such as `clean-orders-3`; `cache_name`, the column cache whose
     `cached_columns` it keeps; `new_columns`, the names of the columns the step made, each put
     in its `StepInputs.columns` with its change record; `part`, each row's part of the Split;
-    and `profile`, as JSON values. The runner adds the run's Lineage and a copy of its Run
-    file."""
+    `profile`, as JSON values, and optional `split_units`, the Split's row-aligned Unit codes.
+    The runner adds the run's Lineage and a copy of its Run file."""
 
     name: str
     cache_name: str
@@ -249,6 +249,7 @@ class CleanDatasetToWrite:
     new_columns: list[str]
     part: pd.Series
     profile: dict[str, object]
+    split_units: np.ndarray | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

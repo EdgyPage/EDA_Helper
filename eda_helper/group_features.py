@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 import pandas as pd
 
@@ -14,12 +16,14 @@ _SAFE_SUM_VALUE = (np.finfo(float).max / 2) / np.iinfo(np.intp).max
 
 
 def group_aggregates(frame: pd.DataFrame, *, group: str | None = None, values: list[str],
-                     training_rows: np.ndarray, include_proposed: bool = False) -> pd.DataFrame:
+                     training_rows: np.ndarray, include_proposed: bool = False,
+                     application_fills: Mapping[str, float] | None = None) -> pd.DataFrame:
     """Return row-aligned features for a Grouping column, fitted on Training rows only.
 
     The default is the Training row count. With the proposed features, add the Training mean,
     the value minus that mean, and a percentile rank from 0 to 1 against observed Training
     values. The rank counts half of the equal values along with all lower values.
+    An optional fitted fill evaluates missing rows against the same observed Training values.
     """
     if group is None:
         return pd.DataFrame(index=frame.index)
@@ -32,12 +36,16 @@ def group_aggregates(frame: pd.DataFrame, *, group: str | None = None, values: l
         for value in values:
             numbers = _observed_numbers(frame[value])
             observed_rows = np.isfinite(numbers)
-            mean, deviation = training_group_means_and_deviations(numbers, codes, training)
+            reference = training & observed_rows
+            if application_fills is not None and value in application_fills:
+                numbers[~observed_rows] = application_fills[value]
+                observed_rows = np.isfinite(numbers)
+            mean, deviation = training_group_means_and_deviations(numbers, codes, reference)
             stem = f"{value}_by_{group}"
             output[f"{stem}_mean"] = mean
             output[f"{stem}_deviation"] = deviation
             output[f"{stem}_rank"] = _percentile_ranks(
-                numbers, codes, observed_rows, training & observed_rows, len(groups))
+                numbers, codes, observed_rows, reference, len(groups))
     return pd.DataFrame(output, index=frame.index, copy=False)
 
 

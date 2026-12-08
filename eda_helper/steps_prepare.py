@@ -477,7 +477,8 @@ def clean_dataset_export(inputs: StepInputs) -> StepResult:
     return StepResult(change_records=records, lineage_entries=entries, study_items=[
         CleanDatasetToWrite(name=_clean_name_of(inputs), cache_name=folder.name,
                             cached_columns=kept, new_columns=list(made), part=split.part,
-                            profile=profile)],
+                            profile=profile | {"split_cut_dates": split.cut_dates},
+                            split_units=split.units)],
         artifacts=[_missing_patterns_artifact(open_clean_dataset(folder, kept),
                                               len(split.part))],
         sizes={"n": len(split.part), "c": len(decided)})

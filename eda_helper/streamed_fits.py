@@ -33,7 +33,7 @@ the rows' scores.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
@@ -117,6 +117,7 @@ class StreamedFit:
     alpha: float | None
     r_squared: float | None
     passes: int
+    aliased_terms: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -157,7 +158,8 @@ def sample_for_fit(population: int, seed: int) -> Sample:
 
 def ols_fit(target: np.ndarray, predictors: dict[str, np.ndarray], *,
             standard_errors: str, level: float, levels: dict[str, list[str]] | None = None,
-            clusters: np.ndarray | None = None, chunk_rows: int | None = None) -> StreamedFit:
+            clusters: np.ndarray | None = None, chunk_rows: int | None = None,
+            generated: frozenset[str] = frozenset()) -> StreamedFit:
     """Least squares of `target` on a constant and `predictors`, reading the rows in chunks,
     each coefficient's interval at confidence `level`.
 
@@ -177,6 +179,13 @@ def ols_fit(target: np.ndarray, predictors: dict[str, np.ndarray], *,
     rows_per_chunk = _chunk_rows_of(len(terms), chunk_rows)
     triangle, rows_used, rows_left_out = _least_squares_triangle(
         target, predictors, levels, clusters, rows_per_chunk)
+    all_terms = terms
+    selected = independent_generated_terms(
+        triangle[:, :-1], list(predictors), levels, generated)
+    if selected is not None:
+        terms = [all_terms[index] for index in selected]
+        triangle = _merged_triangle(np.empty((0, len(terms) + 1)),
+                                    triangle[:, [*selected, -1]])
     coefficients, inverse = _solution_of(triangle, terms)
     residual_df = rows_used - len(terms)
     residual_sum = float(triangle[-1, -1] ** 2)
@@ -187,24 +196,38 @@ def ols_fit(target: np.ndarray, predictors: dict[str, np.ndarray], *,
     cluster_count = None
     passes = 1
     if standard_errors in ("HC3", "clustered"):
+        original = None
+        if standard_errors == "HC3" and generated:
+            flags = _generated_term_flags(list(predictors), levels, generated)
+            if selected is not None:
+                flags = flags[selected]
+            if flags.any():
+                original = _original_hc3_design(triangle, terms, flags)
         middle, cluster_count = _least_squares_middle(
-            target, predictors, levels, clusters, rows_per_chunk, coefficients, inverse)
-        covariance = _sandwich_of(inverse, middle, cluster_count, rows_used, len(terms))
+            target, predictors, levels, clusters, rows_per_chunk, coefficients, inverse,
+            selected, original=original)
+        if middle is None:
+            covariance = np.full_like(inverse, np.nan)
+        else:
+            covariance = _sandwich_of(inverse, middle, cluster_count, rows_used, len(terms))
         passes = 2
     if cluster_count is not None:
         t_df = cluster_count - 1
-    return _fit_of(
+    fit = _fit_of(
         model="OLS", terms=terms, coefficients=coefficients, covariance=covariance,
         standard_error_kind=standard_errors, t_df=t_df, residual_df=residual_df,
         clusters=cluster_count, population=len(target), rows_used=rows_used,
         rows_left_out=rows_left_out, dispersion=dispersion, alpha=None,
         r_squared=1.0 - residual_sum / total_sum, passes=passes, level=level)
+    return _restore_aliased_terms(fit, all_terms, selected)
 
 
 def _least_squares_middle(target: np.ndarray, predictors: dict[str, np.ndarray],
                           levels: dict[str, list[str]], clusters: np.ndarray | None,
                           rows_per_chunk: int, coefficients: np.ndarray,
-                          inverse: np.ndarray) -> tuple[np.ndarray, int | None]:
+                          inverse: np.ndarray, selected: list[int] | None, *,
+                          original: tuple[np.ndarray, np.ndarray] | None
+                          ) -> tuple[np.ndarray | None, int | None]:
     """The middle of least squares' robust sandwich, from a second pass over the rows once the
     coefficients are known, and the number of clusters, or None without them. Without
     clusters it is HC3's: the sum over rows of x xᵀ e² / (1 - h)², where e is the row's
@@ -212,19 +235,48 @@ def _least_squares_middle(target: np.ndarray, predictors: dict[str, np.ndarray],
     outer product of each cluster's summed x e."""
     middle = np.zeros_like(inverse)
     cluster_sums: dict[object, np.ndarray] = {}
-    for chunk in _chunks_of(target, predictors, levels, clusters, rows_per_chunk):
+    defined = True
+    for chunk in _chunks_of(target, predictors, levels, clusters, rows_per_chunk, selected):
         residuals = chunk.target - chunk.design @ coefficients
         if chunk.clusters is None:
             leverages = np.einsum("ij,jk,ik->i", chunk.design, inverse, chunk.design)
-            _check_no_row_sets_a_coefficient(leverages)
+            singleton = leverages >= 1.0 - COLLINEAR_SHARE
+            if singleton.any():
+                _check_supplied_leverage(chunk.design, singleton, leverages, original)
+                defined = False
+            if not defined:
+                continue
             scores = chunk.design * (residuals / (1.0 - leverages))[:, np.newaxis]
             middle += scores.T @ scores
         else:
             scores = chunk.design * residuals[:, np.newaxis]
             _add_cluster_sums(cluster_sums, chunk.clusters, scores)
     if clusters is None:
-        return middle, None
+        return middle if defined else None, None
     return _cluster_middle_of(cluster_sums), len(cluster_sums)
+
+
+def _original_hc3_design(triangle: np.ndarray, terms: list[str], generated: np.ndarray
+                         ) -> tuple[np.ndarray, np.ndarray]:
+    """Recover the supplied terms' inverse cross-product on the same complete rows."""
+    supplied = np.flatnonzero(~generated)
+    named = [terms[index] for index in supplied]
+    design = triangle[:, np.r_[supplied, -1]]
+    reduced = _merged_triangle(np.empty((0, len(named) + 1)), design)
+    _, inverse = _solution_of(reduced, named)
+    return supplied, inverse
+
+
+def _check_supplied_leverage(design: np.ndarray, singleton: np.ndarray, leverages: np.ndarray,
+                             original: tuple[np.ndarray, np.ndarray] | None) -> None:
+    """Refuse if an original term alone can fix a coefficient on a single row."""
+    if original is None:
+        _check_no_row_sets_a_coefficient(leverages)
+        return
+    columns, inverse = original
+    supplied = design[np.ix_(singleton, columns)]
+    original_leverage = np.einsum("ij,jk,ik->i", supplied, inverse, supplied)
+    _check_no_row_sets_a_coefficient(original_leverage)
 
 
 def _check_no_row_sets_a_coefficient(leverages: np.ndarray) -> None:
@@ -278,7 +330,8 @@ def _sandwich_of(bread: np.ndarray, middle: np.ndarray, cluster_count: int | Non
 
 def glm_fit(family: str, target: np.ndarray, predictors: dict[str, np.ndarray], *,
             standard_errors: str, level: float, levels: dict[str, list[str]] | None = None,
-            clusters: np.ndarray | None = None, chunk_rows: int | None = None) -> StreamedFit:
+            clusters: np.ndarray | None = None, chunk_rows: int | None = None,
+            generated: frozenset[str] = frozenset()) -> StreamedFit:
     """A generalized linear model of `target` on a constant and `predictors`, by iteratively
     reweighted least squares, one pass over the rows per iteration, until the coefficients
     settle; then one more pass for the standard errors. Each coefficient's interval is at
@@ -302,10 +355,19 @@ def glm_fit(family: str, target: np.ndarray, predictors: dict[str, np.ndarray], 
                        clusters)
     terms = _terms_of(predictors, levels)
     rows_per_chunk = _chunk_rows_of(len(terms), chunk_rows)
+    all_terms = terms
+    selected = None
+    if generated:
+        triangle, _, _ = _least_squares_triangle(target, predictors, levels, clusters,
+                                                  rows_per_chunk)
+        selected = independent_generated_terms(
+            triangle[:, :-1], list(predictors), levels, generated)
+        if selected is not None:
+            terms = [all_terms[index] for index in selected]
     coefficients, alpha, passes = _irls_solution(family, target, predictors, levels,
-                                                 clusters, rows_per_chunk, terms)
+                                                 clusters, rows_per_chunk, terms, selected)
     final = _final_sums_of(family, target, predictors, levels, clusters, rows_per_chunk,
-                            coefficients, alpha)
+                            coefficients, alpha, selected)
     residual_df = final.rows_used - len(terms)
     dispersion = 1.0
     if family == "Gamma":
@@ -326,17 +388,19 @@ def glm_fit(family: str, target: np.ndarray, predictors: dict[str, np.ndarray], 
     model_alpha = None
     if family == "negative binomial":
         model_alpha = alpha
-    return _fit_of(
+    fit = _fit_of(
         model=family, terms=terms, coefficients=coefficients, covariance=covariance,
         standard_error_kind=standard_errors, t_df=t_df, residual_df=residual_df,
         clusters=cluster_count, population=len(target), rows_used=final.rows_used,
         rows_left_out=final.rows_left_out, dispersion=dispersion, alpha=model_alpha,
-        r_squared=None, passes=passes + 1, level=level)
+        r_squared=None, passes=passes + 1 + int(bool(generated)), level=level)
+    return _restore_aliased_terms(fit, all_terms, selected)
 
 
 def _irls_solution(family: str, target: np.ndarray, predictors: dict[str, np.ndarray],
                    levels: dict[str, list[str]], clusters: np.ndarray | None,
-                   rows_per_chunk: int, terms: list[str]) -> tuple[np.ndarray, float, int]:
+                   rows_per_chunk: int, terms: list[str], selected: list[int] | None
+                   ) -> tuple[np.ndarray, float, int]:
     """The GLM's settled coefficients, its alpha (1 but for the negative binomial), and the
     passes taken. Each pass solves one weighted least squares from the rows; for the negative
     binomial it also takes one Newton step in log alpha, so both settle together at their
@@ -346,7 +410,7 @@ def _irls_solution(family: str, target: np.ndarray, predictors: dict[str, np.nda
     for passes in range(1, MOST_PASSES + 1):
         triangle, alpha_slope, alpha_curve = _iteration_sums(
             family, target, predictors, levels, clusters, rows_per_chunk, coefficients,
-            float(np.exp(log_alpha)))
+            float(np.exp(log_alpha)), len(terms), selected)
         new_coefficients, _ = _solution_of(triangle, terms)
         alpha_step = 0.0
         if family == "negative binomial" and coefficients is not None:
@@ -374,16 +438,17 @@ def _has_settled(old: np.ndarray, new: np.ndarray, alpha_step: float) -> bool:
 def _iteration_sums(family: str, target: np.ndarray, predictors: dict[str, np.ndarray],
                     levels: dict[str, list[str]], clusters: np.ndarray | None,
                     rows_per_chunk: int, coefficients: np.ndarray | None,
-                    alpha: float) -> tuple[np.ndarray, float, float]:
+                    alpha: float, term_count: int, selected: list[int] | None
+                    ) -> tuple[np.ndarray, float, float]:
     """One iteration's pass over the rows: the triangle R of the weighted design and working
     response, [√w X, √w z], whose solution is the next coefficients; and for the negative
     binomial, the first and second derivatives of the log-likelihood in log alpha at the
     current means. The first pass, with no coefficients yet, starts from means near the
     Target's own values, as statsmodels does."""
-    triangle = np.zeros((0, len(_terms_of(predictors, levels)) + 1))
+    triangle = np.zeros((0, term_count + 1))
     alpha_slope = 0.0
     alpha_curve = 0.0
-    for chunk in _chunks_of(target, predictors, levels, clusters, rows_per_chunk):
+    for chunk in _chunks_of(target, predictors, levels, clusters, rows_per_chunk, selected):
         if coefficients is None:
             _check_target_values(family, chunk.target)
             mean = _starting_mean_of(family, chunk.target)
@@ -406,7 +471,8 @@ def _iteration_sums(family: str, target: np.ndarray, predictors: dict[str, np.nd
 
 def _final_sums_of(family: str, target: np.ndarray, predictors: dict[str, np.ndarray],
                    levels: dict[str, list[str]], clusters: np.ndarray | None,
-                   rows_per_chunk: int, coefficients: np.ndarray, alpha: float) -> _FinalSums:
+                   rows_per_chunk: int, coefficients: np.ndarray, alpha: float,
+                   selected: list[int] | None) -> _FinalSums:
     """The last pass over the rows, at the settled coefficients: everything the standard
     errors need. A row's score is x (y - μ) / (g'(μ) V(μ)), for the link g and variance V;
     its observed information is x xᵀ w (1 + (y - μ) c / (g'(μ) V(μ))), where w is its IRLS
@@ -420,7 +486,7 @@ def _final_sums_of(family: str, target: np.ndarray, predictors: dict[str, np.nda
     cluster_sums: dict[object, np.ndarray] = {}
     rows_used = 0
     rows_left_out = 0
-    for chunk in _chunks_of(target, predictors, levels, clusters, rows_per_chunk):
+    for chunk in _chunks_of(target, predictors, levels, clusters, rows_per_chunk, selected):
         mean = _mean_of(family, chunk.design @ coefficients)
         variance = _variance_of(family, mean, alpha)
         slope = _link_slope_of(family, mean)
@@ -575,6 +641,59 @@ def _solution_of(triangle: np.ndarray, terms: list[str]) -> tuple[np.ndarray, np
     return coefficients, root_inverse @ root_inverse.T
 
 
+def independent_generated_terms(triangle: np.ndarray, predictors: list[str],
+                                levels: dict[str, list[str]], generated: frozenset[str]
+                                ) -> list[int] | None:
+    """Keep the original design, except for generated terms that add no independent column."""
+    if not generated:
+        return None
+    optional = _generated_term_flags(predictors, levels, generated)
+    basis = np.empty(triangle.shape)
+    kept = []
+    rank = 0
+    for index, may_drop in enumerate(optional):
+        vector = triangle[:, index]
+        whole = np.linalg.norm(vector)
+        active = basis[:, :rank]
+        remainder = vector - active @ (active.T @ vector)
+        remainder -= active @ (active.T @ remainder)
+        independent = np.linalg.norm(remainder) > COLLINEAR_SHARE * whole
+        if independent:
+            basis[:, rank] = remainder / np.linalg.norm(remainder)
+            rank += 1
+        if independent or not may_drop:
+            kept.append(index)
+    return kept if len(kept) < len(optional) else None
+
+
+def _generated_term_flags(predictors: list[str], levels: dict[str, list[str]],
+                          generated: frozenset[str]) -> np.ndarray:
+    """Mark each design term that came from a generated Predictor."""
+    optional = [False]
+    for name in predictors:
+        count = len(levels[name]) - 1 if name in levels else 1
+        optional.extend([name in generated] * count)
+    return np.array(optional, dtype=bool)
+
+
+def _restore_aliased_terms(fit: StreamedFit, terms: list[str], selected: list[int] | None
+                           ) -> StreamedFit:
+    """Restore the model design's term order with no inference for the omitted terms."""
+    if selected is None:
+        return fit
+    omitted = sorted(set(range(len(terms))) - set(selected))
+    filled = {}
+    for name in ("coefficients", "standard_errors", "statistics", "p_values",
+                 "interval_low", "interval_high"):
+        expanded = np.full(len(terms), 0.0 if name == "coefficients" else np.nan)
+        expanded[selected] = getattr(fit, name)
+        filled[name] = expanded
+    covariance = np.full((len(terms), len(terms)), np.nan)
+    covariance[np.ix_(selected, selected)] = fit.covariance
+    return replace(fit, terms=terms, covariance=covariance, **filled,
+                   aliased_terms=tuple(terms[index] for index in omitted))
+
+
 def _check_no_combination(design_part: np.ndarray, terms: list[str]) -> None:
     """Refuse when a term is (nearly) a combination of the terms before it: in the triangle R,
     the diagonal holds the size of each term's part the earlier terms don't explain, and the
@@ -726,7 +845,7 @@ def _chunk_rows_of(term_count: int, chunk_rows: int | None) -> int:
 
 def _chunks_of(target: np.ndarray, predictors: dict[str, np.ndarray],
                levels: dict[str, list[str]], clusters: np.ndarray | None,
-               rows_per_chunk: int) -> Iterator[_Chunk]:
+               rows_per_chunk: int, selected: list[int] | None = None) -> Iterator[_Chunk]:
     """Each chunk of `rows_per_chunk` rows in turn, its design built and its incomplete rows
     left out: the one place a fit reads its rows."""
     for start in range(0, len(target), rows_per_chunk):
@@ -752,6 +871,8 @@ def _chunks_of(target: np.ndarray, predictors: dict[str, np.ndarray],
             missing |= _missing_in(clusters[start:stop])
             cluster_part = clusters[start:stop][~missing]
         complete = ~missing
+        if selected is not None:
+            columns = [columns[index] for index in selected]
         yield _Chunk(design=np.column_stack(columns)[complete],
                      target=np.asarray(target[start:stop], dtype=np.float64)[complete],
                      clusters=cluster_part, rows_left_out=int(missing.sum()))

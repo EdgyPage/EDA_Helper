@@ -104,6 +104,14 @@ EFFECTS_READS = ("effects.outcome_time_column", "effects.follow_up_days",
 UNUSUAL_ROWS_AND_DRIFT_TITLE = "Find unusual rows and measure drift"
 UNUSUAL_ROWS_AND_DRIFT_NOTE = (
     f'"{UNUSUAL_ROWS_AND_DRIFT_TITLE}" is a placeholder and produces no results yet.')
+EXPLORE_FEATURES_NOTE = (
+    "The models step adds date parts for configured dates, missing indicators and levels, "
+    "Training category frequencies, and Training counts for named Grouping columns. In the "
+    "Run file, use `columns.features.date_pairs` for days between dates, "
+    "`columns.features.holidays` for a holiday file, or `columns.features.lags` for the "
+    "previous value and rolling windows. For an optional change such as clipping, bins or "
+    "target encoding, read the Proposal's evidence and accept it to include the feature. "
+    "Each fitted model's Report section links its Predictors to Lineage and fitted settings.")
 
 PREPARE = Workflow(
     name="prepare",
@@ -176,7 +184,9 @@ EXPLORE = Workflow(
              title="Fit the models on every Predictor offered and on those kept after pruning, "
                    "scored on the Validation part, and propose models beyond those always run "
                    "(such as the Gamma model or log-OLS) where the model checks find a reason",
-             reads=("objective", "columns.fills", "columns.features", "suite.add",
+             reads=("objective", "columns.fills", "columns.features",
+                    "columns.grouping_columns", "columns.period_columns",
+                    "effects.outcome_time_column", "suite.add",
                     "suite.only", "suite.settings", "suite.leaderboard", "suite.search",
                     "suite.pin", "suite.budget", "suite.fit_weights", "suite.interactions",
                     "suite.coverage", "combinations", "decisions"),
@@ -384,6 +394,8 @@ def _workflow_overview_lines(workflow: Workflow) -> list[str]:
     lines += ["", f"End goal: {workflow.end_goal}.", ""]
     if workflow.name in ("explore", "describe"):
         lines += [UNUSUAL_ROWS_AND_DRIFT_NOTE, ""]
+    if workflow.name == "explore":
+        lines += [EXPLORE_FEATURES_NOTE, ""]
     lines += _flowchart_lines(workflow)
     lines += [""]
     lines += _table_lines(workflow)

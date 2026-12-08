@@ -69,6 +69,33 @@ FEATURE_CATALOG: tuple[FeatureEntry, ...] = (
     FeatureEntry(name=_SPLINES, column_types=_NUMBERS, default="proposed",
                  guide_entry="number-splines",
                  leakage_rule="Fit knots on Training rows only. Compare models on Validation."),
+    FeatureEntry(name="frequency encoding", column_types=("categorical", "ordinal", "boolean"),
+                 default="on", guide_entry="frequency-encoding",
+                 leakage_rule="Count each level's rows on Training only."),
+    FeatureEntry(name="target encoding", column_types=("categorical", "ordinal", "boolean"),
+                 default="proposed", guide_entry="target-encoding",
+                 leakage_rule="Use eligible Training Targets from outside this row's Unit."),
+    FeatureEntry(name="ordered codes", column_types=("ordinal",), default="on",
+                 guide_entry="ordered-codes", leakage_rule="Use the decided category order."),
+    FeatureEntry(name="threshold indicators", column_types=("ordinal",), default="proposed",
+                 guide_entry="threshold-indicators",
+                 leakage_rule="Choose the cutoff from Training levels in the decided order."),
+    FeatureEntry(name="length", column_types=("identifier", "free text"), default="proposed",
+                 guide_entry="identifier-length",
+                 leakage_rule="Use only this row's text as known at prediction time."),
+    FeatureEntry(name="prefix", column_types=("identifier", "free text"), default="proposed",
+                 guide_entry="identifier-prefix",
+                 leakage_rule="Use only this row's text as known at prediction time."),
+    FeatureEntry(name="group count", column_types=(), default="on",
+                 guide_entry="group-aggregates",
+                 leakage_rule="Count the Grouping column's rows on Training only."),
+    FeatureEntry(name="group aggregates", column_types=(), default="proposed",
+                 guide_entry="group-aggregates",
+                 leakage_rule="Use observed Training values from the same group."),
+    FeatureEntry(name="lags and rolling windows", column_types=(), default="named",
+                 guide_entry="lags-and-rolling-windows",
+                 leakage_rule="Use only eligible, strictly earlier rows of the same Unit "
+                              "within a forward Split boundary."),
 )
 
 
@@ -130,7 +157,7 @@ def fit_features(
     date_pairs: Sequence[tuple[str, str]] = (),
     holidays: tuple[str, ...] | None = None,
     quantile_bins: int | None = None,
-    units: np.ndarray | None = None,
+    units: np.ndarray | pd.arrays.IntegerArray | None = None,
     minimum_bin_units: int = 1,
 ) -> Iterator[FittedFeature]:
     """Fit date parts, named date features, missing indicators and selected number features.

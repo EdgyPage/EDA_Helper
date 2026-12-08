@@ -43,7 +43,7 @@ FIELDS = {
               "ledger_id"],
     "ColumnCacheToWrite": ["name", "chunks", "column_types"],
     "CleanDatasetToWrite": ["name", "cache_name", "cached_columns", "new_columns", "part",
-                            "profile"],
+                            "profile", "split_units"],
     "DerivedSetToWrite": ["name", "clean_dataset", "columns"],
     "ModelToWrite": ["target", "fit"],
     "StepInputs": ["columns", "run_file", "earlier", "study_folder"],

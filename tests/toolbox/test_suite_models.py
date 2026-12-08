@@ -2021,3 +2021,22 @@ def test_permutation_importance_at_most_2_5_times_as_long_doubling_the_predictor
 @pytest.mark.scaling
 def test_permutation_importance_holds_memory_flat_as_the_predictors_double() -> None:
     scaling.check_peak_flat(importances_at, (4, 8))
+
+
+def test_a_held_out_level_cannot_change_nominal_reference_order_or_coefficients() -> None:
+    training = ["north", "south"] * 240
+    part = pd.Series(pd.Categorical(["validation", *(["training"] * len(training))],
+                                    categories=PARTS))
+    response = pd.Series(np.random.default_rng(17).normal(size=len(part)), name="target")
+    results = []
+    for held_level in ("south", "unseen"):
+        values = [held_level, *training]
+        vendor = pd.Series(pd.Categorical(values, categories=list(dict.fromkeys(values))))
+        columns = {"part": part, "target": response, "vendor": vendor,
+                   "generated": pd.Series(np.ones(len(part)))}
+        rows = suite_models.model_rows_of(
+            columns, "target", "numeric", {"full": ["vendor", "generated"]}, seed=41,
+            level=0.95, generated=frozenset({"generated"}))
+        assert rows.levels["vendor"] == ["north", "south"]
+        results.append(suite_models.fit_ols(rows, "full").coefficients)
+    pd.testing.assert_frame_equal(*results)

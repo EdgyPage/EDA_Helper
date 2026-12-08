@@ -84,6 +84,22 @@ def test_group_percentile_ranks_share_the_midrank_and_use_the_same_groups_traini
     assert ranks.loc[8] > ranks.loc[7]
 
 
+def test_a_filled_row_uses_the_observed_training_reference_for_its_group() -> None:
+    frame = pd.DataFrame({"site": ["north"] * 4 + ["south"],
+                          "value": [10., 30., np.nan, np.nan, np.nan]})
+    training = np.array([True, True, True, False, True])
+    features = group_features.group_aggregates(
+        frame, group="site", values=["value"], training_rows=training, include_proposed=True,
+        application_fills={"value": 30.})
+
+    assert features.loc[[2, 3], "value_by_site_mean"].tolist() == [20., 20.]
+    assert features.loc[[2, 3], "value_by_site_deviation"].tolist() == [10., 10.]
+    assert features.loc[[2, 3], "value_by_site_rank"].tolist() == [0.75, 0.75]
+    assert features.loc[4, ["value_by_site_mean", "value_by_site_deviation",
+                            "value_by_site_rank"]].isna().all()
+    assert frame["value"].isna().sum() == 3
+
+
 def test_no_grouping_column_adds_no_group_features(
         grouped_rows: tuple[pd.DataFrame, np.ndarray]) -> None:
     frame, training = grouped_rows

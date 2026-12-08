@@ -208,3 +208,24 @@ def test_a_new_column_of_whole_days_is_a_date_and_one_with_times_a_timestamp(
     index = json.loads((tmp_path / "dates-made-1" / "columns.json").read_text(
         encoding="utf-8"))
     assert [entry["type"] for entry in index["columns"]] == ["date", "timestamp"]
+
+
+def test_saved_split_units_are_internal_and_absent_from_legacy_datasets(tmp_path: Path) -> None:
+    old = write_example(tmp_path)
+    assert clean_dataset.read_split_units(old, len(PART)) is None
+    folder = tmp_path / "clean-orders-2"
+    codes = np.array([7, 8, 7, 9], dtype=np.int64)
+    clean_dataset.write_clean_dataset(
+        folder, cache_folder=tmp_path / "cache-orders", cached_columns=KEPT,
+        new_columns={}, part=PART, lineage={}, profile={}, run_file=tmp_path / "run.json",
+        split_units=codes)
+    saved = clean_dataset.read_split_units(folder, len(PART))
+    np.testing.assert_array_equal(saved, codes)
+    assert is_mapped(saved)
+    assert list(clean_dataset.open_clean_dataset(folder)) == KEPT + ["part"]
+    exported = tmp_path / "orders-with-units.csv"
+    eh.to_csv(folder, exported)
+    names = exported.read_text(encoding="utf-8").splitlines()[0].split(",")
+    assert names == KEPT + ["part"]
+    with pytest.raises(Refused, match="one Unit code per row"):
+        clean_dataset.read_split_units(folder, len(PART) + 1)

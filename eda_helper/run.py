@@ -851,7 +851,7 @@ def _write_study_items(run_folder: Path, workflow: Workflow, results: dict[str, 
                 cached_columns=item.cached_columns,
                 new_columns=_columns_named(item.new_columns, columns, item.name),
                 part=item.part, lineage=lineage_json, profile=item.profile,
-                run_file=run_folder / RUN_FILE)
+                run_file=run_folder / RUN_FILE, split_units=item.split_units)
             print(f"  Wrote the Clean dataset {item.name}: {folder}")
             _delete_superseded_caches(study_folder, item.cache_name)
         elif isinstance(item, DerivedSetToWrite):

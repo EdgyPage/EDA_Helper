@@ -25,7 +25,7 @@ from .cache import (BOOLEAN_LEVELS, CACHE_KIND, CODED_TYPES, MEASURE_TYPES, SLIC
                     cached_column, code_dtype_of, file_names_of, is_column_folder,
                     read_column_entry, read_column_index, read_levels, write_column_index,
                     write_levels)
-from .paths import LINEAGE_FILE, RUN_FILE
+from .paths import LINEAGE_FILE, RUN_FILE, SPLIT_UNITS_FILE
 from .refusals import refuse
 
 CLEAN_KIND = "Clean dataset"
@@ -102,7 +102,7 @@ def open_clean_dataset(folder: Path, columns: list[str] | None = None
 def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: list[str],
                         new_columns: dict[str, pd.Series], part: pd.Series,
                         lineage: dict[str, object], profile: dict[str, object],
-                        run_file: Path) -> None:
+                        run_file: Path, split_units: np.ndarray | None = None) -> None:
     """Write the Clean dataset `folder`, named `clean-<dataset>-<n>`, once: the
     `cached_columns` kept from the column cache in `cache_folder`, copied file by file; the
     `new_columns` prepare made, such as a transformed Predictor, each row for row with the
@@ -118,6 +118,8 @@ def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: lis
     names = cached_columns + list(new_columns)
     _check_names(names)
     _check_row_for_row(new_columns | {PART_COLUMN: part}, rows, "the Clean dataset")
+    if split_units is not None:
+        _check_split_units(split_units, rows)
     part_codes = pd.Categorical(part, categories=PARTS).codes
     if np.any(part_codes < 0):
         refuse("The Split's part column holds a value that is missing or isn't one of "
@@ -130,6 +132,8 @@ def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: lis
         entries.append(_write_series(partial, column, files[column], series))
     np.save(partial / f"{files[PART_COLUMN]}.npy", part_codes.astype(code_dtype_of(3)))
     write_levels(partial, files[PART_COLUMN], PARTS)
+    if split_units is not None:
+        np.save(partial / SPLIT_UNITS_FILE, split_units, allow_pickle=False)
     entries.append({"name": PART_COLUMN, "file": files[PART_COLUMN], "type": "categorical"})
     write_column_index(partial, {"kind": CLEAN_KIND, "rows": rows, "columns": entries})
     (partial / LINEAGE_FILE).write_text(json.dumps(lineage, ensure_ascii=False, indent=1),
@@ -138,6 +142,25 @@ def write_clean_dataset(folder: Path, *, cache_folder: Path, cached_columns: lis
                                           encoding="utf-8", newline="\n")
     shutil.copyfile(run_file, partial / RUN_FILE)
     partial.rename(folder)
+
+
+def read_split_units(folder: Path, rows: int) -> np.ndarray | None:
+    """Map the Split's saved Unit codes, where a Clean dataset carries them."""
+    path = folder / SPLIT_UNITS_FILE
+    if not path.is_file():
+        return None
+    try:
+        codes = np.load(path, mmap_mode="r", allow_pickle=False)
+    except (OSError, ValueError):
+        refuse("The Clean dataset's saved Split Units could not be read. Export it again "
+               "from Prepare to restore them.")
+    _check_split_units(codes, rows)
+    return codes
+
+
+def _check_split_units(codes: np.ndarray, rows: int) -> None:
+    if codes.shape != (rows,) or codes.dtype.kind not in "iu" or np.any(codes < 0):
+        refuse("The Clean dataset's saved Split Units must give one Unit code per row.")
 
 
 def write_derived_set(folder: Path, clean_folder: Path, columns: dict[str, pd.Series],

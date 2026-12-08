@@ -515,3 +515,51 @@ def test_a_glm_coefficient_s_one_sided_form_reads_the_normal(direction: str) -> 
                 else (stats.norm.cdf(z), full.params[1] + reach))
     assert streamed_fits.one_sided_coefficient(fit, "x1", direction=direction,
                                                level=0.90) == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize("family", ["OLS", "Logit"])
+def test_only_generated_aliases_leave_the_identifiable_fit_unchanged(family: str) -> None:
+    table = _table(600, seed=74)
+    x = table["x1"]
+    original = {"x": x}
+    duplicated = {"x": x, "copy": 2 * x, "constant_marker": np.zeros(len(x))}
+    expected = _alias_fit(family, table, original)
+    with pytest.raises(Refused, match="combination"):
+        _alias_fit(family, table, duplicated)
+    with pytest.raises(Refused, match="combination"):
+        _alias_fit(family, table, duplicated, generated=frozenset({"constant_marker"}))
+    generated = frozenset({"copy", "constant_marker"})
+    fitted = _alias_fit(family, table, duplicated, generated=generated)
+    assert fitted.aliased_terms == ("copy", "constant_marker")
+    np.testing.assert_allclose(fitted.coefficients[:2], expected.coefficients,
+                               rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(fitted.standard_errors[:2], expected.standard_errors,
+                               rtol=1e-12, atol=1e-12)
+    assert np.isnan(fitted.standard_errors[2:]).all()
+    np.testing.assert_array_equal(fitted.coefficients[2:], [0, 0])
+
+
+def _alias_fit(family: str, rows: dict[str, np.ndarray], predictors: dict[str, np.ndarray], *,
+               generated: frozenset[str] = frozenset()) -> streamed_fits.StreamedFit:
+    """Fit the same test design by OLS or Logit."""
+    if family == "OLS":
+        return streamed_fits.ols_fit(rows["numeric"], predictors, standard_errors="HC3",
+                                    level=0.95, generated=generated)
+    return streamed_fits.glm_fit(family, rows[family], predictors, standard_errors="HC0",
+                                level=0.95, generated=generated)
+
+
+def test_a_generated_alias_does_not_hide_a_supplied_hc3_singleton() -> None:
+    rows = _table(600, seed=74)
+    singleton = np.zeros(600)
+    singleton[-1] = 1
+    predictors = {"supplied": singleton, "generated": 2 * singleton}
+    with pytest.raises(Refused, match="One row alone"):
+        _alias_fit("OLS", rows, predictors, generated=frozenset({"generated"}))
+    predictors["generated"] = rows["x1"]
+    with pytest.raises(Refused, match="One row alone"):
+        _alias_fit("OLS", rows, predictors, generated=frozenset({"generated"}))
+    predictors = {"supplied": rows["x1"], "generated": singleton}
+    fitted = _alias_fit("OLS", rows, predictors, generated=frozenset({"generated"}))
+    assert np.isfinite(fitted.coefficients).all()
+    assert np.isnan(fitted.standard_errors).all()

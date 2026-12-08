@@ -236,6 +236,8 @@ def test_predict_on_the_raw_validation_rows_replays_the_run_s_predictions(
                                    rtol=1e-9, atol=1e-12)
     assert "distance_km_log" in fitted._fit.predictors
     assert "items_was_missing" in fitted._fit.predictors
+    assert "order_date_month" in fitted._fit.predictors
+    assert "site_frequency" in fitted._fit.predictors
 
 
 def test_a_prediction_batch_explains_new_levels_fills_and_extrapolation(

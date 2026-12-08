@@ -126,7 +126,7 @@ from .records import LineageEntry, Proposal, Sample
 from .refusals import Refused, refuse
 from .run_file import ALWAYS_RUN, MODEL_DATA, OUT, SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
 from .segments import error_statistics_of, ranking_measures_of, ranking_values_of
-from .streamed_fits import StreamedFit, glm_fit, ols_fit
+from .streamed_fits import StreamedFit, glm_fit, independent_generated_terms, ols_fit
 from .suite_transforms import PowerLambda, residual_box_cox_lambda, smeared_means
 from .text import number_text, percent_text
 from .wording import count_of, joined_as_list
@@ -302,6 +302,7 @@ class ModelRows:
     left_out_column: str | None = None
     weights: np.ndarray | None = None
     settings: dict[str, dict[str, int | float | str]] = field(default_factory=dict)
+    generated: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -326,6 +327,8 @@ class FittedModel:
     coefficients: pd.DataFrame | None = None
     tree: pd.DataFrame | None = None
     split_pairs: list[tuple[str, str]] = field(default_factory=list)
+    selected_terms: tuple[int, ...] | None = None
+    aliased_terms: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -408,7 +411,9 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
                   predictor_sets: dict[str, list[str]], *, unit_key: str | None = None,
                   seed: int, level: float, left_out: str | None = None,
                   weights: str | None = None, settings: dict[str, object] | None = None,
-                  fills: dict[str, str] | None = None) -> ModelRows:
+                  fills: dict[str, str] | None = None,
+                  generated: frozenset[str] = frozenset(),
+                  unpooled: frozenset[str] = frozenset()) -> ModelRows:
     """The rows the models of `target` read, from a Clean dataset's `columns` as
     `clean_dataset.open_clean_dataset` gives them, its part column among them.
 
@@ -443,7 +448,7 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     _check_model_request(columns, target, target_type, predictor_sets,
                          [name for name in (unit_key, left_out, weights) if name is not None])
     names = _every_predictor_of(predictor_sets)
-    values, classes = _target_numbers_of(columns[target], target_type)
+    values, classes = target_numbers_of(columns[target], target_type)
     complete = ~np.isnan(values)
     units = None
     if unit_key is not None:
@@ -467,7 +472,8 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
     part = np.where(complete & ~marked, part_codes, -1).astype(np.int8)
     training = part == TRAINING
     _check_training_rows(int(training.sum()), target)
-    predictors, levels, pooled = _pooled_predictors_of(after_fills.columns, names, training)
+    predictors, levels, pooled = _pooled_predictors_of(
+        after_fills.columns, names, training, unpooled, keep_missing=bool(generated))
     sample_rows = settings.get(SAMPLE_ROWS_SETTING.name, SAMPLE_ROWS_SETTING.default)
     sample = stated_sample(int(training.sum()), sample_rows, seed)
     return ModelRows(target=target, target_type=target_type, values=values, classes=classes,
@@ -481,7 +487,7 @@ def model_rows_of(columns: Mapping[str, pd.Series], target: str, target_type: st
                      fill_rows={fill.column: int((_missing_rows_of(columns[fill.column])
                                                   & (part >= 0)).sum())
                                 for fill in after_fills.fills},
-                     left_out_column=left_out, weights=row_weights,
+                     left_out_column=left_out, weights=row_weights, generated=generated,
                      settings={model: dict(values) for model, values in settings.items()
                                if model != SAMPLE_ROWS_SETTING.name})
 
@@ -539,7 +545,7 @@ def _every_predictor_of(predictor_sets: dict[str, list[str]]) -> list[str]:
     return names
 
 
-def _target_numbers_of(series: pd.Series, target_type: str) -> tuple[np.ndarray, list[str]]:
+def target_numbers_of(series: pd.Series, target_type: str) -> tuple[np.ndarray, list[str]]:
     """Each row's Target as a number, NaN where missing, and its classes: a measure as it is,
     with no classes; a coded Target as each row's class position, refused when its column
     isn't coded as its type says."""
@@ -654,7 +660,7 @@ def _with_indicators(predictor_sets: dict[str, list[str]],
         listed = []
         for name in predictors:
             listed.append(name)
-            if name in indicators:
+            if name in indicators and indicators[name] not in predictors:
                 listed.append(indicators[name])
         with_indicators[set_name] = listed
     return with_indicators
@@ -674,7 +680,8 @@ def _counts_of(part_codes: np.ndarray, complete: np.ndarray,
 
 
 def _pooled_predictors_of(columns: Mapping[str, pd.Series], names: list[str],
-                          training: np.ndarray) -> tuple[dict[str, np.ndarray],
+                          training: np.ndarray, unpooled: frozenset[str], *, keep_missing: bool
+                          ) -> tuple[dict[str, np.ndarray],
                                                          dict[str, list[str]], pd.DataFrame]:
     """Each Predictor's values as the models read them, each category's levels after
     pooling, and a table of each level pooled with its complete Training rows."""
@@ -688,26 +695,45 @@ def _pooled_predictors_of(columns: Mapping[str, pd.Series], names: list[str],
             continue
         codes = np.asarray(series.array.codes)
         level_names = [str(level) for level in series.dtype.categories]
-        counts = np.bincount(codes[training & (codes >= 0)], minlength=len(level_names))
-        kept = _kept_codes_of(counts)
+        observed = codes[training & (codes >= 0)]
+        counts = np.bincount(observed, minlength=len(level_names))
+        order = np.arange(len(level_names))
+        if keep_missing and not (series.cat.ordered or series.cat.categories.dtype.kind == "b"):
+            order = pd.unique(observed)
+        kept = _kept_codes_of(counts, level_names, name in unpooled, order,
+                              keep_missing=keep_missing)
         levels[name] = [level_names[code] for code in kept]
-        if len(kept) == len(level_names):
+        if kept == list(range(len(level_names))):
             predictors[name] = codes
             continue
-        levels[name].append(_pooled_level_name(levels[name]))
-        predictors[name] = _codes_after_pooling(codes, kept, len(level_names))
+        kept_codes = set(kept)
+        left = [code for code in range(len(level_names)) if code not in kept_codes]
+        # A Validation-only level must not add an unsupported term to the Training design.
+        fallback = 0
+        if not keep_missing or not kept or counts[left].any():
+            fallback = len(kept)
+            levels[name].append(_pooled_level_name(levels[name]))
+        predictors[name] = _codes_after_pooling(codes, kept, len(level_names), fallback)
         pooled += [{"predictor": name, "level": level_names[code],
-                    "training_rows": int(counts[code])}
-                   for code in range(len(level_names)) if code not in set(kept)]
+                    "training_rows": int(counts[code])} for code in left]
     return predictors, levels, pd.DataFrame(pooled,
                                             columns=["predictor", "level", "training_rows"])
 
 
-def _kept_codes_of(counts: np.ndarray) -> list[int]:
+def _kept_codes_of(counts: np.ndarray, levels: list[str], unpooled: bool, order: np.ndarray, *,
+                   keep_missing: bool) -> list[int]:
     """The codes of the levels a category keeps, in code order: those with at least
     RARE_LEVEL_ROWS complete Training rows, and among them its MOST_LEVELS largest."""
-    largest_first = np.argsort(-counts, kind="stable")[:MOST_LEVELS]
-    return sorted(int(code) for code in largest_first if counts[code] >= RARE_LEVEL_ROWS)
+    if unpooled:
+        return order[counts[order] > 0].tolist()
+    largest_first = order[np.argsort(-counts[order], kind="stable")[:MOST_LEVELS]]
+    kept = {int(code) for code in largest_first if counts[code] >= RARE_LEVEL_ROWS}
+    if keep_missing and MISSING_LEVEL in levels:
+        missing = levels.index(MISSING_LEVEL)
+        if counts[missing]:
+            kept.add(missing)
+            order = np.append(order[order != missing], missing)
+    return [int(code) for code in order if code in kept]
 
 
 def _pooled_level_name(kept_levels: list[str]) -> str:
@@ -717,9 +743,10 @@ def _pooled_level_name(kept_levels: list[str]) -> str:
     return POOLED_LEVEL
 
 
-def _codes_after_pooling(codes: np.ndarray, kept: list[int], level_count: int) -> np.ndarray:
-    """Each row's code among the kept levels, the pooled level last, -1 still missing."""
-    mapping = np.full(level_count, len(kept), dtype=np.int16)
+def _codes_after_pooling(codes: np.ndarray, kept: list[int], level_count: int,
+                         fallback: int) -> np.ndarray:
+    """Each row's code among kept levels, the fitted fallback, or -1 for missing."""
+    mapping = np.full(level_count, fallback, dtype=np.int16)
     mapping[kept] = np.arange(len(kept), dtype=np.int16)
     return np.where(codes >= 0, mapping[np.maximum(codes, 0)], -1).astype(np.int16)
 
@@ -881,6 +908,17 @@ def _fit_with_warnings(row: ModelRow, rows: ModelRows,
                                             caught_warning.category.__name__)
         if sentence not in library_warnings:
             library_warnings.append(sentence)
+    if fit.aliased_terms:
+        terms = _first_five_listed(list(fit.aliased_terms))
+        library_warnings.append(f"{row.title} on the {set_name} Predictors could not estimate "
+                                f"separate coefficients for {terms}. On the Training rows "
+                                "these generated terms repeat information already in the fit "
+                                "or never vary.")
+    if (isinstance(fit.estimator, StreamedFit) and fit.estimator.standard_error_kind == "HC3"
+            and np.isnan(fit.estimator.standard_errors).all()):
+        library_warnings.append(f"{row.title} on the {set_name} Predictors made predictions. "
+                                "One Training row fixes a coefficient, so HC3 standard errors "
+                                "and coefficient intervals are unavailable.")
     return fit, library_warnings
 
 
@@ -927,6 +965,7 @@ def _streamed_model(row: str, rows: ModelRows, set_name: str, fit: StreamedFit) 
     return FittedModel(name=model_name_of(row, set_name), row=row, predictor_set=set_name,
                        predictors=rows.predictor_sets[set_name], sample=None,
                        rows_used=fit.rows_used, estimator=fit,
+                       aliased_terms=fit.aliased_terms,
                        coefficients=_coefficients_table_of(fit))
 
 
@@ -982,7 +1021,8 @@ def fit_ols(rows: ModelRows, set_name: str) -> FittedModel:
     standard errors, which allow the spread to change from row to row."""
     predictors = rows.predictor_sets[set_name]
     fit = ols_fit(_training_target_of(rows), _columns_in(rows, predictors),
-                  standard_errors="HC3", level=rows.level, levels=_levels_in(rows, predictors))
+                  standard_errors="HC3", level=rows.level, levels=_levels_in(rows, predictors),
+                  generated=rows.generated.intersection(predictors))
     return _streamed_model("ols", rows, set_name, fit)
 
 
@@ -1002,7 +1042,8 @@ def _glm_model(row: str, family: str, rows: ModelRows, set_name: str) -> FittedM
     """A streamed GLM of `family` on one list of Predictors."""
     predictors = rows.predictor_sets[set_name]
     fit = glm_fit(family, _training_target_of(rows), _columns_in(rows, predictors),
-                  standard_errors="HC0", level=rows.level, levels=_levels_in(rows, predictors))
+                  standard_errors="HC0", level=rows.level, levels=_levels_in(rows, predictors),
+                  generated=rows.generated.intersection(predictors))
     return _streamed_model(row, rows, set_name, fit)
 
 
@@ -1033,9 +1074,9 @@ def fit_multinomial_logit(rows: ModelRows, set_name: str) -> FittedModel:
     predictors = rows.predictor_sets[set_name]
     positions = _sample_positions_of(rows)
     target = _class_codes_of(rows, positions)
-    results = sm.MNLogit(target, _design_of(rows, predictors, positions)).fit(
-        disp=False, maxiter=MOST_ITERATIONS)
-    terms = _terms_of(rows, predictors)
+    design, terms, selected, aliased = _independent_sample_design(
+        rows, predictors, positions, constant=True)
+    results = sm.MNLogit(target, design).fit(disp=False, maxiter=MOST_ITERATIONS)
     reach = normal_reach_of(rows.level) * results.bse.T.ravel()
     params = results.params.T.ravel()
     table = pd.DataFrame({"class": np.repeat(rows.classes[1:], len(terms)),
@@ -1043,13 +1084,14 @@ def fit_multinomial_logit(rows: ModelRows, set_name: str) -> FittedModel:
                           "standard_error": results.bse.T.ravel(),
                           "p_value": results.pvalues.T.ravel(),
                           "interval_low": params - reach, "interval_high": params + reach})
-    return _sampled_model("multinomial_logit", rows, set_name, results, table)
+    fit = _sampled_model("multinomial_logit", rows, set_name, results, table)
+    return replace(fit, selected_terms=selected, aliased_terms=aliased)
 
 
 def predict_multinomial_logit(fit: FittedModel, rows: ModelRows,
                               positions: np.ndarray) -> np.ndarray:
     """Each class's chance from the multinomial Logit."""
-    return fit.estimator.predict(_design_of(rows, fit.predictors, positions))
+    return fit.estimator.predict(_prediction_design(fit, rows, positions, constant=True))
 
 
 def fit_ordered_logit(rows: ModelRows, set_name: str) -> FittedModel:
@@ -1058,19 +1100,52 @@ def fit_ordered_logit(rows: ModelRows, set_name: str) -> FittedModel:
     predictors = rows.predictor_sets[set_name]
     positions = _sample_positions_of(rows)
     target = _class_codes_of(rows, positions)
-    design = _design_of(rows, predictors, positions, constant=False)
-    results = OrderedModel(target, design, distr="logit").fit(
+    design, terms, selected, aliased = _independent_sample_design(
+        rows, predictors, positions, constant=False)
+    exog = design if design.shape[1] else None
+    results = OrderedModel(target, exog, distr="logit").fit(
         method="bfgs", disp=False, maxiter=MOST_ITERATIONS)
-    terms = _terms_of(rows, predictors)[1:]
-    return _sampled_model("ordered_logit", rows, set_name, results,
-                          _statsmodels_table(results, terms, rows.level))
+    fit = _sampled_model("ordered_logit", rows, set_name, results,
+                         _statsmodels_table(results, terms, rows.level))
+    return replace(fit, selected_terms=selected, aliased_terms=aliased)
 
 
 def predict_ordered_logit(fit: FittedModel, rows: ModelRows,
                           positions: np.ndarray) -> np.ndarray:
     """Each level's chance from the ordered Logit."""
-    design = _design_of(rows, fit.predictors, positions, constant=False)
+    design = _prediction_design(fit, rows, positions, constant=False)
     return fit.estimator.model.predict(fit.estimator.params, exog=design)
+
+
+def _independent_sample_design(rows: ModelRows, predictors: list[str], positions: np.ndarray, *,
+                               constant: bool
+                               ) -> tuple[np.ndarray, list[str], tuple[int, ...] | None,
+                                          tuple[str, ...]]:
+    """Select independent generated terms with the same rank rule as the streamed fits."""
+    terms = _terms_of(rows, predictors)
+    generated = rows.generated.intersection(predictors)
+    if not generated:
+        return (_design_of(rows, predictors, positions, constant=constant),
+                terms[0 if constant else 1:], None, ())
+    design = _design_of(rows, predictors, positions)
+    selection = independent_generated_terms(
+        np.linalg.qr(design, mode="r"), predictors, rows.levels, generated)
+    if selection is None:
+        return design[:, 0 if constant else 1:], terms[0 if constant else 1:], None, ()
+    retained = set(selection)
+    aliases = tuple(term for index, term in enumerate(terms) if index not in retained)
+    start = 0 if constant else 1
+    return (design[:, selection[start:]], [terms[index] for index in selection[start:]],
+            tuple(index - start for index in selection[start:]), aliases)
+
+
+def _prediction_design(fit: FittedModel, rows: ModelRows, positions: np.ndarray, *,
+                       constant: bool) -> np.ndarray:
+    """Make the same independent columns the original fit read."""
+    design = _design_of(rows, fit.predictors, positions, constant=constant)
+    if fit.selected_terms is not None:
+        return design[:, fit.selected_terms]
+    return design
 
 
 def fit_quantile_median(rows: ModelRows, set_name: str) -> FittedModel:
@@ -1571,13 +1646,15 @@ def fit_log_ols(rows: ModelRows, set_name: str) -> FittedModel:
     log_target = np.full(len(rows.values), np.nan)
     log_target[training] = np.log(rows.values[training])
     fit = ols_fit(log_target, _columns_in(rows, predictors), standard_errors="HC3",
-                  level=rows.level, levels=_levels_in(rows, predictors))
+                  level=rows.level, levels=_levels_in(rows, predictors),
+                  generated=rows.generated.intersection(predictors))
     residuals = [log_target[part] - _design_of(rows, predictors, part) @ fit.coefficients
                  for part in _chunks_of(np.flatnonzero(training))]
     return FittedModel(name=model_name_of("log_ols", set_name), row="log_ols",
                        predictor_set=set_name, predictors=predictors, sample=None,
                        rows_used=fit.rows_used,
                        estimator=_LogOls(fit=fit, residuals=np.concatenate(residuals)),
+                       aliased_terms=fit.aliased_terms,
                        coefficients=_coefficients_table_of(fit))
 
 
@@ -1601,16 +1678,26 @@ def fit_robust_regression(rows: ModelRows, set_name: str) -> FittedModel:
     which pass 500 MB on 200,000 rows."""
     predictors = rows.predictor_sets[set_name]
     positions = _sample_positions_of(rows)
-    fit = _huber_fit(rows.values[positions], _design_of(rows, predictors, positions))
+    design, _, selected, aliased = _independent_sample_design(
+        rows, predictors, positions, constant=True)
+    fit = _huber_fit(rows.values[positions], design)
+    terms = _terms_of(rows, predictors)
+    if selected is not None:
+        coefficients = np.zeros(len(terms))
+        errors = np.full(len(terms), np.nan)
+        coefficients[list(selected)] = fit.coefficients
+        errors[list(selected)] = fit.standard_errors
+        fit = replace(fit, coefficients=coefficients, standard_errors=errors)
     reach = normal_reach_of(rows.level) * fit.standard_errors
-    table = pd.DataFrame({"class": "", "term": _terms_of(rows, predictors),
+    table = pd.DataFrame({"class": "", "term": terms,
                           "coefficient": fit.coefficients,
                           "standard_error": fit.standard_errors,
                           "p_value": 2 * stats.norm.sf(np.abs(fit.coefficients
                                                               / fit.standard_errors)),
                           "interval_low": fit.coefficients - reach,
                           "interval_high": fit.coefficients + reach})
-    return _sampled_model("robust_regression", rows, set_name, fit, table)
+    return replace(_sampled_model("robust_regression", rows, set_name, fit, table),
+                   aliased_terms=aliased)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1744,8 +1831,11 @@ def elastic_net_inference_of(fit: FittedModel, rows: ModelRows) -> pd.DataFrame:
     design = _design_of(rows, fit.predictors, positions, constant=False)
     terms = _terms_of(rows, fit.predictors)[1:]
     columns = {term: design[:, terms.index(term)] for term in kept}
+    generated = list(rows.generated.intersection(fit.predictors))
+    generated_terms = frozenset(_terms_of(rows, generated)[1:])
     return _coefficients_table_of(ols_fit(rows.values[positions], columns,
-                                          standard_errors="HC3", level=rows.level))
+                                          standard_errors="HC3", level=rows.level,
+                                          generated=generated_terms.intersection(kept)))
 
 
 def predict_on_design(fit: FittedModel, rows: ModelRows, positions: np.ndarray) -> np.ndarray:
@@ -2156,6 +2246,84 @@ def prediction_ranking_of(actual: np.ndarray, predicted: np.ndarray, units: np.n
     return class_statistics_of(actual.astype(np.int64), chances,
                                predicted_classes_of(predicted, target_type), code,
                                chances[:, code], units, weights=weights)
+
+
+@dataclass(frozen=True, kw_only=True)
+class FeatureValidation:
+    """The single unbinned fit and Validation data shared by its feature comparisons."""
+
+    model: ModelRow
+    positions: np.ndarray
+    actual: np.ndarray
+    units: np.ndarray
+    weights: np.ndarray | None
+    plain: Callable[[np.ndarray], dict[str, np.ndarray]]
+    point: np.ndarray
+
+
+def feature_validation_of(original: ModelRows, model: str, units: np.ndarray
+                          ) -> FeatureValidation | None:
+    """Fit the unbinned model once, and keep its ranking on the Validation rows."""
+    positions = np.flatnonzero(original.part == VALIDATION)
+    if not len(positions):
+        return None
+    row = model_row(model)
+    plain_fit, _ = _fit_with_warnings(row, original, "full")
+    if plain_fit is None:
+        return None
+    actual = original.values[positions]
+    held_units = units[positions]
+    weights = None if original.weights is None else original.weights[positions]
+    plain = prediction_ranking_of(
+        actual, predictions_of(plain_fit, original, positions), held_units,
+        original.target_type, weights)
+    once = np.ones((1, len(np.unique(held_units))), dtype=np.int32)
+    point = ranking_keys_of(plain(once), original.target_type)[0]
+    return FeatureValidation(model=row, positions=positions, actual=actual, units=held_units,
+                             weights=weights, plain=plain, point=point)
+
+
+def compare_feature_on_validation(
+        original: FeatureValidation, candidate: ModelRows
+        ) -> tuple[np.ndarray, np.ndarray, tuple[float, float], tuple[float, float]] | None:
+    """Compare fits on the same Validation rows and whole-Unit draws.
+
+    A smaller ranking key and a positive paired improvement favor the candidate.
+    """
+    positions = original.positions
+    if not np.array_equal(positions, np.flatnonzero(candidate.part == VALIDATION)):
+        return None
+    changed_fit, _ = _fit_with_warnings(original.model, candidate, "full")
+    if changed_fit is None:
+        return None
+    changed = prediction_ranking_of(
+        original.actual, predictions_of(changed_fit, candidate, positions), original.units,
+        candidate.target_type, original.weights)
+
+    def keys(statistics: Callable[[np.ndarray], dict[str, np.ndarray]],
+             draws: np.ndarray) -> np.ndarray:
+        return ranking_keys_of(statistics(draws), candidate.target_type)
+
+    once = np.ones((1, len(np.unique(original.units))), dtype=np.int32)
+    plain_key = original.point
+    changed_key = keys(changed, once)[0]
+    if candidate.target_type in NUMBER_TYPES:
+        scale = float(np.max(np.abs(original.actual)))
+        tolerance = 64 * np.finfo(np.float64).eps * scale
+        same = np.abs(changed_key - plain_key) <= tolerance
+        changed_key[same] = plain_key[same]
+    if tuple(changed_key) >= tuple(plain_key):
+        return plain_key, changed_key, (math.nan, math.nan), (math.nan, math.nan)
+
+    def measures(draws: np.ndarray) -> dict[str, np.ndarray]:
+        score = keys(changed, draws)[:, 0]
+        return {"score": score, "gain": keys(original.plain, draws)[:, 0] - score}
+
+    estimates = estimates_with_unit_intervals_of(measures, original.units, candidate.seed,
+                                                 candidate.level)
+    _, score_low, score_high = estimates["score"]
+    _, gain_low, gain_high = estimates["gain"]
+    return plain_key, changed_key, (score_low, score_high), (gain_low, gain_high)
 
 
 def _scored_columns_of(rows: ModelRows, actual: np.ndarray, predicted: np.ndarray,
@@ -2633,15 +2801,22 @@ def outlier_check_of(rows: ModelRows) -> dict[str, object]:
     check = "rows with large misses pulling OLS"
     measure = "robust regression's largest shift, in OLS's standard errors"
     try:
-        robust = fit_robust_regression(rows, set_name).estimator.coefficients
         ols = ols_fit(rows.values[positions],
                       {name: rows.predictors[name][positions] for name in predictors},
                       standard_errors="HC3", level=rows.level,
-                      levels=_levels_in(rows, predictors))
+                      levels=_levels_in(rows, predictors),
+                      generated=rows.generated.intersection(predictors))
+        robust = fit_robust_regression(rows, set_name).estimator.coefficients
     except (Refused, np.linalg.LinAlgError) as failure:
         return _unchecked_row(rows, "robust_regression", check=check, measure=measure,
                               reason=f"The check couldn't be made: {failure}")
-    shifts = np.abs(robust - ols.coefficients) / ols.standard_errors
+    observed = np.isfinite(ols.standard_errors) & (ols.standard_errors > 0)
+    if not observed.any():
+        return _unchecked_row(rows, "robust_regression", check=check, measure=measure,
+                              reason="No OLS terms have a positive standard error.")
+    shifts = np.full(len(robust), -np.inf)
+    np.divide(np.abs(robust - ols.coefficients), ols.standard_errors,
+              where=observed, out=shifts)
     term = int(np.argmax(shifts))
     reach = (ols.interval_high[term] - ols.coefficients[term]) / ols.standard_errors[term]
     proposed = bool(shifts[term] > reach)

@@ -74,6 +74,7 @@ from .charts_findings import (
 from .charts_winner import charts_from_tables
 from .costs import reads_setting
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
+from .features import FEATURE_CATALOG
 from .lineage import add_lineage_entry, read_lineage
 from .model_cards import card_id_of, terms_text_of
 from .paths import PACKET_FOLDER
@@ -82,7 +83,8 @@ from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting
 from .run_plan import BASELINE_ROW, FITTED_MODEL_NAME, models_offered_for
 from .segments import (FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, SEGMENT_TEST_METHOD, found_note_of,
                        leaderboard_slots_of, ranking_measures_of, ranking_rule_of)
-from .steps_explore import (MISSINGNESS, MISSINGNESS_ENTRY, MODELS_PROFILE, SCORE_DETAIL_IDS,
+from .steps_explore import (FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE, MISSINGNESS,
+                            MISSINGNESS_ENTRY, MODELS_PROFILE, SCORE_DETAIL_IDS,
                             SEGMENTS_PROFILE, WEIGHTS_SENTENCE)
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_models import NUMBER_TYPES, model_row
@@ -189,7 +191,7 @@ def explore_report(inputs: StepInputs) -> report.ReportPage:
     graphs it drew, which the runner writes."""
     profiles = _profiles_of(inputs)
     lineage = _lineage_of(inputs, profiles)
-    links = report.links_of(inputs, _linked_columns_of(profiles))
+    links = report.links_of(inputs, _linked_columns_of(inputs, profiles))
     inputs = _with_openings_said(inputs, links)
     segment_claims = _claims_by_table(inputs.earlier[SEGMENTS].claims)
     confirmation_claims = _claims_by_table(inputs.earlier[CONFIRMATION].claims)
@@ -289,12 +291,16 @@ def _views_of(links: report.ReportLinks, profile: dict[str, object]) -> list[_Vi
     return [_View(label=label, whose=f"{target} = {label}", yes_no=True) for label in labels]
 
 
-def _linked_columns_of(profiles: list[dict[str, object]]) -> list[str]:
+def _linked_columns_of(inputs: StepInputs, profiles: list[dict[str, object]]) -> list[str]:
     """The columns the page gives a Lineage: each Target, its Predictors and the column each
     one's transform pairs it with, in the order first named."""
     columns = []
     for profile in profiles:
         columns += [profile["target"], *profile["predictors"], *_partners_of(profile)]
+    for artifact in inputs.earlier[MODELS].artifacts:
+        if artifact.id.startswith(f"{MODELS_PROFILE}-"):
+            for feature in artifact.data.get("features", []):
+                columns.extend(feature["names"])
     return [str(column) for column in dict.fromkeys(columns)]
 
 
@@ -1044,6 +1050,7 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     if pooled is not None:
         shown.append(_table_html(pooled))
     shown += _fills_html(inputs, links, target)
+    shown += _features_html(inputs, links, target)
     shown += _checks_html(inputs, links, profile)
     shown += _winner_warnings_of(profile, links, inputs.run_file.get("suite", {}))
     shown += _fit_details_html(inputs, target)
@@ -1471,6 +1478,35 @@ def _model_proposals_of(inputs: StepInputs, target: str) -> list[Proposal]:
             if proposal.id.startswith(f"model:{target}:")]
 
 
+def _features_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> list[str]:
+    """Show the feature settings and each matching Proposal and Decision."""
+    made = links.artifacts.get(artifact_id_of(FEATURE_TABLE, target))
+    shown = []
+    used = set()
+    if made is not None:
+        saved = artifact_id_of(MODELS_PROFILE, target)
+        shown.append("<p>The Model cards name the features each fit reads. The feature table "
+                     "summarizes the settings and the rules that limit which rows they use. "
+                     "The models profile gives the exact fitted values. "
+                     f"{report.citation_chips([made.id, saved], links)}</p>")
+        used.update(made.data["feature"])
+    for proposal in inputs.earlier[MODELS].proposals:
+        if proposal.id.startswith(f"{FEATURE_PROPOSAL_PREFIX}{target}:"):
+            shown.append(report.proposal_html(proposal, report.decision_of(proposal.id, inputs),
+                                              links))
+            used.add(proposal.change["feature"])
+    warning_prefix = f"{artifact_id_of('test:feature-warning', target)}-"
+    for key, artifact in links.artifacts.items():
+        if key.startswith(warning_prefix):
+            warning = page.escaped_text(artifact.data["warning"])
+            shown.append(f'<p class="warning">{warning}</p>')
+    possible = [entry.guide_entry for entry in FEATURE_CATALOG if entry.name in used]
+    guides = tuple(dict.fromkeys(entry for entry in possible if entry in links.guide_titles))
+    if guides:
+        shown.append(f"<p>{_guide_links(guides, links)}</p>")
+    return shown
+
+
 def _fit_details_html(inputs: StepInputs, target: str) -> list[str]:
     """Each fit's details, collapsed: the coefficients, the trees' splits, the elastic net's
     intervals, the calibration bands; and the pairs a tree splits on together, as candidates
@@ -1644,6 +1680,11 @@ def _card_formula_html(data: dict[str, object], links: report.ReportLinks) -> st
     sentences.append(page.escaped_text(f"{bracket}."))
     table = pd.DataFrame(data["coefficients"]).rename(columns={
         "interval_low": f"{level} interval low", "interval_high": f"{level} interval high"})
+    if table[f"{level} interval low"].isna().any():
+        sentences.append("An empty interval means it was unavailable for that coefficient.")
+        sentences.append("If the fit warning names a generated term that repeats information "
+                         "or never varies, its zero is a placeholder for an unavailable "
+                         "coefficient estimate.")
     table["term"] = terms_text_of(table["term"])
     shown = page.data_table(table, p_value_columns=page.P_VALUE_COLUMNS)
     return (f"<p>Its formula, which rebuilds each prediction by hand: "

@@ -33,7 +33,8 @@ from .records import CleaningScriptRecord, LineageEntry, Proposal
 from .refusals import Refused, refuse
 from .run_file import read_run_file
 from .segments import SegmentCondition, rows_meeting
-from .steps_explore import MODELS_PROFILE, PROFILE, _model_rows_again_of
+from .steps_explore import (MODELS_PROFILE, PROFILE, _RoteFeature, _model_rows_again_of,
+                            _pointwise_feature_columns, _saved_feature_recipes)
 from .steps_prepare import _decided_types, _kept_change
 from .suite_models import FittedModel as ModelFit
 from .suite_models import (
@@ -90,6 +91,11 @@ class FittedModel:
         the run read its own, through the Study's Cleaning scripts, a chunk at a time.
         With several original sources, use the original source name for one file or give a
         Batch folder containing files named for their sources.
+
+        Saved target-encoding means apply to Units absent from Training. Choose a model
+        without group ranks or lag and rolling features for a new Raw file. Those features
+        need reference rows. When the Toolbox rebuilds a saved fit, it uses the original
+        Clean dataset.
 
         Each chunk's columns get the types, transforms, pooled levels and fills the run gave
         its own, and are then predicted. The predictions are written as they are made, never
@@ -344,9 +350,11 @@ class _Replay:
     rows: ModelRows
     raw_types: dict[str, dict[str, object]]
     transforms: list[_Transform]
+    features: list[_RoteFeature]
     top_levels: dict[str, dict[str, object]]
     seen_levels: dict[str, np.ndarray]
     pooled_levels: dict[str, str]
+    held_only_levels: dict[str, np.ndarray]
     bounds: dict[str, tuple[float, float]]
     unit_key: str | None
     sources: list[str]
@@ -375,17 +383,37 @@ def _replay_of(model: FittedModel) -> _Replay:
     trained = read_model_rows(folder, model._card)
     indicators = {fill.indicator for fill in trained.fills if fill.indicator is not None}
     needed = [name for name in model._fit.predictors if name not in indicators]
-    raw_types, transforms = _recipes_of(clean_folder, prepare, profile, lineage, needed)
+    fitted_features, sources = _pointwise_recipes(folder, target, needed)
+    raw_types, transforms = _recipes_of(clean_folder, prepare, profile, lineage, sources)
     bounds = _training_bounds_of(model._fit, trained, needed)
-    seen, pooled = _training_levels_of(clean_folder, profile, trained, needed)
+    seen, pooled, held_only = _training_levels_of(clean_folder, profile, trained, needed)
     empty = np.empty(0)
     rows = replace(trained, predictors={}, values=empty, part=empty, filled=empty,
                    units=None, weights=None, counts=pd.DataFrame(), pooled=pd.DataFrame(),
                    sample=replace(trained.sample, rows=empty))
     return _Replay(rows=rows, raw_types=raw_types, transforms=transforms,
+                   features=fitted_features, held_only_levels=held_only,
                    top_levels=profile["top_levels"], seen_levels=seen, pooled_levels=pooled,
                    bounds=bounds, unit_key=profile["unit_key"],
                    sources=prepare["inputs"]["raw_data_sources"], scripts=scripts)
+
+
+def _pointwise_recipes(folder: Path, target: str, needed: list[str]
+                        ) -> tuple[list[_RoteFeature], list[str]]:
+    """Recover saved feature recipes for new rows and the original columns they read."""
+    setup = _read_packet_json(folder, artifact_id_of(MODELS_PROFILE, target))
+    fitted = []
+    sources = set(needed)
+    for feature in reversed(_saved_feature_recipes(setup)):
+        if not sources.intersection(feature.names):
+            continue
+        if feature.kind in ("group aggregates", "lags and rolling windows"):
+            refuse(f"This model reads {feature.kind}. Predicting from a new Raw data file "
+                   "requires its reference rows. Use a model without that feature.")
+        fitted.append(feature)
+        sources.difference_update(feature.names)
+        sources.update(feature.sources)
+    return list(reversed(fitted)), sorted(sources)
 
 
 def _recipes_of(clean_folder: Path, prepare: dict[str, object], profile: dict[str, object],
@@ -476,10 +504,12 @@ def _training_bounds_of(fit: ModelFit, rows: ModelRows,
 
 
 def _training_levels_of(clean_folder: Path, profile: dict[str, object], rows: ModelRows,
-                        names: list[str]) -> tuple[dict[str, np.ndarray], dict[str, str]]:
+                        names: list[str]) -> tuple[dict[str, np.ndarray], dict[str, str],
+                                                   dict[str, np.ndarray]]:
     """Sorted observed levels, without a Python set entry for every raw level."""
     seen = {}
     pooled = {}
+    held_only = {}
     training = rows.part == TRAINING
     for name in names:
         if name not in rows.levels:
@@ -488,15 +518,18 @@ def _training_levels_of(clean_folder: Path, profile: dict[str, object], rows: Mo
         originals = mapping.loc[mapping["training_rows"] > 0, "level"].to_numpy(dtype=object)
         kept = rows.levels[name]
         if not mapping.empty:
-            pooled[name] = rows.levels[name][-1]
-            kept = kept[:-1]
+            if rows.generated and not originals.size and len(kept):
+                held_only[name] = mapping["level"].to_numpy(dtype=object)
+            else:
+                pooled[name] = rows.levels[name][-1]
+                kept = kept[:-1]
         seen[name] = np.unique(np.concatenate((np.asarray(kept, dtype=object), originals)))
         if name in profile["top_levels"]:
             original = open_clean_dataset(clean_folder, [name])[name]
             codes = np.unique(original.array.codes[training])
             labels = original.cat.categories.take(codes[codes >= 0])
             seen[name] = np.sort(labels.astype("string").to_numpy(dtype=object))
-    return seen, pooled
+    return seen, pooled, held_only
 
 
 def _replay_chunks(source: Path, study_folder: Path,
@@ -566,6 +599,8 @@ def _prepared_chunk(raw: pd.DataFrame, replay: _Replay,
         row = transform_row(method)
         columns[name] = row.function(transform_inputs, proposal, transform.change,
                                      proposal.artifact_ids[0]).values
+    for feature in replay.features:
+        columns.update(_pointwise_feature_columns(columns, feature))
     return columns
 
 
@@ -652,6 +687,8 @@ def _category_of(name: str, series: pd.Series, raw: pd.DataFrame, replay: _Repla
     levels = replay.rows.levels[name]
     if name in replay.pooled_levels:
         text = text.where(text.isna() | text.isin(levels), replay.pooled_levels[name])
+    if name in replay.held_only_levels:
+        text = text.mask(text.isin(replay.held_only_levels[name]), levels[0])
     text = text.where(text.isin(levels))
     if unseen.any():
         detail = "level '" + shown[unseen] + f"' of {name} not seen in Training"

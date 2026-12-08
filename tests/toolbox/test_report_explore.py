@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import html
+import math
 import re
 import shutil
 import warnings
@@ -1354,14 +1355,45 @@ def test_each_card_s_predictors_link_their_lineage(example: Written, target: str
             assert f'href="#{report.lineage_anchor_of(entry["name"])}"' in part, entry["name"]
 
 
+def test_rote_group_count_is_named_and_linked_from_each_model_that_used_it(
+        example: Written) -> None:
+    part = part_of(example.text, "order_value", "cards")
+    anchor = report.lineage_anchor_of("site_count")
+    assert f'id="{anchor}"' in section_of(example.text, "lineage")
+    elements = report_checks.elements_of(report_checks.tree_of(part))
+    cards = [item for item in elements if "model-card" in item.classes()]
+    fitted = [card for card in cards
+              if "It reads no Predictor." not in report_checks.text_of(card)]
+    assert fitted
+    for card in fitted:
+        links = {item.attributes.get("href") for item in report_checks.elements_of(card)}
+        assert f"#{anchor}" in links
+
+
 def test_a_closed_form_card_shows_its_formula_link_and_coefficients(example: Written) -> None:
     read = shown(part_of(example.text, "late", "cards"))
     card = cards_of(example.inputs, "late")[card_id_of("late",
                                                             "logit (full)")]
+    profile = artifact_id_of(steps_explore.MODELS_PROFILE, "late")
+    setup = artifact_of(example.inputs, profile).data
+    generated = set()
+    for feature in setup["features"]:
+        generated.update(feature["names"])
     assert card["formula"] in read
+    unavailable = []
     for entry in card["coefficients"]:
-        for value in ("coefficient", "interval_low", "interval_high"):
-            assert text.number_text(entry[value]) in read, (entry["term"], value)
+        term, coefficient = entry["term"], entry["coefficient"]
+        assert math.isfinite(coefficient) and text.number_text(coefficient) in read, term
+        low, high = entry["interval_low"], entry["interval_high"]
+        if low is None and high is None:
+            assert term in generated and coefficient == 0, term
+            unavailable.append(term)
+        else:
+            assert low is not None and high is not None, term
+            assert math.isfinite(low) and text.number_text(low) in read, term
+            assert math.isfinite(high) and text.number_text(high) in read, term
+    assert unavailable
+    assert "An empty interval means it was unavailable for that coefficient." in read
 
 
 def test_a_transformed_predictor_s_lambda_is_shown_on_its_card(example: Written) -> None:
