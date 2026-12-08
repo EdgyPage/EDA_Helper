@@ -306,6 +306,27 @@ def test_a_table_writes_an_html_cell_as_it_is_with_its_own_class() -> None:
     assert "<td><b>check</b></td>" in table and "<td>&lt;i&gt;</td>" in table
 
 
+def test_a_large_numeric_table_keeps_its_cell_values_links_and_alignment() -> None:
+    link = '<a href="#guide-ols">OLS</a>'
+    data = pd.DataFrame({
+        "number": [-1.5] * 20, "p_value": [0.0008] * 20, "seed": [20240101] * 20,
+        "notes": ["<check>"] * 20, "link": [page.HtmlCell(html=link)] * 20,
+        "methods": [page.HtmlCell(html=link, css_class="method")] * 20,
+        "missing": [None] * 20})
+    table = page.data_table(data, table_class="scores", p_value_columns=page.P_VALUE_COLUMNS)
+    assert table.startswith('<table class="scores right-numbers"><thead>')
+    assert "<th>number</th><th>p_value</th><th>seed</th><th>notes</th>" in table
+    row = ('<td>−1.5</td><td>&lt; 0.001</td><td>20240101</td>'
+           f'<td class="text">&lt;check&gt;</td><td class="text">{link}</td>'
+           f'<td class="method">{link}</td><td></td>')
+    assert table.count(row) == len(data)
+    written = page.page("Scores", table, [], [])
+    assert ".right-numbers>tbody>tr>td:not([class]){text-align:right;" in written
+    text_heavy = page.data_table(data.drop(columns=["p_value", "seed"]))
+    assert text_heavy.startswith("<table><thead>")
+    assert '<td class="num">−1.5</td>' in text_heavy
+
+
 def test_a_table_takes_a_class_for_itself_and_for_each_row() -> None:
     table = page.data_table(pd.DataFrame({"n": [1, 2]}), row_classes=["ledger-row numbers", ""],
                             table_class="ledger")

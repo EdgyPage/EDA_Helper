@@ -214,6 +214,11 @@ SCRIPT_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u
                   "\u2029": "\\u2029"}
 
 
+_NUMERIC_TABLE_CLASS = "right-numbers"
+_NUMERIC_TABLE_CSS = (f".{_NUMERIC_TABLE_CLASS}>tbody>tr>td:not([class])"
+                      "{text-align:right;font-variant-numeric:tabular-nums}")
+
+
 def page(title: str, body: str, css: list[str], script: list[str]) -> str:
     """An HTML page, whole: titled `title`, its CSS the colour tokens and BASE_CSS, then the
     pieces of `css` in order; `body` inside its <body>; then, if `script` has any piece, one
@@ -227,7 +232,8 @@ def page(title: str, body: str, css: list[str], script: list[str]) -> str:
         if END_OF_SCRIPT.search(piece):
             raise ValueError(f"A script piece would end the page's <script> early: "
                              f"{piece[:80]}")
-    styles = "\n".join([tokens_css(), BASE_CSS, *css])
+    table_css = [_NUMERIC_TABLE_CSS] if f'{_NUMERIC_TABLE_CLASS}">' in body else []
+    styles = "\n".join([tokens_css(), BASE_CSS, *table_css, *css])
     head = ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             f"<title>{escaped_text(title)}</title><style>\n{styles}\n</style></head><body>\n")
@@ -288,6 +294,14 @@ class HtmlCell:
     css_class: str = ""
 
 
+_NUMBER_CELL = '<td class="num">'
+_TEXT_CELL = '<td class="text">'
+_TABLE_CELL = "<td>"
+_EMPTY_CELL = "<td></td>"
+# Leave small savings alone. The table-level rule itself costs about this many bytes.
+_LEAST_COMPACT_SAVING = 128
+
+
 def data_table(data: pd.DataFrame, note: str = "", *, row_classes: list[str] | None = None,
                row_ids: list[str] | None = None, table_class: str = "",
                p_value_columns: frozenset[str] = frozenset()) -> str:
@@ -299,7 +313,8 @@ def data_table(data: pd.DataFrame, note: str = "", *, row_classes: list[str] | N
     one for each row (empty for none), as does `row_ids` for its anchor, and `table_class`
     gives the table's own class. A row class or id count that differs from the number of
     rows is a ValueError, a bug in the code that asked. `p_value_columns` marks
-    the names of columns that contain p-values."""
+    the names of columns that contain p-values. A numeric-heavy table may align its numbers
+    from one table class, when that takes fewer bytes than marking individual numeric cells."""
     head = "".join(f"<th>{escaped_text(str(name))}</th>" for name in data.columns)
     seeds = [str(name) == SEED_COLUMN for name in data.columns]
     p_values = [name in p_value_columns for name in data.columns]
@@ -322,9 +337,41 @@ def data_table(data: pd.DataFrame, note: str = "", *, row_classes: list[str] | N
         cells = [_table_cell(value, is_seed, is_p_value)
                  for value, is_seed, is_p_value in zip(values, seeds, p_values, strict=True)]
         anchor = f' id="{escaped_text(row_id)}"' if row_id else ""
-        rows.append(f"<tr{anchor}{_class_attribute(row_class)}>{''.join(cells)}</tr>")
+        rows.append((f"<tr{anchor}{_class_attribute(row_class)}>", cells))
+    table_class, compact = _table_alignment(rows, table_class)
+    body = "".join(f"{opening}{''.join(map(_compact_cell, cells) if compact else cells)}</tr>"
+                   for opening, cells in rows)
     return (f"<table{_class_attribute(table_class)}>{caption}<thead><tr>{head}</tr></thead>"
-            f"<tbody>{''.join(rows)}</tbody></table>")
+            f"<tbody>{body}</tbody></table>")
+
+
+def _table_alignment(rows: list[tuple[str, list[str]]], table_class: str) -> tuple[str, bool]:
+    """Choose table-level numeric alignment when it removes enough actual markup."""
+    numeric_bytes = len(_NUMBER_CELL) - len(_TABLE_CELL)
+    if not rows or len(rows) * len(rows[0][1]) * numeric_bytes < _LEAST_COMPACT_SAVING:
+        return table_class, False
+    numeric = 0
+    unmarked_text = 0
+    for _, cells in rows:
+        numeric += sum(cell.startswith(_NUMBER_CELL) for cell in cells)
+        unmarked_text += sum(cell.startswith(_TABLE_CELL) and cell != _EMPTY_CELL
+                             for cell in cells)
+    aligned_class = f"{table_class} {_NUMERIC_TABLE_CLASS}".strip()
+    class_bytes = len(_class_attribute(aligned_class)) - len(_class_attribute(table_class))
+    saved = (numeric * numeric_bytes - unmarked_text * (len(_TEXT_CELL) - len(_TABLE_CELL))
+             - class_bytes)
+    if saved >= _LEAST_COMPACT_SAVING:
+        return aligned_class, True
+    return table_class, False
+
+
+def _compact_cell(cell: str) -> str:
+    """Move numeric alignment to the table and retain left alignment on unmarked text."""
+    if cell.startswith(_NUMBER_CELL):
+        return f"{_TABLE_CELL}{cell[len(_NUMBER_CELL):]}"
+    if cell.startswith(_TABLE_CELL) and cell != _EMPTY_CELL:
+        return f"{_TEXT_CELL}{cell[len(_TABLE_CELL):]}"
+    return cell
 
 
 def _class_attribute(css_class: str) -> str:
@@ -341,17 +388,17 @@ def _table_cell(value: object, is_seed: bool, is_p_value: bool) -> str:
     if isinstance(value, HtmlCell):
         return f"<td{_class_attribute(value.css_class)}>{value.html}</td>"
     if value is None or value is pd.NA or value is pd.NaT:
-        return "<td></td>"
+        return _EMPTY_CELL
     if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(
             value, (bool, np.bool_)):
         number = float(value)
         if math.isnan(number):
-            return "<td></td>"
+            return _EMPTY_CELL
         if is_seed:
-            return f'<td class="num">{round(number)}</td>'
+            return f"{_NUMBER_CELL}{round(number)}</td>"
         shown = p_value_text(number, label=False) if is_p_value else number_text(number)
-        return f'<td class="num">{escaped_text(shown)}</td>'
-    return f"<td>{escaped_text(str(value))}</td>"
+        return f"{_NUMBER_CELL}{escaped_text(shown)}</td>"
+    return f"{_TABLE_CELL}{escaped_text(str(value))}</td>"
 
 
 def collapsed(summary: str, body: str) -> str:
