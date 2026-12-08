@@ -33,8 +33,9 @@ from .records import CleaningScriptRecord, LineageEntry, Proposal
 from .refusals import Refused, refuse
 from .run_file import MODEL_PREDICTOR_SETS, read_run_file
 from .segments import SegmentCondition, rows_meeting
-from .steps_explore import (MODELS_PROFILE, PROFILE, _RoteFeature, _model_rows_again_of,
-                            _pointwise_feature_columns, _saved_feature_recipes)
+from .steps_explore import (MODELS_PROFILE, PROFILE, _RoteFeature, _curve_rows_again_of,
+                            _model_rows_again_of, _pointwise_feature_columns,
+                            _saved_feature_recipes)
 from .steps_prepare import _decided_types, _kept_change
 from .suite_models import FittedModel as ModelFit
 from .suite_models import (
@@ -233,8 +234,8 @@ def _models_folder_of(run_folder: Path) -> Path:
 
 
 def open_saved_model(run_folder: Path, target: str, model: str,
-                     predictors: str) -> FittedModel:
-    """Open a fit and its Model card, or refit if the installed libraries cannot load it."""
+                     predictors: str, *, allow_refit: bool = True) -> FittedModel:
+    """Open a fit and its Model card, refitting an unreadable fit only where allowed."""
     if predictors not in MODEL_PREDICTOR_SETS:
         refuse("Choose predictors='full' or predictors='pruned', as named in the Leaderboard.")
     hashes = read_model_hashes(run_folder)
@@ -251,6 +252,10 @@ def open_saved_model(run_folder: Path, target: str, model: str,
                "Restore both from the same backup of this run or start a new explore run.")
     fit = load_model_file(run_folder.parent, run_folder / MODELS_FOLDER / path, sha256)
     if fit is UNREADABLE_MODEL:
+        if not allow_refit:
+            refuse(f"The installed libraries could not open the fit of {model} for {target}. "
+                   "Use the library versions in the original Run summary, or start a new "
+                   "Explore run.")
         return _refit_saved_model(run_folder, target, model, predictors, card)
     if not isinstance(fit, ModelFit) or fit.row != model or fit.predictor_set != predictors:
         refuse(f"The saved file for {model} ({predictors}) does not hold that model.")
@@ -311,13 +316,15 @@ def _read_packet_json(run_folder: Path, artifact_id: str) -> dict[str, object]:
                "a backup of this run or start a new explore run.")
 
 
-def read_model_rows(run_folder: Path, card: dict[str, object]) -> ModelRows:
-    """Rebuild the original model rows from their saved profile, settings, level and seed."""
+def read_model_rows(run_folder: Path, card: dict[str, object], *,
+                     for_curve: bool = False) -> ModelRows:
+    """Rebuild the original rows, or replay the curve's Validation design without fitting."""
     target = card["target"]
     profile = _read_packet_json(run_folder, artifact_id_of(PROFILE, target))
     setup = _read_packet_json(run_folder, artifact_id_of(MODELS_PROFILE, target))
-    return _model_rows_again_of(run_folder.parent, profile, setup,
-                                seed=card["seed"], level=card["level"], model=card["model"])
+    read_rows = _curve_rows_again_of if for_curve else _model_rows_again_of
+    return read_rows(run_folder.parent, profile, setup, seed=card["seed"],
+                     level=card["level"], model=card["model"])
 
 
 def _refit_saved_model(run_folder: Path, target: str, model: str, predictors: str,

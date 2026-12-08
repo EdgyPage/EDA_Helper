@@ -951,16 +951,19 @@ def _load_model_curve(run_folder: Path, content: dict[str, object],
             refuse("Choose a model this run fitted for the Target.")
         if "validation" not in request.parts:
             refuse("Model curves use Validation rows. Include Validation in the graph's parts.")
-        saved = open_saved_model(run_folder, str(request.y), *model)
-        rows = read_model_rows(run_folder, saved.card)
+        saved = open_saved_model(run_folder, str(request.y), *model, allow_refit=False)
+        rows = read_model_rows(run_folder, saved.card, for_curve=True)
         curve = model_curve_of(saved._fit, rows, str(request.x))
     except Refused as failure:
         types = _graph_column_types(run_folder.parent, datasets_requests_read(content))
-        alternatives = model_curve_alternatives(request, types or {})
+        if types is None:
+            types = {}
+        alternatives = model_curve_alternatives(request, types)
         refuse(f"{failure} {alternatives}")
     available = int((rows.part == VALIDATION).sum())
     drawn = min(available, MODEL_CURVE_ROWS)
-    return ModelCurveDrawing(curve=curve, rows_drawn=drawn, rows_left_out=available - drawn)
+    return ModelCurveDrawing(curve=curve, rows_drawn=drawn, rows_left_out=available - drawn,
+                             yes_no=rows.target_type == "boolean")
 
 
 def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, object],

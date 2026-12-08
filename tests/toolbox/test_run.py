@@ -25,11 +25,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import report_checks
 from scaling import check_peak_flat
 from test_dashboard import take_away_of
 from test_report import CLEAN, graph_request, write_orders_clean_dataset
 
 import eda_helper as eh
+from eda_helper import bayesian_network
 from eda_helper import charts_distributions, graph, notes, report, run_file, workflows, wording
 from eda_helper import charts_models, clean_dataset, lineage, model_cards, steps_explore
 from eda_helper import suite_models, understanding
@@ -1421,34 +1423,84 @@ def test_adding_a_request_to_a_finished_run_reruns_no_step_and_the_report_shows_
     assert (run_folder / "packet" / "graph" / "box-minutes-by-site.svg").is_file()
 
 
-def finished_model_curve_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, calls: Calls
-                             ) -> tuple[Run, Path]:
-    """Have the stub models step save full and pruned OLS fits, cards and curves."""
-    run, folder = graphs_run(tmp_path, monkeypatch, calls)
-    predictors = ["distance_km", "site"]
-    edit_run_file(folder, lambda content: content["objective"].update(
-        targets=[{"target": "minutes", "predictors": predictors, "notes": ""}]))
+def _curve_clean_columns(folder: Path, target: str, *, with_network: bool, yes_no: bool
+                         ) -> tuple[Path, dict[str, pd.Series]]:
+    """Write the alternate Clean dataset only when the curve needs its extra columns."""
     clean = folder.parent / CLEAN
     run_file.write_run_file(run_file.starting_run_file("prepare"), clean / "run.json")
     lineage.write_lineage(clean, [], [])
     columns = clean_dataset.open_clean_dataset(clean)
+    if with_network or yes_no:
+        part = columns.pop(suite_models.PART_COLUMN)
+        columns.pop("row_id")
+        staff = pd.Series(np.random.default_rng(613).normal(3, 1, len(part)))
+        columns["staff"] = staff.mask((part == "validation") & (columns["distance_km"] > 9))
+        if yes_no:
+            columns[target] = columns["minutes"] > 20
+        clean = clean.with_name("clean-orders-4")
+        clean_dataset.write_clean_dataset(
+            clean, cache_folder=folder.parent / "cache-orders", cached_columns=["row_id"],
+            new_columns=columns, part=part, lineage={}, profile={"rows": len(part)},
+            run_file=clean.with_name(CLEAN) / "run.json")
+        lineage.write_lineage(clean, [], [])
+        columns = clean_dataset.open_clean_dataset(clean)
+        edit_run_file(folder, lambda content: content["inputs"].update(
+            clean_datasets=[clean.name]))
+    if with_network:
+        nodes = [
+            graph.Node(name=name, datasets=[
+                graph.AttachedDataset(dataset=clean.name, columns=names)])
+            for name, names in (
+                ("Routing", ["distance_km", "staff"]), ("Delivery", [target]))]
+        graph.write_causal_graph(graph.CausalGraph(
+            version="causal-graph-1", nodes=nodes, edges=[("Routing", "Delivery")]),
+            folder.parent)
+    return clean, columns
 
-    def fit_and_draw(_inputs: StepInputs) -> StepResult:
+
+def finished_model_curve_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, calls: Calls, *,
+                             with_network: bool = False, yes_no: bool = False,
+                             ) -> tuple[Run, Path]:
+    """Save real full and pruned fits after reading a synthetic Clean dataset."""
+    run, folder = graphs_run(tmp_path, monkeypatch, calls)
+    predictors = ["distance_km", "site"]
+    target = "late" if yes_no else "minutes"
+    kind = "boolean" if yes_no else "numeric"
+    fit_family = suite_models.fit_logit if yes_no else suite_models.fit_ols
+    edit_run_file(folder, lambda content: content["objective"].update(
+        targets=[{"target": target, "predictors": predictors, "notes": ""}]))
+    clean, columns = _curve_clean_columns(folder, target, with_network=with_network,
+                                           yes_no=yes_no)
+
+    def fit_and_draw(inputs: StepInputs) -> StepResult:
         sets = {"full": predictors, "pruned": ["distance_km"]}
-        rows = suite_models.model_rows_of(columns, "minutes", "numeric", sets,
+        rows = suite_models.model_rows_of(columns, target, kind, sets,
                                          seed=steps_explore.SEED, level=0.95)
         drawn_for = charts_distributions.DrawnFor(
-            run=folder.name, datasets=[CLEAN], made_by="models", units={}, level=0.95)
+            run=folder.name, datasets=[clean.name], made_by="models", units={}, level=0.95)
         setup = {"predictor_sets": sets, "settings": {}, "fills": {}}
+        fits = suite_models.ModelFits(fits=[fit_family(rows, name) for name in sets],
+                                     warnings=[])
+        if with_network:
+            profile = steps_explore._profile_of(inputs.earlier, target)
+            network = steps_explore._named_network_of(
+                folder.parent, profile, ["bayesian_network"], None, 0.95, {})
+            rows, fits = steps_explore._with_network_fit(rows, fits, network)
+            assert rows.graph_rows is not None and network.version
+            setup["causal_graph"] = network.version
         result = StepResult(artifacts=[steps_explore._model_setup_artifact(rows, setup)])
-        for set_name in sets:
-            fit = suite_models.fit_ols(rows, set_name)
-            curve = understanding.model_curve_of(fit, rows, "distance_km")
+        for fit in fits.fits:
+            fitted_rows = rows if fit.row != "bayesian_network" else rows.graph_rows
+            assert fitted_rows is not None
+            curve = understanding.model_curve_of(fit, fitted_rows, "distance_km")
+            name = fit.row if fit.row == "bayesian_network" else fit.predictor_set
+            drawn = int((fitted_rows.part == suite_models.VALIDATION).sum())
             chart = charts_models.model_curve_chart(
-                curve, "minutes", f"graph:default-curve-{set_name}", drawn_for=drawn_for,
-                rows_drawn=200, rows_left_out=600)
-            result.artifacts.extend([model_cards.model_card_of(fit, rows), chart.artifact])
-            result.study_items.append(steps_explore.ModelToWrite(target="minutes", fit=fit))
+                curve, target, f"graph:default-curve-{name}", drawn_for=drawn_for,
+                rows_drawn=drawn, rows_left_out=0, yes_no=yes_no)
+            card = model_cards.model_card_of(fit, fitted_rows)
+            result.artifacts.extend([card, chart.artifact])
+            result.study_items.append(steps_explore.ModelToWrite(target=target, fit=fit))
         return result
 
     workflow = workflows.WORKFLOWS["explore"]
@@ -1463,6 +1515,45 @@ def finished_model_curve_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ca
                         dataclasses.replace(workflow, steps=(profile, step)))
     run.go()
     return run, folder
+
+
+@pytest.mark.parametrize(("model", "reference"), [
+    ("ols", "full"), ("bayesian_network", "bayesian_network"),
+])
+def test_model_curve_replays_validation_with_missing_graph_parents(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str, reference: str) -> None:
+    calls = Calls()
+    run, folder = finished_model_curve_run(tmp_path, monkeypatch, calls, with_network=True)
+    called = list(calls.steps_called())
+    request = graph_request("model_curve", "minutes", "distance_km", parts=["validation"])
+    set_graphs(folder, [request | {"model": model}])
+
+    def no_network_refit(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("A Graph request fitted the Bayesian network again.")
+
+    monkeypatch.setattr(bayesian_network, "fit_network", no_network_refit)
+    run.go()
+
+    assert calls.steps_called() == called
+    graphs = folder / "packet" / "graph"
+    default = (graphs / f"default-curve-{reference}.csv").read_text(encoding="utf-8")
+    (requested,) = graphs.glob("model_curve-*.csv")
+    assert float(default.splitlines()[-1].split(",")[0]) < 9
+    assert requested.read_text(encoding="utf-8") == default
+    assert report_checks.problems_in_report(folder / "report.html", is_effects=False) == []
+
+
+def test_a_requested_curve_for_a_yes_no_target_labels_the_probability(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run, folder = finished_model_curve_run(tmp_path, monkeypatch, Calls(), yes_no=True)
+    request = graph_request("model_curve", "late", "distance_km", parts=["validation"])
+    set_graphs(folder, [request | {"model": "logit"}])
+
+    run.go()
+
+    (svg,) = (folder / "packet" / "graph").glob("model_curve-*.svg")
+    assert "Predicted chance of late being yes" in svg.read_text(encoding="utf-8")
+    assert report_checks.problems_in_report(folder / "report.html", is_effects=False) == []
 
 
 @pytest.mark.parametrize(("model", "set_name"), [("ols", "full"), ("ols (pruned)", "pruned")])

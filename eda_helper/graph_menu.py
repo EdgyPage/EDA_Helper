@@ -85,6 +85,7 @@ class ModelCurveDrawing:
     curve: ModelCurve
     rows_drawn: int
     rows_left_out: int
+    yes_no: bool
 
 
 # The Data packet's folder of tables, which a table's id starts with before its colon.
@@ -269,7 +270,7 @@ def graph_chart(request: GraphRequest,
             refuse("A model curve needs a saved fit and its original Validation rows.")
         return model_curve_chart(data.curve, str(request.y), request.artifact_id,
                                  drawn_for=drawn_for, rows_drawn=data.rows_drawn,
-                                 rows_left_out=data.rows_left_out)
+                                 rows_left_out=data.rows_left_out, yes_no=data.yes_no)
     named = columns_of(request)
     read_from = "of the Clean dataset"
     if request.table:

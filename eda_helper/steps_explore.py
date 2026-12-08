@@ -3173,9 +3173,7 @@ def _explore_network_of(study_folder: Path, profile: dict[str, object], graph: C
             f"The Bayesian network was skipped for {target!r}. Causal graph {graph.version} "
             "has no Node that measures this Target.",))
     unit = profile["unit_key"]
-    names += [name for name in (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN, unit)
-              if name in types]
-    columns = open_clean_dataset(study_folder / profile["dataset"], list(dict.fromkeys(names)))
+    columns = _network_columns_of(study_folder, profile, names, types)
     try:
         network = bayesian_network.fit_network(
             columns, graph, column_types=types, seed=SEED, level=level, unit_key=unit,
@@ -3189,6 +3187,14 @@ def _explore_network_of(study_folder: Path, profile: dict[str, object], graph: C
         return _ExploreNetwork(warnings=warnings, sizes=network.sizes)
     return _ExploreNetwork(version=graph.version, fit=fit, rows=network.target_rows,
                            warnings=warnings, sizes=network.sizes)
+
+
+def _network_columns_of(study_folder: Path, profile: dict[str, object], names: list[str],
+                        types: dict[str, str]) -> dict[str, pd.Series]:
+    """Open the requested graph columns and the original Split and Unit key."""
+    split = (PART_COLUMN, LEFT_OUT_COLUMN, WEIGHT_COLUMN, profile["unit_key"])
+    held = [*names, *(name for name in split if name in types)]
+    return open_clean_dataset(study_folder / profile["dataset"], list(dict.fromkeys(held)))
 
 
 def _saved_network_of(study_folder: Path, profile: dict[str, object],
@@ -3209,18 +3215,24 @@ def _with_network_fit(rows: ModelRows, fits: ModelFits,
     local = network.rows
     if local is None:
         return rows, replace(fits, warnings=warnings)
-    compared = _shared_scoring_rows(rows, local, VALIDATION)
+    local = replace(local, graph_version=network.version)
+    compared = _network_comparison_rows(rows, local)
     if compared is None:
         warnings.append(f"The Bayesian network was skipped for {rows.target!r}. It shares "
                         "no complete rows with the other models in Validation.")
         return rows, replace(fits, warnings=warnings)
-    local = replace(local, graph_version=network.version)
     fit = model_row(bayesian_network.MODEL).fit(replace(local, graph_regression=network.fit),
                                                "full")
-    compared = replace(compared, graph_rows=local,
-                       predictors=local.predictors | rows.predictors,
-                       levels=local.levels | rows.levels)
     return compared, ModelFits(fits=[*fits.fits, fit], warnings=warnings)
+
+
+def _network_comparison_rows(rows: ModelRows, local: ModelRows) -> ModelRows | None:
+    """Give ordinary fits their original design on rows that both designs can predict."""
+    compared = _shared_scoring_rows(rows, local, VALIDATION)
+    if compared is None:
+        return None
+    return replace(compared, graph_rows=local, predictors=local.predictors | rows.predictors,
+                   levels=local.levels | rows.levels)
 
 
 def _shared_scoring_rows(rows: ModelRows, local: ModelRows, split: str) -> ModelRows | None:
@@ -3302,6 +3314,45 @@ def _model_rows_again_of(study_folder: Path, profile: dict[str, object],
     return _model_rows_from(columns, profile, sets, level, setup["settings"], setup["fills"],
                             seed=seed, generated=_saved_feature_names(saved),
                             unpooled=_saved_feature_names(saved, "quantile bins"))
+
+
+def _curve_rows_again_of(study_folder: Path, profile: dict[str, object],
+                         setup: dict[str, object], *, seed: int, level: float,
+                         model: str) -> ModelRows:
+    """Replay the rows the models step used for curves without running a fit."""
+    version = setup.get("causal_graph")
+    if version is None:
+        if model == bayesian_network.MODEL:
+            refuse("The record of this fit does not name its Causal graph. "
+                   "Restore the Data packet or use a new Explore run.")
+        return _model_rows_again_of(study_folder, profile, setup, seed=seed, level=level)
+    local = _network_curve_rows_of(study_folder, profile, setup, version,
+                                  seed=seed, level=level)
+    if model == bayesian_network.MODEL:
+        return local
+    rows = _model_rows_again_of(study_folder, profile, setup, seed=seed, level=level)
+    compared = _network_comparison_rows(rows, local)
+    if compared is None:
+        refuse("The fitted models and the drawn graph have no shared Validation rows.")
+    return compared
+
+
+def _network_curve_rows_of(study_folder: Path, profile: dict[str, object],
+                           setup: dict[str, object], version: str, *, seed: int,
+                           level: float) -> ModelRows:
+    """Rebuild only the graph Target and its direct parents' model rows."""
+    types = column_types_of(read_column_index(study_folder / profile["dataset"]))
+    graph = read_causal_graph(study_folder, version)
+    target = profile["target"]
+    parents = bayesian_network.parent_columns_of(graph).get(target)
+    if parents is None or target not in types:
+        refuse(f"Causal graph {version} has no measured column for {target!r}.")
+    columns = _network_columns_of(study_folder, profile, [target, *parents], types)
+    rows = bayesian_network.model_rows_for(
+        columns, target, types[target], parents, seed=seed, level=level,
+        unit_key=profile["unit_key"], left_out=_left_out_column_of(columns),
+        weights=_weight_column_name(columns), settings=setup["settings"])
+    return replace(rows, graph_version=version)
 
 
 def _saved_feature_names(saved: list[dict[str, object]],

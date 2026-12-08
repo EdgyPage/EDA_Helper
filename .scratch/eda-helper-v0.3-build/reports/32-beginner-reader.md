@@ -20,3 +20,17 @@ changes in predictions from changes in the world.
 
 **Most costly stops.** Finding the picker after fitting, choosing the fit and
 Predictor, and reading the suggested alternatives.
+
+## Follow-up after the shared chart landed
+
+The updated picker resolves the three earlier stops. It tells me where to find
+Model curve, explains full and pruned Predictor lists, and labels the refusal’s
+alternatives as graph kinds. The yes/no axis and its 0–1 caption clearly
+describe a predicted chance.
+
+**Reread.** “Use the libraries that fitted it, or start a new Explore run.” I
+wondered which versions to use and where to find them. Starting a new Explore
+run is clear.
+
+I found no claims beyond what the curve shows. I reviewed the updated caption
+in source and the earlier generated curve artifacts.
