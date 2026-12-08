@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from itertools import chain
+from math import isfinite
 
 import pandas as pd
 
@@ -22,13 +23,15 @@ MODEL_CHART_CSS = """\
 .model-chart .curve{fill:none;stroke:var(--series-1);stroke-width:2.5}
 .model-chart .point{fill:var(--series-1)}
 .model-chart .individuals{opacity:.4}
-.model-chart .individual{fill:none;stroke:var(--reference);stroke-width:1}
+.model-chart .individual,.model-chart .individual-key{
+  fill:none;stroke:var(--reference);stroke-width:1
+}
 .model-chart .band{fill:var(--band)}
 .model-chart .interval{stroke:var(--reference);stroke-width:1.5}
 .model-chart .chosen{stroke:var(--series-2);stroke-width:2}
 .model-chart .half{stroke:var(--reference);stroke-width:1.5;stroke-dasharray:5 4}"""
 CSS = [MODEL_CHART_CSS]
-_AVERAGE = "Average prediction"
+_MEAN_PREDICTION = "Mean prediction"
 _INDIVIDUAL = "Individual predictions"
 _VALIDATION_SCORE = "Validation score"
 _EXPECTED_COST = "Expected cost per row"
@@ -37,55 +40,64 @@ _INTERVAL_HIGH = "Interval high"
 
 
 def model_curve_chart(curve: ModelCurve, target: str, artifact_id: str, *,
-                      drawn_for: DrawnFor, rows_drawn: int, rows_left_out: int) -> Chart:
+                      drawn_for: DrawnFor, rows_drawn: int, rows_left_out: int,
+                      yes_no: bool = False) -> Chart:
     """Draw the average and individual predictions for the sampled rows behind the curve."""
     predictor = curve.predictor
     values = curve.values
     individuals = curve.individual_predictions
     data = pd.DataFrame({
-        "Predictor value": values, _AVERAGE: curve.average_predictions,
+        "Predictor value": values, _MEAN_PREDICTION: curve.average_predictions,
         **{f"Individual prediction {index}": line for index, line in enumerate(individuals, 1)},
     })
     x_title = axis_title_of(predictor, drawn_for)
     y_title = in_units_of(f"Predicted {target}", target, drawn_for)
+    if yes_no:
+        y_title = f"Predicted chance of {target} being yes"
     source = source_line_of(drawn_for, [predictor, target], rows_drawn, rows_left_out,
                             artifact_id, left_out_because="outside the model curve sample")
-    caption = (f"At each value of {predictor}, the fitted {curve.model} model predicts for "
+    caption = (f"At each value of {predictor}, from its 5th to 95th Validation percentile, "
+               f"the fitted {curve.model} model predicts for "
                f"the same {count_of(rows_drawn, 'row')} sampled for this graph, keeping each "
-               "row's other Predictors at their original values. The solid line averages "
-               "those predictions.")
+               "row's other Predictors at their original values. The solid line shows "
+               "the mean prediction.")
     if individuals:
         caption += " Each faint line shows predictions for one row from that same sample."
+    if yes_no:
+        caption += " Each prediction is the chance of yes, on a scale from 0 to 1."
     caption += (" Outcomes in the world can vary differently. When Predictors move together, "
                 "changing one alone can create combinations rarely seen in the data, making "
                 "the curve less trustworthy.")
-    method = (f"Predictions averaged over {count_of(rows_drawn, 'sampled row')} at "
+    if individuals:
+        caption += " The CSV gives the values for every faint line."
+    method = (f"Mean prediction over {count_of(rows_drawn, 'sampled row')} at "
               f"{count_of(len(values), 'Predictor value')}")
 
     def marks(frame: Frame) -> list[str]:
         parts = []
         if individuals:
             parts = ['<g class="individuals">']
-            parts.extend(_polyline(frame, values, line, "individual") for line in individuals)
+            parts.extend(_individual_line(frame, values, line) for line in individuals)
             parts.append("</g>")
         parts.extend(_curve_marks(frame, values, curve.average_predictions, x_title, y_title))
         return parts
 
     entries = []
     if individuals:
-        entries = [(line_mark("curve", 0, 0, 24, 0), _AVERAGE),
-                   (line_mark("individual", 0, 0, 24, 0), _INDIVIDUAL)]
-    series = [_AVERAGE]
+        entries = [(line_mark("curve", 0, 0, 24, 0), _MEAN_PREDICTION),
+                   (line_mark("individual-key", 0, 0, 24, 0), _INDIVIDUAL)]
+    series = [_MEAN_PREDICTION]
     if entries:
         series = [label for _, label in entries]
     return _chart(artifact_id, f"Predicted {target} by {predictor} for {curve.model}",
                   x_title, y_title, source, caption, method, rows_drawn, data, values,
                   [*curve.average_predictions, *chain.from_iterable(individuals)], marks,
-                  series=series, legend=entries)
+                  series=series, legend=entries, table_columns=list(data.columns[:2]))
 
 
 def learning_curve_chart(curve: LearningCurve, artifact_id: str, *, drawn_for: DrawnFor,
-                         score_title: str = _VALIDATION_SCORE, score_units: str = "") -> Chart:
+                         score_title: str = _VALIDATION_SCORE, score_units: str = "",
+                         validation_rows: int | None = None) -> Chart:
     """Draw the Validation score and its interval by Training size, labelled with its units."""
     x_title = "Training size, in rows"
     y_title = _title_with_units(score_title, score_units)
@@ -101,17 +113,28 @@ def learning_curve_chart(curve: LearningCurve, artifact_id: str, *, drawn_for: D
     def marks(frame: Frame) -> list[str]:
         parts = []
         for size, (low, high) in zip(sizes, intervals, strict=True):
+            if not (isfinite(low) and isfinite(high)):
+                continue
             x = x_of(frame, size)
             interval = line_mark("interval", x, y_of(frame, low), x, y_of(frame, high))
             title = f"{interval_label}: {number_text(low)} to {number_text(high)}"
             parts.append(f"<g><title>{page.escaped_text(title)}</title>{interval}</g>")
-        return [*parts, *_curve_marks(frame, sizes, scores, x_title, y_title)]
+        plotted = [(size, score) for size, score in zip(sizes, scores, strict=True)
+                   if isfinite(score)]
+        if plotted:
+            xs, ys = zip(*plotted, strict=True)
+            parts.extend(_curve_marks(frame, xs, ys, x_title, y_title))
+        return parts
 
     source = _summary_source(drawn_for, data, artifact_id)
-    score_range = [*scores, *chain.from_iterable(intervals)]
+    if validation_rows is not None:
+        source = source_line_of(replace(drawn_for, rows_noun="Validation rows"),
+                                list(data.columns[:2]), validation_rows, 0, artifact_id)
+    score_range = [score for score in chain(scores, chain.from_iterable(intervals))
+                   if isfinite(score)]
     return _chart(artifact_id, f"Validation score by Training size for {curve.model}",
                   x_title, y_title, source, caption, "Refitted at each Training size",
-                  len(data), data, [0, *sizes], score_range, marks,
+                  len(data), data, [0, *sizes], score_range or [0.0], marks,
                   series=[y_title])
 
 
@@ -203,7 +226,8 @@ def _summary_source(drawn_for: DrawnFor, data: pd.DataFrame, artifact_id: str) -
 def _chart(artifact_id: str, title: str, x_title: str, y_title: str, source: str, caption: str,
            method: str, rows: int, data: pd.DataFrame, xs: Sequence[float], ys: Sequence[float],
            marks: Callable[[Frame], list[str]], *, series: list[str],
-           legend: list[tuple[str, str]] | None = None) -> Chart:
+           legend: list[tuple[str, str]] | None = None,
+           table_columns: list[str] | None = None) -> Chart:
     """Give the record's marks a common frame, caption, data table and Source line."""
     css = [FRAME_CSS, *CSS]
     if data.empty:
@@ -224,9 +248,22 @@ def _chart(artifact_id: str, title: str, x_title: str, y_title: str, source: str
         parts.append(legend_marks(frame.left, bottom + 51, entries))
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption, n=rows,
                             data=data, svg="".join([*parts, "</svg>"]))
-    return Chart(artifact=artifact, method=method, data_table=page.data_table(data), css=css,
+    display = data if table_columns is None else data[table_columns]
+    return Chart(artifact=artifact, method=method, data_table=page.data_table(display), css=css,
                  x_title=x_title, y_title=y_title, series=series,
                  legend=[label for _, label in entries], source_line=source)
+
+
+def _individual_line(frame: Frame, values: list[float], line: list[float]) -> str:
+    """Keep the ends of each horizontal stretch, which draw the same line."""
+    points = list(zip(values, line, strict=True))
+    kept = [points[0]]
+    for previous, point, following in zip(points[:-2], points[1:-1], points[2:], strict=True):
+        if not previous[1] == point[1] == following[1]:
+            kept.append(point)
+    kept.append(points[-1])
+    xs, ys = zip(*kept, strict=True)
+    return _polyline(frame, xs, ys, "individual")
 
 
 def _points(frame: Frame, xs: Sequence[float], ys: Sequence[float]) -> str:

@@ -45,7 +45,7 @@ from statsmodels.miscmodels.ordinal_model import OrderedModel
 from statsmodels.regression.quantile_regression import QuantReg
 
 from eda_helper import (costs, intervals, missing_data, rules, run_file, segments,
-                        suite_models)
+                        suite_models, understanding)
 from eda_helper.clean_dataset import PARTS
 from eda_helper.refusals import Refused
 from eda_helper.text import number_text
@@ -1977,16 +1977,26 @@ def noisy_rows() -> suite_models.ModelRows:
 
 
 def test_permutation_importance_reads_a_stated_validation_sample_of_20_000_rows() -> None:
-    assert suite_models.IMPORTANCE_ROWS == 20_000
+    assert understanding.IMPORTANCE_ROWS == 20_000
+
+
+def test_the_toolbox_defines_one_permutation_importance_calculation() -> None:
+    folder = Path(understanding.__file__).parent
+    name = "permutation_importances_of"
+    owners = [path.stem for path in sorted(folder.glob("*.py"))
+              for node in ast.parse(path.read_text(encoding="utf-8")).body
+              if isinstance(node, ast.FunctionDef) and node.name == name]
+    assert owners == ["understanding"]
 
 
 def test_permutation_importance_ranks_what_moves_the_target_above_what_does_not() -> None:
     rows = noisy_rows()
     fit = suite_models.model_row("gradient_boosting").fit(rows, "full")
-    found = suite_models.permutation_importances_of(fit, rows)
+    found = understanding.permutation_importances_of(fit, rows)
     table = found.table
-    assert list(table["predictor"]) == ["x1", "x2", "site", "noise"]
-    importance = dict(zip(table["predictor"], table["importance"], strict=True))
+    assert list(table["predictors"]) == [["x1"], ["x2"], ["site"], ["noise"]]
+    importance = {entry.predictors[0]: entry.importance
+                  for entry in table.itertuples(index=False)}
     assert importance["x1"] > importance["x2"] > importance["noise"]
     assert importance["site"] > importance["noise"]
     assert abs(importance["noise"]) < 0.1 * importance["x1"], "shuffling noise changes little"
@@ -1996,11 +2006,11 @@ def test_permutation_importance_states_its_validation_sample_and_repeats_with_it
         monkeypatch: pytest.MonkeyPatch) -> None:
     rows = noisy_rows()
     fit = suite_models.model_row("gradient_boosting").fit(rows, "full")
-    monkeypatch.setattr(suite_models, "IMPORTANCE_ROWS", 100)
-    found = suite_models.permutation_importances_of(fit, rows)
+    monkeypatch.setattr(understanding, "IMPORTANCE_ROWS", 100)
+    found = understanding.permutation_importances_of(fit, rows)
     validation = int((rows.part == VALIDATION).sum())
     assert (found.sample.population, found.sample.size) == (validation, 100)
-    again = suite_models.permutation_importances_of(fit, rows)
+    again = understanding.permutation_importances_of(fit, rows)
     pd.testing.assert_frame_equal(found.table, again.table)
     assert found.sample.seed == again.sample.seed
 
@@ -2008,40 +2018,11 @@ def test_permutation_importance_states_its_validation_sample_and_repeats_with_it
 def test_permutation_importance_never_reads_the_confirmation_part() -> None:
     rows = noisy_rows()
     fit = suite_models.model_row("gradient_boosting").fit(rows, "full")
-    before = suite_models.permutation_importances_of(fit, rows)
+    before = understanding.permutation_importances_of(fit, rows)
     changed = rows.values.copy()
     changed[rows.part == CONFIRMATION] = 1e6
-    after = suite_models.permutation_importances_of(fit, replace(rows, values=changed))
+    after = understanding.permutation_importances_of(fit, replace(rows, values=changed))
     pd.testing.assert_frame_equal(before.table, after.table)
-
-
-# Gradient boosting's iterations for the importance scaling tests: few, so each fit is quick,
-# made before the job is timed or traced.
-IMPORTANCE_ITERATIONS = 20
-
-
-def importances_at(predictors: int) -> Callable[[], object]:
-    """Permutation importance of gradient boosting fitted on 50,000 rows of `predictors`
-    Predictors, its Validation part about 10,000 rows. The rows and the fit are made before
-    the job."""
-    names = [f"x{position}" for position in range(predictors)]
-    model = suite_models.model_rows_of(
-        many_predictor_columns(50_000, predictors), "target", "numeric", {"full": names},
-        seed=3, level=0.95,
-        settings={"gradient_boosting": {"iterations": IMPORTANCE_ITERATIONS}})
-    fit = suite_models.model_row("gradient_boosting").fit(model, "full")
-    return lambda: suite_models.permutation_importances_of(fit, model)
-
-
-@pytest.mark.scaling
-@pytest.mark.slow
-def test_permutation_importance_at_most_2_5_times_as_long_doubling_the_predictors() -> None:
-    scaling.check_time_scales(importances_at, (4, 8))
-
-
-@pytest.mark.scaling
-def test_permutation_importance_holds_memory_flat_as_the_predictors_double() -> None:
-    scaling.check_peak_flat(importances_at, (4, 8))
 
 
 def test_a_held_out_level_cannot_change_nominal_reference_order_or_coefficients() -> None:

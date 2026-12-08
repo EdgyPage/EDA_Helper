@@ -203,6 +203,18 @@ def test_segment_gaps_draw_each_segment_s_dot_and_interval_where_the_data_puts_t
     check_no_bars(chart)
 
 
+def test_segment_reference_preview_keeps_the_plot_and_packet(table: pd.DataFrame) -> None:
+    full = charts.segment_gaps_chart(
+        table, ["p90_error"], "minutes", "graph:gaps", drawn_for=DRAWN_FOR)
+    preview = charts.segment_gaps_chart(
+        table, ["p90_error"], "minutes", "graph:gaps", drawn_for=DRAWN_FOR,
+        reference_preview=True)
+    assert preview.artifact.svg == full.artifact.svg
+    pd.testing.assert_frame_equal(preview.artifact.data, full.artifact.data)
+    assert preview.data_table.count("<tr") == 2
+    assert "overall" in preview.data_table and "linked CSV" in preview.data_table
+
+
 def test_the_overall_row_is_each_panel_s_reference_line(table: pd.DataFrame) -> None:
     chart = charts.segment_gaps_chart(table, ["p90_error"], "minutes", "graph:gaps",
                                       drawn_for=DRAWN_FOR)

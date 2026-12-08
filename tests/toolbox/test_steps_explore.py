@@ -21,6 +21,7 @@ import io
 import json
 import re
 import shutil
+import tracemalloc
 import warnings
 from collections.abc import Callable, Iterator
 from functools import cache
@@ -36,7 +37,7 @@ import eda_helper as eh
 from eda_helper import cache as column_cache
 from eda_helper import clean_dataset, intervals, leads, report, report_explore, run_file
 from eda_helper import segments
-from eda_helper import steps_explore, suite_models
+from eda_helper import steps_explore, suite_models, understanding
 from eda_helper import wording, workflows
 from eda_helper.artifacts import artifact_id_of, id_name_of
 from eda_helper.clean_dataset import open_clean_dataset, write_derived_set
@@ -58,7 +59,7 @@ import scaling
 from test_run_plan import explore_run_file, prepare_run_file
 from test_run_summary import recorded_lines, stated_work_not_counted
 from test_suite_models import SETS as MODEL_SETS
-from test_suite_models import million_row_columns
+from test_suite_models import many_predictor_rows, million_row_columns
 
 
 def test_named_anova_has_distinct_stable_ids_for_colliding_terms() -> None:
@@ -1656,7 +1657,9 @@ def _rote_feature_rows(rows_per_part: int, width: int) -> pd.DataFrame:
 
 
 def _rote_feature_inputs(folder: Path, table: pd.DataFrame, predictors: list[str], *,
-                         named: bool = False, grouping: bool = False) -> StepInputs:
+                         named: bool = False, grouping: bool = False,
+                         part: pd.Series | None = None,
+                         split_date: str | None = "order_date") -> StepInputs:
     """Write a synthetic Clean dataset with known parts, then run Explore's read step."""
     types = {name: {"type": "numeric"} for name in table}
     for name in ("site", "vendor"):
@@ -1667,10 +1670,11 @@ def _rote_feature_inputs(folder: Path, table: pd.DataFrame, predictors: list[str
     cache_folder = folder / "cache-orders"
     column_cache.write_column_cache([table.astype("string")], types, cache_folder)
     prepare = prepare_run_file("unit_id")
-    prepare["split"]["date_column"] = "order_date"
+    prepare["split"]["date_column"] = split_date
     prepare_path = folder / "prepare.json"
     run_file.write_run_file(prepare, prepare_path)
-    part = pd.Series(np.repeat(clean_dataset.PARTS, len(table) // 3))
+    if part is None:
+        part = pd.Series(np.repeat(clean_dataset.PARTS, len(table) // 3))
     clean_folder = folder / "clean-orders-1"
     clean_dataset.write_clean_dataset(
         clean_folder, cache_folder=cache_folder, cached_columns=list(table), new_columns={},
@@ -1699,6 +1703,103 @@ def _rote_model_result(inputs: StepInputs, *decisions: tuple[Proposal, str]) -> 
                             for proposal, answer in decisions}
     with fewer_resamples():
         return steps_explore.models(dataclasses.replace(inputs, run_file=content))
+
+
+def understanding_inputs(folder: Path, width: int, *, learning: bool = False,
+                         calendar: bool = True) -> StepInputs:
+    """A linear Target with distinct numeric Predictor importance and one unused column."""
+    training = 25_200 if learning else 240
+    counts = [training, 240, 240]
+    rng = np.random.default_rng(373)
+    rows = _rote_feature_rows(sum(counts) // 3, 0)
+    names = [f"reading_{index}" for index in range(width)]
+    values = rng.normal(size=(len(rows), width))
+    rows[names] = values
+    rows["value"] = values @ np.array([4.0 ** index for index in range(1, width)] + [0.0])
+    part = pd.Series(np.repeat(clean_dataset.PARTS, counts))
+    split_date = "order_date" if calendar else None
+    inputs = _rote_feature_inputs(folder, rows, names, part=part, split_date=split_date)
+    suite = inputs.run_file["suite"]
+    if learning:
+        suite["only"] = ["ols", "gradient_boosting", "shallow_tree", "quantile_median"]
+        suite["add"] = ["learning_curve:shallow_tree"]
+        suite["settings"] = {"gradient_boosting": {"iterations": 20}}
+    return inputs
+
+
+def test_model_cards_and_curves_share_the_permutation_work(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs = understanding_inputs(tmp_path, 3)
+    source = open_clean_dataset(tmp_path / "clean-orders-1", ["part", "reading_0"])
+    original = source["reading_0"][source["part"] == "validation"].to_numpy()
+    sorted_original = np.sort(original)
+    shuffles = []
+    real_predictions = suite_models.predictions_of
+
+    def spy(fit: suite_models.FittedModel, rows: suite_models.ModelRows,
+            positions: np.ndarray) -> np.ndarray:
+        if fit.row == "ols":
+            current = rows.predictors[fit.predictors[0]][positions]
+            if (len(current) == len(original)
+                    and not np.array_equal(current, original)
+                    and np.array_equal(np.sort(current), sorted_original)):
+                shuffles.append(current.copy())
+        return real_predictions(fit, rows, positions)
+
+    monkeypatch.setattr(suite_models, "predictions_of", spy)
+    with fewer_resamples():
+        steps_explore.models(inputs)
+
+    assert len(shuffles) == understanding.IMPORTANCE_REPEATS
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_the_models_step_evidence_scales_as_the_model_list_doubles(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Scale the loop that keeps all cards and builds the winner's curves in Explore."""
+    monkeypatch.setattr(intervals, "RESAMPLES", 12)
+    inputs = understanding_inputs(tmp_path, 3, calendar=False)
+    profile = inputs.earlier[steps_explore.STEP_TWO].artifacts[0].data
+    rows = many_predictor_rows(scaling.ROWS[0], 1)
+    fitted = suite_models.model_row("ols").fit(rows, "full")
+    leaderboard = ArtifactData(id="table:leaderboard-target", kind="table", title="",
+                                caption="", n=0, data=pd.DataFrame({"model": [fitted.name]}))
+
+    def work_at(count: int) -> Callable[[], list[ArtifactData]]:
+        models = [fitted]
+        models.extend(dataclasses.replace(fitted, name=f"ols (fit {index})")
+                      for index in range(1, count))
+        fits = suite_models.ModelFits(fits=models, warnings=[])
+
+        def evidence() -> list[ArtifactData]:
+            found = steps_explore._model_evidence_of(
+                inputs, profile, rows, fits, chosen=None, entries=[], leaderboard=leaderboard,
+                clusters=[])
+            cards = [item for item in found if item.id.startswith("model-card:")]
+            assert len(found) == count + 1 and len(cards) == count
+            assert all(card.data["importances"]["sample"]["size"] == 20_000 for card in cards)
+            return found
+
+        return evidence
+
+    scaling.check_time_scales(work_at, (4, 8))
+    memory = [_evidence_memory(work_at(count)) for count in (4, 8)]
+    print(f"Live bytes at return and peak minus live bytes, 4 to 8 fits: {memory}")
+    assert memory[1][0] > memory[0][0]
+    assert memory[1][1] <= scaling.FLAT_PEAK_GROWTH * memory[0][1]
+
+
+def _evidence_memory(job: Callable[[], list[ArtifactData]]) -> tuple[int, int]:
+    """Use the traced bytes still live when the call returns as its retained footprint."""
+    tracemalloc.start()
+    try:
+        evidence = job()
+        current, peak = tracemalloc.get_traced_memory()
+        assert evidence
+        return current, peak - current
+    finally:
+        tracemalloc.stop()
 
 
 def _rote_ols_card(result: StepResult) -> ArtifactData:
@@ -2204,7 +2305,7 @@ def test_a_card_of_a_model_with_no_formula_holds_its_importances_and_versions(
     table = card["importances"]["table"]
     assert [entry["predictor"] for entry in table] == [
         entry["name"] for entry in card["predictors"]]
-    assert card["importances"]["sample"]["size"] <= suite_models.IMPORTANCE_ROWS
+    assert card["importances"]["sample"]["size"] <= understanding.IMPORTANCE_ROWS
 
 
 def test_a_default_run_s_cards_say_suite_only_chose_none(explored: Explored) -> None:

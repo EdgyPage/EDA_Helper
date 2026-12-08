@@ -61,6 +61,7 @@ from test_steps_explore import (
     prepared_study,
     printed_by,
     read_content,
+    understanding_inputs,
 )
 
 HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!--'
@@ -225,6 +226,101 @@ def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Wri
 
 def test_the_example_report_is_under_5_mb(example: Written) -> None:
     assert len(example.text.encode("utf-8")) < MOST_BYTES
+
+
+def test_every_model_s_report_card_reads_its_validation_importance(example: Written) -> None:
+    for target in TARGETS:
+        body = part_of(example.text, target, "cards")
+        cards = re.findall(r'<div class="model-card">(.*?)</div>', body, re.DOTALL)
+        assert len(cards) == len(cards_of(example.inputs, target))
+        for card in cards:
+            words = shown(card).lower()
+            assert "permutation importance" in words, words[:100]
+            if "yardstick" in words:
+                assert "no predictors" in words
+            else:
+                assert "validation" in words and "interval" in words
+    assert "the model leans on" in shown(example.text).lower()
+
+
+def test_a_full_model_s_importance_reports_the_proposed_collinear_group(
+        example: Written) -> None:
+    body = part_of(example.text, "order_value", "cards")
+    fit = next(card for card in re.findall(r'<div class="model-card">(.*?)</div>',
+                                          body, re.DOTALL)
+               if "order_value-ols-full.json" in card)
+    table_rows = [shown(row) for row in re.findall(r'<tr[^>]*>(.*?)</tr>', fit, re.DOTALL)]
+    assert any(all(name in row for name in ("distance_km", "travel_minutes", "fuel_cost"))
+               for row in table_rows)
+
+
+def understanding_report(inputs: StepInputs) -> report.ReportPage:
+    """Write the Report from the real models step and empty results for unrelated steps."""
+    with fewer_resamples():
+        models = steps_explore.models(inputs)
+    workflow = workflows.EXPLORE
+    earlier = {step.function.__name__: StepResult() for step in workflow.steps}
+    earlier.update(inputs.earlier)
+    earlier["models"] = models
+    return report_explore.explore_report(dataclasses.replace(inputs, earlier=earlier))
+
+
+@pytest.mark.parametrize(("width", "calendar", "count"), [(3, False, 3), (3, True, 5),
+                                                         (7, False, 5)])
+def test_default_model_curves_draw_up_to_five_important_predictors_of_the_best_model(
+        tmp_path: Path, width: int, calendar: bool, count: int) -> None:
+    page = understanding_report(understanding_inputs(tmp_path, width, calendar=calendar))
+    curves = [chart.artifact for chart in page.charts
+              if chart.artifact.title.startswith("Predicted value by ")]
+    required = [f"Predicted value by reading_{index} for ols (full)"
+                for index in range(width - 2, max(-1, width - 7), -1)]
+    titles = [chart.title for chart in curves]
+    assert len(titles) == count
+    assert titles[:len(required)] == required
+    if count == 3:
+        assert titles[-1] == "Predicted value by reading_2 for ols (full)"
+    if calendar:
+        assert any("by order_date_" in title for title in titles)
+    for chart in curves:
+        assert chart.svg.count('class="individual"') == 50
+        assert "less trustworthy" in chart.caption
+        assert chart.title in shown(part_of(page.text, "value", "models"))
+
+
+def test_learning_curves_show_both_defaults_and_the_named_extra_with_their_readings(
+        tmp_path: Path) -> None:
+    page = understanding_report(understanding_inputs(tmp_path, 3, learning=True))
+    prefix = "Validation score by Training size for "
+    curves = [chart.artifact.title.removeprefix(prefix) for chart in page.charts
+              if chart.artifact.title.startswith(prefix)]
+    assert set(curves) == {"ols (full)", "gradient_boosting (full)", "shallow_tree (full)"}
+    assert len(curves) == 3
+    assert {chart.artifact.title.rsplit(" for ", 1)[1] for chart in page.charts
+            if chart.artifact.title.startswith("Predicted value by ")} == {"ols (full)"}
+    models = shown(part_of(page.text, "value", "models")).lower()
+    assert len(re.findall(
+        r"(?:no measurable gain from more rows|improved the median miss|"
+        r"worsened the median miss)", models)) == 3
+    assert "12,500" in models and "25,000" in models
+
+
+def test_named_learning_curve_has_its_own_refits_and_reports_its_validation_n(
+        tmp_path: Path) -> None:
+    inputs = understanding_inputs(tmp_path, 3, learning=True, calendar=False)
+    suite = inputs.run_file["suite"]
+    suite["only"] = ["ols"]
+    suite["add"] = ["learning_curve:linear_svr", "learning_curve:logit"]
+    page = understanding_report(inputs)
+    charts = [chart for chart in page.charts
+              if chart.artifact.title.endswith("for linear_svr (full)")]
+    chart, = charts
+    assert "240 Validation rows" in chart.source_line
+    assert "12,500 and 25,000 rows" in chart.artifact.caption
+    assert "25,200 complete rows" in chart.artifact.caption
+    assert "seed 41" in chart.artifact.caption
+    body = shown(part_of(page.text, "value", "models"))
+    assert "Learning curve for logit. Logit does not fit Targets of type numeric" in body
+    assert "linear_svr" not in shown(part_of(page.text, "value", "cards"))
 
 
 def test_the_example_report_shows_a_blanket_for_each_target(example: Written) -> None:

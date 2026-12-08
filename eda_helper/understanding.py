@@ -63,6 +63,19 @@ class LearningCurveRead:
     last_step_interval: tuple[float, float] | None
     sentence: str
     warnings: list[str]
+    validation_rows: int
+    training_population: int
+    planned_training_rows: list[int]
+    seed: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class _LearningModel:
+    """The library row, name and Predictor list used for each refit."""
+
+    row: suite_models.ModelRow
+    name: str
+    predictor_set: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -308,41 +321,56 @@ def model_curve_of(fit: FittedModel, rows: ModelRows, predictor: str) -> ModelCu
                       individual_predictions=np.column_stack(individuals).tolist())
 
 
-def learning_curve_of(fit: FittedModel, rows: ModelRows, *, unit: str | None = None
+def learning_curve_of(fit: FittedModel | str, rows: ModelRows, *, unit: str | None = None
                       ) -> LearningCurveRead:
     """Refit on increasing Training samples and score each point on the same Validation rows.
 
+    Pass a library model name to fit its full Predictor list at just the curve's sizes.
     Give the unit of a number Target to include it in the median-miss reading.
     """
+    if isinstance(fit, str):
+        model = _LearningModel(row=suite_models.model_row(fit),
+                               name=suite_models.model_name_of(fit, "full"),
+                               predictor_set="full")
+    else:
+        model = _LearningModel(row=suite_models.model_row(fit.row), name=fit.name,
+                               predictor_set=fit.predictor_set)
     training = np.flatnonzero(rows.part == TRAINING)
     validation = np.flatnonzero(rows.part == VALIDATION)
+    planned, cap_warnings = _training_sizes_of(fit, len(training))
+    evidence = {"training_population": len(training), "validation_rows": len(validation),
+                "planned_training_rows": planned, "seed": rows.seed}
+    unavailable = ""
+    if not planned:
+        smallest = number_text(LEARNING_CURVE_ROWS[0])
+        unavailable = f"A learning curve needs at least {smallest} complete Training rows."
     if not len(validation):
-        curve = LearningCurve(model=fit.name, training_rows=[], validation_scores=[],
+        unavailable = "A learning curve needs complete Validation rows."
+    if unavailable:
+        curve = LearningCurve(model=model.name, training_rows=[], validation_scores=[],
                               validation_intervals=[])
         return LearningCurveRead(
             curve=curve, measure=_main_measure_of(rows), last_step_gain=None,
-            last_step_interval=None, warnings=[],
-            sentence="A learning curve needs complete Validation rows.")
+            last_step_interval=None, warnings=cap_warnings, sentence=unavailable, **evidence)
     scores = _validation_of(rows, validation)
     rng = np.random.default_rng(rows.seed)
-    planned, cap_warnings = _training_sizes_of(fit, len(training))
     largest = planned[-1] if planned else 0
     nested = training[nested_sample_positions(len(training), largest, rows.seed, rng)]
     sizes, points, score_pair, warnings = _learning_points_of(
-        fit, rows, nested, planned, validation, scores, rng)
-    curve = LearningCurve(model=fit.name, training_rows=sizes,
+        model, rows, nested, planned, validation, scores, rng)
+    curve = LearningCurve(model=model.name, training_rows=sizes,
                           validation_scores=[point[0] for point in points],
                           validation_intervals=[point[1:] for point in points])
     gain, low, high = _last_gain_of(scores, score_pair, _next_seed(rng))
     sentence = _learning_sentence_of(sizes, scores.measure, gain, low, high, unit)
     return LearningCurveRead(curve=curve, measure=scores.measure, last_step_gain=gain,
                              last_step_interval=None if gain is None else (low, high),
-                             sentence=sentence, warnings=cap_warnings + warnings)
+                             sentence=sentence, warnings=cap_warnings + warnings, **evidence)
 
 
-def _training_sizes_of(fit: FittedModel, population: int) -> tuple[list[int], list[str]]:
+def _training_sizes_of(fit: FittedModel | str, population: int) -> tuple[list[int], list[str]]:
     """Use the original fit's documented cap when it describes this Training population."""
-    sample = fit.sample
+    sample = None if isinstance(fit, str) else fit.sample
     if (sample is not None and sample.population == population
             and 0 < sample.size == fit.rows_used < population
             and sample.size < LEARNING_CURVE_ROWS[-1]):
@@ -352,7 +380,7 @@ def _training_sizes_of(fit: FittedModel, population: int) -> tuple[list[int], li
     return [size for size in LEARNING_CURVE_ROWS if size <= population], []
 
 
-def _learning_points_of(fit: FittedModel, rows: ModelRows, training: np.ndarray,
+def _learning_points_of(model: _LearningModel, rows: ModelRows, training: np.ndarray,
                         planned: list[int], validation: np.ndarray,
                         scores: _Validation, rng: np.random.Generator
                         ) -> tuple[list[int], list[tuple[float, float, float]],
@@ -362,9 +390,8 @@ def _learning_points_of(fit: FittedModel, rows: ModelRows, training: np.ndarray,
     points = []
     score_pair = []
     warnings = []
-    row = suite_models.model_row(fit.row)
     for size in planned:
-        refit, found_warnings = _refit_learning_point(row, rows, fit.predictor_set,
+        refit, found_warnings = _refit_learning_point(model.row, rows, model.predictor_set,
                                                       training[:size])
         warnings.extend(found_warnings)
         if refit is None:
@@ -378,7 +405,7 @@ def _learning_points_of(fit: FittedModel, rows: ModelRows, training: np.ndarray,
             score_pair = [*score_pair[-1:], score]
         del refit
         if used < size:
-            warnings.append(f"{fit.name} fitted on {number_text(used)} of the "
+            warnings.append(f"{model.name} fitted on {number_text(used)} of the "
                             f"{number_text(size)} Training rows offered. "
                             "Its curve stops there.")
             break

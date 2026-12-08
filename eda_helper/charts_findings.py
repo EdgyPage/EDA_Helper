@@ -279,7 +279,7 @@ class _DotBlock:
 
 def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
                        artifact_id: str, *, drawn_for: DrawnFor,
-                       part: str = "Validation") -> Chart:
+                       part: str = "Validation", reference_preview: bool = False) -> Chart:
     """The Segments' gaps: `table` is one model's Segment table (`segments.segment_table_of`),
     and each of `measures` (its columns, such as "p90_error") is drawn side by side, each
     Segment a dot at its estimate with its interval resampling whole Units, from the columns
@@ -288,7 +288,8 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
     isn't ranked (under the floors, or one found by grouping rows with similar Predictor values)
     is a hollow dot, its tooltip saying why. `target` is the Target's name, for the axes, and
     `part` the part the rows were scored on ("Validation" or "Confirmation"), for the caption
-    and tooltips. Never bars, never a mean alone."""
+    and tooltips. With `reference_preview` the HTML table gives the overall row and the
+    graph CSV still gives all plotted values."""
     _check_measures(table, measures)
     overall = table.iloc[0]
     shown = table.iloc[1:]
@@ -323,7 +324,12 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
                             svg=_dots_svg("segment-gaps", artifact_id, (title, source),
                                           drawn_for.level, [block], shared_axis=False,
                                           y_title="Segment"))
-    return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
+    preview, note = data, ""
+    if reference_preview:
+        preview = data.iloc[:1].drop(columns=["kind", "ranked", "note"])
+        note = "The graph's linked CSV gives the scores and intervals for every Segment."
+    data_table = page.data_table(preview, note=note)
+    return Chart(artifact=artifact, method=method, data_table=data_table,
                  css=[FRAME_CSS, DOTS_CSS], x_title=_axis_titles_text(panels),
                  y_title="Segment", series=[target], legend=[], source_line=source)
 

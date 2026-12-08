@@ -53,6 +53,7 @@ the runner's record, which no step can read.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, replace
 
@@ -74,6 +75,8 @@ from .charts_findings import (
     segment_gaps_chart,
     undirected_graph_chart,
 )
+from .charts_models import CSS as MODEL_CSS
+from .charts_models import learning_curve_chart, model_curve_chart
 from .charts_winner import charts_from_tables
 from .costs import reads_setting
 from .effect_sizes import FEWEST_ROWS_FOR_WOOLF, TWO_SIDED, Effect, direction_of
@@ -82,14 +85,15 @@ from .lineage import add_lineage_entry, read_lineage
 from .model_cards import card_id_of, terms_text_of
 from .paths import PACKET_FOLDER
 from .records import ArtifactData, Claim, LineageEntry, Proposal, Sample, StepInputs
-from .records import UndirectedEdge
+from .records import LearningCurve, ModelCurve, UndirectedEdge
 from .run_file import SAMPLE_ROWS_SETTING, SETTINGS, ModelSetting, out_model_warnings
 from .run_plan import BASELINE_ROW, BLANKET_SOURCE, BLANKET_TABLE, FITTED_MODEL_NAME
 from .run_plan import models_offered_for
 from .segments import (FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, SEGMENT_TEST_METHOD, found_note_of,
                        leaderboard_slots_of, ranking_measures_of, ranking_rule_of)
-from .steps_explore import (FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE, MISSINGNESS,
-                            MISSINGNESS_ENTRY, MODELS_PROFILE, NUMBER_GRAPH_FIT,
+from .steps_explore import (FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE, LEARNING_CURVE_DATA,
+                            MISSINGNESS, MISSINGNESS_ENTRY, MODELS_PROFILE, MODEL_CURVE_DATA,
+                            NUMBER_GRAPH_FIT,
                             SCORE_DETAIL_IDS, SEGMENTS_PROFILE, WEIGHTS_SENTENCE,
                             _pooled_levels_id)
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
@@ -211,7 +215,7 @@ def explore_report(inputs: StepInputs) -> report.ReportPage:
         title=TITLE, inputs=inputs, links=links, sections=sections, lineage=lineage,
         method_entries=_method_entries(), rows_dropped=_rows_dropped(links, profiles),
         data_names=_data_names(inputs, links, profiles),
-        css=[*DISTRIBUTION_CSS, *FINDINGS_CSS, EXPLORE_CSS],
+        css=[*DISTRIBUTION_CSS, *FINDINGS_CSS, *MODEL_CSS, EXPLORE_CSS],
         opening=_opening_html(inputs, links, profiles) + segment_links,
         summary_claims=summary_claims)
 
@@ -1160,7 +1164,121 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
     shown += _checks_html(inputs, links, profile)
     shown += _winner_warnings_of(profile, links, inputs.run_file.get("suite", {}))
     shown += _fit_details_html(inputs, target)
+    shown += _model_curves_html(inputs, links, target,
+                                yes_no=profile["target_type"] == "boolean")
+    shown += _learning_curves_html(inputs, links, target)
     return "\n".join(shown)
+
+
+def _model_curves_html(inputs: StepInputs, links: report.ReportLinks, target: str, *,
+                       yes_no: bool) -> list[str]:
+    """Draw the best model's saved prediction curves in their importance order."""
+    figures = []
+    for source in _artifacts_from(inputs, MODELS, artifact_id_of(MODEL_CURVE_DATA, target)):
+        if source.data.get("target", target) != target:
+            continue
+        curve = ModelCurve(**source.data["curve"])
+        graph_id = source.id.replace("test:", "graph:", 1)
+        chart = model_curve_chart(
+            curve, target, graph_id, drawn_for=report.drawn_from(links, source.id),
+            rows_drawn=source.n, rows_left_out=source.data["population"] - source.n,
+            yes_no=yes_no)
+        caption = f"{chart.artifact.caption} Validation sample seed {source.data['seed']}."
+        figures.append(report.add_figure(chart, links, sources=[source], caption=caption))
+    if figures and "partial-dependence-and-ice" in links.guide_titles:
+        figures.insert(0, f"<p>{_guide_links(('partial-dependence-and-ice',), links)}</p>")
+    if figures:
+        figures.insert(0, "<p>The points follow an evenly spaced grid. Some Predictor values "
+                       "on that grid may be absent from the Validation rows.</p>")
+    return figures
+
+
+def _learning_curves_html(inputs: StepInputs, links: report.ReportLinks,
+                          target: str) -> list[str]:
+    """Draw saved Validation scores and read the last change in words."""
+    figures = []
+    for source in _artifacts_from(inputs, MODELS, artifact_id_of(LEARNING_CURVE_DATA, target)):
+        if source.data.get("target", target) != target:
+            continue
+        if "unavailable_reason" in source.data:
+            reason = source.data["unavailable_reason"]
+            figures.append(f"<p>{page.escaped_text(reason)}</p>")
+            continue
+        curve = _learning_curve_from_json(source.data["curve"])
+        drawn_for = report.drawn_from(links, source.id)
+        measure = source.data["measure"]
+        units = drawn_for.units.get(target, "") if measure == "median_error" else ""
+        graph_id = source.id.replace("test:", "graph:", 1)
+        chart = learning_curve_chart(curve, graph_id, drawn_for=drawn_for,
+                                     score_title=_SCORE_TITLES[measure], score_units=units,
+                                     validation_rows=source.data.get("validation_rows"))
+        reading = f"{curve.model}. {_learning_reading(curve, source.data)}"
+        figures.append(f"<p>{page.escaped_text(reading)}</p>")
+        figures.extend(f"<p>{page.escaped_text(warning)}</p>"
+                       for warning in source.data["warnings"])
+        caption = _learning_caption(chart, source.data)
+        figures.append(report.add_figure(chart, links, sources=[source], caption=caption))
+    if figures and "learning-curves" in links.guide_titles:
+        figures.insert(0, f"<p>{_guide_links(('learning-curves',), links)}</p>")
+    if figures:
+        figures.insert(0, _learning_request_html())
+    return figures
+
+
+def _learning_request_html() -> str:
+    """Give the defaults and an exact Run file example for an added curve."""
+    example = page.escaped_text('{"suite": {"add": ["learning_curve:shallow_tree"]}}')
+    return ("<p>The default learning curves are for gradient boosting and the explanatory "
+            "model, such as OLS for a Target typed numeric or Logit for a yes/no Target. "
+            "For a shallow tree's learning curve, add "
+            "<code>learning_curve:shallow_tree</code> to the Run file's <code>suite.add</code> "
+            f"list. <code>{example}</code></p>")
+
+
+def _learning_reading(curve: LearningCurve, saved: dict[str, object]) -> str:
+    """Explain why only one score is shown when the saved rung counts tell us."""
+    planned = saved.get("planned_training_rows", [])
+    scored = [size for size, score in zip(curve.training_rows, curve.validation_scores,
+                                          strict=True) if math.isfinite(score)]
+    if len(scored) == 1 and planned:
+        size = number_text(scored[0])
+        if len(planned) == 1:
+            return (f"Only one Training size was available, {size} rows. The curve shows its "
+                    "Validation score. Comparing scores needs two sizes.")
+        return (f"Only the fit on {size} Training rows produced a Validation score. "
+                "Comparing scores needs two sizes.")
+    if not scored and planned and saved.get("validation_rows", 0):
+        return "None of the eligible Training sizes produced a Validation score."
+    return saved["sentence"]
+
+
+def _learning_curve_from_json(saved: dict[str, object]) -> LearningCurve:
+    """Read saved scores and bounds using the float and tuple values the chart expects."""
+    scores = [math.nan if score is None else float(score)
+              for score in saved["validation_scores"]]
+    bounds = []
+    for low, high in saved["validation_intervals"]:
+        limits = (math.nan if low is None else float(low),
+                  math.nan if high is None else float(high))
+        bounds.append(limits)
+    return LearningCurve(model=saved["model"], training_rows=saved["training_rows"],
+                          validation_scores=scores, validation_intervals=bounds)
+
+
+def _learning_caption(chart: Chart, saved: dict[str, object]) -> str:
+    """State the Validation n and how eligible Training rows supplied the nested samples."""
+    if "validation_rows" not in saved:
+        return chart.artifact.caption
+    validation = number_text(saved["validation_rows"])
+    training = number_text(saved["training_population"])
+    planned = [number_text(size) for size in saved["planned_training_rows"]]
+    caption = (f"{chart.artifact.caption} Scores use the same complete Validation rows "
+               f"(n = {validation}). The Training part had {training} complete rows.")
+    if planned:
+        caption += (f"Eligible Training sizes were {joined_as_list(planned)} rows. "
+                    "Each larger sample offered to the fitter contains the smaller one "
+                    f"(seed {saved['training_seed']}).")
+    return caption
 
 
 def _winner_warnings_of(profile: dict[str, object], links: report.ReportLinks,
@@ -1638,9 +1756,8 @@ def _fit_details_html(inputs: StepInputs, target: str) -> list[str]:
 # --- Model cards ------------------------------------------------------------------------------
 
 
-# The Statistics guide's entry on permutation importance, which a card of a model with no
-# formula or rules shows.
 IMPORTANCE_ENTRY = "permutation-importance"
+_SCORE_TITLES = {"median_error": "Median miss", "auc": "AUC", "log_loss": "Log loss"}
 # What each closed-form model's formula gives, by its link function, and how its prediction
 # comes from it.
 LINK_SENTENCES = {
@@ -1661,8 +1778,13 @@ def _cards_html(inputs: StepInputs, links: report.ReportLinks,
              "be checked and rebuilt. Each card's JSON copy in the Data packet holds the same, "
              "and no data row. After each model's name, (full) says it was fitted on every "
              "Predictor, and (pruned) on those the collinearity Decision keeps.</p>"]
+    if any(card.data.get("importances", {}).get("table") for card in cards):
+        parts.append("<p>A negative permutation importance means shuffling gave a better "
+                     "score. When the interval includes zero, the evidence leaves it unclear "
+                     "whether shuffling helps or hurts the score. The table shows tiny "
+                     "changes as above −0.001 or below 0.001.</p>")
     parts += [_card_html(card, links, str(profile["target_type"])) for card in cards]
-    shows_importances = any(card.data.get("importances", {}).get("table") for card in cards)
+    shows_importances = any("importances" in card.data for card in cards)
     if shows_importances and IMPORTANCE_ENTRY in links.guide_titles:
         parts.append(f"<p>{_guide_links((IMPORTANCE_ENTRY,), links)}</p>")
     return "\n".join(parts)
@@ -1671,7 +1793,7 @@ def _cards_html(inputs: StepInputs, links: report.ReportLinks,
 def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str) -> str:
     """One Model card: its model, its JSON copy's link, whether `suite.only` chose it (or, for
     the baseline, what it predicts), its Predictors, settings, seed and sample, then its
-    formula, its rules or its permutation importances."""
+    formula or rules and its permutation importances."""
     data = card.data
     data_file = packet_path_of(card, PACKET_FOLDER)[0]
     name = f"{model_row(str(data['model'])).title} ({data['predictor_set']})"
@@ -1709,15 +1831,25 @@ def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str) 
             rows_text = f"every complete Training row, n = {number_text(sample.size)}"
     parts.append(f"<p>Fitted on {page.escaped_text(rows_text)}; the run's seed is "
                  f"{data['seed']}.</p>")
+    parts.append(_card_fit_html(data, links))
+    return f'<div class="model-card">{"".join(parts)}</div>'
+
+
+def _card_fit_html(data: dict[str, object], links: report.ReportLinks) -> str:
+    """Read the saved importance, then the formula, rules or library versions."""
+    parts = []
+    if "importances" in data:
+        parts.append(_card_importances_html(data, links))
     if "formula" in data:
         parts.append(_card_formula_html(data, links))
     elif "rules" in data:
         items = "".join(f"<li>{page.escaped_text(rule['rule'])}</li>" for rule in data["rules"])
         parts.append(f"<p>Its rules, one for each leaf; each row meets exactly one:</p>"
                      f"<ul>{items}</ul>")
-    else:
-        parts.append(_card_importances_html(data, target_type))
-    return f'<div class="model-card">{"".join(parts)}</div>'
+    if "versions" in data:
+        versions = ", ".join(f"{name} {version}" for name, version in data["versions"].items())
+        parts.append(f"<p>Fitted with {page.escaped_text(versions)}.</p>")
+    return "".join(parts)
 
 
 def _sample_of(sample: dict[str, object]) -> Sample:
@@ -1804,29 +1936,49 @@ def _card_formula_html(data: dict[str, object], links: report.ReportLinks) -> st
             f'<div class="table-scroll">{shown}</div>')
 
 
-def _card_importances_html(data: dict[str, object], target_type: str) -> str:
-    """A card's library versions and its permutation importances, named by the loss they
-    measure, with the stated sample of the Validation part they were measured on."""
-    versions = ", ".join(f"{name} {version}" for name, version in data["versions"].items())
-    parts = [f"<p>Fitted with: {page.escaped_text(versions)}.</p>"]
+def _card_importances_html(data: dict[str, object], links: report.ReportLinks) -> str:
+    """Read the Validation score drops, their paired intervals and the saved findings."""
     importances = data["importances"]
-    if importances["table"]:
-        sample = sample_size_text(_sample_of(importances["sample"]))
-        loss = "log loss"
-        if target_type in NUMBER_TYPES:
-            loss = f"mean absolute miss, in {data['target']}'s units"
-        parts.append(
-            "<p>Its permutation importance, on the Validation part's complete rows, "
-            f"{page.escaped_text(sample)}: how much its loss (its "
-            f"{page.escaped_text(loss)}) grows when one Predictor's values are "
-            "shuffled among those rows, which breaks that Predictor's link to the Target. The "
-            "larger it is, the more the model leans on that Predictor; near 0, it hardly "
-            "does. A value slightly below 0 is chance: that shuffle happened to make the "
-            "misses a little smaller.</p>")
-        table = pd.DataFrame(importances["table"]).rename(
-            columns={"importance": f"rise in its {loss.split(',')[0]}"})
-        parts.append(f'<div class="table-scroll">{page.data_table(table)}</div>')
-    return "".join(parts)
+    if not data["predictors"]:
+        return "<p>Permutation importance has no Predictors to shuffle in this model.</p>"
+    sentences = "".join(f"<p>{page.escaped_text(sentence)}</p>"
+                        for sentence in importances.get("sentences", []))
+    if not importances["table"]:
+        return f"<p>Permutation importance on Validation.</p>{sentences}"
+    sample = sample_size_text(_sample_of(importances["sample"]))
+    measure = importances.get("measure")
+    measure_name = {"median_error": "median miss", "auc": "AUC",
+                    "log_loss": "log loss"}.get(measure, "loss")
+    if measure == "median_error":
+        unit = links.units.get(data["target"], "")
+        if unit:
+            measure_name = f"{measure_name} in {unit}"
+    level = intervals.level_text(float(data["level"]))
+    header = ("<p>Permutation importance on complete Validation rows, "
+              f"{page.escaped_text(sample)}. ")
+    if measure is None:
+        header += "Each Predictor was shuffled once. "
+    else:
+        header += ("Each Predictor or group was shuffled five times. "
+                   f"The {level} interval compares scores on the same resampled "
+                   "Units before and after shuffling. ")
+    header += "A positive value means shuffling made the score worse.</p>"
+    table = _importance_table(importances["table"], links, f"Importance ({measure_name})")
+    return f"{header}{sentences}{page.data_table(table)}"
+
+
+def _importance_table(entries: list[dict[str, object]], links: report.ReportLinks,
+                      change: str) -> pd.DataFrame:
+    """Name all members of a shuffled group and link their Lineage."""
+    rows = []
+    for entry in entries:
+        names = entry.get("predictors", [entry["predictor"]])
+        linked = [report.predictor_link(name) if name in links.predictors
+                  else page.escaped_text(name) for name in names]
+        rows.append({"Predictor or group": page.HtmlCell(html=", ".join(linked)),
+                     change: entry["importance"], "Interval low": entry.get("interval_low"),
+                     "Interval high": entry.get("interval_high")})
+    return pd.DataFrame(rows)
 
 
 # --- Segments and Leads -----------------------------------------------------------------------
@@ -1888,13 +2040,15 @@ def _overall_best_of(best: ArtifactData) -> str:
 def _gaps_chart(table: ArtifactData, view: _View, part: str, links: report.ReportLinks
                 ) -> Chart:
     """A Segment table's gaps drawn as dots with intervals, by the view's two measures, its
-    rows those of the `part` part ("Validation" or "Confirmation")."""
+    rows those of the `part` part ("Validation" or "Confirmation"). Give the reference
+    scores inline. The graph's linked CSV contains the scores and details of every Segment."""
     measures = NUMBER_MEASURES
     if view.yes_no:
         measures = YES_NO_MEASURES
     return segment_gaps_chart(table.data, measures, view.whose,
                               table.id.replace("table:", "graph:", 1), part=part,
-                              drawn_for=report.drawn_from(links, table.id))
+                              drawn_for=report.drawn_from(links, table.id),
+                              reference_preview=True)
 
 
 def _best_models_html(best: ArtifactData, overall: str, links: report.ReportLinks) -> str:

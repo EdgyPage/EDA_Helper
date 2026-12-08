@@ -13,8 +13,10 @@ sample it was fitted on; and whether the Run file's `suite.only` chose it. Beyon
   Predictor's first level, the one the constant holds, so it can be rebuilt by hand; log-OLS
   also holds its smearing factor;
 - **the shallow tree** holds its rules (`suite_models.tree_rules_of`);
-- **any other model** holds the libraries' versions and its permutation importances on a stated
-  sample of the Validation part (`suite_models.permutation_importances_of`).
+- **any other model** holds the libraries' versions.
+
+Every card holds its permutation importances on a stated Validation sample
+(`understanding.permutation_importances_of`).
 """
 
 from __future__ import annotations
@@ -28,8 +30,9 @@ from .records import ArtifactData, Sample
 from .run_file import SETTINGS
 from .run_summary import software_versions
 from .suite_models import (FittedModel, ModelRows, log_ols_smearing_of,
-                           permutation_importances_of, settings_of, tree_rules_of)
+                           settings_of, tree_rules_of)
 from .text import number_text
+from .understanding import Importances, permutation_importances_of
 
 # The prefix of a Model card's id.
 CARD_PREFIX = "model-card"
@@ -70,14 +73,15 @@ def card_id_of(target: str, model: str = "") -> str:
 
 def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = False,
                   lineage: dict[str, list[str]] | None = None,
-                  transforms: dict[str, dict[str, object]] | None = None) -> ArtifactData:
+                  transforms: dict[str, dict[str, object]] | None = None,
+                  importances: Importances | None = None) -> ArtifactData:
     """The Model card of `fit`, fitted on `rows`, as an Artifact whose data is its JSON copy.
 
     `chosen_by_only` says the Run file's `suite.only` chose the model. `lineage` gives each
     Predictor's Lineage, each step in words, back to its Raw data columns, and `transforms`
     the change each transformed Predictor's Decision kept (such as `{"transform": "box_cox",
     "lambda": 0.0}`), by the Predictor's name; a Predictor neither names has an empty Lineage
-    and no transform."""
+    and no transform. Pass `importances` when the same evidence also selects model curves."""
     if lineage is None:
         lineage = {}
     if transforms is None:
@@ -98,21 +102,32 @@ def model_card_of(fit: FittedModel, rows: ModelRows, *, chosen_by_only: bool = F
     elif fit.row == TREE_ROW:
         card["rules"] = tree_rules_of(fit, rows)
     else:
-        importances = permutation_importances_of(fit, rows)
         card["versions"] = dict(software_versions())
-        card["importances"] = {
-            "sample": _sample_json(importances.sample),
-            "table": [{"predictor": str(row["predictor"]),
-                       "importance": json_number_of(row["importance"])}
-                      for row in importances.table.to_dict("records")]}
+    if importances is None:
+        importances = permutation_importances_of(fit, rows)
+    card["importances"] = _importances_json(importances)
     return ArtifactData(
         id=card_id_of(rows.target, fit.name), kind="test result",
         title=f"The Model card of {fit.name}, for {rows.target}",
         caption=("What the model is and how it was fitted, so it can be read, checked and "
                  "rebuilt: its Predictors in order with their transforms, pooled levels and "
                  "fills, its settings beside their defaults, its seed and sample, and its "
-                 "formula, its rules or its permutation importances. It holds no data row."),
+                 "permutation importances. A formula or tree rules are included where "
+                 "available. The card holds no data row."),
         n=fit.rows_used, data=card)
+
+
+def _importances_json(importances: Importances) -> dict[str, object]:
+    """Write the measure, Validation sample, individual and grouped drops, and intervals."""
+    table = []
+    for row in importances.table.to_dict("records"):
+        predictors = row["predictors"]
+        table.append({"predictor": predictors[0] if len(predictors) == 1 else None,
+                      "predictors": predictors, "importance": json_number_of(row["importance"]),
+                      "interval_low": json_number_of(row["interval_low"]),
+                      "interval_high": json_number_of(row["interval_high"])})
+    return {"sample": _sample_json(importances.sample), "measure": importances.measure,
+            "table": table, "sentences": importances.sentences}
 
 
 def _sample_json(sample: Sample | None) -> dict[str, object] | None:

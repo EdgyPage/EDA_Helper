@@ -76,8 +76,8 @@ argument, `quantile_coefficients`: each quantile regression, the slowest fit, is
 from the coefficients table explore's models step made, so it is fitted only once.
 
 For each fitted model's Model card (`model_cards`), `tree_rules_of` writes the shallow tree's
-rules and `permutation_importances_of` measures how much a model leans on each Predictor, on a
-stated sample of the Validation part.
+rules. `understanding.permutation_importances_of` measures how much a model leans on each
+Predictor on a stated Validation sample.
 """
 
 from __future__ import annotations
@@ -159,10 +159,6 @@ TREE_LEAF_SHARE = 0.01
 MOST_ITERATIONS = 500
 # How many rows are predicted at once, so predicting any number of rows holds a few columns.
 PREDICT_ROWS = 100_000
-# Permutation importance reads at most this many of the Validation part's complete rows, a
-# stated sample beyond that: enough that shuffling a Predictor that matters shows clearly, at
-# one prediction of that many rows per Predictor.
-IMPORTANCE_ROWS = 20_000
 # The equal-count bins of a calibration curve.
 CALIBRATION_BINS = 10
 # A yes/no Target's row is predicted yes where its chance of a yes is at least this: the most
@@ -1466,7 +1462,7 @@ def _chunks_of(positions: np.ndarray) -> list[np.ndarray]:
             for start in range(0, len(positions), PREDICT_ROWS)]
 
 
-# --- What a Model card reads: the tree's rules and permutation importance ---------------------
+# --- The shallow tree's rules -----------------------------------------------------------------
 
 
 def tree_rules_of(fit: FittedModel, rows: ModelRows) -> list[dict[str, object]]:
@@ -1551,53 +1547,6 @@ def _condition_text(condition: dict[str, object]) -> str:
     if "at_most" in condition:
         return f"{name} ≤ {number_text(condition['at_most'])}"
     return f"{name} > {number_text(condition['above'])}"
-
-
-@dataclass(frozen=True, kw_only=True)
-class Importances:
-    """A model's permutation importances (`permutation_importances_of`): `table` has one row
-    per Predictor, in the model's order, its `importance` how much the model's loss grows on
-    `sample` when that Predictor's values are shuffled among its rows; `sample` is the stated
-    sample of the Validation part's complete rows read."""
-
-    table: pd.DataFrame
-    sample: Sample
-
-
-def permutation_importances_of(fit: FittedModel, rows: ModelRows) -> Importances:
-    """How much `fit` leans on each of its Predictors (the Statistics guide's "Permutation
-    importance" entry): on a stated sample of at most IMPORTANCE_ROWS of the Validation
-    part's complete rows, which no fit read, each Predictor's values are shuffled among the
-    sample's rows, once, by the rows' seed, and the model's loss is measured again: the mean
-    absolute miss for a number Target, the log loss otherwise, each row weighted by its weight
-    where the rows carry one (`ModelRows.weights`), as every overall score is. Its importance
-    is how much the loss grew. One Predictor is shuffled at a time, so the memory held doesn't
-    grow with the Predictors. The Confirmation part is never read."""
-    validation = np.flatnonzero(rows.part == VALIDATION)
-    sample = stated_sample(len(validation), IMPORTANCE_ROWS, rows.seed)
-    positions = validation[sample.rows]
-    actual = rows.values[positions]
-    weights = None if rows.weights is None else rows.weights[positions]
-    loss = _loss_of(rows, actual, predictions_of(fit, rows, positions), weights)
-    generator = np.random.default_rng(rows.seed)
-    importances = []
-    for name in fit.predictors:
-        shuffled = rows.predictors[name].copy()
-        shuffled[positions] = shuffled[generator.permutation(positions)]
-        changed = replace(rows, predictors={**rows.predictors, name: shuffled})
-        importances.append(_loss_of(rows, actual, predictions_of(fit, changed, positions),
-                                    weights) - loss)
-    return Importances(table=pd.DataFrame({"predictor": fit.predictors,
-                                           "importance": np.array(importances, dtype=float)}),
-                       sample=sample)
-
-
-def _loss_of(rows: ModelRows, actual: np.ndarray, predicted: np.ndarray,
-             weights: np.ndarray | None) -> float:
-    """A model's loss on rows whose Target is `actual`: the mean absolute miss of a number
-    Target, else the log loss of the chances given each row's own class, each chance held
-    LOG_LOSS_EPSILON from 0 and 1 (`_log_losses_of`); weighted by `weights` where given."""
-    return _weighted_mean_of(row_losses_of(actual, predicted, rows.target_type), weights)
 
 
 def row_losses_of(actual: np.ndarray, predicted: np.ndarray, target_type: str) -> np.ndarray:

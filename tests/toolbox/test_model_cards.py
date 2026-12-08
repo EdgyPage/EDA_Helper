@@ -30,19 +30,22 @@ from __future__ import annotations
 import importlib.metadata
 import json
 import math
+from collections.abc import Callable
+from dataclasses import replace
 from functools import cache
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+import scaling
 from scipy import special
 
 import build_guide
-from eda_helper import artifacts, model_cards, suite_models
+from eda_helper import artifacts, intervals, model_cards, suite_models, understanding
 from eda_helper.text import number_text
 from test_suite_models import (SETS, SITE_SHIFTS, SITES, TRAINING, VALIDATION, _categories,
-                               planted_columns, with_missing_x1)
+                               many_predictor_rows, planted_columns, with_missing_x1)
 
 # The closed-form models, each with the Target type its planted data has ("positive" is a
 # number Target above zero, for the Gamma model and log-OLS).
@@ -363,6 +366,68 @@ def test_another_model_s_card_holds_permutation_importances_on_a_stated_validati
     assert [entry["predictor"] for entry in table] == fit.predictors
     by_name = {entry["predictor"]: entry["importance"] for entry in table}
     assert by_name["x1"] > by_name["x2"] > 0, "x1 moves the Target most"
+
+
+@pytest.mark.parametrize("row", ["ols", "shallow_tree", "gradient_boosting"])
+def test_a_model_card_carries_the_shared_validation_importance_and_intervals(
+        row: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    fit, rows = fitted("numeric", row)
+    monkeypatch.setattr(intervals, "RESAMPLES", 20)
+    expected = understanding.permutation_importances_of(fit, rows)
+
+    evidence = card_of(fit, rows)["importances"]
+
+    assert evidence["measure"] == expected.measure
+    assert evidence["sentences"] == expected.sentences
+    assert evidence["sample"]["size"] == expected.sample.size
+    assert [(entry["predictor"], entry["importance"],
+             entry["interval_low"], entry["interval_high"]) for entry in evidence["table"]] == [
+        (entry.predictors[0], entry.importance, entry.interval_low, entry.interval_high)
+        for entry in expected.table.itertuples(index=False)]
+
+
+def test_a_model_card_says_when_importance_has_no_complete_validation_rows(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    fit, rows = fitted("numeric", "ols")
+    monkeypatch.setattr(intervals, "RESAMPLES", 20)
+    part = np.where(rows.part == VALIDATION, -1, rows.part)
+
+    evidence = card_of(fit, replace(rows, part=part))["importances"]
+
+    assert evidence["sample"]["size"] == 0
+    assert evidence["table"] == []
+    assert "complete validation rows" in " ".join(evidence["sentences"]).lower()
+
+
+def cards_job(row_count: int, model_count: int) -> Callable[[], None]:
+    """Fit before measuring, with one numeric Predictor and a capped Validation sample."""
+    rows = many_predictor_rows(row_count, 1)
+    fitted = suite_models.model_row("ols").fit(rows, "full")
+    models = [replace(fitted, name=f"ols (fit {index})") for index in range(model_count)]
+
+    def read_cards() -> None:
+        for model in models:
+            evidence = model_cards.model_card_of(model, rows).data["importances"]
+            assert evidence["sample"]["size"] == 20_000
+            assert len(evidence["table"]) == 1
+
+    return read_cards
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_model_card_importance_runtime_scales_with_model_count_and_rows(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 12)
+    scaling.check_time_scales(lambda count: cards_job(scaling.ROWS[0], count), (4, 8))
+    scaling.check_time_scales(lambda rows: cards_job(rows, 4), scaling.ROWS)
+
+
+@pytest.mark.scaling
+def test_model_card_importance_peak_stays_flat_as_models_double(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 12)
+    scaling.check_peak_flat(lambda count: cards_job(scaling.ROWS[0], count), (4, 8))
 
 
 # --- The Statistics guide entry ---------------------------------------------------------------

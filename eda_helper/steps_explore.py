@@ -99,6 +99,7 @@ import numpy as np
 import pandas as pd
 
 from . import bayesian_network, data_quality, encodings, features, group_features, intervals
+from . import understanding
 from .artifacts import artifact_id_of, artifact_of, json_number_of, packet_files_of
 from .associations import association_matrix
 from .cache import exact_quantiles, read_column_index
@@ -181,6 +182,7 @@ from .suite_distributions import (
 )
 from .suite_models import (
     CLASS_TYPES,
+    EXPLANATORY_ROWS,
     MODEL_PROPOSAL_PREFIX,
     MODELS,
     NUMBER_TYPES,
@@ -221,6 +223,8 @@ from .wording import count_of, joined_as_list, sample_size_text
 SEED = 41
 STEP_TWO = "clean_dataset_and_objective"
 PRUNING_STEP = "collinearity_and_pruning"
+MODEL_CURVE_DATA = "test:model-curve"
+LEARNING_CURVE_DATA = "test:learning-curve"
 OPTIONAL_MODEL_PROPOSAL_PREFIXES = (MODEL_PROPOSAL_PREFIX, FILL_PROPOSAL_PREFIX)
 FEATURE_PROPOSAL_PREFIX = "feature:"
 FEATURE_TABLE = "table:made-features"
@@ -1462,8 +1466,10 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     result.artifacts.extend(leaderboards)
     add_result(result, _model_details_of(inputs.run_file, rows, fits, scores))
     add_result(result, _fills_result(rows, fill_proposal, filled_by))
-    result.artifacts.extend(_model_cards_of(inputs.study_folder, profile, rows, fits, chosen,
-                                            result.lineage_entries))
+    result.artifacts.extend(_model_evidence_of(
+        inputs, profile, rows, fits, chosen=chosen, entries=result.lineage_entries,
+        leaderboard=leaderboards[0], clusters=[proposal.columns for proposal in pruning]))
+    result.artifacts.extend(_learning_evidence_of(inputs, profile, rows, fits, network))
     result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in fits.fits)
     return result
 
@@ -1497,17 +1503,17 @@ def _model_score_table_of(target: str, rows: ModelRows, scores: ModelScores,
         n=len(scores.positions), data=scores.table)
 
 
-def _model_cards_of(study_folder: Path, profile: dict[str, object], rows: ModelRows,
-                    fits: ModelFits, chosen: list[str] | None,
-                    entries: list[LineageEntry]) -> list[ArtifactData]:
-    """Each fitted model's Model card (`model_cards.model_card_of`): each Predictor with its
-    Lineage, in words, from the Clean dataset's entries and this step's (`entries`), and its
-    transform's kept change; each saying whether `suite.only`'s list for the Target, `chosen`
-    (None where it chose every default), chose the model."""
-    lineage = [*read_lineage(study_folder / str(profile["dataset"]))[0], *entries]
+def _model_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
+                       fits: ModelFits, *, chosen: list[str] | None,
+                       entries: list[LineageEntry], leaderboard: ArtifactData,
+                       clusters: list[list[str]]) -> list[ArtifactData]:
+    """Build the cards and best model's curves, reading one model's importance at a time."""
+    lineage = [*read_lineage(inputs.study_folder / str(profile["dataset"]))[0], *entries]
     graph_pool = _pooled_levels_id(rows.target, bayesian_network.MODEL)
     suite_pool = _pooled_levels_id(rows.target)
-    cards = []
+    artifacts = []
+    board = leaderboard.data
+    best = "" if board.empty else str(board.iloc[0]["model"])
     for fit in fits.fits:
         fitted_rows, excluded = rows, graph_pool
         if fit.row == bayesian_network.MODEL:
@@ -1516,10 +1522,115 @@ def _model_cards_of(study_folder: Path, profile: dict[str, object], rows: ModelR
         for name in fit.predictors:
             steps[name] = [entry.reason for entry in lineage_of(lineage, name)
                            if entry.artifact_id != excluded]
-        cards.append(model_card_of(fit, fitted_rows,
-                                   chosen_by_only=chosen is not None and fit.row in chosen,
-                                   lineage=steps, transforms=profile["transform_changes"]))
-    return cards
+        importance = understanding.permutation_importances_of(
+            fit, fitted_rows, clusters=clusters)
+        artifacts.append(model_card_of(
+            fit, fitted_rows, chosen_by_only=chosen is not None and fit.row in chosen,
+            lineage=steps, transforms=profile["transform_changes"], importances=importance))
+        if fit.name == best:
+            artifacts.extend(_model_curves_of(fit, fitted_rows, importance))
+    return artifacts
+
+
+def _model_curves_of(fit: FittedModel, rows: ModelRows,
+                    importance: understanding.Importances) -> list[ArtifactData]:
+    """Rank supported single Predictors by score drop, keeping their order on a tie."""
+    if rows.target_type not in NUMBER_TYPES and rows.target_type != "boolean":
+        return []
+    ranked = importance.table.sort_values("importance", ascending=False, kind="stable")
+    singles = ranked.loc[ranked["predictors"].str.len() == 1]
+    eligible = [names[0] for names in singles["predictors"]]
+    names = [name for name in eligible if name not in rows.levels]
+    n = min(importance.sample.population, understanding.MODEL_CURVE_ROWS)
+    curves = []
+    for name in names[:understanding.MODEL_CURVE_PREDICTORS]:
+        curve = understanding.model_curve_of(fit, rows, name)
+        curves.append(ArtifactData(
+            id=artifact_id_of(MODEL_CURVE_DATA, rows.target, fit.name, name),
+            kind="test result",
+            title=f"{fit.name}'s predictions by {name}",
+            caption="Predictions on the same Validation sample at each Predictor value.",
+            n=n, data={"target": rows.target, "curve": asdict(curve),
+                       "population": importance.sample.population, "seed": rows.seed}))
+    return curves
+
+
+def _learning_evidence_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
+                          fits: ModelFits, network: _ExploreNetwork) -> list[ArtifactData]:
+    """Use one existing fit per default or requested model, or fit just the named curve."""
+    added = inputs.run_file["suite"]["add"]
+    requested = [name.removeprefix("learning_curve:") for name in added
+                 if name.startswith("learning_curve:")]
+    defaults = [EXPLANATORY_ROWS[rows.target_type], "gradient_boosting"]
+    wanted = dict.fromkeys([*defaults, *requested])
+    selected = {}
+    for fit in fits.fits:
+        if fit.row in wanted and (fit.row not in selected or fit.predictor_set == "full"):
+            selected[fit.row] = fit
+    artifacts = []
+    for name in wanted:
+        fit = selected.get(name)
+        if fit is not None and name != bayesian_network.MODEL:
+            artifacts.append(_learning_curve_artifact(fit, rows, profile["units"]))
+        elif name in requested:
+            artifacts.append(_named_learning_curve(inputs, profile, rows, network, name))
+    return artifacts
+
+
+def _named_learning_curve(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
+                          network: _ExploreNetwork, name: str) -> ArtifactData:
+    """Fit an extra curve on Training while leaving the compared models as chosen."""
+    model = model_row(name)
+    if model.out_reason is not None:
+        return _unavailable_learning_curve(rows.target, name, model.out_reason)
+    if rows.target_type not in model.target_types:
+        reason = f"{model.title} does not fit Targets of type {rows.target_type}."
+        return _unavailable_learning_curve(rows.target, name, reason)
+    if name != bayesian_network.MODEL:
+        return _learning_curve_artifact(name, rows, profile["units"])
+    if network.fit is None and not network.warnings:
+        network = _named_network_of(inputs.study_folder, profile, [name], None,
+                                    rows.level, inputs.run_file["suite"]["settings"])
+    if network.fit is None or network.rows is None:
+        reason = " ".join(network.warnings) or "The graph's Target regression was unavailable."
+        return _unavailable_learning_curve(rows.target, name, reason)
+    fit = replace(network.fit, name=model_name_of(name, "full"))
+    return _learning_curve_artifact(fit, network.rows, profile["units"])
+
+
+def _unavailable_learning_curve(target: str, model: str, reason: str) -> ArtifactData:
+    """Keep the reason a named curve could not be drawn with the requested Target."""
+    title = f"Learning curve for {model}"
+    return ArtifactData(id=artifact_id_of(LEARNING_CURVE_DATA, target, model),
+                        kind="test result", title=title, caption=reason, n=0,
+                        data={"target": target, "unavailable_reason": f"{title}. {reason}"})
+
+
+def _learning_curve_artifact(fit: FittedModel | str, rows: ModelRows,
+                             units: str) -> ArtifactData:
+    """Save the scores and paired reading from refits, including unavailable intervals."""
+    read = understanding.learning_curve_of(fit, rows, unit=units)
+    curve = asdict(read.curve)
+    curve["validation_intervals"] = [[json_number_of(low), json_number_of(high)]
+                                     for low, high in read.curve.validation_intervals]
+    curve["validation_scores"] = [
+        json_number_of(score) for score in read.curve.validation_scores]
+    interval = None
+    if read.last_step_interval is not None:
+        interval = [json_number_of(bound) for bound in read.last_step_interval]
+    return ArtifactData(
+        id=artifact_id_of(LEARNING_CURVE_DATA, rows.target, read.curve.model),
+        kind="test result",
+        title=f"{read.curve.model}'s Validation scores by Training size",
+        caption="Validation scores and intervals from the Training sizes fitted.",
+        n=read.validation_rows,
+        data={"target": rows.target, "curve": curve, "measure": read.measure,
+              "validation_rows": read.validation_rows,
+              "training_population": read.training_population,
+              "planned_training_rows": read.planned_training_rows, "training_seed": read.seed,
+              "last_step_gain": json_number_of(read.last_step_gain),
+              "last_step_interval": interval, "sentence": read.sentence,
+              "warnings": read.warnings})
 
 
 def _filled_n_sentence_of(rows: ModelRows, scores: ModelScores) -> str:
@@ -2290,8 +2401,7 @@ def _explanatory_model_of(target_type: str, chosen: list[str] | None,
         *chosen, *added]
     if not any(model_row(name).family in ("linear", "generalized linear") for name in names):
         return None
-    return {"numeric": "ols", "integer": "poisson", "boolean": "logit",
-            "categorical": "multinomial_logit", "ordinal": "ordered_logit"}[target_type]
+    return EXPLANATORY_ROWS[target_type]
 
 
 def _number_feature_options(context: _RoteInputs, name: str,
