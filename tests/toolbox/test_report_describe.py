@@ -23,6 +23,7 @@ import json
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from itertools import combinations
 from pathlib import Path
 
 import pandas as pd
@@ -32,8 +33,9 @@ import report_checks
 from test_chart_contract import report_contract_problems_in
 import eda_helper as eh
 from eda_helper import report, report_describe, run_file, workflows
-from eda_helper.artifacts import artifact_id_of
+from eda_helper.artifacts import artifact_id_of, packet_path_of
 from eda_helper.records import ArtifactData, Claim, StepInputs, StepResult
+from eda_helper.run import RECORD_FILE
 from eda_helper.text import number_text
 from test_steps_explore import edit_run_file, fewer_resamples, prepared_study, printed_by
 
@@ -51,7 +53,10 @@ PART_HEADINGS = [
     ("missingness", re.compile(r"missing", re.IGNORECASE)),
     ("pairs", re.compile(r"pair|associat", re.IGNORECASE)),
     ("clusters", re.compile(r"collinear|cluster", re.IGNORECASE)),
+    ("Gaussian graphical model", re.compile(r"Gaussian graphical model", re.IGNORECASE)),
     ("row groups", re.compile(r"rows? alike|row groups|groups of rows", re.IGNORECASE)),
+    ("unusual rows", re.compile(r"unusual rows", re.IGNORECASE)),
+    ("drift", re.compile(r"drift", re.IGNORECASE)),
     ("weekly charts", re.compile(r"week", re.IGNORECASE)),
 ]
 QUESTIONS_HEADING = "Questions worth asking"
@@ -246,6 +251,79 @@ def test_every_graph_of_the_example_report_keeps_the_chart_contract(example: Wri
 
 def test_the_example_report_is_under_5_mb(example: Written) -> None:
     assert len(example.text.encode("utf-8")) < MOST_BYTES
+
+
+def test_example_shows_the_adjusted_graph_or_explains_why_it_could_not_fit(
+        example: Written) -> None:
+    part = part_of(example.text, "Gaussian graphical model")
+    if "graph:gaussian-graphical-model" in part:
+        assert re.search(r"hold(?:ing|s)? the others fixed|adjust", shown(part), re.IGNORECASE)
+        assert "partial correlation" in shown(part).lower()
+    else:
+        assert re.search(r"could not|couldn.t|needs|unavailable", shown(part), re.IGNORECASE)
+
+
+def test_example_describes_unusual_rows_with_full_row_numbers_in_its_data_packet(
+        example: Written) -> None:
+    part = part_of(example.text, "unusual rows")
+    assert {"table:unusual-rows", "table:unusual-row-differences"} <= cited(part)
+    assert "1%" in shown(part)
+    assert re.search(r"\bkeep|left in|remain|not removed|not deleted", shown(part).lower())
+    unusual = artifact_of(example.inputs, "table:unusual-rows")
+    assert len(unusual.data) > 30
+    assert part.count("<tr") < len(unusual.data)
+
+
+def test_example_drift_shows_both_psi_views_and_adversarial_validation(
+        example: Written) -> None:
+    part = part_of(example.text, "drift")
+    assert {"table:psi-between-parts", "table:psi-between-years",
+            "table:adversarial-validation"} <= cited(part)
+    text = shown(part).lower()
+    for wording in ("training", "validation", "confirmation", "2024", "2025",
+                    "adversarial validation", "auc", "predictor", "periods"):
+        assert wording in text
+
+
+def test_example_records_confirmation_predictor_reads_as_separate_evidence(
+        example: Written) -> None:
+    read = artifact_of(example.inputs, "profile:drift-parts-read")
+    path, = packet_path_of(read, report.PACKET_FOLDER)
+    persisted = json.loads((example.run_folder / path).read_text(encoding="utf-8"))
+    assert set(persisted["parts"]) == {"training", "validation", "confirmation"}
+    assert read.id in cited(section_of(example.text, SUMMARY))
+    record = json.loads((example.run_folder / RECORD_FILE).read_text(encoding="utf-8"))
+    assert [opening["step"] for opening in record["confirmation_openings"]] == ["confirmation"]
+
+
+def test_a_dense_gaussian_graph_keeps_the_complete_drawing_in_the_packet(
+        example: Written) -> None:
+    values = [f"measure_{index}" for index in range(41)]
+    edges = artifact_of(example.inputs, "table:gaussian-graphical-model")
+    status = artifact_of(example.inputs, "profile:gaussian-graphical-model")
+    dense = pd.DataFrame(
+        [(first, second, 0.5) for first, second in combinations(values, 2)],
+        columns=edges.data.columns,
+    )
+    replacements = {
+        edges.id: dataclasses.replace(edges, data=dense),
+        status.id: dataclasses.replace(status, data={**status.data, "columns": values,
+                                                    "penalty": 0.1, "reason": None}),
+    }
+    earlier = dict(example.inputs.earlier)
+    step = earlier["unusual_rows_and_drift"]
+    earlier["unusual_rows_and_drift"] = dataclasses.replace(
+        step, artifacts=[replacements.get(item.id, item) for item in step.artifacts],
+    )
+    inputs = dataclasses.replace(example.inputs, earlier=earlier)
+    rendered = report_describe.describe_report(inputs)
+    section = part_of(rendered.text, "Gaussian graphical model")
+
+    assert "gaussian-graphical-model.svg" in section
+    assert "<figure" not in section
+    graph, = [chart for chart in rendered.charts
+              if chart.artifact.id == "graph:gaussian-graphical-model"]
+    assert len(graph.artifact.data) == len(dense)
 
 
 def test_its_parts_come_in_order_and_end_with_the_questions_worth_asking(

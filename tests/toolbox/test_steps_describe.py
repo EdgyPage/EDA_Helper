@@ -166,12 +166,43 @@ def row_of(table: pd.DataFrame, first: str, second: str, measure: str) -> pd.Ser
 # --- The run, its Checkpoints and its Run summary ------------------------------------------
 
 
-def test_the_unusual_rows_and_drift_stub_returns_a_result_without_opening_data() -> None:
-    (step,) = [step for step in workflows.WORKFLOWS["describe"].steps
-               if step.title == "Find unusual rows and measure drift"]
-    result = step.function(StepInputs())
-    assert isinstance(result, StepResult)
+def test_unusual_rows_are_ranked_among_complete_training_rows(described: Described) -> None:
+    result = described.results["unusual_rows_and_drift"]
+    unusual = artifact_in(result, "table:unusual-rows")
+    differences = artifact_in(result, "table:unusual-row-differences")
+    names = MEASURES + CATEGORIES
+    columns = open_clean_dataset(described.clean_folder, [*names, PART_COLUMN])
+    training = np.asarray(columns[PART_COLUMN].astype(str)) == "training"
+    predictors = pd.DataFrame({name: columns[name] for name in names}, copy=False)
+    eligible = training & predictors.notna().all(axis=1).to_numpy()
+    row_column = next(name for name in unusual.data if name.lower() in {"row", "row number"})
+    positions = unusual.data[row_column].to_numpy(dtype=int) - 1
+    assert len(positions) == math.ceil(eligible.sum() * 0.01)
+    assert len(np.unique(positions)) == len(positions)
+    assert (positions >= 0).all()
+    assert eligible[positions].all()
+    assert differences.data["description"].str.len().gt(0).any()
     assert result.proposals == []
+
+
+def test_drift_compares_the_parts_and_years_using_only_predictors(
+        described: Described) -> None:
+    result = described.results["unusual_rows_and_drift"]
+    by_part = artifact_in(result, "table:psi-between-parts").data
+    by_year = artifact_in(result, "table:psi-between-years").data
+    adversarial = artifact_in(result, "table:adversarial-validation").data
+    predictors = set(MEASURES + CATEGORIES)
+
+    for data in (by_part, by_year):
+        assert set(data["predictor"]) == predictors
+        assert data["psi"].notna().any()
+    assert set(by_part["reference"].str.lower()) == {"training"}
+    assert set(by_part["comparison"].str.lower()) == {"validation", "confirmation"}
+    assert set(by_year["reference"].astype(str)) == {"2024"}
+    assert set(by_year["comparison"].astype(str)) == {"2025"}
+    assert set(adversarial["comparison"].str.lower()) == {"validation", "confirmation"}
+    assert adversarial["auc"].between(0, 1).all()
+    assert adversarial["fit_rows"].gt(adversarial["score_rows"]).all()
 
 
 def test_a_describe_run_with_no_target_runs_every_step_to_its_checkpoint(
@@ -495,6 +526,26 @@ def write_numbers(folder: Path, rows: int, measures: int, seed: int = 31, *,
                if step.function is steps_describe.associations]
     return StepInputs(run_file=workflows.run_file_sections(step.reads, content),
                       study_folder=folder)
+
+
+def test_a_gaussian_graph_fits_the_training_number_columns(tmp_path: Path) -> None:
+    folder = tmp_path / "study"
+    write_numbers(folder, rows=1_000, measures=3, categories=1)
+    content = run_file.starting_run_file("describe")
+    content["inputs"]["clean_datasets"] = ["clean-numbers-1"]
+    (step,) = [step for step in workflows.WORKFLOWS["describe"].steps
+               if step.function is steps_describe.unusual_rows_and_drift]
+    inputs = StepInputs(run_file=workflows.run_file_sections(step.reads, content),
+                        study_folder=folder)
+    result = step.function(inputs)
+    graph = artifact_in(result, "table:gaussian-graphical-model")
+
+    assert graph.n == 900
+    edge_values = [set(row) for row in graph.data.itertuples(index=False, name=None)]
+    assert any({"x0", "x1"} <= row for row in edge_values)
+    assert all(row.isdisjoint({"row_id", "category0", PART_COLUMN}) for row in edge_values)
+    assert not [artifact for artifact in result.artifacts
+                if artifact.id == "table:psi-between-years" and not artifact.data.empty]
 
 
 def test_the_strongest_pairs_intervals_are_made_on_a_stated_sample_of_200_000_rows(

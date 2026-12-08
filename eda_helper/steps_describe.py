@@ -18,11 +18,10 @@ how the columns relate, with no Target: each a plain function from `StepInputs` 
 8. `confirmation` measures the strongest pairs, found on the Training part, once on the
    Confirmation part, each marked "Checked on Confirmation".
 
-**Rows.** Every step before the last reads the Training part's rows only, and only
-`confirmation` opens the Confirmation part, once, as the runner counts. Each estimate reads
-every Training row; the strongest pairs' intervals are made on a stated sample of at most
-`INTERVAL_ROWS` of them, the one place describe samples beside the distribution fits and the
-clustering, which sample as their own functions say.
+**Rows.** The adjusted graph and unusual rows use Training. Drift compares columns across the
+Split's parts and years. Only `confirmation` checks how the strongest Training pairs measure
+on Confirmation, once, as the runner counts. The strongest pairs' intervals are made on a
+stated sample of at most `INTERVAL_ROWS`; the sampled fits state their own sample sizes.
 
 **Honesty.** describe tests nothing it was asked beforehand, so every finding is exploratory
 and worded as an association, never as one column making another happen. Its findings are
@@ -45,20 +44,23 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import intervals
+from . import drift, intervals
 from .artifacts import artifact_id_of, artifact_of
 from .associations import MATRIX_COLUMNS, association_matrix
 from .cache import MEASURE_TYPES, read_column_index, read_levels, stated_sample
 from .charts_distributions import left_out_sentence
-from .clean_dataset import PART_COLUMN, open_clean_dataset
+from .clean_dataset import PART_COLUMN, PARTS, open_clean_dataset, read_split_units
 from .collinearity import condition_indices, pruning_proposals, vif_table
+from .graphical_models import gaussian_graphical_model_of
 from .missing_data import missing_patterns
 from .lineage import read_lineage
+from .outliers import unusual_rows_of
 from .records import ArtifactData, Claim, StepInputs, StepResult
 from .refusals import refuse
 from .report import TRANSFORM_PROPOSAL_PREFIX
 from .run_summary import weeks_of
 from .segments import cluster_segments_of, row_group_contrasts_of
+from .split import TRAINING as TRAINING_CODE
 from .steps_explore import (
     CATEGORY_TYPES,
     CONFIRMATION,
@@ -66,6 +68,7 @@ from .steps_explore import (
     TRAINING,
     YES_NO_TYPES,
 )
+from .steps_prepare import LEFT_OUT_COLUMN, WEIGHT_COLUMN
 from .suite_control_charts import ControlChart, chart_table_of, weekly_chart_of
 from .suite_distributions import (
     DistributionFits,
@@ -86,6 +89,14 @@ PROFILE = "profile:describe"
 ASSOCIATIONS_ID = "table:associations"
 CONFIRMATION_ID = "table:associations-confirmation"
 VIF_ID = "table:collinearity"
+GGM_ID = "table:gaussian-graphical-model"
+GGM_FIT_ID = "profile:gaussian-graphical-model"
+UNUSUAL_ROWS_ID = "table:unusual-rows"
+UNUSUAL_DIFFERENCES_ID = "table:unusual-row-differences"
+PSI_PARTS_ID = "table:psi-between-parts"
+PSI_YEARS_ID = "table:psi-between-years"
+ADVERSARIAL_ID = "table:adversarial-validation"
+DRIFT_READ_ID = "profile:drift-parts-read"
 # What names one measure of one pair in the associations table, and its interval.
 PAIR_KEYS = ["first", "second", "measure"]
 INTERVAL_COLUMNS = ["low", "high", "interval method"]
@@ -121,8 +132,7 @@ def distributions(inputs: StepInputs) -> StepResult:
     result = StepResult(sizes={"p_m": _stated_sizes(dataset)["p_m"]})
     result.artifacts.append(ArtifactData(
         id=PROFILE, kind="test result", title="What describe reads",
-        caption=(f"The Clean dataset {dataset.folder.name}, whose Training rows every step "
-                 "but the last reads."),
+        caption=f"The Clean dataset {dataset.folder.name}, including its saved Split.",
         n=len(rows), data={"clean_dataset": dataset.folder.name}))
     result.artifacts.append(_quantiles_artifact(dataset.folder, rows, measures))
     for name in measures:
@@ -280,8 +290,165 @@ def row_groups(inputs: StepInputs) -> StepResult:
 
 
 def unusual_rows_and_drift(inputs: StepInputs) -> StepResult:
-    """Run the unusual rows and drift step."""
-    return StepResult()
+    """Fit the adjusted graph and rank unusual Training rows, then compare parts and years.
+
+    Use the source number and category columns and leave out Split bookkeeping and copies
+    made from other columns. Compare the rows of each assigned Split part.
+    """
+    dataset = _clean_dataset_of(inputs)
+    predictors = [
+        name for name in _names_of(dataset, PAIRED_TYPES)
+        if name not in dataset.derived and name not in (LEFT_OUT_COLUMN, WEIGHT_COLUMN)
+    ]
+    measures = [name for name in predictors if dataset.types[name] in MEASURE_TYPES]
+    dates = _names_of(dataset, DATE_TYPES)
+    date = dates[0] if dates else None
+    names = [*predictors, PART_COLUMN]
+    if date is not None:
+        names.append(date)
+    columns = open_clean_dataset(dataset.folder, names)
+    part = columns.pop(PART_COLUMN).array.codes
+    training = part == TRAINING_CODE
+    result = StepResult(sizes={"p": len(predictors), "p_m": len(measures),
+                               "n_tr": int(training.sum())})
+    _add_adjusted_graph(result, dataset.folder, columns, measures, np.flatnonzero(training),
+                        len(part))
+    named_methods = inputs.run_file.get("suite", {}).get("add", [])
+    method = "mahalanobis" if "mahalanobis" in named_methods else "isolation_forest"
+    _add_unusual_rows(result, columns, predictors, training, method)
+    level = intervals.confidence_of(inputs.run_file)
+    _add_drift(result, columns, predictors, part, date, level)
+    return result
+
+
+def _add_adjusted_graph(result: StepResult, folder: Path, columns: dict[str, pd.Series],
+                        measures: list[str], training: np.ndarray, rows: int) -> None:
+    """Save the adjusted associations and the information the Report needs to draw them."""
+    fit = gaussian_graphical_model_of(
+        {name: numbers_of(columns[name]) for name in measures}, training=training,
+        unit_codes=read_split_units(folder, rows), seed=SEED,
+    )
+    caption = (f"Training draw: {sample_size_text(fit.sample)}. "
+               f"Rows with usable numbers in every column considered for the fit: "
+               f"{number_text(fit.rows)}.")
+    if fit.penalties_tried is not None:
+        caption += (f" Cross-validation tried {number_text(fit.penalties_tried)} candidate "
+                    "penalty settings. The Run summary estimates work using up to "
+                    f"{number_text(fit.iteration_limit)} solver iterations per fit.")
+    if fit.final_iterations is not None:
+        caption += (f" The final fit took {number_text(fit.final_iterations)} solver "
+                    "iterations.")
+    edges = pd.DataFrame(
+        [(edge.first, edge.second, edge.partial_correlation) for edge in fit.edges],
+        columns=["first column", "second column", "partial correlation"],
+    )
+    result.artifacts.extend([
+        ArtifactData(id=GGM_ID, kind="table", title="Adjusted associations of number columns",
+                     caption=caption, n=fit.rows, data=edges),
+        ArtifactData(id=GGM_FIT_ID, kind="test result", title="Gaussian graphical model fit",
+                     caption=caption, n=fit.rows,
+                     data={"columns": fit.columns, "training rows": fit.sample.population,
+                           "sample rows": fit.sample.size, "penalty": fit.penalty,
+                           "reason": fit.why_not_fitted,
+                           "penalties tried": fit.penalties_tried,
+                           "iteration limit": fit.iteration_limit,
+                           "final iterations": fit.final_iterations}),
+    ])
+    result.samples.append(fit.sample)
+    result.sizes.update(m_graphical=fit.rows,
+                        graphical_lasso_calls=int(fit.penalties_tried is not None))
+    if fit.penalties_tried is not None:
+        # The shared formula uses one iteration factor for both CV and the final fit.
+        result.sizes.update(graphical_lasso_penalties=fit.penalties_tried,
+                            graphical_lasso_iterations=fit.iteration_limit)
+
+
+def _add_unusual_rows(result: StepResult, columns: dict[str, pd.Series], predictors: list[str],
+                      training: np.ndarray, method: str) -> None:
+    """Save original Clean dataset row numbers and comparisons with other scored rows."""
+    table = pd.DataFrame({name: columns[name] for name in predictors},
+                         index=pd.RangeIndex(len(training)), copy=False)
+    found = unusual_rows_of(table, predictors, training, SEED, method=method)
+    named = ("Robust Mahalanobis distance" if method == "mahalanobis" else "Isolation forest")
+    caption = found.note
+    if not found.note:
+        caption = (
+            f"{named} marked the highest-scoring 1% of eligible Training rows, rounded up. "
+            f"It scored {number_text(found.scored_rows)} rows and left out "
+            f"{number_text(found.left_out_rows)} with unusable values. The row numbers "
+            "count from 1 in the Clean dataset. All rows remain in that dataset."
+        )
+    result.artifacts.append(ArtifactData(
+        id=UNUSUAL_ROWS_ID, kind="table", title="Unusual Training rows",
+        caption=caption, n=found.scored_rows,
+        data=pd.DataFrame({"row number": found.rows + 1}),
+    ))
+    if len(found.rows):
+        result.artifacts.append(ArtifactData(
+            id=UNUSUAL_DIFFERENCES_ID, kind="table", title="How the unusual rows differ",
+            caption="Unusual rows compared with the other scored Training rows.",
+            n=found.scored_rows, data=found.description,
+        ))
+    result.samples.extend(found.fit_samples)
+    ran = int(bool(found.fit_samples))
+    result.sizes.update(
+        isolation_forest_calls=ran if method == "isolation_forest" else 0,
+        min_cov_det_calls=ran if method == "mahalanobis" else 0,
+    )
+    if found.fit_samples:
+        draw_rows = found.fit_samples[0].size
+        if method == "mahalanobis":
+            result.sizes.update(m_robust_covariance=draw_rows,
+                                robust_covariance_predictors=len(found.predictors))
+        else:
+            result.sizes["m_isolation_tree"] = draw_rows
+
+
+def _add_drift(result: StepResult, columns: dict[str, pd.Series], predictors: list[str],
+               part: np.ndarray, date: str | None, level: float) -> None:
+    """Save PSI and held-out part comparisons with the Predictor read record."""
+    by_part = drift.psi_between_parts(columns, predictors, part)
+    between = drift.adversarial_validation_of(columns, predictors, part, seed=SEED, level=level)
+    parts_read = set(by_part.parts_read) | set(between.parts_read)
+    included = part >= 0
+    included_rows = int(included.sum())
+    result.artifacts.extend([
+        ArtifactData(id=PSI_PARTS_ID, kind="table", title="Population stability index by part",
+                     caption="Training compared with Validation and Confirmation.",
+                     n=included_rows, data=by_part.table),
+        ArtifactData(id=ADVERSARIAL_ID, kind="table", title="Adversarial validation",
+                     caption="A model uses Predictor values to tell each part from Training. "
+                             "The AUC uses rows held aside from that model's fit.",
+                     n=int(between.table["score_rows"].sum()), data=between.table),
+    ])
+    calls = int(bool(by_part.parts_read))
+    if date is not None:
+        dates = columns[date] if included.all() else columns[date].where(included)
+        by_year = drift.psi_between_years(columns, predictors, dates)
+        result.artifacts.append(ArtifactData(
+            id=PSI_YEARS_ID, kind="table", title="Population stability index by year",
+            caption=f"Calendar years in {date} compared with the earliest year. "
+                    + " ".join(by_year.sentences),
+            n=int(dates.notna().sum()), data=by_year.table,
+        ))
+        if not by_year.table.empty:
+            parts_read.update(PARTS[index] for index in np.unique(part[dates.notna()]))
+            calls += 1
+    result.artifacts.append(ArtifactData(
+        id=DRIFT_READ_ID, kind="test result", title="Parts read for drift",
+        caption="Parts whose Predictor values the drift checks read.", n=included_rows,
+        data={"parts": [name for name in PARTS if name in parts_read]},
+    ))
+    result.samples.extend(between.samples.values())
+    importance_samples = between.importance_samples.values()
+    result.samples.extend(importance_samples)
+    result.sizes.update(
+        drift_rows=included_rows, population_stability_index_calls=calls,
+        adversarial_validation_calls=len(between.samples),
+        m_adversarial=max((sample.size for sample in between.samples.values()), default=0),
+        adversarial_permutation_importance_calls=len(importance_samples),
+        m_adversarial_importance=max((sample.size for sample in importance_samples), default=0),
+    )
 
 
 def weekly_charts(inputs: StepInputs) -> StepResult:
@@ -344,6 +511,7 @@ class _CleanDataset:
     levels: dict[str, int]
     transformed: set[str]
     indicators: set[str]
+    derived: set[str]
 
 
 def _clean_dataset_of(inputs: StepInputs) -> _CleanDataset:
@@ -373,7 +541,9 @@ def _clean_dataset_of(inputs: StepInputs) -> _CleanDataset:
         transformed={column for column, decision in decided.items()
                      if decision.startswith(TRANSFORM_PROPOSAL_PREFIX)},
         indicators={column for column, decision in decided.items()
-                    if decision.startswith(WAS_MISSING_PREFIX)})
+                    if decision.startswith(WAS_MISSING_PREFIX)},
+        derived={entry.column for entry in lineage
+                 if not entry.left_as_it_was and entry.column not in entry.raw_columns})
 
 
 def _names_of(dataset: _CleanDataset, kinds: tuple[str, ...]) -> list[str]:
