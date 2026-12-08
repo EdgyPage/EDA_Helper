@@ -24,7 +24,8 @@ from eda_helper.costs import COSTS
 from eda_helper.records import RunSummaryRow
 
 from test_clean_dataset import write_example
-from test_run_plan import TYPES, estimate_plan, orders_table, plant_runs, write_clean_dataset
+from test_run_plan import (TYPES, estimate_plan, orders_table, plant_finished_run, plant_runs,
+                           write_clean_dataset)
 from test_suite_models import SETS, planted_columns
 
 STARTED = datetime.datetime(2026, 12, 5, 14, 3, 22, 654_000, tzinfo=datetime.UTC)
@@ -312,6 +313,34 @@ def test_a_plan_with_no_earlier_run_gives_no_minutes_to_set_beside_the_time() ->
         estimate=plan_estimate(math.nan, math.nan, math.nan))
     assert "about" not in artifact.caption
     assert "21 minutes" in artifact.caption
+
+
+def test_zero_counted_work_with_projected_work_and_an_earlier_rate(tmp_path: Path) -> None:
+    step = "unusual_rows_and_drift"
+    plant_finished_run(tmp_path, 1, 0.01, {step: 100})
+    estimate = run_plan._estimate_artifact(
+        {"n_tr": 600_000, "p": 39}, tmp_path, "explore").data
+    unusual = estimate.set_index("step").loc[step]
+    assert unusual["operations"] == 0
+    assert "480 million operations per fit" in unusual["projected_work"]
+    assert estimate[["share", *run_summary.ESTIMATE_SECONDS]].isna().all().all()
+    assert "zero operations in total" in run_plan._estimate_sentence(estimate)
+    assert run_summary.estimate_text(estimate) is None
+
+    observed = row_at(step, {})
+    artifact = run_summary.run_summary_artifact([observed], {}, estimate=estimate)
+    assert "The steps took 2.5 seconds in all." in artifact.caption
+    assert "no positive total of counted operations" in artifact.caption
+    assert "estimated about" not in artifact.caption
+
+
+def test_projected_work_keeps_the_partial_estimate_apart_from_elapsed_time() -> None:
+    estimate = plan_estimate(1500, 900, 2400)
+    estimate["projected_work"] = ["", "Extra fits"]
+    artifact = run_summary.run_summary_artifact(lines_taking([600, 660]), {}, estimate=estimate)
+    assert "The steps took 21 minutes in all." in artifact.caption
+    assert "estimated about 25 minutes (15 to 40) for counted work only" in artifact.caption
+    assert "The measured time includes all work that ran." in artifact.caption
 
 
 def test_the_third_run_s_summary_shows_its_plan_s_estimate(tmp_path: Path) -> None:

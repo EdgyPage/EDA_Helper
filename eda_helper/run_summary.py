@@ -50,7 +50,7 @@ import pandas as pd
 from .artifacts import packet_files_of
 from .cache import MEASURE_TYPES, is_column_folder, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
-from .costs import COSTS, StatedCost, big_o_of, step_cost_of
+from .costs import COSTS, StatedCost, big_o_of, method_cost_of, step_cost_of
 from .intervals import confidence_of, resamples_of
 from .paths import PACKET_FOLDER, RUN_PREFIX, toolbox_version
 from .period_search import MISSING_DAY, days_of, mondays_of
@@ -60,6 +60,7 @@ from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
 from .text import duration_text, number_text
 
 ARTIFACT_ID = "table:run-summary"
+NO_CALLS_RECORDED = "no method calls recorded"
 # A time as a line holds it: UTC, to the second.
 UTC_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 # The Artifact's columns: a line's fields, with its step's title after its step.
@@ -74,6 +75,9 @@ MILLION = 1e6
 BILLION = 1e9
 # The sizes the stated costs name for each model's fits, such as "ols_fits".
 MODEL_FITS = tuple(COSTS["sizes"]["models_fit"]["sum_of"])
+# Optional methods with no calls are left out of a completed step's stated work.
+OPTIONAL_CALL_COUNTS = {name for name, rule in COSTS["sizes"].items()
+                        if rule.get("default") == 0} - set(MODEL_FITS)
 # The most times the slowest seconds per operation of the earlier runs may be of the fastest
 # for the Run plan to estimate a run's time from them.
 MOST_RATE_SPREAD = 3
@@ -118,7 +122,11 @@ def _stated_work_of(workflow: str, step: str, sizes: dict[str, float]) -> tuple[
     if calls is None:
         return NO_STATED_COST, math.nan
     cost = _step_cost_at(workflow, step, sizes)
-    big_o = " + ".join(_call_text(call) for call in calls)
+    uncalled = {name for name in OPTIONAL_CALL_COUNTS if cost.sizes.get(name) == 0}
+    big_o = " + ".join(_call_text(call) for call in calls
+                       if uncalled.isdisjoint(call["powers"]))
+    if not big_o:
+        return NO_CALLS_RECORDED, cost.operations
     # The sizes the big O names: a size only the memory reads isn't shown beside it.
     named = {name: value for name, value in cost.sizes.items() if _names(big_o, name)}
     known = [f"{name} = {number_text(value)}" for name, value in named.items()
@@ -144,6 +152,38 @@ def step_operations_of(workflow: str, sizes: dict[str, float]) -> dict[str, floa
             for step in COSTS["steps"].get(workflow, {})}
 
 
+def projected_work_of(workflow: str, sizes: dict[str, float]) -> dict[str, str]:
+    """Work the plan can name before optional calls are counted by the Workflow."""
+    projected = {}
+    for step, calls in COSTS["steps"].get(workflow, {}).items():
+        pending = [call["method"] for call in calls
+                   if OPTIONAL_CALL_COUNTS.intersection(call["powers"]).difference(sizes)]
+        if pending:
+            projected[step] = _pending_work_text(pending, sizes)
+    return projected
+
+
+def _pending_work_text(pending: list[str], sizes: dict[str, float]) -> str:
+    """Known extra fits and the work that depends on which optional methods run."""
+    work = []
+    unpriced = set(pending)
+    if "isolation_forest" in pending and {"n_tr", "p"} <= sizes.keys():
+        units = method_cost_of("isolation_forest", sizes).operations
+        work.append(f"The isolation forest's stated cost at this Training size is "
+                    f"{operations_text(units)} operations per fit.")
+        unpriced.remove("isolation_forest")
+    if "learning_curve" in pending:
+        work.append("When drawn, learning curves add five extra fits per applicable model "
+                    "for each Target. That includes gradient boosting, the explanatory "
+                    "model, and each model named for a curve. A model that qualifies more "
+                    "than once counts once per Target. The fit work depends on the model "
+                    "and its Training sample.")
+        unpriced.remove("learning_curve")
+    if unpriced:
+        work.append("Other projected work depends on which methods run and how often.")
+    return " ".join(work)
+
+
 def _names(text: str, size: str) -> bool:
     """Whether `text` names the size `size` as a word of its own: "q" in "O(q²)", never "q" in
     "quantile_median_fits"."""
@@ -161,11 +201,12 @@ def sizes_named(big_o_texts: list[str]) -> list[tuple[str, str]]:
 def _not_known_sizes(sizes: dict[str, float]) -> dict[str, float]:
     """Each size of the stated costs that is the run's to give, NaN, but those in `sizes`:
     every size with no default and no rule, and each count of a model's fits, whose default
-    of 0 is for a model the run doesn't fit, so it can't stand for one no step counted."""
+    of 0 is for a model the run doesn't fit, so it can't stand for one no step counted.
+    Optional method calls use their zero defaults until a step supplies their counts."""
     not_known = {}
     for name, size in COSTS["sizes"].items():
         has_rule = "least_of" in size or "sum_of" in size
-        if not has_rule and size.get("default", 0) == 0 and name not in sizes:
+        if not has_rule and ("default" not in size or name in MODEL_FITS) and name not in sizes:
             not_known[name] = math.nan
     return not_known
 
@@ -326,6 +367,9 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
     lines = [{"title": titles.get(row.step, row.step), **dataclasses.asdict(row)}
              for row in rows]
     table = pd.DataFrame(lines, columns=COLUMNS)
+    empty_calls = (' A row that says "no method calls recorded" has zero operations from '
+                   'recorded calls.' if any(row.big_o == NO_CALLS_RECORDED for row in rows)
+                   else "")
     return ArtifactData(
         id=ARTIFACT_ID, kind="table",
         title="The Run summary: each step's times, memory and work",
@@ -341,31 +385,45 @@ def run_summary_artifact(rows: list[RunSummaryRow], titles: dict[str, str], *,
                 "step's big O, the Toolbox's own formula for its work, with each size's number "
                 "filled in and each size the Toolbox couldn't read named as not known. The "
                 "operations are what that formula comes to: a rough count, not measured, and "
-                "not counted where a size is not known. Nothing here names the computer that "
+                f"not counted where a size is not known.{empty_calls} "
+                "Nothing here names the computer that "
                 f"ran it. {_measured_sentence(rows, estimate)}",
         n=len(table), data=table)
 
 
 def _measured_sentence(rows: list[RunSummaryRow], estimate: pd.DataFrame | None) -> str:
-    """How long the pieces in `rows` took in all, beside the Run plan's `estimate`, where
-    there is one; where the estimate leaves out a step it couldn't count, beside how long the
-    steps it counted took, so the two are of the same steps."""
-    took = f"The steps took {_time_text(sum(row.seconds for row in rows))} in all"
+    """The pieces' total elapsed time and the scope of the Run plan's estimate."""
+    took = f"The steps took {_time_text(sum(row.seconds for row in rows))} in all."
     if estimate is None:
-        return f"{took}."
+        return took
+    if estimate["operations"].sum() == 0:
+        return (f"{took} The Run plan had no positive total of counted operations for a "
+                "time estimate.")
     estimated = estimate_text(estimate)
     if estimated is None:
-        return (f"{took}; the Run plan had no earlier finished run of this Workflow that "
+        return (f"{took} The Run plan had no earlier finished run of this Workflow that "
                 "counted its steps' operations to estimate the time from.")
+    return f"{took} {_historical_estimate_sentence(rows, estimate, estimated)}"
+
+
+def _historical_estimate_sentence(rows: list[RunSummaryRow], estimate: pd.DataFrame,
+                                  estimated: str) -> str:
+    """How the historical rates estimate the plan's counted work."""
+    if "projected_work" in estimate:
+        if estimated == CANT_ESTIMATE:
+            return (f"The Run plan said it {CANT_ESTIMATE} because earlier rates "
+                    "varied widely. Its estimates cover counted work only.")
+        return (f"The Run plan estimated {estimated} for counted work only. "
+                "The measured time includes all work that ran.")
     if estimated == CANT_ESTIMATE:
-        return (f"{took}; the Run plan said it {CANT_ESTIMATE}, as at each step's slowest "
+        return (f"The Run plan said it {CANT_ESTIMATE}, as at each step's slowest "
                 "seconds per operation in the earlier runs, the run would take more than "
                 f"{number_text(MOST_RATE_SPREAD)} times as long as at each step's fastest.")
     counted = estimate.dropna(subset=["operations"])
     if len(counted) == len(estimate):
-        return f"{took}; the Run plan estimated {estimated}."
+        return f"The Run plan estimated {estimated}."
     counted_seconds = sum(row.seconds for row in rows if row.step in set(counted["step"]))
-    return (f"{took}; the Run plan estimated {estimated} for the steps it could count, which "
+    return (f"The Run plan estimated {estimated} for the steps it could count, which "
             f"took {_time_text(counted_seconds)}.")
 
 

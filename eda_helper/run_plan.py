@@ -103,8 +103,8 @@ from .costs import model_cost_of, settings_to_lower
 from .run_file import OUT, models_fitted_by, read_run_file
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .run_summary import (CANT_ESTIMATE, ESTIMATE_SECONDS, MOST_RATE_SPREAD, dataset_sizes_of,
-                          earlier_rates, estimate_text, gathered_sizes, sizes_of,
-                          step_operations_of)
+                          earlier_rates, estimate_text, gathered_sizes, projected_work_of,
+                          sizes_of, step_operations_of)
 from .suite_models import CHANCE_TYPES, MODELS, MOST_LEVELS, model_row
 from .text import number_text, percent_text
 from .units import REACHED_THE_END
@@ -700,10 +700,10 @@ def _counted_plan(roles: _Roles, datasets: list[_Dataset], workflow: str,
 
 def _estimate_artifact(sizes: dict[str, float], study_folder: Path,
                        workflow: str) -> ArtifactData:
-    """The time estimate of a run of `workflow` in the Study `study_folder`: one row for each
-    step, with its operations at the run's `sizes` (`run_summary.sizes_of`), its share of the
-    work, and its seconds at the middle, lowest and highest seconds per operation of the
-    Workflow's last finished runs, as the module says; NaN where it has none."""
+    """Each step's counted operations at the run's `sizes` (`run_summary.sizes_of`),
+    its share of the counted work, and its seconds at the median, lowest and highest
+    historical rates for `workflow` in `study_folder`. Projected work has its own column.
+    Shares and seconds are NaN when the counted total is zero."""
     operations = pd.Series(step_operations_of(workflow, sizes), dtype=float)
     rates = pd.DataFrame(earlier_rates(study_folder, workflow, EARLIER_RUNS),
                          columns=operations.index, dtype=float)
@@ -711,22 +711,29 @@ def _estimate_artifact(sizes: dict[str, float], study_folder: Path,
                                      [rates.median(), rates.min(), rates.max()])))
     # A step with no earlier rate takes the median over the Workflow's steps.
     per_step = per_step.fillna(per_step.median())
+    total = operations.sum()
     table = pd.DataFrame({"step": operations.index, "operations": operations,
-                          "share": operations / operations.sum()})
+                          "share": operations / (total or np.nan)})
     for column in ESTIMATE_SECONDS:
-        table[column] = operations * per_step[column]
+        table[column] = operations * per_step[column] if total else np.nan
+    projected = projected_work_of(workflow, sizes)
+    if projected:
+        table["projected_work"] = pd.Series(projected).reindex(table.index).fillna("")
     table = table.reset_index(drop=True)
     return ArtifactData(
         id=ESTIMATE_ARTIFACT_ID, kind="table", title="The Run plan's time estimate",
-        caption="Each step's rough count of operations at this run's sizes, and its share of "
-                "the work, empty for a step whose count reads a size known only once it runs. "
-                "The seconds are those operations at the middle (the median), the lowest and "
-                "the highest seconds per operation the step took in the last "
-                f"{number_text(EARLIER_RUNS)} finished runs of this Workflow in the Study (a "
-                "run has finished once its Report is written); a step with no seconds per "
-                "operation in them, as its operations weren't counted, takes the median of the "
-                "other steps' seconds per operation. The seconds are empty while no finished "
-                "run of this Workflow counted its steps' operations.",
+        caption="Operations is the rough count of work the plan can count for each step. "
+                "Share is its share of that counted work. A count is empty when it needs "
+                "a size known only during the run. Shares and seconds are empty when the "
+                "counted total is zero. The seconds scale the counted operations by the "
+                "median, lowest and highest rates from up to "
+                f"{number_text(EARLIER_RUNS)} finished runs of this Workflow in the Study. "
+                "Each rate is the step's observed elapsed seconds divided by its stated "
+                "operations in that run. A step without a rate uses the median across "
+                "other steps. Seconds are empty when no earlier run provides a rate."
+                + (" The projected_work column describes extra work that may run. "
+                   "Operations, shares and seconds cover the counted work only."
+                   if projected else ""),
         n=len(table), data=table)
 
 
@@ -737,28 +744,33 @@ def _estimate_sentence(estimate: pd.DataFrame) -> str:
     counted = estimate.dropna(subset=["operations"]).sort_values("share", ascending=False)
     if counted.empty:
         return ""
+    if counted["share"].isna().all():
+        return ("The Run plan counted zero operations in total, so it gives no shares or "
+                "time estimate. ")
+    projected = "projected_work" in estimate
     left_out = ""
     whose = "this run"
     if len(counted) < len(estimate):
-        left_out = (f" Left out: the other {count_of(len(estimate) - len(counted), 'step')}, "
-                    "whose operations can be counted only once the run reaches them.")
+        left_out = (f" The other {count_of(len(estimate) - len(counted), 'step')} need "
+                    "sizes known only during the run.")
         whose = (f"the {number_text(len(counted))} of this run's "
                  f"{count_of(len(estimate), 'step')} it can count")
+    if projected:
+        whose = "the work counted in the Run plan"
+        left_out += " Extra work is shown in the projected_work column."
     estimated = estimate_text(estimate)
-    shares = "; ".join(f"{step}: {percent_text(share)} of the work"
+    shares = ", ".join(f"{step}: {percent_text(share)} of the work counted"
                        for step, share in zip(counted["step"], counted["share"]))
-    by_cost = (f"By each step's rough count of operations at this run's sizes, the work of "
-               f"{whose} is {shares}.")
+    by_cost = f"The shares use rough operation counts at this run's sizes ({shares})."
     if estimated is None:
         return ("The Study holds no finished run of this Workflow yet that counted its steps' "
                 "operations, so the Run plan has no seconds per operation from which to "
-                f"estimate how long this run takes. {by_cost}{left_out} ")
+                f"estimate the time for {whose}. {by_cost}{left_out} ")
     if estimated == CANT_ESTIMATE:
-        return (f"The Run plan {estimated} how long this run takes: at each step's slowest "
-                "seconds per operation in this Workflow's last finished runs in the Study, it "
-                f"would take more than {number_text(MOST_RATE_SPREAD)} times as long as at "
-                f"each step's fastest. {by_cost}{left_out} ")
-    return (f"{whose[0].upper()}{whose[1:]} should take {estimated}: the middle is each "
+        return (f"The Run plan {estimated}. For {whose}, the slowest historical rates give "
+                f"more than {number_text(MOST_RATE_SPREAD)} times the estimate at the "
+                f"fastest rates. {by_cost}{left_out} ")
+    return (f"The Run plan estimates {estimated} for {whose}. The middle uses each "
             "step's operations at the median of its seconds per operation in this "
             f"Workflow's last finished runs in the Study (up to {number_text(EARLIER_RUNS)}), "
             f"and the range runs from its fastest to its slowest.{left_out} ")

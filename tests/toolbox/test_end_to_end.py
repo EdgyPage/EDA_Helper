@@ -451,9 +451,11 @@ def stopped_at(workflow: str, step_name: str, target: str) -> Iterator[None]:
 # finished runs: a run made after another of its Workflow estimates a time where the first
 # could only give each step's share of the work.
 ESTIMATE_SENTENCE = re.compile(
-    r"(The Study holds no finished run of this Workflow yet|The Run plan can"
-    r"|(?:This run|The [\d,]+ of this run&#x27;s [\d,]+ steps? it can count) should take)"
-    r".*?(?:of the work\.|to its slowest\.)(?: Left out: .*?reaches them\.)?", re.DOTALL)
+    r"(?:The Study holds no finished run of this Workflow yet that counted its steps&#x27;"
+    r"|The Run plan can&#x27;t estimate yet\.)[^<]*?"
+    r"The shares use rough operation counts at this run&#x27;s sizes \([^<]*?\)\."
+    r"|The Run plan estimates about [^<]*?"
+    r"and the range runs from its fastest to its slowest\.")
 ESTIMATE_TABLE = re.compile(
     r'<div class="artifact-table numbers"><p><b>table:run-plan-estimate</b>.*?</div></div>',
     re.DOTALL)

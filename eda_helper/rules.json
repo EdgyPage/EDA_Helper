@@ -1200,15 +1200,713 @@
    "interval_pairs": {
     "meaning": "the strongest pairs whose association intervals Describe measures",
     "default": 30
+   },
+   "interaction_screen_rows": {
+    "meaning": "the most Training rows the interaction screen uses",
+    "default": 200000
+   },
+   "interaction_screen_bins": {
+    "meaning": "bins of a number Predictor in the interaction screen",
+    "default": 16
+   },
+   "m_screen": {
+    "meaning": "Training rows in the interaction screen sample",
+    "least_of": [
+     "n_tr",
+     "interaction_screen_rows"
+    ]
+   },
+   "interaction_pairs": {
+    "meaning": "Predictor pairs scored by the interaction screen"
+   },
+   "tree_split_ancestor_visits": {
+    "meaning": "ancestor splits inspected across the already fitted trees"
+   },
+   "tree_pair_slots": {
+    "meaning": "distinct Predictor pairs stored while reading the trees"
+   },
+   "rulefit_rules": {
+    "meaning": "binary rules screened by the sparse linear fit"
+   },
+   "rulefit_sweeps": {
+    "meaning": "passes of the sparse linear solver over the rule columns"
+   },
+   "interaction_fit_operations": {
+    "meaning": "stated operations of the Training refit for one interaction"
+   },
+   "interaction_fit_peak_bytes": {
+    "meaning": "stated peak bytes of that Training refit"
+   },
+   "interaction_predict_operations": {
+    "meaning": "stated operations per row of the interaction model's prediction"
+   },
+   "iamb_checks": {
+    "meaning": "conditional comparisons from the Training cross-product table"
+   },
+   "iamb_validation_members": {
+    "meaning": "blanket members measured again on Validation"
+   },
+   "graphical_lasso_rows": {
+    "meaning": "the most Training rows the Gaussian graphical model uses",
+    "default": 200000
+   },
+   "graphical_lasso_folds": {
+    "meaning": "Unit-grouped folds of the Gaussian graphical model",
+    "default": 5
+   },
+   "m_graphical": {
+    "meaning": "Training rows used by the Gaussian graphical model",
+    "least_of": [
+     "n_tr",
+     "graphical_lasso_rows"
+    ]
+   },
+   "graphical_lasso_penalties": {
+    "meaning": "penalties tried across the grouped folds"
+   },
+   "graphical_lasso_iterations": {
+    "meaning": "solver iterations of one graphical Lasso fit"
+   },
+   "node_operations": {
+    "meaning": "sum of the stated fit operations of the Node regressions"
+   },
+   "node_memory_bytes": {
+    "meaning": "sum of stated bytes of the Node regression fits, an upper bound"
+   },
+   "what_if_units": {
+    "meaning": "the most Units drawn down the graph",
+    "default": 10000
+   },
+   "m_what_if": {
+    "meaning": "Units in one what-if question's sample",
+    "least_of": [
+     "u",
+     "what_if_units"
+    ]
+   },
+   "what_if_draw_operations": {
+    "meaning": "operations to draw one Unit through the fitted Node regressions"
+   },
+   "what_if_live_columns": {
+    "meaning": "simulated columns needed at the same time during the draw"
+   },
+   "isolation_trees": {
+    "meaning": "trees in the isolation forest",
+    "default": 100
+   },
+   "isolation_tree_rows": {
+    "meaning": "the most Training rows used to grow an isolation tree",
+    "default": 256
+   },
+   "m_isolation_tree": {
+    "meaning": "Training rows used to grow one isolation tree",
+    "least_of": [
+     "n_tr",
+     "isolation_tree_rows"
+    ]
+   },
+   "m_isolation_chunk": {
+    "meaning": "Training rows scored together by the isolation forest",
+    "least_of": [
+     "n_tr",
+     "predict_rows"
+    ]
+   },
+   "robust_covariance_rows": {
+    "meaning": "the most Training rows used to fit robust covariance",
+    "default": 200000
+   },
+   "m_robust_covariance": {
+    "meaning": "Training rows in the robust covariance fit",
+    "least_of": [
+     "n_tr",
+     "robust_covariance_rows"
+    ]
+   },
+   "robust_covariance_predictors": {
+    "meaning": "number Predictors read by the robust covariance fit, bounded by all Predictors",
+    "sum_of": [
+     "p"
+    ]
+   },
+   "drift_bins": {
+    "meaning": "bins of a number Predictor in the population stability index",
+    "default": 10
+   },
+   "drift_rows": {
+    "meaning": "rows across the two parts or years in one drift comparison, bounded by all rows",
+    "sum_of": [
+     "n"
+    ]
+   },
+   "drift_category_levels": {
+    "meaning": "levels held together for a category drift comparison, bounded by its rows",
+    "sum_of": [
+     "drift_rows"
+    ]
+   },
+   "adversarial_rows": {
+    "meaning": "the most rows used in one adversarial-validation fit",
+    "default": 200000
+   },
+   "m_adversarial": {
+    "meaning": "sampled rows from the two parts compared by adversarial validation",
+    "least_of": [
+     "drift_rows",
+     "adversarial_rows"
+    ]
+   },
+   "importance_rows": {
+    "meaning": "the most Validation rows read by permutation importance",
+    "default": 20000
+   },
+   "m_importance": {
+    "meaning": "Validation rows permuted by importance",
+    "least_of": [
+     "n_v",
+     "importance_rows"
+    ]
+   },
+   "importance_repeats": {
+    "meaning": "predictions of each Predictor permuted by importance",
+    "default": 5
+   },
+   "importance_columns": {
+    "meaning": "Predictors and any additional clusters permuted as a group",
+    "sum_of": [
+     "p"
+    ]
+   },
+   "model_curve_points": {
+    "meaning": "positions where a model curve predicts",
+    "default": 20
+   },
+   "model_curve_rows": {
+    "meaning": "the most Training rows a model curve predicts at each position",
+    "default": 2000
+   },
+   "m_model_curve": {
+    "meaning": "Training rows predicted at each position of a model curve",
+    "least_of": [
+     "n_tr",
+     "model_curve_rows"
+    ]
+   },
+   "model_curve_ice_lines": {
+    "meaning": "the most individual lines a model curve draws",
+    "default": 50
+   },
+   "m_model_curve_ice": {
+    "meaning": "individual prediction lines drawn for a model curve",
+    "least_of": [
+     "m_model_curve",
+     "model_curve_ice_lines"
+    ]
+   },
+   "prediction_operations": {
+    "meaning": "stated prediction work per row of the model being scored"
+   },
+   "learning_fit_operations": {
+    "meaning": "sum of stated operations of the five fits at their Training sizes"
+   },
+   "learning_fit_peak_bytes": {
+    "meaning": "largest stated peak bytes of one learning curve fit"
+   },
+   "learning_curve_1_rows": {
+    "meaning": "Training row cap of learning curve fit 1",
+    "default": 12500
+   },
+   "m_learning_1": {
+    "meaning": "Training rows used by learning curve fit 1",
+    "least_of": [
+     "n_tr",
+     "learning_curve_1_rows"
+    ]
+   },
+   "learning_curve_2_rows": {
+    "meaning": "Training row cap of learning curve fit 2",
+    "default": 25000
+   },
+   "m_learning_2": {
+    "meaning": "Training rows used by learning curve fit 2",
+    "least_of": [
+     "n_tr",
+     "learning_curve_2_rows"
+    ]
+   },
+   "learning_curve_3_rows": {
+    "meaning": "Training row cap of learning curve fit 3",
+    "default": 50000
+   },
+   "m_learning_3": {
+    "meaning": "Training rows used by learning curve fit 3",
+    "least_of": [
+     "n_tr",
+     "learning_curve_3_rows"
+    ]
+   },
+   "learning_curve_4_rows": {
+    "meaning": "Training row cap of learning curve fit 4",
+    "default": 100000
+   },
+   "m_learning_4": {
+    "meaning": "Training rows used by learning curve fit 4",
+    "least_of": [
+     "n_tr",
+     "learning_curve_4_rows"
+    ]
+   },
+   "learning_curve_5_rows": {
+    "meaning": "Training row cap of learning curve fit 5",
+    "default": 200000
+   },
+   "m_learning_5": {
+    "meaning": "Training rows used by learning curve fit 5",
+    "least_of": [
+     "n_tr",
+     "learning_curve_5_rows"
+    ]
+   },
+   "learning_design_rows": {
+    "meaning": "Training rows read across the five learning curve fits",
+    "sum_of": [
+     "m_learning_1",
+     "m_learning_2",
+     "m_learning_3",
+     "m_learning_4",
+     "m_learning_5"
+    ]
+   },
+   "conformal_grouping_passes": {
+    "meaning": "passes over Validation for pooled and grouped calibration"
+   },
+   "conformal_quantile_slots": {
+    "meaning": "pooled and grouped calibration quantiles kept"
+   },
+   "conformal_coverage_rows": {
+    "meaning": "Confirmation rows over all reported coverage groups"
+   },
+   "cost_threshold_candidates": {
+    "meaning": "candidate thresholds among the Validation chance percentiles"
+   },
+   "holiday_dates": {
+    "meaning": "dates in the Study's holiday table"
+   },
+   "feature_columns": {
+    "meaning": "columns produced by one encoding or feature"
+   },
+   "group_levels": {
+    "meaning": "groups in one Grouping column on Training"
+   },
+   "feature_folds": {
+    "meaning": "Unit-grouped folds used to fit a feature without leakage"
+   },
+   "target_encoding_training_rows": {
+    "meaning": "eligible Training rows used to accumulate Target summaries"
+   },
+   "target_encoding_levels": {
+    "meaning": "observed levels of this Predictor on eligible Training rows"
+   },
+   "target_encoding_units": {
+    "meaning": "distinct Units on eligible Training rows"
+   },
+   "target_encoding_unit_level_pairs": {
+    "meaning": "observed Unit and Predictor level pairs on eligible Training rows"
+   },
+   "text_characters": {
+    "meaning": "total characters across one text-like column"
+   },
+   "augmented_rows": {
+    "meaning": "additional Training rows made by a resampling variant"
+   },
+   "smote_neighbours": {
+    "meaning": "candidate neighbours read when making a synthetic row"
+   },
+   "platt_iterations": {
+    "meaning": "solver iterations of the sigmoid calibration fit"
+   },
+   "projection_components": {
+    "meaning": "components kept in a reduced design"
+   },
+   "projection_iterations": {
+    "meaning": "iterations per PLS component"
+   },
+   "imputation_rounds": {
+    "meaning": "rounds of the iterative imputer"
+   },
+   "imputation_columns": {
+    "meaning": "columns with missing values fitted in each imputer round"
+   },
+   "imputation_regression_iterations": {
+    "meaning": "solver iterations of one imputation regression"
+   },
+   "search_stage_rows": {
+    "meaning": "the most Training rows used by a guided-search stand-in",
+    "default": 50000
+   },
+   "m_search_stage": {
+    "meaning": "Training rows used by a guided-search stand-in",
+    "least_of": [
+     "n_tr",
+     "search_stage_rows"
+    ]
+   },
+   "search_stand_in_trees": {
+    "meaning": "trees in the guided-search histogram boosting stand-in",
+    "default": 100
+   },
+   "search_stand_in_depth": {
+    "meaning": "depth of the guided-search histogram boosting stand-in",
+    "default": 6
+   },
+   "halving_validation_rows": {
+    "meaning": "Validation row cap of the first two halving rungs",
+    "default": 50000
+   },
+   "m_halving_validation": {
+    "meaning": "Validation rows scored by the first two halving rungs",
+    "least_of": [
+     "n_v",
+     "halving_validation_rows"
+    ]
+   },
+   "halving_rung_1_rows": {
+    "meaning": "Training row cap of successive halving rung 1",
+    "default": 25000
+   },
+   "m_halving_1": {
+    "meaning": "Training rows used by successive halving rung 1",
+    "least_of": [
+     "n_tr",
+     "halving_rung_1_rows"
+    ]
+   },
+   "halving_fit_1_operations": {
+    "meaning": "stated fit operations for one candidate at halving rung 1"
+   },
+   "halving_fit_1_peak_bytes": {
+    "meaning": "stated peak fit bytes for one candidate at halving rung 1"
+   },
+   "halving_rung_2_rows": {
+    "meaning": "Training row cap of successive halving rung 2",
+    "default": 75000
+   },
+   "m_halving_2": {
+    "meaning": "Training rows used by successive halving rung 2",
+    "least_of": [
+     "n_tr",
+     "halving_rung_2_rows"
+    ]
+   },
+   "halving_fit_2_operations": {
+    "meaning": "stated fit operations for one candidate at halving rung 2"
+   },
+   "halving_fit_2_peak_bytes": {
+    "meaning": "stated peak fit bytes for one candidate at halving rung 2"
+   },
+   "halving_rung_3_rows": {
+    "meaning": "Training row cap of successive halving rung 3",
+    "default": 200000
+   },
+   "m_halving_3": {
+    "meaning": "Training rows used by successive halving rung 3",
+    "least_of": [
+     "n_tr",
+     "halving_rung_3_rows"
+    ]
+   },
+   "halving_fit_3_operations": {
+    "meaning": "stated fit operations for one candidate at halving rung 3"
+   },
+   "halving_fit_3_peak_bytes": {
+    "meaning": "stated peak fit bytes for one candidate at halving rung 3"
+   },
+   "isolation_forest_calls": {
+    "meaning": "times the step runs isolation forest",
+    "default": 0
+   },
+   "min_cov_det_calls": {
+    "meaning": "covariance steps run by the robust covariance solver",
+    "default": 0
+   },
+   "population_stability_index_calls": {
+    "meaning": "times the step runs population stability index",
+    "default": 0
+   },
+   "adversarial_validation_calls": {
+    "meaning": "times the step runs adversarial validation",
+    "default": 0
+   },
+   "graphical_lasso_calls": {
+    "meaning": "times the step runs graphical lasso",
+    "default": 0
+   },
+   "conformal_sets_calls": {
+    "meaning": "times the step runs conformal sets",
+    "default": 0
+   },
+   "conformal_coverage_calls": {
+    "meaning": "times the step runs conformal coverage",
+    "default": 0
+   },
+   "cost_confirmation_calls": {
+    "meaning": "times the step runs cost confirmation",
+    "default": 0
+   },
+   "iamb_calls": {
+    "meaning": "times the step runs iamb",
+    "default": 0
+   },
+   "bayesian_network_fits": {
+    "meaning": "times the step runs bayesian network",
+    "default": 0
+   },
+   "what_if_calls": {
+    "meaning": "times the step runs what if",
+    "default": 0
+   },
+   "interaction_screen_calls": {
+    "meaning": "times the step runs interaction screen",
+    "default": 0
+   },
+   "tree_pairs_calls": {
+    "meaning": "times the step runs tree pairs",
+    "default": 0
+   },
+   "rulefit_calls": {
+    "meaning": "times the step runs rulefit",
+    "default": 0
+   },
+   "interaction_test_calls": {
+    "meaning": "times the step runs interaction test",
+    "default": 0
+   },
+   "permutation_importance_calls": {
+    "meaning": "times the step runs permutation importance",
+    "default": 0
+   },
+   "model_curve_calls": {
+    "meaning": "times the step runs model curve",
+    "default": 0
+   },
+   "learning_curve_calls": {
+    "meaning": "times the step runs learning curve",
+    "default": 0
+   },
+   "conformal_quantiles_calls": {
+    "meaning": "times the step runs conformal quantiles",
+    "default": 0
+   },
+   "cost_threshold_calls": {
+    "meaning": "times the step runs cost threshold",
+    "default": 0
+   },
+   "date_parts_calls": {
+    "meaning": "times the step runs date parts",
+    "default": 0
+   },
+   "days_between_calls": {
+    "meaning": "times the step runs days between",
+    "default": 0
+   },
+   "missing_indicator_calls": {
+    "meaning": "times the step runs missing indicator",
+    "default": 0
+   },
+   "missing_level_calls": {
+    "meaning": "times the step runs missing level",
+    "default": 0
+   },
+   "ordered_codes_calls": {
+    "meaning": "times the step runs ordered codes",
+    "default": 0
+   },
+   "holidays_calls": {
+    "meaning": "times the step runs holidays",
+    "default": 0
+   },
+   "clipping_calls": {
+    "meaning": "times the step runs clipping",
+    "default": 0
+   },
+   "quantile_bins_calls": {
+    "meaning": "times the step runs quantile bins",
+    "default": 0
+   },
+   "splines_calls": {
+    "meaning": "times the step runs splines",
+    "default": 0
+   },
+   "one_hot_calls": {
+    "meaning": "times the step runs one hot",
+    "default": 0
+   },
+   "frequency_encoding_calls": {
+    "meaning": "times the step runs frequency encoding",
+    "default": 0
+   },
+   "target_encoding_calls": {
+    "meaning": "times the step runs target encoding",
+    "default": 0
+   },
+   "threshold_indicators_calls": {
+    "meaning": "times the step runs threshold indicators",
+    "default": 0
+   },
+   "length_calls": {
+    "meaning": "times the step runs length",
+    "default": 0
+   },
+   "prefix_calls": {
+    "meaning": "times the step runs prefix",
+    "default": 0
+   },
+   "group_mean_calls": {
+    "meaning": "times the step runs group mean",
+    "default": 0
+   },
+   "group_deviation_calls": {
+    "meaning": "times the step runs group deviation",
+    "default": 0
+   },
+   "group_count_calls": {
+    "meaning": "times the step runs group count",
+    "default": 0
+   },
+   "group_rank_calls": {
+    "meaning": "times the step runs group rank",
+    "default": 0
+   },
+   "lag_calls": {
+    "meaning": "times the step runs lag",
+    "default": 0
+   },
+   "rolling_window_calls": {
+    "meaning": "times the step runs rolling window",
+    "default": 0
+   },
+   "class_weights_calls": {
+    "meaning": "times the step runs class weights",
+    "default": 0
+   },
+   "rare_class_sample_calls": {
+    "meaning": "times the step runs rare class sample",
+    "default": 0
+   },
+   "random_oversampling_calls": {
+    "meaning": "times the step runs random oversampling",
+    "default": 0
+   },
+   "smote_calls": {
+    "meaning": "times the step runs smote",
+    "default": 0
+   },
+   "smote_nc_calls": {
+    "meaning": "times the step runs smote nc",
+    "default": 0
+   },
+   "platt_sigmoid_calls": {
+    "meaning": "times the step runs platt sigmoid",
+    "default": 0
+   },
+   "cluster_means_calls": {
+    "meaning": "times the step runs cluster means",
+    "default": 0
+   },
+   "pca_calls": {
+    "meaning": "times the step runs pca",
+    "default": 0
+   },
+   "famd_calls": {
+    "meaning": "times the step runs famd",
+    "default": 0
+   },
+   "pls_calls": {
+    "meaning": "times the step runs pls",
+    "default": 0
+   },
+   "lda_projection_calls": {
+    "meaning": "times the step runs lda projection",
+    "default": 0
+   },
+   "iterative_imputation_calls": {
+    "meaning": "times the step runs iterative imputation",
+    "default": 0
+   },
+   "search_stage_ols_calls": {
+    "meaning": "times the step runs search stage ols",
+    "default": 0
+   },
+   "search_stage_logit_calls": {
+    "meaning": "times the step runs search stage logit",
+    "default": 0
+   },
+   "search_stage_multinomial_logit_calls": {
+    "meaning": "times the step runs search stage multinomial logit",
+    "default": 0
+   },
+   "search_stage_ordered_logit_calls": {
+    "meaning": "times the step runs search stage ordered logit",
+    "default": 0
+   },
+   "search_stage_poisson_calls": {
+    "meaning": "times the step runs search stage poisson",
+    "default": 0
+   },
+   "search_stage_gradient_boosting_calls": {
+    "meaning": "times the step runs search stage gradient boosting",
+    "default": 0
+   },
+   "halving_rung_1_calls": {
+    "meaning": "times the step runs halving rung 1",
+    "default": 0
+   },
+   "halving_rung_2_calls": {
+    "meaning": "times the step runs halving rung 2",
+    "default": 0
+   },
+   "halving_rung_3_calls": {
+    "meaning": "times the step runs halving rung 3",
+    "default": 0
+   },
+   "adversarial_trees_per_iteration": {
+    "meaning": "trees in each boosting iteration for the two-part adversarial classifier",
+    "default": 1
+   },
+   "m_adversarial_importance": {
+    "meaning": "rows of the adversarial scoring sample permuted by importance",
+    "least_of": [
+     "m_adversarial",
+     "importance_rows"
+    ]
+   },
+   "adversarial_permutation_importance_calls": {
+    "meaning": "part comparisons above the adversarial AUC threshold",
+    "default": 0
+   },
+   "conformal_end_quantile_fits_calls": {
+    "meaning": "skewed number Targets needing both end-quantile fits",
+    "default": 0
+   },
+   "quantile_bin_candidates": {
+    "meaning": "active bin counts checked on Training, summed over the number Predictors"
+   },
+   "quantile_bin_fit_operations": {
+    "meaning": "sum of fit and Validation prediction operations for viable bin counts and the unbinned comparison"
+   },
+   "quantile_bin_fit_peak_bytes": {
+    "meaning": "largest fit and Validation scoring memory among the viable bin counts and the unbinned comparison"
+   },
+   "quantile_bin_validation_fits": {
+    "meaning": "total viable bin-count and unbinned Validation scores across the number Predictors",
+    "default": 0
+   },
+   "quantile_bin_selection_calls": {
+    "meaning": "one if the step evaluates quantile bin counts, zero otherwise",
+    "default": 0
    }
   },
   "methods": {
-   "empty_step": {
-    "big_o": "O(1)",
-    "time": [],
-    "memory": [],
-    "source": "returns an empty result without reading data"
-   },
    "baseline": {
     "big_o": "O(n_tr)",
     "time": [
@@ -3418,6 +4116,2207 @@
      }
     ],
     "source": "Full Training point estimates with rank sorts and contingency tables, and a sort of the retained pairs. Intervals use the stated sample for selected pairs. Memory counts row and table buffers and bootstrap replicates for one pair, plus numeric fields retained for all pairs; own count."
+   },
+   "interaction_screen": {
+    "big_o": "O(m_screen·interaction_pairs)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "m_screen": 1,
+       "interaction_pairs": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_screen": 1,
+       "p": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "interaction_screen_bins": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "interaction_pairs": 1
+      }
+     }
+    ],
+    "source": "The FAST decision uses one pass over the Training sample and one 16-by-16 table of sums per pair, keeping each pair's score (Lou, Caruana, Gehrke and Hooker, 2013)."
+   },
+   "tree_pairs": {
+    "big_o": "O(tree_split_ancestor_visits)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "tree_split_ancestor_visits": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "tree_pair_slots": 1
+      }
+     }
+    ],
+    "source": "The interaction-screen decision reads descendant and ancestor splits and their gain from the shallow tree and the gradient boosting trees already fitted."
+   },
+   "rulefit": {
+    "big_o": "O(m_screen·rulefit_rules·(1+rulefit_sweeps))",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "m_screen": 1,
+       "rulefit_rules": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "m_screen": 1,
+       "rulefit_rules": 1,
+       "rulefit_sweeps": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_screen": 1,
+       "rulefit_rules": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_screen": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "rulefit_rules": 1
+      }
+     }
+    ],
+    "source": "The RuleFit decision reads the paths of at most two conditions in fitted boosting trees and fits their indicators with an L1 model on the same sample as FAST."
+   },
+   "interaction_test": {
+    "big_o": "O(interaction_fit_operations + n_v·(interaction_predict_operations+B))",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "interaction_fit_operations": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1,
+       "interaction_predict_operations": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1,
+       "B": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "interaction_fit_peak_bytes": 1
+      }
+     },
+     {
+      "coefficient": 24,
+      "powers": {
+       "n_v": 1
+      }
+     }
+    ],
+    "source": "The interaction-test decision refits the explanatory model on Training and measures the score gain with a paired Unit-resampled interval on Validation."
+   },
+   "iamb": {
+    "big_o": "O(iamb_checks·q³ + iamb_validation_members·(q³+B·n_v))",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "iamb_checks": 1,
+       "q": 3
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "iamb_validation_members": 1,
+       "q": 3
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "iamb_validation_members": 1,
+       "B": 1,
+       "n_v": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_v": 1
+      }
+     }
+    ],
+    "source": "The Markov blanket decision uses partial correlations from the cross-product table on Training, with one dense solve per comparison as a bound, and measures each member again with an interval on Validation."
+   },
+   "graphical_lasso": {
+    "big_o": "O(p_m·m_graphical·log m_graphical + (graphical_lasso_folds·graphical_lasso_penalties+1)·(m_graphical·p_m²+graphical_lasso_iterations·p_m³))",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "p_m": 1,
+       "m_graphical": 1
+      },
+      "log": "m_graphical"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "graphical_lasso_folds": 1,
+       "graphical_lasso_penalties": 1,
+       "m_graphical": 1,
+       "p_m": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "m_graphical": 1,
+       "p_m": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "graphical_lasso_folds": 1,
+       "graphical_lasso_penalties": 1,
+       "graphical_lasso_iterations": 1,
+       "p_m": 3
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "graphical_lasso_iterations": 1,
+       "p_m": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "m_graphical": 1,
+       "p_m": 1
+      }
+     },
+     {
+      "coefficient": 24,
+      "powers": {
+       "p_m": 2
+      }
+     }
+    ],
+    "source": "The Gaussian graphical model decision uses normal scores and scikit-learn's GraphicalLassoCV, five Unit-grouped folds to choose a penalty and one final fit. The stated work bounds each fold by the whole sample."
+   },
+   "bayesian_network": {
+    "big_o": "O(node_operations)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "node_operations": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "node_memory_bytes": 1
+      }
+     }
+    ],
+    "source": "The Bayesian network decision fits each Node's own OLS, Logit, Poisson, multinomial Logit or ordered Logit on its parents. Sum the stated costs for the actual design of each Node. Summing the fit workspaces gives an upper bound on memory."
+   },
+   "what_if": {
+    "big_o": "O(m_what_if·(what_if_draw_operations+B))",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "m_what_if": 1,
+       "what_if_draw_operations": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "m_what_if": 1,
+       "B": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_what_if": 1,
+       "what_if_live_columns": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_what_if": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "B": 1
+      }
+     }
+    ],
+    "source": "The what-if decision draws each sampled Unit down the fitted graph and resamples whole Units for the Target's interval. The draw keeps the columns still in use."
+   },
+   "isolation_forest": {
+    "big_o": "O(n_tr·isolation_trees·log m_isolation_tree)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1,
+       "isolation_trees": 1
+      },
+      "log": "m_isolation_tree"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_isolation_chunk": 1,
+       "p": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_isolation_tree": 1,
+       "p": 1
+      }
+     },
+     {
+      "coefficient": 16,
+      "powers": {
+       "isolation_trees": 1,
+       "m_isolation_tree": 1
+      }
+     }
+    ],
+    "source": "The unusual-rows decision uses scikit-learn's IsolationForest, 100 trees with at most 256 Training rows each, and counts the leading work to score all Training rows."
+   },
+   "min_cov_det": {
+    "big_o": "O(m_robust_covariance·robust_covariance_predictors²) per covariance step",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "m_robust_covariance": 1,
+       "robust_covariance_predictors": 2
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "m_robust_covariance": 1,
+       "robust_covariance_predictors": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "robust_covariance_predictors": 2
+      }
+     }
+    ],
+    "source": "The robust Mahalanobis decision uses scikit-learn's MinCovDet on sampled Training rows. This is one covariance step over the sampled rows and numeric Predictors."
+   },
+   "population_stability_index": {
+    "big_o": "O(drift_rows·p)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "drift_rows": 1,
+       "p": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "drift_bins": 1
+      }
+     },
+     {
+      "coefficient": 16,
+      "powers": {
+       "drift_category_levels": 1
+      }
+     }
+    ],
+    "source": "The drift decision counts occurrences in one pass per Predictor for each pair of parts or years, using Training deciles for numbers and levels for categories."
+   },
+   "adversarial_validation": {
+    "big_o": "O(m_adversarial?p?(log 255 + boosting_iterations?adversarial_trees_per_iteration?boosting_depth))",
+    "time": [
+     {
+      "from_method": "gradient_boosting",
+      "sizes": {
+       "m": "m_adversarial",
+       "K": "adversarial_trees_per_iteration"
+      }
+     }
+    ],
+    "memory": [
+     {
+      "from_method": "gradient_boosting",
+      "sizes": {
+       "m": "m_adversarial",
+       "K": "adversarial_trees_per_iteration"
+      }
+     }
+    ],
+    "source": "The adversarial-validation decision fits histogram gradient boosting on sampled Predictors labelled by Split part. The classification has two classes and one tree per boosting iteration; the fit's histogram costs follow gradient boosting."
+   },
+   "permutation_importance": {
+    "big_o": "O(importance_columns·m_importance·importance_repeats·prediction_operations)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "importance_columns": 1,
+       "importance_repeats": 1,
+       "m_importance": 1,
+       "prediction_operations": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_importance": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "K": 1,
+       "m_importance": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "B": 1
+      }
+     }
+    ],
+    "source": "The permutation-importance decision counts the prediction work for five permutations of each Predictor or cluster on the Validation sample. Use the fitted model's stated prediction work per row."
+   },
+   "model_curve": {
+    "big_o": "O(model_curve_points·m_model_curve·prediction_operations)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "model_curve_points": 1,
+       "m_model_curve": 1,
+       "prediction_operations": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_model_curve": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_model_curve": 1,
+       "K": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "model_curve_points": 1,
+       "m_model_curve_ice": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "model_curve_points": 1
+      }
+     }
+    ],
+    "source": "The model-curve decision averages predictions at each of 20 positions, using at most 2,000 rows per position, with at most 50 individual lines retained."
+   },
+   "learning_curve": {
+    "big_o": "O(learning_design_rows·q + learning_fit_operations + 5·n_v·(prediction_operations+K·B+log n_v))",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "learning_design_rows": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "learning_fit_operations": 1
+      }
+     },
+     {
+      "coefficient": 5,
+      "powers": {
+       "n_v": 1,
+       "prediction_operations": 1
+      }
+     },
+     {
+      "from_method": "validation_scores",
+      "coefficient": 5
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "learning_fit_peak_bytes": 1
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "source": "The learning-curve decision builds the design and refits at five fixed Training sizes per model, then predicts and scores each fit on all Validation rows with an interval. Use the model's stated fit terms at each sampled size."
+   },
+   "conformal_quantiles": {
+    "big_o": "O(conformal_grouping_passes·n_v·log n_v)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "conformal_grouping_passes": 1,
+       "n_v": 1
+      },
+      "log": "n_v"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "n_v": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "conformal_quantile_slots": 1
+      }
+     }
+    ],
+    "source": "The conformal decision calibrates the pooled quantile and each eligible grouped quantile on Validation. One sort of the whole part bounds each grouping pass."
+   },
+   "conformal_sets": {
+    "big_o": "O(n_c·K)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_c": 1,
+       "K": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_c": 1,
+       "K": 1
+      }
+     }
+    ],
+    "source": "The conformal decision checks every class chance against its calibrated threshold as each Confirmation prediction set is formed."
+   },
+   "conformal_coverage": {
+    "big_o": "O(B·conformal_coverage_rows)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "B": 1,
+       "conformal_coverage_rows": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_c": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "B": 1
+      }
+     }
+    ],
+    "source": "The conformal decision measures coverage on Confirmation in the pooled and reported groups and checks its interval by resampling whole Units."
+   },
+   "cost_threshold": {
+    "big_o": "O(n_v·log n_v + cost_threshold_candidates·(1+B)·n_v)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1
+      },
+      "log": "n_v"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "cost_threshold_candidates": 1,
+       "n_v": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "cost_threshold_candidates": 1,
+       "B": 1,
+       "n_v": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 24,
+      "powers": {
+       "n_v": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "cost_threshold_candidates": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "B": 1
+      }
+     }
+    ],
+    "source": "The error-cost decision searches thresholds in the Validation chance percentiles and finds the minimizing threshold again in each Unit resample."
+   },
+   "cost_confirmation": {
+    "big_o": "O(n_c·(K²+B))",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_c": 1,
+       "K": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_c": 1,
+       "B": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_c": 1,
+       "K": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "K": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "B": 1
+      }
+     }
+    ],
+    "source": "The error-cost decision compares costs on Confirmation with a Unit-resampled interval. For several classes, one row's expected-cost choice reads the class chances against each candidate decision."
+   },
+   "date_parts": {
+    "big_o": "O(n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The rote-feature decision extracts month, quarter, week, weekend or hour, in one pass per output column."
+   },
+   "days_between": {
+    "big_o": "O(n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The rote-feature decision subtracts the two dates on each row, in one pass per output column."
+   },
+   "missing_indicator": {
+    "big_o": "O(n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The rote-feature decision tests whether the value is missing, in one pass per output column."
+   },
+   "missing_level": {
+    "big_o": "O(n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The rote-feature decision assigns missing categories to their own level, in one pass per output column."
+   },
+   "ordered_codes": {
+    "big_o": "O(n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The rote-feature decision replaces each level with its ordered integer code, in one pass per output column."
+   },
+   "holidays": {
+    "big_o": "O(n+holiday_dates)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "holiday_dates": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "holiday_dates": 1
+      }
+     }
+    ],
+    "source": "The date-feature decision matches dates to membership in the Study's holiday table."
+   },
+   "clipping": {
+    "big_o": "O(n_tr·log n_tr + n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      },
+      "log": "n_tr"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The number-feature decision clips a value to the Training percentile bounds. A sort bounds the Training quantile work."
+   },
+   "quantile_bins": {
+    "big_o": "O(n_tr·log n_tr + n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      },
+      "log": "n_tr"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The number-feature decision assigns a value to bins at the Training quantiles. A sort bounds the Training quantile work."
+   },
+   "splines": {
+    "big_o": "O(n_tr·log n_tr + n·feature_columns)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      },
+      "log": "n_tr"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "feature_columns": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1,
+       "feature_columns": 1
+      }
+     }
+    ],
+    "source": "The number-feature decision offers spline terms where a check finds nonlinearity. Count a sort to find Training knot positions as a bound and one evaluation per basis value."
+   },
+   "one_hot": {
+    "big_o": "O(n_tr + n·feature_columns)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "feature_columns": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "feature_columns": 1
+      }
+     }
+    ],
+    "source": "The category-feature decision counts Training levels and fills an indicator for each retained output level, pooling rare levels."
+   },
+   "frequency_encoding": {
+    "big_o": "O(n_tr+n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "k": 1
+      }
+     }
+    ],
+    "source": "The category-feature decision counts levels on Training then maps each row to its Training frequency."
+   },
+   "target_encoding": {
+    "big_o": "O(target_encoding_training_rows+n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "target_encoding_training_rows": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 16,
+      "powers": {
+       "target_encoding_levels": 1
+      }
+     },
+     {
+      "coefficient": 16,
+      "powers": {
+       "target_encoding_units": 1
+      }
+     },
+     {
+      "coefficient": 16,
+      "powers": {
+       "target_encoding_unit_level_pairs": 1
+      }
+     }
+    ],
+    "source": "The category-feature decision accumulates totals and counts once over eligible Training rows, in summaries for each level, each Unit and each observed Unit and level pair. It subtracts the row's own Unit summaries on Training and uses the full Training mapping on held-out rows. Memory counts the output and the summary payload, whose entries grow with observed pairs. Any downstream model fit has its own stated cost."
+   },
+   "threshold_indicators": {
+    "big_o": "O(n·feature_columns)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "feature_columns": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "feature_columns": 1
+      }
+     }
+    ],
+    "source": "The ordered-category decision tests each selected threshold on each row."
+   },
+   "length": {
+    "big_o": "O(n+text_characters)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "text_characters": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The text-feature decision records each value's length. A scan over the characters bounds the work of counting them."
+   },
+   "prefix": {
+    "big_o": "O(n+text_characters)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "text_characters": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "text_characters": 1
+      }
+     }
+    ],
+    "source": "The text-feature decision takes a prefix from each value. The input characters bound the total work and space of copying prefixes."
+   },
+   "group_mean": {
+    "big_o": "O(n_tr+n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "group_levels": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The group-feature decision looks up a row's Training group mean, from one pass of Training summaries."
+   },
+   "group_deviation": {
+    "big_o": "O(n_tr+n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "group_levels": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The group-feature decision subtracts the Training group mean from each value, from one pass of Training summaries."
+   },
+   "group_count": {
+    "big_o": "O(n_tr+n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "group_levels": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The group-feature decision looks up the Training count for each row's group, from one pass of Training summaries."
+   },
+   "group_rank": {
+    "big_o": "O(n_tr·log n_tr + n·log n_tr)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      },
+      "log": "n_tr"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      },
+      "log": "n_tr"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The group-feature decision ranks rows against their Training group. Sorting all Training rows together bounds the within-group sort work."
+   },
+   "lag": {
+    "big_o": "O(n·log n+n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      },
+      "log": "n"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The dated-group decision orders rows by Unit and date, then reads the previous value strictly earlier in the Unit."
+   },
+   "rolling_window": {
+    "big_o": "O(n·log n+n)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      },
+      "log": "n"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "n": 1
+      }
+     }
+    ],
+    "source": "The dated-group decision orders rows by Unit and date, then reads a running total over strictly earlier rows in a dated window."
+   },
+   "class_weights": {
+    "big_o": "O(n_tr+K)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "K": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "K": 1
+      }
+     }
+    ],
+    "source": "The class-balance decisions count Training classes, then map each row to its class weight. The closed-form logit prior shift uses the weighted and real prevalence once, then adds the correction during each prediction."
+   },
+   "rare_class_sample": {
+    "big_o": "O(n_tr+m)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "m": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "K": 1
+      }
+     }
+    ],
+    "source": "The class-balance decisions retain the rare rows and sample the other classes within the Training fit cap, recording their sampling weights."
+   },
+   "random_oversampling": {
+    "big_o": "O(n_tr+augmented_rows·q)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "augmented_rows": 1,
+       "q": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "augmented_rows": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "K": 1
+      }
+     }
+    ],
+    "source": "The named random-oversampling variant draws rows to duplicate from the Training classes."
+   },
+   "smote": {
+    "big_o": "O(m²·q + augmented_rows·smote_neighbours·q)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "m": 2,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "augmented_rows": 1,
+       "smote_neighbours": 1,
+       "q": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "m": 1,
+       "smote_neighbours": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "augmented_rows": 1,
+       "q": 1
+      }
+     }
+    ],
+    "source": "The named class-balance variant uses scikit-learn's NearestNeighbors with numeric distances. A comparison of every sampled pair bounds the neighbour query work."
+   },
+   "smote_nc": {
+    "big_o": "O(m²·q + augmented_rows·smote_neighbours·q)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "m": 2,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "augmented_rows": 1,
+       "smote_neighbours": 1,
+       "q": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "m": 1,
+       "smote_neighbours": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "augmented_rows": 1,
+       "q": 1
+      }
+     }
+    ],
+    "source": "The named class-balance variant uses scikit-learn's NearestNeighbors with numeric and categorical distances. A comparison of every sampled pair bounds the neighbour query work."
+   },
+   "platt_sigmoid": {
+    "big_o": "O(n_tr·platt_iterations)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1,
+       "platt_iterations": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "n_tr": 1
+      }
+     }
+    ],
+    "source": "The calibration decision fits a sigmoid to the Training predictions already made out of fold, taking one pass of the predictions per solver iteration. Charge the Unit-grouped model refits, resampling inside each fold and held-out predictions that supply those scores to their model and resampling costs separately."
+   },
+   "cluster_means": {
+    "big_o": "O(n·p)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "p": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1
+      }
+     },
+     {
+      "coefficient": 16,
+      "powers": {
+       "p": 1
+      }
+     }
+    ],
+    "source": "The reduction decision replaces each collinear Predictor cluster by the mean of its members, standardized from Training."
+   },
+   "pca": {
+    "big_o": "O(n_tr·q² + q³ + n·q·projection_components)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 3
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "q": 1,
+       "projection_components": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "chunk_values": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1,
+       "projection_components": 1
+      }
+     }
+    ],
+    "source": "The reduction decision forms the cross-products of the Training design, then takes its principal directions and projects the rows onto the retained components. The cross-product calculation uses a chunked design."
+   },
+   "famd": {
+    "big_o": "O(n_tr·q² + q³ + n·q·projection_components)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 3
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "q": 1,
+       "projection_components": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "chunk_values": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1,
+       "projection_components": 1
+      }
+     }
+    ],
+    "source": "The reduction decision scales the encoded mixed design before forming its principal directions and projects the rows onto the retained components. The cross-product calculation uses a chunked design."
+   },
+   "pls": {
+    "big_o": "O(feature_folds·n_tr·q·projection_components·projection_iterations + n·q·projection_components)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "feature_folds": 1,
+       "n_tr": 1,
+       "q": 1,
+       "projection_components": 1,
+       "projection_iterations": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "q": 1,
+       "projection_components": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "n_tr": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1,
+       "projection_components": 1
+      }
+     }
+    ],
+    "source": "The supervised reduction decision fits PLS within Unit-grouped folds, scanning the design per component iteration, then applies the fitted projection."
+   },
+   "lda_projection": {
+    "big_o": "O(feature_folds·(n_tr·q²+q³) + n·q·projection_components)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "feature_folds": 1,
+       "n_tr": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "feature_folds": 1,
+       "q": 3
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n": 1,
+       "q": 1,
+       "projection_components": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "chunk_values": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "n": 1,
+       "projection_components": 1
+      }
+     }
+    ],
+    "source": "The supervised reduction decision fits LDA within Unit-grouped folds from Training class means and cross-products, then projects onto the retained directions."
+   },
+   "iterative_imputation": {
+    "big_o": "O(imputation_rounds·imputation_columns·imputation_regression_iterations·(m·q²+q³))",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "imputation_rounds": 1,
+       "imputation_columns": 1,
+       "imputation_regression_iterations": 1,
+       "m": 1,
+       "q": 2
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "imputation_rounds": 1,
+       "imputation_columns": 1,
+       "imputation_regression_iterations": 1,
+       "q": 3
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "m": 1,
+       "q": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "q": 2
+      }
+     }
+    ],
+    "source": "The overnight missing-data decision uses scikit-learn's IterativeImputer on the Training sample, with one dense regression per missing column per round. The decision plans about ten rounds."
+   },
+   "search_stage_ols": {
+    "big_o": "O(2·m_search_stage·q²) + O(q³) + O(n_v·(K·(q+6?B)+log n_v))",
+    "time": [
+     {
+      "from_method": "ols",
+      "sizes": {
+       "n_tr": "m_search_stage",
+       "n": "m_search_stage"
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1,
+       "K": 1,
+       "q": 1
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "memory": [
+     {
+      "from_method": "ols",
+      "sizes": {
+       "n_tr": "m_search_stage",
+       "n": "m_search_stage"
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "source": "The guided-search stand-in decision fits ols on the fixed Training sample and scores the full Validation part with an interval. The fit uses the same leading terms as that model's fit."
+   },
+   "search_stage_logit": {
+    "big_o": "O((glm_passes+1)·m_search_stage·q²) + O(q³) + O(n_v·(K·(q+6?B)+log n_v))",
+    "time": [
+     {
+      "from_method": "logit",
+      "sizes": {
+       "n_tr": "m_search_stage",
+       "n": "m_search_stage"
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1,
+       "K": 1,
+       "q": 1
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "memory": [
+     {
+      "from_method": "logit",
+      "sizes": {
+       "n_tr": "m_search_stage",
+       "n": "m_search_stage"
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "source": "The guided-search stand-in decision fits logit on the fixed Training sample and scores the full Validation part with an interval. The fit uses the same leading terms as that model's fit."
+   },
+   "search_stage_multinomial_logit": {
+    "big_o": "O(newton_iterations·K²·m_search_stage·q²) + O(newton_iterations·K³·q³) + O(n_v·(K·(q+6?B)+log n_v))",
+    "time": [
+     {
+      "from_method": "multinomial_logit",
+      "sizes": {
+       "m": "m_search_stage"
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1,
+       "K": 1,
+       "q": 1
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "memory": [
+     {
+      "from_method": "multinomial_logit",
+      "sizes": {
+       "m": "m_search_stage"
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "source": "The guided-search stand-in decision fits multinomial logit on the fixed Training sample and scores the full Validation part with an interval. The fit uses the same leading terms as that model's fit."
+   },
+   "search_stage_ordered_logit": {
+    "big_o": "O(bfgs_iterations·m_search_stage·q·(q+K)) + O(m_search_stage·q·(q+K)²) + O(n_v·(K·(q+6?B)+log n_v))",
+    "time": [
+     {
+      "from_method": "ordered_logit",
+      "sizes": {
+       "m": "m_search_stage"
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1,
+       "K": 1,
+       "q": 1
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "memory": [
+     {
+      "from_method": "ordered_logit",
+      "sizes": {
+       "m": "m_search_stage"
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "source": "The guided-search stand-in decision fits ordered logit on the fixed Training sample and scores the full Validation part with an interval. The fit uses the same leading terms as that model's fit."
+   },
+   "search_stage_poisson": {
+    "big_o": "O((glm_passes+1)·m_search_stage·q²) + O(q³) + O(n_v·(K·(q+6?B)+log n_v))",
+    "time": [
+     {
+      "from_method": "poisson",
+      "sizes": {
+       "n_tr": "m_search_stage",
+       "n": "m_search_stage"
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1,
+       "K": 1,
+       "q": 1
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "memory": [
+     {
+      "from_method": "poisson",
+      "sizes": {
+       "n_tr": "m_search_stage",
+       "n": "m_search_stage"
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "source": "The guided-search stand-in decision fits poisson on the fixed Training sample and scores the full Validation part with an interval. The fit uses the same leading terms as that model's fit."
+   },
+   "search_stage_gradient_boosting": {
+    "big_o": "O(m_search_stage·p·log 255) + O(search_stand_in_trees·K·p·m_search_stage·search_stand_in_depth) + O(n_v·(K·(search_stand_in_trees·search_stand_in_depth+6?B)+log n_v))",
+    "time": [
+     {
+      "from_method": "gradient_boosting",
+      "sizes": {
+       "m": "m_search_stage",
+       "boosting_iterations": "search_stand_in_trees",
+       "boosting_depth": "search_stand_in_depth"
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "n_v": 1,
+       "K": 1,
+       "search_stand_in_trees": 1,
+       "search_stand_in_depth": 1
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "memory": [
+     {
+      "from_method": "gradient_boosting",
+      "sizes": {
+       "m": "m_search_stage",
+       "boosting_iterations": "search_stand_in_trees",
+       "boosting_depth": "search_stand_in_depth"
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "source": "The guided-search stand-in decision fits gradient boosting on the fixed Training sample and scores the full Validation part with an interval. The fit uses the same leading terms as that model's fit."
+   },
+   "halving_rung_1": {
+    "big_o": "O(m_halving_1·q + halving_fit_1_operations + m_halving_validation·(prediction_operations+K·B+log m_halving_validation))",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 1,
+       "m_halving_1": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "halving_fit_1_operations": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "prediction_operations": 1,
+       "m_halving_validation": 1
+      }
+     },
+     {
+      "from_method": "validation_scores",
+      "sizes": {
+       "n_v": "m_halving_validation"
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "halving_fit_1_peak_bytes": 1
+      }
+     },
+     {
+      "from_method": "validation_scores",
+      "sizes": {
+       "n_v": "m_halving_validation"
+      }
+     }
+    ],
+    "source": "The successive-halving decision builds a candidate's sampled Training design, fits the candidate and scores it on the rung's Validation rows. Use each candidate's fit terms at that rung's sampled Training size."
+   },
+   "halving_rung_2": {
+    "big_o": "O(m_halving_2·q + halving_fit_2_operations + m_halving_validation·(prediction_operations+K·B+log m_halving_validation))",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 1,
+       "m_halving_2": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "halving_fit_2_operations": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "prediction_operations": 1,
+       "m_halving_validation": 1
+      }
+     },
+     {
+      "from_method": "validation_scores",
+      "sizes": {
+       "n_v": "m_halving_validation"
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "halving_fit_2_peak_bytes": 1
+      }
+     },
+     {
+      "from_method": "validation_scores",
+      "sizes": {
+       "n_v": "m_halving_validation"
+      }
+     }
+    ],
+    "source": "The successive-halving decision builds a candidate's sampled Training design, fits the candidate and scores it on the rung's Validation rows. Use each candidate's fit terms at that rung's sampled Training size."
+   },
+   "halving_rung_3": {
+    "big_o": "O(m_halving_3·q + halving_fit_3_operations + n_v·(prediction_operations+K·B+log n_v))",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "q": 1,
+       "m_halving_3": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "halving_fit_3_operations": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "prediction_operations": 1,
+       "n_v": 1
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "halving_fit_3_peak_bytes": 1
+      }
+     },
+     {
+      "from_method": "validation_scores"
+     }
+    ],
+    "source": "The successive-halving decision builds a candidate's sampled Training design, fits the candidate and scores it on the rung's Validation rows. Use each candidate's fit terms at that rung's sampled Training size."
+   },
+   "adversarial_permutation_importance": {
+    "big_o": "O(p?importance_repeats?m_adversarial_importance?boosting_iterations?boosting_depth)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "p": 1,
+       "importance_repeats": 1,
+       "m_adversarial_importance": 1,
+       "boosting_iterations": 1,
+       "boosting_depth": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 8,
+      "powers": {
+       "p": 1,
+       "m_adversarial_importance": 1
+      }
+     },
+     {
+      "coefficient": 8,
+      "powers": {
+       "m_adversarial_importance": 1
+      }
+     }
+    ],
+    "source": "Above the adversarial AUC threshold, permute each Predictor and report the leading ones. The sample and repeat limits are those of permutation importance; each binary boosting prediction follows one tree per iteration."
+   },
+   "conformal_end_quantile_fits": {
+    "big_o": "O(2?(quantile_iterations?(m_q?q?+q?)+m_q?q?))",
+    "time": [
+     {
+      "from_method": "quantile_median",
+      "coefficient": 2
+     }
+    ],
+    "memory": [
+     {
+      "from_method": "quantile_median"
+     },
+     {
+      "coefficient": 16,
+      "powers": {
+       "q": 1
+      }
+     }
+    ],
+    "source": "For a skewed Target, conformalized quantile regression fits the two coverage endpoints on the capped quantile sample. The fits are sequential and retain both coefficient vectors."
+   },
+   "quantile_bin_selection": {
+    "big_o": "O(quantile_bin_candidates?n_tr?log n_tr + quantile_bin_fit_operations)",
+    "time": [
+     {
+      "coefficient": 1,
+      "powers": {
+       "quantile_bin_candidates": 1,
+       "n_tr": 1
+      },
+      "log": "n_tr"
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "quantile_bin_fit_operations": 1
+      }
+     }
+    ],
+    "memory": [
+     {
+      "coefficient": 16,
+      "powers": {
+       "n_tr": 1
+      }
+     },
+     {
+      "coefficient": 1,
+      "powers": {
+       "quantile_bin_fit_peak_bytes": 1
+      }
+     }
+    ],
+    "source": "Try the active counts from the budget, rejecting repeated Training cut points and bins with too few distinct Training Units. Check candidates one at a time. The fit work covers viable candidates and the unbinned fit at their actual widths, including Validation predictions. Charge the Validation measure and interval for each fit separately."
    }
   },
   "steps": {
@@ -3514,9 +6413,39 @@
     ],
     "unusual_rows_and_drift": [
      {
-      "method": "empty_step",
+      "method": "isolation_forest",
       "coefficient": 1,
-      "powers": {}
+      "powers": {
+       "isolation_forest_calls": 1
+      }
+     },
+     {
+      "method": "min_cov_det",
+      "coefficient": 1,
+      "powers": {
+       "min_cov_det_calls": 1
+      }
+     },
+     {
+      "method": "population_stability_index",
+      "coefficient": 1,
+      "powers": {
+       "population_stability_index_calls": 1
+      }
+     },
+     {
+      "method": "adversarial_validation",
+      "coefficient": 1,
+      "powers": {
+       "adversarial_validation_calls": 1
+      }
+     },
+     {
+      "method": "adversarial_permutation_importance",
+      "coefficient": 1,
+      "powers": {
+       "adversarial_permutation_importance_calls": 1
+      }
      }
     ],
     "predictors_against_targets": [
@@ -3761,6 +6690,405 @@
       "powers": {
        "targets": 1
       }
+     },
+     {
+      "method": "interaction_screen",
+      "coefficient": 1,
+      "powers": {
+       "interaction_screen_calls": 1
+      }
+     },
+     {
+      "method": "tree_pairs",
+      "coefficient": 1,
+      "powers": {
+       "tree_pairs_calls": 1
+      }
+     },
+     {
+      "method": "rulefit",
+      "coefficient": 1,
+      "powers": {
+       "rulefit_calls": 1
+      }
+     },
+     {
+      "method": "interaction_test",
+      "coefficient": 1,
+      "powers": {
+       "interaction_test_calls": 1
+      }
+     },
+     {
+      "method": "iamb",
+      "coefficient": 1,
+      "powers": {
+       "iamb_calls": 1
+      }
+     },
+     {
+      "method": "graphical_lasso",
+      "coefficient": 1,
+      "powers": {
+       "graphical_lasso_calls": 1
+      }
+     },
+     {
+      "method": "bayesian_network",
+      "coefficient": 1,
+      "powers": {
+       "bayesian_network_fits": 1
+      }
+     },
+     {
+      "method": "permutation_importance",
+      "coefficient": 1,
+      "powers": {
+       "permutation_importance_calls": 1
+      }
+     },
+     {
+      "method": "model_curve",
+      "coefficient": 1,
+      "powers": {
+       "model_curve_calls": 1
+      }
+     },
+     {
+      "method": "learning_curve",
+      "coefficient": 1,
+      "powers": {
+       "learning_curve_calls": 1
+      }
+     },
+     {
+      "method": "conformal_quantiles",
+      "coefficient": 1,
+      "powers": {
+       "conformal_quantiles_calls": 1
+      }
+     },
+     {
+      "method": "cost_threshold",
+      "coefficient": 1,
+      "powers": {
+       "cost_threshold_calls": 1
+      }
+     },
+     {
+      "method": "date_parts",
+      "coefficient": 1,
+      "powers": {
+       "date_parts_calls": 1
+      }
+     },
+     {
+      "method": "days_between",
+      "coefficient": 1,
+      "powers": {
+       "days_between_calls": 1
+      }
+     },
+     {
+      "method": "missing_indicator",
+      "coefficient": 1,
+      "powers": {
+       "missing_indicator_calls": 1
+      }
+     },
+     {
+      "method": "missing_level",
+      "coefficient": 1,
+      "powers": {
+       "missing_level_calls": 1
+      }
+     },
+     {
+      "method": "ordered_codes",
+      "coefficient": 1,
+      "powers": {
+       "ordered_codes_calls": 1
+      }
+     },
+     {
+      "method": "holidays",
+      "coefficient": 1,
+      "powers": {
+       "holidays_calls": 1
+      }
+     },
+     {
+      "method": "clipping",
+      "coefficient": 1,
+      "powers": {
+       "clipping_calls": 1
+      }
+     },
+     {
+      "method": "quantile_bins",
+      "coefficient": 1,
+      "powers": {
+       "quantile_bins_calls": 1
+      }
+     },
+     {
+      "method": "splines",
+      "coefficient": 1,
+      "powers": {
+       "splines_calls": 1
+      }
+     },
+     {
+      "method": "one_hot",
+      "coefficient": 1,
+      "powers": {
+       "one_hot_calls": 1
+      }
+     },
+     {
+      "method": "frequency_encoding",
+      "coefficient": 1,
+      "powers": {
+       "frequency_encoding_calls": 1
+      }
+     },
+     {
+      "method": "target_encoding",
+      "coefficient": 1,
+      "powers": {
+       "target_encoding_calls": 1
+      }
+     },
+     {
+      "method": "threshold_indicators",
+      "coefficient": 1,
+      "powers": {
+       "threshold_indicators_calls": 1
+      }
+     },
+     {
+      "method": "length",
+      "coefficient": 1,
+      "powers": {
+       "length_calls": 1
+      }
+     },
+     {
+      "method": "prefix",
+      "coefficient": 1,
+      "powers": {
+       "prefix_calls": 1
+      }
+     },
+     {
+      "method": "group_mean",
+      "coefficient": 1,
+      "powers": {
+       "group_mean_calls": 1
+      }
+     },
+     {
+      "method": "group_deviation",
+      "coefficient": 1,
+      "powers": {
+       "group_deviation_calls": 1
+      }
+     },
+     {
+      "method": "group_count",
+      "coefficient": 1,
+      "powers": {
+       "group_count_calls": 1
+      }
+     },
+     {
+      "method": "group_rank",
+      "coefficient": 1,
+      "powers": {
+       "group_rank_calls": 1
+      }
+     },
+     {
+      "method": "lag",
+      "coefficient": 1,
+      "powers": {
+       "lag_calls": 1
+      }
+     },
+     {
+      "method": "rolling_window",
+      "coefficient": 1,
+      "powers": {
+       "rolling_window_calls": 1
+      }
+     },
+     {
+      "method": "class_weights",
+      "coefficient": 1,
+      "powers": {
+       "class_weights_calls": 1
+      }
+     },
+     {
+      "method": "rare_class_sample",
+      "coefficient": 1,
+      "powers": {
+       "rare_class_sample_calls": 1
+      }
+     },
+     {
+      "method": "random_oversampling",
+      "coefficient": 1,
+      "powers": {
+       "random_oversampling_calls": 1
+      }
+     },
+     {
+      "method": "smote",
+      "coefficient": 1,
+      "powers": {
+       "smote_calls": 1
+      }
+     },
+     {
+      "method": "smote_nc",
+      "coefficient": 1,
+      "powers": {
+       "smote_nc_calls": 1
+      }
+     },
+     {
+      "method": "platt_sigmoid",
+      "coefficient": 1,
+      "powers": {
+       "platt_sigmoid_calls": 1
+      }
+     },
+     {
+      "method": "cluster_means",
+      "coefficient": 1,
+      "powers": {
+       "cluster_means_calls": 1
+      }
+     },
+     {
+      "method": "pca",
+      "coefficient": 1,
+      "powers": {
+       "pca_calls": 1
+      }
+     },
+     {
+      "method": "famd",
+      "coefficient": 1,
+      "powers": {
+       "famd_calls": 1
+      }
+     },
+     {
+      "method": "pls",
+      "coefficient": 1,
+      "powers": {
+       "pls_calls": 1
+      }
+     },
+     {
+      "method": "lda_projection",
+      "coefficient": 1,
+      "powers": {
+       "lda_projection_calls": 1
+      }
+     },
+     {
+      "method": "iterative_imputation",
+      "coefficient": 1,
+      "powers": {
+       "iterative_imputation_calls": 1
+      }
+     },
+     {
+      "method": "search_stage_ols",
+      "coefficient": 1,
+      "powers": {
+       "search_stage_ols_calls": 1
+      }
+     },
+     {
+      "method": "search_stage_logit",
+      "coefficient": 1,
+      "powers": {
+       "search_stage_logit_calls": 1
+      }
+     },
+     {
+      "method": "search_stage_multinomial_logit",
+      "coefficient": 1,
+      "powers": {
+       "search_stage_multinomial_logit_calls": 1
+      }
+     },
+     {
+      "method": "search_stage_ordered_logit",
+      "coefficient": 1,
+      "powers": {
+       "search_stage_ordered_logit_calls": 1
+      }
+     },
+     {
+      "method": "search_stage_poisson",
+      "coefficient": 1,
+      "powers": {
+       "search_stage_poisson_calls": 1
+      }
+     },
+     {
+      "method": "search_stage_gradient_boosting",
+      "coefficient": 1,
+      "powers": {
+       "search_stage_gradient_boosting_calls": 1
+      }
+     },
+     {
+      "method": "halving_rung_1",
+      "coefficient": 1,
+      "powers": {
+       "halving_rung_1_calls": 1
+      }
+     },
+     {
+      "method": "halving_rung_2",
+      "coefficient": 1,
+      "powers": {
+       "halving_rung_2_calls": 1
+      }
+     },
+     {
+      "method": "halving_rung_3",
+      "coefficient": 1,
+      "powers": {
+       "halving_rung_3_calls": 1
+      }
+     },
+     {
+      "method": "conformal_end_quantile_fits",
+      "coefficient": 1,
+      "powers": {
+       "conformal_end_quantile_fits_calls": 1
+      }
+     },
+     {
+      "method": "quantile_bin_selection",
+      "coefficient": 1,
+      "powers": {
+       "quantile_bin_selection_calls": 1
+      }
+     },
+     {
+      "method": "validation_scores",
+      "coefficient": 1,
+      "powers": {
+       "quantile_bin_validation_fits": 1
+      }
      }
     ],
     "segments_and_leads": [
@@ -3818,6 +7146,27 @@
       "powers": {
        "chosen_fits": 1
       }
+     },
+     {
+      "method": "conformal_sets",
+      "coefficient": 1,
+      "powers": {
+       "conformal_sets_calls": 1
+      }
+     },
+     {
+      "method": "conformal_coverage",
+      "coefficient": 1,
+      "powers": {
+       "conformal_coverage_calls": 1
+      }
+     },
+     {
+      "method": "cost_confirmation",
+      "coefficient": 1,
+      "powers": {
+       "cost_confirmation_calls": 1
+      }
      }
     ]
    },
@@ -3846,6 +7195,13 @@
       "method": "graph_check",
       "coefficient": 1,
       "powers": {}
+     },
+     {
+      "method": "iamb",
+      "coefficient": 1,
+      "powers": {
+       "iamb_calls": 1
+      }
      }
     ],
     "graph_search": [
@@ -3875,6 +7231,20 @@
       "coefficient": 1,
       "powers": {
        "effects_fits": 1
+      }
+     },
+     {
+      "method": "bayesian_network",
+      "coefficient": 1,
+      "powers": {
+       "bayesian_network_fits": 1
+      }
+     },
+     {
+      "method": "what_if",
+      "coefficient": 1,
+      "powers": {
+       "what_if_calls": 1
       }
      }
     ],
@@ -4099,9 +7469,46 @@
     ],
     "unusual_rows_and_drift": [
      {
-      "method": "empty_step",
+      "method": "isolation_forest",
       "coefficient": 1,
-      "powers": {}
+      "powers": {
+       "isolation_forest_calls": 1
+      }
+     },
+     {
+      "method": "min_cov_det",
+      "coefficient": 1,
+      "powers": {
+       "min_cov_det_calls": 1
+      }
+     },
+     {
+      "method": "population_stability_index",
+      "coefficient": 1,
+      "powers": {
+       "population_stability_index_calls": 1
+      }
+     },
+     {
+      "method": "adversarial_validation",
+      "coefficient": 1,
+      "powers": {
+       "adversarial_validation_calls": 1
+      }
+     },
+     {
+      "method": "graphical_lasso",
+      "coefficient": 1,
+      "powers": {
+       "graphical_lasso_calls": 1
+      }
+     },
+     {
+      "method": "adversarial_permutation_importance",
+      "coefficient": 1,
+      "powers": {
+       "adversarial_permutation_importance_calls": 1
+      }
      }
     ],
     "weekly_charts": [

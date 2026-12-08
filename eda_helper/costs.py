@@ -17,7 +17,8 @@ this module's. The section holds three things:
   as 1 below a size of 2. Time counts operations: the cost's leading terms, with the
   constant work inside each operation left out. Memory counts bytes, 8 a number. An
   iteration count is at its most unless the run gives the count it measured, so a cost is a
-  bound.
+  bound. A term can import another method's terms of the same kind with `from_method`,
+  rename their sizes with `sizes` and scale their coefficients with `coefficient`.
 - **`steps`**: each Workflow step's cost, the methods it runs, each with how many times it
   calls it, written as a term of sizes too.
 
@@ -190,7 +191,33 @@ def _method_of(method: str) -> dict[str, object]:
     """The costs' entry for `method`; a ValueError where they hold none."""
     if method not in COSTS["methods"]:
         raise ValueError(f'The stated costs hold no method "{method}".')
-    return COSTS["methods"][method]
+    held = COSTS["methods"][method]
+    return held | {kind: _terms_of(held[kind], kind) for kind in ("time", "memory")}
+
+
+def _terms_of(terms: list[dict[str, object]], kind: str) -> list[dict[str, object]]:
+    """The concrete terms of one kind of work, expanding references to base methods."""
+    expanded = []
+    for term in terms:
+        if "from_method" not in term:
+            expanded.append(term)
+            continue
+        names = term.get("sizes", {})
+        scale = term.get("coefficient", 1)
+        original = COSTS["methods"][term["from_method"]][kind]
+        expanded.extend(_renamed_term(part, names, scale) for part in original)
+    return expanded
+
+
+def _renamed_term(term: dict[str, object], names: dict[str, str],
+                  scale: float) -> dict[str, object]:
+    """A base term with each size named in `names` replaced and its coefficient scaled."""
+    renamed = {"coefficient": scale * term["coefficient"],
+               "powers": {names.get(size, size): power
+                          for size, power in term["powers"].items()}}
+    if "log" in term:
+        renamed["log"] = names.get(term["log"], term["log"])
+    return renamed
 
 
 def _filled_sizes(sizes: dict[str, float]) -> dict[str, float]:
@@ -252,5 +279,5 @@ def _term_value(term: dict[str, object], sizes: dict[str, float]) -> float:
     for name, power in term["powers"].items():
         value *= sizes[name] ** power
     if "log" in term:
-        value *= max(1.0, math.log2(sizes[term["log"]]))
+        value *= math.log2(max(sizes[term["log"]], 2.0))
     return value

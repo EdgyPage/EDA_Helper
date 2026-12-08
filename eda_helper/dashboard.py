@@ -3303,6 +3303,25 @@ LIBRARY_SCRIPT = r"""
 // The stated costs of rules.json: each size a cost may read, and each method's terms.
 const COSTS = RULES.costs;
 
+// One kind of a method's work, expanding any terms borrowed from a base method.
+function methodTerms(model, kind) {
+  return COSTS.methods[model][kind].flatMap(term => {
+    if (!hasKey(term, 'from_method')) {
+      return [term];
+    }
+    const names = term.sizes ?? {};
+    return COSTS.methods[term.from_method][kind].map(part => {
+      const powers = Object.fromEntries(Object.entries(part.powers)
+        .map(([size, power]) => [names[size] ?? size, power]));
+      const renamed = {coefficient: (term.coefficient ?? 1) * part.coefficient, powers};
+      if (hasKey(part, 'log')) {
+        renamed.log = names[part.log] ?? part.log;
+      }
+      return renamed;
+    });
+  });
+}
+
 // The run's `sizes` with each size they leave out filled in from its default, or from its
 // rule once every size the rule reads is filled, in the costs' order, as costs.py fills them.
 function filledSizes(sizes) {
@@ -3370,9 +3389,8 @@ function withSettings(model, sizes, settings) {
 // its operations, and its memory in bytes.
 function modelCostOf(model, sizes, settings) {
   const filled = filledSizes(withSettings(model, sizes, settings));
-  const held = COSTS.methods[model];
-  return {operations: sumOfTerms(held.time, filled),
-    memoryBytes: sumOfTerms(held.memory, filled)};
+  return {operations: sumOfTerms(methodTerms(model, 'time'), filled),
+    memoryBytes: sumOfTerms(methodTerms(model, 'memory'), filled)};
 }
 
 // The settings that would lower the stated memory of `model` most at the run's `sizes` with
@@ -3381,7 +3399,7 @@ function modelCostOf(model, sizes, settings) {
 function settingsToLower(model, sizes, settings) {
   const filled = filledSizes(withSettings(model, sizes, settings));
   const named = settingNamesBySize(model);
-  const terms = [...COSTS.methods[model].memory].sort(
+  const terms = methodTerms(model, 'memory').sort(
     (first, second) => termValue(second, filled) - termValue(first, filled));
   for (const term of terms) {
     const read = ruleSizesOf(term).filter(size => hasKey(named, size)).map(size => named[size]);

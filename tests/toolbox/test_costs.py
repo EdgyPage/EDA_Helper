@@ -11,17 +11,29 @@ code's own numbers."""
 
 from __future__ import annotations
 
+import datetime
 import math
 import re
+import time
+from pathlib import Path
 
 import pytest
 
 from eda_helper import (
+    bayesian_network,
     costs,
+    drift,
+    graphical_models,
+    halving,
+    interactions,
     intervals,
+    outliers,
     period_search,
     period_tests,
     rules,
+    run_plan,
+    run_summary,
+    search,
     segments,
     split,
     steps_describe,
@@ -29,8 +41,10 @@ from eda_helper import (
     suite_distributions,
     suite_models,
     suite_tests,
+    understanding,
     workflows,
 )
+from eda_helper.records import StepInputs
 
 COSTS = rules.RULES["costs"]
 # Every model row's name.
@@ -137,6 +151,139 @@ def test_a_segment_table_pays_for_its_rows_and_for_each_segment() -> None:
     assert cost.operations == 5 * 2_000 * 8 * 200_000 + 5 * 2_000 * 1_850
 
 
+def test_fast_screens_every_pair_on_the_capped_training_sample() -> None:
+    sizes = {**AT_A_MILLION_ROWS, "interaction_pairs": 741}
+    screened = costs.method_cost_of("interaction_screen", sizes)
+    small = costs.method_cost_of("interaction_screen", sizes | {"n_tr": 1_000})
+    assert screened.operations == 148_200_000  # 200,000 rows × 39 choose 2
+    assert small.operations == 741_000
+
+
+def test_isolation_forest_scores_with_100_trees_of_depth_eight() -> None:
+    cost = costs.method_cost_of("isolation_forest", AT_A_MILLION_ROWS)
+    assert cost.operations == 480_000_000  # 600,000 Training rows × 100 × log₂(256)
+
+
+def test_one_robust_covariance_step_is_sample_rows_by_predictors_squared() -> None:
+    cost = costs.method_cost_of("min_cov_det", AT_A_MILLION_ROWS)
+    assert cost.operations == 304_200_000  # 200,000 × 39²
+
+
+def test_population_stability_index_counts_one_pass_per_column() -> None:
+    cost = costs.method_cost_of("population_stability_index", AT_A_MILLION_ROWS)
+    assert cost.operations == 39_000_000
+
+
+def test_permutation_importance_counts_five_sampled_predictions_per_predictor() -> None:
+    cost = costs.method_cost_of("permutation_importance",
+                                AT_A_MILLION_ROWS | {"prediction_operations": 40})
+    assert cost.operations == 156_000_000  # 39 × 5 × 20,000 × 40 design terms
+
+
+def test_model_curve_counts_twenty_predictions_of_its_two_thousand_rows() -> None:
+    cost = costs.method_cost_of("model_curve",
+                                AT_A_MILLION_ROWS | {"prediction_operations": 40})
+    assert cost.operations == 1_600_000  # 20 × 2,000 × 40 design terms
+    assert cost.memory_bytes >= 8_160  # 20 mean predictions and 50 lines of 20 points
+
+
+@pytest.mark.parametrize("name", ["permutation_importance", "model_curve"])
+def test_prediction_work_is_given_by_the_fitted_model(name: str) -> None:
+    with pytest.raises(ValueError, match='"prediction_operations"'):
+        costs.method_cost_of(name, AT_A_MILLION_ROWS)
+    linear = costs.method_cost_of(name, AT_A_MILLION_ROWS | {"prediction_operations": 40})
+    nonlinear = costs.method_cost_of(name, AT_A_MILLION_ROWS | {"prediction_operations": 600})
+    assert nonlinear.operations == 15 * linear.operations
+
+
+def test_conformal_end_quantiles_count_two_fits_on_the_quantile_sample() -> None:
+    one = costs.method_cost_of("quantile_median", AT_A_MILLION_ROWS)
+    ends = costs.method_cost_of("conformal_end_quantile_fits", AT_A_MILLION_ROWS)
+    assert ends.operations == 2 * one.operations
+    assert ends.sizes["m_q"] == 50_000
+
+
+def test_the_plan_shows_projected_work_separately_from_observed_empty_steps(
+        tmp_path: Path) -> None:
+    plan = run_plan._estimate_artifact(
+        AT_A_MILLION_ROWS, tmp_path, "explore").data.set_index("step")
+    assert plan.at["unusual_rows_and_drift", "operations"] == 0
+    assert "isolation forest" in plan.at["unusual_rows_and_drift", "projected_work"]
+    assert "480 million operations per fit" in plan.at[
+        "unusual_rows_and_drift", "projected_work"]
+    models = plan.at["models", "projected_work"]
+    assert "five extra fits per applicable model" in models
+    assert "gradient boosting" in models and "explanatory model" in models
+    assert "fit work depends" in models
+
+
+def test_bin_selection_counts_active_candidates_and_their_actual_model_work() -> None:
+    linear = costs.method_cost_of("ols", AT_A_MILLION_ROWS)
+    binned = costs.method_cost_of("ols", AT_A_MILLION_ROWS | {"q": 43})
+    sizes = AT_A_MILLION_ROWS | {
+        "quantile_bin_candidates": 3,
+        "quantile_bin_fit_operations": linear.operations + binned.operations + 200_000 * 83,
+        "quantile_bin_fit_peak_bytes": max(linear.memory_bytes, binned.memory_bytes),
+    }
+    trial = costs.method_cost_of("quantile_bin_selection", sizes)
+    added_candidate = costs.method_cost_of(
+        "quantile_bin_selection", sizes | {"quantile_bin_candidates": 4})
+    assert trial.operations == pytest.approx(
+        3 * 600_000 * math.log2(600_000) + sizes["quantile_bin_fit_operations"])
+    assert added_candidate.operations - trial.operations == pytest.approx(
+        600_000 * math.log2(600_000))
+
+
+def test_target_encoding_counts_observed_unit_level_pairs() -> None:
+    sizes = AT_A_MILLION_ROWS | {
+        "target_encoding_training_rows": 590_000, "target_encoding_levels": 30,
+        "target_encoding_units": 100_000, "target_encoding_unit_level_pairs": 200_000,
+    }
+    encoding = costs.method_cost_of("target_encoding", sizes)
+    assert encoding.operations == 1_590_000
+    assert encoding.memory_bytes == 8 * 1_000_000 + 16 * (30 + 100_000 + 200_000)
+
+
+def test_adversarial_importance_uses_the_prediction_cap_for_boosting() -> None:
+    sizes = AT_A_MILLION_ROWS | {"boosting_iterations": 80, "boosting_depth": 4}
+    importance = costs.method_cost_of("adversarial_permutation_importance", sizes)
+    assert importance.operations == 39 * 5 * 20_000 * 80 * 4
+    assert importance.sizes["m_adversarial_importance"] == 20_000
+
+
+def test_a_learning_curve_pays_for_five_candidate_fits_and_five_validation_scores() -> None:
+    sizes = AT_A_MILLION_ROWS | worked_sample_fits(AT_A_MILLION_ROWS)
+    curve = costs.method_cost_of("learning_curve", sizes | {"prediction_operations": 40})
+    score = costs.method_cost_of("validation_scores", AT_A_MILLION_ROWS)
+    assert curve.operations == pytest.approx(
+        387_500 * 40 + sizes["learning_fit_operations"]
+        + 5 * (200_000 * 40 + score.operations))
+
+
+def test_bayesian_network_adds_the_stated_costs_of_its_nodes() -> None:
+    parent = costs.method_cost_of("ols", AT_A_MILLION_ROWS | {"q": 4})
+    child = costs.method_cost_of("logit", AT_A_MILLION_ROWS | {"q": 7})
+    network = costs.method_cost_of("bayesian_network", AT_A_MILLION_ROWS | {
+        "node_operations": parent.operations + child.operations,
+        "node_memory_bytes": parent.memory_bytes + child.memory_bytes,
+    })
+    assert network.operations == 2_988_600_407
+    assert network.memory_bytes == 32_000_520
+
+
+@pytest.mark.parametrize(("stand_in", "extra_work"), [
+    ("search_stage_ols", 80_000_000),  # 2 QR passes of 25,000 extra rows by 40² terms
+    ("search_stage_gradient_boosting", 592_800_000),  # (8 + 100 × 6) × 25,000 × 39
+])
+def test_a_stage_spends_at_most_50_000_training_rows_on_each_stand_in(
+        stand_in: str, extra_work: int) -> None:
+    capped = costs.method_cost_of(stand_in, AT_A_MILLION_ROWS)
+    at_cap = costs.method_cost_of(stand_in, AT_A_MILLION_ROWS | {"n_tr": 50_000})
+    smaller = costs.method_cost_of(stand_in, AT_A_MILLION_ROWS | {"n_tr": 25_000})
+    assert capped.operations == at_cap.operations
+    assert capped.operations - smaller.operations == pytest.approx(extra_work)
+
+
 def test_a_cost_names_the_sizes_it_read_filled_in() -> None:
     cost = costs.method_cost_of("lda", AT_A_MILLION_ROWS)
     assert cost.sizes == {"m": 200_000, "q": 40}
@@ -225,6 +372,102 @@ def test_every_model_row_has_a_cost(name: str) -> None:
     assert name in COSTS["methods"], f"the model {name} has no stated cost in rules.json"
 
 
+V03_METHODS = (
+    "interaction_screen", "tree_pairs", "rulefit", "interaction_test",
+    "iamb", "graphical_lasso", "bayesian_network", "what_if",
+    "isolation_forest", "min_cov_det", "population_stability_index",
+    "adversarial_validation", "adversarial_permutation_importance",
+    "permutation_importance", "model_curve", "learning_curve",
+    "conformal_quantiles", "conformal_sets", "conformal_coverage",
+    "conformal_end_quantile_fits",
+    "cost_threshold", "cost_confirmation",
+    "date_parts", "days_between", "holidays", "missing_indicator", "missing_level",
+    "clipping", "quantile_bins", "quantile_bin_selection", "splines", "one_hot",
+    "frequency_encoding",
+    "target_encoding", "ordered_codes", "threshold_indicators", "length", "prefix",
+    "group_mean", "group_deviation", "group_rank", "group_count", "lag", "rolling_window",
+    "class_weights", "rare_class_sample", "random_oversampling", "smote", "smote_nc",
+    "platt_sigmoid", "cluster_means", "pca", "famd", "pls", "lda_projection",
+    "iterative_imputation",
+    "search_stage_ols", "search_stage_logit", "search_stage_multinomial_logit",
+    "search_stage_ordered_logit", "search_stage_poisson", "search_stage_gradient_boosting",
+    "halving_rung_1", "halving_rung_2", "halving_rung_3",
+)
+
+
+@pytest.mark.parametrize("name", V03_METHODS)
+def test_each_v03_method_counts_its_stated_terms_at_the_worked_size(name: str) -> None:
+    assert costs.big_o_of(name).startswith("O(")
+    method = costs._method_of(name)
+    assert method["time"], name
+    assert method["memory"], name
+    assert method["source"].strip(), name
+    stated = costs.method_cost_of(name, worked_sizes())
+    assert stated.operations > 0
+    assert stated.memory_bytes > 0
+    assert stated.operations == pytest.approx(worked_total(method["time"], stated.sizes))
+    assert stated.memory_bytes == pytest.approx(worked_total(method["memory"], stated.sizes))
+
+
+def worked_sizes() -> dict[str, float]:
+    """One number Target, a mix of countable features, and explicit nested model work."""
+    sizes = AT_A_MILLION_ROWS | {
+        "c": 40, "p_m": 24, "u": 100_000, "k": 30, "feature_columns": 8,
+        "group_levels": 12, "feature_folds": 5, "holiday_dates": 80,
+        "interaction_pairs": math.comb(39, 2), "tree_split_ancestor_visits": 2_500,
+        "tree_pair_slots": 420, "rulefit_rules": 150, "rulefit_sweeps": 25,
+        "iamb_checks": 220, "iamb_validation_members": 6,
+        "graphical_lasso_penalties": 16, "graphical_lasso_iterations": 30,
+        "what_if_live_columns": 7, "what_if_draw_operations": 60,
+        "prediction_operations": 40, "interaction_predict_operations": 41,
+        "conformal_grouping_passes": 2, "conformal_quantile_slots": 13,
+        "conformal_coverage_rows": 400_000, "cost_threshold_candidates": 101,
+        "target_encoding_training_rows": 590_000, "target_encoding_levels": 30,
+        "target_encoding_units": 100_000, "target_encoding_unit_level_pairs": 200_000,
+        "text_characters": 14_000_000, "augmented_rows": 30_000, "smote_neighbours": 5,
+        "platt_iterations": 40, "projection_components": 12, "projection_iterations": 40,
+        "imputation_rounds": 5, "imputation_columns": 8, "imputation_regression_iterations": 20,
+        "quantile_bin_candidates": 3,
+    }
+    interaction = costs.method_cost_of("ols", sizes | {"q": 41})
+    sizes |= {"interaction_fit_operations": interaction.operations,
+              "interaction_fit_peak_bytes": interaction.memory_bytes}
+    nodes = [costs.method_cost_of("ols", sizes | {"q": 4}),
+             costs.method_cost_of("logit", sizes | {"q": 7, "K": 2})]
+    sizes |= {"node_operations": sum(node.operations for node in nodes),
+              "node_memory_bytes": sum(node.memory_bytes for node in nodes)}
+    bin_fits = [costs.method_cost_of("ols", sizes | {"q": terms}) for terms in (40, 43, 46)]
+    sizes |= {"quantile_bin_fit_operations": (sum(fit.operations for fit in bin_fits)
+                                              + 200_000 * (40 + 43 + 46)),
+              "quantile_bin_fit_peak_bytes": max(fit.memory_bytes for fit in bin_fits)}
+    return sizes | worked_sample_fits(sizes)
+
+
+def worked_sample_fits(sizes: dict[str, float]) -> dict[str, float]:
+    """Fill the five learning-curve fits and the three halving rungs with OLS work."""
+    caps = COSTS["sizes"]
+    learning_fits = [costs.method_cost_of("ols", sizes | {
+        "n_tr": caps[f"learning_curve_{number}_rows"]["default"]}) for number in range(1, 6)]
+    work = {"learning_fit_operations": sum(fit.operations for fit in learning_fits),
+            "learning_fit_peak_bytes": max(fit.memory_bytes for fit in learning_fits)}
+    for number in range(1, 4):
+        rows = caps[f"halving_rung_{number}_rows"]["default"]
+        fit = costs.method_cost_of("ols", sizes | {"n_tr": rows})
+        work |= {f"halving_fit_{number}_operations": fit.operations,
+                 f"halving_fit_{number}_peak_bytes": fit.memory_bytes}
+    return work
+
+
+def worked_total(terms: list[dict[str, object]], sizes: dict[str, float]) -> float:
+    """Fill in a printed sum of terms using the reported sizes from the worked example."""
+    return math.fsum(
+        term["coefficient"] * math.prod(pow(sizes[name], power)
+                                        for name, power in term["powers"].items())
+        * (log2_of(sizes[term["log"]]) if "log" in term else 1)
+        for term in terms
+    )
+
+
 WORKFLOW_STEPS = [(workflow.name, step.function.__name__)
                   for workflow in workflows.WORKFLOWS.values() for step in workflow.steps]
 
@@ -238,6 +481,58 @@ def test_every_workflow_step_has_a_cost(workflow: str, step: str) -> None:
 def test_every_step_with_a_cost_is_a_workflow_s_step() -> None:
     held = [(workflow, step) for workflow, steps in COSTS["steps"].items() for step in steps]
     assert sorted(held) == sorted(WORKFLOW_STEPS)
+
+
+@pytest.mark.parametrize(("workflow", "step", "methods"), [
+    ("explore", "unusual_rows_and_drift",
+     {"isolation_forest", "min_cov_det", "population_stability_index",
+      "adversarial_validation"}),
+    ("describe", "unusual_rows_and_drift",
+     {"isolation_forest", "min_cov_det", "population_stability_index",
+      "adversarial_validation", "graphical_lasso"}),
+    ("explore", "models",
+     {"interaction_screen", "tree_pairs", "rulefit", "interaction_test", "iamb",
+      "graphical_lasso", "bayesian_network", "permutation_importance",
+      "model_curve", "learning_curve", "conformal_quantiles", "cost_threshold",
+      "search_stage_ols", "search_stage_logit", "search_stage_multinomial_logit",
+      "search_stage_ordered_logit", "search_stage_poisson", "search_stage_gradient_boosting",
+      "halving_rung_1", "halving_rung_2", "halving_rung_3"}),
+    ("explore", "confirmation",
+     {"confirmation_scores", "conformal_coverage", "cost_confirmation"}),
+    ("effects", "node_effects", {"bayesian_network", "what_if"}),
+])
+def test_v03_steps_price_their_new_work(workflow: str, step: str, methods: set[str]) -> None:
+    called = {entry["method"] for entry in COSTS["steps"][workflow][step]}
+    assert methods <= called
+    assert "empty_step" not in called
+
+
+@pytest.mark.parametrize("workflow", ["explore", "describe"])
+def test_unusual_rows_has_a_work_projection_and_an_empty_stub_records_zero(
+        workflow: str) -> None:
+    name = "unusual_rows_and_drift"
+    (step,) = [entry for entry in workflows.WORKFLOWS[workflow].steps
+               if entry.function.__name__ == name]
+    start = datetime.datetime.now(datetime.UTC)
+    tick = time.perf_counter()
+    result = step.function(StepInputs())
+    elapsed = time.perf_counter() - tick
+    row = run_summary.run_summary_row_of(
+        workflow=workflow, step=name, piece="", sitting=1, start=start,
+        seconds=elapsed, memory_peak_mib=0, sizes=AT_A_MILLION_ROWS | result.sizes,
+    )
+    assert row.operations == 0
+    assert row.seconds == elapsed
+    assert row.big_o == "no method calls recorded"
+    # Project only the isolation forest, with one call at the worked Training size.
+    forest = [entry for entry in COSTS["steps"][workflow][name]
+              if entry["method"] == "isolation_forest"]
+    assert len(forest) == 1, f"{workflow}'s step should price the isolation forest"
+    calls = dict.fromkeys(forest[0]["powers"], 1)
+    estimate = costs.step_cost_of(workflow, name, AT_A_MILLION_ROWS | calls)
+    assert estimate.operations == 480_000_000
+    assert estimate.memory_bytes == costs.method_cost_of(
+        "isolation_forest", AT_A_MILLION_ROWS).memory_bytes > 0
 
 
 def test_every_step_fitting_models_names_a_size_for_each_model_it_fits() -> None:
@@ -254,7 +549,8 @@ def test_every_step_fitting_models_names_a_size_for_each_model_it_fits() -> None
 
 def every_term() -> list[tuple[str, dict[str, object]]]:
     """Each term of the costs, a method's time or memory or a step's calls, with where it is."""
-    terms = [(f"{name}.{kind}", term) for name, method in COSTS["methods"].items()
+    methods = {name: costs._method_of(name) for name in COSTS["methods"]}
+    terms = [(f"{name}.{kind}", term) for name, method in methods.items()
              for kind in ("time", "memory") for term in method[kind]]
     terms += [(f"{workflow}.{step}", called) for workflow, steps in COSTS["steps"].items()
               for step, calls in steps.items() for called in calls]
@@ -282,7 +578,7 @@ def test_every_term_is_a_coefficient_and_powers_of_known_sizes(where: str,
 def test_a_big_o_names_each_size_its_time_reads(name: str) -> None:
     """The big O is written in the sizes' own names, so a page can show each size's number
     beside it."""
-    method = COSTS["methods"][name]
+    method = costs._method_of(name)
     for term in method["time"]:
         sizes = list(term["powers"])
         if "log" in term:
@@ -345,6 +641,29 @@ CODE_SIZES = {
     "leaves": suite_models.FOREST_LEAVES,
     "rows_per_tree": suite_models.FOREST_ROWS_PER_TREE,
     "most_periods": period_search.MOST_PERIODS,
+    "interaction_screen_rows": interactions.SCREEN_ROWS,
+    "interaction_screen_bins": interactions.SCREEN_BINS,
+    "graphical_lasso_rows": graphical_models.GRAPHICAL_LASSO_ROWS,
+    "graphical_lasso_folds": graphical_models.GRAPHICAL_LASSO_FOLDS,
+    "what_if_units": bayesian_network.WHAT_IF_UNITS,
+    "isolation_trees": outliers.ISOLATION_TREES,
+    "isolation_tree_rows": outliers.ISOLATION_TREE_ROWS,
+    "robust_covariance_rows": outliers.ROBUST_COVARIANCE_ROWS,
+    "drift_bins": drift.DRIFT_BINS,
+    "adversarial_rows": drift.ADVERSARIAL_ROWS,
+    "importance_rows": understanding.IMPORTANCE_ROWS,
+    "importance_repeats": understanding.IMPORTANCE_REPEATS,
+    "model_curve_points": understanding.MODEL_CURVE_POINTS,
+    "model_curve_rows": understanding.MODEL_CURVE_ROWS,
+    "model_curve_ice_lines": understanding.INDIVIDUAL_PREDICTION_LINES,
+    "search_stage_rows": search.STAGE_TRAINING_ROWS,
+    "search_stand_in_trees": search.STAND_IN_TREES,
+    "search_stand_in_depth": search.STAND_IN_DEPTH,
+    "halving_validation_rows": halving.RUNG_VALIDATION_ROWS,
+    **{f"halving_rung_{rung}_rows": rows
+       for rung, rows in enumerate(halving.RUNG_TRAINING_ROWS, start=1)},
+    **{f"learning_curve_{fit}_rows": rows
+       for fit, rows in enumerate(understanding.LEARNING_CURVE_ROWS, start=1)},
 }
 
 
