@@ -18,7 +18,8 @@ no Decision but the Run plan: the drawn graph is the Decision, naming each Node'
    (`graph_data.graph_check`), beside the Unit keys, coverage and time order the Unit table
    reports, and proposes a Calendar Node where a Node has no Unit key.
 4. `graph_search` searches the Training part for a graph within the Run file's time limit and
-   proposes it as the Causal graph's next version, for a later run.
+   proposes it as the Causal graph's next version, for a later run. It also finds each Target's
+   Markov blanket on Training, measures it on Validation and compares it with each drawn graph.
 5. `adjustment_sets`: each exposure's adjustment set under each graph (`graph.adjustment_set`),
    or why its effect can't be estimated.
 6. `node_effects`: one total-effect model per Node and exposure, per graph and per named
@@ -50,14 +51,14 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from . import graph_data, intervals
-from .artifacts import artifact_id_of, json_number_of
+from .artifacts import artifact_id_of, artifact_of, json_number_of
 from .cache import DATE_TYPES, read_column_index
 from .clean_dataset import PART_COLUMN, open_clean_dataset
 from .effects_models import (
@@ -82,6 +83,7 @@ from .graph import (
     implied_independences,
     read_causal_graph,
 )
+from .graphical_models import blanket_comparison_of, markov_blanket_of
 from .paths import next_version_name
 from .records import (
     ArtifactData,
@@ -119,6 +121,8 @@ GRAPHS_READ_ID = "record:graphs-read"
 GRAPH_CHECKS_ID = "table:graph-checks"
 GRAPH_SEARCH_ID = "record:graph-search"
 SEARCH_LINKS_ID = "table:graph-search-links"
+BLANKETS_ID = "record:markov-blankets"
+_BLANKET_PREDICTORS_ID = "record:blanket-predictors"
 ADJUSTMENT_SETS_ID = "table:adjustment-sets"
 ROBUSTNESS_ID = "table:robustness"
 NODE_EFFECTS_ID = "table:node-effects"
@@ -201,7 +205,15 @@ class _Units:
 def run_plan_proposal(inputs: StepInputs) -> StepResult:
     """The Run plan (a Decision); no later step runs before its Decision. It counts from each
     Node's Clean dataset the Run file lists in `inputs.clean_datasets`."""
-    return run_plan_result(inputs, "effects")
+    result = run_plan_result(inputs, "effects")
+    predictors = {target["target"]: list(target["predictors"])
+                  for target in inputs.run_file["objective"]["targets"]}
+    artifact = ArtifactData(
+        id=_BLANKET_PREDICTORS_ID, kind="test result",
+        title="Predictors for the blanket search",
+        caption="The Predictors the Objective offers for each Target's Markov blanket search.",
+        n=len(predictors), data=predictors)
+    return replace(result, artifacts=[*result.artifacts, artifact])
 
 
 def graphs_and_units(inputs: StepInputs) -> StepResult:
@@ -290,7 +302,8 @@ def graph_search(inputs: StepInputs) -> StepResult:
     """Search the Training part for a graph, within the Run file's time limit, each link
     measured again on the Validation part, proposed as the Causal graph's next version for a
     later run. Each drawn edge the data don't support is said in the fixed sentence. Each
-    strength's interval is at the run's confidence level."""
+    strength's interval is at the run's confidence level. Reuse the two tables to
+    find and measure each Target's Markov blanket once across the graph versions."""
     level = intervals.confidence_of(inputs.run_file)
     read = _read_of(inputs.earlier)
     graphs = _graphs_of(inputs.study_folder, read.versions)
@@ -321,6 +334,9 @@ def graph_search(inputs: StepInputs) -> StepResult:
                  "within its time limit, each link it found between Nodes, and each drawn "
                  "edge the data don't support."),
         n=len(built.table), data=record), _search_links_artifact(found, len(built.table))]
+    blankets = _blankets_of(inputs, graphs, training, validation, len(built.table))
+    if blankets is not None:
+        artifacts.append(blankets)
     proposals = []
     if found.proposal is not None:
         proposals.append(_found_graph_proposal(found.proposal, inputs.study_folder))
@@ -333,6 +349,55 @@ def graph_search(inputs: StepInputs) -> StepResult:
                       sizes={"u": len(built.table),
                              "basis": max(_basis_of(training), _basis_of(validation)),
                              "search_tests": found.tests})
+
+
+def _blankets_of(inputs: StepInputs, graphs: list[CausalGraph],
+                 training: graph_data.CrossProductTable,
+                 validation: graph_data.CrossProductTable,
+                 units: int) -> ArtifactData | None:
+    """Save the Validation measurements once per Target and the lists for each drawn graph."""
+    plan = inputs.earlier["run_plan_proposal"]
+    offered = artifact_of(plan, _BLANKET_PREDICTORS_ID, missing_ok=True)
+    if offered is None or not offered.data:
+        return None
+    drawn = [graph for graph in graphs if not _is_searched(graph)]
+    measured_columns: set[str] = set()
+    for names in training.nodes.values():
+        measured_columns.update(names)
+    targets = {}
+    for target, predictors in offered.data.items():
+        if target not in measured_columns:
+            targets[target] = {"why_not_searched": "The Target has no measured column "
+                                                 "in the Training table."}
+            continue
+        candidates = [name for name in predictors if name in measured_columns]
+        blanket = markov_blanket_of(training, validation, target=target, predictors=candidates)
+        comparisons = {graph.version: asdict(blanket_comparison_of(
+            graph, target=target, blanket=blanket)) for graph in drawn}
+        measurements = [_blanket_measurement(name, measured)
+                        for name, measured in blanket.validation.items()]
+        missing = [name for name in predictors if name not in measured_columns]
+        targets[target] = {"validation": measurements, "missing_predictors": missing,
+                           "comparisons": comparisons}
+    return ArtifactData(
+        id=BLANKETS_ID, kind="test result",
+        title="Markov blankets compared with the drawn graphs",
+        caption=("The blanket found among each Target's measured Predictors on Training, "
+                 "its strengths and confidence intervals on Validation, and the columns "
+                 "it shares with each drawn graph's blanket."),
+        n=units, data={"confidence": validation.level, "targets": targets})
+
+
+def _blanket_measurement(name: str,
+                         measured: graph_data.PartialCorrelation) -> dict[str, object]:
+    """Keep the Validation strength, uncertainty, rows read and threshold verdict."""
+    note = measured.why_not_testable
+    if measured.falls_below_threshold:
+        note = "The Validation strength is below its threshold."
+    return {"column": name, "strength": json_number_of(measured.strength),
+            "low": json_number_of(measured.low), "high": json_number_of(measured.high),
+            "rows": measured.rows, "measured_on": graph_data.measured_on_text(measured),
+            "note": note}
 
 
 def adjustment_sets(inputs: StepInputs) -> StepResult:

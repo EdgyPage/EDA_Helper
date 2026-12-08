@@ -46,6 +46,7 @@ from .charts_findings import causal_graph_chart, effects_chart
 from .effects_models import EVERY_UNIT, YES_NO_UNITS, effects_table_of
 from .graph import CausalGraph, Node, columns_of, read_causal_graph
 from .graph_data import FLOORS_IN_A_THRESHOLD, THRESHOLD
+from .intervals import level_text
 from .records import ArtifactData, Claim, LineageEntry, Proposal, StepInputs
 from .report import (
     ReportLinks,
@@ -64,10 +65,12 @@ from .report import (
     predictor_link,
     proposal_html,
     report_page,
+    target_anchor_of,
     target_sections,
 )
 from .steps_effects import (
     ADJUSTMENT_SETS_ID,
+    BLANKETS_ID,
     CHECK_METHOD,
     CONFIRMATION_ID,
     DRAWN_GRAPH_ID,
@@ -98,6 +101,7 @@ ROBUSTNESS = ("robustness", "How sturdy each estimate is")
 GRAPH_CHECK_ENTRY = "graph-check"
 STRENGTH_ENTRY = "binned-partial-correlation"
 SEARCH_ENTRY = "pc-stable-search"
+BLANKET_ENTRY = "markov-blanket"
 EFFECT_ENTRY = "total-effect-model"
 ADJUSTMENT_ENTRY = "adjustment-sets"
 CONTRAST_ENTRY = "percentile-contrast"
@@ -327,7 +331,8 @@ def _run_plan_html(inputs: StepInputs, links: ReportLinks) -> str:
     plan = inputs.earlier["run_plan_proposal"]
     shown = [proposal_html(proposal, decision_of(proposal.id, inputs), links)
              for proposal in plan.proposals]
-    tables = "".join(artifact_table_html(artifact) for artifact in plan.artifacts)
+    tables = "".join(artifact_table_html(artifact) for artifact in plan.artifacts
+                     if artifact.kind == "table")
     shown.append(page.collapsed("The Run plan's tables", tables))
     return "\n".join(shown)
 
@@ -563,9 +568,18 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
                      "out.</p>")
     if len(every_unit):
         shown.append(_effects_figure_html(every_unit, target, links))
+    blanket = {}
+    measurement_anchor = f"{target_anchor_of(target)}-blanket-validation"
+    record = read.artifacts.get(BLANKETS_ID)
+    if record is not None:
+        blanket = record.data["targets"].get(target, {})
+        if blanket:
+            shown.append(_blanket_measurements_html(
+                blanket, measurement_anchor, record.data["confidence"], links))
     for graph in read.graphs:
         shown.append(f"<h3>Under {page.escaped_text(graph.version)}</h3>")
         shown += _contradicted_html(read, graph.version, links)
+        shown += _blanket_comparison_html(blanket, graph.version, measurement_anchor, links)
         shown += _estimates_under(read, every_unit[every_unit["graph"] == graph.version], links)
     segments = rows[rows["segment"] != EVERY_UNIT]
     segment_parts = []
@@ -581,6 +595,79 @@ def _target_html(read: _Read, target: str, links: ReportLinks) -> str:
     shown.append("<h3>On the Confirmation part</h3>")
     shown += _confirmation_html(read, target, links)
     return "\n".join(shown)
+
+
+def _blanket_comparison_html(blanket: dict[str, object], version: str,
+                             measurement_anchor: str, links: ReportLinks) -> list[str]:
+    """Show the saved membership under this graph, with a link to the shared measurements."""
+    if version not in blanket.get("comparisons", {}):
+        return []
+    guide = "Markov blanket"
+    if BLANKET_ENTRY in links.guide_titles:
+        guide = guide_link(BLANKET_ENTRY, links)
+    citation = citation_chips([BLANKETS_ID], links)
+    compared = blanket["comparisons"][version]
+    categories = [("In both", compared["both"]),
+                  ("Only in the graph", compared["only_in_graph"]),
+                  ("Only in the data", compared["only_in_data"])]
+    members = "".join(f"<li><b>{label}</b> – {_blanket_columns(columns, links)}.</li>"
+                      for label, columns in categories)
+    sentence = page.escaped_text(compared["sentence"])
+    return [f"<p>{guide}. The drawn blanket includes columns from the Target Node's "
+            "parents, children and the children's other parents. See this Target's shared "
+            f'<a href="#{measurement_anchor}">Validation measurements</a>. '
+            f"{citation}</p><ul>{members}</ul><p>{sentence}</p>"]
+
+
+def _blanket_measurements_html(blanket: dict[str, object], anchor: str, level: float,
+                               links: ReportLinks) -> str:
+    """Show the Target's shared Validation measurements at the link from each graph."""
+    if "why_not_searched" in blanket:
+        why = page.escaped_text(blanket["why_not_searched"])
+        return f"<p>Markov blanket. {why} {citation_chips([BLANKETS_ID], links)}</p>"
+    parts = ["<p>The Markov blanket search on Training used the Target's named Predictors "
+             "that the Unit table holds. A link found by this search is an association. "
+             "Each drawn graph for this Target links to the same Validation measurements.</p>"]
+    missing = blanket["missing_predictors"]
+    if missing:
+        parts.append(f"<p>The Unit table doesn't hold {_blanket_columns(missing, links)}.</p>")
+    parts.append(_blanket_table_html(blanket["validation"], level, links))
+    return f'<div id="{anchor}">{"".join(parts)}</div>'
+
+
+def _blanket_columns(columns: list[str], links: ReportLinks) -> str:
+    """Names of blanket columns, linking any Predictor's Lineage."""
+    if not columns:
+        return "None"
+    return ", ".join(_blanket_column(name, links) for name in columns)
+
+
+def _blanket_column(name: str, links: ReportLinks) -> str:
+    """A blanket column name with its Lineage link where one is available."""
+    if name in links.predictors:
+        return predictor_link(name)
+    return page.escaped_text(name)
+
+
+def _blanket_table_html(measurements: list[dict[str, object]], level: float,
+                        links: ReportLinks) -> str:
+    """The saved Validation strengths, intervals and sample sizes of Training members."""
+    if not measurements:
+        return "<p>The Training search selected no Predictors for the blanket.</p>"
+    rows = []
+    for measurement in measurements:
+        name = measurement["column"]
+        rows.append({"Column": page.HtmlCell(html=_blanket_column(name, links)),
+                     "Strength": measurement["strength"], "Interval low": measurement["low"],
+                     "Interval high": measurement["high"],
+                     "Rows measured": measurement["measured_on"], "Note": measurement["note"]})
+    table = page.data_table(
+        pd.DataFrame(rows),
+        note=(f"Validation strengths and {level_text(level)} confidence intervals, "
+              "adjusting for the other columns selected on Training. "
+              "Strength ranges from 0 to 1 and has no sign or units. "
+              "The sample size is a count of days or Units, as shown under Rows measured."))
+    return f'<div class="table-scroll">{table}</div>'
 
 
 def _contradicted_html(read: _Read, version: str, links: ReportLinks) -> list[str]:

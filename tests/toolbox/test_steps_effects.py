@@ -19,6 +19,8 @@ import json
 import math
 import re
 import shutil
+import tracemalloc
+from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -27,11 +29,13 @@ import pandas as pd
 import pytest
 
 import eda_helper as eh
+import scaling
 from eda_helper import (
     cache,
     clean_dataset,
     effects_models,
     graph_data,
+    graphical_models,
     run_file,
     steps_effects,
     units,
@@ -279,6 +283,7 @@ def test_the_run_waits_only_at_the_run_plan_counted_from_each_node_s_dataset(
     assert "the run waits here" not in finished.printed[1]
     assert "The run is done" in finished.printed[1]
     plan = finished.results["run_plan_proposal"]
+    assert plan.proposals[0].refuse == []
     table = artifact_of(plan, "table:run-plan")
     assert table["rows"].notna().all(), table
 
@@ -390,6 +395,97 @@ def search_record_at_limit(finished: Finished, minutes: float) -> dict[str, obje
     inputs = StepInputs(run_file={"objective": {"confidence": 0.95}, "effects": effects},
                         earlier=dict(finished.results), study_folder=finished.study_folder)
     return artifact_of(steps_effects.graph_search(inputs), steps_effects.GRAPH_SEARCH_ID)
+
+
+def test_the_blankets_keep_each_target_s_validation_measurements(finished: Finished) -> None:
+    data_text = []
+    for result in finished.results.values():
+        for artifact in result.artifacts:
+            data_text += texts_in(artifact.data)
+    comparisons = [text for text in data_text if "the drawn graph agree on" in text]
+    assert comparisons
+    links = set()
+    for comparison in comparisons:
+        assert "link the graph lacks between delivery_days and the Target" not in comparison
+        assert "link the graph lacks between late and the Target" not in comparison
+        found = re.search(
+            r"link the graph lacks between staff and the Target "
+            r"\(([\d.]+), ([\d.]+) to ([\d.]+)\)", comparison)
+        if found is not None:
+            assert "Training" in comparison and "Validation" in comparison
+            links.add(tuple(float(number) for number in found.groups()))
+    # Staff is a named Predictor for both Targets. The Validation link differs between
+    # delivery_days and late. Neither Target is offered as the other's Predictor.
+    late, delivery_days = sorted(links)
+    assert late == pytest.approx((0.5662, 0.4588, 0.6572), abs=0.005)
+    assert delivery_days == pytest.approx((0.8738, 0.8332, 0.905), abs=0.005)
+
+
+def test_blanket_work_follows_targets_and_shares_measurements_across_versions(
+        finished: Finished, monkeypatch: pytest.MonkeyPatch) -> None:
+    graphs = steps_effects._graphs_of(finished.study_folder, [TRUE_GRAPH, WRONG_GRAPH])
+    graphs_read = steps_effects._read_of(finished.results)
+    built = steps_effects._units_of(finished.study_folder, graphs, graphs_read.effects)
+    training = steps_effects._cross_product_table_of(built, "training", 0.95)
+    validation = steps_effects._cross_product_table_of(built, "validation", 0.95)
+    plan = finished.results["run_plan_proposal"]
+    offered = [artifact for artifact in plan.artifacts
+               if artifact.id == steps_effects._BLANKET_PREDICTORS_ID][0]
+    calls, search_peaks = _counted_blanket_search(monkeypatch)
+    expected_calls = [("Training", "delivery_days", 5), ("Validation", "delivery_days", 2),
+                      ("Training", "late", 4), ("Validation", "late", 1)]
+    cases = [(1, 1), (1, 2), (2, 1), (2, 2)]
+    peaks = {}
+    for target_count, graph_count in cases:
+        calls.clear()
+        search_peaks.clear()
+        candidates = {name: offered.data[name] for name in TARGETS[:target_count]}
+        case_plan = dataclasses.replace(
+            plan, artifacts=[dataclasses.replace(offered, data=candidates)])
+        inputs = StepInputs(earlier={"run_plan_proposal": case_plan})
+        record = steps_effects._blankets_of(inputs, graphs[:graph_count], training,
+                                           validation, len(built.table))
+        assert record is not None
+        assert calls == {(part, target): count for part, target, count
+                         in expected_calls[:2 * target_count]}
+        assert len(search_peaks) == target_count
+        peaks[target_count, graph_count] = max(search_peaks)
+        targets = record.data["targets"]
+        assert list(targets) == TARGETS[:target_count]
+        for target, result in targets.items():
+            assert len(result["validation"]) == calls["Validation", target]
+            assert list(result["comparisons"]) == [graph.version for graph
+                                                    in graphs[:graph_count]]
+    print(f"Peak Python bytes inside one blanket search by (Targets, graphs): {peaks}")
+    assert max(peaks.values()) <= scaling.FLAT_PEAK_GROWTH * peaks[1, 1]
+
+
+def _counted_blanket_search(monkeypatch: pytest.MonkeyPatch
+                            ) -> tuple[Counter[tuple[str, str]], list[int]]:
+    """Count actual measurements and trace fitting scratch apart from comparison outputs."""
+    calls: Counter[tuple[str, str]] = Counter()
+    search_peaks: list[int] = []
+    measure = graphical_models.partial_correlation
+    search = steps_effects.markov_blanket_of
+
+    def counted(table: graph_data.CrossProductTable, first: list[str], second: list[str],
+                given: list[str]) -> graph_data.PartialCorrelation:
+        calls[table.part, first[0]] += 1
+        return measure(table, first, second, given)
+
+    def measured(training: graph_data.CrossProductTable,
+                 validation: graph_data.CrossProductTable,
+                 *, target: str, predictors: list[str]) -> graphical_models.MarkovBlanket:
+        tracemalloc.start()
+        try:
+            return search(training, validation, target=target, predictors=predictors)
+        finally:
+            search_peaks.append(tracemalloc.get_traced_memory()[1])
+            tracemalloc.stop()
+
+    monkeypatch.setattr(graphical_models, "partial_correlation", counted)
+    monkeypatch.setattr(steps_effects, "markov_blanket_of", measured)
+    return calls, search_peaks
 
 
 def test_each_exposure_s_adjustment_set_is_read_from_each_graph(finished: Finished) -> None:
@@ -824,6 +920,29 @@ def piece_inputs(content: dict[str, object], sections: tuple[str, ...],
 
 
 # --- Refusals --------------------------------------------------------------------------------
+
+
+def test_a_drawn_child_still_prevents_accepting_the_run_plan(tmp_path: Path) -> None:
+    folder = make_study(tmp_path / "study")
+    staffing, orders, deliveries = nodes_of()
+    version = "causal-graph-3"
+    write_causal_graph(CausalGraph(
+        version=version, nodes=[orders, deliveries, staffing],
+        edges=[("orders", "deliveries"), ("deliveries", "staffing")]), folder)
+    run = eh.open_study(folder).new_run("effects", "delivery")
+    run_folder = folder / "run-effects-delivery-1"
+
+    def name_the_child_graph(content: dict[str, object]) -> None:
+        name_the_run(content)
+        content["objective"]["targets"] = content["objective"]["targets"][:1]
+        content["inputs"]["causal_graphs"] = [version]
+
+    edit_run_file(run_folder, name_the_child_graph)
+    printed_by(run.go)
+    refusal = (f"staff measures the Node staffing, which {version} draws an edge into "
+               "from delivery_days's Node deliveries")
+    with pytest.raises(Refused, match=re.escape(refusal)):
+        run.decide("run-plan", "accept", reason=PLAN_REASON)
 
 
 def first_piece_of(finished: Finished, change: Callable[[dict[str, object]], None]

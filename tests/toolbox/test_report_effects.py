@@ -245,6 +245,57 @@ def test_each_estimate_shows_under_its_graph_with_the_sentences_after_it(
     assert "hadn't reached the end, so they aren't in this estimate" in section
 
 
+def test_each_target_s_blanket_is_compared_under_each_drawn_graph(finished: Finished) -> None:
+    shared_by_graph = {"delivery_days": [2, 1, 2], "late": [1, 0, 1]}
+    for target, shared_counts in shared_by_graph.items():
+        section = section_of(finished.text, report.target_anchor_of(target))
+        for version, shared in zip(GRAPHS, shared_counts, strict=True):
+            heading = f"<h3>Under {version}</h3>"
+            under_graph = section.split(heading, 1)[1].split("<h3", 1)[0]
+            text = shown_text(under_graph).lower()
+            assert "markov blanket" in text, (target, version)
+            agreement = f"the data and the drawn graph agree on {shared} of"
+            assert agreement in text, (target, version)
+            for label in ("in both", "only in the graph", "only in the data"):
+                assert label in text, (target, version, label)
+
+
+def test_the_missing_staff_link_is_listed_with_its_interval(finished: Finished) -> None:
+    section = section_of(finished.text, report.target_anchor_of("delivery_days"))
+    heading = f"<h3>Under {effects_study.WRONG_GRAPH}</h3>"
+    under_wrong = shown_text(section.split(heading, 1)[1].split("<h3", 1)[0]).lower()
+    assert re.search(r"in both\W+items\b", under_wrong)
+    assert re.search(r"only in the graph\b[^.]*\bsite\b", under_wrong)
+    assert re.search(r"only in the data\W+staff\b", under_wrong)
+    missing_link = re.search(
+        r"the data finds a link the graph lacks between staff and the target "
+        r"\(([\d.]+), ([\d.]+) to ([\d.]+)\)", under_wrong)
+    assert missing_link is not None
+    assert "training" in under_wrong and "validation" in under_wrong
+    assert 'href="#guide-markov-blanket"' in section
+    # The blanket table gives the Validation measurement of a shared member as well.
+    measured_items = []
+    for table_row in re.findall(r"<tr\b[^>]*>.*?</tr>", section, re.DOTALL):
+        row = shown_text(table_row)
+        if re.search(r"\bitems\b", row):
+            measured_items += [float(number) for number in re.findall(r"\b0\.\d+", row)]
+    for expected in (0.4358, 0.3070, 0.5490):
+        assert any(expected == pytest.approx(value, abs=0.005) for value in measured_items)
+
+
+def test_every_graph_links_to_one_validation_table_per_target(finished: Finished) -> None:
+    for target in effects_study.TARGETS:
+        target_anchor = report.target_anchor_of(target)
+        section = section_of(finished.text, target_anchor)
+        measurement_anchor = f"{target_anchor}-blanket-validation"
+        link = f'href="#{measurement_anchor}">Validation measurements</a>'
+        assert section.count(f'id="{measurement_anchor}"') == 1
+        assert section.count("<caption>Validation strengths") == 1
+        for version in GRAPHS:
+            under_graph = section.split(f"<h3>Under {version}</h3>", 1)[1].split("<h3", 1)[0]
+            assert link in under_graph
+
+
 def test_a_contradicted_graph_s_estimates_say_so_under_its_heading(finished: Finished) -> None:
     section = shown_text(section_of(finished.text, report.target_anchor_of("delivery_days")))
     under_wrong = section.split(f"Under {effects_study.WRONG_GRAPH}")[1]
