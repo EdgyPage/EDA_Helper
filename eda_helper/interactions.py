@@ -745,7 +745,7 @@ def _glm_coefficients_of(
         chunk_rows = streamed_fits._chunk_rows_of(len(terms), None)
         names = streamed_fits._terms_of(columns, retained_levels)
         fitted, _, _ = streamed_fits._irls_solution(
-            family, target, columns, retained_levels, None, chunk_rows, names)
+            family, target, columns, retained_levels, None, chunk_rows, names, selected=None)
         coefficients[terms, index] = fitted
     return coefficients
 
