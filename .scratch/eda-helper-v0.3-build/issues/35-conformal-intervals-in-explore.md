@@ -37,3 +37,13 @@ D33 Q16, Q17, Q18.
 - The Definition of done; nothing that ships names a planning record.
 
 ## Comments
+
+- **From 25's beginner reader.** In the Confirmation Report, name the configured coverage
+  share as the coverage target and show the uncertainty interval around the measured share.
+  Beside the coverage sentence, explain that the target assumes comparable outcomes on
+  Validation and new rows.
+  Give the reason when an uncertainty interval is unavailable and leave the warning
+  undecided in that case. Explain what was resampled in terms of the data's Unit, for
+  example all package rows from each sampled shipment. Render a calibrated CQR interval
+  whose lower end exceeds its upper end as empty. For CQR, share the Training fits for the
+  Target and use the fitted ends for each row.
