@@ -65,4 +65,13 @@ Q30; G4, G5.
 
 ## Comments
 
+- **Named oversampling decisions (2026-12-07).** Let Validation choose the
+  oversampling ratio and the SMOTE same-class neighbor count within the search's
+  stated-cost budget. Restrict neighbor counts to the support available in the
+  real Training rows. The Validation choice supersedes the earlier selection of
+  up to five neighbors. For a categorical SMOTE-NC vote tied for first, keep the
+  source row's category if it is among the tied categories. Otherwise break the
+  tie using the seed. Ticket 11's helpers take these choices explicitly. Ticket
+  38 owns the candidate settings and selection.
+
 - **The user's gap answers** (2026-12-05, the map's "Gaps" section) overrule this ticket's text where they differ: `suite.budget` in minutes only, spent as an allowance of operations by stated cost, with relative costs shown and no clock estimates (G3); no "overnight" word or `suite.search` value for it, so its additions join the search as the allowance covers them (G4); no new glossary word for D34's costs (G6); the default budget keeps explore within 30 minutes (G15).
