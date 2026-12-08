@@ -478,6 +478,12 @@ flowchart LR
 
 ## Decisions so far
 
+- Ticket 16, repeated Units in the Explore Markov blanket (2026-12-08). Keep all eligible rows.
+  Resample whole Units to measure uncertainty and decide whether to warn about a possible child.
+  The Gaussian graphical model's penalty folds continue to keep each Unit together.
+- Ticket 24, mixed collinearity groups (2026-12-08). Average standardized members of numeric-only
+  groups. Keep mixed and categorical groups unchanged in the cluster-mean option.
+
 <!-- one line per resolved ticket, as the 0.2 build map keeps -->
 
 - Stage 1 was checked on dev at `2605e3f`. The non-scaling full partition had 5,672 passes,
