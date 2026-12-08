@@ -469,3 +469,16 @@ flowchart LR
   two skips and one failure in the fixed-time graph-search check under parallel load. The
   unchanged check passed in isolation. The serial scaling partition passed 79 checks, with one
   expected failure. The Linux process-peak check belongs to hosted CI.
+- Stage 2 was checked on dev with tickets 01–14 and the graph test changes in `d61993d`.
+  The local full non-scaling partition passed 6,473 tests with four skips. The serial scaling
+  partition passed 104 tests with one expected failure and three growth failures. The exact
+  three passed in a focused rerun: 2.21× for 96 to 192 graph columns at fixed degree, 1.90×
+  for 250,000 to 500,000 history rows, and 1.79× for 3 to 6 Describe pairs. The replacement
+  graph table test gave 2.13× at 80,000 to 160,000 rows and fixed 30 columns. The search
+  recovered both planted skeletons with 1,983 and 2,582 tests. The deadline policy has a
+  controlled test clock. Linux process peaks belong to hosted CI.
+- The dev safety push at `8e160e7` passed both minimum-dependency jobs. Both newest jobs
+  failed in the same test fixture on scikit-learn 1.9.1's deprecated logistic penalty argument.
+  `652738f` preserves the unregularized fit with its supported argument. The augmentation
+  suite passed all 29 fast cases on scikit-learn 1.5.2 and 1.9.1 after the fix. The hosted
+  matrix for that fix has yet to run.
