@@ -1,0 +1,68 @@
+# Guided search
+
+Level: Green Belt
+Kind: Method
+Runs as: `search.run_search`
+Source checked: yes
+
+## What it is
+
+The guided search compares ways to fit a model. It works through missing-value fills,
+Predictors made by standard transformations such as the month from a date, interactions,
+the list of Predictors, and class balance in that order. Each stage starts with the columns
+and choices from the stages before it. The last stage compares models and their settings.
+It uses successive halving, which fits promising candidates again on larger Training samples.
+
+## When the Toolbox runs or proposes it
+
+The explore Workflow will run the search with `suite.search` set to `"default"`.
+Set it to `"off"` for the plain fit. A model listed in `suite.pin` is fitted once
+with its pinned choices and skips the search stages.
+
+The search saves each completed fit in a Checkpoint. After an interruption, it keeps
+those fits and restarts at the first unfinished fit, even within a stage. A change to a
+stage's options or a Run file setting it reads starts the search again at that stage.
+Changing the data or a setting shared by all stages starts it from the beginning.
+
+## What it assumes, and how the Toolbox checks
+
+Two stand-ins compare how to prepare the columns before the last stage fits the models
+under consideration. For models such as nearest neighbors, the stand-in is the
+explanatory model for the Target type, such as OLS for a number Target or Poisson
+for a count. For tree models, it is histogram gradient boosting with 100 trees of
+maximum depth 6. Both use the same sample of up to 50,000 Training rows and all
+Validation rows. Each stand-in picks options for its own group of models.
+
+## Its effect size, and how to read it
+
+A scored option has a Validation loss and an interval for that loss. A smaller loss
+means better predictions by the measure used for the Target. The smaller estimate
+wins the stage even when the intervals overlap. For example, if the tree stand-in
+has losses of 0.82 with the median fill and 0.91 with the mean fill, the search
+carries the median fill forward for tree models. The search warns and skips an
+option it cannot score. If none can be scored, the stage adds no choice for that stand-in.
+
+After successive halving, the search takes one candidate per model. It orders them
+by the furthest round reached, then by the lowest Validation loss within that round.
+Validation rows can differ across rounds. For up to three models, the search tries
+the runner-up for interactions and the runner-up for Predictors. Each comparison
+measures the reduction in loss on the same Validation rows as the current choice.
+A reduction of 0.04 with an interval from 0.01 to 0.07 keeps the runner-up. An interval
+from -0.01 to 0.09 includes zero, so the current choice stays.
+
+## What it can't tell you
+
+Trying many options can flatter the winner's score on Validation. Use the score
+from the separate Confirmation part to judge how the chosen model may do on new
+rows. The search checks each option after earlier choices have been made, so it
+can miss a combination that would work well if tried together.
+The planned search budget will set an allowance for fitting work. Elapsed time
+depends on the computer and the work each fit takes.
+
+## Sources
+
+- scikit-learn user guide, "Cross-validation: evaluating estimator performance",
+  scikit-learn.org/stable/modules/cross_validation.html. See the introduction on
+  choosing settings on Validation and reserving data for a final evaluation.
+- scikit-learn user guide, "Ensembles", scikit-learn.org/stable/modules/ensemble.html.
+  See "Histogram-Based Gradient Boosting" for the tree depth setting.

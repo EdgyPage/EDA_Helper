@@ -33,6 +33,24 @@ from eda_helper.records import (
 from eda_helper.refusals import Refused
 
 
+def test_nested_checkpoints_keep_their_scope_and_leave_the_outer_step_intact(
+    tmp_path: Path,
+) -> None:
+    checkpoints.write_checkpoint(tmp_path, "models", "outer", StepResult())
+    scope = ("search", "order/value")
+    fit = ("stage", "predictors", "logit", "full")
+    result = {"loss": 0.7, "seconds": 1.25}
+    checkpoints.write_nested_checkpoint(tmp_path, "models", scope, fit, "first", result)
+    checkpoints.write_nested_checkpoint(tmp_path, "models", scope, ("stage", "predictors"),
+                                       "first", {"choice": "full", "seconds": 1.25})
+
+    assert checkpoints.nested_result(tmp_path, "models", scope, fit, "first") == result
+    assert checkpoints.nested_result(tmp_path, "models", scope, fit, "edited") is None
+    other = ("search", "other")
+    assert checkpoints.nested_result(tmp_path, "models", other, fit, "first") is None
+    assert checkpoints.saved_result(tmp_path, "models", "outer") == StepResult()
+
+
 def every_kind_of_table() -> pd.DataFrame:
     """A small table with one column of each kind an Artifact's table may hold, and a named
     index of text."""

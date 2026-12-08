@@ -2,7 +2,7 @@
 that stops resumes at the first step whose fingerprint doesn't match; and how far a run
 got, for `open_run` and a Workflow notebook's first cell to print.
 
-The runner, the one writer, uses them in this order:
+The runner uses them in this order:
 
 - `fingerprint_of` each step of the Workflow, in order, each from the step before it;
 - `steps_to_run`: the first step without a finished Checkpoint under its fingerprint now,
@@ -13,6 +13,9 @@ The runner, the one writer, uses them in this order:
   next, with its line;
 - `write_checkpoint` saves the step's whole result once it finishes, with every piece's Run
   summary line.
+
+A step can also save small results of its own work with `write_nested_checkpoint`. These
+Checkpoints are kept below that step's files and the runner leaves them to the step to read.
 
 Each step's Checkpoint is two files in the run's `checkpoints` folder: its arrays (a table's
 columns of numbers and dates, a sample's rows) in a NumPy file, `<step>.npz`, and the rest in
@@ -34,6 +37,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from pathlib import Path
+from warnings import warn
 
 import numpy as np
 import pandas as pd
@@ -91,7 +95,7 @@ def write_checkpoint(run_folder: Path, step: str, fingerprint: str, result: Step
     step_file = {"step": step, "fingerprint": fingerprint, "finished": True,
                  "result": _result_json(result, arrays), "pieces": [],
                  "run_summary": [dataclasses.asdict(line) for line in lines]}
-    _write_step_files(run_folder, step, step_file, arrays)
+    _write_checkpoint_files(run_folder / CHECKPOINTS_FOLDER, step, step_file, arrays)
 
 
 def write_piece_checkpoint(run_folder: Path, step: str, fingerprint: str,
@@ -114,7 +118,46 @@ def write_piece_checkpoint(run_folder: Path, step: str, fingerprint: str,
                    "run_summary": dataclasses.asdict(line)})
     step_file = {"step": step, "fingerprint": fingerprint, "finished": False,
                  "result": None, "pieces": pieces}
-    _write_step_files(run_folder, step, step_file, arrays)
+    _write_checkpoint_files(run_folder / CHECKPOINTS_FOLDER, step, step_file, arrays)
+
+
+def write_nested_checkpoint(run_folder: Path, step: str, scope: tuple[str, ...],
+                            name: tuple[str, ...], fingerprint: str,
+                            result: dict[str, object]) -> None:
+    """Save a step's own small JSON result, such as a stage's fit or its final choices.
+
+    Names and scopes may include Target, model or option names. They are hashed for use
+    in file paths. Each result has its own files, so saving one fit leaves earlier fits intact.
+    """
+    folder = _nested_folder_of(run_folder, step, scope)
+    key = _nested_key_of(name)
+    step_file = {"step": step, "fingerprint": fingerprint, "finished": True, "result": result}
+    _write_checkpoint_files(folder, key, step_file, {})
+
+
+def nested_result(run_folder: Path, step: str, scope: tuple[str, ...], name: tuple[str, ...],
+                  fingerprint: str) -> dict[str, object] | None:
+    """Read a step's own saved result when its inputs and files still match."""
+    folder = _nested_folder_of(run_folder, step, scope)
+    key = _nested_key_of(name)
+    path = folder / f"{key}.json"
+    try:
+        step_file = _read_checkpoint_json(path)
+    except json.JSONDecodeError:
+        warn(f"A Checkpoint for {', '.join(name)} in {step} cannot be read. "
+             "This part will run again.", stacklevel=2)
+        return None
+    if step_file is None or not _is_current(folder, key, step_file, fingerprint):
+        return None
+    return step_file["result"]
+
+
+def _nested_folder_of(run_folder: Path, step: str, scope: tuple[str, ...]) -> Path:
+    return run_folder / CHECKPOINTS_FOLDER / step / _nested_key_of(scope)
+
+
+def _nested_key_of(name: tuple[str, ...]) -> str:
+    return fingerprint_of("", [], {"name": name}, "", earlier_fingerprint="")
 
 
 def saved_result(run_folder: Path, step: str, fingerprint: str) -> StepResult | None:
@@ -196,7 +239,8 @@ def _next_step_line(run_folder: Path, step: str, fingerprint: str) -> str:
     step_file = _read_step_file(run_folder, step)
     if step_file is None:
         return f"  next   {step}"
-    if _is_current(run_folder, step, step_file, fingerprint) and not step_file["finished"]:
+    if (_is_current(run_folder / CHECKPOINTS_FOLDER, step, step_file, fingerprint)
+            and not step_file["finished"]):
         # The pieces' names only: their results aren't read back to say how far it got.
         names = "; ".join(" with ".join(saved_piece["piece"])
                           for saved_piece in step_file["pieces"])
@@ -223,37 +267,41 @@ def _is_finished(run_folder: Path, step: str, fingerprint: str) -> bool:
 # --- Saving and reading one step's files --------------------------------------------------
 
 
-def _write_step_files(run_folder: Path, step: str, step_file: dict[str, object],
-                      arrays: dict[str, np.ndarray]) -> None:
+def _write_checkpoint_files(folder: Path, name: str, step_file: dict[str, object],
+                            arrays: dict[str, np.ndarray]) -> None:
     """Write one step's Checkpoint whole: its `arrays` to `<step>.npz`, and `step_file`, with
     the hash of that .npz added under "arrays", to `<step>.json`. Each goes to a file beside
     it, which then takes its place, so a crash while writing leaves the last Checkpoint it
     saved, or a .npz whose hash its .json doesn't match, and the step runs again. The caller's
     `step_file` is left as it was."""
-    folder = run_folder / CHECKPOINTS_FOLDER
     folder.mkdir(parents=True, exist_ok=True)
-    partial_arrays = folder / f"{step}.npz.partial"
+    partial_arrays = folder / f"{name}.npz.partial"
     with partial_arrays.open("wb") as file:
         np.savez(file, **arrays)
     json_value = {**step_file, "arrays": _sha256_of_file(partial_arrays)}
-    partial = folder / f"{step}.json.partial"
+    partial = folder / f"{name}.json.partial"
     partial.write_text(json.dumps(json_value, ensure_ascii=False, indent=1), encoding="utf-8",
                        newline="\n")
-    partial_arrays.replace(folder / f"{step}.npz")
-    partial.replace(folder / f"{step}.json")
+    partial_arrays.replace(folder / f"{name}.npz")
+    partial.replace(folder / f"{name}.json")
 
 
 def _read_step_file(run_folder: Path, step: str) -> dict[str, object] | None:
     """One step's Checkpoint JSON as it was written, or None when the step saved none."""
     path = run_folder / CHECKPOINTS_FOLDER / f"{step}.json"
-    if not path.exists():
-        return None
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return _read_checkpoint_json(path)
     except json.JSONDecodeError:
         refuse(f"The Checkpoint {path.name}, in {path.parent}, can't be read. Delete it, "
                f"and the next run.go() does the step {step}, and every step after it, "
                "again.")
+
+
+def _read_checkpoint_json(path: Path) -> dict[str, object] | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
 
 
 def _step_file_under(run_folder: Path, step: str, fingerprint: str) -> dict[str, object] | None:
@@ -262,17 +310,18 @@ def _step_file_under(run_folder: Path, step: str, fingerprint: str) -> dict[str,
     its .npz has changed or gone since; and None for a Checkpoint written before its arrays
     moved to a .npz, whose step runs again as if its inputs had changed."""
     step_file = _read_step_file(run_folder, step)
-    if step_file is None or not _is_current(run_folder, step, step_file, fingerprint):
+    if (step_file is None
+            or not _is_current(run_folder / CHECKPOINTS_FOLDER, step, step_file, fingerprint)):
         return None
     return step_file
 
 
-def _is_current(run_folder: Path, step: str, step_file: dict[str, object],
+def _is_current(folder: Path, name: str, step_file: dict[str, object],
                 fingerprint: str) -> bool:
     """Whether `step_file`, one step's Checkpoint JSON, was saved under `fingerprint` with the
     arrays its .npz holds now. Not one written before its arrays moved to a .npz, which has no
     "arrays"."""
-    npz = run_folder / CHECKPOINTS_FOLDER / f"{step}.npz"
+    npz = folder / f"{name}.npz"
     return (step_file["fingerprint"] == fingerprint and "arrays" in step_file
             and step_file["arrays"] == _sha256_of_file(npz))
 
