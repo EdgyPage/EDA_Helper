@@ -65,6 +65,11 @@ Q30; G4, G5.
 
 ## Comments
 
+- **Cluster mean candidates (handoff from 24).** The fit averages Training groups with at
+  least two number Predictors. Mixed, categorical and singleton groups keep their columns.
+  A cluster-mean fit with empty `components` is the original Predictor list and adds no
+  distinct search candidate.
+
 - **Named oversampling decisions (2026-12-07).** Let Validation choose the
   oversampling ratio and the SMOTE same-class neighbor count within the search's
   stated-cost budget. Restrict neighbor counts to the support available in the
