@@ -17,6 +17,7 @@ import re
 import time
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from eda_helper import (
@@ -31,6 +32,7 @@ from eda_helper import (
     period_search,
     period_tests,
     rules,
+    run_file,
     run_plan,
     run_summary,
     search,
@@ -45,6 +47,7 @@ from eda_helper import (
     workflows,
 )
 from eda_helper.records import StepInputs
+from test_run_plan import write_clean_dataset
 
 COSTS = rules.RULES["costs"]
 # Every model row's name.
@@ -509,13 +512,21 @@ def test_v03_steps_price_their_new_work(workflow: str, step: str, methods: set[s
 
 @pytest.mark.parametrize("workflow", ["explore", "describe"])
 def test_unusual_rows_has_a_work_projection_and_an_empty_stub_records_zero(
-        workflow: str) -> None:
+        workflow: str, tmp_path: Path) -> None:
     name = "unusual_rows_and_drift"
     (step,) = [entry for entry in workflows.WORKFLOWS[workflow].steps
                if entry.function.__name__ == name]
+    inputs = StepInputs()
+    if workflow == "describe":
+        # A valid Split with only identifiers leaves no Predictors to analyze.
+        clean = write_clean_dataset(tmp_path, pd.DataFrame({"unit_id": ["a", "b"]}),
+                                    {"unit_id": {"type": "identifier"}}, unit_key=None)
+        content = run_file.starting_run_file("describe")
+        content["inputs"]["clean_datasets"] = [clean.name]
+        inputs = StepInputs(study_folder=tmp_path, run_file=content)
     start = datetime.datetime.now(datetime.UTC)
     tick = time.perf_counter()
-    result = step.function(StepInputs())
+    result = step.function(inputs)
     elapsed = time.perf_counter() - tick
     row = run_summary.run_summary_row_of(
         workflow=workflow, step=name, piece="", sitting=1, start=start,

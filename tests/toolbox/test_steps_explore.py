@@ -36,7 +36,7 @@ from statsmodels.regression.quantile_regression import QuantReg
 import eda_helper as eh
 from eda_helper import cache as column_cache
 from eda_helper import clean_dataset, intervals, leads, report, report_explore, run_file
-from eda_helper import segments
+from eda_helper import run_plan, segments
 from eda_helper import steps_explore, suite_models, understanding
 from eda_helper import wording, workflows
 from eda_helper.artifacts import artifact_id_of, id_name_of
@@ -56,7 +56,7 @@ from eda_helper.refusals import Refused
 from eda_helper.run import Run, step_fingerprints_of
 
 import scaling
-from test_run_plan import explore_run_file, prepare_run_file
+from test_run_plan import explore_run_file, prepare_run_file, write_clean_dataset
 from test_run_summary import recorded_lines, stated_work_not_counted
 from test_suite_models import SETS as MODEL_SETS
 from test_suite_models import many_predictor_rows, million_row_columns
@@ -377,10 +377,23 @@ def test_go_stops_at_the_run_plan_then_at_pruning_then_at_the_models_then_runs_t
     assert (explored.run_folder / "report.html").read_text(encoding="utf-8") == STUB_REPORT
 
 
-def test_nothing_of_the_suite_runs_before_the_run_plan_s_decision(explored: Explored) -> None:
-    first_stop = explored.packet_at_stops[0]
+def test_nothing_of_the_suite_runs_before_the_run_plan_s_decision(tmp_path: Path) -> None:
+    folder = tmp_path / "study"
+    eh.new_study(folder)
+    readings = np.arange(100, dtype=float)
+    table = pd.DataFrame({"value": readings * 2, "reading": readings}).astype("string")
+    write_clean_dataset(folder, table, {"value": {"type": "numeric"},
+                                        "reading": {"type": "numeric"}}, unit_key=None)
+    run = new_explore_run(folder, {"value": ["reading"]})
+
+    assert "the run waits here for your Decision" in printed_by(run.go)
+    first_stop = packet_files(run._folder)
     assert "table/run-plan.csv" in first_stop
-    assert all(path.startswith("table/run-plan") for path in first_stop), first_stop
+    blanket_files = {
+        "table/markov-blanket-value.csv", "record/markov-blanket-source-value.json"}
+    assert blanket_files <= set(first_stop)
+    assert all(path.startswith("table/run-plan") or path in blanket_files
+               for path in first_stop), first_stop
 
 
 def test_the_models_wait_for_the_pruning_decision(explored: Explored) -> None:
@@ -2579,9 +2592,9 @@ def test_rote_missing_split_keys_do_not_support_bins_or_change_encoding_units(
 def test_rote_legacy_unit_lookup_follows_prepare_decisions(stale: bool) -> None:
     prepare = prepare_run_file("unit_id")
     prepare["decisions"]["unit_key:unit_id"] = ACCEPTED | {"answer": "change", "stale": stale}
-    assert steps_explore._prepared_split_unit(prepare) == ("unit_id", True)
+    assert run_plan.prepared_split_unit(prepare) == ("unit_id", True)
     prepare["proposals"].clear()
-    assert steps_explore._prepared_split_unit(prepare) == (None, False)
+    assert run_plan.prepared_split_unit(prepare) == (None, False)
 
 
 def test_rote_level_payload_reads_older_record_shapes_with_the_same_values() -> None:
