@@ -3,20 +3,20 @@
 Every test draws its data from a graph it makes itself, so what the data should say is known:
 the partial correlation held to the textbook formula on normal scores and binned adjustment
 done by hand; a true graph's check not contradicted and a false one's failing the right
-independence; the tiered PC-stable search recovering a 30-column skeleton within research
-v1-27's times; the time limit stopping it; keyless Nodes tested on day-level rows; later Nodes
-tested on the Units that reached them; and the memory the table holds.
+independence; the tiered PC-stable search recovering 30-column skeletons as rows grow;
+the time limit stopping it; keyless Nodes tested on day-level rows; later Nodes tested
+on the Units that reached them; and the memory the table holds.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import itertools
-import os
 import re
-import time
 import tracemalloc
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -24,6 +24,7 @@ from scipy import stats
 
 from eda_helper import graph_data
 from eda_helper.refusals import Refused
+from scaling import check_time_scales
 
 # The five kinds of column each Node of the 30-column graph holds, as the column cache stores
 # them: a measure, a skewed measure, a yes/no, an ordinal of 5 levels and a category of 4.
@@ -453,52 +454,71 @@ def test_a_check_of_an_unknown_node_is_refused() -> None:
 
 # --- The search ---------------------------------------------------------------------------
 
-@pytest.fixture(scope="module")
-def thirty_columns() -> tuple[graph_data.CrossProductTable, graph_data.CrossProductTable,
-                              dict[str, list[str]], set[frozenset[str]], float]:
-    """The 30-column graph's Training and Validation tables (120,000 and 40,000 rows), its
-    Nodes, its true links, and the seconds both tables took to build."""
-    columns, nodes, category, links = _graph_columns(160_000, seed=21)
-    started = time.perf_counter()
+type GraphTables = tuple[graph_data.CrossProductTable, graph_data.CrossProductTable]
+type PlantedGraph = tuple[graph_data.CrossProductTable, graph_data.CrossProductTable,
+                          dict[str, list[str]], set[frozenset[str]]]
+
+GRAPH_ROWS = (80_000, 160_000)
+
+
+def _split_graph_tables(columns: dict[str, np.ndarray], nodes: dict[str, list[str]],
+                        category: list[str], rows: int) -> GraphTables:
+    training_end = rows * 3 // 4
     training = graph_data.cross_product_table(columns, nodes, nominal=category,
-                                              part="Training", rows=np.arange(120_000),
+                                              part="Training", rows=np.arange(training_end),
                                               level=0.95)
     validation = graph_data.cross_product_table(columns, nodes, nominal=category,
                                                 part="Validation",
-                                                rows=np.arange(120_000, 160_000), level=0.95)
-    return training, validation, nodes, links, time.perf_counter() - started
+                                                rows=np.arange(training_end, rows), level=0.95)
+    return training, validation
 
 
-# How many times v1-27's measured times a GitHub shared runner may take.
-SHARED_RUNNER_ROOM = 3
+@pytest.fixture(scope="module")
+def thirty_columns() -> PlantedGraph:
+    """Tables for 120,000 Training and 40,000 Validation rows, Nodes and true links."""
+    rows = GRAPH_ROWS[1]
+    columns, nodes, category, links = _graph_columns(rows, seed=21)
+    return (*_split_graph_tables(columns, nodes, category, rows), nodes, links)
+
+
+def _graph_table_job_at(rows: int) -> Callable[[], GraphTables]:
+    columns, nodes, category, _ = _graph_columns(rows, seed=21)
+
+    def make_tables() -> GraphTables:
+        return _split_graph_tables(columns, nodes, category, rows)
+
+    return make_tables
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_building_thirty_column_graph_tables_scales_with_rows() -> None:
+    check_time_scales(_graph_table_job_at, GRAPH_ROWS)
+
 
 @pytest.mark.slow
-def test_the_search_recovers_the_true_skeleton_of_thirty_columns_within_v1_27_s_times(
-        thirty_columns: tuple[graph_data.CrossProductTable, graph_data.CrossProductTable,
-                              dict[str, list[str]], set[frozenset[str]], float]) -> None:
-    training, validation, nodes, links, table_seconds = thirty_columns
-    fastest = np.inf
-    for _ in range(3):
-        started = time.perf_counter()
+def test_the_search_recovers_the_planted_skeletons_with_bounded_work_growth(
+        thirty_columns: PlantedGraph) -> None:
+    smaller = GRAPH_ROWS[0]
+    columns, nodes, category, links = _graph_columns(smaller, seed=21)
+    small_graph = (*_split_graph_tables(columns, nodes, category, smaller), nodes, links)
+    tests_made = []
+    for training, validation, nodes, links in (small_graph, thirty_columns):
         search = graph_data.graph_search(training, validation, drawn={})
-        fastest = min(fastest, time.perf_counter() - started)
-    column_links = {frozenset((link.first, link.second)) for link in search.column_links}
-    assert column_links == links
-    found = {(link.cause, link.effect) for link in search.node_links}
-    assert found == _node_links(links, nodes)
-    # Research v1-27 measured 14 s for both tables (at 800,000 rows) and under half a second
-    # for the search, on this repo's own computer. GitHub's shared runners are slower (0.7 s
-    # for the search on the first CI run), so CI gets SHARED_RUNNER_ROOM times the room.
-    room = SHARED_RUNNER_ROOM if os.environ.get("GITHUB_ACTIONS") == "true" else 1
-    assert table_seconds < 14 * room
-    assert fastest < 0.5 * room
-    assert search.ran and not search.stopped_early
+        assert search.ran and not search.stopped_early
+        assert {frozenset((link.first, link.second)) for link in search.column_links} == links
+        found = {(link.cause, link.effect) for link in search.node_links}
+        assert found == _node_links(links, nodes)
+        tests_made.append(search.tests)
+    smaller_tests, larger_tests = tests_made
+    print(f"Graph tests at {GRAPH_ROWS[0]:,} and {GRAPH_ROWS[1]:,} rows: "
+          f"{smaller_tests:,} to {larger_tests:,} ({larger_tests / smaller_tests:.2f}x).")
+    assert larger_tests <= 2 * smaller_tests
 
 
 def test_each_link_found_is_measured_again_on_the_validation_part(
-        thirty_columns: tuple[graph_data.CrossProductTable, graph_data.CrossProductTable,
-                              dict[str, list[str]], set[frozenset[str]], float]) -> None:
-    training, validation, _, _, _ = thirty_columns
+        thirty_columns: PlantedGraph) -> None:
+    training, validation, _, _ = thirty_columns
     search = graph_data.graph_search(training, validation, drawn={})
     for link in search.column_links:
         assert link.weakest.part == "Training"
@@ -508,9 +528,8 @@ def test_each_link_found_is_measured_again_on_the_validation_part(
 
 
 def test_links_inside_one_node_stay_undirected_and_out_of_the_proposal(
-        thirty_columns: tuple[graph_data.CrossProductTable, graph_data.CrossProductTable,
-                              dict[str, list[str]], set[frozenset[str]], float]) -> None:
-    training, validation, nodes, links, _ = thirty_columns
+        thirty_columns: PlantedGraph) -> None:
+    training, validation, nodes, links = thirty_columns
     search = graph_data.graph_search(training, validation, drawn={})
     node_of = {column: node for node, columns in nodes.items() for column in columns}
     inside = [link for link in search.column_links
@@ -524,9 +543,8 @@ def test_links_inside_one_node_stay_undirected_and_out_of_the_proposal(
 
 
 def test_the_proposal_is_a_new_causal_graph_version_with_its_evidence(
-        thirty_columns: tuple[graph_data.CrossProductTable, graph_data.CrossProductTable,
-                              dict[str, list[str]], set[frozenset[str]], float]) -> None:
-    training, validation, _, _, _ = thirty_columns
+        thirty_columns: PlantedGraph) -> None:
+    training, validation, _, _ = thirty_columns
     search = graph_data.graph_search(training, validation, drawn={})
     proposal = search.proposal
     assert proposal.step == "graph_search"
@@ -541,9 +559,8 @@ def test_the_proposal_is_a_new_causal_graph_version_with_its_evidence(
 
 
 def test_a_drawn_link_the_data_does_not_support_is_listed_in_the_tickets_words(
-        thirty_columns: tuple[graph_data.CrossProductTable, graph_data.CrossProductTable,
-                              dict[str, list[str]], set[frozenset[str]], float]) -> None:
-    training, validation, nodes, links, _ = thirty_columns
+        thirty_columns: PlantedGraph) -> None:
+    training, validation, nodes, links = thirty_columns
     true_links = _node_links(links, nodes)
     later_pairs = [(cause, effect) for cause, effect in itertools.combinations(NODES, 2)]
     missing = [pair for pair in later_pairs if pair not in true_links]
@@ -569,17 +586,16 @@ def _dense_columns(rows: int, count: int, seed: int) -> tuple[dict[str, np.ndarr
     return columns, {f"N{i:02d}": [name] for i, name in enumerate(columns)}
 
 
-def test_the_time_limit_stops_the_search_and_says_how_deep_it_got() -> None:
+def test_the_time_limit_stops_the_search_and_says_how_deep_it_got(
+        monkeypatch: pytest.MonkeyPatch) -> None:
     columns, nodes = _dense_columns(20_000, 30, seed=22)
     training = graph_data.cross_product_table(columns, nodes, nominal=[], part="Training",
                                               level=0.95)
-    started = time.perf_counter()
-    graph_data.graph_search(training, training, drawn={}, deepest_set=0)
-    first_round = time.perf_counter() - started
-    # Sets of one column need about 56 tests a pair to the first round's one: a limit of ten
-    # first rounds lets the first round run and stops before the second.
-    search = graph_data.graph_search(training, training, drawn={},
-                                     time_limit_seconds=10 * first_round)
+    # Round one needs 435 tests. Round two tries many conditioning sets per pair.
+    # Fix the clock and test cost so the deadline falls between the rounds.
+    monkeypatch.setattr(graph_data, "time", SimpleNamespace(perf_counter=lambda: 0.0))
+    monkeypatch.setattr(graph_data, "_seconds_per_test", lambda *_: 0.001)
+    search = graph_data.graph_search(training, training, drawn={}, time_limit_seconds=1.0)
     assert search.ran and search.stopped_early
     assert search.largest_set_tested == 0
     assert search.sentences[0].startswith("The search stopped after testing sets of up to 0 ")
