@@ -153,6 +153,7 @@ GRAPH_SKETCHES = {
                       "M28 11H32",
     "hexbin": "M8 18L10 14.5H14L16 18L14 21.5H10Z M14 14.5L16 11H20L22 14.5L20 18H16Z "
               "M20 11L22 7.5H26L28 11L26 14.5H22Z M20 18L22 14.5H26L28 18L26 21.5H22Z",
+    "model_curve": "M4 24Q17 24 25 13T37 6 M4 27Q16 25 24 17T37 11 M4 19Q17 20 25 9T37 3",
     "heatmap": "M6 4H33V25H6Z M6 11H33 M6 18H33 M15 4V25 M24 4V25",
     "qq": "M4 25L36 3 M7 24h0 M11 20h0 M15 17h0 M20 13h0 M25 10h0 M30 7h0 M34 3h0",
     "calibration": "M4 25L36 3 M4 25Q14 24 20 14T36 3",
@@ -1274,8 +1275,10 @@ function graphsWarnings(graphs) {
   const warnings = [];
   const firstAsked = new Map();
   graphs.forEach((request, index) => {
+    const model = fittedGraphModelName(request.model);
+    const parts = graphRequestParts(request, model);
     const asked = JSON.stringify([request.kind, request.y, request.x, request.group,
-      [...request.parts].sort(), request.table, request.model]);
+      [...parts].sort(), request.table, model]);
     if (firstAsked.has(asked)) {
       warnings.push(checkSentence('graph_twice', {first: firstAsked.get(asked),
         second: index + 1}));
@@ -2191,7 +2194,7 @@ function graphRequestProblems(label, request) {
     problems.push(checkSentence('graph_table', {label, value: jsonOf(table)}));
   }
   if (request.kind === ALLOWED_VALUES.model_graph_kind) {
-    if (!ALLOWED_VALUES.models.includes(request.model) || !isText(request.y)
+    if (fittedGraphModelName(request.model) === null || !isText(request.y)
         || !isText(request.x) || request.group !== null || table !== null) {
       problems.push(checkSentence('graph_model_fields', {label}));
     }
@@ -3907,6 +3910,30 @@ function idNameOf(text) {
   return text.replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
+// The Leaderboard fit name. A bare model name selects its full fit, as in run.model().
+function fittedGraphModelName(model) {
+  if (!isText(model)) {
+    return null;
+  }
+  const sets = ALLOWED_VALUES.model_predictor_sets;
+  if (ALLOWED_VALUES.models.includes(model)) {
+    return `${model} (${sets[0]})`;
+  }
+  const cut = model.indexOf(' (');
+  if (cut < 0 || !ALLOWED_VALUES.models.includes(model.slice(0, cut))) {
+    return null;
+  }
+  return sets.some(set => model.slice(cut) === ` (${set})`) ? model : null;
+}
+
+// A model curve uses Validation even where the request includes Training as well.
+function graphRequestParts(request, model) {
+  if (model !== null && request.parts.includes('validation')) {
+    return ['validation'];
+  }
+  return request.parts;
+}
+
 // The Artifact id of the Graph request `request`, which the check passes, as
 // graph_menu.request_of makes it from the rule data's request_id: its prefix and the kind,
 // then each piece the request names in the rule's order, after the word the rule puts before
@@ -3920,12 +3947,14 @@ function graphRequestIdOf(request) {
       table = table.slice(rule.table_prefix.length);
     }
   }
+  const model = fittedGraphModelName(request.model);
+  const parts = graphRequestParts(request, model);
   let onePart = null;
-  if (new Set(request.parts).size === 1) {
-    onePart = request.parts[0];
+  if (new Set(parts).size === 1) {
+    onePart = parts[0];
   }
   const pieces = {kind: request.kind, table: table, y: request.y, x: request.x,
-    group: request.group, part: onePart};
+    group: request.group, model: model, part: onePart};
   const [first, ...rest] = rule.order;
   const words = [];
   for (const slot of rest) {
@@ -3950,8 +3979,11 @@ function graphRequestIdOrNull(request) {
 // names first.
 function graphColumns() {
   const names = new Set([...cleanDatasets.values()].flat().map(column => column.name));
-  return [...names].map(name => ({name: name,
-    type: GRAPH_REQUESTS.menu_types[preparedTypeOf(current.edited, name).type] ?? 'category'}));
+  return [...names].map(name => {
+    const type = preparedTypeOf(current.edited, name).type;
+    return {name, type: GRAPH_REQUESTS.menu_types[type] ?? 'category',
+      boolean: type === 'boolean'};
+  });
 }
 
 // The Graph request `pick` makes, its keys those of `newRequest`, or null before a kind is
@@ -3976,6 +4008,7 @@ function pickedRequest(newRequest, pick) {
   }
   if (kind.name === ALLOWED_VALUES.model_graph_kind) {
     request.model = pick.model;
+    request.parts = ['validation'];
   }
   return request;
 }
@@ -4082,8 +4115,14 @@ function columnsOffer(pick, choose) {
   const models = hasKey(graphRequests.fittedModels, pick.y)
     ? graphRequests.fittedModels[pick.y] : [];
   const modelCurve = ALLOWED_VALUES.model_graph_kind;
-  const kinds = kindsThatFit(typeOf.get(pick.y), xType).filter(
-    name => name !== modelCurve || models.length > 0);
+  const target = columns.find(column => column.name === pick.y);
+  const curveKind = menuKind(modelCurve);
+  const yType = target.type;
+  const offersCurve = curveKind !== undefined && xType === curveKind.x
+    && (yType === 'number' || target.boolean) && models.length > 0;
+  const ordinaryKinds = kindsThatFit(yType, xType);
+  const kinds = GRAPH_MENU.kinds.filter(kind => ordinaryKinds.includes(kind.name)
+    || (kind.name === modelCurve && offersCurve)).map(kind => kind.name);
   keepKindAmong(pick, kinds);
   if (kinds.length === 0) {
     controls.push(make('p', {className: 'help'}, [sentenceOf('graph_menu', 'no_kind_fits'),
@@ -4109,6 +4148,12 @@ function columnsOffer(pick, choose) {
     }
     controls.push(pickLabelled('Model fitted for this Target', pickSelect('model',
       models.map(model => [model, model]), pick.model, choose('model'))));
+    controls.push(make('p', {className: 'help'},
+      ['Full and pruned are different Predictor lists on the Leaderboard.']));
+  } else if (current.edited.workflow === 'explore' && models.length === 0) {
+    controls.push(make('p', {className: 'help'}, [
+      'For a model curve, finish Explore and open its take-away Dashboard. Choose a Target '
+      + 'as y and a number Predictor from its Model card as x.']));
   }
   return {kinds: kinds, controls: controls};
 }
@@ -4187,15 +4232,18 @@ function graphRequestsField(holder, field, path) {
     }, (radio, [name]) => make('label', {className: 'kind-choice'}, [radio, sketchOf(name),
       menuKind(name).title,
       make('span', {className: 'help'}, [` ${menuKind(name).purpose}`])]));
-    const partRadios = pickRadios('parts', GRAPH_REQUESTS.parts, pick.parts, parts => {
-      pick.parts = parts;
-    }, answerLabel);
+    const partControl = pick.kind === ALLOWED_VALUES.model_graph_kind
+      ? make('p', {className: 'help'}, ['A model curve uses the fitted model’s Validation '
+        + 'rows.'])
+      : make('fieldset', {}, [make('legend', {}, ['Parts of the Split drawn']),
+        ...pickRadios('parts', GRAPH_REQUESTS.parts, pick.parts,
+          parts => { pick.parts = parts; }, answerLabel),
+        make('p', {className: 'help'}, ['The Confirmation part is opened only to confirm, so '
+          + 'no graph draws it.'])]);
     picker.replaceChildren(make('div', {className: 'field'}, sourceRadios),
       make('p', {className: 'help'}, [tablesNote]), ...offer.controls,
       make('fieldset', {}, [make('legend', {}, ['Kind of graph']), ...kindRadios]),
-      make('fieldset', {}, [make('legend', {}, ['Parts of the Split drawn']), ...partRadios,
-        make('p', {className: 'help'}, ['The Confirmation part is opened only to confirm, so '
-          + 'no graph draws it.'])]));
+      partControl);
     add.disabled = pickedRequest(field.new, pick) === null;
     if (focused !== undefined) {
       [...picker.querySelectorAll('[data-pick]')].find(

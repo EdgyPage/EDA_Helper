@@ -248,6 +248,10 @@
     "validation"
    ],
    "model_graph_kind": "model_curve",
+   "model_predictor_sets": [
+    "full",
+    "pruned"
+   ],
    "search": [
     "off",
     "default"
@@ -573,7 +577,7 @@
    "interactions_memory": "suite.interactions: {value} is more than {most}. Fitting these interactions can use more memory.",
    "out_model": "suite.{key}: The run skips \"{name}\" because {reason}.",
    "training_combination": "combinations: \"{name}\" uses \"{operation}\". This Prepare run skips it. Use Explore for the Analysis run that fits it on Training rows.",
-   "graph_model_fields": "{label}: a model curve needs the Target as y, the Predictor as x, and the name of a model fitted for that Target. Leave group and table null.",
+   "graph_model_fields": "{label}: a model curve needs the Target as y, the Predictor as x, and a model name from the Leaderboard, such as ols (full) or ols (pruned). Leave group and table null.",
    "graph_model_only": "{label}.model: use null unless the graph kind is \"model_curve\".",
    "not_a_run_file": "The Run file needs to be a JSON object of sections, {{...}}, not {value}.",
    "section_missing": "{section}: missing. Every Run file holds every section, even when empty; copy it back from the run's history/ folder.",
@@ -8145,6 +8149,16 @@
     "table": null
    },
    {
+    "name": "model_curve",
+    "title": "Model curve",
+    "purpose": "How a fitted model's predictions vary with one number Predictor, using Validation rows.",
+    "y": "number or yes/no",
+    "x": "number",
+    "group": false,
+    "table": null,
+    "guide": "partial-dependence-and-ice"
+   },
+   {
     "name": "heatmap",
     "title": "Heatmap of two categories",
     "purpose": "How many rows each pair of levels of two categories holds.",
@@ -8190,11 +8204,13 @@
     "y",
     "x",
     "group",
+    "model",
     "part"
    ],
    "word_before": {
     "x": "by",
-    "group": "by"
+    "group": "by",
+    "model": "for"
    },
    "table_prefix": "table:"
   },
@@ -8204,6 +8220,8 @@
    "table_misfit": "The {kind} graph doesn't draw from {table}. {fitting}",
    "kinds_that_fit": "The kinds that fit: {kinds}.",
    "no_kind_fits": "No kind of the Graph menu draws from what this request names; the Statistics guide's Graph menu page lists what each kind draws.",
+   "model_curve_alternatives": "Other graph kinds for these columns: {kinds}.",
+   "model_curve_no_alternative": "Choose another Predictor or Target to see the graph kinds available in the Graph menu.",
    "no_column": "{column} isn't among the columns {read_from}, which are: {columns}.",
    "takes_no_group": "The {kind} graph takes no group, so leave out its group, {group}.",
    "group_not_category": "The group {group} is a {column_type} column, but a group splits the graph by its levels, so it must be a category column.",

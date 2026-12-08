@@ -88,7 +88,14 @@ from pathlib import Path
 import pandas as pd
 
 from . import page, run_plan
-from .report import NOTES_SECTION, OPENINGS_ID, RUN_FOLDER_SECTION, RUN_RECORD, section_ids_of
+from .report import (
+    MODEL_CURVE_SECTION,
+    NOTES_SECTION,
+    OPENINGS_ID,
+    RUN_FOLDER_SECTION,
+    RUN_RECORD,
+    section_ids_of,
+)
 from .notes import NOTES_FILE, add_note_headings, read_notes
 from .artifacts import artifact_of, packet_files_of, write_artifact
 from .cache import is_column_folder, read_column_index, write_column_cache
@@ -104,7 +111,8 @@ from .checkpoints import (
 from .clean_dataset import CLEAN_NAME, write_clean_dataset, write_derived_set
 from .graph import (GRAPH_VERSION_STEM, CausalGraph, causal_graph_files, causal_graph_text,
                     read_causal_graph, version_number_of, write_causal_graph)
-from .graph_menu import datasets_requests_read, request_problems, run_tables_in
+from .graph_menu import (ModelCurveDrawing, datasets_requests_read, model_curve_alternatives,
+                         request_problems, run_tables_in)
 from .lineage import (
     check_change_records,
     decision_in,
@@ -116,10 +124,11 @@ from .lineage import (
 from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FILE,
                     TOOLBOX_FOLDER, next_version_name, toolbox_version)
 from .model_cards import card_id_of
-from .predictions import (MODELS_FOLDER, FittedModel, model_path_of, model_target_folder_of,
-                          open_saved_model, read_model_hashes, write_model_file,
-                          write_model_hashes)
-from .records import ArtifactData, ChangeRecord, Decision, LineageEntry, Proposal, StepInputs
+from .predictions import (MODELS_FOLDER, FittedModel, _fit_name_of_path, model_path_of,
+                          model_target_folder_of, open_saved_model, read_model_hashes,
+                          read_model_rows, write_model_file, write_model_hashes)
+from .records import ArtifactData, ChangeRecord, Decision, GraphRequest, LineageEntry
+from .records import Proposal, StepInputs
 from .records import CleaningScriptRecord, CleanDatasetToWrite, ColumnCacheToWrite
 from .records import DerivedSetToWrite, LedgerEntry, ModelToWrite, RunSummaryRow, StepResult
 from .refusals import Refused, refuse
@@ -129,8 +138,10 @@ from .run_file import (
     DECISION_KEYS,
     HISTORY_FOLDER,
     INPUT_KEYS,
+    MODEL_GRAPH_KIND,
     causal_graphs_of_edit,
     changes_between,
+    graph_model_parts,
     mark_stale_decisions,
     models_fitted_by,
     read_edit,
@@ -139,9 +150,10 @@ from .run_file import (
     write_run_file,
 )
 from .steps_explore import _model_results_of, models as explore_models
-from .suite_models import BAYESIAN_NETWORK_ROW
+from .suite_models import BAYESIAN_NETWORK_ROW, VALIDATION
 from .suite_models import FittedModel as ModelFit
 from .text import duration_text, number_text
+from .understanding import MODEL_CURVE_ROWS, model_curve_of
 from .wording import count_of, joined_as_list
 from .workflows import RUN_FOLDER_PATTERN, WORKFLOWS, Step, Workflow, run_file_sections
 
@@ -909,20 +921,46 @@ def _check_graph_requests(study_folder: Path, content: dict[str, object]) -> Non
     alone where they aren't yet. A request that passes here and still can't be drawn, such as
     one from a run table no step wrote, the Report lists as not drawn."""
     names = datasets_requests_read(content)
-    folders = [study_folder / name for name in names]
-    column_types = None
-    read_from = ""
-    if folders and all(is_column_folder(folder) for folder in folders):
-        column_types = {}
-        for folder in reversed(folders):
-            column_types |= run_plan.column_types_of(read_column_index(folder))
-        read_from = f"of {joined_as_list(names)}"
+    column_types = _graph_column_types(study_folder, names)
+    read_from = f"of {joined_as_list(names)}" if column_types is not None else ""
     problems = []
     for number, item in enumerate(content.get("graphs", []), start=1):
         problems += request_problems(item, f"graphs item {number}", column_types, read_from)
     if problems:
         refuse(" ".join(problems) + " This go() ran no step, so no work is lost: fix them in "
                "the Run file's graphs and run go() again.")
+
+
+def _graph_column_types(study_folder: Path, names: list[str]) -> dict[str, str] | None:
+    """The available Clean and Derived column types, once all inputs have been written."""
+    folders = [study_folder / name for name in names]
+    if not folders or not all(is_column_folder(folder) for folder in folders):
+        return None
+    column_types = {}
+    for folder in reversed(folders):
+        column_types |= run_plan.column_types_of(read_column_index(folder))
+    return column_types
+
+
+def _load_model_curve(run_folder: Path, content: dict[str, object],
+                      request: GraphRequest) -> ModelCurveDrawing:
+    """Draw the requested fit's curve on its original Validation data."""
+    try:
+        model = graph_model_parts(request.model)
+        if model is None:
+            refuse("Choose a model this run fitted for the Target.")
+        if "validation" not in request.parts:
+            refuse("Model curves use Validation rows. Include Validation in the graph's parts.")
+        saved = open_saved_model(run_folder, str(request.y), *model)
+        rows = read_model_rows(run_folder, saved.card)
+        curve = model_curve_of(saved._fit, rows, str(request.x))
+    except Refused as failure:
+        types = _graph_column_types(run_folder.parent, datasets_requests_read(content))
+        alternatives = model_curve_alternatives(request, types or {})
+        refuse(f"{failure} {alternatives}")
+    available = int((rows.part == VALIDATION).sum())
+    drawn = min(available, MODEL_CURVE_ROWS)
+    return ModelCurveDrawing(curve=curve, rows_drawn=drawn, rows_left_out=available - drawn)
 
 
 def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, object],
@@ -955,6 +993,8 @@ def _write_report(run_folder: Path, workflow: Workflow, content: dict[str, objec
     notes_path = run_folder / NOTES_FILE
     sections = {**run_file_sections(workflow.report_reads, content),
                 RUN_FOLDER_SECTION: run_folder.name, NOTES_SECTION: read_notes(notes_path)}
+    if any(item["kind"] == MODEL_GRAPH_KIND for item in sections.get("graphs", [])):
+        sections[MODEL_CURVE_SECTION] = partial(_load_model_curve, run_folder, content)
     inputs = StepInputs(columns=dict(columns), run_file=sections,
                         earlier={**results, RUN_RECORD: run_record},
                         study_folder=run_folder.parent)
@@ -1052,8 +1092,9 @@ def _take_away_inputs_of(run_folder: Path) -> dict[str, object]:
     types prepare confirmed; each Causal graph the Study holds, by version; and the text of the
     Run plan's table of counts, the one Data packet table the Dashboard reads, or None
     before the run makes it; for a Workflow that fits models, what its Model library reads of
-    the run's sizes (`run_plan.model_library_of`), or None; and the id and title of each Data
-    packet table a Graph menu kind draws from (`graph_menu.run_tables_in`)."""
+    the run's sizes (`run_plan.model_library_of`), or None; the names of its fitted models by
+    Target; and the id and title of each Data packet table a Graph menu kind draws from
+    (`graph_menu.run_tables_in`)."""
     study_folder = run_folder.parent
     clean_datasets = []
     for folder in sorted(study_folder.iterdir()):
@@ -1079,7 +1120,24 @@ def _take_away_inputs_of(run_folder: Path) -> dict[str, object]:
     return {"run_file": run_file, "clean_datasets": clean_datasets,
             "causal_graphs": causal_graphs, "run_plan_table": plan_table,
             "model_library": model_library,
+            "fitted_models": _fitted_graph_models(run_folder, run_file),
             "run_tables": run_tables_in(run_folder / PACKET_FOLDER)}
+
+
+def _fitted_graph_models(run_folder: Path, run_file: dict[str, object]) -> dict[str, list[str]]:
+    """The saved Leaderboard names, by Target, without opening any fits or data."""
+    if run_file["workflow"] != "explore":
+        return {}
+    targets = {model_target_folder_of(row["target"]): row["target"]
+               for row in run_file["objective"]["targets"]}
+    fitted: dict[str, list[str]] = {}
+    for path in sorted(read_model_hashes(run_folder)):
+        file = Path(path)
+        target = targets.get(file.parent)
+        name = _fit_name_of_path(file)
+        if target is not None and graph_model_parts(name) is not None:
+            fitted.setdefault(target, []).append(name)
+    return fitted
 
 
 @dataclass(frozen=True, kw_only=True)

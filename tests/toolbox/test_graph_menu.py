@@ -18,7 +18,7 @@ import pandas as pd
 import pytest
 
 import scaling
-from eda_helper import graph_menu, suite_models
+from eda_helper import dashboard, graph_menu, suite_models
 from eda_helper.artifacts import artifact_id_of, id_name_of
 from eda_helper.charts_distributions import Chart, DrawnFor
 from eda_helper.records import GRAPH_REQUEST, GraphRequest
@@ -148,7 +148,16 @@ def chart_of_kind(name: str, rows: int = 3_000, *, group: str | None = None) -> 
 
 
 def test_the_menu_holds_every_kind_of_graph_a_request_may_ask_for() -> None:
-    assert sorted(kind.name for kind in graph_menu.MENU) == sorted(KINDS)
+    assert sorted(kind.name for kind in graph_menu.MENU) == sorted((*KINDS, "model_curve"))
+
+
+def test_the_model_curve_is_offered_without_a_group_or_run_table() -> None:
+    kind = menu_kind("model_curve")
+    assert not kind.group
+    assert kind.table is None
+    assert (kind.y, kind.x) == ("number or yes/no", "number")
+    assert kind.guide == "partial-dependence-and-ice"
+    assert dashboard.GRAPH_SKETCHES[kind.name]
 
 
 def test_the_menu_is_read_from_the_shared_rule_data_so_the_dashboard_offers_the_same() -> None:
@@ -166,7 +175,7 @@ def test_the_calibration_and_effects_kinds_draw_from_their_run_tables(
 
 def test_every_other_kind_draws_from_columns_of_the_types_it_takes() -> None:
     for kind in graph_menu.MENU:
-        if kind.name in TABLE_KINDS:
+        if kind.name in TABLE_KINDS or kind.name == "model_curve":
             continue
         assert kind.table is None, kind.name
         assert kind.y in COLUMNS_OF_TYPE, kind.name
@@ -196,7 +205,7 @@ def test_the_kinds_that_fit_come_in_the_menu_s_order() -> None:
 
 def test_each_column_kind_fits_the_types_the_menu_says_it_takes() -> None:
     for kind in graph_menu.MENU:
-        if kind.table is None:
+        if kind.table is None and kind.name != "model_curve":
             assert kind.name in graph_menu.kinds_that_fit(kind.y, kind.x), kind.name
 
 
@@ -352,7 +361,8 @@ def id_by_the_rule(request: dict[str, object]) -> str:
     rule = RULES["graph_menu"]["request_id"]
     table = request["table"]
     parts = request["parts"]
-    values = {**request, "table": table.removeprefix(rule["table_prefix"]) if table else None,
+    values = {**request, "model": request.get("model"),
+              "table": table.removeprefix(rule["table_prefix"]) if table else None,
               "part": parts[0] if len(parts) == 1 else None}
     first, *rest = rule["order"]
     pieces: list[str] = []

@@ -44,11 +44,13 @@ from .charts_distributions import (
     two_category_heatmap_chart,
 )
 from .charts_findings import calibration_curve_chart, effects_chart, weekly_line_chart
-from .records import GraphRequest
+from .charts_models import model_curve_chart
+from .records import GraphRequest, ModelCurve
 from .refusals import Refused, refuse
 from .rules import RULES, sentence_of
-from .run_file import PARTS_NO_GRAPH_DRAWS
+from .run_file import MODEL_GRAPH_KIND, PARTS_NO_GRAPH_DRAWS, graph_model_parts
 from .suite_distributions import FEWEST_VALUES, MOST_ROWS, fit_normal
+from .suite_models import model_name_of
 from .suite_transforms import numbers_of
 
 # The columns of a table of effects that its dot plot draws, as `effects_chart` takes them.
@@ -63,7 +65,8 @@ class MenuKind:
     of its `y` and `x` columns ("number", "category" or "date"; `x` None for a kind of one
     column, both None for a kind drawn from a run table); whether it takes a `group`; and
     the start of the id of the Data packet table it draws from, such as `table:calibration`,
-    None for a kind drawn from columns."""
+    None for a kind drawn from columns. The Statistics guide's entry is named by `guide`,
+    where the menu includes one."""
 
     name: str
     title: str
@@ -72,6 +75,16 @@ class MenuKind:
     x: str | None
     group: bool
     table: str | None
+    guide: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class ModelCurveDrawing:
+    """A model curve and the counts for its Validation sample's Source line."""
+
+    curve: ModelCurve
+    rows_drawn: int
+    rows_left_out: int
 
 
 # The Data packet's folder of tables, which a table's id starts with before its colon.
@@ -97,25 +110,30 @@ def request_of(item: dict[str, object], *, label: str = "graphs item") -> GraphR
     """The Run file's `graphs` item `item`, which has already passed the Run file check, as a
     Graph request with its Artifact id. The id joins, through `artifacts.artifact_id_of`, in
     this order: the kind; the run table's id without its `table:`, for a request drawn from
-    one; the `y` column; "by" and the `x` column; "by" and the group; and the part drawn,
-    where only one is. So a box graph of `delivery_days` by `site` is
+    one; the `y` column; "by" and the `x` column; "by" and the group; the fitted model, where
+    named; and the part drawn, where only one is. So a box graph of `delivery_days` by `site` is
     `graph:box-delivery_days-by-site`, and a calibration graph drawn from
     `table:calibration-late-logit` starts `graph:calibration-calibration-late-logit-`, the kind
     and then the table. Its parts in either order give one id, and moving it in the list
-    keeps it. A request naming the Confirmation part is refused, `label` naming it, such as
-    "graphs item 2"."""
+    keeps it. Model curves use Validation where included, even when both parts are named.
+    A request naming Confirmation is refused, `label` naming it, such as "graphs item 2"."""
     parts = [str(part) for part in item["parts"]]
     if any(part in PARTS_NO_GRAPH_DRAWS for part in parts):
         refuse(sentence_of("run_file", "confirmation_part", label=label))
     kind = str(item["kind"])
     y, x, group, table = (_text_or_none(item[key]) for key in ("y", "x", "group", "table"))
+    model = _text_or_none(item.get("model"))
+    fit = graph_model_parts(model) if model else None
     id_table = None
     if table:
         id_table = table.removeprefix(REQUEST_ID_TABLE_PREFIX)
     one_part = None
     if len(set(parts)) == 1:
         one_part = parts[0]
-    pieces = {"kind": kind, "table": id_table, "y": y, "x": x, "group": group, "part": one_part}
+    if kind == MODEL_GRAPH_KIND and "validation" in parts:
+        one_part = "validation"
+    pieces = {"kind": kind, "table": id_table, "y": y, "x": x, "group": group,
+              "model": model_name_of(*fit) if fit else model, "part": one_part}
     first, *rest = REQUEST_ID_ORDER
     words: list[str] = []
     for slot in rest:
@@ -123,7 +141,7 @@ def request_of(item: dict[str, object], *, label: str = "graphs item") -> GraphR
             words += [REQUEST_ID_WORD_BEFORE.get(slot, ""), str(pieces[slot])]
     artifact_id = artifact_id_of(REQUEST_ID_PREFIX + id_name_of(str(pieces[first])), *words)
     return GraphRequest(kind=kind, y=y, x=x, group=group, parts=parts, table=table,
-                        artifact_id=artifact_id)
+                        artifact_id=artifact_id, model=model)
 
 
 def _text_or_none(value: object) -> str | None:
@@ -153,14 +171,14 @@ def request_problems(item: dict[str, object], label: str,
     index (None before a Clean dataset is written), a column none holds (`read_from` saying
     of what, such as "of clean-orders-1"), a kind that doesn't take its columns' types, or a
     group its kind doesn't take or that isn't a category column. Whether a step writes a run
-    table, and that table's columns, the Report finds as it draws it. The one check of a
-    request before a run, with the same sentences the Report's drawing refuses with."""
+    table, its columns, and whether a model uses the requested Predictor are checked when
+    the Report draws the request."""
     try:
         request = request_of(item, label=label)
         kind = _menu_kind(request.kind)
         if request.table:
             _check_table_fits(kind, request.table)
-        elif column_types is not None:
+        elif column_types is not None and kind.name != MODEL_GRAPH_KIND:
             missing = [column for column in columns_of(request) if column not in column_types]
             if missing:
                 refuse(sentence_of("graph_menu", "no_column", column=missing[0],
@@ -235,17 +253,23 @@ def column_type_of(series: pd.Series) -> str:
     return "number"
 
 
-def graph_chart(request: GraphRequest, data: dict[str, pd.Series] | pd.DataFrame, *,
+def graph_chart(request: GraphRequest,
+                data: dict[str, pd.Series] | pd.DataFrame | ModelCurveDrawing, *,
                 drawn_for: DrawnFor, seed: int) -> Chart:
     """The graph `request` asks for, drawn with its Artifact id. Where it names no `table`,
     `data` maps each column name to its column as the Clean dataset opens it; where it names a
-    `table`, `data` is that Data packet table, a DataFrame. Either way it draws `data` as
-    given: it reads no `request.parts`. `seed` seeds whatever it samples, such as a hexbin's
-    dots. A kind not on
-    the menu, a kind that doesn't fit the types of its columns or its table, a column `data`
-    lacks, or a group that isn't a category column or that its kind doesn't take, is refused,
-    a misfit naming the kinds that do fit."""
+    `table`, `data` is that Data packet table, a DataFrame. A saved model supplies
+    `ModelCurveDrawing` instead. It draws the evidence as given. `seed` seeds whatever it
+    samples, such as a hexbin's dots. A kind off the menu, a kind that doesn't fit its columns
+    or table, a missing column, or an invalid group is refused. A type misfit names the kinds
+    that do fit."""
     kind = _menu_kind(request.kind)
+    if kind.name == MODEL_GRAPH_KIND:
+        if not isinstance(data, ModelCurveDrawing):
+            refuse("A model curve needs a saved fit and its original Validation rows.")
+        return model_curve_chart(data.curve, str(request.y), request.artifact_id,
+                                 drawn_for=drawn_for, rows_drawn=data.rows_drawn,
+                                 rows_left_out=data.rows_left_out)
     named = columns_of(request)
     read_from = "of the Clean dataset"
     if request.table:
@@ -274,11 +298,27 @@ def _menu_kind(name: str) -> MenuKind:
                        kinds=", ".join(kind.name for kind in MENU)))
 
 
+def guide_entry_of(request: GraphRequest) -> str:
+    """The Statistics guide entry for the requested graph, where the menu names one."""
+    return _menu_kind(request.kind).guide
+
+
 def _fitting_sentence(fitting: list[str]) -> str:
     """The sentence of a refusal naming the kinds that fit, or saying none does."""
     if not fitting:
         return sentence_of("graph_menu", "no_kind_fits")
     return sentence_of("graph_menu", "kinds_that_fit", kinds=", ".join(fitting))
+
+
+def model_curve_alternatives(request: GraphRequest, column_types: dict[str, str]) -> str:
+    """The kinds that can draw the request's columns without the fitted model."""
+    fitting = []
+    if request.y in column_types and request.x in column_types:
+        fitting = kinds_that_fit(menu_type_of(column_types[request.y]),
+                                 menu_type_of(column_types[request.x]))
+    if fitting:
+        return sentence_of("graph_menu", "model_curve_alternatives", kinds=", ".join(fitting))
+    return sentence_of("graph_menu", "model_curve_no_alternative")
 
 
 def _takes_text(kind: MenuKind) -> str:

@@ -140,6 +140,7 @@ def test_the_page_offers_the_values_the_check_allows() -> None:
         "fills": run_file.FILLS, "graph_parts": run_file.GRAPH_PARTS,
         "if_failing": run_file.IF_FAILING, "models": run_file.MODELS,
         "model_graph_kind": run_file.MODEL_GRAPH_KIND,
+        "model_predictor_sets": run_file.MODEL_PREDICTOR_SETS,
         "named_techniques": run_file.NAMED_TECHNIQUES,
         "run_rules": run_file.RUN_RULE_NAMES,
         "suite_add_arguments": run_file.SUITE_ADD_ARGUMENTS,
@@ -1323,7 +1324,8 @@ def test_only_the_kinds_that_fit_are_offered_for_each_column_pair_on_the_example
     assert page_script().count("function kindsThatFit(") == 1
     types = example_column_types(take_aways)
     menu_types = graph_panel_data()["menu_types"]
-    column_kinds = [kind.name for kind in graph_menu.MENU if kind.table is None]
+    column_kinds = [kind.name for kind in graph_menu.MENU
+                    if kind.table is None and kind.name != run_file.MODEL_GRAPH_KIND]
     for y in types:
         for x in [None, *types]:
             if x == y:
@@ -1340,6 +1342,10 @@ def test_only_the_kinds_that_fit_are_offered_for_each_column_pair_on_the_example
 # from the rule data: one part drawn adds the part, either order of both parts gives one id, a
 # run table's id goes in without its prefix, and a name's other characters become "-".
 PAGE_REQUEST_IDS = [
+    [graph_request("model_curve", "order_value", "distance_km") | {"model": "ols"},
+     "graph:model_curve-order_value-by-distance_km-for-ols-full-validation"],
+    [graph_request("model_curve", "order_value", "distance_km") | {"model": "ols (pruned)"},
+     "graph:model_curve-order_value-by-distance_km-for-ols-pruned-validation"],
     [graph_request("box", "order_value", "site"), "graph:box-order_value-by-site"],
     [graph_request("box", "order_value", "site", parts=("validation", "training")),
      "graph:box-order_value-by-site"],
@@ -1366,6 +1372,7 @@ def test_the_page_computes_each_request_s_id_from_the_rule_data_as_python_does()
     assert script.count("function graphRequestIdOf(") == 1
     # The id's prefix, the order of its pieces and the words between them are the rule data's.
     assert "request_id" in script
+    assert "const model = fittedGraphModelName(request.model);" in script
     assert all(f"{quote}graph:" not in script for quote in "'\"`")
     for item, artifact_id in PAGE_REQUEST_IDS:
         assert list(item) == list(run_file.GRAPH_REQUEST_KEYS)

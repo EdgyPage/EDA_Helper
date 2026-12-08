@@ -219,6 +219,7 @@ SUITE_ADD_ARGUMENTS = ALLOWED_VALUES["suite_add_arguments"]
 STANDARD_TEST_NAMES = tuple(name for name, form in SUITE_ADD_ARGUMENTS.items()
                             if "number" in form)
 MODEL_GRAPH_KIND = ALLOWED_VALUES["model_graph_kind"]
+MODEL_PREDICTOR_SETS = tuple(ALLOWED_VALUES["model_predictor_sets"])
 # The operations that take exactly two columns, in order: the first divided by, or less,
 # the second.
 TWO_COLUMN_OPERATIONS = tuple(ALLOWED_VALUES["two_column_operations"])
@@ -952,8 +953,12 @@ def _graphs_warnings(graphs: list[dict[str, object]]) -> list[str]:
     warnings = []
     first_asked = {}
     for number, request in enumerate(graphs, start=1):
+        model = graph_model_parts(request["model"])
+        parts = sorted(request["parts"])
+        if model is not None and "validation" in parts:
+            parts = ["validation"]
         asked = json.dumps([request["kind"], request["y"], request["x"], request["group"],
-                            sorted(request["parts"]), request["table"], request["model"]])
+                            parts, request["table"], model])
         if asked in first_asked:
             warnings.append(_sentence("graph_twice", first=first_asked[asked], second=number))
         else:
@@ -1719,6 +1724,21 @@ def _graphs_problems(graphs: object) -> list[str]:
     return problems
 
 
+def graph_model_parts(model: object) -> tuple[str, str] | None:
+    """Read a fitted model's Leaderboard name, with a bare name selecting its full fit."""
+    if not _is_text(model):
+        return None
+    row, separator, predictors = model.partition(" (")
+    if row not in MODELS:
+        return None
+    if not separator:
+        return row, MODEL_PREDICTOR_SETS[0]
+    for name in MODEL_PREDICTOR_SETS:
+        if predictors == f"{name})":
+            return row, name
+    return None
+
+
 def _graph_request_problems(label: str, request: object) -> list[str]:
     """Why `request` isn't one Graph request: a kind, its columns or a run table, and the
     parts it draws."""
@@ -1735,8 +1755,8 @@ def _graph_request_problems(label: str, request: object) -> list[str]:
     model = request["model"]
     if request["kind"] == MODEL_GRAPH_KIND:
         has_columns = _is_text(request["y"]) and _is_text(request["x"])
-        if model not in MODELS or not has_columns or request["group"] is not None or (
-                table is not None):
+        if (graph_model_parts(model) is None or not has_columns
+                or request["group"] is not None or table is not None):
             problems.append(_sentence("graph_model_fields", label=label))
     elif model is not None:
         problems.append(_sentence("graph_model_only", label=label))

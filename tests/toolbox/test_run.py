@@ -12,6 +12,7 @@ import ast
 import csv
 import dataclasses
 import hashlib
+import html
 import json
 import math
 import platform
@@ -30,7 +31,8 @@ from test_report import CLEAN, graph_request, write_orders_clean_dataset
 
 import eda_helper as eh
 from eda_helper import charts_distributions, graph, notes, report, run_file, workflows, wording
-from eda_helper import steps_explore, suite_models
+from eda_helper import charts_models, clean_dataset, lineage, model_cards, steps_explore
+from eda_helper import suite_models, understanding
 from eda_helper.report import ReportPage
 from eda_helper.records import (
     ArtifactData,
@@ -1417,6 +1419,108 @@ def test_adding_a_request_to_a_finished_run_reruns_no_step_and_the_report_shows_
     assert "Report rebuilt; no step ran." in capsys.readouterr().out
     assert f"<b>{BOX_ID}</b>" in report_html(run_folder)
     assert (run_folder / "packet" / "graph" / "box-minutes-by-site.svg").is_file()
+
+
+def finished_model_curve_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, calls: Calls
+                             ) -> tuple[Run, Path]:
+    """Have the stub models step save full and pruned OLS fits, cards and curves."""
+    run, folder = graphs_run(tmp_path, monkeypatch, calls)
+    predictors = ["distance_km", "site"]
+    edit_run_file(folder, lambda content: content["objective"].update(
+        targets=[{"target": "minutes", "predictors": predictors, "notes": ""}]))
+    clean = folder.parent / CLEAN
+    run_file.write_run_file(run_file.starting_run_file("prepare"), clean / "run.json")
+    lineage.write_lineage(clean, [], [])
+    columns = clean_dataset.open_clean_dataset(clean)
+
+    def fit_and_draw(_inputs: StepInputs) -> StepResult:
+        sets = {"full": predictors, "pruned": ["distance_km"]}
+        rows = suite_models.model_rows_of(columns, "minutes", "numeric", sets,
+                                         seed=steps_explore.SEED, level=0.95)
+        drawn_for = charts_distributions.DrawnFor(
+            run=folder.name, datasets=[CLEAN], made_by="models", units={}, level=0.95)
+        setup = {"predictor_sets": sets, "settings": {}, "fills": {}}
+        result = StepResult(artifacts=[steps_explore._model_setup_artifact(rows, setup)])
+        for set_name in sets:
+            fit = suite_models.fit_ols(rows, set_name)
+            curve = understanding.model_curve_of(fit, rows, "distance_km")
+            chart = charts_models.model_curve_chart(
+                curve, "minutes", f"graph:default-curve-{set_name}", drawn_for=drawn_for,
+                rows_drawn=200, rows_left_out=600)
+            result.artifacts.extend([model_cards.model_card_of(fit, rows), chart.artifact])
+            result.study_items.append(steps_explore.ModelToWrite(target="minutes", fit=fit))
+        return result
+
+    workflow = workflows.WORKFLOWS["explore"]
+    profile = Step(
+        function=stub_step(steps_explore.STEP_TWO, calls,
+                           steps_explore.clean_dataset_and_objective),
+        title="Read the Clean dataset and the Objective", reads=("objective", "inputs"),
+        per_target=False)
+    step = Step(function=stub_step("models", calls, fit_and_draw),
+                title="Fit the models", reads=("objective",))
+    monkeypatch.setitem(workflows.WORKFLOWS, "explore",
+                        dataclasses.replace(workflow, steps=(profile, step)))
+    run.go()
+    return run, folder
+
+
+@pytest.mark.parametrize(("model", "set_name"), [("ols", "full"), ("ols (pruned)", "pruned")])
+def test_a_model_curve_request_draws_the_saved_models_curve_without_running_a_step(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+        model: str, set_name: str,
+) -> None:
+    calls = Calls()
+    run, folder = finished_model_curve_run(tmp_path, monkeypatch, calls)
+    called = list(calls.steps_called())
+    graph_files = folder / "packet" / "graph"
+    ordinary = (graph_files / f"default-curve-{set_name}.svg").read_text(encoding="utf-8")
+    request = graph_request("model_curve", "minutes", "distance_km", parts=["validation"])
+    set_graphs(folder, [request | {"model": model}])
+    capsys.readouterr()
+
+    run.go()
+
+    assert calls.steps_called() == called
+    assert "Report rebuilt; no step ran." in capsys.readouterr().out
+    (requested,) = graph_files.glob("model_curve-*.svg")
+    rebuilt = report_html(folder)
+    assert requested.stem in rebuilt
+    assert f"ols-{set_name}" in requested.stem
+    assert rebuilt.count(".model-chart .curve{") == 1
+    assert take_away_of(folder)[1]["fitted_models"] == {
+        "minutes": ["ols (full)", "ols (pruned)"]}
+    polylines = r'<polyline class="(?:curve|individual)" points="[^"]+"'
+    expected = re.findall(polylines, ordinary)
+    assert len(expected) == 51
+    assert re.findall(polylines, requested.read_text(encoding="utf-8")) == expected
+    other_set = "pruned" if set_name == "full" else "full"
+    other = (graph_files / f"default-curve-{other_set}.svg").read_text(encoding="utf-8")
+    assert re.findall(polylines, other) != expected
+
+
+@pytest.mark.parametrize(("model", "predictor", "kind_that_fits", "reason"), [
+    ("gradient_boosting", "distance_km", "binned_scatter", "The saved fits are"),
+    ("ols", "channel", "box", "does not use 'channel'"),
+])
+def test_a_misfit_model_curve_request_names_the_graph_kinds_that_fit(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str, predictor: str,
+        kind_that_fits: str, reason: str,
+) -> None:
+    calls = Calls()
+    run, folder = finished_model_curve_run(tmp_path, monkeypatch, calls)
+    called = list(calls.steps_called())
+    request = graph_request("model_curve", "minutes", predictor, parts=["validation"])
+    set_graphs(folder, [request | {"model": model}])
+
+    run.go()
+
+    text = html.unescape(report_html(folder)).split("The rest of this Report stands.", 1)[1]
+    assert predictor in text
+    assert model in text
+    assert kind_that_fits in text
+    assert reason in text
+    assert calls.steps_called() == called
 
 
 def test_go_refuses_a_request_the_data_can_t_draw_before_any_step_runs(

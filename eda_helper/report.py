@@ -73,6 +73,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from itertools import chain
 
 import pandas as pd
 
@@ -88,6 +89,7 @@ from .graph_menu import (
     columns_of,
     datasets_requests_read,
     graph_chart,
+    guide_entry_of,
     request_of,
 )
 from .guide import ANCHOR_PREFIX, PAGE, anchor_of, entries_of
@@ -99,7 +101,7 @@ from .paths import PACKET_FOLDER
 from .records import GRAPH_REQUEST, ArtifactData, Claim, Decision, GraphRequest, LedgerEntry
 from .records import LineageEntry, Proposal, StepInputs, StepResult
 from .refusals import Refused, refuse
-from .run_file import LATER_KEYS, MOST_GRAPHS, target_units_of
+from .run_file import LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, target_units_of
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .rules import sentence_of
 from .run_summary import operations_text, sizes_named, software_versions
@@ -145,6 +147,8 @@ RUN_FOLDER_SECTION = "run_folder"
 # The section of the Run file the runner adds for the Report: the Analyst notes of the run's
 # notes.md, each its text by the id of the section or Graph request it is written under.
 NOTES_SECTION = "analyst_notes"
+# The runner supplies the saved fitting evidence for one requested curve at a time.
+MODEL_CURVE_SECTION = "load_model_curve"
 # The id the page is opened at to show each section's "Your note" slot: report.html#notes.
 NOTES_ANCHOR = "notes"
 # What a note shows under, so no reader takes it for the run's own finding.
@@ -898,6 +902,8 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
                      (*TEST_LEDGER, _ledger_html(ledger_entries_of(inputs), links,
                                                  method_entries))]
     linked = "".join(body for _, _, body in body_sections)
+    if requested is not None:
+        linked = linked.replace(REQUESTED_PLACEHOLDER, "".join(requested.guide_links))
     body_sections.append((*METHODS, _methods_html(linked, links)))
     notes = _notes_of(inputs)
     body_sections = [(anchor, heading, f"{body}{_note_html(notes.get(anchor))}"
@@ -911,8 +917,16 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
     names = _names_json(inputs, links, lineage, data_names)
     main = (f"<main>{article}</main>\n{page.artifact_previews(cited)}\n"
             f'<script type="application/json" id="{NAMES_ID}">{names}</script>')
+    return _finish_report_page(title, inputs, links, main, css, requested)
+
+
+def _finish_report_page(title: str, inputs: StepInputs, links: ReportLinks, main: str,
+                        css: list[str], requested: RequestedGraphs | None) -> ReportPage:
+    """Apply the page size limits and include the styles of every graph it drew."""
     # Each piece once: the graphs' modules share some, such as their frame's.
-    css_pieces = list(dict.fromkeys([*css, page.CAUSAL_GRAPH_CSS, REPORT_CSS]))
+    charts = list(links.drawn.values())
+    chart_css = chain.from_iterable(chart.css for chart in charts)
+    css_pieces = list(dict.fromkeys([*css, *chart_css, page.CAUSAL_GRAPH_CSS, REPORT_CSS]))
     text = page.page(title, f"{_header_html(title, inputs, '')}{main}", css_pieces,
                      [page.CITATION_SCRIPT])
     if requested is not None:
@@ -920,7 +934,6 @@ def report_page(*, title: str, inputs: StepInputs, links: ReportLinks,
         body = _requested_html(requested, len(text.encode("utf-8")) - placeholder_bytes)
         main = main.replace(REQUESTED_PLACEHOLDER, body)
         text = text.replace(REQUESTED_PLACEHOLDER, body)
-    charts = list(links.drawn.values())
     size = len(text.encode("utf-8"))
     if size <= WARN_BYTES:
         return ReportPage(text=text, charts=charts)
@@ -941,13 +954,15 @@ class RequestedGraphs:
     as the link that stands for it past the size limit, `link_items`; the requests past the
     first MOST_GRAPHS, `past_most`, listed and not drawn; each request that couldn't be drawn,
     `not_drawn`, its id (or its place in the list) with why; and the names from the person's
-    data they show, `names`, for the honesty checks."""
+    data they show, `names`, for the honesty checks. `guide_links` supplies their Statistics
+    guide entries to the Methods appendix while the request section is still a placeholder."""
 
     figures: list[str]
     link_items: list[str]
     past_most: list[GraphRequest]
     not_drawn: list[tuple[str, str]]
     names: list[str]
+    guide_links: list[str]
 
 
 def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs | None:
@@ -973,6 +988,7 @@ def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs
     notes = _notes_of(inputs)
     figures = []
     link_items = []
+    guides = {}
     names = []
     for request in ordered[:MOST_GRAPHS]:
         try:
@@ -984,16 +1000,30 @@ def _requested_graphs(inputs: StepInputs, links: ReportLinks) -> RequestedGraphs
             names.append(request.table)
         names += columns_of(request)
         note = _note_html(notes.get(request.artifact_id))
-        figures.append(add_figure(chart, links) + note)
-        link_items.append(_graph_link_html(chart) + note)
+        entry = guide_entry_of(request)
+        guide = ""
+        if entry in links.guide_titles:
+            guide = f"<p>Read {guide_link(entry, links)} in the Statistics guide.</p>"
+            guides[entry] = guide
+        caption = ""
+        if request.kind == MODEL_GRAPH_KIND:
+            caption = f"{chart.artifact.caption} The plotted rows come from Validation."
+        figures.append(add_figure(chart, links, caption=caption) + guide + note)
+        link_items.append(_graph_link_html(chart) + guide + note)
     return RequestedGraphs(figures=figures, link_items=link_items,
-                           past_most=ordered[MOST_GRAPHS:], not_drawn=not_drawn, names=names)
+                           past_most=ordered[MOST_GRAPHS:], not_drawn=not_drawn, names=names,
+                           guide_links=list(guides.values()))
 
 
 def _requested_chart(request: GraphRequest, inputs: StepInputs, links: ReportLinks,
                      drawn_for: DrawnFor) -> Chart:
     """The graph `request` asks for, drawn from the run table it names or the columns it
     names; refused where it can't be drawn."""
+    if request.kind == MODEL_GRAPH_KIND:
+        load = inputs.run_file.get(MODEL_CURVE_SECTION)
+        if not callable(load):
+            refuse("A model curve needs a saved model from this run.")
+        return graph_chart(request, load(request), drawn_for=drawn_for, seed=REQUEST_SEED)
     if request.table:
         table = _run_table_of(request, links)
         if request.kind == "effects" and "segment" in table:

@@ -31,7 +31,7 @@ from .period_search import OUTSIDE, period_column_from_labels
 from .read import free_memory_bytes, rows_per_chunk
 from .records import CleaningScriptRecord, LineageEntry, Proposal
 from .refusals import Refused, refuse
-from .run_file import read_run_file
+from .run_file import MODEL_PREDICTOR_SETS, read_run_file
 from .segments import SegmentCondition, rows_meeting
 from .steps_explore import (MODELS_PROFILE, PROFILE, _RoteFeature, _model_rows_again_of,
                             _pointwise_feature_columns, _saved_feature_recipes)
@@ -50,7 +50,6 @@ MODELS_FOLDER = "models"
 MODELS_INDEX = "models.json"
 PREDICTIONS_FOLDER = "predictions"
 UNREADABLE_MODEL = object()
-PREDICTOR_SETS = ("full", "pruned")
 PORTABLE_NAME = re.compile(r"[a-z0-9_][a-z0-9_.-]*")
 DEVICE_NAMES = {"con", "prn", "aux", "nul", *(f"com{n}" for n in range(10)),
                 *(f"lpt{n}" for n in range(10))}
@@ -236,7 +235,7 @@ def _models_folder_of(run_folder: Path) -> Path:
 def open_saved_model(run_folder: Path, target: str, model: str,
                      predictors: str) -> FittedModel:
     """Open a fit and its Model card, or refit if the installed libraries cannot load it."""
-    if predictors not in PREDICTOR_SETS:
+    if predictors not in MODEL_PREDICTOR_SETS:
         refuse("Choose predictors='full' or predictors='pruned', as named in the Leaderboard.")
     hashes = read_model_hashes(run_folder)
     if not isinstance(target, str) or not isinstance(model, str):
