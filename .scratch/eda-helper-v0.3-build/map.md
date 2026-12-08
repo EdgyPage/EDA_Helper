@@ -476,6 +476,29 @@ flowchart LR
 - [47 Copilot file 00, the pointers and the evaluation's counts](issues/47-copilot-file-00-and-pointers.md)
 - [48 The 0.3 release check](issues/48-the-0.3-release-check.md)
 
+## Build handoff
+
+The user asked to wind down Codex on 2026-12-08. Finish the current ticket 34 closeout and
+keep the next build tickets open for the next session. The [ticket list](#tickets) and
+[dependency graph](#dependency-graph) give the remaining order. Once 34 lands, tickets 35 and
+36 can proceed in parallel. The batch verification approval above still applies to 0.3.
+
+- The single hosted sweep [48177249593](https://github.com/EdgyPage/EDA_Helper/actions/runs/48177249593)
+  checked `127030f`. Both newest-dependency jobs failed and both minimum-dependency jobs were
+  cancelled. Local `dev` has the pandas read-only Split mask repair `4b26962` and ticket 28
+  (`fcfa0a0`, with guard fixes in `1657ed4`). No later hosted sweep ran for these commits.
+- The Huber zero-residual-scale error is separate from the pandas mask error. The newest-pins
+  worker reproduced it in `test_named_learning_curve_has_its_own_refits_and_reports_its_validation_n`.
+  It remains open for the next session. Record the next combined verification against its exact
+  candidate. Version and `main` export remain user decisions.
+- Ticket 34's original build is on `codex/eda-03-34`; the merged closeout checkout is
+  `codex/eda-03-34-handoff` from `4b26962`. Keep 34 open until that combined checkout passes the
+  remaining review and focused checks. The last standalone Example Report passed honesty and
+  chart checks at 5,196,553 bytes, and its four scoped growth checks passed.
+- Both agents use `AGENTS.md` and the ticket’s linked checks and reader report. This map’s batch
+  verification supersedes the older per-ticket whole-suite cadence in the Claude workflow script
+  for this wave.
+
 ## Decisions so far
 
 - Ticket 16, repeated Units in the Explore Markov blanket (2026-12-08). Keep all eligible rows.
