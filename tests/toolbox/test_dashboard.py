@@ -542,7 +542,9 @@ NODE_NEW_KEYS_PROBLEMS = [
     '"negative_binomial_regression", "robust_regression", "elastic_net", "random_forest", '
     '"naive_bayes", "lda", "qda", '
     '"knn", "linear_svm", "linear_svr", "approximate_kernel_svm", "kernel_svm", '
-    '"uncapped_random_forest", "hierarchical_clustering" and "deep_learning".',
+    '"uncapped_random_forest", "hierarchical_clustering", "deep_learning", '
+    '"bayesian_network", "energy_based_models", "hidden_markov_models" and '
+    '"markov_random_fields".',
     'suite.settings.ols: needs an object of that model\'s settings, such as '
     '{"iterations": 300}, not 3.',
     'suite.settings.gradient_boosting.iterations: needs a number, text in quotes, or true or '
@@ -931,7 +933,8 @@ CHANGED_SETTINGS = {"sample_rows": 400_000,
                     "approximate_kernel_svm": {"rows": 100_000, "components": 600}}
 
 # What the page's `modelCostOf` and `settingsToLower` must print in Node 22 for every row of the
-# Model library at `LIBRARY_SIZES`, first at its default settings, then at `CHANGED_SETTINGS`:
+# Model library at `LIBRARY_SIZES` plus the graph's stated Node costs, first at its default
+# settings, then at `CHANGED_SETTINGS`:
 # its operations, its memory in bytes, and the settings to lower, as `suite.settings` names
 # them.
 PAGE_MODEL_COSTS = {
@@ -982,6 +985,11 @@ PAGE_MODEL_COSTS = {
     "uncapped_random_forest": [[0.0, 0.0, []], [0.0, 0.0, []]],
     "hierarchical_clustering": [[0.0, 0.0, []], [0.0, 0.0, []]],
     "deep_learning": [[0.0, 0.0, []], [0.0, 0.0, []]],
+    "bayesian_network": [[2_988_600_407.0, 32_000_520.0, []],
+                         [2_988_600_407.0, 32_000_520.0, []]],
+    "energy_based_models": [[0.0, 0.0, []], [0.0, 0.0, []]],
+    "hidden_markov_models": [[0.0, 0.0, []], [0.0, 0.0, []]],
+    "markov_random_fields": [[0.0, 0.0, []], [0.0, 0.0, []]],
 }
 
 
@@ -996,13 +1004,14 @@ def test_the_page_works_out_a_model_s_cost_with_one_evaluator_held_to_costs_py()
     assert script.count("function settingsToLower(") == 1
     rows = [row["name"] for row in rules.RULES["models"]["rows"]]
     assert list(PAGE_MODEL_COSTS) == rows
+    sizes = LIBRARY_SIZES | {"node_operations": 2_988_600_407, "node_memory_bytes": 32_000_520}
     for name in rows:
         python = []
         for settings in ({}, CHANGED_SETTINGS):
-            cost = costs.model_cost_of(name, LIBRARY_SIZES, settings)
+            cost = costs.model_cost_of(name, sizes, settings)
             python.append([pytest.approx(cost.operations, rel=1e-12),
                            pytest.approx(cost.memory_bytes, rel=1e-12),
-                           costs.settings_to_lower(name, LIBRARY_SIZES, settings)])
+                           costs.settings_to_lower(name, sizes, settings)])
         assert PAGE_MODEL_COSTS[name] == python, name
 
 
