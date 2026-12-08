@@ -2,7 +2,7 @@
 
 Level: Black Belt
 Kind: Method
-Runs as: `suite_models.calibration_curve_of`
+Runs as: `suite_models.calibration_curve_of`, `augmentation.validation_calibration_of`
 Source checked: yes
 
 ## What it is
@@ -20,6 +20,9 @@ Target of several classes against the rest), on the Validation part, beside its 
 calibration measure. The Report shows it as a table, one row per bin, in each model's collapsed
 "How this was computed" details.
 
+For a fit with a calibration repair, the Toolbox returns a curve before the repair and one
+after it. Both use the same real Validation rows.
+
 ## What it assumes, and how the Toolbox checks
 
 Enough rows in each bin for its share to settle: with a few hundred Validation rows, each bin's
@@ -28,6 +31,20 @@ interval, so read a small bin with care. Each bin's two shares are weighted by t
 (`split_stratum_weight`), so they estimate the mix of strata in all the data even where the
 Split drew a small stratum into the Validation part beyond its share of all the data. The bins
 still hold about equal rows.
+
+The check for repaired chances also fits the actual class on the log odds of the repaired
+chances. It estimates an intercept and slope, with intervals that resample whole Units.
+An intercept of 0 is the reference for zero offset on the log-odds scale. A slope of 1
+is the reference for predictions with the right spread on that scale.
+
+If both intervals include their reference values, the estimates are compatible with
+the references and the check passes. Wide intervals can include both values even
+when individual bins show gaps. If both intervals can
+be estimated and either misses its reference value, the check warns of a mismatch.
+If Validation has fewer than two Units, the fit cannot estimate the intercept and
+slope, or a Unit resample cannot estimate them, the check gives a warning explaining
+why it could not be made. Both curves and their real Validation row count are still
+available.
 
 ## Its effect size, and how to read it
 
