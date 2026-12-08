@@ -38,6 +38,12 @@ any item is open.
 - [x] D23 | 34f3b57 | statistics-guide | `docs/guide/confidence-level.md` lines 23–25 and 33–34 quote the Report's interval labels and Summary sentence with whole percentages. The exact text now uses one decimal place, such as "Every interval here is a 99.0% interval; a claim is judged at 1.0%." - closed by e4b354f
 - [x] D24 | 306b94a | copilot | `copilot/05-reading-a-report.md` lines 16–17 again defines Checked on Confirmation only as a chosen model's score, restoring the model-only wording flagged in D12. Describe's pair measures also carry that badge. Widen the definition to a finding measured on the Confirmation part. - closed by e4b354f
 
+- [x] D25 | 2605e3f | docstring | `eda_helper/steps_explore.py` line 1995 says step 6 made the quantile coefficients. The Explore Workflow's models step is now step 7. Name the models step in `_quantile_coefficients_of` as its callers do. - closed by dbd4baf
+- [x] D26 | 2605e3f | copilot | `tools/copilot_tasks/07-fixing-a-refusal.toml` line 154 quotes the former `suite.add` refusal for `naive-bayes`. `run_file.suite_add_name_problems` now uses the shared `suite_add_name` sentence, including techniques and request forms. Update the quote to the current refusal. The correct repair is still `naive_bayes`. - closed by dbd4baf
+- [x] D27 | 2605e3f | copilot | `copilot/02-writing-a-run-file.md` R8 and R10 direct all `combinations` to Prepare. The Run file now accepts `slope by level`, `deviation from group` and `combined` and warns that Prepare skips them and Explore takes them. Distinguish the Prepare combinations from the Training combinations in both rules. - closed by dbd4baf
+- [x] D28 | 36be8c4 | standing-docs | `docs/main-readme.md` line 601 promises how long the run should take. Where the Run plan names projected work, its time estimate covers counted operations only, and a zero total has no time estimate. State those limits here and in `CONTEXT.md`'s Run plan entry. - closed by dbd4baf
+- [x] D29 | 9278e99 | copilot | `copilot/05-reading-a-report.md` lines 30 and 119–124 teach the old tested Summary format. A tested claim now uses `interval` in place of `CI`, ends its parenthesis with n and the p-values that apply, and links to the Test ledger row. Update the section description and the tested-claim example to follow that wording and quote the Report's p-values where relevant. - closed by dbd4baf
+
 ## Reviewed commits
 
 <!-- one line per review: `- <commit>: <items opened>` or `- <commit>: clean` -->
@@ -328,3 +334,16 @@ any item is open.
 - 306b94a: D24
 - e4b354f: clean
 - fcc7f31: clean
+- 343c4c7: clean
+- 5e90671: clean
+- 2605e3f: D25, D26, D27
+- 32b96fe: clean
+- 8f85be4: clean
+- 95d4aa2: clean
+- 36be8c4: D28
+- e635329: clean
+- 9278e99: D29
+- 6a9e4b2: clean
+- eb08ba5: clean
+- 30a6644: clean
+- dbd4baf: clean
