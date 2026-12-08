@@ -11,8 +11,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from eda_helper import interactions, suite_models
-from scaling import ROWS, _peak_bytes_of, allowed_growth, check_time_scales
+from eda_helper import interactions, intervals, suite_models, suite_transforms
+from scaling import ROWS, _peak_bytes_of, allowed_growth, check_peak_flat, check_time_scales
 
 PREDICTORS = ["staff", "site", "noise_a", "noise_b"]
 MAIN_EFFECT_INTERVALS = {"staff": [(4.0, 6.0)], "site": [(-1.0, 1.0)],
@@ -275,3 +275,444 @@ def test_rulefit_time_and_indicator_memory_when_rules_double() -> None:
     print(f"RuleFit traced peak at 80 and 160 rules: {smaller / 1024:.1f} KiB and "
           f"{larger / 1024:.1f} KiB")
     assert larger <= smaller + 256 * (160 - 80)
+
+
+_CANDIDATE_ARTIFACT = "table:interaction-candidates"
+_LEVEL = 0.95
+
+
+def _candidate(*predictors: str) -> interactions.InteractionCandidate:
+    return interactions.InteractionCandidate(predictors=predictors, sources=("FAST",),
+                                             fast_score=1.0)
+
+
+@pytest.mark.parametrize("middle", [3.0, 0.0, -1.0])
+def test_number_interactions_use_training_medians_and_require_positive_training_for_ratios(
+        middle: float,
+) -> None:
+    columns = {"items": pd.Series([2.0, 4.0, 6.0, -100.0, 30.0]),
+               "orders": pd.Series([2.0, middle, 8.0, 2.0, 0.0])}
+    training = np.array([True, True, True, False, False])
+    features = interactions.interaction_features_of(
+        columns, _candidate("items", "orders"), training_rows=training)
+    made = {feature.operation: feature for feature in features}
+    assert "product" in made
+    product_values, = made["product"].columns.values()
+    if middle == 3.0:
+        np.testing.assert_array_equal(product_values, [2.0, 0.0, 10.0, 104.0, -78.0])
+        assert set(made) == {"product", "ratio"}
+        ratio, = made["ratio"].columns.values()
+        np.testing.assert_allclose(ratio, [1.0, 4.0 / 3.0, 0.75, -50.0, np.nan])
+    else:
+        assert set(made) == {"product"}
+        np.testing.assert_array_equal(product_values, [0.0, 0.0, 12.0, 0.0, -52.0])
+        reversed_pair = interactions.interaction_features_of(
+            columns, _candidate("orders", "items"), training_rows=training)
+        assert {feature.operation for feature in reversed_pair} == {"product"}
+
+
+def test_yes_no_predictors_make_slopes_and_training_group_deviations() -> None:
+    columns = {"items": pd.Series([2.0, 6.0, 10.0, 14.0, 30.0, 25.0]),
+               "weekend": pd.Series([False, False, True, True, False, True])}
+    training = np.array([True, True, True, True, False, False])
+    # Candidates sort their names without assigning a meaning to the order.
+    features = interactions.interaction_features_of(
+        columns, _candidate("weekend", "items"), training_rows=training)
+    made = {feature.operation: feature for feature in features}
+    assert set(made) == {"slope by level", "deviation from group"}
+    deviation, = made["deviation from group"].columns.values()
+    np.testing.assert_array_equal(deviation, [-2.0, 2.0, -2.0, 2.0, 26.0, 13.0])
+    slopes = [tuple(series) for series in made["slope by level"].columns.values()]
+    assert (2.0, 6.0, 0.0, 0.0, 30.0, 0.0) in slopes
+    assert (0.0, 0.0, 10.0, 14.0, 0.0, 25.0) in slopes
+
+
+def test_two_categories_make_one_combined_feature() -> None:
+    columns = {"site": pd.Series(pd.Categorical(["north", "south", "north", "south"])),
+               "day": pd.Series(pd.Categorical(["weekend", "weekday", "weekend", "weekday"]))}
+    training = np.array([True, True, False, False])
+    feature, = interactions.interaction_features_of(
+        columns, _candidate("site", "day"), training_rows=training)
+
+    assert feature.operation == "combined"
+    joined, = feature.columns.values()
+    assert list(joined) == ["north | weekend", "south | weekday",
+                            "north | weekend", "south | weekday"]
+
+
+def test_a_rule_uses_its_fitted_indicator_and_raw_dates_make_no_interaction() -> None:
+    columns = {"items": pd.Series([0.0, 2.0, 3.0, 8.0, np.nan]),
+               "orders": pd.Series([2.0, 0.0, 4.0, 5.0, 1.0]),
+               "day": pd.Series(pd.date_range("2025-01-01", periods=5))}
+    training = np.array([True, True, True, False, False])
+    conditions = (
+        interactions.RuleCondition(column="items", left=False, missing_left=False,
+                                   threshold=1.0),
+        interactions.RuleCondition(column="orders", left=True, missing_left=False,
+                                   threshold=4.0),
+    )
+    candidate = interactions.InteractionCandidate(
+        predictors=("items", "orders"), sources=("RuleFit",), fast_score=None,
+        conditions=conditions)
+
+    feature, = interactions.interaction_features_of(columns, candidate, training_rows=training)
+    indicator, = feature.columns.values()
+    np.testing.assert_array_equal(indicator, [0, 1, 1, 0, 1])
+    assert not list(interactions.interaction_features_of(
+        columns, _candidate("day", "orders"), training_rows=training))
+
+
+def _interaction_columns() -> dict[str, pd.Series]:
+    """Make opposite staff slopes and two independent noise main effects in each Unit."""
+    cells = list(product([-3, -1, 1, 3], [-1, 1], [-1, 1], [-1, 1]))
+    staff, site, noise_a, noise_b = np.tile(cells, (18, 1)).T
+    units = np.repeat(np.arange(18), len(cells))
+    parts = np.repeat(["training", "validation", "confirmation"], [8, 6, 4])[units]
+    target = 20 + staff * (1 + 4 * site) + np.random.default_rng(22).normal(size=len(units))
+    return {"staff": pd.Series(staff, dtype=float),
+            "site": pd.Series(pd.Categorical(np.where(site == 1, "north", "south"))),
+            "noise_a": pd.Series(noise_a, dtype=float),
+            "noise_b": pd.Series(noise_b, dtype=float), "target": pd.Series(target),
+            "part": pd.Series(pd.Categorical(parts)),
+            "unit": pd.Series(units)}
+
+
+def test_validation_keeps_a_planted_slope_and_audits_the_whole_family() -> None:
+    columns = _interaction_columns()
+    planted = _candidate("staff", "site")
+    null = _candidate("noise_a", "noise_b")
+    result = interactions.test_interactions_of(
+        columns, "target", "numeric", [planted, null], seed=7, level=_LEVEL,
+        unit_key="unit", artifact_id=_CANDIDATE_ARTIFACT)
+
+    table = result.table.set_index("operation")
+    assert set(table.index) == {"slope by level", "deviation from group", "product"}
+    assert table.at["slope by level", "rank"] == table.at["deviation from group", "rank"] == 1
+    assert table.at["product", "rank"] == 2
+    assert table.at["slope by level", "kept"]
+    assert not table.at["product", "kept"]
+    slope = max((entry for entry in result.ledger_entries
+                 if set(entry.columns) == {"staff", "site"}), key=lambda entry: entry.estimate)
+    assert slope.estimate > 0
+    assert slope.interval[0] > 0
+    assert len(result.ledger_entries) == len(table)
+    assert all(entry.target == "target" and entry.family == "exploratory"
+               and entry.n == 192 and entry.artifact_id == _CANDIDATE_ARTIFACT
+               for entry in result.ledger_entries)
+    probabilities = [entry.p_value for entry in result.ledger_entries]
+    adjusted = intervals.benjamini_hochberg_adjusted(probabilities)
+    np.testing.assert_allclose([entry.adjusted_p_value for entry in result.ledger_entries],
+                               adjusted)
+    proposal, = [proposal for proposal in result.proposals
+                 if proposal.change["operation"] == "slope by level"]
+    assert proposal.columns == ["staff", "site"]
+    assert _CANDIDATE_ARTIFACT in proposal.artifact_ids
+    assert proposal.evidence
+    training = columns["part"].eq("training").to_numpy()
+    replayed = suite_transforms.training_combination_of(
+        columns, proposal, proposal.change, _CANDIDATE_ARTIFACT, training_rows=training)
+    feature, = [feature for feature in interactions.interaction_features_of(
+        columns, planted, training_rows=training) if feature.operation == "slope by level"]
+    assert len(replayed) == len(feature.columns)
+    for made, tested in zip(replayed, feature.columns.values(), strict=True):
+        np.testing.assert_array_equal(made.values, tested)
+        assert made.change_record.proposal_id == proposal.id
+        assert made.change_record.artifact_id == _CANDIDATE_ARTIFACT
+
+
+def test_confirmation_and_excluded_training_do_not_change_the_audit() -> None:
+    columns = _interaction_columns()
+    candidate = _candidate("staff", "site")
+    options = {"seed": 7, "level": _LEVEL, "unit_key": "unit",
+               "artifact_id": _CANDIDATE_ARTIFACT}
+    baseline = interactions.test_interactions_of(columns, "target", "numeric", [candidate],
+                                                **options)
+    is_confirmation = columns["part"].eq("confirmation").to_numpy()
+    columns["target"] = columns["target"].mask(is_confirmation, 1_000_000.0)
+    for name, series in columns.items():
+        columns[name] = pd.concat([series, series.iloc[:1]], ignore_index=True)
+    columns["staff"].iat[-1] = 1_000_000.0
+    columns["target"].iat[-1] = -1_000_000.0
+    eligible = np.ones(len(columns["staff"]), dtype=bool)
+    eligible[-1] = False
+
+    result = interactions.test_interactions_of(
+        columns, "target", "numeric", [candidate], training_eligible=eligible, **options)
+
+    pd.testing.assert_frame_equal(result.table, baseline.table)
+    assert result.ledger_entries == baseline.ledger_entries
+    assert result.proposals == baseline.proposals
+    is_validation = columns["part"].eq("validation").to_numpy()
+    columns["target"] = columns["target"].mask(is_validation, -columns["target"])
+    changed = interactions.test_interactions_of(
+        columns, "target", "numeric", [candidate], training_eligible=eligible, **options)
+    assert changed.ledger_entries != baseline.ledger_entries
+
+
+def test_a_plain_fit_and_its_interaction_use_only_one_set_of_unit_draws(
+        monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    columns = _interaction_columns()
+    drawn = []
+    draw_units = intervals._units_drawn
+
+    def count_draw(rng: np.random.Generator, unit_count: int) -> np.ndarray:
+        drawn.append(unit_count)
+        return draw_units(rng, unit_count)
+
+    monkeypatch.setattr(intervals, "_units_drawn", count_draw)
+    # This numeric pair makes a single feature because Training values include negatives.
+    result = interactions.test_interactions_of(
+        columns, "target", "numeric", [_candidate("noise_a", "noise_b")],
+        seed=7, level=_LEVEL, unit_key="unit", artifact_id=_CANDIDATE_ARTIFACT)
+
+    assert len(result.ledger_entries) == 1
+    assert drawn == [6] * intervals.resamples_of(_LEVEL)
+
+
+def _validation_job(rows: int, count: int) -> Callable[[], object]:
+    """Fit and test distinct two-Predictor rules on prepared input before measuring growth."""
+    index = np.arange(rows)
+    staff = np.sin(index)
+    orders = np.cos(index / 13)
+    parts = np.array(["training", "validation", "confirmation"])[index % 3]
+    columns = {"staff": pd.Series(staff), "orders": pd.Series(orders),
+               "target": pd.Series(staff + orders + np.sin(index / 7)),
+               "unit": pd.Series(index % 48), "part": pd.Series(pd.Categorical(parts))}
+    candidates = []
+    for threshold in np.linspace(-0.95, 0.95, count):
+        conditions = (
+            interactions.RuleCondition(column="staff", left=True, missing_left=False,
+                                       threshold=threshold),
+            interactions.RuleCondition(column="orders", left=True, missing_left=False,
+                                       threshold=0.5),
+        )
+        candidates.append(interactions.InteractionCandidate(
+            predictors=("staff", "orders"), sources=("RuleFit",), fast_score=None,
+            conditions=conditions))
+
+    def job() -> object:
+        result = interactions.test_interactions_of(
+            columns, "target", "numeric", candidates, seed=7, level=_LEVEL,
+            unit_key="unit", artifact_id=_CANDIDATE_ARTIFACT)
+        assert len(result.ledger_entries) == count
+        return result
+
+    return job
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_validation_interaction_work_scales_with_rows() -> None:
+    def job_at(rows: int) -> Callable[[], object]:
+        return _validation_job(rows, 2)
+
+    print("Interaction row baseline: 250,000 total rows, 16 Validation Units, 2 rules")
+    check_time_scales(job_at, ROWS)
+
+
+@pytest.mark.slow
+@pytest.mark.scaling
+def test_validation_work_scales_with_candidates_and_keeps_scratch_memory_flat() -> None:
+    def job_at(count: int) -> Callable[[], object]:
+        return _validation_job(ROWS[0], count)
+
+    print("Interaction width baseline: 250,000 total rows, 16 Validation Units, 10 rules")
+    check_time_scales(job_at, (10, 20))
+    check_peak_flat(job_at, (10, 20))
+
+
+def test_count_interaction_scores_the_explanatory_poisson_predictions() -> None:
+    from eda_helper import streamed_fits
+
+    first, second = np.tile(list(product([-1.0, 1.0], repeat=2)), (72, 1)).T
+    units = np.repeat(np.arange(24), 12)
+    parts = np.repeat(["training", "validation", "confirmation"], [12, 8, 4])[units]
+    actual = np.random.default_rng(20).poisson(np.exp(1 + 0.3 * first + first * second))
+    columns = {"x": pd.Series(first), "z": pd.Series(second), "target": pd.Series(actual),
+               "part": pd.Series(pd.Categorical(parts))}
+    training = parts == "training"
+    validation = parts == "validation"
+    main = {"x": first, "z": second}
+    losses = []
+    for design in (main, main | {"product": first * second}):
+        train = {name: values[training] for name, values in design.items()}
+        fit = streamed_fits.glm_fit("Poisson", actual[training], train,
+                                    level=_LEVEL, standard_errors="classical")
+        columns_for_score = [values[validation] for values in design.values()]
+        block = np.column_stack([np.ones(validation.sum()), *columns_for_score])
+        losses.append(np.abs(actual[validation] - np.exp(block @ fit.coefficients)))
+    result = interactions.test_interactions_of(
+        columns, "target", "integer", [_candidate("x", "z")], units=units,
+        seed=7, level=_LEVEL, artifact_id=_CANDIDATE_ARTIFACT)
+    entry, = result.ledger_entries
+    assert entry.estimate == pytest.approx(float((losses[0] - losses[1]).mean()))
+    assert result.table.iloc[0].fitted_models == 2
+    assert result.table.iloc[0].score == "mean absolute miss"
+    assert result.table.iloc[0].kept
+
+
+def test_score_and_unit_draws_keep_split_weights_from_prepared_rows() -> None:
+    columns = _interaction_columns()
+    training = columns["part"].eq("training").to_numpy()
+    validation = columns["part"].eq("validation").to_numpy()
+    units = columns["unit"].to_numpy()
+    weights = np.where(validation, 1.0 + 4 * (units % 3), np.nan)
+    weights[units == 13] = 0
+    columns["weight"] = pd.Series(weights)
+    prepared = suite_models.model_rows_of(
+        columns, "target", "numeric", {"full": ["staff", "site"]},
+        unit_key="unit", weights="weight", seed=7, level=_LEVEL)
+    result = interactions.test_interactions_of(
+        columns, "target", "numeric", [_candidate("staff", "site")],
+        model_rows=prepared, seed=7, level=_LEVEL, artifact_id=_CANDIDATE_ARTIFACT)
+    scored = validation & (weights > 0)
+    actual = columns["target"].to_numpy()
+    staff = columns["staff"].to_numpy()
+    north = columns["site"].eq("north").to_numpy()
+    main = np.column_stack([np.ones(len(actual)), staff, north])
+    full = np.column_stack([main, staff * north])
+    losses = []
+    for design in (main, full):
+        coef = np.linalg.lstsq(design[training], actual[training], rcond=None)[0]
+        losses.append(np.abs(actual[scored] - design[scored] @ coef))
+    gains = losses[0] - losses[1]
+    groups = [np.flatnonzero(units[scored] == unit) for unit in np.unique(units[scored])]
+    rng = np.random.default_rng(7)
+    replicates = []
+    for _ in range(intervals.resamples_of(_LEVEL)):
+        draw = rng.integers(0, len(groups), len(groups))
+        chosen = np.concatenate([groups[index] for index in draw])
+        replicates.append(np.average(gains[chosen], weights=weights[scored][chosen]))
+    slope = result.table.set_index("operation").loc["slope by level"]
+    assert slope.n == int(scored.sum())
+    assert slope.units == len(groups)
+    assert slope.score == "weighted mean absolute miss"
+    assert slope.gain == pytest.approx(np.average(gains, weights=weights[scored]))
+    np.testing.assert_allclose([slope.interval_low, slope.interval_high],
+                               np.quantile(replicates, [0.025, 0.975]))
+
+    weights[validation & (units != 8)] = 0
+    one_unit = interactions.test_interactions_of(
+        columns, "target", "numeric", [_candidate("staff", "site")], weights=weights,
+        model_rows=prepared, seed=7, level=_LEVEL, artifact_id=_CANDIDATE_ARTIFACT)
+    assert one_unit.table.iloc[0].units == 1
+    assert one_unit.table.iloc[0].resamples == 0
+    assert "positive weight" in one_unit.ledger_entries[0].note
+
+
+def test_rule_can_read_and_replay_a_generated_predictor_and_reserves_names() -> None:
+    from dataclasses import replace
+
+    from eda_helper.records import Proposal
+    from eda_helper.refusals import Refused
+
+    columns = _interaction_columns()
+    training = columns["part"].eq("training").to_numpy()
+    prepared = suite_models.model_rows_of(
+        columns, "target", "numeric", {"full": ["staff"]}, seed=7, level=_LEVEL)
+    generated = columns["noise_a"].gt(0).to_numpy(dtype=float)
+    predictors = dict(prepared.predictors) | {"filled_missing": generated}
+    prepared = replace(prepared, predictors=predictors)
+    conditions = (
+        interactions.RuleCondition(column="staff", left=True, missing_left=False, threshold=0),
+        interactions.RuleCondition(column="filled_missing", left=True, missing_left=False,
+                                   threshold=0.5),
+    )
+    candidate = interactions.InteractionCandidate(
+        predictors=("staff", "filled_missing"), sources=("RuleFit",), fast_score=None,
+        conditions=conditions)
+    base, = interactions.interaction_features_of(
+        columns, candidate, training_rows=training, model_rows=prepared)
+    name = str(base.change["name"])
+    columns[name] = pd.Series(1.0, index=columns["staff"].index)
+    result = interactions.test_interactions_of(
+        columns, "target", "numeric", [candidate], model_rows=prepared,
+        reserved_names=[f"{name}_interaction"], seed=7, level=_LEVEL,
+        unit_key="unit", artifact_id=_CANDIDATE_ARTIFACT)
+    row = result.table.iloc[0]
+    assert row.fitted_models == 2
+    assert row["name"] == f"{name}_interaction_interaction"
+    made, = interactions.interaction_features_of(
+        columns, candidate, training_rows=training, model_rows=prepared,
+        reserved_names=[f"{name}_interaction"])
+    proposal = Proposal(id="replay", step="models", columns=list(made.predictors),
+                        change=made.change, evidence="The saved rule.")
+    replayed = interactions.replay_interaction_of(
+        columns, proposal, made.change, training_rows=training, model_rows=prepared)
+    np.testing.assert_array_equal(replayed[row["name"]],
+                                  columns["staff"].le(0).to_numpy() & (generated == 0))
+    with pytest.raises(Refused, match="prepared Predictors"):
+        interactions.replay_interaction_of(columns, proposal, made.change,
+                                           training_rows=training)
+    invalid = made.change | {"conditions": [{"column": "staff", "left": "false"}]}
+    with pytest.raises(Refused, match="true or false"):
+        interactions.replay_interaction_of(
+            columns, proposal, invalid, training_rows=training, model_rows=prepared)
+
+
+def test_large_family_can_keep_one_interaction(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    def gains_of(
+        rows: interactions._ValidationRows, predictors: dict[str, np.ndarray],
+        levels: dict[str, list[str]], main: dict[str, np.ndarray], training: np.ndarray,
+        validation: np.ndarray,
+    ) -> tuple[np.ndarray, int, str]:
+        nonlocal calls
+        calls += 1
+        return np.full(validation.sum(), float(calls == 1)), 2, ""
+
+    monkeypatch.setattr(interactions, "_row_gains_of", gains_of)
+    columns = _interaction_columns()
+    candidates = [_candidate("noise_a", "noise_b")] * 51
+    result = interactions.test_interactions_of(
+        columns, "target", "numeric", candidates, seed=7, level=_LEVEL, unit_key="unit",
+        artifact_id=_CANDIDATE_ARTIFACT)
+    assert calls == 51
+    assert result.table.resamples.tolist() == [2_040] * 51
+    assert result.table.kept.sum() == 1
+    assert result.ledger_entries[0].adjusted_p_value == pytest.approx(102 / 2_041)
+
+    calls = 0
+    limited = interactions.test_interactions_of(
+        columns, "target", "numeric", candidates, seed=7, level=_LEVEL, unit_key="unit",
+        artifact_id=_CANDIDATE_ARTIFACT, draw_allowance=2_000)
+    assert limited.table.resamples.tolist() == [2_000] * 51
+    assert limited.table.kept.sum() == 0
+    assert limited.ledger_entries[0].interval == (1.0, 1.0)
+    assert "insufficient resolution" in limited.ledger_entries[0].note
+
+
+def test_draws_are_bounded_at_extreme_confidence() -> None:
+    columns = _interaction_columns()
+    candidates = [_candidate("noise_a", "noise_b")]
+    training = np.flatnonzero(columns["part"].eq("training"))
+    capped = interactions.validation_interaction_draws_of(
+        columns, candidates, training_positions=training, level=0.999_999)
+    assert capped.draws_per_test == interactions.MAX_VALIDATION_DRAWS
+    assert "insufficient resolution" in capped.note
+    result = interactions.test_interactions_of(
+        columns, "target", "numeric", candidates, seed=7, level=np.nextafter(1.0, 0.0),
+        unit_key="unit", artifact_id=_CANDIDATE_ARTIFACT)
+    assert result.table.iloc[0].resamples == 0
+    assert "too close to 100%" in result.table.iloc[0].note
+
+
+def test_paired_results_agree_across_chunk_sizes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from eda_helper import streamed_fits
+
+    columns = _interaction_columns()
+    candidates = [_candidate("staff", "site"), _candidate("noise_a", "noise_b")]
+    options = {"seed": 7, "level": _LEVEL, "unit_key": "unit",
+               "artifact_id": _CANDIDATE_ARTIFACT}
+    expected = interactions.test_interactions_of(columns, "target", "numeric",
+                                                 candidates, **options)
+
+    def short_chunks(term_count: int, chunk_rows: int | None) -> int:
+        return 13
+
+    monkeypatch.setattr(streamed_fits, "_chunk_rows_of", short_chunks)
+    actual = interactions.test_interactions_of(columns, "target", "numeric",
+                                               candidates, **options)
+    pd.testing.assert_frame_equal(actual.table, expected.table, atol=1e-12, rtol=0)

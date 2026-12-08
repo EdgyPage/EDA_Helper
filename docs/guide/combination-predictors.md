@@ -2,28 +2,55 @@
 
 Level: Green Belt
 Kind: Method
-Runs as: `suite_transforms: combination`
+Runs as: `suite_transforms: combination`, `suite_transforms.training_combination_of`
 Source checked: yes
 
 ## What it is
 
-A new number column you name in the Run file, made from two or more number columns: a ratio
-(revenue per order), a product, a difference (price less cost) or a sum. It puts into one
-Predictor something you know the business reads that way.
+A Predictor made from two or more existing columns. A ratio can express revenue per order
+and a difference can express price less cost. A combined category can describe a site and
+shift together, such as `north | weekend`.
 
 ## When the Toolbox runs or proposes it
 
-Only when the Run file names it, in its `combinations` section: each a `name`, an `operation`
-("ratio" or "difference" of two columns, in order; "product" or "sum" of two or more) and its
-`columns`. prepare makes a Proposal for each, so its Lineage records it, and the new column sits
-beside the columns it is made from, which stay. The Toolbox never makes a combination itself:
-explore lists the pairs its shallow tree splits on together as candidates you may name.
+The Run file's `combinations` section gives each combination a `name`, an `operation` and
+its `columns` in order. Prepare makes ratios and differences of two number columns, and
+products and sums of two or more. Its Proposal lets you decide whether to add a combination
+beside its original columns.
+
+Three combinations learn from Training rows after the Split.
+For `"slope by level"` and `"deviation from group"`, list a number column first and a
+category or yes/no column second.
+
+- `"slope by level"` makes a number column for each of the nine most common Training
+  levels, plus one for any remaining Training levels. For example, a column for the north
+  site takes the order size at that site and zero at the other fitted sites. A model can
+  then give order size a different slope at each site.
+- `"deviation from group"` subtracts the Training mean for that level. If the Training
+  mean at the north site is six items, a north order with nine items gives a deviation of
+  three.
+- `"combined"` joins category or yes/no values in the order listed. Up to 50 distinct
+  Training combinations, it keeps the 15 most common separately and pools the rest.
+  Above 50 it uses target encoding, which measures the
+  combination's Training Target mean outside the row's Unit.
+
+The interaction checker returns Proposals for combinations that pass its Validation
+test. See the "Interaction Feature" entry for how it compares the two fits. The replay
+function takes an accepted Proposal's saved change and the same Split to rebuild its
+columns.
 
 ## What it assumes, and how the Toolbox checks
 
-That each column named is a number column here; a name that isn't there is refused. A row
-missing any of its columns is missing in the new one, and so is a ratio whose second column is
-0; the Proposal counts both.
+Each source column must be present and have the type the operation needs. A row missing any
+of the numbers for an arithmetic combination gives a missing result. A zero denominator
+also gives a missing ratio. The Prepare Proposal counts both.
+
+The Training-fitted operations use the same levels and means when applied to a later part
+of the Split. A new slope level goes into the pooled column if one was fitted. Otherwise,
+its slopes are missing. A deviation is missing when its level has no observed Training mean.
+An unfamiliar combination in the pooled category uses Other. For an encoded combination
+without outside-Unit support, the fallback is the Training Target mean outside that Unit
+across all combinations.
 
 ## Its effect size, and how to read it
 

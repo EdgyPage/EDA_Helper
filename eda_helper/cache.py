@@ -152,8 +152,26 @@ def exact_quantiles(values: np.ndarray, probabilities: list[float]) -> list[floa
     present = in_memory[~np.isnan(in_memory)]
     if present.size == 0:
         return [math.nan for _ in probabilities]
-    quantiles = np.quantile(present, probabilities, overwrite_input=True)
+    with np.errstate(over="ignore", invalid="ignore"):
+        quantiles = np.quantile(present, probabilities, overwrite_input=True)
+    if not np.isfinite(quantiles).all():
+        _restore_finite_quantiles(present, probabilities, quantiles)
     return [float(quantile) for quantile in quantiles]
+
+
+def _restore_finite_quantiles(values: np.ndarray, probabilities: list[float],
+                              quantiles: np.ndarray) -> None:
+    """Interpolate without subtracting opposite-sign bounds whose spread overflows."""
+    indices = np.flatnonzero(~np.isfinite(quantiles))
+    positions = np.asarray(probabilities)[indices] * (len(values) - 1)
+    lower = np.floor(positions).astype(np.intp)
+    upper = np.ceil(positions).astype(np.intp)
+    values.partition(np.unique(np.r_[lower, upper]))
+    for index, position, low, high in zip(indices, positions, lower, upper, strict=True):
+        left, right = float(values[low]), float(values[high])
+        if math.isfinite(left) and math.isfinite(right):
+            share = float(position - low)
+            quantiles[index] = left * (1 - share) + right * share
 
 
 @dataclass(frozen=True, kw_only=True)

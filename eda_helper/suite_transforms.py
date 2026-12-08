@@ -1,10 +1,11 @@
 """The transforms table: one row per transform prepare can make, each with its function, the
 column types it applies to and its tier, and the Proposals prepare makes from it.
 
-Every transform reads Predictors alone, never a Target, and makes a new column beside its raw
-one, which stays, with the change record the runner needs for it (`NewColumn`). Each row's
-function has one shape: the columns, the Proposal, the change its Decision kept, and the id
-of the Artifact that is its evidence.
+Each Prepare transform reads Predictors alone and makes a new column beside its original,
+with the change record the runner needs for it (`NewColumn`). Its function takes the
+columns, the Proposal, the change its Decision kept, and the id of the Artifact that is its
+evidence. Explore can also fit a combination on Training rows. A combined category with
+many levels uses Training Targets from outside each row's Unit.
 
 - **Box–Cox** for a number column above zero: λ by maximum likelihood with its interval at
   the run's confidence level (`scipy.stats.boxcox`), rounded to the simplest standard value
@@ -26,7 +27,7 @@ estimate of a logged Target's means. Each method's Statistics guide entry names 
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 
@@ -36,11 +37,14 @@ from scipy import optimize, special, stats
 
 # The column cache's reader of a number column's text, `measure_values`, so stripping $ , %
 # reads numbers exactly as the cast does.
-from .cache import DATE_TYPES, MEASURE_TYPES, SLICE_ROWS, measure_values, stated_sample
+from .cache import (DATE_TYPES, MEASURE_TYPES, SLICE_ROWS, exact_quantiles, measure_values,
+                    stated_sample)
+from .encodings import target_encoding_of, uses_target_encoding
+from .group_features import training_group_means_and_deviations
 from .intervals import level_text, significance_level_of
 from .records import ChangeRecord, Proposal
-from .run_file import OPERATIONS, TWO_COLUMN_OPERATIONS
 from .refusals import Refused, refuse
+from .run_file import OPERATIONS, TRAINING_OPERATIONS, TWO_COLUMN_OPERATIONS
 from .text import number_text
 from .wording import count_of, joined_as_list
 
@@ -73,6 +77,8 @@ OPERATION_WORDS = {"ratio": " divided by ", "difference": " less ", "product": "
                    "sum": " plus "}
 # A day of the week's levels, Monday first, as pandas numbers them.
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+SLOPE_LEVELS = 9
+COMBINED_LEVELS = 15
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -346,20 +352,211 @@ def combination(columns: dict[str, pd.Series], proposal: Proposal, change: dict[
     ratio whose second column is 0."""
     operation = str(change["operation"])
     _check_combination(str(change["name"]), operation, proposal.columns)
+    if operation in TRAINING_OPERATIONS:
+        refuse(f"The {operation} combination requires Training rows in Explore.")
     values = [_numbers_of(columns, name) for name in proposal.columns]
-    if operation == "ratio":
-        made = np.full(len(values[0]), np.nan)
-        divisible = values[1] != 0
-        made[divisible] = values[0][divisible] / values[1][divisible]
-    elif operation == "difference":
-        made = values[0] - values[1]
-    elif operation == "product":
-        made = np.prod(np.vstack(values), axis=0)
-    elif operation == "sum":
-        made = np.sum(np.vstack(values), axis=0)
+    made = _arithmetic_combination_of(operation, values)
     reason = (f"The {operation} of {joined_as_list(proposal.columns)}, a combination Predictor "
               "named in the Run file.")
     return _new_column(columns, str(change["name"]), made, proposal, artifact_id, reason)
+
+
+def _arithmetic_combination_of(operation: str, values: list[np.ndarray]) -> np.ndarray:
+    if operation == "ratio":
+        made = np.full(len(values[0]), np.nan)
+        np.divide(values[0], values[1], out=made, where=values[1] != 0)
+        return made
+    if operation == "difference":
+        return values[0] - values[1]
+    if operation == "product":
+        return np.prod(np.vstack(values), axis=0)
+    return np.sum(np.vstack(values), axis=0)
+
+
+def is_category_dtype(dtype: object) -> bool:
+    """Whether a Clean dataset column is a category or yes/no."""
+    return isinstance(dtype, pd.CategoricalDtype) or pd.api.types.is_bool_dtype(dtype)
+
+
+def training_combination_of(
+    columns: Mapping[str, pd.Series], proposal: Proposal, change: dict[str, object],
+    artifact_id: str, *, training_rows: np.ndarray, target: np.ndarray | None = None,
+    units: np.ndarray | None = None,
+) -> list[NewColumn]:
+    """Make a named combination with the Training rows allowed to fit it.
+
+    For example, name `"slope by level"` with `["items", "site"]` to give items a separate
+    slope at each of the largest sites and one for the rest. `"deviation from group"`
+    subtracts the Training site mean. `"combined"` joins category columns in order.
+    Pass aligned Target values and Unit codes for a combination above 50 Training levels.
+    """
+    operation = str(change["operation"])
+    made_from = proposal.columns
+    made = training_combination_values_of(columns, made_from, change, training_rows,
+                                          target=target, units=units)
+    reason = (f"The {operation} of {joined_as_list(made_from)}, using Training rows to "
+              "fit the combination.")
+    if proposal.evidence:
+        reason += f" {proposal.evidence}"
+    index = columns[made_from[0]].index
+    return [_new_column(columns, name, values, proposal, artifact_id, reason, index=index)
+            for name, values in made.items()]
+
+
+def training_combination_values_of(
+    columns: Mapping[str, pd.Series], made_from: list[str], change: dict[str, object],
+    training_rows: np.ndarray, *, target: np.ndarray | None = None,
+    units: np.ndarray | None = None,
+) -> dict[str, np.ndarray | pd.Categorical]:
+    """Fit a combination on the indicated Training rows and give it in input row order."""
+    name, operation = combination_name_and_operation_of(change)
+    _check_combination(name, operation, made_from)
+    _check_training_flags(change, operation)
+    for source in made_from:
+        if source not in columns:
+            refuse(f"{name} needs the column {source}. Check the Run file's combinations.")
+    if operation == "combined":
+        sources = [_category_of(columns[source], source) for source in made_from]
+        return {name: _combined_of(sources, training_rows, target, units)}
+    if operation in ("slope by level", "deviation from group"):
+        numbers = _numbers_of(columns, made_from[0])
+        groups = _category_of(columns[made_from[1]], made_from[1])
+        codes, levels = pd.factorize(groups, sort=True)
+        if operation == "slope by level":
+            return _slopes_by_level(name, numbers, codes, levels, training_rows)
+        _, deviation = training_group_means_and_deviations(numbers, codes, training_rows)
+        return {name: deviation}
+    values = [_numbers_of(columns, source) for source in made_from]
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        if (operation == "ratio" and change.get("positive_training") is True
+                and not _positive_training_of(values, training_rows)):
+            return {}
+        if operation == "product" and change.get("center_on_training") is True:
+            values = [_less_training_median(value, training_rows) for value in values]
+        return {name: _arithmetic_combination_of(operation, values)}
+
+
+def combination_name_and_operation_of(change: dict[str, object]) -> tuple[str, str]:
+    """Read a saved combination's name and operation as nonempty text."""
+    if not isinstance(change, dict):
+        refuse("Give the saved combination as an object with its 'name' and 'operation'.")
+    name = change.get("name")
+    operation = change.get("operation")
+    if not isinstance(name, str) or not name.strip():
+        refuse("Give the new column's name as text under 'name' in the saved combination.")
+    if not isinstance(operation, str) or not operation.strip():
+        refuse(f"Give the operation for {name!r} as text under 'operation'.")
+    return name, operation
+
+
+def _check_training_flags(change: dict[str, object], operation: str) -> None:
+    for key, expected in (("positive_training", "ratio"), ("center_on_training", "product")):
+        if key not in change:
+            continue
+        if not isinstance(change[key], bool):
+            refuse(f"Give {key!r} as true or false in the saved combination.")
+        if operation != expected:
+            refuse(f"Use {key!r} only with the {expected} operation.")
+
+
+def _positive_training_of(values: list[np.ndarray], training: np.ndarray) -> bool:
+    return all(all_positive_finite_of(value[training]) for value in values)
+
+
+def all_positive_finite_of(values: np.ndarray) -> bool:
+    """Whether every value is present, finite and above zero, with at least one value."""
+    return bool(values.size and np.all(np.isfinite(values) & (values > 0)))
+
+
+def _less_training_median(values: np.ndarray, training: np.ndarray) -> np.ndarray:
+    observed = values[training & np.isfinite(values)]
+    median, = exact_quantiles(observed, [0.5])
+    with np.errstate(over="ignore", invalid="ignore"):
+        return values - median
+
+
+def _category_of(series: pd.Series, name: str) -> pd.Series:
+    if not is_category_dtype(series.dtype):
+        refuse(f"{name} isn't a category or yes/no column, so this combination can't use it.")
+    return series
+
+
+def ranked_training_levels_of(codes: np.ndarray, count: int,
+                              training: np.ndarray) -> np.ndarray:
+    """Observed level codes, from the most Training rows to the fewest, omitting missing."""
+    counts = np.bincount(codes[training & (codes >= 0)], minlength=count)
+    observed = np.flatnonzero(counts)
+    return observed[np.argsort(-counts[observed], kind="stable")]
+
+
+def _slopes_by_level(name: str, numbers: np.ndarray, codes: np.ndarray, levels: pd.Index,
+                     training: np.ndarray) -> dict[str, np.ndarray]:
+    ranked = ranked_training_levels_of(codes, len(levels), training)
+    named = ranked[:SLOPE_LEVELS]
+    present = np.isfinite(numbers) & (codes >= 0)
+    if len(ranked) <= SLOPE_LEVELS:
+        present &= np.isin(codes, named)
+    slopes = {}
+    for code in named:
+        column = f"{name}={levels[code]}"
+        while column in slopes:
+            column += " (another level)"
+        slopes[column] = _slope_of(numbers, codes == code, present)
+    if len(ranked) > SLOPE_LEVELS:
+        slopes[f"{name}_other"] = _slope_of(numbers, ~np.isin(codes, named), present)
+    return slopes
+
+
+def _slope_of(numbers: np.ndarray, matches: np.ndarray, observed: np.ndarray) -> np.ndarray:
+    values = np.where(matches, numbers, 0.0)
+    values[~observed] = np.nan
+    return values
+
+
+def _combined_of(sources: list[pd.Series], training: np.ndarray, target: np.ndarray | None,
+                 units: np.ndarray | None) -> np.ndarray | pd.Categorical:
+    codes, count = _joint_codes_of(sources)
+    ranked = ranked_training_levels_of(codes, count, training)
+    if uses_target_encoding(len(ranked), model="", search=False):
+        if target is None or units is None:
+            refuse("This combined category has more than 50 Training levels. Give the "
+                   "Target values and Unit codes to make its target encoding.")
+        return target_encoding_of(pd.Series(codes, copy=False), target, training, units=units)
+    named = ranked[:COMBINED_LEVELS]
+    labels = _joint_labels_of(sources, codes, named)
+    other = "Other"
+    while other in labels:
+        other += " (pooled)"
+    mapping = np.full(count + 1, len(labels), dtype=np.int8)
+    mapping[named] = np.arange(len(labels))
+    mapping[-1] = -1
+    return pd.Categorical.from_codes(mapping[codes], [*labels, other])
+
+
+def _joint_codes_of(sources: list[pd.Series]) -> tuple[np.ndarray, int]:
+    codes, levels = pd.factorize(sources[0], sort=True)
+    count = len(levels)
+    for source in sources[1:]:
+        right, levels = pd.factorize(source, sort=True)
+        present = (codes >= 0) & (right >= 0)
+        paired, distinct = pd.factorize(codes[present] * len(levels) + right[present],
+                                        sort=True)
+        codes[~present] = -1
+        codes[present] = paired
+        count = len(distinct)
+    return codes, count
+
+
+def _joint_labels_of(sources: list[pd.Series], codes: np.ndarray,
+                     named: np.ndarray) -> list[str]:
+    labels = []
+    for code in named:
+        position = np.argmax(codes == code)
+        label = " | ".join(str(source.iloc[position]) for source in sources)
+        while label in labels:
+            label += " (another combination)"
+        labels.append(label)
+    return labels
 
 
 def strip_currency(columns: dict[str, pd.Series], proposal: Proposal,
@@ -607,6 +804,9 @@ def _sample_text(row: dict[str, object]) -> str:
 def _combination_evidence(columns: dict[str, pd.Series], named: dict[str, object]) -> str:
     """A combination Proposal's evidence: what it is, and the rows it leaves missing."""
     made_from = list(named["columns"])
+    if named["operation"] in TRAINING_OPERATIONS:
+        return (f"{named['name']} uses {joined_as_list(made_from)} for "
+                f"{named['operation']}, fitted on Training rows.")
     values = [_numbers_of(columns, name) for name in made_from]
     missing = int(np.sum(np.any(np.isnan(np.vstack(values)), axis=0)))
     joiner = OPERATION_WORDS[str(named["operation"])]
@@ -647,8 +847,9 @@ def _rows_text(count: int) -> str:
     return f"{count_of(count, 'row')} have"
 
 
-def _new_column(columns: dict[str, pd.Series], name: str, made: np.ndarray | pd.Categorical,
-                proposal: Proposal, artifact_id: str, reason: str) -> NewColumn:
+def _new_column(columns: Mapping[str, pd.Series], name: str, made: np.ndarray | pd.Categorical,
+                proposal: Proposal, artifact_id: str, reason: str, *,
+                index: pd.Index | None = None) -> NewColumn:
     """A transform's new column `name` and its change record; refused when `columns` already
     holds a column of that name."""
     if name in columns:
@@ -656,10 +857,10 @@ def _new_column(columns: dict[str, pd.Series], name: str, made: np.ndarray | pd.
                "name. Reject the Proposal, or rename the column that has it.")
     record = ChangeRecord(column=name, raw_columns=list(proposal.columns), reason=reason,
                           artifact_id=artifact_id, proposal_id=proposal.id)
-    return NewColumn(values=pd.Series(made, name=name), change_record=record)
+    return NewColumn(values=pd.Series(made, name=name, index=index), change_record=record)
 
 
-def _numbers_of(columns: dict[str, pd.Series], name: str) -> np.ndarray:
+def _numbers_of(columns: Mapping[str, pd.Series], name: str) -> np.ndarray:
     """The number column `name` as float64, a missing value NaN; refused for any other."""
     series = columns[name]
     if not is_number_dtype(series.dtype):

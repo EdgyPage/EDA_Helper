@@ -238,7 +238,8 @@ def unit_resampled_interval(values: np.ndarray, units: np.ndarray,
 def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.ndarray]],
                                 units: np.ndarray, seed: int,
                                 level: float, *,
-                                observe: Callable[[dict[str, np.ndarray]], None] | None = None
+                                observe: Callable[[dict[str, np.ndarray]], None] | None = None,
+                                draw_count: int | None = None,
                                 ) -> dict[str, tuple[float, float]]:
     """The interval at confidence `level` of each statistic `statistics` gives, by name,
     resampling whole Units, each row's Unit given in `units`, seeded: the same resamples
@@ -250,9 +251,10 @@ def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.
     per Unit (numbered as `unit_codes_of` numbers them), each the times that Unit was drawn,
     and gives each statistic's value on every resample of the batch, by name. A row's weight
     in a resample is its Unit's count; `resampled_quantiles_of` gives quantiles from them. A
-    batch holds at most `WEIGHT_CELLS` resamples times rows (always at least one resample),
-    so memory stays flat however many resamples the level calls for. Each interval is the
-    percentile one of `resamples_of(level)` resamples, and is `(nan, nan)` when its statistic
+    batch holds at most `WEIGHT_CELLS` resamples times rows (always at least one resample).
+    Only one value per statistic per resample stays for the percentile. Each interval is the
+    percentile one of `resamples_of(level)` resamples unless a caller requests more with
+    `draw_count`, and is `(nan, nan)` when its statistic
     gives no finite value on some resample. Refused with fewer than 2 Units. If given,
     `observe` receives each batch of measured statistics before the intervals are formed."""
     unit_codes = unit_codes_of(units)
@@ -260,6 +262,8 @@ def unit_resampled_intervals_of(statistics: Callable[[np.ndarray], dict[str, np.
     unit_count = int(unit_codes.max()) + 1
     batch_size = max(1, WEIGHT_CELLS // len(units))
     every_resample = resamples_of(level)
+    if draw_count is not None:
+        every_resample = max(every_resample, draw_count)
     rng = np.random.default_rng(seed)
     replicates = {}
     for first in range(0, every_resample, batch_size):

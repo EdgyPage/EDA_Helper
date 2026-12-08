@@ -422,3 +422,124 @@ def test_the_profile_interval_widens_with_the_level_and_the_evidence_names_it() 
     table = suite_transforms.power_transform_table(columns, ["wait"], seed=1, level=0.99)
     proposal = suite_transforms.power_transform_proposals(table, "table:t", level=0.99)[0]
     assert "(99.0% interval" in proposal.evidence
+
+
+def _training_combination(columns: dict[str, pd.Series], operation: str, sources: list[str],
+                          training_rows: np.ndarray, **encoding: np.ndarray) -> list[pd.Series]:
+    """Apply the named combination with the rows allowed to fit it."""
+    proposal = _proposal("combination:feature", sources,
+                         {"transform": "combination", "operation": operation,
+                          "name": "feature"})
+    made = suite_transforms.training_combination_of(
+        columns, proposal, proposal.change, "table:combinations",
+        training_rows=training_rows, **encoding)
+    for column in made:
+        record = column.change_record
+        assert record.column == column.values.name
+        assert record.raw_columns == sources
+        assert record.artifact_id == "table:combinations"
+        assert record.proposal_id == proposal.id
+        assert record.reason
+    return [column.values for column in made]
+
+
+def test_deviation_from_group_uses_the_training_mean_on_every_part() -> None:
+    columns = {
+        "items": pd.Series([2.0, 6.0, 20.0, 24.0, 1000.0, 10.0, 10.0, 8.0]),
+        "site": pd.Series(pd.Categorical(
+            ["north", "north", "south", "south", "north", "north", "south", "west"])),
+    }
+    training = np.array([True, True, True, True, False, False, False, False])
+    made, = _training_combination(columns, "deviation from group", ["items", "site"], training)
+
+    np.testing.assert_array_equal(made, [-2.0, 2.0, -2.0, 2.0, 996.0, 6.0, -12.0, np.nan])
+
+
+def test_slope_by_level_pools_levels_by_training_popularity() -> None:
+    training_levels = np.repeat(np.arange(10), np.arange(10, 0, -1))
+    validation_levels = np.concatenate([np.arange(11), np.repeat(9, 20)])
+    levels = np.concatenate([training_levels, validation_levels])
+    columns = {"items": pd.Series(4.0, index=np.arange(len(levels))),
+               "site": pd.Series(pd.Categorical(levels))}
+    training = np.arange(len(levels)) < len(training_levels)
+    made = _training_combination(columns, "slope by level", ["items", "site"], training)
+
+    held_out = pd.concat(made, axis=1).loc[~training].to_numpy()
+    assert held_out.shape[1] == 10
+    assert len({column.name for column in made}) == 10
+    np.testing.assert_array_equal(np.sort(held_out, axis=1)[:, -2:],
+                                  np.tile([0.0, 4.0], (len(held_out), 1)))
+    assert np.unique(held_out[:10], axis=0).shape[0] == 10
+    np.testing.assert_array_equal(held_out[10], held_out[9])
+
+
+def test_combined_preserves_input_order_and_pools_by_training_popularity() -> None:
+    counts = np.arange(16, 0, -1)
+    weekday = np.repeat([f"day {day}" for day in range(16)], counts)
+    held_out = ["day 0", "day 14", "day 15", "new day", *(["day 15"] * 20)]
+    columns = {
+        "site": pd.Series(pd.Categorical(["north"] * (len(weekday) + len(held_out)))),
+        "day": pd.Series(pd.Categorical([*weekday, *held_out])),
+    }
+    training = np.arange(len(columns["site"])) < len(weekday)
+    combined, = _training_combination(columns, "combined", ["site", "day"], training)
+
+    result = combined.loc[~training].astype(object).tolist()
+    assert result[:2] == ["north | day 0", "north | day 14"]
+    assert combined.nunique() == 16
+    assert not pd.isna(result[2])
+    assert result[2] == result[3]
+    assert result[2] != "north | day 15"
+
+
+@pytest.mark.parametrize("level_count", [50, 51])
+def test_combined_target_encoding_uses_training_levels_and_leaves_out_the_units_own_values(
+        level_count: int,
+) -> None:
+    # Repeat level 0 so it is among the most common without relying on a tie break.
+    levels = np.repeat(np.concatenate([np.arange(level_count), [0]]), 3)
+    # Each Training level has a Unit with two observations, and a second Unit with one.
+    units = np.concatenate([levels * 2 + np.tile([0, 0, 1], level_count + 1),
+                            [level_count * 2, level_count * 2 + 1]])
+    target = np.tile([2.0, 6.0, 10.0], level_count + 1)
+    values = np.concatenate([target, [1000.0, -1000.0]])
+    columns = {"site": pd.Series(pd.Categorical(["north"] * len(units))),
+               "day": pd.Series(pd.Categorical([*levels, 0, level_count]))}
+    training = np.arange(len(values)) < len(target)
+    made, = _training_combination(columns, "combined", ["site", "day"], training,
+                                  target=values, units=units)
+
+    if level_count == 50:
+        assert made.iloc[0] == "north | 0"
+        assert made.nunique() == 16
+    else:
+        # Unit 0 sees only the other Unit's 10, Unit 1 sees the average of 2 and 6,
+        # and the new Unit at the same level sees all three Training Targets.
+        np.testing.assert_allclose(made.iloc[[0, 1, 2, -2, -1]],
+                                   [10.0, 10.0, 4.0, 6.0, 6.0])
+
+
+def test_training_product_reuses_the_exact_median_at_finite_extremes() -> None:
+    from eda_helper.cache import exact_quantiles
+
+    largest = np.finfo(float).max
+    numbers = np.array([-largest, largest, 2.0])
+    quantiles = exact_quantiles(numbers[:2], [0.25, 0.5, 0.75])
+    np.testing.assert_allclose(quantiles, [-largest / 2, 0, largest / 2], rtol=1e-15)
+    smallest = np.nextafter(0.0, 1.0)
+    assert exact_quantiles(np.full(2, smallest), [0.5]) == [smallest]
+    columns = {"a": pd.Series(numbers), "b": pd.Series([-1.0, 1.0, 2.0])}
+    change = {"name": "centered", "operation": "product", "center_on_training": True}
+    result = suite_transforms.training_combination_values_of(
+        columns, ["a", "b"], change, np.array([True, True, False]))
+    np.testing.assert_array_equal(result["centered"], [largest, largest, 4.0])
+
+
+def test_invalid_saved_training_flag_names_the_expected_type() -> None:
+    from eda_helper.refusals import Refused
+
+    columns = {"a": pd.Series([1.0]), "b": pd.Series([2.0])}
+    change = {"name": "centered", "operation": "product", "center_on_training": "true"}
+    with pytest.raises(Refused, match="center_on_training.*true or false"):
+        suite_transforms.training_combination_values_of(
+            columns, ["a", "b"], change, np.array([True]))
