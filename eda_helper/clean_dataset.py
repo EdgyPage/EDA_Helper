@@ -45,7 +45,7 @@ def eligible_part_rows(columns: dict[str, pd.Series], part: str) -> np.ndarray:
     """Mark rows of this Split part eligible for fitting or scoring."""
     eligible = (columns[PART_COLUMN] == part).to_numpy()
     if LEFT_OUT_COLUMN in columns:
-        eligible &= ~columns[LEFT_OUT_COLUMN].isin([True]).to_numpy()
+        return eligible & ~columns[LEFT_OUT_COLUMN].isin([True]).to_numpy()
     return eligible
 
 

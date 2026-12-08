@@ -62,6 +62,18 @@ def is_mapped(array: np.ndarray) -> bool:
     return False
 
 
+def test_eligible_part_rows_excludes_only_rows_marked_left_out() -> None:
+    columns = {
+        clean_dataset.PART_COLUMN: pd.Series(pd.Categorical(PART, clean_dataset.PARTS)),
+        clean_dataset.LEFT_OUT_COLUMN: pd.Series([True, False, pd.NA, False], dtype="boolean"),
+    }
+
+    assert clean_dataset.eligible_part_rows(columns, "training").tolist() == [
+        False, False, True, False]
+    assert clean_dataset.eligible_part_rows(columns, "validation").tolist() == [
+        False, True, False, False]
+
+
 def test_a_clean_dataset_holds_its_columns_split_and_records(tmp_path: Path) -> None:
     folder = write_example(tmp_path)
 
