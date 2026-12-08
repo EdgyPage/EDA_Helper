@@ -412,6 +412,114 @@ def test_the_guide_entry_on_fills_says_what_each_fill_puts_and_how_it_is_counted
         assert words in text, words
 
 
+# --- Fills in the search ---------------------------------------------------------------
+
+
+def search_fill_columns() -> tuple[dict[str, pd.Series], np.ndarray]:
+    price, training = number_column(TRAINING_PRICES, OTHER_PRICES)
+    sites = ["north", "south", None, "north", "north", "south",
+             "south", "north", None, None, None]
+    site = pd.Series(pd.Categorical(sites), name="site")
+    return {"price": price, "site": site}, np.flatnonzero(training)
+
+
+def test_the_search_offers_each_simple_fill_but_iterative_only_with_allowance() -> None:
+    columns, training = search_fill_columns()
+    columns["weight"] = pd.Series([1.0, 3.0, 1.0, np.nan, 6.0, 2.0, *([8.0] * 5)])
+    predictors = list(columns)
+    choices = missing_data.fill_choices(columns, predictors, training)
+    affordable = missing_data.fill_choices(columns, predictors, training, allow_iterative=True)
+    assert set(choices) == {"none", "mean", "median", "mode", "missing_level"}
+    assert set(affordable) == {*choices, "iterative"}
+
+
+@pytest.mark.parametrize(("choice", "column", "value"), [
+    ("mean", "price", 4.1), ("median", "price", 2.0), ("mode", "price", 1.0),
+    ("missing_level", "site", "(missing)"),
+])
+def test_a_search_fill_replays_its_training_value_and_marks_only_filled_rows(
+        choice: str, column: str, value: float | str) -> None:
+    columns, training = search_fill_columns()
+    plan = missing_data.fitted_search_fill(columns, [column], choice, training)
+    fill, = plan.fills
+    expected = pytest.approx(value) if isinstance(value, float) else value
+    assert fill.value == expected
+    assert fill.indicator == f"{column}_was_missing"
+
+    # The observed replay value can equal a fill, but only the missing row gets the mark.
+    replay = pd.Series([value, None, value], name=column)
+    if column == "site":
+        replay = pd.Series(pd.Categorical(["south", None, "north"]), name=column)
+    measured = replay.copy()
+    result = plan.apply({column: replay})
+    assert result.columns[column].iloc[1] == expected
+    pd.testing.assert_series_equal(replay, measured)
+    np.testing.assert_array_equal(result.indicators[fill.indicator], [0, 1, 0])
+    np.testing.assert_array_equal(result.filled, [False, True, False])
+    assert missing_data.filled_n_text(len(replay), int(result.filled.sum())) == (
+        "n = 3 rows (1 with a filled value)")
+
+
+def test_a_fill_is_kept_only_if_it_beats_dropping_rows_on_paired_validation() -> None:
+    # The predictions are planted against a zero Target. The caller's maximum absolute error
+    # judges both fits on their shared positions, even when extra predictions score very well.
+    predictions = {
+        "none": pd.Series({54: 4.0, 31: 6.0}),
+        "mean": pd.Series({31: 5.0, 54: 3.0, 80: 100.0}),
+        "median": pd.Series({31: 7.0, 54: 0.0, 80: 0.0, 90: 0.0}),
+        "mode": pd.Series({31: 6.0, 54: 4.0, 80: 0.0}),
+        "missing_level": pd.Series({80: 0.0}),
+    }
+
+    def worst_error(predicted: pd.Series) -> float:
+        return float(predicted.abs().max())
+
+    comparisons = missing_data.compare_fill_choices(list(predictions), predictions.__getitem__,
+                                                    worst_error)
+    by_choice = {trial.choice: trial for trial in comparisons}
+    assert by_choice["mean"].kept
+    assert (by_choice["mean"].paired_rows, by_choice["mean"].extra_rows) == (2, 1)
+    assert not by_choice["median"].kept
+    assert (by_choice["median"].paired_rows, by_choice["median"].extra_rows) == (2, 2)
+    assert not by_choice["mode"].kept
+    assert not by_choice["missing_level"].kept
+    assert by_choice["missing_level"].paired_rows == 0
+
+
+def iterative_columns(rows: int) -> dict[str, pd.Series]:
+    weight = np.random.default_rng(SEED).uniform(1, 10, rows)
+    price = 2 * weight + 3
+    price[::5] = np.nan
+    return {"price": pd.Series(price, name="price"),
+            "weight": pd.Series(weight, name="weight")}
+
+
+def test_an_iterative_fill_learns_from_training_and_replays_on_new_rows() -> None:
+    columns = iterative_columns(318)
+    training = np.arange(300)
+    columns["price"].iloc[300:] = -100_000.0
+    columns["weight"].iloc[300:] = 100_000.0
+    plan = missing_data.fitted_search_fill(
+        columns, list(columns), "iterative", training, seed=SEED)
+
+    replay = {"price": pd.Series([np.nan, 19.0], name="price"),
+              "weight": pd.Series([12.0, 3.0], name="weight")}
+    result = plan.apply(replay)
+    assert result.columns["price"].tolist() == pytest.approx([27.0, 19.0], abs=0.001)
+    np.testing.assert_array_equal(result.indicators["price_was_missing"], [1, 0])
+    np.testing.assert_array_equal(result.filled, [True, False])
+    assert pd.isna(replay["price"].iloc[0])
+
+
+@pytest.mark.slow
+def test_the_iterative_training_fit_stops_at_the_two_hundred_thousand_row_sample() -> None:
+    training = np.arange(200_100)
+    columns = iterative_columns(len(training))
+    plan = missing_data.fitted_search_fill(
+        columns, list(columns), "iterative", training, seed=SEED)
+    assert plan.training_rows == 200_000
+
+
 # --- Scaling: time grows with the rows and the Predictors, memory holds one at a time --------
 
 
@@ -502,3 +610,117 @@ def test_the_finding_holds_its_memory_flat_as_the_predictors_double() -> None:
     scaling.check_peak_flat(finding_job_at(lambda count: scaling.ROWS[0], lambda count: count),
                             (4, 8))
 
+
+def search_fill_job_at(rows: int, count: int) -> Callable[[], object]:
+    rng = np.random.default_rng(SEED)
+    columns = {}
+    for number in range(count):
+        name = f"price_{number}"
+        values = rng.normal(50, 4, rows)
+        values[number::10] = np.nan
+        columns[name] = pd.Series(values, name=name)
+    return functools.partial(missing_data.fitted_search_fill, columns, list(columns), "mean",
+                             np.arange(rows))
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_fitting_search_fills_scales_with_training_rows() -> None:
+    scaling.check_time_scales(lambda rows: search_fill_job_at(rows, 4), scaling.ROWS)
+
+
+@pytest.mark.scaling
+@pytest.mark.slow
+def test_fitting_search_fills_scales_with_predictors_and_keeps_working_memory_flat() -> None:
+    job_at = functools.partial(search_fill_job_at, scaling.ROWS[0])
+    scaling.check_time_scales(job_at, (4, 8))
+    scaling.check_peak_flat(job_at, (4, 8))
+
+
+def test_an_all_missing_replay_row_gets_the_training_means_in_any_batch() -> None:
+    columns = iterative_columns(300)
+    columns["no_measurements"] = pd.Series(np.nan, index=range(300))
+    plan = missing_data.fitted_search_fill(
+        columns, list(columns), "iterative", np.arange(300), seed=SEED)
+    replay = {"price": pd.Series([np.nan, np.nan, 19.0]),
+              "weight": pd.Series([12.0, np.nan, 3.0]),
+              "no_measurements": pd.Series([np.nan, np.nan, 4.0])}
+    alone = plan.apply(replay, batch_rows=1)
+    together = plan.apply(replay, batch_rows=3)
+
+    for name in ("price", "weight"):
+        assert together.columns[name].iloc[1] == pytest.approx(columns[name].mean())
+        pd.testing.assert_series_equal(alone.columns[name], together.columns[name])
+        np.testing.assert_array_equal(alone.indicators[f"{name}_was_missing"],
+                                      together.indicators[f"{name}_was_missing"])
+    pd.testing.assert_series_equal(together.columns["no_measurements"],
+                                   replay["no_measurements"])
+    assert "no_measurements_was_missing" not in together.indicators
+    np.testing.assert_array_equal(together.filled, [True, True, False])
+
+
+def test_a_selected_number_fill_replays_on_a_predictor_complete_in_training() -> None:
+    columns, training = search_fill_columns()
+    columns["weight"] = pd.Series([2, 4, 2, 4, 2, 4, None, 100, 100, 100, 100], dtype="Int64")
+    columns["no_measurements"] = pd.Series(pd.NA, index=range(11), dtype="Int64")
+    predictors = ["price", "weight", "no_measurements"]
+    plan = missing_data.fitted_search_fill(columns, predictors, "mean", training)
+    assert missing_data.fill_choices(columns, predictors[1:], training) == ["none"]
+
+    replay = {name: columns[name].iloc[[6, 7]] for name in predictors}
+    result = plan.apply(replay)
+    assert result.columns["weight"].tolist() == [3.0, 100.0]
+    assert result.columns["weight"].index.equals(replay["weight"].index)
+    assert "weight_was_missing" not in result.indicators
+    assert pd.isna(replay["weight"].iloc[0])
+    pd.testing.assert_series_equal(result.columns["no_measurements"], replay["no_measurements"])
+    np.testing.assert_array_equal(result.filled, [True, False])
+
+
+def test_class_probability_columns_and_original_validation_positions_reach_the_loss() -> None:
+    actual = pd.Series({54: 1, 31: 0, 80: 2, 90: 1})
+    classes = ["north", "south", "west"]
+    dropping = pd.DataFrame([[0.6, 0.3, 0.1], [0.4, 0.3, 0.3]],
+                            index=[54, 31], columns=classes)
+    filled = pd.DataFrame([[0.5, 0.4, 0.1], [0.3, 0.3, 0.4], [0.3, 0.1, 0.6],
+                           [0.8, np.nan, 0.2]], index=[31, 54, 80, 90], columns=classes)
+
+    def class_loss(chances: pd.DataFrame) -> float:
+        assert chances.index.tolist() == [54, 31]
+        assert chances.columns.tolist() == classes
+        codes = actual.loc[chances.index]
+        predicted_actual = chances.to_numpy()[np.arange(len(chances)), codes]
+        return float(-np.log(predicted_actual).mean())
+
+    predictions = {"none": dropping, "mean": filled}
+    trial, = missing_data.compare_fill_choices(list(predictions), predictions.__getitem__,
+                                                class_loss)
+    assert trial.kept
+    assert (trial.paired_rows, trial.extra_rows) == (2, 1)
+
+
+def test_the_default_iterative_replay_batch_shrinks_as_the_fitted_width_grows(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    training = np.arange(300)
+    replay_rows = 6_000
+    columns = iterative_columns(replay_rows)
+    for index in range(6):
+        columns[f"extra_{index}"] = columns["weight"] + index
+    narrow = missing_data.fitted_search_fill(columns, list(columns)[:4], "iterative", training)
+    wide = missing_data.fitted_search_fill(columns, list(columns), "iterative", training)
+    largest = {}
+    original = missing_data._iterative_matrix
+
+    def measured_matrix(columns: dict[str, pd.Series], names: list[str],
+                        rows: np.ndarray | slice) -> np.ndarray:
+        matrix = original(columns, names, rows)
+        count, width = matrix.shape
+        largest[width] = max(count, largest.get(width, 0))
+        return matrix
+
+    monkeypatch.setattr(missing_data, "free_memory_bytes", lambda: 2**28)
+    monkeypatch.setattr(missing_data, "_iterative_matrix", measured_matrix)
+    narrow.apply(columns)
+    wide.apply(columns)
+    assert largest[8] < largest[4] < replay_rows
+    assert largest[8] * 8 <= largest[4] * 4 + 4

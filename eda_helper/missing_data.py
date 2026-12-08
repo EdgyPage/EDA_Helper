@@ -30,22 +30,27 @@ The fills a model reads, which leave the Clean dataset as measured:
 - `fill_costs_of` and `fill_proposal_of`: where complete rows would leave out more than 10%
   of the Training part, the median fill, with its indicator, of each number Predictor that
   costs rows, ranked by the rows each costs, as explore's Proposal `fill:<target>`.
+- `fill_choices`, `fitted_search_fill` and `compare_fill_choices`: the Search's alternatives
+  to dropping rows, fitted on Training and compared on paired Validation rows.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, replace
 from functools import partial
+from typing import TypeVar
 
 import numpy as np
 import pandas as pd
 
 from . import intervals
+from .cache import SLICE_ROWS, stated_sample
+from .read import free_memory_bytes, rows_per_chunk
 from .records import Proposal
 from .refusals import refuse
-from .suite_transforms import numbers_of
+from .suite_transforms import is_number_dtype, numbers_of
 from .text import number_text, percent_text
 from .wording import count_of, joined_as_list
 
@@ -69,6 +74,9 @@ FILL_COST_COLUMNS = ["predictor", "rows"]
 # The step whose Proposal fills a Target's missing values, and whose models read the fills.
 FILL_STEP = "models"
 FILL_PROPOSAL_PREFIX = "fill:"
+NUMBER_FILLS = ("mean", "median", "mode")
+ITERATIVE_TRAINING_ROWS = 200_000
+ValidationPredictions = TypeVar("ValidationPredictions", pd.Series, pd.DataFrame)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -209,14 +217,15 @@ def missing_difference_sentence(difference: MissingDifference, units: str = "") 
 class Fill:
     """How a model fills one column's missing values: `how` is "mean", "median" or "mode" for
     a number, worked out on the Training rows, `value` the number it gives; or
-    "missing_level" for a category, whose `value` is `MISSING_LEVEL`. `indicator` names the
+    "missing_level" for a category, whose `value` is `MISSING_LEVEL`; or "iterative", which
+    works out each filled value separately and leaves `value` empty. `indicator` names the
     column that marks the filled rows, 1 where the value was missing (`indicator_name`), or
     None where no indicator is read beside the fill: a category's own level marks its rows
     already."""
 
     column: str
     how: str
-    value: float | str
+    value: float | str | None
     indicator: str | None
 
 
@@ -239,11 +248,21 @@ def fitted_fill(series: pd.Series, how: str, training: np.ndarray) -> Fill:
                "columns.fills.")
     if is_category:
         return Fill(column=name, how=how, value=MISSING_LEVEL, indicator=None)
-    values = numbers_of(series)[training]
+    values = _training_numbers_of(series, training)
     values = values[~np.isnan(values)]
     if len(values) == 0:
         refuse(f"{name!r} has no value on any Training row, so no {how} can be worked out to "
                "fill it. Leave it out of columns.fills, or out of the Predictors.")
+    return _number_fill(name, how, values)
+
+
+def _training_numbers_of(series: pd.Series, training: np.ndarray) -> np.ndarray:
+    """Read the selected Training positions or mask as numbers, missing values intact."""
+    return numbers_of(series.iloc[training])
+
+
+def _number_fill(name: str, how: str, values: np.ndarray) -> Fill:
+    """A number's fixed fill from its observed Training values."""
     return Fill(column=name, how=how, value=_fill_value_of(values, how),
                 indicator=indicator_name(name))
 
@@ -270,6 +289,8 @@ def fill_lineage_sentence(fill: Fill, rows: int) -> str:
     them"."""
     if fill.how == MISSING_LEVEL_FILL:
         given = f'filled with its own level, "{fill.value}", where missing'
+    elif fill.how == "iterative":
+        given = "filled by iterative imputation fitted on Training"
     else:
         given = f"filled with the Training {fill.how} {number_text(fill.value)} where missing"
     sentence = f"{given} ({count_of(rows, 'row')})"
@@ -286,6 +307,249 @@ def filled_n_text(n: int, filled: int) -> str:
     if filled == 0:
         return text
     return f"{text} ({number_text(filled)} with a filled value)"
+
+
+@dataclass(frozen=True, kw_only=True)
+class SearchFillResult:
+    """Columns for a model, their missing indicators, and the rows with any filled value."""
+
+    columns: dict[str, pd.Series]
+    indicators: dict[str, np.ndarray]
+    filled: np.ndarray
+
+
+@dataclass(frozen=True, kw_only=True)
+class SearchFill:
+    """A Search option fitted on eligible Training rows. `training_rows` says how many
+    rows it read, out of `training_population`. An iterative fit also states its seed and
+    retains the fitted transform. Its numeric columns replay in the order of `fills`."""
+
+    fills: list[Fill]
+    training_rows: int
+    training_population: int
+    seed: int | None = None
+    _transform: Callable[[np.ndarray], np.ndarray] | None = None
+
+    def apply(self, columns: Mapping[str, pd.Series], *,
+              batch_rows: int | None = None) -> SearchFillResult:
+        """Replay the fit on new rows, keeping the measured columns and row labels intact.
+        By default the iterative batch size follows the fitted width and free memory.
+        `batch_rows` can set it explicitly."""
+        names = list(columns)
+        rows = len(columns[names[0]]) if names else 0
+        result = SearchFillResult(columns=dict(columns), indicators={},
+                                  filled=np.zeros(rows, dtype=bool))
+        if self._transform is not None:
+            if batch_rows is None:
+                batch_rows = _iterative_batch_rows(len(self.fills))
+            _apply_iterative(result, self.fills, self._transform, batch_rows)
+            return result
+        for fill in self.fills:
+            series = columns[fill.column]
+            missing = _mark_fill(result, fill)
+            if missing.any():
+                result.columns[fill.column] = _apply_fixed_fill(series, fill, missing)
+        return result
+
+
+def _apply_fixed_fill(series: pd.Series, fill: Fill, missing: np.ndarray) -> pd.Series:
+    """Give the missing positions their fitted value, keeping category levels and row labels."""
+    if fill.how == MISSING_LEVEL_FILL:
+        if MISSING_LEVEL not in series.cat.categories:
+            series = series.cat.add_categories([MISSING_LEVEL])
+        return series.fillna(MISSING_LEVEL)
+    values = numbers_of(series).copy()
+    values[missing] = fill.value
+    return pd.Series(values, index=series.index, name=series.name)
+
+
+def _mark_fill(result: SearchFillResult, fill: Fill) -> np.ndarray:
+    """Record a Predictor's originally missing rows and include them in the filled count."""
+    missing = result.columns[fill.column].isna().to_numpy()
+    result.filled[:] |= missing
+    if fill.indicator is not None:
+        result.indicators[fill.indicator] = missing.astype(np.float64)
+    return missing
+
+
+def fill_choices(columns: Mapping[str, pd.Series], predictors: list[str], training: np.ndarray,
+                 *, allow_iterative: bool = False) -> list[str]:
+    """Fill choices supported by the eligible Training rows, with dropping rows first.
+    The caller sets `allow_iterative` when the Search allowance covers its stated cost."""
+    numeric = 0
+    misses_number = misses_category = False
+    for name in predictors:
+        series = columns[name]
+        if is_number_dtype(series.dtype):
+            missing = np.isnan(_training_numbers_of(series, training))
+            if not missing.all():
+                numeric += 1
+                misses_number |= bool(missing.any())
+        elif isinstance(series.dtype, pd.CategoricalDtype):
+            misses_category |= bool(series.iloc[training].isna().any())
+    choices = ["none"]
+    if misses_number:
+        choices.extend(NUMBER_FILLS)
+    if misses_category:
+        choices.append(MISSING_LEVEL_FILL)
+    if allow_iterative and misses_number and numeric > 1:
+        choices.append("iterative")
+    return choices
+
+
+def fitted_search_fill(columns: Mapping[str, pd.Series], predictors: list[str], choice: str,
+                       training: np.ndarray, *, seed: int = 0) -> SearchFill:
+    """Fit one offered choice using the eligible Training positions or mask. The caller
+    selects iterative imputation only when authorized by the Search allowance."""
+    if training.dtype == bool:
+        training = np.flatnonzero(training)
+    if choice == "iterative":
+        return _fitted_iterative(columns, predictors, training, seed)
+    fills = []
+    for name in predictors:
+        series = columns[name]
+        if choice in NUMBER_FILLS and is_number_dtype(series.dtype):
+            fill = _fitted_search_number(series, name, choice, training)
+            if fill is not None:
+                fills.append(fill)
+        elif (choice == MISSING_LEVEL_FILL and isinstance(series.dtype, pd.CategoricalDtype)
+              and series.iloc[training].isna().any()):
+            fill = fitted_fill(series, choice, training)
+            fills.append(replace(fill, column=name, indicator=indicator_name(name)))
+    return SearchFill(fills=fills, training_rows=len(training),
+                      training_population=len(training))
+
+
+def _fitted_search_number(series: pd.Series, name: str, choice: str,
+                          training: np.ndarray) -> Fill | None:
+    """Keep a usable fixed value for replay, with an indicator only for Training missingness."""
+    values = _training_numbers_of(series, training)
+    observed = ~np.isnan(values)
+    if not observed.any():
+        return None
+    if observed.all():
+        return replace(_number_fill(name, choice, values), indicator=None)
+    return _number_fill(name, choice, values[observed])
+
+
+def _fitted_iterative(columns: Mapping[str, pd.Series], predictors: list[str],
+                      training: np.ndarray, seed: int) -> SearchFill:
+    """Fit the iterative method on a seeded, capped sample of eligible Training positions.
+    Ignore numeric columns with no observed values in the sample so replay keeps its width."""
+    sample = stated_sample(len(training), ITERATIVE_TRAINING_ROWS, seed)
+    rows = training[sample.rows]
+    names = []
+    for name in predictors:
+        series = columns[name]
+        if (is_number_dtype(series.dtype)
+                and not np.isnan(_training_numbers_of(series, rows)).all()):
+            names.append(name)
+    if len(names) < 2:
+        return SearchFill(fills=[], training_rows=0, training_population=sample.population,
+                          seed=seed)
+    # The floor release still requires the opt-in. Load it only for this chosen fit.
+    from sklearn.experimental import enable_iterative_imputer  # noqa: F401
+    from sklearn.impute import IterativeImputer
+
+    imputer = IterativeImputer(max_iter=10, random_state=seed)
+    imputer.fit(_iterative_matrix(columns, names, rows))
+    fills = [Fill(column=name, how="iterative", value=None, indicator=indicator_name(name))
+             for name in names]
+    return SearchFill(fills=fills, training_rows=sample.size,
+                      training_population=sample.population, seed=seed,
+                      _transform=partial(_transform_iterative, imputer.transform,
+                                         imputer.initial_imputer_.statistics_))
+
+
+def _transform_iterative(transform: Callable[[np.ndarray], np.ndarray],
+                         means: np.ndarray, matrix: np.ndarray) -> np.ndarray:
+    """Use Training means where a row has no measured numeric Predictor. scikit-learn
+    would otherwise treat it differently depending on whether its batch has a measured row."""
+    filled = transform(matrix)
+    filled[np.isnan(matrix).all(axis=1)] = means
+    return filled
+
+
+def _iterative_matrix(columns: Mapping[str, pd.Series], names: list[str],
+                      rows: np.ndarray | slice) -> np.ndarray:
+    """The numeric columns in fit order for the Training sample or a batch."""
+    size = len(rows) if isinstance(rows, np.ndarray) else len(columns[names[0]].iloc[rows])
+    matrix = np.empty((size, len(names)), order="F")
+    for offset, name in enumerate(names):
+        matrix[:, offset] = numbers_of(columns[name].iloc[rows])
+    return matrix
+
+
+def _iterative_batch_rows(width: int) -> int:
+    """Budget replay scratch for the matrix, transformed values, regression inputs and masks."""
+    bytes_per_row = width * (6 * np.dtype(np.float64).itemsize + 4)
+    return min(SLICE_ROWS, rows_per_chunk(bytes_per_row, free_memory_bytes()))
+
+
+def _apply_iterative(result: SearchFillResult, fills: list[Fill],
+                     transform: Callable[[np.ndarray], np.ndarray], batch_rows: int) -> None:
+    """Predict missing numeric cells in batches and copy just the columns that need a fill."""
+    if batch_rows < 1:
+        raise ValueError("An iterative replay batch needs at least one row.")
+    names = [fill.column for fill in fills]
+    values = {}
+    for fill in fills:
+        missing = _mark_fill(result, fill)
+        if missing.any():
+            values[fill.column] = numbers_of(result.columns[fill.column]).copy()
+    for start in range(0, len(result.filled), batch_rows):
+        rows = slice(start, start + batch_rows)
+        if result.filled[rows].any():
+            matrix = _iterative_matrix(result.columns, names, rows)
+            transformed = transform(matrix)
+            for offset, name in enumerate(names):
+                if name in values:
+                    missing = np.isnan(matrix[:, offset])
+                    part = values[name][rows]
+                    part[missing] = transformed[missing, offset]
+    for name, filled in values.items():
+        original = result.columns[name]
+        result.columns[name] = pd.Series(filled, index=original.index, name=original.name)
+
+
+@dataclass(frozen=True, kw_only=True)
+class FillComparison:
+    """The two losses on shared Validation rows and the option's additional coverage."""
+
+    choice: str
+    paired_rows: int
+    extra_rows: int
+    dropping_loss: float
+    fill_loss: float
+    kept: bool
+
+
+def compare_fill_choices(
+        choices: list[str], predict: Callable[[str], ValidationPredictions],
+        loss: Callable[[ValidationPredictions], float]) -> list[FillComparison]:
+    """Compare each fill to dropping rows on the same real Validation rows with an
+    observed Target. The caller's predictions contain just those eligible rows, indexed by
+    unique row positions. Use a Series for single-number predictions or a DataFrame for
+    class probabilities, with one column per class. A row with any missing prediction is
+    unscored. The caller's loss gives smaller values to better predictions. Additional
+    coverage is reported separately, and ties or unavailable losses keep the plain fit."""
+    dropping = predict("none").dropna()
+    comparisons = []
+    for choice in choices:
+        if choice == "none":
+            continue
+        predicted = predict(choice).dropna()
+        shared = dropping.index.intersection(predicted.index, sort=False)
+        dropping_loss = fill_loss = math.nan
+        if len(shared):
+            dropping_loss = loss(dropping.loc[shared])
+            fill_loss = loss(predicted.loc[shared])
+        kept = math.isfinite(dropping_loss) and math.isfinite(fill_loss)
+        comparisons.append(FillComparison(
+            choice=choice, paired_rows=len(shared), extra_rows=len(predicted) - len(shared),
+            dropping_loss=dropping_loss, fill_loss=fill_loss,
+            kept=kept and fill_loss < dropping_loss))
+    return comparisons
 
 
 def fill_costs_of(columns: Mapping[str, pd.Series], predictors: list[str],

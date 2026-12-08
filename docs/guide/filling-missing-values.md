@@ -2,7 +2,7 @@
 
 Level: Green Belt
 Kind: Method
-Runs as: `missing_data.fitted_fill`
+Runs as: `missing_data.fitted_fill`, `missing_data.fitted_search_fill`
 Source checked: yes
 
 ## What it is
@@ -13,8 +13,8 @@ missing value one: for a number Predictor, the mean, the median or the mode (the
 value) of the Predictor's values on the Training part; for a category Predictor, missing as its
 own level, "(missing)", read like any other level. Where that level holds few Training rows
 it is pooled into "Other", as any rare level is; where the Training part misses none of the
-category, its missing rows in the other parts are still left out. Beside each filled number
-Predictor the model reads a missing indicator, a column of its own named for the Predictor,
+category, its missing rows in the other parts are still left out. For each number Predictor
+filled on Training, the model reads a missing indicator, a column named for the Predictor,
 such as `price_was_missing`: 1 on the rows where the value was filled, 0 where it was measured.
 The indicator lets the model learn that the filled rows differ, rather than treating the filled
 value as if it had been measured. Each indicator, and each category's "(missing)" level, is one
@@ -25,7 +25,7 @@ more term in a model's Predictor list, and the model checks count it.
 explore's models step fills values for the models alone; the Clean dataset keeps its missing
 values as measured, and the test grid, effect sizes, distributions and collinearity read only
 the values measured. By default, every category Predictor's missing values are read as their
-own level, and a number Predictor is filled only when the Run file names it in `columns.fills`
+own level. Name a manual fixed fill for a number Predictor in the Run file's `columns.fills`
 ("mean", "median" or "mode"; "missing_level" for a category). A row missing a number Predictor
 that isn't filled is left out of every model, and counted.
 
@@ -38,12 +38,27 @@ fill is used only once a Decision accepts the Proposal, or the Run file names it
 the mean or the mode instead, answer the Proposal with each column's fill, such as
 `{"price": "mean"}`. A change to the fills runs explore again from the models step.
 
+When explore uses the guided Search for fills, it can try dropping incomplete rows, filling
+number Predictors with the Training mean, median or mode, or giving category Predictors
+their own "(missing)" level.
+Each Predictor with a filled Training row has a missing indicator, including categories.
+For number Predictors complete on Training, a selected numeric fill can still supply a value
+on later rows. The model fits no indicator for that Predictor because it has no filled
+Training rows. Those later filled rows count toward coverage.
+
+The Search keeps a fill only when its Validation loss is lower than the loss from dropping
+rows. Both losses use the same rows with a measured Target and a prediction from each fit.
+The comparison reports how many additional rows the fill could score. Ties favor dropping
+rows. The Run file's `suite.budget` gives the guided Search an allowance of work. The Search
+can also try iterative imputation when that allowance covers its stated cost and the
+Training data supports the fit.
+
 ## What it assumes, and how the Toolbox checks
 
 That the fill is worked out without looking at the rows the models are scored on. The Toolbox
-works out each fill on the Training part only, after the Split, so a Validation or Confirmation
-value never moves it, and the scores stay honest. The same value then fills the Validation and
-Confirmation rows.
+works out each fill on the Training part only, after the Split. A fixed fill applies the same
+Training value to every missing entry. Iterative imputation can estimate a different value
+for each row using its other Predictor values and the fit from Training.
 
 That the filled rows may differ from the rest. The missing indicator lets each model see which
 rows were filled, so a gap between them shows in the indicator's own coefficient rather than
@@ -60,9 +75,9 @@ A fill has no effect size of its own; it changes how many rows the models read a
 Every n a model's score states counts the rows holding a filled value: "n = 196,400 rows (8,210
 with a filled value)": 8,210 of the 196,400 rows hold a value a fill gave, a number's fill or a
 category's "(missing)" level, and that value is never counted as measured. Each filled
-Predictor's Lineage says what it was filled with, on how many rows, and which column marks
-them: "filled with the Training median 12.4 where missing (34,100 rows); price_was_missing
-marks them".
+Predictor's Lineage says what filled it and on how many rows. When the Predictor has an
+indicator, the Lineage names it too. For example, the Training median 12.4 filled 34,100
+missing prices, and `price_was_missing` marks those rows.
 
 ## What it can't tell you
 
