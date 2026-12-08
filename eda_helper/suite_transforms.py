@@ -44,7 +44,7 @@ from .group_features import training_group_means_and_deviations
 from .intervals import level_text, significance_level_of
 from .records import ChangeRecord, Proposal
 from .refusals import Refused, refuse
-from .run_file import OPERATIONS, TRAINING_OPERATIONS, TWO_COLUMN_OPERATIONS
+from .run_file import CENTERED_PRODUCT, OPERATIONS, TRAINING_OPERATIONS, TWO_COLUMN_OPERATIONS
 from .text import number_text
 from .wording import count_of, joined_as_list
 
@@ -431,8 +431,12 @@ def training_combination_values_of(
         if (operation == "ratio" and change.get("positive_training") is True
                 and not _positive_training_of(values, training_rows)):
             return {}
-        if operation == "product" and change.get("center_on_training") is True:
-            values = [_less_training_median(value, training_rows) for value in values]
+        if operation == CENTERED_PRODUCT or change.get("center_on_training") is True:
+            centers = change.get("centers")
+            if centers is None:
+                centers = [_training_median(value, training_rows) for value in values]
+            values = [value - center for value, center in zip(values, centers, strict=True)]
+            operation = "product"
         return {name: _arithmetic_combination_of(operation, values)}
 
 
@@ -468,11 +472,16 @@ def all_positive_finite_of(values: np.ndarray) -> bool:
     return bool(values.size and np.all(np.isfinite(values) & (values > 0)))
 
 
-def _less_training_median(values: np.ndarray, training: np.ndarray) -> np.ndarray:
+def training_centers_of(columns: Mapping[str, pd.Series], names: tuple[str, ...],
+                        training: np.ndarray) -> list[float]:
+    """The Training medians the centered product subtracts before multiplying."""
+    return [_training_median(_numbers_of(columns, name), training) for name in names]
+
+
+def _training_median(values: np.ndarray, training: np.ndarray) -> float:
     observed = values[training & np.isfinite(values)]
     median, = exact_quantiles(observed, [0.5])
-    with np.errstate(over="ignore", invalid="ignore"):
-        return values - median
+    return float(median)
 
 
 def _category_of(series: pd.Series, name: str) -> pd.Series:

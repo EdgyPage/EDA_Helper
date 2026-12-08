@@ -345,6 +345,15 @@ def data_table(data: pd.DataFrame, note: str = "", *, row_classes: list[str] | N
             f"<tbody>{body}</tbody></table>")
 
 
+def data_preview(data: pd.DataFrame) -> str:
+    """Show the ends of a long graph table whose full data is in its linked CSV."""
+    end = 4
+    if len(data) <= 2 * end:
+        return data_table(data)
+    shown = pd.concat([data.head(end), data.tail(end)])
+    return data_table(shown, note="First and last four rows. The linked CSV gives every row.")
+
+
 def _table_alignment(rows: list[tuple[str, list[str]]], table_class: str) -> tuple[str, bool]:
     """Choose table-level numeric alignment when it removes enough actual markup."""
     numeric_bytes = len(_NUMBER_CELL) - len(_TABLE_CELL)

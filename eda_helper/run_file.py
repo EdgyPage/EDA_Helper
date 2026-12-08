@@ -93,6 +93,8 @@ newline, so the Dashboard computes the same hash from the same content.
   also accepts requests for combinations fitted on Training rows. Order the number before
   the category for "slope by level" (a separate slope per level) and "deviation from group"
   (subtract the level's Training mean). "combined" joins categories in the listed order.
+  An accepted "centered product" keeps its Training centers in `parameters`; a "fitted
+  tree rule" keeps the branches and any fitted category labels there.
 - `effects`: the `outcome_time_column`, the time each Unit's outcome is recorded at;
   `follow_up_days`, how many days after a Unit starts its outcome is counted, null for no
   limit; `keyless_lag_days`, the days between a Unit passing a Node with no Unit key and
@@ -193,6 +195,10 @@ WHAT_IF_KEYS = tuple(KEYS["what_if"])
 QUALITY_RULE_KEYS = tuple(KEYS["quality_rule"])
 KIND_KEYS = tuple(KEYS["kind"])
 COMBINATION_KEYS = tuple(KEYS["combination"])
+INTERACTION_PARAMETER_KEYS = tuple(KEYS["interaction_parameters"])
+INTERACTION_CONDITION_KEYS = tuple(KEYS["interaction_condition"])
+CENTERED_PRODUCT = "centered product"
+FITTED_TREE_RULE = "fitted tree rule"
 FLOORS_KEYS = tuple(KEYS["floors"])
 REBALANCE_KEYS = tuple(KEYS["rebalance"])
 CLUSTER_STRATA_KEYS = tuple(KEYS["cluster_strata"])
@@ -726,7 +732,7 @@ def _in_fixed_order(run_file: dict[str, object]) -> dict[str, object]:
     stages = tuple(ALLOWED_VALUES["pin"])
     ordered["suite"]["pin"] = {model: _keys_in_order(choices, stages)
                                for model, choices in ordered["suite"]["pin"].items()}
-    ordered["combinations"] = [_keys_in_order(combination, COMBINATION_KEYS)
+    ordered["combinations"] = [_ordered_combination(combination)
                                for combination in ordered["combinations"]]
     ordered["quality_rules"] = [_keys_in_order(rule, QUALITY_RULE_KEYS)
                                 for rule in ordered["quality_rules"]]
@@ -742,6 +748,18 @@ def _in_fixed_order(run_file: dict[str, object]) -> dict[str, object]:
                             for proposal in ordered["proposals"]]
     ordered["decisions"] = {proposal_id: _keys_in_order(decision, DECISION_KEYS)
                             for proposal_id, decision in ordered["decisions"].items()}
+    return ordered
+
+
+def _ordered_combination(combination: dict[str, object]) -> dict[str, object]:
+    """Keep fitted parameters in the same order in each Run file and hash."""
+    ordered = _keys_in_order(combination, COMBINATION_KEYS)
+    if "parameters" in ordered:
+        parameters = _keys_in_order(ordered["parameters"], INTERACTION_PARAMETER_KEYS)
+        if "conditions" in parameters:
+            parameters["conditions"] = [_keys_in_order(item, INTERACTION_CONDITION_KEYS)
+                                       for item in parameters["conditions"]]
+        ordered["parameters"] = parameters
     return ordered
 
 
@@ -839,6 +857,13 @@ def problems_in_run_file(run_file: object) -> list[str]:
     return problems
 
 
+def combination_needs_training(item: dict[str, object]) -> bool:
+    """Whether a named Run-file combination needs Explore's Training rows."""
+    parameters = item.get("parameters", {})
+    return (item["operation"] in TRAINING_OPERATIONS
+            or parameters.get("positive_training") is True)
+
+
 def warnings_in_run_file(run_file: object) -> list[str]:
     """Every warning about a valid Run file, each a plain sentence that starts with what it is
     about: a value the run uses as written, though outside the range it runs best in (the
@@ -868,7 +893,7 @@ def warnings_in_run_file(run_file: object) -> list[str]:
     if run_file["workflow"] == "prepare":
         warnings += [_sentence("training_combination", name=item["name"],
                                operation=item["operation"]) for item in run_file["combinations"]
-                     if item["operation"] in TRAINING_OPERATIONS]
+                     if combination_needs_training(item)]
     return warnings + _graphs_warnings(run_file["graphs"])
 
 
@@ -1610,7 +1635,7 @@ def _combinations_problems(combinations: object) -> list[str]:
 
 def _combination_problems(label: str, combination: object) -> list[str]:
     """Why `combination` isn't one Predictor made from columns by one operation."""
-    problems = _object_problems(label, combination, COMBINATION_KEYS)
+    problems = _object_problems(label, combination, COMBINATION_KEYS, optional=("parameters",))
     if problems:
         return problems
     if not _is_text(combination["name"]):
@@ -1625,10 +1650,79 @@ def _combination_problems(label: str, combination: object) -> list[str]:
     if operation in TWO_COLUMN_OPERATIONS and count != 2:
         problems.append(_sentence("two_columns_exactly", label=label, operation=operation,
                                   count=count))
-    if operation not in TWO_COLUMN_OPERATIONS and count < 2:
+    if operation not in (*TWO_COLUMN_OPERATIONS, FITTED_TREE_RULE) and count < 2:
         problems.append(_sentence("two_columns_or_more", label=label, operation=operation,
                                   count=count))
+    problems += _interaction_parameter_problems(label, combination)
     return problems
+
+
+def _interaction_parameter_problems(label: str, combination: dict[str, object]) -> list[str]:
+    """Check the saved fitting decisions for the named operation."""
+    operation = combination["operation"]
+    parameters = combination.get("parameters", {})
+    extra = {CENTERED_PRODUCT: ("centers",), FITTED_TREE_RULE: ("conditions",
+             "use_prepared_inputs"), "ratio": ("positive_training",)}.get(operation, ())
+    keys = ("target", "decision_id", *extra)
+    problems = _object_problems(f"{label}.parameters", parameters, keys, optional=keys)
+    if problems:
+        return problems
+    for key in ("target", "decision_id"):
+        if key in parameters and not _is_text(parameters[key]):
+            problems.append(_sentence("interaction_parameter_operation", label=label))
+            break
+    positive = parameters.get("positive_training", False)
+    if not isinstance(positive, bool):
+        problems.append(_sentence("interaction_parameter_operation", label=label))
+    if operation == CENTERED_PRODUCT:
+        centers = parameters.get("centers")
+        if not (isinstance(centers, list) and len(centers) == 2
+                and all(_is_json_number(center) for center in centers)):
+            problems.append(_sentence("interaction_centers", label=label))
+    if operation == FITTED_TREE_RULE:
+        problems += _fitted_rule_problems(label, combination["columns"], parameters)
+    return problems
+
+
+def _fitted_rule_problems(label: str, names: list[str],
+                          parameters: dict[str, object]) -> list[str]:
+    """A saved tree rule has one or two valid branches on the named columns."""
+    conditions = parameters.get("conditions")
+    if not isinstance(conditions, list) or not 1 <= len(conditions) <= 2:
+        return [_sentence("interaction_conditions", label=label)]
+    if not all(isinstance(item, dict) for item in conditions):
+        return [_sentence("interaction_conditions", label=label)]
+    columns = [item.get("column") for item in conditions]
+    if not all(_is_text(name) for name in columns) or set(names) != set(columns):
+        return [_sentence("interaction_conditions", label=label)]
+    if (not isinstance(parameters.get("use_prepared_inputs"), bool)
+            or not all(_is_rule_branch(item) for item in conditions)):
+        return [_sentence("interaction_branch", label=label)]
+    return []
+
+
+def _is_rule_branch(item: dict[str, object]) -> bool:
+    """Check the numeric or categorical branch before an Analysis run uses it."""
+    if set(item).difference({"category_levels"}) != set(INTERACTION_CONDITION_KEYS[:-1]):
+        return False
+    if not isinstance(item["left"], bool) or not isinstance(item["missing_left"], bool):
+        return False
+    threshold = item["threshold"]
+    codes, known = item["left_codes"], item["known_codes"]
+    if not all(isinstance(series, list) for series in (codes, known)):
+        return False
+    if not all(type(code) is int and 0 <= code <= LARGEST_WHOLE_NUMBER
+               for code in (*codes, *known)):
+        return False
+    if threshold is not None:
+        return _is_json_number(threshold) and not (codes or known or "category_levels" in item)
+    valid = bool(known) and set(codes).issubset(known)
+    if "category_levels" in item:
+        levels = item["category_levels"]
+        valid = (valid and isinstance(levels, list)
+                 and all(isinstance(level, str) for level in levels)
+                 and len(set(levels)) == len(levels) and max(known) < len(levels))
+    return valid
 
 
 def _effects_problems(effects: object) -> list[str]:

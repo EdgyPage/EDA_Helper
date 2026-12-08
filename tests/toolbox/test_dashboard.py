@@ -253,8 +253,10 @@ def test_combinations_and_cleaning_scripts_are_edited_whole() -> None:
     for section, keys in [("combinations", run_file.COMBINATION_KEYS),
                           ("quality_rules", run_file.QUALITY_RULE_KEYS)]:
         assert panels[section]["kind"] == "rows"
-        assert list(fields_by_key(panels[section])) == list(keys)
-        assert list(panels[section]["new"]) == list(keys)
+        fields = fields_by_key(panels[section])
+        assert list(fields) == list(keys)
+        assert list(panels[section]["new"]) == [key for key in keys
+                                               if not fields[key].get("optional")]
     # Graph requests are picked from the Graph menu, each a whole request in the key order.
     assert panels["graphs"]["kind"] == "graph_requests"
     assert list(panels["graphs"]["new"]) == list(run_file.GRAPH_REQUEST_KEYS)

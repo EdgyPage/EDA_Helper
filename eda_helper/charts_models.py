@@ -248,8 +248,9 @@ def _chart(artifact_id: str, title: str, x_title: str, y_title: str, source: str
         parts.append(legend_marks(frame.left, bottom + 51, entries))
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title, caption=caption, n=rows,
                             data=data, svg="".join([*parts, "</svg>"]))
-    display = data if table_columns is None else data[table_columns]
-    return Chart(artifact=artifact, method=method, data_table=page.data_table(display), css=css,
+    table = (page.data_table(data) if table_columns is None
+             else page.data_preview(data[table_columns]))
+    return Chart(artifact=artifact, method=method, data_table=table, css=css,
                  x_title=x_title, y_title=y_title, series=series,
                  legend=[label for _, label in entries], source_line=source)
 

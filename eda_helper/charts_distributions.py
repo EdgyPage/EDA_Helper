@@ -188,7 +188,8 @@ class Chart:
     (panels side by side, each under its own heading, are one series), and `legend` what its
     legend names, empty where it draws one series. `source_line` is where it came from
     (`records.source_line_text`), which its SVG holds as its `<desc>`; `report.add_figure`
-    refuses a chart with none, or with two series or more and no legend."""
+    refuses a chart with none, or with two series or more and no legend. `inline_svg` can
+    shorten repeated tooltip wording in the page while retaining the full SVG in the packet."""
 
     artifact: ArtifactData
     method: str
@@ -199,6 +200,7 @@ class Chart:
     series: list[str]
     legend: list[str]
     source_line: str
+    inline_svg: str | None = None
 
 
 def axis_title_of(column: str, drawn_for: DrawnFor) -> str:

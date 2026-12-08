@@ -125,7 +125,25 @@
     "name",
     "operation",
     "columns",
-    "notes"
+    "notes",
+    "parameters"
+   ],
+   "interaction_parameters": [
+    "target",
+    "decision_id",
+    "centers",
+    "conditions",
+    "use_prepared_inputs",
+    "positive_training"
+   ],
+   "interaction_condition": [
+    "column",
+    "left",
+    "missing_left",
+    "threshold",
+    "left_codes",
+    "known_codes",
+    "category_levels"
    ],
    "floors": [
     "rows",
@@ -210,18 +228,23 @@
     "sum",
     "slope by level",
     "deviation from group",
-    "combined"
+    "combined",
+    "centered product",
+    "fitted tree rule"
    ],
    "training_operations": [
     "slope by level",
     "deviation from group",
-    "combined"
+    "combined",
+    "centered product",
+    "fitted tree rule"
    ],
    "two_column_operations": [
     "ratio",
     "difference",
     "slope by level",
-    "deviation from group"
+    "deviation from group",
+    "centered product"
    ],
    "grains": [
     "week",
@@ -609,6 +632,10 @@
    "combination_name": "{label}: name needs the new Predictor's name, such as \"revenue_per_order\".",
    "two_columns_exactly": "{label}.columns: a {operation} takes exactly two columns, in order, not {count}.",
    "two_columns_or_more": "{label}.columns: a {operation} takes two columns or more, not {count}.",
+   "interaction_centers": "{label}.parameters.centers: give two finite Training centers in column order.",
+   "interaction_conditions": "{label}.parameters.conditions: give one or two saved branch conditions for the listed columns.",
+   "interaction_branch": "{label}.parameters.conditions: use a finite threshold or known category codes, with true or false branch settings.",
+   "interaction_parameter_operation": "{label}.parameters: keep only parameters for the selected combination operation.",
    "search_time_limit": "effects.search_time_limit_minutes: needs a number of minutes above 0, such as 10, not {value}.",
    "not_a_cleaning_script": "cleaning_scripts: \"{name}\" isn't a Cleaning script's name; name the file in cleaning/, and here, for its Raw data source and the script's number, such as \"orders-1.py\".",
    "two_scripts_for_source": "cleaning_scripts: more than one script for the Raw data source \"{source}\"; a run uses one script per source.",

@@ -30,6 +30,23 @@ PREDICTED = np.array([10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0
 TEN_UNITS = np.arange(10)
 
 
+def test_paired_interaction_misses_point_to_the_segment_whose_excess_goes_away(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(intervals, "RESAMPLES", 20)
+    units = np.arange(240)
+    actual = np.zeros(240)
+    plain = np.repeat([10.0, 1.0], 120)
+    augmented = np.ones(240)
+    found = [segments.Segment(name="north", kind="naive", columns=["site"], rows=units[:120]),
+             segments.Segment(name="south", kind="naive", columns=["site"], rows=units[120:])]
+    result = segments.interaction_misses_of(
+        found, actual, plain, augmented, units, seed=7, level=0.95).set_index("segment")
+    assert result.at["north", "median_error_without_interactions"] == 10.0
+    assert result.at["north", "interaction_gain_low"] == 9.0
+    assert result.at["north", "interaction_lead"]
+    assert not result.at["south", "interaction_lead"]
+
+
 def test_a_segment_s_median_and_90th_percentile_error_match_the_hand_worked_values() -> None:
     measures = segments.error_measures_of(ACTUAL, PREDICTED, TEN_UNITS, seed=1, level=0.95)
     # Misses, sorted: 0, 1, 1, 2, 2, 3, 4, 5, 8, 12. The median is (2 + 3) / 2; the 90th

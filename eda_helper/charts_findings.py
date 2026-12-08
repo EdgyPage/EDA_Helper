@@ -324,14 +324,21 @@ def segment_gaps_chart(table: pd.DataFrame, measures: list[str], target: str,
                             svg=_dots_svg("segment-gaps", artifact_id, (title, source),
                                           drawn_for.level, [block], shared_axis=False,
                                           y_title="Segment"))
-    preview, note = data, ""
+    preview, note, inline_svg = data, "", None
     if reference_preview:
         preview = data.iloc[:1].drop(columns=["kind", "ranked", "note"])
-        note = "The graph's linked CSV gives the scores and intervals for every Segment."
+        note = ("The graph's linked CSV gives the scores, intervals and full notes "
+                "for every Segment.")
+        short = _rows_and_units_texts(shown, part, include_note=False)
+        preview_block = replace(block, panels=[replace(panel, notes=short) for panel in panels])
+        inline_svg = _dots_svg("segment-gaps", artifact_id, (title, source),
+                               drawn_for.level, [preview_block], shared_axis=False,
+                               y_title="Segment")
     data_table = page.data_table(preview, note=note)
     return Chart(artifact=artifact, method=method, data_table=data_table,
                  css=[FRAME_CSS, DOTS_CSS], x_title=_axis_titles_text(panels),
-                 y_title="Segment", series=[target], legend=[], source_line=source)
+                 y_title="Segment", series=[target], legend=[], source_line=source,
+                 inline_svg=inline_svg)
 
 
 def model_errors_chart(tables: dict[str, pd.DataFrame], baseline: str, target: str,
@@ -406,7 +413,8 @@ def _measure_panel(rows: pd.DataFrame, measure: str, target_title: str, referenc
                      reference=reference, reference_name=reference_name)
 
 
-def _rows_and_units_texts(table: pd.DataFrame, part: str) -> list[str]:
+def _rows_and_units_texts(table: pd.DataFrame, part: str, *,
+                          include_note: bool = True) -> list[str]:
     """What each Segment's or model's tooltip adds after its measure, one for each row of
     `table`, a summary table of Segments or models: its rows of the part scored, `part`, and
     its Units, and its note where it has one."""
@@ -414,7 +422,7 @@ def _rows_and_units_texts(table: pd.DataFrame, part: str) -> list[str]:
     for row in table.itertuples(index=False):
         units = count_of(int(row.units), "Unit")
         text = f"{number_text(int(row.rows))} {part} rows from {units}"
-        note = getattr(row, "note", "")
+        note = getattr(row, "note", "") if include_note else ""
         if note:
             text += f". {note}"
         texts.append(text)
@@ -968,7 +976,7 @@ def _calibration_marks(bins: pd.DataFrame, frame: Frame, model: str,
 
 
 def control_chart(chart: ControlChart, column: str, artifact_id: str, *,
-                  drawn_for: DrawnFor) -> Chart:
+                  drawn_for: DrawnFor, reference_preview: bool = False) -> Chart:
     """A control chart of `column` (`suite_control_charts`' `ControlChart`): each
     panel, one under the other, draws one point per subgroup in time order, joined by a line,
     with its centre line and its limits, each a step for each subgroup, since a subgroup of
@@ -1010,7 +1018,8 @@ def control_chart(chart: ControlChart, column: str, artifact_id: str, *,
     artifact = ArtifactData(id=artifact_id, kind="graph", title=title,
                             caption=" ".join(caption.split()), n=chart.n, data=data,
                             svg="".join(parts))
-    return Chart(artifact=artifact, method=method, data_table=page.data_table(data),
+    table = page.data_preview(data) if reference_preview else page.data_table(data)
+    return Chart(artifact=artifact, method=method, data_table=table,
                  css=[FRAME_CSS, CONTROL_CHART_CSS], x_title=SUBGROUP_AXIS,
                  y_title="; ".join(y_titles), series=[column], legend=[],
                  source_line=source)

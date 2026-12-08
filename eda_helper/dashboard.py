@@ -423,10 +423,16 @@ COMBINATIONS_FIELD = field(
                   'number have a different slope for each category level. The deviation '
                   'option subtracts that level\'s Training mean from each value. "combined" '
                   'joins two or more category columns in the listed order, such as site '
-                  'and shift giving north | weekend. The last three are for Explore.',
+                  'and shift giving north | weekend. Explore saves centered products and '
+                  'fitted tree rules with their parameters when you accept them.',
                   allowed="operations"),
             field("columns", "Columns", "names", "One column name per line, in order."),
-            notes_field()])
+            notes_field(),
+            field("parameters", "Saved parameters", "json",
+                  'Explore fills this in when you accept a fitted interaction. Leave it '
+                  'empty for an ordinary combination. Enter fitted parameters as a JSON '
+                  'object, such as {"centers": [10, 20]} for a centered product.',
+                  optional=True)])
 
 EFFECTS_FIELD = field("effects", "The effects Workflow", "object", fields=[
     field("outcome_time_column", "Outcome time column", "name_or_null",
@@ -1172,8 +1178,9 @@ function warningsInRunFile(runFile) {
     warnings.push(warning);
   }
   if (filled.workflow === 'prepare') {
-    for (const {name, operation} of filled.combinations) {
-      if (ALLOWED_VALUES.training_operations.includes(operation)) {
+    for (const {name, operation, parameters} of filled.combinations) {
+      if (ALLOWED_VALUES.training_operations.includes(operation)
+          || parameters?.positive_training === true) {
         warnings.push(checkSentence('training_combination', {name, operation}));
       }
     }
@@ -2051,7 +2058,7 @@ function combinationsProblems(combinations) {
 }
 
 function combinationProblems(label, combination) {
-  const problems = objectProblems(label, combination, ORDERS.combination);
+  const problems = objectProblems(label, combination, ORDERS.combination, ['parameters']);
   if (problems.length > 0) {
     return problems;
   }
@@ -2071,10 +2078,96 @@ function combinationProblems(label, combination) {
   if (takesTwo && count !== 2) {
     problems.push(checkSentence('two_columns_exactly', {label, operation, count}));
   }
-  if (!takesTwo && count < 2) {
+  if (!takesTwo && operation !== 'fitted tree rule' && count < 2) {
     problems.push(checkSentence('two_columns_or_more', {label, operation, count}));
   }
+  problems.push(...interactionParameterProblems(label, combination));
   return problems;
+}
+
+function interactionParameterProblems(label, combination) {
+  const parameters = hasKey(combination, 'parameters') ? combination.parameters : {};
+  const keys = ['target', 'decision_id'];
+  const operation = combination.operation;
+  if (operation === 'centered product') keys.push('centers');
+  if (operation === 'fitted tree rule') keys.push('conditions', 'use_prepared_inputs');
+  if (operation === 'ratio') keys.push('positive_training');
+  const problems = objectProblems(label + '.parameters', parameters, keys, keys);
+  if (problems.length) return problems;
+  const textKeys = ['target', 'decision_id'];
+  if (textKeys.some(key => hasKey(parameters, key) && !isText(parameters[key]))) {
+    problems.push(checkSentence('interaction_parameter_operation', {label}));
+  }
+  const positive = parameters.positive_training;
+  if (hasKey(parameters, 'positive_training') && typeof positive !== 'boolean') {
+    problems.push(checkSentence('interaction_parameter_operation', {label}));
+  }
+  if (operation === 'centered product') {
+    const centers = parameters.centers;
+    if (!Array.isArray(centers) || centers.length !== 2 || !centers.every(isNumber)) {
+      problems.push(checkSentence('interaction_centers', {label}));
+    }
+  }
+  if (operation === 'fitted tree rule') {
+    problems.push(...fittedRuleProblems(label, combination.columns, parameters));
+  }
+  return problems;
+}
+
+function fittedRuleProblems(label, keys, parameters) {
+  const conditions = parameters.conditions;
+  if (!Array.isArray(conditions) || conditions.length < 1 || conditions.length > 2
+      || !conditions.every(isObject)) {
+    return [checkSentence('interaction_conditions', {label})];
+  }
+  const names = conditions.map(condition => condition.column);
+  if (!names.every(isText) || !names.every(name => keys.includes(name))
+      || !keys.every(key => names.includes(key))) {
+    return [checkSentence('interaction_conditions', {label})];
+  }
+  if (typeof parameters.use_prepared_inputs !== 'boolean' || !conditions.every(isRuleBranch)) {
+    return [checkSentence('interaction_branch', {label})];
+  }
+  return [];
+}
+
+function isRuleBranch(condition) {
+  const required = ORDERS.interaction_condition.filter(key => key !== 'category_levels');
+  const keys = Object.keys(condition).filter(key => key !== 'category_levels');
+  if (keys.length !== required.length || !required.every(key => hasKey(condition, key))) {
+    return false;
+  }
+  const {left, missing_left, threshold, left_codes, known_codes} = condition;
+  if (typeof left !== 'boolean' || typeof missing_left !== 'boolean') return false;
+  if (!Array.isArray(left_codes) || !Array.isArray(known_codes)) return false;
+  if (![...left_codes, ...known_codes].every(code => Number.isSafeInteger(code) && code >= 0)) {
+    return false;
+  }
+  if (threshold === null) {
+    const hasKnownCodes = known_codes.length
+      && left_codes.every(code => known_codes.includes(code));
+    if (!hasKnownCodes) return false;
+    if (hasKey(condition, 'category_levels')) {
+      const levels = condition.category_levels;
+      return Array.isArray(levels) && levels.every(name => typeof name === 'string')
+        && new Set(levels).size === levels.length && Math.max(...known_codes) < levels.length;
+    }
+    return true;
+  }
+  return isNumber(threshold) && left_codes.length === 0 && known_codes.length === 0
+    && !hasKey(condition, 'category_levels');
+}
+
+function orderedCombination(combination) {
+  const ordered = keysInOrder(combination, ORDERS.combination);
+  if (hasKey(ordered, 'parameters')) {
+    ordered.parameters = keysInOrder(ordered.parameters, ORDERS.interaction_parameters);
+    if (hasKey(ordered.parameters, 'conditions')) {
+      ordered.parameters.conditions = ordered.parameters.conditions.map(
+        condition => keysInOrder(condition, ORDERS.interaction_condition));
+    }
+  }
+  return ordered;
 }
 
 function effectsProblems(effects) {
@@ -2344,8 +2437,7 @@ function inFixedOrder(runFile) {
   const stages = Object.keys(ALLOWED_VALUES.pin);
   ordered.suite.pin = Object.fromEntries(Object.entries(ordered.suite.pin).map(
     ([model, choices]) => [model, keysInOrder(choices, stages)]));
-  ordered.combinations = ordered.combinations.map(
-    combination => keysInOrder(combination, ORDERS.combination));
+  ordered.combinations = ordered.combinations.map(orderedCombination);
   ordered.quality_rules = ordered.quality_rules.map(
     rule => keysInOrder(rule, ORDERS.quality_rule));
   ordered.graphs = ordered.graphs.map(request => keysInOrder(request, ORDERS.graph_request));
@@ -2650,12 +2742,17 @@ function notesField(holder, field, path) {
 
 // A small editable JSON value, with any typing error shown before the edit can be saved.
 function jsonField(holder, field, path) {
-  const shown = withoutKeptPlaceMarks(JSON.stringify(holder[field.key], null, 2));
+  const shown = hasKey(holder, field.key)
+    ? withoutKeptPlaceMarks(JSON.stringify(holder[field.key], null, 2)) : '';
   const box = make('textarea', {rows: 4, value: shown}, []);
   box.addEventListener('input', () => {
     delete current.typingProblems[path];
     try {
-      holder[field.key] = parsedKeepingKeyOrder(box.value);
+      if (field.optional && box.value.trim() === '') {
+        delete holder[field.key];
+      } else {
+        holder[field.key] = parsedKeepingKeyOrder(box.value);
+      }
     } catch {
       current.typingProblems[path] = `${path}: enter valid JSON, using the example above.`;
     }
@@ -2958,6 +3055,10 @@ function proposalElement(decisions, proposal, index) {
   if (proposal.step === GRAPH.search_step) {
     parts.push(foundGraphElement(proposal));
   }
+  if (proposal.id.startsWith('interaction:')) {
+    parts.push(make('p', {className: 'help'}, ['Accept to save the fitted recipe under '
+      + 'Combination Predictors. Write a separate combination to use a different recipe.']));
+  }
   parts.push(answerElement(decisions, proposal, original, index));
   return make('article', {className: 'proposal'}, parts);
 }
@@ -3015,7 +3116,9 @@ function answerElement(decisions, proposal, original, index) {
   if (original !== null && original.stale) {
     chosen = null;
   }
-  const radios = ['', ...ALLOWED_VALUES.answers].map(answer => make('input', {type: 'radio',
+  const answers = ALLOWED_VALUES.answers.filter(answer =>
+    answer !== 'change' || !proposal.id.startsWith('interaction:'));
+  const radios = ['', ...answers].map(answer => make('input', {type: 'radio',
     name: `answer-${index}`, value: answer, checked: answer === chosen,
     disabled: answer === 'accept' && proposal.refuse.length > 0}, []));
   const answerLabels = radios.map(radio => make('label', {className: 'answer'},

@@ -19,10 +19,12 @@ from .cache import exact_quantiles, stated_sample
 from .clean_dataset import PART_COLUMN
 from .records import LedgerEntry, Proposal, Sample
 from .refusals import Refused, refuse
+from .run_file import CENTERED_PRODUCT, FITTED_TREE_RULE
 from .suite_models import EXPLANATORY_ROWS, NUMBER_TYPES, FittedModel, ModelRows, row_losses_of
 from .suite_transforms import (all_positive_finite_of, combination_name_and_operation_of,
                                is_category_dtype, is_number_dtype, numbers_of,
-                               ranked_training_levels_of, training_combination_values_of)
+                               ranked_training_levels_of, training_centers_of,
+                               training_combination_values_of)
 from .text import number_text
 
 # The most Training rows screened for interactions.
@@ -63,7 +65,10 @@ _TABLE_COLUMNS = ["first", "second", "conditions", "fast_score", "sources", "wei
 _TEST_COLUMNS = ["rank", "first", "second", "conditions", "sources", "operation",
                  "name", "score", "training_n", "n", "units", "fitted_models", "resamples",
                  "gain", "interval_low",
-                 "interval_high", "p_value", "adjusted_p_value", "kept", "note"]
+                 "interval_high", "p_value", "adjusted_p_value", "kept", "note",
+                 "slope_first_level", "slope_first", "slope_second_level", "slope_second",
+                 "slope_contrast", "slope_contrast_low", "slope_contrast_high",
+                 "slope_contrast_n"]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -120,19 +125,33 @@ class InteractionFeature:
 
 
 @dataclass(frozen=True, kw_only=True)
+class SlopeContrast:
+    """Two Validation slopes and the Unit-clustered interval for their signed difference."""
+
+    first: str
+    second: str
+    first_slope: float
+    second_slope: float
+    difference: float
+    interval: tuple[float, float]
+    n: int
+
+
+@dataclass(frozen=True, kw_only=True)
 class InteractionTests:
     """The Validation table, its Test ledger rows, and the Proposals it supports."""
 
     table: pd.DataFrame
     ledger_entries: tuple[LedgerEntry, ...]
     proposals: tuple[Proposal, ...]
+    slope_comparisons: dict[str, SlopeContrast]
 
 
 def interaction_features_of(
     columns: Mapping[str, pd.Series], candidate: InteractionCandidate, *,
     training_rows: np.ndarray, target: np.ndarray | None = None,
     units: np.ndarray | None = None, model_rows: ModelRows | None = None,
-    reserved_names: Collection[str] = (),
+    reserved_names: Collection[str] = (), target_name: str | None = None,
 ) -> tuple[InteractionFeature, ...]:
     """Make the candidate's features in row order, using only the indicated Training rows.
 
@@ -146,7 +165,12 @@ def interaction_features_of(
         occupied.update(model_rows.predictors)
     for operation, predictors in _operations_of(columns, candidate):
         change = _feature_change_of(operation, predictors, candidate,
-                                    use_prepared_inputs=model_rows is not None)
+                                    use_prepared_inputs=model_rows is not None,
+                                    target_name=target_name)
+        if operation == "rule" and model_rows is not None:
+            _save_rule_category_levels(change["conditions"], model_rows)
+        if change.get("center_on_training"):
+            change["centers"] = training_centers_of(columns, predictors, training_rows)
         values = _feature_values_of(columns, predictors, change, training_rows,
                                     target, units, model_rows)
         _avoid_column_collisions(occupied, change, values)
@@ -182,11 +206,14 @@ def _is_interaction_source(columns: Mapping[str, pd.Series], name: str) -> bool:
 
 def _feature_change_of(operation: str, predictors: tuple[str, ...],
                        candidate: InteractionCandidate, *,
-                       use_prepared_inputs: bool) -> dict[str, object]:
+                       use_prepared_inputs: bool, target_name: str | None) -> dict[str, object]:
     conditions = [_condition_change_of(condition) for condition in candidate.conditions]
     preparation = use_prepared_inputs if operation == "rule" else None
-    identity = json.dumps([operation, predictors, conditions, preparation], sort_keys=True)
-    digest = sha256(identity.encode("utf-8")).hexdigest()[:12]
+    identity = [operation, predictors, conditions, preparation]
+    if target_name is not None:
+        identity.append(target_name)
+    serialized = json.dumps(identity, sort_keys=True)
+    digest = sha256(serialized.encode("utf-8")).hexdigest()[:12]
     label = id_name_of("_".join((*predictors, operation)))
     change = {"transform": "combination", "operation": operation,
               "name": f"{label}_{digest}", "columns": list(predictors)}
@@ -207,6 +234,13 @@ def _condition_change_of(condition: RuleCondition) -> dict[str, object]:
     values["left_codes"] = [int(code) for code in condition.left_codes]
     values["known_codes"] = [int(code) for code in condition.known_codes]
     return values
+
+
+def _save_rule_category_levels(conditions: list[dict[str, object]], rows: ModelRows) -> None:
+    """Record the labels behind the tree's prepared codes, in their fitted order."""
+    for condition in conditions:
+        if condition["known_codes"] and condition["column"] in rows.levels:
+            condition["category_levels"] = list(rows.levels[condition["column"]])
 
 
 def _avoid_column_collisions(
@@ -230,33 +264,59 @@ def _feature_values_of(
     model_rows: ModelRows | None,
 ) -> dict[str, np.ndarray | pd.Categorical]:
     name, operation = combination_name_and_operation_of(change)
-    if operation == "rule":
+    if operation in ("rule", FITTED_TREE_RULE):
         prepared = change.get("use_prepared_inputs", model_rows is not None)
         if not isinstance(prepared, bool):
             refuse("Give 'use_prepared_inputs' as true or false in the saved rule.")
         if prepared and model_rows is None:
             refuse("This rule needs the prepared Predictors the fitted tree used.")
         conditions = _rule_conditions_from_change(change)
-        values = _rule_columns_of(columns, conditions, model_rows if prepared else None)
-        return {name: rule_indicator_of(conditions, values)}
+        frozen = {condition["column"]: condition["category_levels"]
+                  for condition in change["conditions"] if "category_levels" in condition}
+        values = _rule_columns_of(columns, conditions, model_rows if prepared else None, frozen)
+        return {name: rule_indicator_of(conditions, values).astype(float)}
     return training_combination_values_of(columns, list(predictors), change, training_rows,
                                           target=target, units=units)
 
 
 def _rule_columns_of(columns: Mapping[str, pd.Series], conditions: tuple[RuleCondition, ...],
-                     model_rows: ModelRows | None) -> dict[str, np.ndarray]:
+                     model_rows: ModelRows | None,
+                     frozen: dict[str, list[str]]) -> dict[str, np.ndarray]:
     names = dict.fromkeys(condition.column for condition in conditions)
     prepared = {} if model_rows is None else model_rows.predictors
     values = {}
     for name in names:
         if name in prepared:
-            values[name] = prepared[name]
+            held = prepared[name]
+            if name in frozen:
+                current = model_rows.levels.get(name, [])
+                held = _saved_category_codes(held, current, frozen[name])
+            values[name] = held
         elif model_rows is None and _is_interaction_source(columns, name):
-            values[name] = numbers_of(columns[name])
+            held = numbers_of(columns[name])
+            if name in frozen and is_category_dtype(columns[name].dtype):
+                current = ["False", "True"]
+                if isinstance(columns[name].dtype, pd.CategoricalDtype):
+                    current = [str(level) for level in columns[name].cat.categories]
+                held = _saved_category_codes(held, current, frozen[name])
+            values[name] = held
         else:
             refuse(f"The rule needs the prepared Predictor {name!r}. Give the same prepared "
                    "Predictors the tree used when it learned this rule.")
     return values
+
+
+def _saved_category_codes(values: np.ndarray, current: list[str],
+                          fitted: list[str]) -> np.ndarray:
+    """Read today's prepared codes in the fitted tree's label order."""
+    if current == fitted:
+        return values
+    lookup = {name: index for index, name in enumerate(fitted)}
+    saved_codes = np.array([lookup.get(name, -1) for name in current], dtype=float)
+    mapped = np.full(len(values), -1.0)
+    present = np.isfinite(values) & (values >= 0) & (values < len(current))
+    mapped[present] = saved_codes[values[present].astype(int)]
+    return mapped
 
 
 def _rule_conditions_from_change(change: dict[str, object]) -> tuple[RuleCondition, ...]:
@@ -322,6 +382,24 @@ def replay_interaction_of(
     return values
 
 
+def saved_interaction_of(proposal: dict[str, object]) -> dict[str, object]:
+    """Give an accepted interaction its explicit Run-file operation and fitted parameters."""
+    change = proposal["change"]
+    operation = change["operation"]
+    parameters = {"target": change["target"], "decision_id": proposal["id"]}
+    if change.get("center_on_training"):
+        operation = CENTERED_PRODUCT
+        parameters["centers"] = change["centers"]
+    if operation == "rule":
+        operation = FITTED_TREE_RULE
+        parameters["conditions"] = change["conditions"]
+        parameters["use_prepared_inputs"] = change["use_prepared_inputs"]
+    if change.get("positive_training"):
+        parameters["positive_training"] = True
+    return {"name": change["name"], "operation": operation, "columns": proposal["columns"],
+            "notes": proposal["evidence"], "parameters": parameters}
+
+
 @dataclass(frozen=True, kw_only=True)
 class _ValidationRows:
     values: np.ndarray
@@ -331,6 +409,9 @@ class _ValidationRows:
     units: np.ndarray
     weights: np.ndarray | None
     score_type: str
+    source_training: np.ndarray
+    source_values: np.ndarray
+    source_units: np.ndarray
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -339,6 +420,7 @@ class _TestSettings:
     level: float
     draws: InteractionDrawPlan
     reserved_names: set[str]
+    target: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -365,6 +447,16 @@ class _FeatureTest:
     gain: float | None = None
     interval: tuple[float, float] | None = None
     p_value: float | None = None
+    note: str = ""
+    slopes: SlopeContrast | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class _FittedComparison:
+    """Validation losses paired by row and the Training fit that produced them."""
+
+    gains: np.ndarray
+    fitted_models: int
     note: str = ""
 
 
@@ -406,17 +498,18 @@ def test_interactions_of(
                    for rank, candidate in enumerate(candidates, start=1)]
         return _interaction_tests(skipped, target, rows.score_type, artifact_id, level,
                                   model_rows, weighted=weights is not None)
-    settings = _TestSettings(seed=seed, level=level, draws=draws, reserved_names=occupied)
+    settings = _TestSettings(seed=seed, level=level, draws=draws, reserved_names=occupied,
+                             target=target)
     tested = []
     last_names = ()
     for rank, candidate in enumerate(candidates, start=1):
         names = candidate.predictors
         if rank == 1 or names != last_names:
-            observed = {name: columns[name].iloc[rows.positions] for name in names
-                        if name in columns}
-            main, levels = _model_columns_of(observed, rows.training)
+            observed = {name: columns[name] for name in names if name in columns}
+            scored = {name: values.iloc[rows.positions] for name, values in observed.items()}
+            main, levels = _model_columns_of(scored, rows.training)
             last_names = names
-        prepared = _prepared_rule_rows_of(candidate, model_rows, rows.positions)
+        prepared = model_rows if candidate.conditions else None
         tested.extend(_candidate_tests_of(rank, candidate, observed, rows, main, levels,
                                           settings, prepared))
     return _interaction_tests(tested, target, rows.score_type, artifact_id, level, model_rows,
@@ -447,15 +540,21 @@ def _validation_rows_of(
     if weights is not None and np.shape(weights) != (len(parts),):
         refuse("Give one Split stratum weight per row, in the same order as the columns.")
     row_weights = None if weights is None else np.asarray(weights)[positions]
-    if units is not None:
-        row_units = units[positions]
-    elif unit_key is None:
-        row_units = np.arange(len(positions))
-    else:
-        row_units = _units_from_key(columns[unit_key].iloc[positions])
+    if units is None and unit_key is not None:
+        units = _units_from_key(columns[unit_key])
+    source_units = interaction_units_of(len(parts), units)
+    source_values = np.full(len(parts), np.nan)
+    source_values[positions] = values
+    training &= np.isfinite(source_values)
     return _ValidationRows(values=values, positions=positions, training=training[positions],
-                           validation=validation[positions], units=row_units,
-                           weights=row_weights, score_type=score_type)
+                           validation=validation[positions], units=source_units[positions],
+                           weights=row_weights, score_type=score_type, source_training=training,
+                           source_units=source_units, source_values=source_values)
+
+
+def interaction_units_of(rows: int, units: np.ndarray | None) -> np.ndarray:
+    """Use the same canonical Split Units or one Unit per row for fitting and replay."""
+    return np.arange(rows) if units is None else units
 
 
 def _units_from_key(key: pd.Series) -> np.ndarray:
@@ -516,16 +615,6 @@ def _potential_tests_of(columns: Mapping[str, pd.Series],
     return count
 
 
-def _prepared_rule_rows_of(candidate: InteractionCandidate, model_rows: ModelRows | None,
-                           positions: np.ndarray) -> ModelRows | None:
-    if not candidate.conditions or model_rows is None:
-        return None
-    names = {condition.column for condition in candidate.conditions}
-    names.update(candidate.predictors)
-    predictors = _sampled_rule_predictors_of(model_rows, names, positions)
-    return replace(model_rows, predictors=predictors)
-
-
 def _model_columns_of(
     columns: Mapping[str, pd.Series | np.ndarray | pd.Categorical], training: np.ndarray,
 ) -> tuple[dict[str, np.ndarray], dict[str, list[str]]]:
@@ -553,18 +642,18 @@ def _candidate_tests_of(
     settings: _TestSettings, model_rows: ModelRows | None,
 ) -> list[_FeatureTest]:
     try:
-        features = interaction_features_of(columns, candidate, training_rows=rows.training,
-                                           target=rows.values, units=rows.units,
-                                           model_rows=model_rows,
-                                           reserved_names=settings.reserved_names)
+        features = interaction_features_of(
+            columns, candidate, training_rows=rows.source_training,
+            target=rows.source_values, units=rows.source_units, model_rows=model_rows,
+            reserved_names=settings.reserved_names, target_name=settings.target)
     except Refused as error:
         return [_untested_candidate(rank, candidate, str(error))]
     if not features:
         note = "No interaction feature was made from these columns."
         return [_untested_candidate(rank, candidate, note)]
     if model_rows is not None:
-        prepared = {name: model_rows.predictors[name] for name in candidate.predictors
-                    if name in model_rows.predictors}
+        prepared = _sampled_rule_predictors_of(model_rows, set(candidate.predictors),
+                                               rows.positions)
         main = main | prepared
         levels = {name: labels for name, labels in levels.items() if name not in prepared}
         levels = levels | {name: model_rows.levels[name]
@@ -572,7 +661,9 @@ def _candidate_tests_of(
     if not all(name in main for name in candidate.predictors):
         note = "The comparison needs all of the candidate's main-effect Predictors."
         return [_untested_candidate(rank, candidate, note)]
-    return [_test_feature(rank, candidate, feature, rows, main, levels, settings)
+    return [_test_feature(rank, candidate, replace(feature, columns={
+        name: values[rows.positions] for name, values in feature.columns.items()}),
+        rows, main, levels, settings, columns.get(feature.predictors[-1]))
             for feature in features]
 
 
@@ -585,7 +676,7 @@ def _untested_candidate(rank: int, candidate: InteractionCandidate, note: str) -
 def _test_feature(
     rank: int, candidate: InteractionCandidate, feature: InteractionFeature,
     rows: _ValidationRows, main: dict[str, np.ndarray], main_levels: dict[str, list[str]],
-    settings: _TestSettings,
+    settings: _TestSettings, group: pd.Series | None,
 ) -> _FeatureTest:
     extra, extra_levels = _model_columns_of(feature.columns, rows.training)
     predictors = main | extra
@@ -611,29 +702,74 @@ def _test_feature(
         note = "The interval needs at least two Validation Units with positive weight."
         return replace(evidence, note=note)
     return _fit_test_of(evidence, rows, predictors, levels, main, training, validation,
-                        unit_codes, settings, weights)
+                        unit_codes, settings, weights, group)
 
 
 def _fit_test_of(
     evidence: _FeatureTest, rows: _ValidationRows, predictors: dict[str, np.ndarray],
     levels: dict[str, list[str]], main: dict[str, np.ndarray], training: np.ndarray,
     validation: np.ndarray, unit_codes: np.ndarray, settings: _TestSettings,
-    weights: np.ndarray | None,
+    weights: np.ndarray | None, group: pd.Series | None,
 ) -> _FeatureTest:
     try:
-        gains, fit_count, note = _row_gains_of(rows, predictors, levels, main,
-                                              training, validation)
+        fit = _row_gains_of(rows, predictors, levels, main, training, validation)
     except (Refused, np.linalg.LinAlgError) as error:
         return replace(evidence, note=f"The model comparison could not be fitted. {error}")
-    evidence = replace(evidence, fitted_models=fit_count)
-    if not np.isfinite(gains).all():
+    if not fit.fitted_models:
+        return replace(evidence, note=fit.note)
+    evidence = replace(evidence, fitted_models=fit.fitted_models)
+    if not np.isfinite(fit.gains).all():
         return replace(evidence, note="The fits need finite predictions and Validation losses.")
-    gain, interval, p_value = _paired_gain_of(gains, unit_codes, evidence.units,
+    gain, interval, p_value = _paired_gain_of(fit.gains, unit_codes, evidence.units,
                                              settings, weights)
-    if settings.draws.note:
-        note = f"{note} {settings.draws.note}".strip()
+    note = f"{fit.note} {settings.draws.note}".strip()
+    slopes = _validation_slopes_of(evidence, rows, predictors, validation, group,
+                                  settings.level)
     return replace(evidence, gain=gain, interval=interval, p_value=p_value, note=note,
-                   resamples=settings.draws.draws_per_test)
+                   slopes=slopes, resamples=settings.draws.draws_per_test)
+
+
+def _validation_slopes_of(
+    test: _FeatureTest, rows: _ValidationRows, predictors: dict[str, np.ndarray],
+    validation: np.ndarray, group: pd.Series | None, level: float,
+) -> SlopeContrast | None:
+    """Compare Training-selected levels on Validation alone, with whole-Unit inference."""
+    if (test.operation != "slope by level" or group is None
+            or EXPLANATORY_ROWS[rows.score_type] != "ols"):
+        return None
+    codes, labels = pd.factorize(group, sort=True)
+    chosen = ranked_training_levels_of(codes, len(labels), rows.source_training)[:2]
+    if len(chosen) < 2:
+        return None
+    observed = codes[rows.positions]
+    used = validation & np.isin(observed, chosen)
+    units = rows.units[used]
+    first = observed[used] == chosen[0]
+    x = predictors[test.predictors[0]][used]
+    scale = np.max(np.abs(x), initial=0)
+    if (not scale or not np.isfinite(scale)
+            or any(len(np.unique(units[member])) < 2 for member in (first, ~first))):
+        return None
+    x = x / scale
+    x = x - np.median(x)
+    design = {"predictor": x, "first level": first.astype(float),
+              "slope contrast": x * first}
+    try:
+        fit = streamed_fits.ols_fit(rows.values[used], design, standard_errors="clustered",
+                                    clusters=units, level=level)
+    except (Refused, np.linalg.LinAlgError):
+        return None
+    with np.errstate(over="ignore", invalid="ignore"):
+        low, high = (float(bound / scale) for bound in
+                     (fit.interval_low[-1], fit.interval_high[-1]))
+        second, difference = (float(value / scale) for value in
+                              (fit.coefficients[1], fit.coefficients[-1]))
+    first_slope = second + difference
+    if not all(math.isfinite(item) for item in (low, high, first_slope, second, difference)):
+        return None
+    return SlopeContrast(first=str(labels[chosen[0]]), second=str(labels[chosen[1]]),
+                         first_slope=first_slope, second_slope=second,
+                         difference=difference, interval=(low, high), n=fit.rows_used)
 
 
 def _positive_validation_weights(weights: np.ndarray | None,
@@ -670,7 +806,7 @@ def _complete_cases_of(values: np.ndarray, predictors: dict[str, np.ndarray],
 def _row_gains_of(
     rows: _ValidationRows, predictors: dict[str, np.ndarray], levels: dict[str, list[str]],
     main: dict[str, np.ndarray], training: np.ndarray, validation: np.ndarray,
-) -> tuple[np.ndarray, int, str]:
+) -> _FittedComparison:
     training_columns = {name: values[training] for name, values in predictors.items()}
     training_target = rows.values[training]
     main_width = 1 + sum(len(levels[name]) - 1 if name in levels else 1 for name in main)
@@ -685,8 +821,9 @@ def _row_gains_of(
     basis = _independent_terms_of(design)
     main_basis = basis[basis < main_width]
     if len(basis) == len(main_basis):
-        return np.zeros(int(validation.sum())), 0, (
-            "The feature adds no separate term beyond the main effects on Training.")
+        return _FittedComparison(
+            gains=np.zeros(int(validation.sum())), fitted_models=0,
+            note="The feature adds no separate term to the Training model.")
     if len(training_target) <= len(basis):
         refuse("There are too few complete Training rows for the model's terms.")
     model = EXPLANATORY_ROWS[rows.score_type]
@@ -699,7 +836,7 @@ def _row_gains_of(
     validation_columns = {name: values[validation] for name, values in predictors.items()}
     gains = _predicted_gains_of(validation_target, validation_columns, levels, coefficients,
                                 rows.score_type, model)
-    return gains, 2, ""
+    return _FittedComparison(gains=gains, fitted_models=2)
 
 
 def _independent_terms_of(design: np.ndarray) -> np.ndarray:
@@ -855,6 +992,7 @@ def _interaction_tests(tests: list[_FeatureTest], target: str, score_type: str,
     table = []
     ledger_entries = []
     proposals = []
+    slope_comparisons = {}
     levels = model_rows.levels if model_rows is not None else {}
     score = "mean absolute miss" if score_type in NUMBER_TYPES else "log loss"
     if not score_type:
@@ -867,15 +1005,19 @@ def _interaction_tests(tests: list[_FeatureTest], target: str, score_type: str,
                 and test.gain > 0 and test.interval[0] > 0)
         table.append(_test_row_of(test, score, p_value, keep, levels))
         if test.operation:
+            note = f"{test.change.get('name', test.operation)}. {test.note}".strip()
+            if test.slopes is not None:
+                slope_comparisons[note] = test.slopes
             ledger_entries.append(LedgerEntry(
                 method="Interaction features", target=target, columns=list(test.predictors),
-                family="exploratory", shown=True, n=test.n, estimate=test.gain,
+                family="exploratory", shown=test.gain is not None, n=test.n, estimate=test.gain,
                 interval=test.interval, p_value=test.p_value, adjusted_p_value=p_value,
-                artifact_id=artifact_id, note=f"{test.operation}. {test.note}".strip()))
+                artifact_id=artifact_id, note=note))
         if keep:
             proposals.append(_proposal_of(test, target, artifact_id, score, level))
     return InteractionTests(table=pd.DataFrame(table, columns=_TEST_COLUMNS),
-                            ledger_entries=tuple(ledger_entries), proposals=tuple(proposals))
+                            ledger_entries=tuple(ledger_entries), proposals=tuple(proposals),
+                            slope_comparisons=slope_comparisons)
 
 
 def _test_row_of(test: _FeatureTest, score: str, adjusted: float | None, keep: bool,
@@ -885,17 +1027,22 @@ def _test_row_of(test: _FeatureTest, score: str, adjusted: float | None, keep: b
     second = candidate.predictors[1] if len(candidate.predictors) > 1 else ""
     conditions = tuple(_condition_text(condition, levels) for condition in candidate.conditions)
     low, high = test.interval if test.interval is not None else (None, None)
+    slopes = test.slopes
+    contrast = (slopes.first, slopes.first_slope, slopes.second, slopes.second_slope,
+                slopes.difference, *slopes.interval, slopes.n) if slopes else (None,) * 8
     return (test.rank, first, second, conditions, candidate.sources, test.operation,
             test.change.get("name"), score, test.training_n, test.n, test.units,
             test.fitted_models, test.resamples, test.gain,
-            low, high, test.p_value, adjusted, keep, test.note)
+            low, high, test.p_value, adjusted, keep, test.note, *contrast)
 
 
 def _proposal_of(test: _FeatureTest, target: str, artifact_id: str, score: str,
                  level: float) -> Proposal:
     low, high = test.interval
     predictors = ", ".join(test.predictors)
-    evidence = (f"Candidate {test.rank} used {test.operation} with {predictors} and lowered "
+    operation = interaction_operation_of(test.operation)
+    evidence = (f"Candidate {test.rank} in the Training screen used {operation} with "
+                f"{predictors} and lowered "
                 f"{score} by {number_text(test.gain)} on "
                 f"{number_text(test.n)} Validation rows across {number_text(test.units)} Units "
                 f"({intervals.level_text(level)} paired interval {number_text(low)} to "
@@ -904,6 +1051,11 @@ def _proposal_of(test: _FeatureTest, target: str, artifact_id: str, score: str,
     return Proposal(id=proposal_id, step="models",
                     columns=list(test.predictors), change=test.change, evidence=evidence,
                     artifact_ids=[artifact_id])
+
+
+def interaction_operation_of(operation: str) -> str:
+    """Name the fitted recipe as it is saved in the Run file."""
+    return {"product": CENTERED_PRODUCT, "rule": FITTED_TREE_RULE}.get(operation, operation)
 
 
 def screen_of(columns: Mapping[str, pd.Series], target: str, predictors: Sequence[str], *,
@@ -925,22 +1077,25 @@ def screen_of(columns: Mapping[str, pd.Series], target: str, predictors: Sequenc
     `keep=10` sends up to ten ranked candidates forward.
     """
     warnings = []
-    values, is_binary = _target_values_of(columns[target])
-    if values is None:
-        warnings.append("The interaction screen needs a number or two-class Target.")
-        return _screen_result(stated_sample(0, SCREEN_ROWS, seed), [], [], keep, warnings)
-    training = np.isfinite(values)
+    training = np.ones(len(columns[target]), dtype=bool)
     if PART_COLUMN in columns:
         training &= (columns[PART_COLUMN] == "training").to_numpy(dtype=bool, na_value=False)
     if training_eligible is not None:
         training &= training_eligible
     positions = np.flatnonzero(training)
+    values, is_binary = _target_values_of(columns[target].iloc[positions])
+    if values is None:
+        warnings.append("The interaction screen needs a number or two-class Target.")
+        return _screen_result(stated_sample(0, SCREEN_ROWS, seed), [], [], keep, warnings)
+    present = np.isfinite(values)
+    positions = positions[present]
+    values = values[present]
     sample = stated_sample(len(positions), SCREEN_ROWS, seed)
     if sample.size == 0:
         warnings.append("The interaction screen has no Training rows with a Target.")
         return _screen_result(sample, [], [], keep, warnings)
     positions = positions[sample.rows]
-    target_sample = values[positions]
+    target_sample = values[sample.rows]
     bins = {name: _bins_of(columns[name].iloc[positions]) for name in dict.fromkeys(predictors)}
     residuals = _residuals_of(target_sample, bins, is_binary)
     supported = _supported_predictors_of(main_effect_intervals)

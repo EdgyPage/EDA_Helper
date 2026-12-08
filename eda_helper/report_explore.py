@@ -60,7 +60,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import pandas as pd
 
-from . import intervals, page, report
+from . import interactions, intervals, page, report
 from .artifacts import artifact_id_of, packet_path_of
 from .cache import Histogram
 from .charts_distributions import CSS as DISTRIBUTION_CSS
@@ -91,10 +91,14 @@ from .run_plan import BASELINE_ROW, BLANKET_SOURCE, BLANKET_TABLE, FITTED_MODEL_
 from .run_plan import models_offered_for
 from .segments import (FIXED_SHARE, FLOOR_ROWS, FLOOR_UNITS, SEGMENT_TEST_METHOD, found_note_of,
                        leaderboard_slots_of, ranking_measures_of, ranking_rule_of)
-from .steps_explore import (FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE, LEARNING_CURVE_DATA,
+from .steps_explore import (ACCEPTED_INTERACTIONS, FEATURE_PROPOSAL_PREFIX, FEATURE_TABLE,
+                            INTERACTION_SCREEN,
+                            INTERACTION_SEGMENTS,
+                            INTERACTION_TESTS, LEARNING_CURVE_DATA,
                             MISSINGNESS, MISSINGNESS_ENTRY, MODELS_PROFILE, MODEL_CURVE_DATA,
                             NUMBER_GRAPH_FIT,
                             SCORE_DETAIL_IDS, SEGMENTS_PROFILE, WEIGHTS_SENTENCE,
+                            WITH_INTERACTIONS,
                             _pooled_levels_id)
 from .suite_control_charts import CHARTS, RUN_RULES, ChartPanel, ControlChart
 from .suite_models import BAYESIAN_NETWORK_ROW, NUMBER_TYPES, model_row
@@ -213,14 +217,15 @@ def explore_report(inputs: StepInputs) -> report.ReportPage:
     summary_claims, segment_links = _summary_claims_of(inputs, links)
     return report.report_page(
         title=TITLE, inputs=inputs, links=links, sections=sections, lineage=lineage,
-        method_entries=_method_entries(), rows_dropped=_rows_dropped(links, profiles),
+        method_entries=_method_entries(links), rows_dropped=_rows_dropped(links, profiles),
         data_names=_data_names(inputs, links, profiles),
         css=[*DISTRIBUTION_CSS, *FINDINGS_CSS, *MODEL_CSS, EXPLORE_CSS],
         opening=_opening_html(inputs, links, profiles) + segment_links,
-        summary_claims=summary_claims)
+        summary_claims=summary_claims,
+        ledger_context={SEGMENT_TEST_METHOD: ("Segment misses", FIXED_SHARE)})
 
 
-def _method_entries() -> dict[str, str]:
+def _method_entries(links: report.ReportLinks) -> dict[str, str]:
     """The Statistics guide entry of each method the Test ledger names, by its name there:
     every row of the tests tables, the two-way ANOVA, and a Target's difference where a
     Predictor is missing."""
@@ -228,6 +233,7 @@ def _method_entries() -> dict[str, str]:
     entries[TWO_WAY_ANOVA[0]] = TWO_WAY_ANOVA[1]
     entries[MISSINGNESS] = MISSINGNESS_ENTRY
     entries[SEGMENT_TEST_METHOD] = "segment-error-measures"
+    entries["Interaction features"] = _interaction_guide(links)
     return entries
 
 
@@ -314,6 +320,7 @@ def _linked_columns_of(inputs: StepInputs, profiles: list[dict[str, object]]) ->
         if artifact.id.startswith(f"{MODELS_PROFILE}-"):
             for feature in artifact.data.get("features", []):
                 columns.extend(feature["names"])
+            columns.extend(artifact.data.get("interaction_names", []))
     return [str(column) for column in dict.fromkeys(columns)]
 
 
@@ -404,6 +411,8 @@ def _summary_claims_of(inputs: StepInputs,
     comparisons = 0
     for claim in report.claims_of(inputs):
         entry = links.ledger.get(claim.ledger_id)
+        if entry is not None and entry.method == "Interaction features":
+            continue
         if entry is None or entry.method != SEGMENT_TEST_METHOD:
             claims.append(claim)
             continue
@@ -713,7 +722,8 @@ def _control_charts_html(inputs: StepInputs, links: report.ReportLinks,
         name = table.title.removesuffix(" week by week")
         chart = _control_chart_of(table)
         drawn = control_chart(chart, name, table.id.replace("table:", "graph:", 1),
-                              drawn_for=report.drawn_from(links, table.id))
+                              drawn_for=report.drawn_from(links, table.id),
+                              reference_preview=True)
         shown.append(f"<p>{page.escaped_text(table.caption)} "
                      f"{_guide_links(CONTROL_CHART_ENTRIES, links)}</p>")
         shown.append(_figure_drawn_from(drawn, table, links))
@@ -1160,6 +1170,7 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
             shown.append(_table_html(pooled))
     shown += _fills_html(inputs, links, target)
     shown += _features_html(inputs, links, target)
+    shown += _interactions_html(inputs, links, target)
     shown += _checks_html(inputs, links, profile)
     shown += _winner_warnings_of(profile, links, inputs.run_file.get("suite", {}))
     shown += _fit_details_html(inputs, target)
@@ -1167,6 +1178,61 @@ def _models_html(inputs: StepInputs, links: report.ReportLinks, lineage: list[Li
                                 yes_no=profile["target_type"] == "boolean")
     shown += _learning_curves_html(inputs, links, target)
     return "\n".join(shown)
+
+
+def _interactions_html(inputs: StepInputs, links: report.ReportLinks, target: str) -> list[str]:
+    """Read the interaction comparison, its full packet evidence and Decisions."""
+    tested = artifact_id_of(INTERACTION_TESTS, target)
+    screen = artifact_id_of(INTERACTION_SCREEN, target)
+    saved = artifact_id_of(ACCEPTED_INTERACTIONS, target)
+    history = []
+    if saved in links.artifacts:
+        citation = report.citation_chips([saved], links)
+        history = [f"<p>Original evidence for accepted interactions. {citation}</p>"]
+    if tested not in links.artifacts:
+        return history
+    sample = page.escaped_text(links.artifacts[screen].caption)
+    citations = report.citation_chips([screen, tested], links)
+    opening = (f"<p>{sample} Each tested interaction is fitted beside its original "
+               "Predictors on Training and compared on Validation. A positive gain means "
+               f"a lower miss or log loss. {citations}</p>")
+    models = inputs.earlier[MODELS]
+    claims = [claim for claim in models.claims if tested in claim.citations]
+    shown = [opening, *history]
+    table = links.artifacts[tested].data
+    skipped = table.loc[table["gain"].isna()]
+    if not skipped.empty:
+        notes = []
+        for row in skipped.itertuples(index=False):
+            recipe = interactions.interaction_operation_of(row.operation) or "Candidate"
+            pair = joined_as_list([column for column in (row.first, row.second) if column])
+            notes.append(f"<li>{page.escaped_text(f'{recipe} for {pair}. {row.note}')}</li>")
+        title = f"{count_of(len(skipped), 'comparison')} with no measured Validation gain"
+        shown.append(page.collapsed(title, f"<ul>{''.join(notes)}</ul>"))
+    if claims:
+        shown.extend(report.claim_html(
+            replace(claim, guide_entries=[_interaction_guide(links)]), links,
+            effect_label="Validation prediction gain") for claim in claims)
+    proposals = [item for item in models.proposals
+                 if item.id.startswith("interaction:") and tested in item.artifact_ids]
+    if proposals:
+        shown.append("<p>Accept or reject each fitted recipe. Accepting saves the recipe "
+                     "under <code>combinations</code> in the Run file. Call "
+                     "<code>run.go()</code> to rebuild its Predictors in Models using the "
+                     "saved recipe. Write a separate combination to try a different one.</p>")
+        for proposal in proposals:
+            decision = report.decision_of(proposal.id, inputs)
+            recipe = interactions.interaction_operation_of(proposal.change["operation"])
+            displayed = replace(proposal, change={**proposal.change, "operation": recipe})
+            shown.append(report.proposal_html(displayed, decision, links))
+    return [page.collapsed("Interaction screen, tests and Decisions", "".join(shown))]
+
+
+def _interaction_guide(links: report.ReportLinks) -> str:
+    """Link the Guide's comparison method when the bundled Guide includes it."""
+    if "interaction-features" in links.guide_titles:
+        return "interaction-features"
+    return "unit-resampled-interval"
 
 
 def _model_curves_html(inputs: StepInputs, links: report.ReportLinks, target: str, *,
@@ -1597,8 +1663,10 @@ def _model_lists_html(links: report.ReportLinks, lineage: list[LineageEntry],
         shown.append(report.model_predictors_html([str(column) for column in predictors],
                                                   lineage, links))
     if "pruned" not in setup.data["predictor_sets"]:
-        shown.append("<p>No pruning Decision drops a Predictor, so only the full models are "
-                     "fitted.</p>")
+        sentence = "No pruning Decision drops a Predictor"
+        if len(setup.data["predictor_sets"]) == 1:
+            sentence += ", so only the full models are fitted"
+        shown.append(f"<p>{sentence}.</p>")
     added = setup.data["added"]
     if added:
         shown.append("<p>Models added beyond those always run, by name in the Run file's "
@@ -1814,7 +1882,8 @@ def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str) 
         parts.append(f"<p>It predicts {predicts}, and is fitted in every run as the yardstick "
                      f"the other models are scored against. "
                      f"{_guide_links(('baseline-model',), links)}</p>")
-    parts.append(_card_predictors_html(data["predictors"], links))
+    compact = data["predictor_set"] == WITH_INTERACTIONS
+    parts.append(_card_predictors_html(data["predictors"], links, compact=compact))
     settings = [f"{SETTINGS[data['model']][each['setting']].shown_as(each['value'])} (default "
                 f"{SETTINGS[data['model']][each['setting']].default_text})"
                 for each in data["settings"]]
@@ -1830,16 +1899,20 @@ def _card_html(card: ArtifactData, links: report.ReportLinks, target_type: str) 
             rows_text = f"every complete Training row, n = {number_text(sample.size)}"
     parts.append(f"<p>Fitted on {page.escaped_text(rows_text)}; the run's seed is "
                  f"{data['seed']}.</p>")
-    parts.append(_card_fit_html(data, links))
+    parts.append(_card_fit_html(data, links, compact=compact))
     return f'<div class="model-card">{"".join(parts)}</div>'
 
 
-def _card_fit_html(data: dict[str, object], links: report.ReportLinks) -> str:
+def _card_fit_html(data: dict[str, object], links: report.ReportLinks, *,
+                   compact: bool = False) -> str:
     """Read the saved importance, then the formula, rules or library versions."""
     parts = []
     if "importances" in data:
         parts.append(_card_importances_html(data, links))
-    if "formula" in data:
+    if "formula" in data and compact:
+        parts.append("<p>The linked Model card gives the formula, each coefficient and "
+                     "its available interval.</p>")
+    elif "formula" in data:
         parts.append(_card_formula_html(data, links))
     elif "rules" in data:
         items = "".join(f"<li>{page.escaped_text(rule['rule'])}</li>" for rule in data["rules"])
@@ -1857,7 +1930,7 @@ def _sample_of(sample: dict[str, object]) -> Sample:
 
 
 def _card_predictors_html(predictors: list[dict[str, object]],
-                          links: report.ReportLinks) -> str:
+                          links: report.ReportLinks, *, compact: bool = False) -> str:
     """A card's Predictors in the model's order, each linking its Lineage where the page
     gives it one (a fill's missing indicator has none of its own: its Predictor's fill is in
     that Predictor's), with its transform and λ, linking the transform's Statistics guide
@@ -1867,17 +1940,17 @@ def _card_predictors_html(predictors: list[dict[str, object]],
     items = []
     for entry in predictors:
         notes = []
-        transform = entry["transform"]
+        transform = None if compact else entry["transform"]
         if transform is not None and "lambda" in transform:
             entry_name = transform_row(str(transform["transform"])).guide_entry
             notes.append(f"made by the {report.guide_link(entry_name, links)} with λ "
                          f"{number_text(float(transform['lambda']), pastable=True)}")
         elif transform is not None:
             notes.append("made by a transform prepare's Decision accepted")
-        if entry["pooled"]:
+        if entry["pooled"] and not compact:
             notes.append(page.escaped_text(
                 f"levels pooled into one for the models: {', '.join(entry['pooled'])}"))
-        fill = entry["fill"]
+        fill = None if compact else entry["fill"]
         if fill is not None:
             notes.append(page.escaped_text(_card_fill_text(fill)))
         notes_text = ""
@@ -1999,8 +2072,8 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object], views:
     floors, named as using the overall model."""
     target = str(profile["target"])
     shown = ["<p>Segments are groups of Validation rows: one for each value of a Grouping "
-             "column and month (naive), those a tree and a scan find where the best overall "
-             "model's large misses gather, and groups of rows with similar Predictor values, "
+             "column and month (naive), those a tree and a scan find where large misses "
+             "gather, and groups of rows with similar Predictor values, "
              "found without the Target, which describe the data but are never ranked. A "
              "Segment is ranked, and gets its own best model, only with at least "
              f"{number_text(FLOOR_ROWS)} Validation rows and {number_text(FLOOR_UNITS)} "
@@ -2011,6 +2084,13 @@ def _segments_html(links: report.ReportLinks, profile: dict[str, object], views:
         shown.append("<p>Each level of a selected Period column is a separate Segment. "
                      "The level named <code>outside</code> holds rows the saved Period "
                      "set left without an assigned Period.</p>")
+    if any(artifact_id_of(INTERACTION_SEGMENTS, target, view.label) in links.artifacts
+           for view in views):
+        shown.append("<p>The tree and scan read the best kept model with interactions "
+                     "to find where its large misses gather.</p>")
+    else:
+        shown.append("<p>The tree and scan use large misses from the model chosen "
+                     "best overall on Validation.</p>")
     for view in views:
         if view.label:
             shown.append(f"<h4>{page.escaped_text(view.whose)}, against the rest</h4>")
@@ -2066,7 +2146,13 @@ def _best_models_html(best: ArtifactData, overall: str, links: report.ReportLink
         items = "".join(f"<li>{page.escaped_text(name)}</li>" for name in unranked)
         shown += page.collapsed(f"The {count_of(len(unranked), 'Segment')} using the overall "
                                 f"model {overall}: open to read", f"<ul>{items}</ul>")
-    return f"{shown}{_table_html(best)}"
+    ranked = table.loc[table["ranked"] | table["segment"].eq("overall")]
+    kept = ["segment", "best_model"]
+    if ranked["note"].fillna("").ne("").any():
+        kept.append("note")
+    caption = (f"{best.caption} This table shows the overall model and the ranked Segments. "
+               "The linked CSV gives the outcome for every Segment.")
+    return f"{shown}{_table_html(replace(best, data=ranked[kept], caption=caption))}"
 
 
 def _segment_evidence_html(links: report.ReportLinks, target: str, view: _View,
@@ -2134,6 +2220,7 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
              f"{_guide_links(('leads',), links)}</p>"]
     for view in views:
         leads = links.artifacts.get(artifact_id_of("table:leads", target, view.label))
+        shown += _interaction_leads_html(links, target, view.label)
         if leads is None:
             continue
         if len(leads.data) == 0:
@@ -2147,6 +2234,48 @@ def _leads_html(links: report.ReportLinks, profile: dict[str, object],
         shown += [_lead_html(row, segments, leads, links)
                   for row in leads.data.to_dict("records")]
     return "\n".join(shown)
+
+
+def _interaction_leads_html(links: report.ReportLinks, target: str, label: str) -> list[str]:
+    """Read the Segment comparison and flag the interaction as a Lead when supported."""
+    artifact_id = artifact_id_of(INTERACTION_SEGMENTS, target, label)
+    compared = links.artifacts.get(artifact_id)
+    if compared is None:
+        return []
+    certificate = report.citation_chips([artifact_id], links)
+    found = compared.data.loc[compared.data["interaction_lead"]]
+    units = links.units.get(target, "")
+    unit = f" {page.escaped_text(units)}" if units else ""
+    shown = [f"<p>{page.escaped_text(compared.caption)} These Leads concern the paired "
+             f"Validation comparison. The all-model Leads below use a separate check. "
+             f"{certificate}</p>"]
+    if not found.empty:
+        profile = links.artifacts[artifact_id_of(MODELS_PROFILE, target)]
+        names = profile.data["interaction_names"]
+        anchor = page.escaped_text(artifact_id_of("interaction-lineage", target))
+        linked = joined_as_list([report.predictor_link(name) for name in names])
+        shown.append(f'<p id="{anchor}">The interaction Predictors in this comparison '
+                     f"were {linked}. Follow a name to its Lineage.</p>")
+    for row in found.to_dict("records"):
+        segment = page.escaped_text(row["segment"])
+        names = page.escaped_text(row["interaction_predictors"])
+        features = f"the interaction features for {names}"
+        if row.get("interaction_groups", 1) > 1:
+            features = f"the interaction features for {names} together"
+        shown.append(f"<p>Lead for {segment}. This Segment's larger misses mostly go away "
+                     f"when the model includes {features}. "
+                     f"The median miss went from "
+                     f"{number_text(row['median_error_without_interactions'])}{unit} to "
+                     f"{number_text(row['median_error_with_interactions'])}{unit} on the same "
+                     "Validation rows, a decrease of "
+                     f"{number_text(row['interaction_gain'])}{unit} "
+                     f"({intervals.level_text(links.level)} paired Unit interval "
+                     f"{number_text(row['interaction_gain_low'])} to "
+                     f"{number_text(row['interaction_gain_high'])}{unit}). "
+                     f'Check how <a href="#{anchor}">those Predictors</a> vary together '
+                     "in this Segment. "
+                     f"{certificate}</p>")
+    return shown
 
 
 def _lead_html(row: dict[str, object], segments: pd.DataFrame, leads: ArtifactData,

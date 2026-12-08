@@ -99,7 +99,7 @@ import numpy as np
 import pandas as pd
 
 from . import bayesian_network, data_quality, encodings, features, group_features, intervals
-from . import understanding
+from . import interactions, understanding
 from .artifacts import artifact_id_of, artifact_of, json_number_of, packet_files_of
 from .associations import association_matrix
 from .cache import exact_quantiles, read_column_index
@@ -135,7 +135,8 @@ from .records import ArtifactData, Claim, LedgerEntry, LineageEntry, ModelToWrit
 from .records import Sample
 from .records import StepInputs, StepResult
 from .refusals import Refused, refuse
-from .run_file import FILLS, OUT, read_run_file, suite_add_name_problems, target_units_of
+from .run_file import (FILLS, OUT, combination_needs_training, read_run_file,
+                       suite_add_name_problems, target_units_of)
 from .run_plan import (
     BASELINE_ROW,
     BEST,
@@ -155,10 +156,13 @@ from .segments import (
     Segment,
     best_models_of,
     cluster_segments_of,
+    error_statistics_of,
+    interaction_misses_of,
     large_misses_of,
     leaderboard_of,
     leaderboard_slots_of,
     ranking_measures_of,
+    ranking_values_of,
     ranking_rule_of,
     naive_segments_of,
     scan_segments_of,
@@ -201,6 +205,7 @@ from .suite_models import (
     fill_lineage_of,
     fill_training_rows_of,
     fills_table_of,
+    fit_with_warnings,
     fitted_models_of,
     model_checks_of,
     model_name_of,
@@ -213,7 +218,7 @@ from .suite_models import (
     target_numbers_of,
     validation_scores_of,
 )
-from .suite_tests import STANDARD_TESTS, TESTS, Outcome, grid_of, two_way_anova
+from .suite_tests import STANDARD_TESTS, TESTS, Outcome, grid_of, ledger_id_of, two_way_anova
 from .suite_transforms import numbers_of
 from .text import number_text
 from .winner_checks import PartPredictions, checks_of
@@ -225,6 +230,11 @@ STEP_TWO = "clean_dataset_and_objective"
 PRUNING_STEP = "collinearity_and_pruning"
 MODEL_CURVE_DATA = "test:model-curve"
 LEARNING_CURVE_DATA = "test:learning-curve"
+INTERACTION_SCREEN = "table:interaction-screen"
+INTERACTION_TESTS = "table:interaction-candidates"
+ACCEPTED_INTERACTIONS = "table:accepted-interactions"
+INTERACTION_SEGMENTS = "table:interaction-segments"
+WITH_INTERACTIONS = "with interactions"
 OPTIONAL_MODEL_PROPOSAL_PREFIXES = (MODEL_PROPOSAL_PREFIX, FILL_PROPOSAL_PREFIX)
 FEATURE_PROPOSAL_PREFIX = "feature:"
 FEATURE_TABLE = "table:made-features"
@@ -1444,34 +1454,415 @@ def _models_of(inputs: StepInputs, target: str, *, only: dict[str, list[str]] | 
     unpooled = _saved_feature_names(saved_features, "quantile bins")
     level = intervals.confidence_of(inputs.run_file)
     network = _named_network_of(inputs.study_folder, profile, added, chosen, level, settings)
-    rows, fits = _rows_and_fits_of(columns, profile, sets, added,
-                                   level, only=chosen, settings=settings, fills=fills,
-                                   generated=_saved_feature_names(saved_features),
-                                   unpooled=unpooled, network=network)
-    scores = validation_scores_of(fits.fits, rows, SEED, keep_ranking_draws=True)
-    leaderboards = _leaderboard_artifacts(leaderboard_slots_of(inputs.run_file), rows, scores)
-    mapped = _mapped_model_names_of(scores, [artifact.data for artifact in leaderboards])
-    result = StepResult(lineage_entries=entries, sizes=model_sizes_of(rows, fits.fits))
-    result.sizes.update(network.sizes)
+    rows = _model_rows_from(columns, profile, sets, level, settings, fills, seed=SEED,
+                            generated=_saved_feature_names(saved_features), unpooled=unpooled)
+    result = StepResult(lineage_entries=entries)
     add_result(result, made.result)
     setup = {"target": target, "predictor_sets": sets, "added": added, "only": chosen,
              "best_from": best_from, "weights": _weight_column_of(rows), "settings": settings,
-             "fills": fills, "features": saved_features,
-             "ranking_draws": _saved_ranking_draws(scores, mapped)}
+             "fills": fills, "features": saved_features}
+    rows, fits = _with_interaction_fits(
+        inputs, profile, columns, rows, setup, result, network)
+    result.sizes.update(model_sizes_of(rows, fits.fits))
+    result.sizes.update(network.sizes)
     if rows.graph_rows is not None:
         setup["causal_graph"] = network.version
+    return _scored_models_of(inputs, profile, rows, fits, setup, result, pruning,
+                             fill_proposal, filled_by, network)
+
+
+def _scored_models_of(inputs: StepInputs, profile: dict[str, object], rows: ModelRows,
+                      fits: ModelFits, setup: dict[str, object], result: StepResult,
+                      pruning: list[Proposal], fill_proposal: _FillProposal | None,
+                      filled_by: str | None, network: _ExploreNetwork) -> StepResult:
+    """Score the surviving fits and save the evidence and settings later steps replay."""
+    target = rows.target
+    scores = validation_scores_of(fits.fits, rows, SEED, keep_ranking_draws=True)
+    leaderboards = _leaderboard_artifacts(leaderboard_slots_of(inputs.run_file), rows, scores)
+    if setup.get("interaction_models"):
+        leaderboards = [_check_plain_alongside(board, setup["interaction_models"])
+                        for board in leaderboards]
+    mapped = _mapped_model_names_of(scores, [artifact.data for artifact in leaderboards])
+    setup["ranking_draws"] = _saved_ranking_draws(scores, mapped)
     result.artifacts.append(_model_setup_artifact(rows, setup))
-    result.artifacts.append(_model_score_table_of(target, rows, scores, sets))
+    result.artifacts.append(_model_score_table_of(target, rows, scores, rows.predictor_sets))
     result.artifacts.extend(_score_details_of(rows, scores))
     result.artifacts.extend(leaderboards)
     add_result(result, _model_details_of(inputs.run_file, rows, fits, scores))
     add_result(result, _fills_result(rows, fill_proposal, filled_by))
     result.artifacts.extend(_model_evidence_of(
-        inputs, profile, rows, fits, chosen=chosen, entries=result.lineage_entries,
+        inputs, profile, rows, fits, chosen=setup["only"], entries=result.lineage_entries,
         leaderboard=leaderboards[0], clusters=[proposal.columns for proposal in pruning]))
     result.artifacts.extend(_learning_evidence_of(inputs, profile, rows, fits, network))
     result.study_items.extend(ModelToWrite(target=target, fit=fit) for fit in fits.fits)
     return result
+
+
+def _with_interaction_fits(inputs: StepInputs, profile: dict[str, object],
+                           columns: dict[str, pd.Series], rows: ModelRows,
+                           setup: dict[str, object], result: StepResult,
+                           network: _ExploreNetwork
+                           ) -> tuple[ModelRows, ModelFits]:
+    """Fit the suite once on shared rows and keep only improved interaction models."""
+    named = _saved_interactions_for(inputs.run_file, rows.target)
+    plain_sets = setup["predictor_sets"]
+    expanded, entries, warnings = rows, [], []
+    if named:
+        _read_interaction_sources(inputs.study_folder, profile, columns, named)
+        expanded, entries, warnings = _expanded_interaction_rows(
+            columns, profile, rows, setup, named)
+    scored, fits = _fit_model_rows(expanded, setup["added"], setup["only"], None, network)
+    if inputs.run_file["suite"].get("interactions", interactions.DEFAULT_INTERACTIONS):
+        screen_fits = _interaction_screen_fits(rows, expanded, fits)
+        add_result(result, _interaction_evidence_of(
+            inputs, profile, columns, rows, screen_fits, plain_sets))
+    if named:
+        lineage = [*read_lineage(inputs.study_folder / str(profile["dataset"]))[0],
+                   *result.lineage_entries]
+        matched, history = _accepted_interaction_evidence(rows.target, named, result.proposals)
+        if history is not None:
+            result.artifacts.append(history)
+        result.lineage_entries.extend(
+            _interaction_lineage(entries, lineage, inputs, matched, history))
+    if expanded is not rows:
+        kept = _better_interaction_fits(scored, fits.fits)
+        setup["interaction_models"] = [fit.name for fit in kept]
+    return scored, _keep_interaction_models(
+        replace(fits, warnings=[*fits.warnings, *warnings]), setup)
+
+
+def _expanded_interaction_rows(
+    columns: dict[str, pd.Series], profile: dict[str, object], rows: ModelRows,
+    setup: dict[str, object], named: list[dict[str, object]],
+) -> tuple[ModelRows, list[LineageEntry], list[str]]:
+    """Prepare common rows before fitting any plain or augmented comparison model."""
+    replay = _replayed_interactions(columns, rows, named)
+    added = replay.columns
+    if not added:
+        return rows, replay.lineage, replay.warnings
+    plain = setup["predictor_sets"]
+    sets = {**plain, WITH_INTERACTIONS: [*plain["full"], *added]}
+    saved = setup["features"]
+    try:
+        expanded = _model_rows_from(
+            columns | added, profile, sets, rows.level, setup["settings"], setup["fills"],
+            seed=SEED, generated=_saved_feature_names(saved).union(added),
+            unpooled=_saved_feature_names(saved, "quantile bins"))
+    except Refused as failure:
+        warning = f"The Predictor list with interactions could not be fitted. {failure}"
+        return rows, replay.lineage, [*replay.warnings, warning]
+    setup.update(predictor_sets=sets, interactions=replay.recipes,
+                 interaction_names=list(added))
+    return expanded, replay.lineage, replay.warnings
+
+
+def _interaction_screen_fits(plain: ModelRows, expanded: ModelRows, fits: ModelFits
+                             ) -> ModelFits:
+    """Use plain trees for screening; refit just those trees if their inputs changed."""
+    trees = [fit for fit in fits.fits if fit.predictor_set != WITH_INTERACTIONS
+             and fit.row in ("shallow_tree", "gradient_boosting")]
+    same = (plain is expanded or
+            (np.array_equal(plain.part, expanded.part)
+             and all(name in expanded.predictors
+                     and plain.levels.get(name) == expanded.levels.get(name)
+                     and np.array_equal(values, expanded.predictors[name], equal_nan=True)
+                     for name, values in plain.predictors.items())))
+    if same:
+        return replace(fits, fits=trees)
+    refitted = [fit_with_warnings(model_row(fit.row), plain, fit.predictor_set)[0]
+                for fit in trees]
+    return replace(fits, fits=[fit for fit in refitted if fit is not None])
+
+
+def _interaction_lineage(entries: list[LineageEntry], lineage: list[LineageEntry],
+                         inputs: StepInputs, matched: set[str],
+                         history: ArtifactData | None) -> list[LineageEntry]:
+    """Trace the combination's inputs back to Raw columns, and mark its accepted Decision."""
+    found = []
+    for entry in entries:
+        names = {}
+        for name in entry.raw_columns:
+            names.update(dict.fromkeys(_raw_columns_of(lineage, name)))
+        decision = decision_in(inputs.run_file.get("decisions", {}), entry.decision_id)
+        artifact = entry.artifact_id
+        if entry.decision_id not in matched:
+            artifact = history.id if entry.decision_id and history is not None else None
+        found.append(replace(entry, raw_columns=list(names), artifact_id=artifact,
+                              accepted_in_bulk=decision is not None and decision.made_in_bulk))
+    return found
+
+
+def _accepted_interaction_evidence(
+    target: str, named: list[dict[str, object]], proposals: list[Proposal],
+) -> tuple[set[str], ArtifactData | None]:
+    """Keep the original evidence when this screen did not reproduce an accepted Proposal."""
+    current = {item.id: item.evidence for item in proposals
+               if item.id.startswith("interaction:")}
+    matched = set()
+    old = []
+    for item in named:
+        decision = item.get("parameters", {}).get("decision_id")
+        if decision is None:
+            continue
+        if current.get(decision) == item["notes"]:
+            matched.add(decision)
+            continue
+        old.append({"name": item["name"], "operation": item["operation"],
+                    "predictors": joined_as_list(item["columns"]), "decision": decision,
+                    "accepted_validation_evidence": item["notes"]})
+    if not old:
+        return matched, None
+    return matched, ArtifactData(
+        id=artifact_id_of(ACCEPTED_INTERACTIONS, target), kind="table",
+        title=f"Accepted interactions from an earlier screen for {target}",
+        caption=("Each row preserves the candidate rank, Validation comparison and Decision "
+                 "recorded when the interaction was accepted."),
+        n=len(old), data=pd.DataFrame(old))
+
+
+def _saved_interactions_for(run_file: dict[str, object],
+                            target: str) -> list[dict[str, object]]:
+    """Read named Training combinations and accepted ratios for this Target."""
+    found = []
+    for item in run_file["combinations"]:
+        parameters = item.get("parameters", {})
+        if parameters.get("target", target) != target:
+            continue
+        if combination_needs_training(item):
+            found.append(item)
+    return found
+
+
+def _read_interaction_sources(study_folder: Path, profile: dict[str, object],
+                              columns: dict[str, pd.Series], named: list[dict[str, object]]
+                              ) -> None:
+    """Open a saved combination's sources if they were not already opened for the models."""
+    sources = set()
+    for item in named:
+        sources.update(item["columns"])
+    missing = sorted(sources.difference(columns))
+    if missing:
+        columns.update(_opened_columns(study_folder, profile, missing))
+
+
+@dataclass(frozen=True, kw_only=True)
+class _ReplayedInteractions:
+    """The materialized interaction columns and the recipes that produced them."""
+
+    columns: dict[str, pd.Series]
+    lineage: list[LineageEntry]
+    warnings: list[str]
+    recipes: list[dict[str, object]]
+
+
+def _replayed_interactions(columns: dict[str, pd.Series], rows: ModelRows,
+                           named: list[dict[str, object]]) -> _ReplayedInteractions:
+    """Replay saved formulas on the same Training eligibility and prepared tree inputs."""
+    training = eligible_part_rows(columns, TRAINING) & np.isfinite(rows.values)
+    target = np.where(training, rows.values, np.nan)
+    units = interactions.interaction_units_of(len(target), rows.units)
+    fill_sources = {fill.indicator: fill.column for fill in rows.fills
+                    if fill.indicator is not None}
+    added = {}
+    entries = []
+    warnings = []
+    recipes = []
+    for item in named:
+        parameters = item.get("parameters", {})
+        name = item["name"]
+        change = {"name": name, "operation": item["operation"], **parameters}
+        origin = parameters.get("decision_id")
+        proposal = Proposal(id=origin or f"combination:{name}", step="models",
+                            columns=item["columns"], change=change, evidence=item["notes"])
+        try:
+            made = interactions.replay_interaction_of(
+                columns | added, proposal, change, training_rows=training,
+                target=target, units=units, model_rows=rows)
+        except Refused as failure:
+            warnings.append(f"The interaction {name!r} was skipped. {failure}")
+            continue
+        if not made:
+            warnings.append(f"Interaction {name!r} no longer meets its Training conditions.")
+            continue
+        recipes.append(item)
+        sources = [fill_sources.get(name, name) for name in item["columns"]]
+        for output, values in made.items():
+            added[output] = pd.Series(values, index=columns[rows.target].index, name=output)
+            entries.append(LineageEntry(
+                column=output, step="models", raw_columns=sources,
+                reason=item["notes"] or f"{item['operation']} fitted on Training rows.",
+                decision_id=origin,
+                artifact_id=artifact_id_of(INTERACTION_TESTS, rows.target) if origin else None))
+    return _ReplayedInteractions(columns=added, lineage=entries, warnings=warnings,
+                                 recipes=recipes)
+
+
+def _better_interaction_fits(rows: ModelRows, tried: list[FittedModel]) -> list[FittedModel]:
+    """Keep each augmented fit that outranks its plain fit on Validation."""
+    if rows.target_type not in NUMBER_TYPES and rows.target_type != "boolean":
+        return []
+    positions = np.flatnonzero(rows.part == PARTS.index(VALIDATION))
+    if not len(positions):
+        return []
+    yes_no = rows.target_type == "boolean"
+    leading, breaker = ranking_measures_of(yes_no)
+    actual = rows.values[positions]
+    weights = None if rows.weights is None else rows.weights[positions]
+    units = positions if rows.units is None else rows.units[positions]
+    counts = np.ones((1, len(np.unique(units))), dtype=np.int32)
+    baseline = {fit.row: fit for fit in tried if fit.predictor_set == "full"
+                and fit.row not in (BASELINE_ROW, *NOT_COMPARED_ROWS)}
+    kept = []
+    for fit in tried:
+        if fit.predictor_set != WITH_INTERACTIONS or fit.row not in baseline:
+            continue
+        original = predictions_of(baseline[fit.row], rows, positions)
+        augmented = predictions_of(fit, rows, positions)
+        before = error_statistics_of(actual, original, units, yes_no=yes_no,
+                                     weights=weights)(counts)
+        after = error_statistics_of(actual, augmented, units, yes_no=yes_no,
+                                    weights=weights)(counts)
+        plain_key = ranking_values_of(before[leading][0], before[breaker][0], yes_no=yes_no)
+        new_key = ranking_values_of(after[leading][0], after[breaker][0], yes_no=yes_no)
+        if new_key < plain_key:
+            kept.append(fit)
+    return kept
+
+
+def _keep_interaction_models(fits: ModelFits, setup: dict[str, object]) -> ModelFits:
+    """Retain the model names that beat their plain fits on the original Validation run."""
+    names = set(setup.get("interaction_models", []))
+    kept = [fit for fit in fits.fits
+            if fit.predictor_set != WITH_INTERACTIONS or fit.name in names]
+    return replace(fits, fits=kept)
+
+
+def _check_plain_alongside(leaderboard: ArtifactData, names: list[str]) -> ArtifactData:
+    """Check every surviving augmented fit beside its plain full fit on Confirmation."""
+    companions = [name.replace(f"({WITH_INTERACTIONS})", "(full)") for name in names]
+    board = leaderboard.data
+    board.loc[board["model"].isin([*names, *companions]), "checked_on_confirmation"] = True
+    caption = (f"{leaderboard.caption} The Confirmation part also scores each kept model "
+               "with interactions beside its corresponding plain fit.")
+    return replace(leaderboard, caption=caption)
+
+
+def _interaction_evidence_of(inputs: StepInputs, profile: dict[str, object],
+                             columns: dict[str, pd.Series], rows: ModelRows,
+                             fits: ModelFits, sets: dict[str, list[str]]) -> StepResult:
+    """Screen eligible Training rows and audit the whole tested family on Validation."""
+    suite = inputs.run_file["suite"]
+    keep = suite.get("interactions", interactions.DEFAULT_INTERACTIONS)
+    if not keep:
+        return StepResult()
+    training = eligible_part_rows(columns, TRAINING)
+    validation = eligible_part_rows(columns, VALIDATION)
+    names = sets["full"]
+    main = _interaction_main_effects(columns, rows, profile["predictors"], training,
+                                     profile["unit_key"])
+    screen = interactions.screen_of(
+        columns, rows.target, names, main_effect_intervals=main, fits=fits.fits,
+        seed=rows.seed, keep=keep, model_rows=rows, training_eligible=training)
+    screen_id = artifact_id_of(INTERACTION_SCREEN, rows.target)
+    tests_id = artifact_id_of(INTERACTION_TESTS, rows.target)
+    result = StepResult(artifacts=[ArtifactData(
+        id=screen_id, kind="table", title=f"Interaction screen for {rows.target}",
+        caption=("Every pair screened on Training and the tree rules eligible for testing. "
+                 "The rank comes from the Training screen. An empty rank marks a "
+                 "candidate that did not qualify. "
+                 f"{sample_size_text(screen.sample)}. {' '.join(screen.warnings)}").strip(),
+        n=screen.sample.size, data=screen.table)], samples=[screen.sample])
+    tested = interactions.test_interactions_of(
+        columns, rows.target, rows.target_type, screen.kept, seed=rows.seed, level=rows.level,
+        artifact_id=tests_id, training_eligible=training, validation_eligible=validation,
+        model_rows=rows, unit_key=profile["unit_key"])
+    result.artifacts.append(ArtifactData(
+        id=tests_id, kind="table", title=f"Tested interactions for {rows.target}",
+        caption=("Each candidate compared with the same original Predictors on Validation. "
+                 "The prediction-gain interval compares paired Unit resamples. "
+                 "The separate slope contrast uses an unweighted fit and a Unit-clustered "
+                 "interval on Validation rows from the two levels selected on Training. "
+                 "The table records the Benjamini–Hochberg adjustment for prediction gains "
+                 "over the tested family."),
+        n=int(tested.table["n"].max()) if not tested.table.empty else 0, data=tested.table))
+    result.ledger_entries.extend(tested.ledger_entries)
+    result.claims.extend(_interaction_claims(tested, rows, profile["units"]))
+    result.proposals.extend(replace(proposal, change={**proposal.change, "target": rows.target},
+                                    artifact_ids=[tests_id, screen_id])
+                            for proposal in tested.proposals)
+    return result
+
+
+def _interaction_main_effects(columns: dict[str, pd.Series], rows: ModelRows,
+                              names: list[str], training: np.ndarray,
+                              unit_key: str | None) -> dict[str, list[tuple[float, float]]]:
+    """Read weak heredity in a grid of the offered Predictors on Training alone."""
+    found = {name: [] for name in names}
+    if not np.any(training) or rows.target_type not in (*NUMBER_TYPES, "boolean"):
+        return found
+    selected = {name: columns[name][training] for name in [rows.target, *names]}
+    if unit_key is not None:
+        selected[unit_key] = columns[unit_key][training]
+    grid = grid_of(selected, {rows.target: names}, rows.seed, unit_key, level=rows.level)
+    for entry in grid.ledger_entries:
+        if entry.target != rows.target or entry.interval is None:
+            continue
+        for name in entry.columns:
+            if name in found:
+                found[name].append(entry.interval)
+    return found
+
+
+def _interaction_claims(tested: interactions.InteractionTests, rows: ModelRows,
+                        units: str) -> list[Claim]:
+    """Read each measured gain in business units and link its own ledger entry."""
+    claims = []
+    unit = f" {units}" if units and rows.target_type in NUMBER_TYPES else ""
+    measure = "mean absolute miss" if rows.target_type in NUMBER_TYPES else "log loss"
+    if rows.weights is not None:
+        measure = f"weighted {measure}"
+    operations = tested.table.loc[tested.table["operation"].ne(""), "operation"]
+    for entry, operation in zip(tested.ledger_entries, operations, strict=True):
+        if entry.p_value is None or entry.interval is None:
+            continue
+        predictors = joined_as_list(entry.columns)
+        gain = entry.estimate
+        change = "the same"
+        if gain > 0:
+            change = f"{number_text(gain)}{unit} lower"
+        if gain < 0:
+            text = (f"The Validation gain in {measure} for {rows.target} from the interaction "
+                    f"between {predictors} was {number_text(gain)}{unit}.")
+        else:
+            text = (f"The model's {measure} for {rows.target} was {change} on Validation "
+                    f"with the interaction between {predictors}.")
+        slopes = tested.slope_comparisons.get(entry.note)
+        recipe = interactions.interaction_operation_of(operation)
+        if slopes is not None:
+            predictor, group = entry.columns
+            low, high = slopes.interval
+            confidence = intervals.level_text(rows.level)
+            text = (f"Validation slope contrast. Each extra unit of {predictor} was associated "
+                    f"with {number_text(slopes.first_slope)}{unit} at {group} = {slopes.first} "
+                    f"and {number_text(slopes.second_slope)}{unit} at {group} = "
+                    f"{slopes.second}. The first slope minus the second was "
+                    f"{number_text(slopes.difference)}{unit} per extra unit of {predictor} "
+                    f"({confidence} Unit-clustered interval {number_text(low)} to "
+                    f"{number_text(high)}{unit} per extra unit, on {number_text(slopes.n)} "
+                    "Validation rows from those two levels, without stratum weights). "
+                    f"{text} The paired prediction-gain interval below is for this change "
+                    "in Validation miss.")
+            if predictor in rows.generated:
+                text += " One unit means one unit on the scale of this derived Predictor."
+        elif operation == "slope by level":
+            text += " A held-out interval for the slope difference was unavailable."
+        text += f" Recipe used: {recipe}."
+        claims.append(Claim(text=text, n=entry.n, target=rows.target, primary=False,
+                            interval=entry.interval, estimate=gain, units=unit.strip(),
+                            effect_in_units=gain, citations=[entry.artifact_id],
+                            ledger_id=ledger_id_of(entry.artifact_id, entry.note),
+                            guide_entries=["interaction-features"]))
+    return claims
 
 
 def _model_setup_artifact(rows: ModelRows, setup: dict[str, object]) -> ArtifactData:
@@ -2252,7 +2643,8 @@ def _with_rote_features(sets: dict[str, list[str]], features_made: list[_RoteFea
 
 
 def _replay_model_columns(study_folder: Path, profile: dict[str, object],
-                          setup: dict[str, object]) -> dict[str, pd.Series]:
+                          setup: dict[str, object], *, level: float
+                          ) -> dict[str, pd.Series]:
     """Read the original columns and replay the feature settings saved by the models step."""
     columns = _model_columns_of(study_folder, profile, setup["predictor_sets"])
     made = _saved_feature_recipes(setup)
@@ -2263,6 +2655,21 @@ def _replay_model_columns(study_folder: Path, profile: dict[str, object],
         context = _rote_inputs(study_folder, profile, columns, sources)
         for feature in made:
             columns.update(_replay_rote_feature(context, feature))
+    named = setup.get("interactions", [])
+    if named:
+        _read_interaction_sources(study_folder, profile, columns, named)
+        sets = {name: listed for name, listed in setup["predictor_sets"].items()
+                if name != WITH_INTERACTIONS}
+        saved = setup.get("features", [])
+        unpooled = _saved_feature_names(saved, "quantile bins")
+        plain = _model_rows_from(
+            columns, profile, sets, level, setup["settings"], setup["fills"], seed=SEED,
+            generated=_saved_feature_names(saved), unpooled=unpooled)
+        replay = _replayed_interactions(columns, plain, named)
+        missing = set(setup["interaction_names"]).difference(replay.columns)
+        if missing:
+            refuse("The fitted interactions could not be rebuilt. " + " ".join(replay.warnings))
+        columns.update(replay.columns)
     return columns
 
 
@@ -3270,6 +3677,13 @@ def _rows_and_fits_of(columns: dict[str, pd.Series], profile: dict[str, object],
     fit reads its settings from `settings`, the Run file's `suite.settings`."""
     rows = _model_rows_from(columns, profile, sets, level, settings, fills, seed=SEED,
                             generated=generated, unpooled=unpooled)
+    return _fit_model_rows(rows, added, only, quantile_coefficients, network)
+
+
+def _fit_model_rows(rows: ModelRows, added: list[str], only: list[str] | None,
+                    quantile_coefficients: dict[str, pd.DataFrame] | None,
+                    network: _ExploreNetwork | None) -> tuple[ModelRows, ModelFits]:
+    """Fit the selected rows with a single model suite and the optional graph fit."""
     named = [name for name in dict.fromkeys([*added, *(only or [])])
              if name != bayesian_network.MODEL]
     fits = fitted_models_of(rows, named, quantile_coefficients)
@@ -3309,10 +3723,10 @@ def _model_rows_again_of(study_folder: Path, profile: dict[str, object],
             refuse("The saved Causal graph's Target regression could not be fitted again.")
         return replace(network.rows, graph_regression=network.fit)
     sets = setup["predictor_sets"]
-    columns = _replay_model_columns(study_folder, profile, setup)
+    columns = _replay_model_columns(study_folder, profile, setup, level=level)
     saved = setup.get("features", [])
     return _model_rows_from(columns, profile, sets, level, setup["settings"], setup["fills"],
-                            seed=seed, generated=_saved_feature_names(saved),
+                            seed=seed, generated=_generated_model_names(setup),
                             unpooled=_saved_feature_names(saved, "quantile bins"))
 
 
@@ -3363,6 +3777,12 @@ def _saved_feature_names(saved: list[dict[str, object]],
         if kind is None or feature["kind"] == kind:
             names.update(feature["names"])
     return frozenset(names)
+
+
+def _generated_model_names(setup: dict[str, object]) -> frozenset[str]:
+    """The generated Predictors in both the catalog and the interaction variant."""
+    return _saved_feature_names(setup.get("features", [])).union(
+        setup.get("interaction_names", []))
 
 
 def _kept_fits(fits: ModelFits, kept: set[str], target_type: str) -> ModelFits:
@@ -3587,7 +4007,10 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
                                period_columns)
     scores = artifact_of(inputs.earlier["models"],
                          artifact_id_of("table:model-scores", target)).data
+    setup = artifact_of(inputs.earlier["models"], artifact_id_of(MODELS_PROFILE, target)).data
     segment_profile: dict[str, object] = {"target": target, "grouping": grouping}
+    discovery_models: dict[str, str] = {}
+    segment_profile["discovery_models"] = discovery_models
     title = f"The Grouping columns {target}'s Segments read"
     caption = ("The Grouping columns the naive Segments were formed on, which the last step "
                "reads to form them again.")
@@ -3602,7 +4025,14 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
     met = [{"K": max(1, len(rows.classes))}]
     for view in _views_of(rows, fits, validation.positions):
         best = _best_overall_of(scores, view)
-        found, sample = _found_segments_of(validation, view, best, profile, grouping)
+        kept = set(setup.get("interaction_models", []))
+        augmented = {name: predicted for name, predicted in view.predicted.items()
+                     if name in kept}
+        interaction_best = (_best_overall_of(scores, replace(view, predicted=augmented))
+                            if augmented else None)
+        discovery_models[view.label] = interaction_best or best
+        found, sample = _found_segments_of(
+            validation, view, discovery_models[view.label], profile, grouping)
         if sample is not None:
             result.samples.append(sample)
         met.append(segment_sizes_of(found, len(view.predicted)))
@@ -3610,6 +4040,12 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
                                          validation.periods, yes_no=view.yes_no, seed=SEED,
                                          level=rows.level)
                   for name, predicted in view.predicted.items()}
+        interaction = _interaction_segments_of(
+            setup, view, found, validation, interaction_best, rows.level)
+        if interaction is not None:
+            result.artifacts.append(interaction)
+            tables[interaction_best] = tables[interaction_best].merge(
+                interaction.data, on="segment", how="left")
         result.artifacts.extend(_segment_artifacts(target, view, tables, rows.level))
         for name, table in tables.items():
             table_id = artifact_id_of("table:segments", target, view.label, name)
@@ -3624,6 +4060,36 @@ def _segments_of(inputs: StepInputs, target: str) -> StepResult:
     return replace(result, sizes=gathered_sizes(met))
 
 
+def _interaction_segments_of(setup: dict[str, object], view: _View, found: list[Segment],
+                             validation: _PartRows, best: str | None, level: float
+                             ) -> ArtifactData | None:
+    """Compare the best augmented fit with its plain fit in each Segment."""
+    if best is None:
+        return None
+    plain = best.replace(f"({WITH_INTERACTIONS})", "(full)")
+    table = interaction_misses_of(found, view.actual, view.predicted[plain],
+                                  view.predicted[best], validation.units,
+                                  seed=SEED, level=level)
+    description = []
+    for names in dict.fromkeys(tuple(item["columns"]) for item in setup["interactions"]):
+        description.append(joined_as_list(list(names)))
+    table["interaction_predictors"] = joined_as_list(description)
+    table["interaction_groups"] = len(description)
+    target = setup["target"]
+    meaning = ""
+    if view.yes_no:
+        meaning = (" A miss is the absolute difference between the chance of yes "
+                   "and the 0/1 answer.")
+    return ArtifactData(
+        id=artifact_id_of(INTERACTION_SEGMENTS, target, view.label), kind="table",
+        title=f"Validation Segment misses with and without interactions for {target}",
+        caption=(f"The same Validation rows scored by {plain} and {best}. "
+                 "The interval compares the two median misses on paired Unit resamples. "
+                 "A Lead marks a measured improvement and at least half of the Segment's "
+                 f"excess over the overall median miss going away.{meaning}"),
+        n=len(validation.positions), data=table)
+
+
 def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> tuple[ModelRows,
                                                                            ModelFits]:
     """The Target's models fitted again from the models step's lists of Predictors and models
@@ -3635,16 +4101,19 @@ def _rows_and_fits_again_of(inputs: StepInputs, profile: dict[str, object]) -> t
     saved = setup.get("features", [])
     level = intervals.confidence_of(inputs.run_file)
     network = _saved_network_of(inputs.study_folder, profile, setup, level)
-    return _rows_and_fits_of(_replay_model_columns(inputs.study_folder, profile, setup),
+    rows, fits = _rows_and_fits_of(
+                             _replay_model_columns(inputs.study_folder, profile, setup,
+                                                   level=level),
                              profile, setup["predictor_sets"],
                              setup["added"], level,
                              _quantile_coefficients_of(inputs.earlier["models"],
                                                        profile["target"],
                                                        setup["predictor_sets"]),
                              only=setup["only"], settings=setup["settings"],
-                             fills=setup["fills"], generated=_saved_feature_names(saved),
+                             fills=setup["fills"], generated=_generated_model_names(setup),
                              unpooled=_saved_feature_names(saved, "quantile bins"),
                              network=network)
+    return rows, _keep_interaction_models(fits, setup)
 
 
 def _models_fit_of(inputs: StepInputs, fits: ModelFits, target: str) -> int | None:
@@ -3892,6 +4361,7 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
     segment_profile = artifact_of(earlier, artifact_id_of(SEGMENTS_PROFILE, target)).data
     grouping = segment_profile["grouping"]
     period_columns = segment_profile.get("period_columns", {})
+    discovery_models = segment_profile.get("discovery_models", {})
     parts = (_part_rows_of(inputs.study_folder, profile, rows, VALIDATION, grouping,
                            period_columns),
              _part_rows_of(inputs.study_folder, profile, held_out, CONFIRMATION, grouping,
@@ -3906,7 +4376,8 @@ def _confirmation_of(inputs: StepInputs, target: str) -> StepResult:
         best = _best_overall_of(validation_scores, view)
         if best not in later_views[view.label].predicted:
             continue
-        found, _ = _found_segments_of(parts[0], view, best, profile, grouping)
+        discovery = discovery_models.get(view.label, best)
+        found, _ = _found_segments_of(parts[0], view, discovery, profile, grouping)
         segment_rules.update({segment.name: replace(segment, rows=no_positions)
                               for segment in found if segment.kind != "cluster"})
         segments_later = _segments_again(earlier, profile, parts, found,
@@ -4063,8 +4534,8 @@ def _lead_predictors_of(inputs: StepInputs, rows: ModelRows, winner: str) -> lis
     if card is None or not card.data["predictors"]:
         return rows.predictor_sets["full"][:MOST_LEAD_PREDICTORS]
     importances = card.data.get("importances", {}).get("table", [])
-    finite = [item for item in importances
-              if item["importance"] is not None and math.isfinite(item["importance"])]
+    finite = [item for item in importances if isinstance(item["predictor"], str)
+              and item["importance"] is not None and math.isfinite(item["importance"])]
     chosen = [item["predictor"] for item in
               sorted(finite, key=lambda item: -item["importance"])]
     chosen += [item["name"] for item in card.data["predictors"]]

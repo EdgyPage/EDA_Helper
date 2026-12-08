@@ -213,6 +213,9 @@ def test_segment_reference_preview_keeps_the_plot_and_packet(table: pd.DataFrame
     pd.testing.assert_frame_equal(preview.artifact.data, full.artifact.data)
     assert preview.data_table.count("<tr") == 2
     assert "overall" in preview.data_table and "linked CSV" in preview.data_table
+    assert preview.inline_svg is not None
+    assert preview.inline_svg.count('<g class="dot-row">') == len(table) - 1
+    assert len(preview.inline_svg) < len(full.artifact.svg)
 
 
 def test_the_overall_row_is_each_panel_s_reference_line(table: pd.DataFrame) -> None:

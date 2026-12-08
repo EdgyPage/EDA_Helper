@@ -124,6 +124,7 @@ from .lineage import (
 from .paths import (CLEANING_FOLDER, DASHBOARD, OVERVIEW, PACKET_FOLDER, RAW_FOLDER, RUN_FILE,
                     TOOLBOX_FOLDER, next_version_name, toolbox_version)
 from .model_cards import card_id_of
+from .interactions import saved_interaction_of
 from .predictions import (MODELS_FOLDER, FittedModel, _fit_name_of_path, model_path_of,
                           model_target_folder_of, open_saved_model, read_model_hashes,
                           read_model_rows, write_model_file, write_model_hashes)
@@ -220,6 +221,7 @@ class Run:
         current = read_run_file(run_path)
         proposed = read_edit(edit_path, run_path)
         _check_new_decisions(current, proposed)
+        _sync_interaction_combinations(proposed)
         graphs = _graphs_of_edit(self._folder.parent, causal_graphs_of_edit(edit_path),
                                  edit_path.name)
         changes = changes_between(current, proposed)
@@ -270,6 +272,10 @@ class Run:
         instead, such as "date" for a column's type or ["Low", "Medium", "High"] for an
         ordinal's order. `reason` says why, in your own words; it is kept in the Run file
         and shown in the Report. A Proposal that carries a warning needs a reason.
+
+        A fitted interaction accepts only "accept" or "reject". Acceptance saves its
+        recipe under `combinations` in the Run file. The next `go()` rebuilds the Predictors
+        in the Models step from that recipe.
         """
         run_path = self._folder / RUN_FILE
         content = read_run_file(run_path)
@@ -278,6 +284,9 @@ class Run:
             refuse(f'No Proposal of this run has the id "{proposal_id}". '
                    f"{_open_ids_text(content)}")
         if answer is None or answer == "change":
+            if proposal_id.startswith("interaction:"):
+                refuse("Accept or reject the fitted interaction. Write a different combination "
+                       "in the Run file to fit it separately.")
             refuse(f'To change {proposal_id}, give the value to use instead as the answer, '
                    f'such as run.decide("{proposal_id}", "date") for a column\'s type.')
         word = "change"
@@ -289,6 +298,7 @@ class Run:
                             date=datetime.date.today().isoformat(), new_value=new_value)
         _check_decision(proposals[proposal_id], decision)
         content["decisions"][proposal_id] = _decision_json(decision)
+        _sync_interaction_combinations(content)
         write_run_file(content, run_path)
         write_take_away(self._folder)
         print(f"Decided {proposal_id}: {word}. {_open_ids_text(content)}")
@@ -326,6 +336,7 @@ class Run:
                 continue
             content["decisions"][proposal.id] = _decision_json(decision)
             accepted.append(proposal)
+        _sync_interaction_combinations(content)
         write_run_file(content, run_path)
         write_take_away(self._folder)
         print(_accepted_in_bulk_text(accepted, left))
@@ -365,6 +376,8 @@ def _go(run_folder: Path) -> None:
     """Run the Workflow of the run in `run_folder`, as `Run.go` says."""
     run_path = run_folder / RUN_FILE
     content = read_run_file(run_path)
+    if _sync_interaction_combinations(content):
+        write_run_file(content, run_path)
     # A warning never stops the run: it is said first, and the run goes on as written.
     for warning in warnings_in_run_file(content):
         print(f"Warning: {warning}")
@@ -647,7 +660,37 @@ def _write_proposals(run_path: Path, step_name: str, proposals: list[Proposal]) 
     kept = [entry for entry in content["proposals"]
             if entry["step"] != step_name and entry["id"] not in new_ids]
     content["proposals"] = kept + [dataclasses.asdict(proposal) for proposal in proposals]
+    _sync_interaction_combinations(content)
     write_run_file(content, run_path)
+
+
+def _sync_interaction_combinations(content: dict[str, object]) -> bool:
+    """Save accepted interactions and withdraw entries whose Decisions were reopened."""
+    previous = content["combinations"]
+    decisions = content["decisions"]
+    combinations = []
+    for item in previous:
+        origin = item.get("parameters", {}).get("decision_id")
+        decision = decisions.get(origin)
+        if decision is None or (decision["answer"] == "accept" and not decision["stale"]):
+            combinations.append(item)
+    saved = {item.get("parameters", {}).get("decision_id") for item in combinations}
+    names = {item["name"] for item in combinations}
+    for proposal in content["proposals"]:
+        origin = proposal["id"]
+        if not origin.startswith("interaction:") or origin in saved:
+            continue
+        decision = decisions.get(origin)
+        if decision is None or decision["answer"] != "accept" or decision["stale"]:
+            continue
+        item = saved_interaction_of(proposal)
+        if item["name"] in names:
+            refuse(f"A combination already uses {item['name']!r}. Rename that entry before "
+                   "accepting the interaction.")
+        combinations.append(item)
+        names.add(item["name"])
+    content["combinations"] = combinations
+    return combinations != previous
 
 
 def _check_accepted(step: Step, record: ChangeRecord, content: dict[str, object]) -> None:
@@ -719,10 +762,17 @@ def _open_proposals_text(label: str, open_proposals: list[Proposal]) -> str:
     example = f'run.decide("{first.id}", "accept")'
     if first.warn or first.refuse:
         example = f'run.decide("{first.id}", <answer>, reason="...")'
+    fitted = [proposal for proposal in open_proposals if proposal.id.startswith("interaction:")]
+    answers = '"accept", "reject", or the value to use instead'
+    if len(fitted) == len(open_proposals):
+        answers = '"accept" or "reject"'
     lines.append(f"Answer each with run.decide, such as {example}: the answer is "
-                 '"accept", "reject", or the value to use instead, and reason="..." says '
+                 f'{answers}, and reason="..." says '
                  "why. Or accept every one that needs no reason with run.accept_all(). "
                  "You can answer them in the Dashboard too. Then call run.go() again.")
+    if fitted:
+        lines.append("Accept or reject each fitted interaction. Accepting saves its recipe "
+                     "under combinations in the Run file.")
     return "\n".join(lines)
 
 
@@ -738,6 +788,9 @@ def _check_decision(proposal: Proposal, decision: Decision) -> None:
     if proposal.id == run_plan.PROPOSAL_ID:
         run_plan.check_run_plan_decision(proposal, decision)
         return
+    if proposal.id.startswith("interaction:") and decision.answer == "change":
+        refuse("Accept or reject the fitted interaction. Write a different combination "
+               "in the Run file to fit it separately.")
     if decision.answer in GOING_AHEAD and proposal.refuse:
         refusals = "\n".join(f"- {sentence}" for sentence in proposal.refuse)
         refuse(f"The Toolbox can't accept or change {proposal.id} while its check refuses "

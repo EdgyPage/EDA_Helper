@@ -1740,6 +1740,224 @@ def understanding_inputs(folder: Path, width: int, *, learning: bool = False,
     return inputs
 
 
+def interaction_study(
+    folder: Path, *, localized: bool = False, with_fill: bool = False,
+    two_targets: bool = False,
+) -> StepInputs:
+    """Make the same contrasting site slopes in each part, with separate Units."""
+    table = _rote_feature_rows(480 if localized else 320, 0)
+    positions = np.arange(len(table))
+    x = np.tile([-3, -1, 1, 3, -3, -1, 1, 3], len(table) // 8)
+    north = (positions % 8) < 4
+    table["unit_id"] = (positions // 8).astype(str)
+    if localized:
+        north = positions // 4 % 4 == 0
+    table["site"] = np.where(north, "north", "south")
+    table["staff"] = x.astype(float)
+    slopes = np.where(north, 14, 2) if localized else np.where(north, 11, -3)
+    table["value"] = 20.0 + x * slopes
+    table["value"] += np.random.default_rng(44).normal(scale=0.4, size=len(table))
+    if with_fill:
+        table.loc[positions % 17 == 0, "staff"] = np.nan
+    if two_targets:
+        table["second_value"] = table["value"] + 4
+    inputs = _rote_feature_inputs(folder, table, ["staff", "site"],
+                                 grouping=True, split_date=None)
+    inputs.run_file["suite"]["interactions"] = 1
+    inputs.run_file["objective"]["targets"][0]["units"] = "dollars"
+    return inputs
+
+
+def test_explore_screens_tests_and_links_the_planted_interaction(tmp_path: Path) -> None:
+    inputs = interaction_study(tmp_path)
+    with fewer_resamples():
+        result = steps_explore.models(inputs)
+    proposal, = [item for item in result.proposals if item.id.startswith("interaction:")
+                 and item.change["operation"] == "slope by level"]
+    assert set(proposal.columns) == {"staff", "site"}
+    evidence = {item.id: item for item in result.artifacts}
+    assert set(proposal.artifact_ids) <= evidence.keys()
+    claims = [claim for claim in result.claims if claim.ledger_id
+              and any(name in claim.citations for name in proposal.artifact_ids)]
+    assert any(claim.n == 320 for claim in claims)
+    assert any(entry.method == "Interaction features" and entry.p_value is not None
+               for entry in result.ledger_entries)
+
+
+def test_zero_interactions_skips_the_screen(tmp_path: Path) -> None:
+    inputs = interaction_study(tmp_path)
+    inputs.run_file["suite"]["interactions"] = 0
+    with fewer_resamples():
+        result = steps_explore.models(inputs)
+    assert not any(item.id.startswith("table:interaction-") for item in result.artifacts)
+    assert not any(item.id.startswith("interaction:") for item in result.proposals)
+
+
+def test_saved_interactions_fit_the_plain_and_augmented_suite_together(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs = interaction_study(tmp_path)
+    inputs.run_file["combinations"] = [{
+        "name": "staff by site", "operation": "slope by level", "columns": ["staff", "site"],
+        "notes": "",
+    }]
+    calls = []
+    original = steps_explore.fitted_models_of
+
+    def track(rows, *args, **kwargs):
+        calls.append(tuple(rows.predictor_sets))
+        return original(rows, *args, **kwargs)
+
+    monkeypatch.setattr(steps_explore, "fitted_models_of", track)
+    with fewer_resamples():
+        steps_explore.models(inputs)
+    assert calls == [("full", "with interactions")]
+
+
+def test_accept_all_saves_and_replays_a_fitted_interaction(tmp_path: Path) -> None:
+    from eda_helper.lineage import read_lineage
+
+    run = _fitted_interaction_run(tmp_path / "study")
+    content = read_content(run._folder)
+    saved, = [item for item in content["combinations"] if item["operation"] == "slope by level"]
+    lineage, _ = read_lineage(run._folder)
+    entries = [item for item in lineage if item.column.startswith(saved["name"] + "=")]
+    assert len(entries) == 2
+    for entry in entries:
+        assert entry.step == "models"
+        assert set(entry.raw_columns) == {"staff", "site"}
+        assert entry.reason.startswith("Candidate 1 in the Training screen used slope by level")
+        assert "Validation rows" in entry.reason and "95.0% paired interval" in entry.reason
+        assert entry.artifact_id == "table:interaction-candidates-value"
+        assert entry.decision_id == saved["parameters"]["decision_id"]
+        assert entry.accepted_in_bulk
+    before = (run._folder / "report.html").read_text(encoding="utf-8")
+    assert saved["name"] in before
+    assert "OLS" in before and "Validation" in before
+    board = pd.read_csv(run._folder / "packet" / "table" / "leaderboard-value.csv")
+    checked = set(board.loc[board.checked_on_confirmation, "model"])
+    assert {"ols (full)", "ols (with interactions)"} <= checked
+    printed = printed_by(run.go)
+    assert "Report rebuilt; no step ran." in printed
+    assert read_content(run._folder)["combinations"] == content["combinations"]
+
+    edit_run_file(run._folder, lambda content: content["suite"].update(interactions=0))
+    with fewer_resamples(), pytest.warns(UserWarning, match="Confirmation part has now"):
+        run.go()
+    kept, _ = read_lineage(run._folder)
+    historical = [item for item in kept if item.column.startswith(saved["name"] + "=")]
+    assert len(historical) == len(entries)
+    for original, item in zip(entries, historical, strict=True):
+        assert item.reason == original.reason and item.decision_id == original.decision_id
+        assert item.artifact_id == "table:accepted-interactions-value"
+    original_table = run._folder / "packet" / "table" / "accepted-interactions-value.csv"
+    assert saved["name"] in original_table.read_text(encoding="utf-8")
+
+
+def test_two_targets_accept_the_same_interaction_with_a_median_fill(tmp_path: Path) -> None:
+    run = _fitted_interaction_run(tmp_path / "study", two_targets=True, with_fill=True)
+    content = read_content(run._folder)
+    recipes = [item for item in content["combinations"]
+               if item["operation"] == "slope by level"]
+    assert {item["parameters"]["target"] for item in recipes} == {"value", "second_value"}
+    assert len({item["name"] for item in recipes}) == 2
+    for target in ("value", "second_value"):
+        board = pd.read_csv(run._folder / "packet" / "table" / f"leaderboard-{target}.csv")
+        assert "ols (with interactions)" in set(board["model"])
+
+
+def test_explore_points_a_segment_lead_to_the_kept_interaction(tmp_path: Path) -> None:
+    run = _fitted_interaction_run(tmp_path / "study", localized=True)
+    report_file = run._folder / "report.html"
+    text = report_file.read_text(encoding="utf-8")
+    assert "Lead for site = north." in text
+    assert "This Segment's larger misses mostly go away" in text
+    assert "when the model includes the interaction features for staff and site." in text
+    assert "Each extra unit of staff was associated with" in text
+    assert "Validation slope contrast" in text
+    assert "Unit-clustered interval" in text
+    assert "on Validation with the interaction between staff and site." in text
+    table = pd.read_csv(run._folder / "packet" / "table" / "interaction-segments-value.csv")
+    north, = table.loc[table["segment"] == "site = north"].to_dict("records")
+    assert north["median_error_without_interactions"] > north["median_error_with_interactions"]
+    assert north["interaction_gain_low"] > 0
+    problems = report_checks.problems_in_report(report_file, is_effects=False)
+    assert problems == [], problems
+
+
+def test_confirmation_reforms_segments_from_the_saved_discovery_model(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plain = "ols (full)"
+    augmented = "ols (with interactions)"
+    original_best = steps_explore._best_overall_of
+    original_found = steps_explore._found_segments_of
+    discoveries = []
+
+    def best(scores, view):
+        if {plain, augmented} <= view.predicted.keys():
+            return plain
+        if augmented in view.predicted:
+            return augmented
+        return original_best(scores, view)
+
+    def find(validation, view, model, profile, grouping):
+        if {plain, augmented} <= view.predicted.keys():
+            discoveries.append(model)
+        return original_found(validation, view, model, profile, grouping)
+
+    monkeypatch.setattr(steps_explore, "_best_overall_of", best)
+    monkeypatch.setattr(steps_explore, "_found_segments_of", find)
+    _fitted_interaction_run(tmp_path / "study", localized=True)
+
+    assert discoveries == [augmented, augmented]
+
+
+def test_a_yes_no_segment_compares_the_median_miss_in_predicted_chances() -> None:
+    positions = np.arange(240)
+    group = segments.Segment(name="north", kind="naive", columns=["site"],
+                             rows=positions[:120])
+    best = "logit (with interactions)"
+    plain = np.repeat([0.8, 0.1], 120)
+    view = steps_explore._View(label="", actual=np.zeros(240), yes_no=True,
+                               predicted={best: np.full(240, 0.1), "logit (full)": plain})
+    validation = steps_explore._PartRows(
+        table=pd.DataFrame(), positions=positions, units=positions, periods=None,
+        time_column=None, period_columns={})
+    setup = {"target": "late", "interactions": [{"columns": ["staff", "site"]}]}
+    with fewer_resamples():
+        compared = steps_explore._interaction_segments_of(
+            setup, view, [group], validation, best, 0.95)
+    assert compared is not None
+    assert "chance of yes" in compared.caption
+    north = compared.data.set_index("segment").loc["north"]
+    assert north.median_error_without_interactions == pytest.approx(0.8)
+    assert north.median_error_with_interactions == pytest.approx(0.1)
+    assert north.interaction_lead
+
+
+def _fitted_interaction_run(
+    folder: Path, *, localized: bool = False, two_targets: bool = False,
+    with_fill: bool = False,
+) -> Run:
+    """Use the real Explore runner and its accept_all handoff."""
+    eh.new_study(folder)
+    interaction_study(folder, localized=localized, with_fill=with_fill, two_targets=two_targets)
+    targets = {"value": ["staff", "site"]}
+    if two_targets:
+        targets["second_value"] = ["staff", "site"]
+    run = new_explore_run(folder, targets, grouping=["site"], units={"value": "dollars"})
+
+    def configure(content: dict[str, object]) -> None:
+        content["suite"]["only"] = ["ols"]
+        content["suite"]["interactions"] = 1
+        if with_fill:
+            content["columns"]["fills"]["staff"] = "median"
+
+    edit_run_file(run._folder, configure)
+    with fewer_resamples():
+        go_to_the_end(run, decide_warned)
+    return run
+
+
 def test_model_cards_and_curves_share_the_permutation_work(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     inputs = understanding_inputs(tmp_path, 3)

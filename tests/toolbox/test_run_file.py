@@ -331,6 +331,36 @@ def test_a_split_dependent_combination_in_prepare_warns_where_it_runs(operation:
                for warning in run_file.warnings_in_run_file(written))
 
 
+def test_fitted_interaction_operations_keep_their_parameters_in_the_run_file(
+        tmp_path: Path) -> None:
+    content = a_run_file()
+    combinations = [
+        {"name": "centered", "operation": "centered product", "columns": ["staff", "orders"],
+         "parameters": {"centers": [12.5, 3.0]}, "notes": ""},
+        {"name": "both_large", "operation": "fitted tree rule", "columns": ["staff"],
+         "parameters": {"conditions": [
+             {"column": "staff", "left": False, "missing_left": True,
+              "threshold": 14.5, "left_codes": [], "known_codes": []}],
+             "use_prepared_inputs": False}, "notes": ""},
+    ]
+    content["combinations"] = combinations
+    assert run_file.problems_in_run_file(content) == []
+    path = tmp_path / "run.json"
+    run_file.write_run_file(content, path)
+    assert run_file.read_run_file(path)["combinations"] == combinations
+
+
+def test_fitted_interaction_operations_in_prepare_warn_where_they_run() -> None:
+    content = run_file.starting_run_file("prepare")
+    content["combinations"] = [
+        {"name": "centered", "operation": "centered product", "columns": ["staff", "orders"],
+         "parameters": {"centers": [12.5, 3.0]}, "notes": ""},
+    ]
+    assert run_file.problems_in_run_file(content) == []
+    assert any("centered product" in warning and "Analysis run" in warning
+               for warning in run_file.warnings_in_run_file(content))
+
+
 def test_every_input_is_a_list_even_of_one() -> None:
     starting = run_file.starting_run_file("explore")
     for section, key in INPUTS:

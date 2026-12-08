@@ -559,6 +559,53 @@ def segment_table_of(segments: list[Segment], actual: np.ndarray, predicted: np.
     return table.drop(columns="order").reset_index(drop=True)
 
 
+def interaction_misses_of(segments: list[Segment], actual: np.ndarray, plain: np.ndarray,
+                          augmented: np.ndarray, units: np.ndarray, *, seed: int,
+                          level: float) -> pd.DataFrame:
+    """Compare the median misses with and without interactions on each Segment's same rows."""
+    before = np.abs(actual - plain)
+    after = np.abs(actual - augmented)
+    overall_before, = exact_quantiles(before, [0.5])
+    overall_after, = exact_quantiles(after, [0.5])
+    overall = Segment(name="overall", kind="overall", columns=[], rows=np.arange(len(actual)))
+    rows = []
+    for segment in [overall, *_first_of_each_name(segments)]:
+        positions = segment.rows
+        if not len(positions):
+            continue
+        local_before = before[positions]
+        local_after = after[positions]
+        stats = _paired_median_misses(local_before, local_after, units[positions], seed, level)
+        median_before, median_after, (gain, low, high) = stats
+        excess_before = median_before - overall_before
+        excess_after = median_after - overall_after
+        lead = (segment.name != "overall" and excess_before > 0 and low > 0
+                and excess_after <= excess_before / 2)
+        rows.append({"segment": segment.name,
+                     "median_error_without_interactions": median_before,
+                     "median_error_with_interactions": median_after,
+                     "interaction_gain": gain, "interaction_gain_low": low,
+                     "interaction_gain_high": high, "interaction_lead": lead})
+    return pd.DataFrame(rows)
+
+
+def _paired_median_misses(before: np.ndarray, after: np.ndarray, units: np.ndarray,
+                          seed: int, level: float
+                          ) -> tuple[float, float, tuple[float, float, float]]:
+    """Use the same Unit draws for both medians and for their difference."""
+    codes = unit_codes_of(units)
+
+    def difference(counts: np.ndarray) -> dict[str, np.ndarray]:
+        (plain,) = resampled_quantiles_of(before, codes, counts, [0.5])
+        (augmented,) = resampled_quantiles_of(after, codes, counts, [0.5])
+        return {"gain": plain - augmented}
+
+    (median_before,) = exact_quantiles(before, [0.5])
+    (median_after,) = exact_quantiles(after, [0.5])
+    paired = estimates_with_unit_intervals_of(difference, units, seed, level)["gain"]
+    return median_before, median_after, paired
+
+
 def _first_of_each_name(segments: list[Segment]) -> list[Segment]:
     """`segments` without a Segment whose name an earlier one has: the scan's "site =
     harbour" is the naive Segment of the same name, with the same rows."""

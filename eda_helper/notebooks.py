@@ -453,6 +453,11 @@ def _decide_text(workflow: str) -> str:
             'reason="Urgent is the highest level.")` changes an ordered column\'s levels.',
             '- `run.decide("drop:currency", "reject", reason="Kept to show the one '
             'currency.")` rejects a Proposal: the column is kept as it was.']
+    if workflow == "explore":
+        examples.append(
+            '- For a fitted interaction, use `"accept"` or `"reject"`. Accepting saves the '
+            'recipe under `combinations` in the Run file. The next `run.go()` rebuilds those '
+            "Predictors in the Models step from that recipe.")
     lines = ["## Step 5. Decide one Proposal", "",
              "Goal: one Proposal gets your Decision, with your reason, kept in the Run file "
              "and shown in the Report.", "",

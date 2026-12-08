@@ -75,7 +75,7 @@ from .records import (
     StepResult,
 )
 from .refusals import refuse
-from .run_file import TRAINING_OPERATIONS
+from .run_file import combination_needs_training
 from .split import Split, method_text, split_of
 from .suite_transforms import MOST_ROWS as TRANSFORM_SAMPLE_ROWS
 from .suite_transforms import (
@@ -354,7 +354,7 @@ def transform_proposals(inputs: StepInputs) -> StepResult:
     numbers = [name for name in predictors if decided[name]["type"] in MEASURE_TYPES]
     dates = [name for name in predictors if decided[name]["type"] in DATE_TYPES]
     combinations = [item for item in inputs.run_file["combinations"]
-                    if item["operation"] not in TRAINING_OPERATIONS]
+                    if not combination_needs_training(item)]
     combined = list(chain.from_iterable(item["columns"] for item in combinations))
     columns = open_clean_dataset(folder, numbers + dates + combined)
     rows = read_column_index(folder)["rows"]

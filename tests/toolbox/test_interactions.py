@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from eda_helper import interactions, intervals, suite_models, suite_transforms
+from eda_helper.records import Proposal
 from scaling import ROWS, _peak_bytes_of, allowed_growth, check_peak_flat, check_time_scales
 
 PREDICTORS = ["staff", "site", "noise_a", "noise_b"]
@@ -362,6 +363,31 @@ def test_a_rule_uses_its_fitted_indicator_and_raw_dates_make_no_interaction() ->
         columns, _candidate("day", "orders"), training_rows=training))
 
 
+def test_saved_interaction_formulas_replay_the_centers_and_category_labels() -> None:
+    columns = {"x": pd.Series([1.0, 3.0, 5.0]), "y": pd.Series([4.0, 6.0, 8.0]),
+               "site": pd.Series(pd.Categorical(["north", "south", "north"],
+                                                  categories=["south", "north"]))}
+    training = np.array([True, True, False])
+    recipe = {"name": "centered", "operation": "centered product", "centers": [2.0, 2.0]}
+    proposal = Proposal(id="interaction:centered", step="models", columns=["x", "y"],
+                        change=recipe, evidence="")
+    made = interactions.replay_interaction_of(columns, proposal, recipe, training_rows=training)
+    np.testing.assert_array_equal(made["centered"], [-2.0, 4.0, 18.0])
+    recipe["operation"] = "product"
+    made = interactions.replay_interaction_of(columns, proposal, recipe, training_rows=training)
+    np.testing.assert_array_equal(made["centered"], [4.0, 18.0, 40.0])
+
+    rule = {"name": "north", "operation": "fitted tree rule", "use_prepared_inputs": False,
+            "conditions": [{"column": "site", "left": True, "missing_left": False,
+                            "threshold": None, "left_codes": [0], "known_codes": [0, 1],
+                            "category_levels": ["north", "south"]}]}
+    proposal = Proposal(id="interaction:north", step="models", columns=["site"], change=rule,
+                        evidence="")
+    made = interactions.replay_interaction_of(columns, proposal, rule, training_rows=training)
+    assert np.issubdtype(made["north"].dtype, np.floating), "numeric model indicator"
+    np.testing.assert_array_equal(made["north"], [1.0, 0.0, 1.0])
+
+
 def _interaction_columns() -> dict[str, pd.Series]:
     """Make opposite staff slopes and two independent noise main effects in each Unit."""
     cells = list(product([-3, -1, 1, 3], [-1, 1], [-1, 1], [-1, 1]))
@@ -377,8 +403,49 @@ def _interaction_columns() -> dict[str, pd.Series]:
             "unit": pd.Series(units)}
 
 
+def test_feature_learning_and_replay_share_finite_targets_and_row_units(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    columns = _interaction_columns()
+    size = len(columns["target"])
+    columns["stratum"] = pd.Series(pd.Categorical(np.arange(size) % 64))
+    columns["target"].iloc[0] = np.nan
+    columns["staff"].iloc[0] = 1_000
+    rows = suite_models.model_rows_of(
+        columns, "target", "numeric", {"full": ["staff", "site", "stratum"]},
+        seed=7, level=_LEVEL)
+    learned = {}
+    original = interactions.training_combination_values_of
+
+    def capture(columns, names, change, training_rows, *, target, units):
+        values = original(columns, names, change, training_rows, target=target, units=units)
+        if change["operation"] in ("deviation from group", "combined"):
+            learned[change["name"]] = (names, change, values)
+        return values
+
+    monkeypatch.setattr(interactions, "training_combination_values_of", capture)
+    candidates = [_candidate("staff", "site"), _candidate("site", "stratum")]
+    interactions.test_interactions_of(
+        columns, "target", "numeric", candidates,
+        seed=7, level=_LEVEL, model_rows=rows, artifact_id=_CANDIDATE_ARTIFACT)
+    assert len(learned) == 2
+    monkeypatch.setattr(interactions, "training_combination_values_of", original)
+    named = [{"name": name, "operation": change["operation"], "columns": names, "notes": ""}
+             for name, (names, change, _) in learned.items()]
+
+    from eda_helper.steps_explore import _replayed_interactions
+
+    replay = _replayed_interactions(columns, rows, named)
+    assert replay.warnings == []
+    for name, (_, _, made) in learned.items():
+        assert len(made[name]) == size
+        assert isinstance(made[name], np.ndarray)
+        np.testing.assert_array_equal(replay.columns[name].to_numpy(), made[name])
+
+
 def test_validation_keeps_a_planted_slope_and_audits_the_whole_family() -> None:
     columns = _interaction_columns()
+    held = columns["part"].eq("validation") & columns["site"].eq("north")
+    columns["target"] += columns["staff"].where(held, 0) * 2
     planted = _candidate("staff", "site")
     null = _candidate("noise_a", "noise_b")
     result = interactions.test_interactions_of(
@@ -392,17 +459,25 @@ def test_validation_keeps_a_planted_slope_and_audits_the_whole_family() -> None:
     assert table.at["slope by level", "kept"]
     assert not table.at["product", "kept"]
     slope = max((entry for entry in result.ledger_entries
-                 if set(entry.columns) == {"staff", "site"}), key=lambda entry: entry.estimate)
+                 if entry.estimate is not None and set(entry.columns) == {"staff", "site"}),
+                key=lambda entry: entry.estimate)
     assert slope.estimate > 0
     assert slope.interval[0] > 0
+    contrast = result.slope_comparisons[slope.note]
+    assert (contrast.first, contrast.second) == ("north", "south")
+    assert contrast.n == 192
+    assert contrast.difference == pytest.approx(10, abs=0.15)
+    assert contrast.interval[0] < contrast.difference < contrast.interval[1]
     assert len(result.ledger_entries) == len(table)
     assert all(entry.target == "target" and entry.family == "exploratory"
                and entry.n == 192 and entry.artifact_id == _CANDIDATE_ARTIFACT
                for entry in result.ledger_entries)
-    probabilities = [entry.p_value for entry in result.ledger_entries]
+    measured = [entry for entry in result.ledger_entries if entry.p_value is not None]
+    probabilities = [entry.p_value for entry in measured]
     adjusted = intervals.benjamini_hochberg_adjusted(probabilities)
-    np.testing.assert_allclose([entry.adjusted_p_value for entry in result.ledger_entries],
-                               adjusted)
+    np.testing.assert_allclose([entry.adjusted_p_value for entry in measured], adjusted)
+    assert all(entry.estimate is None and entry.interval is None
+               for entry in result.ledger_entries if entry.p_value is None)
     proposal, = [proposal for proposal in result.proposals
                  if proposal.change["operation"] == "slope by level"]
     assert proposal.columns == ["staff", "site"]
@@ -606,7 +681,6 @@ def test_score_and_unit_draws_keep_split_weights_from_prepared_rows() -> None:
 def test_rule_can_read_and_replay_a_generated_predictor_and_reserves_names() -> None:
     from dataclasses import replace
 
-    from eda_helper.records import Proposal
     from eda_helper.refusals import Refused
 
     columns = _interaction_columns()
@@ -625,7 +699,7 @@ def test_rule_can_read_and_replay_a_generated_predictor_and_reserves_names() -> 
         predictors=("staff", "filled_missing"), sources=("RuleFit",), fast_score=None,
         conditions=conditions)
     base, = interactions.interaction_features_of(
-        columns, candidate, training_rows=training, model_rows=prepared)
+        columns, candidate, training_rows=training, model_rows=prepared, target_name="target")
     name = str(base.change["name"])
     columns[name] = pd.Series(1.0, index=columns["staff"].index)
     result = interactions.test_interactions_of(
@@ -637,7 +711,7 @@ def test_rule_can_read_and_replay_a_generated_predictor_and_reserves_names() -> 
     assert row["name"] == f"{name}_interaction_interaction"
     made, = interactions.interaction_features_of(
         columns, candidate, training_rows=training, model_rows=prepared,
-        reserved_names=[f"{name}_interaction"])
+        reserved_names=[f"{name}_interaction"], target_name="target")
     proposal = Proposal(id="replay", step="models", columns=list(made.predictors),
                         change=made.change, evidence="The saved rule.")
     replayed = interactions.replay_interaction_of(
@@ -660,10 +734,11 @@ def test_large_family_can_keep_one_interaction(monkeypatch: pytest.MonkeyPatch) 
         rows: interactions._ValidationRows, predictors: dict[str, np.ndarray],
         levels: dict[str, list[str]], main: dict[str, np.ndarray], training: np.ndarray,
         validation: np.ndarray,
-    ) -> tuple[np.ndarray, int, str]:
+    ) -> interactions._FittedComparison:
         nonlocal calls
         calls += 1
-        return np.full(validation.sum(), float(calls == 1)), 2, ""
+        return interactions._FittedComparison(
+            gains=np.full(validation.sum(), float(calls == 1)), fitted_models=2)
 
     monkeypatch.setattr(interactions, "_row_gains_of", gains_of)
     columns = _interaction_columns()
