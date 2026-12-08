@@ -301,7 +301,7 @@ def _workflow_text(workflow: Workflow) -> str:
             mark = " ◆"
         lines.append(f"- `Step {number} of {steps}`: {step.title}{mark}")
     lines += [f"- Then: {REPORT_TITLE}", ""]
-    if workflow.name in ("explore", "describe"):
+    if workflow.name == "explore":
         lines += [UNUSUAL_ROWS_AND_DRIFT_NOTE, ""]
     lines += [f"Its end goal: {workflow.end_goal}.", "", "## What the run writes", "",
               "- `run.json`, the Run file: each Proposal, and your Decision on it with its "

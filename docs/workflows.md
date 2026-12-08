@@ -226,8 +226,6 @@ Starts from:
 
 End goal: each column's shape and how the columns relate to each other, in a Report.
 
-"Find unusual rows and measure drift" is a placeholder and produces no results yet.
-
 ```mermaid
 flowchart TD
     m0(["a Clean dataset, with no Target needed"])

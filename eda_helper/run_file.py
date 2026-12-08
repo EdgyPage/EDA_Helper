@@ -109,10 +109,9 @@ newline, so the Dashboard computes the same hash from the same content.
 - `graphs`: the Graph requests. A request from the Graph menu draws from what the run read: its
   `kind` from the Graph menu, its columns `y`, `x` and `group` (null where it takes none) or
   a run `table` such as "table:model-scores", and the `parts` it draws, "training",
-  "validation" or both, never the Confirmation part. The Run file also accepts the model
-  curve request form, with the Target in `y`, the Predictor in `x` and `model` naming a
-  model fitted for that Target. Model curves await Graph menu and Report support. More than
-  50 requests warns.
+  "validation" or both, never the Confirmation part. A `model_curve` draws on Validation,
+  with the Target in `y`, the Predictor in `x` and `model` naming a fitted model for that
+  Target. More than 50 requests warns.
   Changing a request reruns no step.
 - `compare_with`: the folder name of an earlier run to compare this run's Report with, or
   null. No step reads it either.

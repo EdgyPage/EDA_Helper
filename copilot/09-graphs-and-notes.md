@@ -3,19 +3,14 @@
 **Follow the steps below in order, as written, and add nothing to them.** Find the request in
 Patterns, follow what it names, then check the Self-check.
 
-Objective: write the Run file's `graphs` section for the graphs a person asks their Report to
-draw, and tell them where a note on the Report goes. Load this file alone, in a new chat.
+Objective: write the `graphs` section and show where a Report note goes. Load this file alone.
 
 ## Terms
 
-- **Run file**: `run.json` in a run's folder, which says what the run reads and does, in
-  sections such as `objective`, `inputs` and `graphs`. A **run** is one run of a
-  **Workflow**, the steps a run takes (`"explore"`, `"effects"`, `"periods"` or `"describe"`
-  here), in a folder such as `run-explore-by-depot-1`.
-- **Report**: `report.html` in the run's folder, the page the run writes.
-- **Graph request**: one item of `graphs`, a graph of the person's own for the Report to draw:
-  `{"kind", "y", "x", "group", "parts", "table"}`, every key always written, `null` where the
-  kind takes none.
+- **Run file**: `run.json` in a run's folder, such as `run-explore-by-depot-1`.
+- **Report**: `report.html` in the run's folder.
+- **Graph request**: a `graphs` item with `kind`, `y`, `x`, `group`, `parts`, and `table`.
+  Use `null` for unused fields. A `model_curve` also takes `model`.
 - **Graph menu**: the kinds a Graph request may name, in the table below.
 - **Part**: one of the parts a run splits its rows into. `"training"` and `"validation"` are
   the two parts a graph draws; the Confirmation part, opened only to confirm, is drawn by no
@@ -24,12 +19,8 @@ draw, and tell them where a note on the Report goes. Load this file alone, in a 
   `table:calibration-late-gradient_boosting`, for the Target `late`.
 - **Causal graph**: the person's drawing of which business quantities they believe act on
   which; each quantity is a **Node**.
-- **Graph id**: the id the Report gives each request, such as
-  `graph:box-delivery_days-by-depot`, shown at the end of the graph's Source line, the line
-  under it saying where it came from.
-- **Analyst notes**: `notes.md` in the run's folder, the person's own words, each under a
-  `## <id>` heading; the Report shows each note under the section or graph its id names,
-  labelled as the analyst's.
+- **Graph id**: the id at the end of a graph's Source line, such as `graph:box-delivery_days-by-depot`.
+- **Analyst notes**: the person's words in `notes.md`, under `## <id>` for the section or graph.
 
 ## The Graph menu
 
@@ -45,6 +36,7 @@ draw, and tell them where a note on the Report goes. Load this file alone, in a 
 | `"qq"` | how closely a measure follows a normal distribution | number | null | null | null |
 | `"calibration"` | a yes/no model's chances against how often yes happens | null | null | null | a `table:calibration-...` id |
 | `"effects"` | each Node's estimated change in the Target, under each Causal graph | null | null | null | a `table:node-effects-...` id |
+| `"model_curve"` | a fitted model's predictions across one Predictor | number or yes/no Target | number Predictor | null | null |
 
 A column's type is the one its Clean dataset's `columns.json` gives: number, category or date.
 
@@ -66,11 +58,12 @@ A column's type is the one its Clean dataset's `columns.json` gives: number, cat
   person names first.
 - **R3** `group` is a category column, only for `"weekly_line"`, "one line for each X"; the
   graph shows up to 8 of its levels, past that the 7 with the most rows and "Other".
-- **R4** `parts` is a list: `["training"]`, `["validation"]` or `["training",
-  "validation"]` for "both parts" or when the person names none.
+- **R4** For `model_curve`, use `["validation"]`. Otherwise use `["training"]`, `["validation"]`
+  or `["training", "validation"]` for both parts or when none are named.
 - **R5** `table` is the Data packet table's id exactly as the person gives it, for
   `"calibration"` and `"effects"` alone, with `y`, `x` and `group` `null`.
-- **R6** Name only columns the person names, spelled as they write them.
+- **R6** Use the person's column names. For `model_curve`, copy the fitted `model` from the
+  Target's leaderboard, such as `"ols (pruned)"`. A bare `"ols"` selects the full fit.
 - **R7** `graphs` is written whole: copy every request already in the person's `graphs`, in
   its order, then add the new ones after it.
 - **R8** For "The <kind> graph draws ..., but ...": swap `y` and `x`, or choose a kind from
@@ -87,11 +80,9 @@ A column's type is the one its Clean dataset's `columns.json` gives: number, cat
   `report.html#notes` in a browser: each section shows a "Your note" slot naming its id.
 - **R14** For a graph, the person adds the heading `## graph:<id>`, the graph's id as its
   Source line ends, or as R15 builds it.
-- **R15** A graph's id joins, with hyphens: the kind, the table's id without `table:`, `y`,
-  "by" and `x`, "by" and `group`, and the part when only one is drawn, leaving out each that
-  is `null`. A box graph of delivery_days by depot on both parts is
-  `graph:box-delivery_days-by-depot`; W3's is
-  `graph:calibration-calibration-late-logit-validation`.
+- **R15** For `model_curve`, copy its id from the Source line. Other ids join the kind, table id
+  without `table:`, `y`, `by` and `x`, `by` and `group`, and the part if only one, omitting nulls.
+  W3's is `graph:calibration-calibration-late-logit-validation`.
 
 ## Always
 
@@ -171,7 +162,7 @@ Person: "the calibration curve of table:calibration-late-logit on Validation."
 
 ## Self-check
 
-- **C1** Each request holds all six keys, `null` where its kind takes none.
+- **C1** Each request has the six base keys, plus `model` for a curve, with unused fields `null`.
 - **C2** Each `kind` is in the Graph menu, and its `y` and `x` have the types its row names.
 - **C3** Each `parts` holds only `"training"`, `"validation"` or both.
 - **C4** Every request already in the person's `graphs` is still there, in its order.

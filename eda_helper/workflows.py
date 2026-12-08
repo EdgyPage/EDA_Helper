@@ -394,10 +394,8 @@ def _workflow_overview_lines(workflow: Workflow) -> list[str]:
     lines = [f"## {workflow.name}", "", "Starts from:", ""]
     lines += [f"- {material}" for material in workflow.start_materials]
     lines += ["", f"End goal: {workflow.end_goal}.", ""]
-    if workflow.name in ("explore", "describe"):
-        lines += [UNUSUAL_ROWS_AND_DRIFT_NOTE, ""]
     if workflow.name == "explore":
-        lines += [EXPLORE_FEATURES_NOTE, ""]
+        lines += [UNUSUAL_ROWS_AND_DRIFT_NOTE, "", EXPLORE_FEATURES_NOTE, ""]
     lines += _flowchart_lines(workflow)
     lines += [""]
     lines += _table_lines(workflow)
