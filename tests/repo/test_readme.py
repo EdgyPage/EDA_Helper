@@ -107,7 +107,8 @@ SHIPPED_FOLDERS = ("eda_helper/", "copilot/")
 # The model Proposals explore's step 6 makes and waits for, which the README's step 19
 # accepts at that stop and its step 21 reads (0.2 ticket 19, Q8).
 MODELS_ACCEPTED = ["model:order_value:gamma_regression", "model:order_value:log_ols",
-                   "model:order_value:robust_regression"]
+                   "model:order_value:robust_regression", "model:order_value:elastic_net",
+                   "model:order_value:random_forest"]
 # File names the brief sections give as examples, which the walk doesn't make.
 EXAMPLES_NOT_WALKED = ["clean-staffing-1", "causal-graph-1.json", "run-periods-busy-weeks-1"]
 # Why every Lead of the example is partial, as the README's step 20 says it: two years of data,

@@ -651,12 +651,15 @@ answered by the notebook's step 4 cell:
   of times the overlap multiplies the variance of each one's estimated effect. The step 4 cell
   accepts the Proposal.
 - `Step 7 of 9: Fit the models`. It fits the models it always runs, among them the
-  straight-line model, OLS, then checks how OLS misses. Here two checks find a reason for more
-  models: OLS's misses grow with order value, so it proposes `model:order_value:gamma_regression` and
-  `model:order_value:log_ols`; and a few large misses pull OLS, so it proposes
-  `model:order_value:robust_regression`. Each carries its check's evidence. They carry no warning,
-  so the step 4 cell accepts all three, and when you run the step 3 cell again, step 7 runs
-  again and fits them too.
+  straight-line model, OLS, then checks for reasons to fit more models. OLS's misses grow
+  with order value, so it proposes `model:order_value:gamma_regression` and
+  `model:order_value:log_ols`. A few large misses pull OLS, so it proposes
+  `model:order_value:robust_regression`. The Predictor list has at least 20 terms, so it proposes
+  `model:order_value:elastic_net`. On Validation, gradient boosting's interval for skill against
+  the baseline lies above OLS's. The run proposes `model:order_value:random_forest` to check
+  whether another tree model also improves on OLS.
+  Each Proposal carries its check's evidence. The step 4 cell accepts all five, and when
+  you run the step 3 cell again, step 7 runs again and fits them too.
 
 Only then do steps 8 and 9 run: the Segments, and the chosen models scored once on the
 Confirmation part. Then `The run is done`.
@@ -707,12 +710,11 @@ Done when you have read each part; go to step 21.
 
 ### Step 21. Read the models you accepted
 
-Goal: you know why each of the three models was proposed, and how it scored beside OLS.
+Goal: you know why each additional model was proposed and how it scored beside OLS.
 
-Action: in the Report's "Models" part, find the three Proposals step 19's second stop made,
-`model:order_value:gamma_regression`, `model:order_value:log_ols` and
-`model:order_value:robust_regression`. Read each one's evidence, which says which check of how
-OLS misses found a reason for it, then find the model's scores beside OLS's on the Validation part.
+Action: in the Report's "Models" part, find the Proposals from step 19's second stop.
+Read the evidence for each Proposal, then find the model's scores beside OLS's on the
+Validation part.
 
 You get: each Proposal with its evidence and its Decision, `Accepted in bulk`, and each model
 scored beside OLS. The Workflow's step 7 waits for these Decisions, so every model was
@@ -833,7 +835,7 @@ data distributions or a change in model sampling can change the trend.
   `The run is done`.
 - In prepare's `run.json`, each Proposal in `proposals` has a Decision in `decisions`, and the
   Decisions on `type:billing_date` and `split` hold your reasons. In explore's, each has one,
-  the three model Proposals among them.
+  the five model Proposals among them.
 - Each run's `report.html` opens in a browser, and a Citation in it opens its file in the run's
   `packet/`.
 - The notebook's step 2 cell of the explore run's Workflow notebook has the `# ` back at the
