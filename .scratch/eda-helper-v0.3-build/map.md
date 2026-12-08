@@ -288,11 +288,17 @@ answer.
   *Recommended:* explore's models step makes the combinations whose operation needs the Split,
   after it, fitted on Training rows; prepare makes v1's operations as today, and a prepare Run
   file naming a new one gets a warning that an Analysis run makes it.
+  **Approved follow-up:** in 28, give Training-centered products and fitted tree rules
+  explicit operations in the Run file's `combinations`. Save the details needed to rerun
+  the accepted feature faithfully. The arithmetic `product` keeps its existing meaning.
 - **G20. Which points of a setting's range the halving tries** (blocks 23). D25 Q4 fits "a
   model at one point of its settings' range" but not how many points or how drawn.
   *Recommended:* as many candidates as stage 6's share of the budget allows at the first rung,
   drawn from each vetted range by a seeded random draw (on a log scale where a range spans ten
   times or more), the default settings always one of them.
+  **Approved:** use the seeded draws, including every model's default candidate. Use a log
+  scale for positive numeric ranges whose upper endpoint is at least ten times the lower
+  endpoint.
 - **G21. The pickle loader's layer** (blocks 40, 45). D45 Q23 has the paired difference use
   each run's saved models; `comparing.py` is L3 and the one loader is in `predictions.py`
   (L6). *Recommended:* the loader moves to `model_cards.py` (L2) with its offline policy entry
