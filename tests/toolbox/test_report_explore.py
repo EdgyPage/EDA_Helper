@@ -75,9 +75,9 @@ HOSTILE = '</script><script>alert("x")</script><b onmouseover="y">&amp; \'q\' <!
 # G9: the example Study's Report stays under this many bytes.
 MOST_BYTES = 5 * 1024 * 1024
 # The Report's sections, in the article's order.
-SECTIONS = ["summary", "run-plan", "targets", "target-order_5f_value", "target-late",
-            "target-priority", "lineage", "what-it-read", "run-times-and-versions",
-            "test-ledger", "methods"]
+SECTIONS = ["summary", "run-plan", "unusual-rows-and-drift", "targets",
+            "target-order_5f_value", "target-late", "target-priority", "lineage",
+            "what-it-read", "run-times-and-versions", "test-ledger", "methods"]
 
 
 @dataclasses.dataclass
