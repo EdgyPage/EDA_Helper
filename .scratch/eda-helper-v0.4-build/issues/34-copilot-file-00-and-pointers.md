@@ -19,7 +19,7 @@ G7.
 
 ## Done when
 
-- Tasks written before the file is tuned; arm C dev rounds while tuning; a held-out round of arms C and R (`tools/copilot_eval.py`, the copilot-proxy on Haiku) scored and recorded, its pass rate in the ticket's Comments; the file under 9,000 characters.
+- The Copilot files' structural checks pass; its tasks are in the file's task set; the file under 9,000 characters. The simulated rounds run once, in 35.
 - The guide entries and any wording a person reads: the beginner reader reads them.
 - The Definition of done; nothing that ships names a planning record.
 

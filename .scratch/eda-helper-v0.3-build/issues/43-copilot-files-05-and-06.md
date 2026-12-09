@@ -34,4 +34,4 @@ D47 Q11; G16.
 
 ## Comments
 
-- **Simulated Copilot rounds** (the user, 2026-12-08): "the Copilot files' checks pass" is not enough on its own. Write each new task before tuning its file. Run arm C rounds on the dev tasks while tuning (`tools/copilot_eval.py`, with the copilot-proxy on Haiku, as `docs/copilot-eval.md` describes). Then run and score a held-out round of arms C and R for each file this ticket changes, record each round, and write its pass rate here. Each rate must be no lower than the file's rate at the last export.
+- **Simulated Copilot rounds move to 0.4's release check** (the user, 2026-12-08): this ticket keeps only the Copilot files' structural checks and its tasks (each new task in its file's task set). The simulated rounds for every Copilot file 0.3 and 0.4 change run once, in 0.4's release check (`.scratch/eda-helper-v0.4-build/issues/35-the-0.4-release-check.md`).

@@ -61,6 +61,10 @@ only by 33.
   ticket's Comments ("Rows for the one-function table", "For CHANGES.md"). Each ticket writes
   its own `docs/guide/*.md` entries.
 - The Copilot files (`copilot/`) and their tasks (`tools/copilot_tasks/`): 30, 31, 32, 34.
+- **Simulated Copilot rounds run once, in 35** (the user, 2026-12-08): 0.3's Copilot tickets
+  and 30, 31, 32 and 34 keep the structural checks and their tasks; 35 runs the rounds for
+  every Copilot file 0.3 and 0.4 changed. 0.3 is not exported on its own before then, since the
+  export gate needs those rounds.
 - The chains, each ticket blocked by the one before it:
   - `wording.py`: 05, 22, 27. `segments.py`: 13, 17, 21. `split.py`: 10, 15.
   - `features.py` and `steps_prepare.py`: 14, 24. `tests/toolbox/test_chart_contract.py`: 12,
