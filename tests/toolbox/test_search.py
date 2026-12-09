@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import warnings
 from collections import Counter
 from dataclasses import replace
 from functools import partial
@@ -545,3 +546,144 @@ def test_runner_up_selection_scales_with_candidates() -> None:
     print(f"Runner-up selection peak: {smaller:,} to {larger:,} bytes")
     # The returned list grows by one reference per candidate. Ranking work uses four models.
     assert larger <= smaller + 16 * (counts[1] - counts[0])
+
+
+# --- The budget: minutes into an allowance, split by stated cost, never a stop --------------
+# D25 Q5 and Q6, as the user's G3 answer changed them: `suite.budget` is minutes only, turned
+# into an allowance of operations from this run's seconds per operation and split over the
+# stages by their stated costs; a run with no rate reads it as fits; going past it warns, and
+# the search goes on to the end.
+
+
+def test_a_budget_is_read_in_minutes_and_shown_with_its_hours() -> None:
+    assert search.budget_minutes_of("90 minutes") == 90.0
+    assert search.budget_minutes_of("2.5 minutes") == 2.5
+    assert search.budget_minutes_of(None) == search.DEFAULT_BUDGET_MINUTES
+    assert search.DEFAULT_BUDGET_MINUTES > 0
+    assert search.budget_text(90) == "90 minutes (1.5 hours)"
+
+
+def test_a_budget_becomes_operations_at_this_run_s_seconds_per_operation() -> None:
+    allowance = search.allowance_of("90 minutes", 1e-6)
+    assert allowance.minutes == 90.0
+    assert allowance.operations == pytest.approx(90 * 60 / 1e-6)
+    assert allowance.fits is None
+
+
+def test_with_no_seconds_per_operation_the_default_budget_reads_as_60_fits() -> None:
+    allowance = search.allowance_of(None, None)
+    assert allowance.operations is None
+    assert allowance.fits == search.FIRST_RUN_FITS == 60
+
+
+def test_with_no_seconds_per_operation_a_larger_budget_reads_as_more_fits() -> None:
+    twice = search.allowance_of(f"{2 * search.DEFAULT_BUDGET_MINUTES} minutes", None)
+    assert twice.operations is None
+    assert twice.fits == 2 * search.FIRST_RUN_FITS
+
+
+def test_a_planted_budget_splits_over_the_stages_by_their_stated_costs() -> None:
+    costs = {"missing_values": 1e6, "interactions": 3e6, "predictors": 0.0, "models": 6e6}
+    split = search.split_allowance(5e9, costs)
+    assert list(split) == list(costs)
+    assert split == pytest.approx({"missing_values": 5e8, "interactions": 1.5e9,
+                                   "predictors": 0.0, "models": 3e9})
+    assert sum(split.values()) == pytest.approx(5e9)
+
+
+def test_the_past_budget_warning_names_the_budget_and_says_the_search_went_on() -> None:
+    assert search.past_budget_warning(5, 300.0) is None
+    warning = search.past_budget_warning(5, 301.0)
+    assert warning is not None
+    assert search.budget_text(5) in warning
+    assert "budget" in warning
+
+
+class FakeClock:
+    """A clock the search reads in place of `perf_counter`: each planted fit moves it on."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def slow_stage_search(clock: FakeClock, seconds: dict[str, float], *, folder: Path | None,
+                      budget_minutes: float, attempts: list[str] | None = None,
+                      stop_at: str | None = None,
+                      halved: list[dict[str, dict[str, str]]] | None = None
+                      ) -> tuple[list[SearchStageResult], list[SearchCandidate]]:
+    """A search whose fits take `seconds[stage]` each on `clock`, at `budget_minutes`. A fit
+    in `stop_at` is interrupted before it returns."""
+    def fit(stage: str, stand_in: str, choices: dict[str, str], settings: dict[str, int],
+            training: np.ndarray, validation: np.ndarray) -> tuple[float, tuple[float, float]]:
+        if stage == stop_at:
+            raise SearchInterrupted
+        clock.now += seconds.get(stage, 0.0)
+        if attempts is not None:
+            attempts.append(stage)
+        return planted_score(stage, stand_in, choices, settings, training, validation)
+
+    def halve(choices: dict[str, dict[str, str]]) -> list[SearchCandidate]:
+        if halved is not None:
+            halved.append(choices)
+        return []
+
+    return search.run_search(
+        "boolean", OPTIONS, FIT_TRAINING, FIT_VALIDATION, models=MODELS, fit_stage=fit,
+        halve=halve, run_folder=folder, input_fingerprint="this target and split",
+        budget_minutes=budget_minutes,
+    )
+
+
+def budget_warnings(caught: list[warnings.WarningMessage]) -> list[str]:
+    return [str(each.message) for each in caught if "budget" in str(each.message)]
+
+
+def test_a_planted_slow_stage_warns_past_the_budget_and_the_search_finishes(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = FakeClock()
+    monkeypatch.setattr(search, "perf_counter", clock)
+    halved: list[dict[str, dict[str, str]]] = []
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        stages, _ = slow_stage_search(clock, {"interactions": 120.0}, folder=None,
+                                      budget_minutes=5, halved=halved)
+    # Six interaction fits of two minutes each: 12 minutes against a 5-minute budget.
+    assert budget_warnings(caught) == [search.past_budget_warning(5, 720.0)]
+    assert [stage.stage for stage in stages] == STAGES
+    assert halved == [{"logit": STRAIGHT_CHOICES, "random_forest": TREE_CHOICES}]
+
+
+def test_a_search_within_its_budget_gives_no_budget_warning(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = FakeClock()
+    monkeypatch.setattr(search, "perf_counter", clock)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        slow_stage_search(clock, {"interactions": 10.0}, folder=None, budget_minutes=5)
+    assert budget_warnings(caught) == []
+
+
+def test_time_already_spent_counts_against_the_budget_on_resume(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = FakeClock()
+    monkeypatch.setattr(search, "perf_counter", clock)
+    # The first sitting spends 6 × 40 = 240 seconds on interactions, then stops.
+    with warnings.catch_warnings(record=True) as first:
+        warnings.simplefilter("always")
+        with pytest.raises(SearchInterrupted):
+            slow_stage_search(clock, {"interactions": 40.0}, folder=tmp_path,
+                              budget_minutes=5, stop_at="predictors")
+    assert budget_warnings(first) == []
+    # The second sitting spends 6 × 20 = 120 seconds on predictors: under 5 minutes alone,
+    # 6 minutes with the first sitting's.
+    attempts: list[str] = []
+    with warnings.catch_warnings(record=True) as second:
+        warnings.simplefilter("always")
+        stages, _ = slow_stage_search(clock, {"interactions": 40.0, "predictors": 20.0},
+                                      folder=tmp_path, budget_minutes=5, attempts=attempts)
+    assert "interactions" not in attempts
+    assert [stage.stage for stage in stages] == STAGES
+    assert budget_warnings(second) == [search.past_budget_warning(5, 360.0)]

@@ -56,11 +56,19 @@ from .intervals import confidence_of, resamples_of
 from .paths import PACKET_FOLDER, RUN_PREFIX, toolbox_version
 from .period_search import MISSING_DAY, days_of, mondays_of
 from .records import ArtifactData, RunSummaryRow
+from .search import SECONDS_IN_A_MINUTE, budget_text, past_budget_warning
 from .segments import Segment
 from .suite_models import QUANTILE_ROWS, FittedModel, ModelRows
+from .suite_models import STEP as MODELS_STEP
 from .text import duration_text, number_text
 
 ARTIFACT_ID = "table:run-summary"
+SEARCH_COST_ID = "table:search-cost"
+# The search's pieces are those of explore's models step (`MODELS_STEP`), which runs it.
+SEARCH_WORKFLOW = "explore"
+# A search piece's stated work: the models step's line for the Target counts it, so a piece
+# counts no operations of its own and the step's are never counted twice.
+SEARCH_PIECE_WORK = "counted in the models step's stated cost"
 DRIFT_READ_ID = "profile:drift-parts-read"
 CONFIRMATION_PREDICTORS_NOTE = (
     " Adversarial validation read Confirmation Predictor values. This Predictor-only read "
@@ -89,7 +97,6 @@ MOST_RATE_SPREAD = 3
 CANT_ESTIMATE = "can't estimate yet"
 # The Run plan's estimate's seconds: at the middle, the lowest and the highest earlier rate.
 ESTIMATE_SECONDS = ("seconds", "low_seconds", "high_seconds")
-SECONDS_IN_A_MINUTE = 60
 # The sizes a step counts over every Target, which add up over its Targets
 # (`gathered_sizes`); every other size is one Target's, such as `q`, the most of them.
 SUMMED_SIZES = ("number_pairs", "two_group_pairs", "many_group_pairs", "table_pairs",
@@ -122,6 +129,71 @@ def run_summary_row_of(*, workflow: str, step: str, piece: str, sitting: int,
                          end=utc_text(end), seconds=seconds, memory_peak_mib=memory_peak_mib,
                          rows=int(sizes.get("n", 0)), columns=int(sizes.get("c", 0)),
                          big_o=big_o, operations=operations)
+
+
+def seconds_per_operation_of(lines: Sequence[RunSummaryRow]) -> float | None:
+    """This run's seconds per operation from its lines so far, `lines`: the seconds of those
+    whose operations were counted over those operations, or None where no line counted any."""
+    counted = [line for line in lines if math.isfinite(line.operations) and line.operations > 0]
+    if not counted:
+        return None
+    return sum(line.seconds for line in counted) / sum(line.operations for line in counted)
+
+
+def search_rows_of(*, target: str, sitting: int, start: datetime.datetime,
+                   stage_seconds: dict[str, float], rung_seconds: Sequence[float],
+                   memory_peak_mib: float, sizes: dict[str, float]) -> list[RunSummaryRow]:
+    """The lines of one Target's search, each a piece of explore's models step, one after the
+    other from `start`: a line for each stage of `stage_seconds`, by its name, then one for each
+    rung of successive halving, in order, each taking its `rung_seconds`. Each is read at
+    `sizes` and with the step's `memory_peak_mib`, as `run_summary_row_of` reads a line, but
+    counts no operations of its own (`SEARCH_PIECE_WORK`)."""
+    pieces = [*(f"{target}: search stage {stage}" for stage in stage_seconds),
+              *(f"{target}: rung {rung}" for rung in range(1, len(rung_seconds) + 1))]
+    lines = []
+    for piece, seconds in zip(pieces, [*stage_seconds.values(), *rung_seconds]):
+        line = run_summary_row_of(workflow=SEARCH_WORKFLOW, step=MODELS_STEP, piece=piece,
+                                  sitting=sitting, start=start, seconds=seconds,
+                                  memory_peak_mib=memory_peak_mib, sizes=sizes)
+        lines.append(dataclasses.replace(line, big_o=SEARCH_PIECE_WORK, operations=math.nan))
+        start += datetime.timedelta(seconds=seconds)
+    return lines
+
+
+def search_cost_artifact(lines: Sequence[RunSummaryRow], *, budget_minutes: float, fits: int,
+                         plain_score: float, best_score: float) -> ArtifactData:
+    """The `table:search-cost` Artifact: what the search whose lines are `lines`
+    (`search_rows_of`) cost, its `fits` and the time its pieces took against its budget of
+    `budget_minutes`, beside what it bought, the Validation loss from the plain fit's,
+    `plain_score`, to the best candidate's, `best_score`. Past the budget, its caption ends
+    with the warning (`search_cost_warning`)."""
+    table = pd.DataFrame({"piece": [line.piece for line in lines],
+                          "seconds": [line.seconds for line in lines],
+                          "budget_minutes": budget_minutes})
+    seconds = float(table["seconds"].sum())
+    caption = (f"The search made {number_text(fits)} fits in "
+               f"{seconds / SECONDS_IN_A_MINUTE:.1f} minutes, against a budget of "
+               f"{budget_text(budget_minutes)}. It bought a Validation loss of "
+               f"{number_text(best_score)} for the best candidate, against "
+               f"{number_text(plain_score)} for the plain fit, which takes every default "
+               "and makes no choice. One line for each stage and each round of successive "
+               "halving (\"rung 1\", \"rung 2\" and on), with the seconds it took.")
+    warning = past_budget_warning(budget_minutes, seconds)
+    if warning is not None:
+        caption = f"{caption} {warning}"
+    return ArtifactData(
+        id=SEARCH_COST_ID, kind="table", title="What the search cost, beside what it bought",
+        caption=caption, n=len(table), data=table)
+
+
+def search_cost_warning(artifact: ArtifactData) -> str | None:
+    """The past-budget warning of the search's cost `artifact` (`search_cost_artifact`), or
+    None where the search kept within its budget."""
+    table = artifact.data
+    if table.empty:
+        return None
+    return past_budget_warning(float(table["budget_minutes"].iloc[0]),
+                               float(table["seconds"].sum()))
 
 
 def _stated_work_of(workflow: str, step: str, sizes: dict[str, float]) -> tuple[str, float]:
@@ -303,6 +375,7 @@ def sizes_of(run_file: dict[str, object], datasets: DatasetSizes, *,
         predictors = [target["predictors"] for target in targets]
         sizes["targets"] = len(targets)
         sizes["p"] = max([len(names) for names in predictors], default=0)
+        sizes["interaction_pairs"] = sizes["p"] * (sizes["p"] - 1) // 2
         if datasets.column_types:
             sizes["p_m"] = max([_measures_in(names, datasets.column_types)
                                 for names in predictors], default=0)

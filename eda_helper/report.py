@@ -104,6 +104,7 @@ from .refusals import Refused, refuse
 from .run_file import LATER_KEYS, MODEL_GRAPH_KIND, MOST_GRAPHS, target_units_of
 from .run_summary import ARTIFACT_ID as RUN_SUMMARY_ID
 from .rules import sentence_of
+from .run_summary import SEARCH_COST_ID, search_cost_warning
 from .run_summary import operations_text, sizes_named, software_versions
 from .suite_tests import STANDARD_TESTS, TESTS, ledger_id_of, ledger_note_of
 from .text import duration_text, number_text, p_value_text
@@ -1476,7 +1477,8 @@ def _openings_html(links: ReportLinks) -> str:
 def _run_summary_html(links: ReportLinks) -> str:
     """The Run summary, from the runner's record: how many lines and sittings it holds, then
     every line, collapsed, each in words (`_run_summary_table`), and each size the stated
-    costs name with what it counts; and the software that ran."""
+    costs name with what it counts; what the search cost beside what it bought, where it ran
+    (`_search_cost_html`); and the software that ran."""
     lines_html = "<p>The runner's Run summary wasn't given.</p>"
     if RUN_SUMMARY_ID in links.artifacts:
         artifact = links.artifacts[RUN_SUMMARY_ID]
@@ -1502,7 +1504,20 @@ def _run_summary_html(links: ReportLinks) -> str:
             lines_html += f"<p>The sizes the stated costs name:</p><ul>{sizes}</ul>"
     versions = "".join(f"<li>{page.escaped_text(name)}: {page.escaped_text(version)}</li>"
                        for name, version in software_versions())
-    return f"{lines_html}<h3>Software</h3><ul>{versions}</ul>"
+    return f"{lines_html}{_search_cost_html(links)}<h3>Software</h3><ul>{versions}</ul>"
+
+
+def _search_cost_html(links: ReportLinks) -> str:
+    """What the search cost beside what it bought, its warning first as a notice where it went
+    past its budget; empty where no search ran."""
+    if SEARCH_COST_ID not in links.artifacts:
+        return ""
+    artifact = links.artifacts[SEARCH_COST_ID]
+    warning = search_cost_warning(artifact)
+    notice = ""
+    if warning is not None:
+        notice = f'<p class="notice">{page.escaped_text(warning)}</p>'
+    return f"<h3>The search</h3>{notice}{artifact_table_html(artifact)}"
 
 
 def _run_summary_table(lines: pd.DataFrame) -> pd.DataFrame:

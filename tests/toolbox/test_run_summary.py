@@ -19,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from eda_helper import intervals, run_plan, run_summary, suite_models, wording
+from eda_helper import intervals, run_plan, run_summary, search, suite_models, wording
 from eda_helper.costs import COSTS
 from eda_helper.records import RunSummaryRow
 
@@ -145,9 +145,10 @@ def test_the_sizes_are_read_from_the_clean_dataset_s_split_and_the_run_file(
     datasets = run_summary.dataset_sizes_of(run_file, tmp_path)
     sizes = run_summary.sizes_of(run_file, datasets)
     # Four rows, two of them Training, one Validation and one Confirmation; seven columns
-    # beside the Split's; price and units are the measures among the three Predictors.
+    # beside the Split's; price and units are the measures among the three Predictors, which
+    # make 3 pairs for the interaction screen.
     assert sizes == {"n": 4, "n_tr": 2, "n_v": 1, "n_c": 1, "n_tv": 3, "c": 7, "targets": 1,
-                     "p": 3, "p_m": 2, "g": 1, "graphs": 1}
+                     "p": 3, "p_m": 2, "g": 1, "graphs": 1, "interaction_pairs": 3}
 
 
 def test_each_piece_reads_its_own_targets_beside_the_datasets_read_once(tmp_path: Path
@@ -367,3 +368,92 @@ def test_stated_resamples_follow_the_runs_confidence(monkeypatch: pytest.MonkeyP
     run_file["objective"]["confidence"] = 0.95
     assert run_summary.sizes_of(run_file, datasets)["B"] == 20
     assert run_summary.sizes_of(run_file, datasets, step_sizes={"B": 40})["B"] == 40
+
+
+# --- The search's pieces, and what it cost beside what it bought (D01 Q29, D25 Q5) ----------
+
+
+def test_this_run_s_seconds_per_operation_come_from_its_counted_lines() -> None:
+    lines = [row_at("clean_dataset_and_objective", {"n": 1_000, "c": 10}),
+             row_at("collinearity_and_pruning", {})]
+    counted = lines[0]
+    assert math.isfinite(counted.operations) and not math.isfinite(lines[1].operations)
+    assert run_summary.seconds_per_operation_of(lines) == pytest.approx(
+        counted.seconds / counted.operations)
+
+
+def test_a_run_with_no_counted_line_has_no_seconds_per_operation() -> None:
+    assert run_summary.seconds_per_operation_of([]) is None
+    uncounted = [row_at("collinearity_and_pruning", {})]
+    assert run_summary.seconds_per_operation_of(uncounted) is None
+
+
+def test_the_plan_s_sizes_count_the_interaction_screen_s_pairs(tmp_path: Path) -> None:
+    write_example(tmp_path)
+    targets = [{"target": "late", "predictors": ["price", "units", "site"], "notes": ""},
+               {"target": "units", "predictors": ["price", "site"], "notes": ""}]
+    run_file = run_file_reading("clean-orders-1", targets)
+    sizes = run_summary.sizes_of(run_file, run_summary.dataset_sizes_of(run_file, tmp_path))
+    # The most Predictors of one Target is 3, so 3 pairs.
+    assert sizes["interaction_pairs"] == 3
+
+
+STAGE_SECONDS = {"missing_values": 4.0, "interactions": 30.0, "predictors": 12.0}
+RUNG_SECONDS = [60.0, 45.0, 90.0]
+
+
+def search_lines() -> list[RunSummaryRow]:
+    """The Run summary lines of one Target's search: three stages, then three rungs."""
+    return run_summary.search_rows_of(
+        target="late", sitting=1, start=STARTED, stage_seconds=STAGE_SECONDS,
+        rung_seconds=RUNG_SECONDS, memory_peak_mib=64.0, sizes={"n": 1_000, "c": 10})
+
+
+def test_each_search_stage_and_rung_is_a_piece_of_the_models_step() -> None:
+    lines = search_lines()
+    assert len(lines) == len(STAGE_SECONDS) + len(RUNG_SECONDS)
+    assert {line.step for line in lines} == {"models"}
+    for line, stage in zip(lines, STAGE_SECONDS):
+        assert "late" in line.piece and stage in line.piece
+    for line, rung in zip(lines[len(STAGE_SECONDS):], (1, 2, 3)):
+        assert "late" in line.piece and f"rung {rung}" in line.piece
+    assert [line.seconds for line in lines] == [*STAGE_SECONDS.values(), *RUNG_SECONDS]
+    # Each piece starts as the one before it ends.
+    assert all(earlier.end == later.start for earlier, later in zip(lines, lines[1:]))
+    assert lines[0].start == "2026-12-05T14:03:22Z"
+
+
+def test_the_search_s_pieces_still_name_no_computer() -> None:
+    lines = search_lines()
+    text = json.dumps([dataclasses.asdict(line) for line in lines])
+    cost = run_summary.search_cost_artifact(lines, budget_minutes=2, fits=48,
+                                            plain_score=0.42, best_score=0.31)
+    text += cost.caption + cost.data.to_csv()
+    for named in (platform.node(), platform.platform(), str(Path.cwd())):
+        assert named not in text, named
+    assert "\\" not in text
+
+
+def test_the_search_s_cost_is_shown_beside_what_it_bought() -> None:
+    lines = search_lines()
+    artifact = run_summary.search_cost_artifact(lines, budget_minutes=10, fits=48,
+                                                plain_score=0.42, best_score=0.31)
+    assert artifact.id == run_summary.SEARCH_COST_ID
+    assert artifact.n == len(lines)
+    assert artifact.data["piece"].tolist() == [line.piece for line in lines]
+    # What it cost: its fits and the time its pieces took (241 seconds, about 4 minutes).
+    assert "48 fits" in artifact.caption
+    assert "4.0 minutes" in artifact.caption
+    # What it bought: the Validation loss from the plain fit's to the best candidate's.
+    assert "0.42" in artifact.caption and "0.31" in artifact.caption
+    spent = sum(line.seconds for line in lines)
+    assert search.past_budget_warning(10, spent) is None
+    assert search.past_budget_warning(2, spent) not in artifact.caption
+
+
+def test_a_search_past_its_budget_says_so_in_its_cost() -> None:
+    lines = search_lines()
+    artifact = run_summary.search_cost_artifact(lines, budget_minutes=2, fits=48,
+                                                plain_score=0.42, best_score=0.31)
+    warning = search.past_budget_warning(2, sum(line.seconds for line in lines))
+    assert warning is not None and warning in artifact.caption
