@@ -42,6 +42,15 @@ from .wording import count_of, joined_as_list
 # is read in any case: "id", "order_id", "Order ID" and "site.id" by the first; "orderId" and
 # "OrderID" by the second. The Dashboard reads them too, as its script's patterns.
 IDENTIFIER_NAME_PATTERNS = ((r"(^|[_ .-])id$", True), (r"[a-z](Id|ID)$", False))
+# The coordinate types, each with the pattern of its column's name, read in any case, and the
+# largest value either side of zero: "lat", "latitude" and "store_lat" for a latitude; "lon",
+# "lng", "long", "longitude" and "store_lon" for a longitude. A column is proposed as one
+# only where its name matches and 99% of its values are in range, so a name such as "is_long"
+# whose values run past the limit isn't. Each column is read alone: a value of exactly 0 in
+# either is proposed as a missing marker, as a place written (0, 0) is a place not known, so
+# a real place on the equator or the prime meridian reads as missing too.
+COORDINATE_TYPES = {"latitude": (r"(^|[_ .-])(lat|latitude)$", 90),
+                    "longitude": (r"(^|[_ .-])(lon|lng|long|longitude)$", 180)}
 # The most distinct values a column's profile counts one by one. Past it, values already
 # counted keep counting, new ones only add to the total.
 DISTINCT_CAP = 1000
@@ -131,7 +140,10 @@ DEFAULT_TEXT_TYPE = "categorical"
 # How a Proposal names each type that reads values, as it reads them.
 TYPE_WORDS = {"numeric": "numbers (numeric)", "integer": "whole numbers (integer)",
               "boolean": "yes or no values (boolean: yes, true, y, t and 1 read as true)",
-              "date": "dates (date)", "timestamp": "dates with times (timestamp)"}
+              "date": "dates (date)", "timestamp": "dates with times (timestamp)",
+              "latitude": "latitudes (latitude: numbers from -90 to 90, a 0 read as missing)",
+              "longitude": ("longitudes (longitude: numbers from -180 to 180, a 0 read as "
+                            "missing)")}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -221,15 +233,16 @@ def _example_counts() -> _Counts:
 
 def _number_failures() -> dict[str, _Counts]:
     """Empty counts of the values that don't read as each number reading."""
-    return {name: _example_counts() for name in ("boolean", "integer", "numeric", "stripped")}
+    names = ("boolean", "integer", "numeric", "stripped", *COORDINATE_TYPES)
+    return {name: _example_counts() for name in names}
 
 
 @dataclass(frozen=True, kw_only=True)
 class _Tally:
     """One column's counts so far, as the pass goes. `failures` holds the values that don't
-    read as each of "boolean", "integer", "numeric" and "stripped" (numeric once $ , % are
-    removed); `formats` the values each date or timestamp format reads; `undated` the values
-    no format reads."""
+    read as each of "boolean", "integer", "numeric", "stripped" (numeric once $ , % are
+    removed), "latitude" and "longitude" (a number in range, other than 0); `formats` the
+    values each date or timestamp format reads; `undated` the values no format reads."""
 
     rows: int = 0
     missing: int = 0
@@ -528,8 +541,9 @@ def _counts_with(found: _Counts, counts: pd.Series) -> _Counts:
 def _number_readings(tally: _Tally, values: pd.Series,
                      counts: pd.Series) -> tuple[dict[str, _Counts], set[str]]:
     """The tally's counts of the values that don't read as a boolean, a whole number, a
-    number, or a number once $ , % are removed, with this chunk's added; and which of those
-    characters the last reading removed, in any chunk so far."""
+    number, a number once $ , % are removed, or a latitude or longitude other than 0, with
+    this chunk's added; and which of those characters the last reading removed, in any chunk
+    so far."""
     is_code = values.str.match(LEADING_ZERO).to_numpy()
     numbers = pd.to_numeric(values, errors="coerce").to_numpy(dtype=np.float64)
     without = values.str.replace(r"[$,%]", "", regex=True)
@@ -540,6 +554,8 @@ def _number_readings(tally: _Tally, values: pd.Series,
         "numeric": np.isfinite(numbers) & ~is_code,
         "stripped": np.isfinite(stripped) & ~without.str.match(LEADING_ZERO).to_numpy(),
     }
+    for kind, (_, limit) in COORDINATE_TYPES.items():
+        readings[kind] = readings["numeric"] & (np.abs(numbers) <= limit) & (numbers != 0)
     failures = {name: _counts_with(tally.failures[name], counts[~reads])
                 for name, reads in readings.items()}
     strip_characters = set(tally.strip_characters)
@@ -632,7 +648,9 @@ def _profile_of(column: str, tally: _Tally, rows: int) -> ColumnProfile:
     """The column's profile, from its tally once every chunk is read, of its `rows` rows."""
     present = tally.distinct.total
     candidates = _typed_candidates(tally)
-    chosen = _chosen_candidate(candidates, present)
+    chosen = _coordinate_candidate(column, tally, present)
+    if chosen is None:
+        chosen = _chosen_candidate(candidates, present)
     closest = None
     if chosen is None:
         closest = _closest_candidate(candidates, present)
@@ -642,7 +660,7 @@ def _profile_of(column: str, tally: _Tally, rows: int) -> ColumnProfile:
     markers: dict[str, int] = {}
     if chosen is not None and change["type"] == chosen.change["type"]:
         failures = chosen.failures
-        markers = _markers_of(failures)
+        markers = _markers_of(failures, str(change["type"]))
     values = present - sum(markers.values())
     failed = failures.total - sum(markers.values())
     levels = {value: count for value, count in tally.distinct.by_value.items()
@@ -684,6 +702,18 @@ def _typed_candidates(tally: _Tally) -> list[_Candidate]:
     return candidates + _date_candidates(tally)
 
 
+def _coordinate_candidate(column: str, tally: _Tally, present: int) -> _Candidate | None:
+    """The latitude or longitude a column is proposed as, where its name says which and 99%
+    of its values, markers aside, are in range; else None, and the column reads as any other
+    number."""
+    for kind, (pattern, _) in COORDINATE_TYPES.items():
+        if re.search(pattern, column, flags=re.IGNORECASE) is not None:
+            candidate = _Candidate(change={"type": kind}, failures=tally.failures[kind])
+            if _is_eligible(candidate, present):
+                return candidate
+    return None
+
+
 def _date_candidates(tally: _Tally) -> list[_Candidate]:
     """One candidate per date or timestamp format found, whose failures are the values no
     format reads and the values only other formats read."""
@@ -721,7 +751,7 @@ def _merged_counts(found: _Counts, more: _Counts) -> _Counts:
 
 def _failed_and_markers_of(candidate: _Candidate) -> tuple[int, int]:
     """How many values don't read as `candidate`, and how many are its missing markers."""
-    markers = sum(_markers_of(candidate.failures).values())
+    markers = sum(_markers_of(candidate.failures, str(candidate.change["type"])).values())
     return candidate.failures.total - markers, markers
 
 
@@ -846,19 +876,30 @@ def _order_of(distinct: _Counts) -> list[str] | None:
     return None
 
 
-def _is_marker(value: str) -> bool:
-    """Whether a value reads as a missing marker: a word for missing, or no letter or digit."""
+def _is_marker(value: str, kind: str) -> bool:
+    """Whether a value reads as a missing marker of a column of type `kind`: a word for
+    missing, no letter or digit, or for a latitude or longitude, 0."""
     if value.strip().casefold() in MISSING_WORDS:
+        return True
+    if kind in COORDINATE_TYPES and _is_zero(value):
         return True
     return re.search(r"[^\W_]", value) is None
 
 
-def _markers_of(failures: _Counts) -> dict[str, int]:
-    """The values proposed as missing markers: the values that don't read, where every one of
-    them, at most three, reads as a marker; else none."""
+def _is_zero(value: str) -> bool:
+    """Whether a value reads as the number 0."""
+    try:
+        return float(value) == 0
+    except ValueError:
+        return False
+
+
+def _markers_of(failures: _Counts, kind: str) -> dict[str, int]:
+    """The values proposed as missing markers of a column of type `kind`: the values that
+    don't read, where every one of them, at most three, reads as a marker; else none."""
     if not failures.is_whole or not 0 < len(failures.by_value) <= MOST_MISSING_MARKERS:
         return {}
-    if not all(_is_marker(value) for value in failures.by_value):
+    if not all(_is_marker(value, kind) for value in failures.by_value):
         return {}
     return dict(failures.by_value)
 

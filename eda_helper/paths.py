@@ -24,6 +24,8 @@ RAW_FOLDER = "raw"
 CLEANING_FOLDER = "cleaning"
 HOLIDAYS_FOLDER = Path("holidays")
 OVERVIEW = "overview.html"
+# The Study's named sites, a CSV of name, lat and lon, that distances are measured to.
+SITES_FILE = "sites.csv"
 # What starts a run's folder's name: `run-<workflow>-<name>-<version>`.
 RUN_PREFIX = "run"
 

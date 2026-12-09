@@ -563,6 +563,69 @@ def test_an_identifier_s_type_proposal_is_the_same_from_its_sample_as_from_every
     assert proposals_of(sampled) == proposals_of(every_row)
 
 
+LOCATION_RNG = np.random.default_rng(41)
+LATITUDES = strings(LOCATION_RNG.uniform(-60, 70, 1000), "{:.5f}")
+LONGITUDES = strings(LOCATION_RNG.uniform(-170, 170, 1000), "{:.5f}")
+
+
+@pytest.mark.parametrize(("column", "values", "proposed_type"), [
+    ("lat", LATITUDES, "latitude"),
+    ("latitude", LATITUDES, "latitude"),
+    ("store_lat", LATITUDES, "latitude"),
+    ("lon", LONGITUDES, "longitude"),
+    ("lng", LONGITUDES, "longitude"),
+    ("long", LONGITUDES, "longitude"),
+    ("store_lon", LONGITUDES, "longitude"),
+])
+def test_a_latitude_or_longitude_is_proposed_by_its_name_and_range(
+        column: str, values: list[str], proposed_type: str) -> None:
+    profile = profile_of(values, column)
+    assert profile.proposed_type == proposed_type
+    assert profile.change == {"type": proposed_type}
+    assert profile.failed == 0
+    proposal = proposals_of(profile)[f"type:{column}"]
+    assert proposal.change == {"type": proposed_type}
+    assert proposed_type in proposal.evidence
+
+
+@pytest.mark.parametrize(("column", "values"), [
+    # A coordinate's name, but most values past its range: a plain number.
+    ("lat", strings(LOCATION_RNG.uniform(100, 300, 1000), "{:.5f}")),
+    ("lon", strings(LOCATION_RNG.uniform(200, 900, 1000), "{:.5f}")),
+    # A coordinate's range, but not its name.
+    ("price", LATITUDES),
+    ("lateness", LATITUDES),
+])
+def test_a_number_without_both_a_coordinate_s_name_and_range_stays_a_number(
+        column: str, values: list[str]) -> None:
+    assert profile_of(values, column).proposed_type == "numeric"
+
+
+def test_a_coordinate_past_90_or_180_is_counted_as_failed() -> None:
+    past_90 = ["91.1", "-92.2", "93.3", "94.4", "-95.5"]
+    latitude = profile_of([*LATITUDES[:995], *past_90], "lat")
+    assert latitude.proposed_type == "latitude"
+    assert latitude.failed == 5
+    assert latitude.failures == dict.fromkeys(past_90, 1)
+    past_180 = ["181.1", "-182.2", "183.3"]
+    longitude = profile_of([*LONGITUDES[:997], *past_180], "lon")
+    assert longitude.proposed_type == "longitude"
+    assert longitude.failed == 3
+    assert longitude.failures == dict.fromkeys(past_180, 1)
+
+
+def test_a_place_at_0_0_is_proposed_as_a_missing_marker() -> None:
+    columns = {"store_lat": [*LATITUDES[:970], *["0"] * 30],
+               "store_lon": [*LONGITUDES[:970], *["0"] * 30]}
+    profiles = column_types.column_profiles(chunks_of(columns))
+    proposals = {proposal.id: proposal for proposal in column_types.type_proposals(profiles)
+                 + column_types.role_proposals(profiles)}
+    for profile, proposed_type in zip(profiles, ("latitude", "longitude"), strict=True):
+        assert profile.proposed_type == proposed_type
+        assert profile.missing_markers == {"0": 30}
+        assert proposals[f"missing:{profile.column}"].change == {"missing": ["0"]}
+
+
 def profiling_job_at(columns_at: Callable[[int], dict[str, list[str]]]
                      ) -> Callable[[int], Callable[[], object]]:
     """The scaling check's job maker: profiling the columns `columns_at` makes at a size, in
